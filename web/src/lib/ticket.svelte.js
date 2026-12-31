@@ -2,6 +2,7 @@
 // it can be opened, sent and gone back to (docs/adr/0034, point 8). `agent` is there only for agents without
 // a project: each of them can have another repository. Where one is says lib/here.svelte.js.
 import { away, here, open } from './here.svelte.js';
+import { backToNow, isPast } from './moment.svelte.js';
 
 let known = $state.raw(null); // what whoever opens it knows of it already: its title
 
@@ -9,11 +10,12 @@ const now = $derived(here.place === 'ticket' && here.of && Number(here.what) > 0
 
 export const ticket = { get now() { return now; }, get title() { return known && now && known.number === now.number && known.project === now.project ? known.title : ''; } };
 
-/** The address of a ticket. */
+/** The address of a ticket. Its sheet says what is now, so there is no earlier moment in it. */
 export function to({ project, number, agent = '' }) {
   const url = new URL(typeof location === 'undefined' ? 'http://localhost/app/' : location.href);
   url.searchParams.set('project', project);
   if (agent) url.searchParams.set('agent', agent); else url.searchParams.delete('agent');
+  url.searchParams.delete('at');
   url.hash = `/ticket/${number}`;
   return url.pathname + url.search + url.hash;
 }
@@ -21,6 +23,7 @@ export function to({ project, number, agent = '' }) {
 export function openTicket(which, title = '') {
   known = { ...which, title };
   open(to(which), { replace: here.place === 'ticket' });
+  if (isPast()) backToNow(); // the way back leads to that moment again
 }
 
 /** Closes it: the way back leads to where the person was. Its promise says when the address is that one again. */

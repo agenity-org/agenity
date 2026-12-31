@@ -45,7 +45,7 @@ export default function Settings() {
       </Group>
 
       {closed.can ? (
-        <Group title={w.settings.messages} foot={wrong || (is.lock ? w.settings.tellLocked : w.settings.tellWhy)}>
+        <Group title={w.settings.messages} foot={wrong || `${is.lock ? `${w.settings.tellLocked} ` : ''}${closed.atOnce ? w.settings.tellWhy : w.settings.tellSeldom}`}>
           <Rows><Row title={w.settings.tell} tail={<OnOff label={w.settings.tell} value={!!is.tells} disabled={turns} onchange={tell} />} /></Rows>
         </Group>
       ) : null}

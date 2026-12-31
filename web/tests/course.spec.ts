@@ -1,11 +1,11 @@
 // How far a project is, and going back in time with all of the page (docs/adr/0037).
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
-import { countedOf, courseOf, datedOf, long, nowOf, small, type Counted } from './courses';
+import { countedOf, courseOf, datedOf, lastOf, long, nowOf, partsOfShop, small, type Counted } from './courses';
 import { paleTexts } from './contrast';
 import { bar, place, show } from './page';
 import { ticksOfTime } from '../src/lib/time.js';
-import { daysAt, drawing, last, linesAt, momentAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
+import { daysAt, drawing, last, linesAt, momentAt, tallyAt, thinned, ticketsAt, unpack } from '../src/lib/course.js';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -70,16 +70,43 @@ for (const name of ['shop', 'year'] as const) {
   });
 }
 
+/** All that a page can look up in a course. */
+const seen = (c: any) => structuredClone({
+  at: [...c.at], lines: Object.entries<Float64Array>(c.lines).map(([name, list]) => [name, ...list]).sort(), happened: Array.from(c.at, (_, i) => c.event(i)), tickets: c.tickets, numbers: [...c.byNumber].sort(([a], [b]) => a - b),
+  days: c.days, sums: [c.checks, c.cost, c.took].map((t) => [...t.at, 0].map((when: number) => tallyAt(t, when))), said: [c.many, c.error, c.server, c.repo, c.alone],
+});
+
+test('a course that came in parts is the same as all of it at once, and what the page had before stays as it was', () => {
+  const parts = partsOfShop(), had: any[] = [], were: any[] = [];
+  expect(parts.filter((p) => p.after).length).toBeGreaterThan(8);
+  for (const part of parts) { had.push(unpack(part, had.at(-1))); were.push(seen(had.at(-1))); }
+  expect(were.at(-1)).toEqual(seen(unpack({ ...courseOf('shop'), models: {} })));
+  had.forEach((c, i) => expect(seen(c), `the course ${i} after the others`).toEqual(were[i]));
+  parts.forEach((part, i) => expect(seen(unpack(part, had[i - 1])), `the course ${i} once more`).toEqual(were[i]));
+  const c = had.at(-1), nothing = { ...parts.at(-1), after: c.mark, cards: [{ number: 1, title: 'Another title' }], days: c.days.slice(-1), course: { from: 0, at: [], ticket: [], kind: [], by: [], lines: {}, ways: [], begun: [], kinds: [], names: [['', ''], ['', '']], types: [], places: [] }, checks: { names: [], rows: [] }, cost: { names: [], rows: [] }, took: { names: [], rows: [] } };
+  const same = unpack(nothing, c), end = c.at[c.many - 1];
+  expect(drawing(same, end, 330), 'without a new moment the picture is the same').toBe(drawing(c, end, 330));
+  expect([same.byNumber.get(1).title, c.byNumber.get(1).title, same.tickets[1]]).toEqual(['Another title', 'Piece 1', c.tickets[1]]);
+  expect(seen(same)).toEqual({ ...were.at(-1), tickets: same.tickets, numbers: [...same.byNumber].sort(([a]: any, [b]: any) => a - b) });
+  const steps: Parameters<typeof small>[1] = [[0, 'ticket.created', 1, 'ready', 5], [60, 'work.started', 1, 'work', 5]], one = { ...small(at(10, 9), steps.slice(0, 1)), mark: 'one' }, two = small(at(10, 9), steps) as any;
+  two.course.late = [1, 1800]; // it was learned half an hour late
+  const late = lastOf(two, 'one');
+  late.course.late = [0, 1800];
+  expect(seen(unpack(late, unpack(one))).happened).toEqual(seen(unpack(two)).happened);
+  expect(unpack(two).event(1)).toMatchObject({ at: at(10, 10), happened: at(10, 9, 30), kind: 'work.started' });
+  for (const other of [undefined, null, had[0], { ...c, mark: '' }]) expect(() => unpack(nothing, other)).toThrow(RangeError);
+});
+
 test('a day that is not over ends at the moment that is shown', async ({ page }) => {
   project(courseOf('shop'));
   await open(page, { to: `?at=${new Date(at(13, 15)).toISOString()}` });
   await page.getByText('The numbers as a table').click();
   const row = (name: RegExp) => page.getByRole('row', { name }).getByRole('cell');
-  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23']); // counted by hand for its evening, see the method
-  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23']); // in the evening it is 10
+  await expect(row(/^Tue 12/)).toHaveText(['28', '5', '5', '23', '2']); // counted by hand for its evening, see the method
+  await expect(row(/^Wed 13/)).toHaveText(['28', '5', '5', '23', '2']); // in the evening it is 10
   await expect(page.getByRole('row')).toHaveCount(5);
   await page.getByRole('button', { name: 'Back to now' }).click();
-  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18']);
+  await expect(row(/^Wed 13/)).toHaveText(['28', '10', '5', '18', '3']);
 });
 
 for (const [name, wide] of [['shop', 390], ['shop', 1360], ['year', 390], ['year', 1360]] as const)
@@ -129,6 +156,27 @@ for (const wide of [320, 390, 720, 1360])
       });
       expect(lies, `${name}, ${new Date(now).toISOString()}`).toEqual([]);
       if (now === NOW) await page.screenshot({ path: info.outputPath('words.png') });
+    }
+  });
+
+// A project of which nothing is proven for long: what is left and all there is are one line, and both have words.
+const YOUNG = small(at(16, 9), [[0, 'ticket.created', 1, 'ready', 2], [40, 'ticket.created', 2, 'built', 4], [1, 'work.started', 3, 'work', 5], [90, 'proof.passed', 2, 'proven', 4], [20, 'work.started', 1, 'work', 2]]);
+for (const wide of [320, 390, 1360])
+  test(`no words of the picture lie on others, at no moment, ${wide} wide`, async ({ page }) => {
+    await page.setViewportSize({ width: wide, height: 860 });
+    for (const [name, course, begin, now] of [['young', YOUNG, at(16, 9), at(16, 13)], ['shop', courseOf('shop'), at(10, 20), NOW], ['year', courseOf('year'), +courseOf('year').course.from * 1000, nowOf('year')]] as const) {
+      project(course);
+      await open(page, { now });
+      await page.evaluate(() => document.fonts.ready);
+      for (let n = 1; n < 48; n++) {
+        await go(page, Math.round(begin + ((now - begin) * n) / 48));
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // what is measured then has its place
+        const on = await hero(page).getByRole('img').evaluate((svg) => {
+          const all = [...svg.querySelectorAll('text')].map((e) => ({ says: e.textContent, ...e.getBoundingClientRect().toJSON() }));
+          return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 4 && b.top < a.bottom - 4).map((b) => `"${a.says}" and "${b.says}"`));
+        });
+        expect.soft(on, `${name}, ${n} of 48`).toEqual([]);
+      }
     }
   });
 
@@ -187,7 +235,7 @@ test('Home says how far it is, and the numbers of now and of each moment are tho
     await openAt(page, m.at);
     await expect(pastBar(page)).toBeVisible();
     const many = (p: string) => m.where[p]?.[0] ?? 0;
-    await expect(column('Ready').locator('.many')).toHaveText(String(m.where.ready?.[1] ?? 0)); // its points, as on the board of today
+    await expect(column('Ready').locator('.many')).toHaveText(m.where.ready?.[1] === 1 ? '1 point' : `${m.where.ready?.[1] ?? 0} points`); // as on the board of today
     await expect(column('Wishes').getByRole('article')).toHaveCount(many('wishes'));
     await expect(column('In work').getByRole('article')).toHaveCount(many('work') + many('review'));
     await expect(column('Waits for proof').getByRole('article')).toHaveCount(many('built'));
@@ -213,7 +261,7 @@ test('the point goes back in time with a hand, and all of the page with it', asy
   await expect(title(page)).not.toHaveText(now);
   expect(new URL(page.url()).searchParams.get('at')).toMatch(/^2027-01-1\dT\d\d:\d\d:\d\dZ$/);
   await expect(pastBar(page)).toContainText('Nothing changes in it.');
-  await expect(page.getByRole('heading', { name: 'In work then' })).toBeVisible();
+  await expect(page.getByTestId('q-still')).toBeVisible();
   await expect(page.getByTestId('raci')).toHaveCount(0); // who does what is only known of now
   const then = await title(page).textContent(), place = page.url();
   await page.screenshot({ path: info.outputPath('past.png') });
@@ -387,17 +435,18 @@ test('news that comes while an answer is on its way is not lost', async ({ page 
 
 const iso = (t: number) => new Date(t).toISOString();
 for (const [name, when, says] of [
-  ['tomorrow', { likely: iso(at(16, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done tomorrow, 05:00, safely by Monday, 22:00. Of the last 20 such dates 17 held.'],
-  ['today, and none of the earlier dates was wrong', { likely: iso(at(15, 20)), safe: iso(at(16, 1)), held: 9, of: 9 }, 'Likely done today, 20:00, safely by tomorrow, 01:00. Of the last 9 such dates all held.'],
-  ['in weeks, and no date came due yet', { likely: iso(at(24, 5)), safe: iso(at(40, 5)) }, 'Likely done Sun 24 Jan, safely by Tue 9 Feb.'],
-  ['on one day', { likely: iso(at(18, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done Monday, 05:00, safely by 22:00 that day. Of the last 20 such dates 17 held.'],
-  ['far away, and all courses are the same', { likely: iso(at(40, 5)), safe: iso(at(40, 5)), held: 0, of: 1 }, 'Likely done Tue 9 Feb, safely at that time too. The last such date did not hold.'],
+  ['tomorrow', { likely: iso(at(16, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done tomorrow, 05:00, safely by Monday, 22:00. The safe date held 17 of the last 20 times.'],
+  ['today, and none of the earlier dates was wrong', { likely: iso(at(15, 20)), safe: iso(at(16, 1)), held: 9, of: 9 }, 'Likely done today, 20:00, safely by tomorrow, 01:00. The safe date held each of the last 9 times.'],
+  ['in weeks, and no date came due yet', { likely: iso(at(24, 5)), safe: iso(at(40, 5)) }, 'Likely done Sun 24 Jan, safely by Tue 9 Feb. How often such a safe date holds here is not known yet.'],
+  ['on one day', { likely: iso(at(18, 5)), safe: iso(at(18, 22)), held: 17, of: 20 }, 'Likely done Monday, 05:00, safely by 22:00 that day. The safe date held 17 of the last 20 times.'],
+  ['far away, and all courses are the same', { likely: iso(at(40, 5)), safe: iso(at(40, 5)), held: 0, of: 1 }, 'Likely done Tue 9 Feb, safely at that time too. How often such a safe date holds here is not known yet.'],
   ['too early', { no: 'early', hours: 9, day: 24, done: 1, need: 5 }, 'When it is done can be said after a day of work and 5 proven tickets. So far: 9 hours, 1 proven ticket.'],
   ['too few tickets', { no: 'early', hours: 143, done: 2, need: 5 }, 'When it is done can be said after 5 proven tickets. So far: 2 proven tickets.'],
   ['not a day yet', { no: 'early', hours: 1, day: 24, done: 8 }, 'When it is done can be said after a day of work. So far: 1 hour.'],
   ['quiet', { no: 'quiet', since: iso(at(14, 9)) }, 'Nothing was proven since Thu 14 Jan, 09:00, so nobody can say when it is done.'],
   ['no date came due', { no: 'untested', of: 3, need: 8 }, 'There is a date once 8 earlier ones could be compared with what really happened. So far: 3.'],
-  ['the earlier dates were wrong', { no: 'uneven', held: 6, of: 20 }, 'Nobody can say when it is done: of the last 20 dates only 6 held.'],
+  ['the earlier dates were wrong', { no: 'uneven', held: 10, of: 15 }, 'This project is hard to foresee, so there is no date: of its last 15 safe dates only 10 held.'],
+  ['the end is too far away', { no: 'uneven' }, 'This project is hard to foresee, so there is no date: at the pace of its last days it is not done within 90 days.'],
 ] as const)
   test(`when it is done: ${name}`, async ({ page }) => {
     project({ ...courseOf('shop', at(15, 12)), when });
@@ -478,6 +527,40 @@ test('news reaches an open page, and who is in the past stays there', async ({ p
   await expect.poll(() => api.calls.filter((c) => c.endsWith('/teams/shop/course')).length).toBeGreaterThan(2);
   await page.waitForTimeout(300);
   await expect(title(page)).toHaveText(then!);
+});
+
+test('after news the page asks for what is new behind what it has, and for all of it when that does not fit', async ({ page }) => {
+  const parts = partsOfShop(), from = parts.findLastIndex((p) => !p.after), asked: string[] = [], codes: number[] = [];
+  let next = from;
+  project((since: string) => { asked.push(since); return parts[next]; });
+  page.on('response', (r) => { if (r.url().includes('/teams/shop/course')) codes.push(r.status()); });
+  await open(page, { now: NOW });
+  await expect(title(page)).toContainText('proven');
+  expect(asked).toEqual(['']);
+  while (next < parts.length - 1) {
+    next++;
+    api.courseNews();
+    await expect.poll(() => asked.at(-1)).toBe(parts[next - 1].mark);
+  }
+  await expect(title(page)).toHaveText('All 34 points proven');
+  expect(asked).toEqual(['', ...parts.slice(from, -1).map((p) => p.mark)]);
+
+  // Nothing is new: the answer is empty, and the page is as it was.
+  api.courseNews();
+  await expect.poll(() => codes.at(-1)).toBe(304);
+  await expect(title(page)).toHaveText('All 34 points proven');
+  await expect(hero(page).getByRole('status')).toHaveCount(0);
+
+  // It goes on from something that the page does not have: it says nothing false, and asks for all.
+  const other = { ...courseOf('shop', at(15, 12)), mark: 'another.1' };
+  api.course.shop = (since: string) => { asked.push(since); return since ? { ...lastOf(other, 'a third.1'), mark: 'a third.2' } : other; };
+  api.courseNews();
+  const status = hero(page).getByRole('status'), said: string[] = [];
+  await expect.poll(async () => { said.push(...(await status.allTextContents())); return asked.at(-1); }).toBe('');
+  const then = unpack(other), is = linesAt(then, then.many - 1) as any;
+  expect(is.proven).toBeLessThan(34);
+  expect(said, 'and nobody hears of it').toEqual([]);
+  await expect(title(page)).toHaveText(`${is.proven} of ${is.scope} points proven`);
 });
 
 const ONE = small(at(10, 9), [[0, 'ticket.created', 1, 'ready', 1, false]]);
@@ -568,8 +651,7 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
       await show(page, 'Board');
       await shoot('board-then', '.frame');
       await show(page, 'State');
-      await expect(page.getByRole('region', { name: 'Charts' })).toBeVisible();
-      await shoot('charts-then', '.frame');
+      await expect(page.getByTestId('q-daily')).toBeVisible();
     });
   }
 }
@@ -578,7 +660,9 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
 // one also counts the other tests of the same machine. The clock is written down beside it.
 test('50,000 events on a phone four times slower: what a change of the view costs, and each picture while the point moves', async ({ browser }, info) => {
   test.setTimeout(120_000);
-  project(long(50_000, 500, NOW));
+  const one = { ...long(50_000, 500, NOW), mark: 'm.1' }, two = { ...long(50_001, 500, NOW + 300_000), mark: 'm.2' };
+  let news: any = one;
+  project(() => news);
   const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
   const page = await context.newPage(), cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
@@ -593,6 +677,14 @@ test('50,000 events on a phone four times slower: what a change of the view cost
     const after = await read();
     return Object.fromEntries(Object.entries(PARTS).map(([name, of]) => [name, Math.round(after.get(of)! - before.get(of)!)]));
   };
+
+  // News: one ticket is a step further. It comes as what is new, and then once more in all of a course.
+  const hears = async (answer: any) => {
+    const before = await title(page).textContent();
+    news = answer;
+    return work(async () => { api.courseNews(); await expect(title(page)).not.toHaveText(before!, { timeout: 20_000 }); await page.waitForTimeout(300); });
+  };
+  const heard = { new: await hears(lastOf(two, 'm.1')), all: await hears({ ...one, mark: 'm.3' }) };
 
   // A finger goes to and fro on the picture.
   const box = (await hero(page).getByRole('img').boundingBox())!, PICTURES = 240;
@@ -625,8 +717,8 @@ test('50,000 events on a phone four times slower: what a change of the view cost
     goes[name].push({ ...is, clock });
   }
   const taps = Object.fromEntries(Object.entries(goes).map(([name, [first, ...then]]) => [name, { first, then: then.sort((a, b) => a.all - b.all)[2] }]));
-  console.log(`MEASURED ${JSON.stringify({ drag, taps })}`);
-  await info.attach('measured', { body: JSON.stringify({ drag, taps }) });
+  console.log(`MEASURED ${JSON.stringify({ drag, taps, heard })}`);
+  await info.attach('measured', { body: JSON.stringify({ drag, taps, heard }) });
   expect(drag.work, 'milliseconds for each picture while the point moves').toBeLessThan(20); // 50 pictures a second have room for that
   for (const [name, { first, then }] of Object.entries(taps)) {
     expect(first.all, `${name}, the first time`).toBeLessThan(140); // a board that lays out all of its cards takes 175 to 215,

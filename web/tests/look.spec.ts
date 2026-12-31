@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { BADGE, LOOKS, NAMES, ON_SUN, on } from '../src/lib/look.js';
+import { css as theLook } from '../src/styles/look.js';
 import { paleTexts } from './contrast';
 import { standIn, type StandIn } from './stand-in';
 
@@ -27,7 +28,7 @@ test('every colour can be read on every ground it stands on', () => {
   const pale: string[] = [];
   const least = (n: number, what: string, a: string, b: string) => { if (ratio(a, b) < n) pale.push(`${what}: ${ratio(a, b).toFixed(2)} instead of ${n}`); };
   for (const look of ['light', 'dark'] as const) {
-    for (const surface of ['ground', 'ink', 'sun']) {
+    for (const surface of ['ground', 'ink', 'sun', 'night']) {
       const c = on(surface, look) as Record<string, string>;
       for (const ground of ['ground', 'tint']) {
         for (const text of ['ink', 'soft', 'red', 'sea']) least(4.5, `${text} on ${ground}, ${surface}, ${look}`, c[text], c[ground]);
@@ -70,6 +71,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) {
     await page.getByRole('button', { name: 'Open a sheet' }).click();
     const sheet = page.getByRole('dialog', { name: 'Order bread and choose a time' });
     await expect(sheet).toBeVisible();
+    expect(await sheet.evaluate((e) => getComputedStyle(e).animationName), 'from below on a phone, where it stands on a wide page').toMatch(size[0] < 760 ? /up$/ : /come$/);
     await page.waitForTimeout(350);
     expect(await paleTexts(page, 'dialog')).toEqual([]);
     const box = (await sheet.boundingBox())!;
@@ -197,7 +199,7 @@ test('who listens hears names, numbers and what is going on', async ({ page }) =
   await expect(page.getByRole('img', { name: '2 things wait for you' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'The team' }).getByRole('listitem')).toHaveCount(4);
   await expect(page.getByRole('status').filter({ hasText: 'Looking up the board' })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('The Git server does not answer.');
+  await expect(page.getByRole('alert').filter({ hasText: 'The board could not be shown' })).toContainText('The Git server does not answer.');
   // After five seconds it says that this is long, and never before.
   await expect(page.getByText('This takes longer than usual')).toHaveCount(0);
   await expect(page.getByText('This takes longer than usual')).toBeVisible({ timeout: 6000 });
@@ -224,4 +226,13 @@ test('the parts name their sides after the way one reads, and take each value fr
     for (const found of css.match(/(?:margin|padding|border)-(?:left|right)|text-align: ?(?:left|right)|[; {](?:left|right):|float:|#[0-9a-f]{3,8}\b|var\(--calm-[a-z-]+/gi) ?? []) wrong.push(`${file}: ${found.trim()}`);
   }
   expect(wrong).toEqual([]);
+});
+
+test('no view uses a name that the look does not have', () => {
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(svelte|css|astro)$/.test(f)).map((f) => [f, readFileSync(src + f, 'utf8')]);
+  expect(files.length, 'it reads the views').toBeGreaterThan(80);
+  const known = new Set([theLook({ latin: 'a', more: 'b' }), ...files.map(([, text]) => text)].flatMap((text) => text.match(/--[\w-]+(?=[:=}'"])/g) ?? []));
+  const unknown = files.flatMap(([f, text]) => [...new Set([...text.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((name) => !known.has(name)).map((name) => `${f}: ${name}`));
+  expect(unknown).toEqual([]);
 });

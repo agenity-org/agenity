@@ -307,7 +307,7 @@ test.describe('with the real program', () => {
     const a = await started(page);
     await row(page, 'mine').click(); // from now on the panes are the person's, not the page's
     await pick(page, 'mine', 'Agent settings');
-    await page.getByRole('button', { name: '✎ Rename' }).click();
+    await page.getByRole('button', { name: 'Its name' }).click();
     const name = page.getByLabel('New name'), does = page.getByRole('button', { name: 'Rename', exact: true });
     for (const [wrong, says] of [
       ['other', 'The name "other" is taken. Choose another one.'],

@@ -17,17 +17,24 @@ const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric'
 export function long(ms) {
   const minutes = ms / 60_000;
   if (minutes < 1) return 'less than a minute';
-  if (minutes < 60) return many(Math.round(minutes), 'minute');
+  if (Math.round(minutes) < 60) return many(Math.round(minutes), 'minute');
   const hours = minutes / 60;
   if (hours < 36) return many(hours < 10 ? Math.round(hours * 2) / 2 : Math.round(hours), 'hour');
   return many(Math.round(hours / 24), 'day');
 }
 
-/** How good such dates were until now. */
+/** So many tokens as a person reads them: "930 thousand". */
+export const tokens = (n) => (n < 1000 ? say(Math.round(n)) : n < 999_500 ? `${say(Math.round(n / 1000))} thousand` : `${say(Math.round(n / 100_000) / 10)} million`);
+const listed = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
+const ACTIVITIES = { build: 'Building', rework: 'Repairing', review: 'Reading', proof: 'Looking whether it works', poker: 'Saying how big it is', planning: 'Planning and talking' };
+const HANDED = { limit: 'because a subscription was used up', chosen: 'because you chose another model', given: 'because the lead gave it to another one' };
+const usd = (n) => `$${n < 10 ? n.toFixed(2) : say(Math.round(n))}`;
+const STEPS = { setup: 'Setup', check: 'Check', walk: 'Walk' };
+
+/** How often the safe date held until now. Under five nobody can say that. */
 function kept({ held, of }) {
-  if (!of) return '';
-  if (of === 1) return held ? ' The last such date held.' : ' The last such date did not hold.';
-  return ` Of the last ${say(of)} such dates ${held === of ? 'all' : held ? say(held) : 'none'} held.`;
+  if (of < 5) return ' How often such a safe date holds here is not known yet.';
+  return held === of ? ` The safe date held each of the last ${say(of)} times.` : ` The safe date held ${say(held)} of the last ${say(of)} times.`;
 }
 
 /** A time that comes, as one says it: "tomorrow, 05:00", "Friday, 05:00", "Fri 15 Jan". */
@@ -69,7 +76,7 @@ export default {
       }
       case 'quiet': return `Nothing was proven${e.since ? ` since ${DATE.format(e.since)}` : ' yet'}, so nobody can say when it is done.`;
       case 'untested': return `There is a date once ${say(e.need)} earlier ones could be compared with what really happened. So far: ${say(e.of)}.`;
-      case 'uneven': return `Nobody can say when it is done: of the last ${many(e.of, 'date')} only ${say(e.held)} held.`;
+      case 'uneven': return `This project is hard to foresee, so there is no date: ${e.of ? `of its last ${say(e.of)} safe dates only ${say(e.held)} held` : 'at the pace of its last days it is not done within 90 days'}.`;
     }
     const likely = soon(e.likely, now), safe = soon(e.safe, now), oneDay = new Date(e.likely).toDateString() === new Date(e.safe).toDateString();
     return `Likely done ${likely}, safely ${likely === safe ? 'at that time too' : oneDay ? `by ${HOUR.format(e.safe)} that day` : `by ${safe}`}.${kept(e)}`;
@@ -88,6 +95,115 @@ export default {
   stop: 'Stop',
   here: 'What happened here',
   last: 'Last',
+
+  // The questions of the page State
+  still: 'What stands still?',
+  alone: (n) => `Nobody works on ${many(n, 'ticket')} that ${n === 1 ? 'is' : 'are'} in work.`,
+  /** Why nobody works on a ticket (internal/runtimehttp/alone.go). `now` is the clock of now. */
+  why: ({ why, who, for: other, halt, since, until }, now) => {
+    const ago = long(Math.max(0, now - since)), it = who || 'An agent';
+    switch (why) {
+      case 'waits': return other ? `${it} asked ${other} ${ago} ago and waits for the answer.` : `${it} asked you ${ago} ago and waits for your answer.`;
+      case 'gone': return `${it} had it and is not here any more.`;
+      case 'stopped': return `${it} is stopped.`;
+      case 'paused': return `${it} is paused.`;
+      case 'halted': return halt === 'model' ? `The model of ${it} is not there.` : halt === 'plan' ? `The subscription of ${it} is refused.` : `The sign-in of ${it} has ended.`;
+      case 'rests': return `The subscription of ${it} is used up${until ? ` until ${soon(until, now)}` : ''}. It goes on by itself then.`;
+      case 'again': return `${it} did not start.${until ? ` Agenity tries again ${soon(until, now)}.` : ''}`;
+      case 'quiet': return `${it} has done nothing for ${ago}.`;
+      default: return 'No agent has it.';
+    }
+  },
+  nothingBegun: 'Nothing is in work.',
+  usually: (half, usual) => `Half of the tickets here are proven within ${long(half)} after somebody began, and 85 of 100 within ${long(usual)}. That is the line.`,
+  notUsual: 'How long a ticket usually takes here can be said after five that somebody began and somebody else has proven.',
+  begunLabel: 'What is begun and not proven yet, and how long ago somebody began',
+  handedInNow: 'Handed in.',
+  waitsForProof: 'Waits for its proof.',
+  tooLong: 'Longer than usual.',
+  hasIt: (who, size) => (who ? `${who}, ${size}.` : `${size[0].toUpperCase()}${size.slice(1)}.`),
+  back: (n) => (n === 1 ? 'Came back once.' : `Came back ${say(n)} times.`),
+  show: (who) => `Show ${who}`,
+  showAll: (n) => `Show all ${say(n)}`,
+  long,
+
+  whenDone: 'When is it done?',
+  how: (n) => `The date above is counted from ${say(n)} possible courses. Each is made of what this project really proved, eight hours at a time. A bar says how many of them end there.`,
+  ends: (e) => `When ${say(e.ends.length)} possible courses end: likely ${DATE.format(e.likely)}, safely by ${DATE.format(e.safe)}.`,
+  endHere: (n, all) => `${say(n)} of ${say(all)} end here`,
+  between: (from, to) => `${DATE.format(from)} to ${DATE.format(to)}`,
+  nowWord: 'now',
+
+  good: 'Is it good?',
+  right: (first, done, shown) => {
+    if (!done) return 'Nothing is proven yet.';
+    const all = first === done, squares = `Each square is ${done > shown ? `one of the last ${say(shown)}` : 'one of them'}${all ? '' : ', and a hollow one came back'}.`;
+    return `${all ? (done === 1 ? 'The one ticket that is proven was' : `All ${say(done)} proven tickets were`) : `${say(first)} of ${say(done)} proven tickets ${first === 1 ? 'was' : 'were'}`} right at the first try. ${squares}`;
+  },
+  provenLabel: 'The proven tickets, the newest last',
+  pushes: (right, tries) => `Agenity checks what the agents push: ${say(right)} of ${say(tries)} ${right === 1 ? 'was' : 'were'} right at the first try.`,
+  stopped: 'Where a check stopped a push:',
+  stoppedLabel: 'How often each step stopped a push',
+  step: (name) => STEPS[name] ?? name,
+
+  costs: 'What does it cost?',
+  noTokens: 'No agent has told how many tokens it used, so nobody knows.',
+  pointCosts: (cost, proven, unit) => {
+    if (!cost.points) return 'Nobody knows what a proven ticket cost: of none that is proven the tokens are known.';
+    const some = cost.points < proven ? ` That is counted from ${say(cost.points)} of ${many(proven, unit)}, because of the others nobody knows it.` : '';
+    return `A proven ${unit} took ${tokens(cost.proven / cost.points)} tokens.${some}`;
+  },
+  byModel: (unit) => `Tokens for each proven ${unit}, by the model that did all of the work at a ticket`,
+  model: (id, names) => (id ? names[id] ?? id : 'Several models together'),
+  tokens,
+  besides: (cost, used) => {
+    const parts = [[cost.open, 'are in work that is not proven yet'], [cost.dropped, 'went into tickets that were dropped'], [cost.none, 'into planning and talking']].filter(([n]) => n > 0).map(([n, where]) => `${tokens(n)} ${where}`);
+    const again = cost.cached > 0 ? ` Of 100 tokens, ${say(Math.round((cost.cached / used) * 100))} were only read again, which costs a tenth or less.` : '';
+    return `In all it took ${tokens(used)} tokens${parts.length ? `. Of these, ${listed(parts)}` : ''}.${again}`;
+  },
+  /** What was paid, and what the work on subscriptions would have cost without them. */
+  money: ({ paid, worth, each }, unit) => [paid ? `Paid by use so far: ${usd(paid)}.` : '', worth ? `Without your subscriptions their work would have cost ${usd(worth)}.` : '', each ? `${paid && worth ? 'Together that' : 'That'} is ${usd(each)} for each proven ${unit}.` : ''].filter(Boolean).join(' '),
+  usedFor: 'What the tokens were used for',
+  activity: (name) => ACTIVITIES[name] ?? name,
+
+  forMe: 'Does it wait for me?',
+  waitsForMe: (n, past) => (n ? `${n === 1 ? (past ? 'One question waited' : 'One question waits') : `${say(n)} questions ${past ? 'waited' : 'wait'}`} for you.` : `Nothing ${past ? 'waited' : 'waits'} for you.`),
+  notAsked: (days) => `In the last ${say(days)} days no agent asked you anything.`,
+  waitedLabel: 'How long something waited for you on each day',
+  nothing: 'nothing',
+
+  pile: 'Where does work pile up?',
+  piles: (l, unit) => {
+    const parts = [[l.work, 'in work'], [l.review, 'in review'], [l.built, l.built === 1 ? 'waits for its proof' : 'wait for their proof']].filter(([n]) => n > 0).map(([n, where]) => `${say(n)} ${where}`);
+    const begun = l.work + l.review + l.built;
+    return `${begun ? `${many(begun, unit)} ${begun === 1 ? 'is' : 'are'} begun and not proven: ${listed(parts)}.` : 'Nothing is begun and not proven.'} A band that grows wider is a queue.`;
+  },
+  flow: (unit) => `How many ${unit}s stood where at each moment: proven, waiting for proof, in work and not begun`,
+  whereItStands: 'How much stands where',
+  bands: [['Proven', ['proven']], ['Waits for proof', ['built']], ['In work', ['work', 'review']], ['Not begun', ['ready']]],
+
+  whoDid: 'Who worked on what?',
+  laneSays: (whole, folded) => `${whole ? 'Since the beginning' : 'In these 7 days'}. A bar is the time in which an agent had a ticket in work; tap ${folded ? 'an agent to see its tickets' : 'it to open the ticket'}. Blue is still in work.`,
+  noLanes: 'Of this time the log names no agent that had a ticket in work.',
+  lanes: 'Which agent had which ticket in work, and when',
+  hadIt: (b, time) => `${named(b, b.number)}, ${time}${b.open ? ', still in work' : ''}`,
+  handed: (all) => {
+    const times = (n) => (n === 1 ? 'once' : `${say(n)} times`), because = (why) => HANDED[why] ?? 'for another reason';
+    const n = all.reduce((sum, [, n]) => sum + n, 0);
+    return `${n === 1 ? 'A ticket' : 'Tickets'} went over to another agent ${times(n)}${all.length === 1 ? `, ${because(all[0][0])}` : `: ${listed(all.map(([why, n]) => `${times(n)} ${because(why)}`))}`}.`;
+  },
+
+  howLong: 'How long does a ticket take?',
+  tookSays: (n, done) => `From the moment somebody began until its last proof, counted from ${done === 1 ? 'the one proven ticket' : `${n === done ? `all ${say(n)}` : `${say(n)} of ${say(done)}`} proven tickets`}${n < done ? '. Of the others nobody saw the beginning' : ''}.`,
+  tookLabel: 'How many tickets took how long',
+  spans: [[3600, 'Up to 1 hour'], [14_400, '1 to 4 hours'], [28_800, '4 to 8 hours'], [86_400, '8 to 24 hours'], [172_800, '1 to 2 days'], [259_200, '2 to 3 days'], [604_800, '3 to 7 days'], [0, 'More than 7 days']],
+  sizesSay: (right) => `${right ? 'Bigger tickets take longer here, so their sizes say something about the time.' : 'A bigger ticket does not always take longer here, so the sizes say little about the time.'} Half of each size was proven within this time:`,
+  sizesLabel: 'Within what time half of the tickets of each size were proven',
+
+  atWork: (n, all) => `${say(n)} of ${many(all, 'agent')} ${n === 1 ? 'is' : 'are'} at work.`,
+  copyLink: 'Copy the link',
+  copied: 'Copied',
+  notCopied: 'Take it from the address of this page',
 
   // What happened at a moment. `t` is the ticket, `s` how it stood from then on.
   happened: (e, t, s) => {
@@ -125,14 +241,20 @@ export default {
   past: 'Earlier moment',
   pastBar: (at) => DATE.format(at),
   pastReadOnly: 'You look at the past. Nothing changes in it.',
-  onlyNow: 'What the agents do, say and cost is shown as it is now.',
+  onlyNow: 'Team, Library and the conversations show now.',
   backToNow: 'Back to now',
+  nothingActs: 'Nothing can be changed at an earlier moment. “Back to now” leads back.',
+  notDrawnThen: 'This moment could not be shown',
+  notDrawn: 'This page could not be shown',
+  notDrawnWhy: (error) => `Agenity made a mistake while it drew it: ${error}`,
 
   // In work, and the board as it was
   inWorkNow: 'In work now',
   inWorkThen: 'In work then',
   nobody: 'Nothing was in work.',
   since: (who, ms) => [who, `for ${long(ms)}`].filter(Boolean).join(', '),
+  /** What stands in a column of the board: the points that somebody has said, and how many tickets have none. */
+  sum: (points, unsized) => [points || !unsized ? many(points, 'point') : '', unsized ? `${say(unsized)} without a size` : ''].filter(Boolean).join(', '),
   size: (s) => (s.guessed ? 'no size yet' : many(s.points, 'point')),
   cameBack: (n) => (n === 1 ? 'came back once' : `came back ${say(n)} times`),
   boardThen: (at) => `The board on ${DATE.format(at)}`,
@@ -153,12 +275,12 @@ export default {
   noTickets: ['No tickets yet', 'The Tech Lead makes them when the work begins, and what is left stands here from then on.'],
 
   // The numbers
-  daily: (unit) => `Proven each day (${unit}s)`,
-  dailySays: (n, days, unit) => `${many(n, unit)} on ${many(days, 'day')}.`,
+  daily: 'How fast does it go?',
+  dailySays: (n, days, unit) => `${many(n, unit)} proven in ${many(days, 'day')}. A column under the line is a day on which more came back than was proven.`,
   dailyLabel: (unit) => `What was proven on each day, in ${unit}s`,
   provenOn: (day) => `proven on ${day}`,
   lostOn: (day) => `more came back on ${day} than was proven`,
   arrows: 'The arrow keys go from one day to the next.',
   table: 'The numbers as a table',
-  tableHead: ['Day', 'In all', 'Proven', 'Wait for proof', 'Left'],
+  tableHead: ['Day', 'In all', 'Proven', 'Wait for proof', 'Left', 'Tickets proven'],
 };

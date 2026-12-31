@@ -187,16 +187,20 @@ func TestAStartWithoutAWorkingSignInEndsBeforeAnythingListens(t *testing.T) {
 		says  []string
 	}{
 		"oidc": {
-			env:  []string{"CHEPHERD_AUTH_MODE=oidc", "CHEPHERD_OIDC_ISSUER=https://issuer.example"},
-			says: []string{"oidc", "sign-in gate", "CHEPHERD_AUTH_MODE=none"},
+			env:  []string{"CHEPHERD_AUTH_MODE=oidc", "CHEPHERD_OIDC_ISSUER=https://issuer.example"}, // for whom was not said
+			says: []string{"oidc", "AGENITY_OIDC_AUDIENCE"},
 		},
 		"oidc without an issuer": {
-			env:  []string{"CHEPHERD_AUTH_MODE=oidc"},
-			says: []string{"oidc", "sign-in gate", "CHEPHERD_AUTH_MODE=none"},
+			env:  []string{"CHEPHERD_AUTH_MODE=oidc", "CHEPHERD_OIDC_AUDIENCE=gate"},
+			says: []string{"oidc", "AGENITY_OIDC_ISSUER"},
+		},
+		"the issuer over plain http": {
+			env:  []string{"CHEPHERD_AUTH_MODE=oidc", "CHEPHERD_OIDC_ISSUER=http://issuer.example", "CHEPHERD_OIDC_AUDIENCE=gate"},
+			says: []string{"AGENITY_OIDC_ISSUER", "https://"},
 		},
 		"the preset enterprise": {
 			env:  []string{"CHEPHERD_PROFILE=enterprise"},
-			says: []string{"enterprise", "sign-in gate", "CHEPHERD_AUTH_MODE=none"},
+			says: []string{"enterprise", "AGENITY_OIDC_ISSUER", "AGENITY_OIDC_AUDIENCE"},
 		},
 		"an unknown word": {
 			env:  []string{"AGENITY_AUTH_MODE=off"},

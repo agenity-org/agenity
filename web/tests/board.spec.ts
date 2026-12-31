@@ -79,12 +79,16 @@ async function open(page: Page, { theme = 'light', where = '' } = {}) {
 const board = (page: Page) => page.getByTestId('board');
 const column = (page: Page, id: string) => page.locator(`[data-column="${id}"]`);
 const card = (page: Page, number: number) => page.locator(`[data-ticket="${number}"]`);
+/** What stands under the name of a column. */
+const head = (page: Page, id = '') => page.locator(`[data-column${id && `="${id}"`}] .head p`);
 const sheet = (page: Page, name?: string) => page.getByRole('dialog', name ? { name } : {});
 
 test('each column says what is in it and how many points that is, and what waits for the person stands out', async ({ page }) => {
   bakery();
   await open(page);
-  await expect(board(page).getByRole('heading', { level: 3 })).toHaveText(['Wishes 5', 'Ready 10', 'In work 8', 'Waits for proof 11', 'Proven 8']); // nothing is set aside, so nothing says so
+  await expect(board(page).getByRole('heading', { level: 3 })).toHaveText(['Wishes', 'Ready', 'In work', 'Waits for proof', 'Proven']); // nothing is set aside, so nothing says so
+  // A number says what it counts, and a ticket without a size has none that looks like one.
+  await expect(head(page)).toHaveText(['1 without a size', '10 points', '8 points', '11 points', '8 points']);
   await expect(board(page).getByRole('region', { name: 'Waits for proof, 11 points in 2 tickets' })).toBeVisible();
   await expect(card(page, 7)).toContainText('Waits for you');
   await expect(card(page, 6)).toContainText('eyes looks whether it works');
@@ -107,7 +111,7 @@ test('news of the daemon stands on the board without a hand', async ({ page }) =
   Object.assign(api.board.cards.find((c: any) => c.number === 9), { column: 'built', agent: undefined });
   for (let i = 0; i < 20; i++) api.courseNews(); // news comes in heaps
   await expect(column(page, 'built').locator('[data-ticket="9"]')).toBeVisible();
-  await expect(column(page, 'work').getByRole('heading')).toHaveText('In work 3');
+  await expect(head(page, 'work')).toHaveText('3 points');
   await page.waitForTimeout(700);
   expect(api.calls.filter((c) => c === 'GET /api/v1/kanban').length - before).toBeLessThanOrEqual(2);
 });
@@ -120,8 +124,8 @@ test('a ticket is moved by hand: it lies there at once, and a refusal brings it 
   await open(page);
   await card(page, 11).dragTo(column(page, 'work'));
   await expect(column(page, 'work').locator('[data-ticket="11"]')).toContainText('Is being moved'); // the daemon has not answered yet
-  await expect(column(page, 'work').getByRole('heading')).toHaveText('In work 16');
-  await expect(column(page, 'ready').getByRole('heading')).toHaveText('Ready 2');
+  await expect(head(page, 'work')).toHaveText('16 points');
+  await expect(head(page, 'ready')).toHaveText('2 points');
   go();
   await expect(page.getByRole('status').filter({ hasText: '“Pay with a card” lies under “In work” now.' })).toBeVisible();
   await expect(card(page, 11)).not.toContainText('Is being moved');
@@ -174,22 +178,41 @@ test('the keyboard alone moves a ticket, opens it and comes back to it', async (
   await expect(card(page, 9)).toBeFocused();
 });
 
+test('no short word is parted on a card, however narrow it is', async ({ page }) => {
+  bakery();
+  api.board.cards.push(ticket(20, 'Look after the order after a week, or after two', 'ready'));
+  await open(page);
+  for (const width of [761, 800, 860, 940, 1020, 1100, 1240, 1300, 1360]) {
+    await page.setViewportSize({ width, height: 860 });
+    const parted = await card(page, 20).evaluate((e) => {
+      const all: string[] = [], walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const m of n.textContent!.matchAll(/[A-Za-z]+/g)) {
+        const r = document.createRange();
+        r.setStart(n, m.index!); r.setEnd(n, m.index! + m[0].length);
+        if (r.getClientRects().length > 1) all.push(m[0]);
+      }
+      return all;
+    });
+    expect(parted, `${width} wide`).toEqual([]);
+  }
+});
+
 test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   bakery();
   await open(page);
   await card(page, 7).click();
   const it = sheet(page, 'Order bread and choose a time');
-  await expect(it).toContainText('Ticket 7, story, 8 points');
+  await expect(it).toContainText('Ticket 7 of bakery, story, 8 points');
   await expect(it).toContainText('Proven when: A guest orders a bread on their phone, and the bakery sees the order with its time.');
   await expect(it).toContainText('What proves a story: Somebody has used it as the one it is made for, and it worked.');
-  await expect(it.getByTestId('ticket-ask')).toContainText('lead asks you to look whether it works.');
+  await expect(it.getByTestId('ticket-ask')).toContainText('Tech Lead asks you to look whether it works.');
   await expect(it.getByTestId('ticket-ask').locator('strong, b').filter({ hasText: 'on your phone' })).toBeVisible();
   await expect(it).toContainText('It is in. Nobody who did not build it has seen it work yet, so its points do not count. It came back once.');
   // What is drawn is also said, for who does not see it.
-  await expect(it.locator('.heard').first()).toHaveText('Done: Wish, Ready, In work, Checks, Second reader, Merged. Now: Proven.');
+  await expect(it.locator('.heard').first()).toHaveText('Done: Wish, Ready, In work, Checks, Second reader, Merged. Now: Waits for proof.');
   await it.getByText('Each step with its time').click();
   await expect(it.getByRole('listitem').filter({ hasText: 'It came back from its review' })).toContainText('28 Dec');
-  await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('lead, Some Model');
+  await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('Tech Lead, Some Model');
   await expect(it).toContainText('GPT 5.5, 930 thousand tokens, begun Mon 28 Dec, 13:00');
   await expect(it).toContainText('building: 730 thousand, repairing: 200 thousand');
   await expect(it).toContainText('Some Model, 61 thousand tokens, looked at it Mon 28 Dec, 19:30');
@@ -203,6 +226,37 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await it.getByRole('button', { name: '4 messages in the team room name it' }).click();
   await expect(sheet(page)).toHaveCount(0);
   await expect(page.getByText('Only what names #7')).toBeVisible();
+});
+
+// Seven boxes without a name say nothing to who sees them for the first time.
+test('the sheet names the step where a ticket is and the next one, and only steps that its project has', async ({ page }) => {
+  bakery();
+  const names = async (number: number) => {
+    await open(page, { where: `?project=bakery#/ticket/${number}` });
+    const it = sheet(page), way = it.locator('.way');
+    await expect(way.locator('p')).toBeVisible();
+    const words = (await way.locator('p').innerText()).replace(/\s+/g, ' ');
+    // The name stands under the box that it belongs to.
+    const [box, name, whole] = await Promise.all([way.locator('i').nth(await way.evaluate((w) => Math.max(0, [...w.querySelectorAll('i')].findIndex((i) => i.classList.contains('now'))))).boundingBox(), way.locator('b').boundingBox(), way.boundingBox()]);
+    expect(name!.x + name!.width).toBeLessThanOrEqual(whole!.x + whole!.width + 1);
+    if (await way.locator('.now').count()) expect(name!.x).toBeLessThan(box!.x + box!.width), expect(name!.x + name!.width).toBeGreaterThan(box!.x);
+    return [words, await way.locator('i').count()];
+  };
+  for (const width of [390, 1360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(() => names(12)).toEqual(['Wish then Ready', 7]);
+    await expect.poll(() => names(9)).toEqual(['In work then Checks', 7]);
+    await expect.poll(() => names(8)).toEqual(['Second reader then Merged', 7]);
+    await expect.poll(() => names(7)).toEqual(['Waits for proof', 7]);
+    await expect.poll(() => names(2)).toEqual(['Proven', 7]);
+  }
+  // A project in which nobody runs checks and nobody merges.
+  for (const n of [8, 9]) api.sheets[n] = { ...api.sheets[n], steps: ['wishes', 'ready', 'work', 'proven'] };
+  await expect.poll(() => names(9)).toEqual(['In work then Proven', 4]);
+  await expect(sheet(page).locator('.heard').first()).toHaveText('Done: Wish, Ready. Now: In work. Next: Proven.');
+  await expect.poll(() => names(8)).toEqual(['Waits for proof', 4]);
+  await expect(sheet(page)).toContainText('Whoever built it has handed it in. ');
+  await expect(sheet(page)).not.toContainText('somebody else reads it');
 });
 
 test('the proofs stand there with who saw what, and the picture', async ({ page }) => {
@@ -257,6 +311,20 @@ test('the person says that it works, or what they saw when it does not', async (
   await it.getByRole('button', { name: 'Send it back' }).click();
   await expect(it.getByRole('alert')).toContainText('GitHub does not answer now.');
   await expect(it.getByLabel('What did you see?')).toHaveValue('No mail came.');
+});
+
+test('what a person has seen is "you" only where there is one', async ({ page }) => {
+  bakery();
+  api.sheets[3] = { proofs: [{ id: 'own:3:a', at: at(28, 9), by: { person: true }, passed: true, how: 'person', words: 'I stood at the door.' }], way: [{ step: 'proven', at: at(28, 9), by: { person: true }, how: 'person' }], hands: [{ person: true, built: true, since: at(28, 8), until: at(28, 9) }] };
+  await open(page, { where: '?project=bakery#/ticket/3' });
+  const it = sheet(page, 'The door says when it is open');
+  await expect(it).toContainText('by you');
+  await expect(it).not.toContainText('one of you');
+  api.sheets[3].several = true; // the log says only that it was a person
+  await page.reload();
+  await expect(it).toContainText('by one of you');
+  await expect(it).not.toContainText('by you');
+  await expect(it.getByRole('listitem').filter({ hasText: 'begun Mon 28 Dec' })).toContainText('one of you');
 });
 
 test('a ticket has an address: it opens there, and the way back leads to where one was', async ({ page }) => {
@@ -398,6 +466,40 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
   }
 }
 
+// What waits for the person, and what is proven, is never out of sight.
+test('all five columns stand side by side from a tablet on', async ({ page }) => {
+  bakery();
+  for (const width of [720, 960, 1100, 1240, 1280, 1360, 1600]) {
+    await page.setViewportSize({ width, height: 860 });
+    await open(page);
+    await expect(column(page, 'proven').getByTestId('ticket-card').first()).toBeVisible();
+    const cut = await page.getByTestId('board').evaluate((all) => {
+      const room = all.getBoundingClientRect();
+      const out = [...all.querySelectorAll('[data-column]')].filter((c) => { const b = c.getBoundingClientRect(); return b.left < room.left || b.right > room.right + 0.5; }).map((c) => (c as HTMLElement).dataset.column);
+      const words = [...all.querySelectorAll('[data-column] .head h3, .card, .card .line')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent);
+      return [...out, ...words];
+    });
+    expect(cut, `${width} wide`).toEqual([]);
+  }
+});
+
+test('a phone opens the board where something waits for the person, and stays where they go', async ({ page }) => {
+  bakery();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await expect(card(page, 7)).toBeInViewport({ ratio: 1 });
+  await board(page).locator('.board').evaluate((b) => { b.scrollLeft = 0; });
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+  Object.assign(api.board.cards.find((c: any) => c.number === 8), { column: 'built', asked: 'person' }); // one more, while they read
+  api.courseNews();
+  await expect(column(page, 'built').locator('[data-ticket="8"]')).toBeAttached();
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+
+  for (const c of api.board.cards) if (c.asked === 'person') delete c.asked; // nothing waits
+  await open(page);
+  await expect(card(page, 12)).toBeInViewport({ ratio: 1 });
+});
+
 test('500 tickets: how fast they stand, and how many pictures while a card is dragged', async ({ browser }, info) => {
   bakery();
   api.board.cards = Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'ready', 'work', 'built', 'proven', 'proven', 'proven', 'proven', 'proven'][i % 10], { points: [1, 2, 3, 5, 8][i % 5] }));
@@ -412,7 +514,7 @@ test('500 tickets: how fast they stand, and how many pictures while a card is dr
     return performance.now() - from;
   });
   await expect(column(page, 'proven')).toContainText('150 older ones are not shown.');
-  await expect(column(page, 'proven').getByRole('heading')).toHaveText(/^Proven \d+$/);
+  await expect(head(page, 'proven')).toHaveText('950 points');
 
   // A card in the hand, over one column after the other.
   const from = (await card(page, 4).boundingBox())!;

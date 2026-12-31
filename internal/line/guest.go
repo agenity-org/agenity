@@ -104,13 +104,7 @@ func (g *Guest) Run(ctx context.Context) error {
 
 	dial := g.Dial
 	if dial == nil {
-		dial = func(ctx context.Context) (net.Conn, error) {
-			c, _, err := websocket.Dial(ctx, g.Door.To, &websocket.DialOptions{CompressionMode: websocket.CompressionDisabled})
-			if err != nil {
-				return nil, err
-			}
-			return netConn(c), nil
-		}
+		dial = func(ctx context.Context) (net.Conn, error) { return Dial(ctx, g.Door.To) }
 	}
 	long := first(g.Patience, 12*time.Hour)
 	patience, came := min(long, first(g.Arrive, 90*time.Second)), false
@@ -131,6 +125,9 @@ func (g *Guest) Run(ctx context.Context) error {
 				}
 				return ErrRefused
 			}
+			if no == 1 { // however long it was away: it says no more, or it is an end
+				pause = firstPause
+			}
 			g.say("%v", err)
 		default:
 			no = 0
@@ -149,6 +146,15 @@ func (g *Guest) Run(ctx context.Context) error {
 		}
 		pause = min(pause*2, mostPause)
 	}
+}
+
+// Dial opens a WebSocket for a line.
+func Dial(ctx context.Context, to string) (net.Conn, error) {
+	c, _, err := websocket.Dial(ctx, to, &websocket.DialOptions{CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		return nil, err
+	}
+	return netConn(c), nil
 }
 
 // unreached says for people why no line came about. It is read outside of the container, and no

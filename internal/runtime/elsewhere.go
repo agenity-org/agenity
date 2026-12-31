@@ -96,6 +96,8 @@ type elsewhere struct {
 	places map[string]FarPlace // by the ID in the register
 	runs   map[string]*farRun  // by its ID
 	offers map[string]*offer   // by place
+	ended  map[string]bool     // the runs that this Agenity has given up, by their ID
+	read   bool                // LoadAgents has read whose containers there are
 	pace   farPace
 }
 
@@ -151,7 +153,7 @@ func (r *Runtime) farName() string {
 // RunElsewhere lets agents run in other places too. It is called before LoadAgents.
 func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 	r.mu.Lock()
-	r.far = elsewhere{host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute, 2 * time.Minute}}
+	r.far = elsewhere{host: host, places: all, runs: map[string]*farRun{}, offers: map[string]*offer{}, ended: map[string]bool{}, pace: farPace{15 * time.Minute, 5 * time.Second, time.Minute, 2 * time.Minute}}
 	r.mu.Unlock()
 	host.OnKey = r.farKey
 	host.OnRefused = func(id, why string) {
@@ -162,6 +164,30 @@ func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 			run.turned = why
 		}
 	}
+	// The agents come back one after the other, and each takes some seconds. The containers of the
+	// last ones wait for that, and lose nothing.
+	host.Later = func(id string) bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, d := range r.desired {
+			if d.far != nil && d.far.ID == id {
+				return d.far.Key != "" && !d.stopped
+			}
+		}
+		return !r.far.ended[id] && !r.knowsAllLocked()
+	}
+}
+
+// knowsAllLocked says whether a container that belongs to no agent here belongs to nobody. It can be
+// that of an agent when the agents could not be read, or one of them. Whoever does not know that turns
+// no container away and stops none: it would end with all that was not pushed.
+func (r *Runtime) knowsAllLocked() bool {
+	for _, d := range r.desired {
+		if d.unread {
+			return false
+		}
+	}
+	return r.far.read
 }
 
 // TidyPlaces stops what an earlier Agenity has left in the places and nobody knows any more: it
@@ -203,9 +229,15 @@ func (r *Runtime) sweep(place string) {
 	for _, run := range r.far.runs { // also those that are being stopped
 		known[run.ID], known[run.At] = true, true
 	}
+	all := r.knowsAllLocked()
 	r.mu.Unlock()
 	for _, s := range there {
-		if strings.HasPrefix(s.Name, r.farName()) && !known[s.ID] && !s.State.Over() {
+		if !strings.HasPrefix(s.Name, r.farName()) || known[s.ID] || s.State.Over() {
+			continue
+		}
+		if !all {
+			fmt.Fprintf(os.Stderr, "[agenity-elsewhere] %s in the place %s goes on: nobody knows whose it is until all agents can be read\n", s.Name, place)
+		} else {
 			fmt.Fprintf(os.Stderr, "[agenity-elsewhere] stops %s in the place %s: no agent belongs to it\n", s.Name, place)
 			if err := at.Stop(ctx, s.ID); err != nil {
 				fmt.Fprintf(os.Stderr, "[agenity-elsewhere] %s in the place %s still runs: %v\n", s.Name, place, err)
@@ -328,7 +360,7 @@ func (r *Runtime) checkFar(ctx context.Context, spec *SpawnSpec) (FarPlace, plac
 		return place, order, fmt.Errorf("%s needs its key beside it, and no key of a person goes to another computer. It runs in this installation only. Elsewhere run OpenCode and Claude Code", cmp.Or(program.Name, spec.AgentSlug))
 	}
 	if program.AnySource {
-		runs := cmp.Or(r.modelOf(program, *spec), r.firstModel(program))
+		runs := cmp.Or(r.modelOf(program, *spec), r.firstModel(program, spec.order()))
 		if source, ok := sourceOf(program, runs); !ok || !r.gated(program, source, *spec) {
 			return place, order, fmt.Errorf("%w for the model of this agent. On another computer an agent reaches its model only through Agenity, so Agenity needs the key. Add one under Accounts", ErrNoKey)
 		}
@@ -437,7 +469,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 		run.Branch = r.farBranchLocked(run, d.place)
 	}
 	d.far, r.far.runs[run.ID] = run, run
-	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program))
+	spec.runsOn = cmp.Or(r.modelOf(program, spec), r.firstModel(program, spec.order()))
 	d.runsOn = spec.runsOn
 	_ = r.saveLocked(d) // before the order: else nobody knows whose it is when Agenity ends now
 	r.mu.Unlock()
@@ -545,12 +577,24 @@ func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
 // firstAccount is the account of agents in the cluster where Agenity itself has none.
 const firstAccount = "claude"
 
+// firstAccountOf is that account of one person: a sign-in there is theirs, and no agent of somebody else finds it.
+func firstAccountOf(person string) string {
+	if person == "" {
+		return firstAccount
+	}
+	return firstAccount + "-" + person
+}
+
 // accountThere chooses the account of an agent whose place has folders of its own for them. It is
 // that of an agent here, but whether somebody is signed in to it here says nothing about there, so
 // nobody waits for that: the first agent of an account asks for a sign-in in its terminal.
 func (r *Runtime) accountThere(spec *SpawnSpec) error {
 	named := func(id string) bool { return id != "" && id != hostAccount && places.IsSignIn(id) }
-	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == firstAccount || r.hasAccount(want)) {
+	if err := r.onlyTheirs(spec); err != nil {
+		return err
+	}
+	mine := firstAccountOf(spec.For)
+	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == mine || r.hasAccount(want)) {
 		spec.account = want
 		return nil
 	}
@@ -558,7 +602,7 @@ func (r *Runtime) accountThere(spec *SpawnSpec) error {
 		return err
 	}
 	if !named(spec.account) { // nobody is signed in here, or to this computer only
-		spec.account = firstAccount
+		spec.account = mine
 	}
 	return nil
 }
@@ -1115,7 +1159,7 @@ func (r *Runtime) payPlace(run *farRun) {
 	r.mu.Unlock()
 	if spent != nil {
 		r.tell("agent_money_used_up", fmt.Sprintf("agent %q is stopped, because its computer costs money: %v", name, spent))
-		go func() { _ = r.StopAndKeep("runtime", name) }()
+		go func() { _ = r.StopAndKeep(itDoes, name) }()
 	}
 }
 
@@ -1168,6 +1212,9 @@ func (r *Runtime) endFar(run *farRun) error {
 }
 
 func (r *Runtime) stopRun(run *farRun) error {
+	r.mu.Lock()
+	r.far.ended[run.ID] = true
+	r.mu.Unlock()
 	r.far.host.Drop(run.ID)
 	stop := func() error {
 		if run.At == "" {

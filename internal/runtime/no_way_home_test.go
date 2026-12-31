@@ -32,8 +32,25 @@ func (a *afar) hearsOf(name, what string) (lines []string) {
 	return lines
 }
 
-// Nobody listens where the container calls home. It ends soon, and the terminal, the list and
-// whoever started the agent say why.
+// readsOnce is that the person reads once in the inbox and in the chat of ada why it did not begin.
+func (a *afar) readsOnce(r *Runtime, why string) {
+	a.t.Helper()
+	until(a.t, "the chat says why", func() bool { says, _ := r.Ended("ada"); return strings.Contains(says, why) })
+	var reads []string
+	r.mu.Lock()
+	for _, e := range r.humanInbox {
+		if strings.Contains(e.Body, `"ada"`) {
+			reads = append(reads, e.Body)
+		}
+	}
+	r.mu.Unlock()
+	if len(reads) != 1 || !strings.HasPrefix(reads[0], `[failure] agent "ada" did not begin. `) || !strings.Contains(reads[0], why) {
+		a.t.Errorf("the person reads %q", reads)
+	}
+}
+
+// Nobody listens where the container calls home. It ends soon, and the terminal, the list, the
+// person and whoever started the agent hear why.
 func TestAContainerThatFindsNobodySaysWhy(t *testing.T) {
 	a := newAfar(t)
 	r := a.daemon()
@@ -53,6 +70,7 @@ func TestAContainerThatFindsNobodySaysWhy(t *testing.T) {
 		t.Errorf("the lead hears %q", got)
 	}
 	until(t, "the list says that it ended", func() bool { info := infoOf(r, "ada"); return info != nil && info.Exited })
+	a.readsOnce(r, why)
 }
 
 // A container runs, and nothing of it arrives: that is said after two minutes and not after a
@@ -85,6 +103,7 @@ func TestAContainerThatNobodyHearsIsSaid(t *testing.T) {
 			if got := a.hearsOf(boss, `"ada"`); len(got) != 1 || !strings.Contains(got[0], `"ada" has not begun, so do not wait for it. Its container runs`) || !strings.Contains(got[0], c.want+" It goes on trying until ") {
 				t.Errorf("the lead hears %q", got)
 			}
+			a.readsOnce(r, c.want)
 		})
 	}
 }
@@ -104,7 +123,7 @@ func TestAPlaceThatCannotReachAgenityIsNotReady(t *testing.T) {
 	if len(a.there.orders) != 0 {
 		t.Errorf("%d containers were ordered", len(a.there.orders))
 	}
-	for _, p := range r.Choices().Places {
+	for _, p := range r.Choices(Order{}).Places {
 		if p.ID == "kubernetes" && (p.Ready || p.Missing != deaf) {
 			t.Errorf("the page says %+v", p)
 		}

@@ -179,7 +179,7 @@ func TestTheKeyOfAModel(t *testing.T) {
 	for _, picked := range []string{"", "mine", "other"} {
 		pick.ClaudeTokenID = picked
 		s, _ := sourceOf(register.Program{Speaks: []string{register.OpenAIChat}, AnySource: true}, pick.StatSheet.ModelTier)
-		if _, _, err := startsWith(t, r, home, pick); err != nil || r.gateKey(s, picked) != "k-mine" {
+		if _, _, err := startsWith(t, r, home, pick); err != nil || r.gateKey(s, picked, Order{}) != "k-mine" {
 			t.Errorf("with %q picked: %v", picked, err)
 		}
 	}
@@ -213,30 +213,30 @@ func TestTheKeyOfTheInstallation(t *testing.T) {
 	write(t, filepath.Join(dir, "key"), "k-house\n")
 	program, _ := register.Current().Program("opencode")
 	s, _ := sourceOf(program, "house/big")
-	c := r.Choices().ForAgents()
+	c := r.Choices(Order{}).ForAgents()
 	if len(c.Providers) != 1 || c.Providers[0].ID != "house" || c.Providers[0].Accounts[0].ID != "installation:house-api" || len(c.Programs) != 1 {
 		t.Errorf("a lead hears: %+v", c)
 	}
-	if got := r.firstModel(program); got != "house/big" {
+	if got := r.firstModel(program, Order{}); got != "house/big" {
 		t.Errorf("an agent for which nobody chose a model gets %q", got)
 	}
 	for _, picked := range []string{"", "installation:house-api"} {
 		spec.ClaudeTokenID = picked
 		got, _, err := startsWith(t, r, home, spec)
-		if err != nil || r.gateKey(s, picked) != "k-house" || strings.Contains(strings.Join(got.Env, " "), "k-house") {
+		if err != nil || r.gateKey(s, picked, Order{}) != "k-house" || strings.Contains(strings.Join(got.Env, " "), "k-house") {
 			t.Errorf("with %q picked: %v, the agent has %v", picked, err, got.Env)
 		}
 	}
 	r.SetVault(&fakeVault{creds: map[string]fakeCred{"mine": {meta: VaultCredMeta{ID: "mine", Provider: "house-api"}, value: "k-mine"}}})
 	for picked, want := range map[string]string{"": "k-mine", "mine": "k-mine", "installation:house-api": "k-house"} {
-		if got := r.gateKey(s, picked); got != want {
+		if got := r.gateKey(s, picked, Order{}); got != want {
 			t.Errorf("with a stored key and %q picked: %q", picked, got)
 		}
 	}
 	if err := os.Remove(filepath.Join(dir, "key")); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.keyFor("house-api", "installation:house-api"); got != "" {
+	if got := r.keyFor("house-api", "installation:house-api", Order{}); got != "" {
 		t.Errorf("its file is gone, and the key is %q", got)
 	}
 }

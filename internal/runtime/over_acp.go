@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -40,8 +41,8 @@ const inItsBox = "it may do that in its own box"
 // Spoken is what the conversations need of others.
 type Spoken struct {
 	Log persistence.ConversationRepository
-	// Person brings what a person writes in the terminal of an agent to it, as from the chat.
-	Person func(agent, text string) error
+	// Person brings what a person writes in the terminal of an agent to it, as from the chat. person is who, by their ID.
+	Person func(agent, person, text string) error
 	// Again brings a message to its agent that is stored already.
 	Again func(message string) error
 }
@@ -76,7 +77,8 @@ type spoke struct {
 	ready   chan struct{} // closed when it takes messages
 	begun   sync.Once
 	halt    atomic.Pointer[Halt]
-	words   string // the last ones of a turn whose helpers still work
+	words   string                 // the last ones of a turn whose helpers still work
+	typist  atomic.Pointer[string] // the person who has pressed Enter in its terminal last
 }
 
 // overOf is the conversation of a session, nil when that is in its terminal.
@@ -279,14 +281,40 @@ func (r *Runtime) saysOver(session, text string) bool {
 	return over
 }
 
-// wholeMessage is a message as a program reads it that gets all of it at once.
-func wholeMessage(id, from, text string) string {
+// says is tells for a message to an agent, with what agenity.get_task says beside one.
+//
+// An agent that is not spoken with hears nothing without that tool, and beside its answer stands what the person wants
+// (see CardFor). This one hears the message at once. The card may not come with it: the conversation is in the database and
+// in the folder of the agent, and the card may be in neither (docs/adr/0042). So the message says to fetch it first.
+func (r *Runtime) says(session, id string, msg a2a.Message, text string) (over bool, err error) {
+	o := r.overOf(session)
+	if o == nil {
+		return false, nil
+	}
+	from, name := cmp.Or(msg.From, "daemon"), ""
+	if IsPerson(from) {
+		r.takesPart(o.by, msg.Person) // before the look at the card: it can be the reason for a new one
+		name = r.NameOfPerson(msg.Person)
+	}
+	whole := wholeMessage(id, from, name, text)
+	if r.card(o.by, false) != "" {
+		whole += fmt.Sprintf("\n\n[agenity] Before anything else, call agenity.get_task with taskID=%s: beside this message it gives you what you have to know "+
+			"about the person for whom you work.", id)
+	}
+	return r.tells(session, drive.Message{ID: id, From: from, Talk: msg.Talk, Person: msg.Person, Text: whole, Says: text})
+}
+
+// wholeMessage is a message as a program reads it that gets all of it at once. person is the name of who wrote it, when there are several.
+func wholeMessage(id, from, person, text string) string {
 	answer := fmt.Sprintf("Answer with agenity.send_to_session to %q when an answer is wanted.", from)
 	switch {
 	case from == "daemon": // nobody has that name
 		from, answer = "Agenity", "Agenity itself says that. Nobody waits for an answer."
 	case IsPerson(from):
 		answer = "This is the person. Your last words in this turn go to them as your answer."
+		if person != "" {
+			answer = fmt.Sprintf("This is %s, one of the people here. Your last words in this turn go to them as your answer.", person)
+		}
 	}
 	return fmt.Sprintf("[agenity-message %s from=%s] %s\n\n%s", id, from, answer, text)
 }
@@ -302,7 +330,11 @@ func (o *spoke) typed(text string) {
 	if o.r.spoken.Person == nil {
 		return
 	}
-	if err := o.r.spoken.Person(name, text); err != nil {
+	person := ""
+	if who := o.typist.Load(); who != nil {
+		person = *who
+	}
+	if err := o.r.spoken.Person(name, person, text); err != nil {
 		o.view.shows([]byte("\r\n" + err.Error() + "\r\n"))
 	}
 }
@@ -328,7 +360,7 @@ func (o *spoke) reacts(e drive.Event) bool {
 		r.TurnBegins(by)
 		if IsPerson(d.From) {
 			r.HeardPerson(by)
-			r.AnswersTo(by, d.Talk)
+			r.AnswersTo(by, d.Talk, d.Person)
 		} else if d.From != "" {
 			r.Heard(by, d.From)
 		}
@@ -454,7 +486,7 @@ func (o *spoke) unfit(why error) {
 	if d == nil {
 		return
 	}
-	info, err := r.restart(name, true, true)
+	info, err := r.restart(itDoes, name, true, true)
 	if err != nil && !errors.Is(err, ErrBusy) {
 		log.Printf("[agenity-acp] %s does not start in its terminal: %v", name, err)
 	}

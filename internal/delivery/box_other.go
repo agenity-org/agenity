@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -17,11 +16,17 @@ import (
 // are its own all the same.
 func WallsHere() Walls { return Walls{} }
 
+// freeOn is known on Linux alone.
+func freeOn(string) (int64, error) { return 0, errors.New("nobody says it here") }
+
 // ServeBox is BoxCommand: it runs the program, and ends all of its group with it.
-func ServeBox(_ []string, in io.Reader, says io.Writer) int {
-	code, err := outside(in)
+func ServeBox(args []string, in io.Reader, _, says io.Writer) int {
+	code, err := 0, errors.New("this is for a container, and those have Linux")
+	if len(args) == 0 {
+		code, err = outside(in)
+	}
 	if err != nil {
-		_, _ = fmt.Fprintln(says, "the box: "+err.Error())
+		_ = json.NewEncoder(says).Encode(ending{Fault: err.Error()})
 		return errNoBox
 	}
 	return code
@@ -44,7 +49,7 @@ func outside(in io.Reader) (int, error) {
 		return 0, errors.New("nothing to run")
 	}
 	cmd := exec.Command(spec.Run[0], spec.Run[1:]...)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = spec.Dir, spec.Env, os.Stdout, os.Stderr
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = spec.Dir, spec.Env, os.Stdout, os.Stdout
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return 0, err

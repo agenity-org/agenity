@@ -6,7 +6,7 @@
   import Rows from '../parts/Rows.svelte';
   import { go, stays, to } from '../lib/here.svelte.js';
   import { live } from '../lib/live.svelte.js';
-  import { choose, project } from '../lib/project.svelte.js';
+  import { choose, project, projectName } from '../lib/project.svelte.js';
   import { w } from '../words/index.js';
   import { newWork, withOthers } from './does.svelte.js';
   import Head from './Head.svelte';
@@ -18,7 +18,7 @@
   <div class="in">
     {#if project.all.length}
       <Rows label={f.projects}>
-        {#each project.all as name (name)}<Row title={name} more={f.agents(many(name))} current={name === project.now} onclick={() => { choose(name); go(to('state')); }} />{/each}
+        {#each project.all as name (name)}<Row title={projectName(name)} more={f.agents(many(name))} current={name === project.now} onclick={() => { choose(name); go(to('state')); }} />{/each}
       </Rows>
     {:else if live.known}<Empty title={f.noWork}>{f.noWorkWhy}</Empty>{/if}
     <section aria-labelledby="with-others">

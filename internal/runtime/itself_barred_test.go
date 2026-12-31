@@ -13,7 +13,7 @@ func refusedOn(t *testing.T, p *place, reason string) (r *Runtime, first, other 
 	r = itselfAt(t, p)
 	first = itselfOn(r)
 	r.HearsItself(Heard{Text: "Can you hear me?"})
-	hears := func() bool { r.keepItself(); return itselfOn(r) != "" && r.ItselfWorks() }
+	hears := func() bool { r.keepItself(); return itselfOn(r) != "" && r.ItselfWorks("") }
 	until(t, "it hears the person", hears)
 	r.NoAnswer(Caller{ID: itselfID, Name: Itself}, reason, "no")
 	until(t, "it hears the person on the other one", func() bool { return hears() && itselfOn(r) != first })
@@ -113,7 +113,7 @@ func TestAgenityItselfDoesNotGoBackToWhatClaudeRefuses(t *testing.T) {
 				t.Fatalf("there is no other one, and it runs on %q", on)
 			}
 			r.HearsItself(Heard{Text: "And now?"})
-			until(t, "it hears the person", func() bool { r.keepItself(); return r.ItselfWorks() })
+			until(t, "it hears the person", func() bool { r.keepItself(); return r.ItselfWorks("") })
 			r.EndsTurn(Caller{ID: itselfID, Name: Itself}, "Now it goes.")
 			if got := barred(r); len(got) != 0 {
 				t.Errorf("it has answered on %q, and the page says still that Claude does not let it", got)

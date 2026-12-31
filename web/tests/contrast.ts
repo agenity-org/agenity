@@ -3,13 +3,22 @@
 import type { Page } from '@playwright/test';
 
 export async function paleTexts(page: Page, root: string, least = 4.5): Promise<string[]> {
+  // What changes its colour with a short transition is measured when it is over.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   return page.evaluate(([root, least]) => {
     type C = [number, number, number, number];
+    const spot = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const parse = (v: string): C => {
       const n = (v.match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number);
       if (/^rgba?\(/.test(v)) return [n[0], n[1], n[2], n[3] ?? 1];
       if (v.startsWith('color(srgb ')) return [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1];
-      throw new Error('a colour this test cannot read: ' + v);
+      // Every other way to write a colour: the browser itself paints it.
+      if (!CSS.supports('color', v)) throw new Error('no colour: ' + v);
+      spot.clearRect(0, 0, 1, 1);
+      spot.fillStyle = v;
+      spot.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = spot.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
     };
     const over = (top: C, back: C, a = top[3]): C => [0, 1, 2].map((i) => top[i] * a + back[i] * (1 - a)).concat(1) as C;
     const light = (c: C) => [0, 1, 2].map((i) => { const x = c[i] / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; })

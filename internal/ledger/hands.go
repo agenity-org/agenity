@@ -28,6 +28,7 @@ func Hands(events []Event, ticket int) (all []Hand) {
 	builders := Builders(events, ticket)
 	list := once(events)
 	slices.SortFunc(list, before)
+	list = placed(list, ticket)
 	at := func(b By, when time.Time) *Hand {
 		if b.Agent == "" && !b.Person {
 			return nil
@@ -48,9 +49,6 @@ func Hands(events []Event, ticket int) (all []Hand) {
 		return &all[len(all)-1]
 	}
 	for _, e := range list {
-		if e.Ticket != ticket {
-			continue
-		}
 		switch e.Kind {
 		case WorkStarted, WorkSubmitted, ReviewPassed, ReviewReturned, ProofFailed:
 			at(e.By, e.At)
@@ -59,7 +57,7 @@ func Hands(events []Event, ticket int) (all []Hand) {
 				at(e.By, e.At)
 			}
 		case WorkHandedOver:
-			at(By{Agent: e.Data.To, Model: e.Data.ToModel}, e.At)
+			at(By{Agent: e.Data.To, ID: e.Data.ToID, Model: e.Data.ToModel}, e.At)
 		case TokensUsed:
 			h := at(e.By, e.At)
 			if h == nil {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ type (
 			Labels            map[string]string `json:"labels"`
 			Annotations       map[string]string `json:"annotations"`
 			DeletionTimestamp *time.Time        `json:"deletionTimestamp"`
+			Grace             int64             `json:"deletionGracePeriodSeconds"`
 		} `json:"metadata"`
 		Spec struct {
 			Containers []struct {
@@ -82,7 +84,30 @@ const (
 	claude       = homeFolder + "/.claude"
 	claudeMost   = "512Mi" // its settings and conversations, besides the sign-in
 	signIns      = "sign-in"
+
+	// The kinds of labelKind.
+	agent   = "agent"
+	program = "program" // one of the other images of the settings
+	job     = "job"     // see jobForm
+
+	// overDisk is how much more a job can write than it may, in MB. Its own first process ends the step
+	// that does it, and says so. The cluster, which ends all of the Pod, is the second one.
+	overDisk = 1 << 10
+
+	// silent is for how many seconds the cluster lets a Pod wait for a computer that does not answer.
+	// By itself it lets it wait for 300, and a person waits for the agent as long.
+	silent = 60
 )
+
+func kindOf(o places.Order) string {
+	switch {
+	case o.Job:
+		return job
+	case o.Image != "":
+		return program
+	}
+	return agent
+}
 
 // form is the one form that a Pod of this program has. From an order come the image out of the
 // list of the settings, the size, the arguments and the variables, and nothing else.
@@ -93,9 +118,9 @@ func (s *Settings) form(o places.Order) (object, error) {
 	if err := cmp.Or(o.Check(), places.OnKubernetes(o)); err != nil {
 		return nil, err
 	}
-	image, kind := o.Image, "program"
+	image, kind := o.Image, kindOf(o)
 	if image == "" {
-		image, kind = s.AgentImage, "agent"
+		image = s.AgentImage
 	} else if !slices.Contains(s.Images, image) {
 		return no(places.NotAllowed, "image", fmt.Sprintf("The settings of this installation do not have the image %q.", o.Image))
 	}
@@ -104,7 +129,9 @@ func (s *Settings) form(o places.Order) (object, error) {
 		return no(places.BadOrder, "cpus", fmt.Sprintf("This installation gives a program at most %d processors.", s.CPUs))
 	case s.MemoryMiB > 0 && o.MemoryMiB > s.MemoryMiB:
 		return no(places.BadOrder, "memory_mib", fmt.Sprintf("This installation gives a program at most %d MB of memory.", s.MemoryMiB))
-	case o.SignIn != "" && (s.SignIns == "" && !s.Accounts || kind != "agent"):
+	case kind == job && mebibytes(s.disk()) > 0 && o.DiskMiB > mebibytes(s.disk()):
+		return no(places.BadOrder, "disk_mib", fmt.Sprintf("This installation gives a program at most %s of disk space.", inWords(s.disk())))
+	case o.SignIn != "" && (s.SignIns == "" && !s.Accounts || kind != agent):
 		return no(places.NotAllowed, "sign_in", "This installation has no sign-in for this program.")
 	case o.Port < 0 || o.Port > 65535 || o.Port > 0 && o.Port < 1024:
 		return no(places.BadOrder, "port", "A program without the rights of root takes requests at a port from 1024 on.")
@@ -132,7 +159,7 @@ func (s *Settings) form(o places.Order) (object, error) {
 		"terminationMessagePolicy": "FallbackToLogsOnError", // see Pods.Log
 	}
 	volumes := []object{disk("workspace", s.disk()), disk("home", s.disk()), disk("tmp", s.disk())}
-	if kind == "agent" {
+	if kind == agent {
 		// A person signs in to Claude there. That stays in memory, and on no disk of a node.
 		container["volumeMounts"] = append(container["volumeMounts"].([]object), object{"name": "claude", "mountPath": claude})
 		volumes = append(volumes, object{"name": "claude", "emptyDir": object{"medium": "Memory", "sizeLimit": claudeMost}})
@@ -197,10 +224,19 @@ func (s *Settings) form(o places.Order) (object, error) {
 			{"topologyKey": "kubernetes.io/hostname", "labelSelector": object{"matchLabels": with}},
 		}}}
 	}
+	if o.SignIn == "" { // else no other computer can take it, and it goes on when that one is back
+		away := func(taint string) object {
+			return object{"key": "node.kubernetes.io/" + taint, "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": silent}
+		}
+		spec["tolerations"] = []object{away("unreachable"), away("not-ready")}
+	}
 	if o.SignIn != "" {
 		// Else the cluster opens every file of the volume for the group again at each start, also the
 		// sign-in, while the other Pods work with it.
 		spec["securityContext"].(object)["fsGroupChangePolicy"] = "OnRootMismatch"
+	}
+	if kind == job {
+		jobForm(o, spec, container)
 	}
 	if o.Processor != "" {
 		spec["nodeSelector"] = object{"kubernetes.io/arch": o.Processor}
@@ -226,6 +262,26 @@ func (s *Settings) form(o places.Order) (object, error) {
 	}, nil
 }
 
+// jobForm makes a job of the form: the same container as podman makes on a computer
+// (places.Podman), with no name server and, by the network policy for its label, nobody to reach but
+// the one port of Agenity where it calls.
+func jobForm(o places.Order, spec, container object) {
+	most := fmt.Sprintf("%dMi", o.DiskMiB+overDisk)
+	container["command"], container["workingDir"] = []string{places.JobProgram}, places.JobFolder
+	container["volumeMounts"] = []object{{"name": "home", "mountPath": places.JobFolder}, {"name": "tmp", "mountPath": "/tmp"}}
+	for _, of := range []string{"requests", "limits"} { // it gets a computer that has the room
+		container["resources"].(object)[of].(object)["ephemeral-storage"] = most
+	}
+	spec["volumes"] = []object{
+		{"name": "home", "emptyDir": object{"sizeLimit": most}},
+		{"name": "tmp", "emptyDir": object{"medium": "Memory", "sizeLimit": fmt.Sprintf("%dMi", places.JobTmp)}},
+	}
+	// It asks nobody for a name: a question for one is a way out too. Where Agenity is, it has as an
+	// address. Kubernetes wants one server, and there is none at this one.
+	spec["dnsPolicy"], spec["dnsConfig"] = "None", object{"nameservers": []string{"127.0.0.1"}}
+	spec["terminationGracePeriodSeconds"] = 1 // it has nothing to save
+}
+
 func (s *Settings) disk() string { return cmp.Or(s.Disk, "10Gi") }
 
 // why is what a container of the cluster waits for, in words for people.
@@ -238,9 +294,15 @@ var why = map[string]string{
 	"RunContainerError":          "The cluster cannot start the container.",
 }
 
+// tooMuch is what the kubelet says of a Pod over a limit of its own disk space.
+var tooMuch = regexp.MustCompile(`(?i)exceed\w* (the|its|total)\b.*limit`)
+
+const wentAway = "The computer of the cluster went away with it."
+
 // status is what a Pod says about its program.
 func (p *pod) status() places.Status {
 	s := places.Status{ID: p.Metadata.Labels[labelOrder], Name: p.Metadata.Annotations[noteName], State: places.Waiting, Runs: 1}
+	s.Job = p.Metadata.Labels[labelKind] == job
 	var in containerState
 	ready := false
 	if len(p.Status.ContainerStatuses) > 0 {
@@ -253,12 +315,16 @@ func (p *pod) status() places.Status {
 	scheduled := false
 	for _, c := range p.Status.Conditions {
 		moved = moved || c.Type == "DisruptionTarget" && c.Status == "True"
-		if c.Type == "PodScheduled" {
-			scheduled = c.Status == "True"
-			if !scheduled {
-				s.Reason = noNode(c.Message)
-			}
-		}
+		scheduled = scheduled || c.Type == "PodScheduled" && c.Status == "True"
+	}
+	if message := p.unplaced(); message != "" {
+		s.Reason = noNode(message, false)
+	}
+	// The cluster ends a Pod that has written more than it may, and one whose computer has no room any
+	// more. Only its words tell the two apart.
+	if p.Status.Reason == "Evicted" && tooMuch.MatchString(p.Status.Message) {
+		s.State, s.Disk, s.Reason = places.Failed, true, "It wrote more than it may."
+		return s
 	}
 	switch {
 	case p.Metadata.DeletionTimestamp != nil: // it ends because of that, whatever its code is
@@ -268,7 +334,7 @@ func (p *pod) status() places.Status {
 	case p.Status.Phase == "Failed":
 		switch {
 		case moved:
-			s.State, s.Reason = places.Gone, "The computer of the cluster went away with it."
+			s.State, s.Reason = places.Gone, wentAway
 		case p.Status.Reason == "DeadlineExceeded":
 			s.State, s.Reason = places.Stopped, "Its time was up."
 		case in.Terminated != nil && in.Terminated.Reason == "OOMKilled":
@@ -298,6 +364,16 @@ func (p *pod) status() places.Status {
 		}
 	}
 	return s
+}
+
+// unplaced is why the scheduler finds no computer for it, in its own words, "" when it does not say so.
+func (p *pod) unplaced() string {
+	for _, c := range p.Status.Conditions {
+		if c.Type == "PodScheduled" && c.Status != "True" {
+			return c.Message
+		}
+	}
+	return ""
 }
 
 // memory is the most that its container gets, for people.

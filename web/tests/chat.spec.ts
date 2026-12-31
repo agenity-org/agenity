@@ -73,6 +73,8 @@ test('the list has every agent by project, the lead first, and says what is new'
   await open(page);
   const list = page.getByRole('navigation', { name: 'Your conversations' });
   await expect(list.getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']); // the newest message first
+  await expect(list.getByRole('list', { name: 'shop', exact: true }).getByTestId('chat-row'), 'whoever hears the page knows which Tech Lead it is').toHaveText([/Tech Lead/, /tester/, /writer/]);
+  await expect(list.getByRole('list', { name: 'blog', exact: true }).getByTestId('chat-row')).toHaveText([/Tech Lead/]);
   await expect(page.getByTestId('chat-row')).toHaveText([/Tech Lead.*working on it/s, /Tech Lead/, /tester.*Two tests are red/s, /writer.*No messages yet/s]);
   await expect(row(page, 'tester').getByLabel('1 new')).toBeVisible();
   await expect(row(page, 'blog').getByLabel('1 new').or(page.getByTestId('chat-row').first().getByLabel('1 new'))).toBeVisible();
@@ -84,10 +86,10 @@ test('the list has every agent by project, the lead first, and says what is new'
   await page.reload();
   await expect(page.getByRole('heading', { name: 'tester' })).toBeVisible(); // it stays where the person was
   // Something new in another conversation shows at once, at the tab too.
-  api.messages.push(from('writer', 'The text is ready.'));
+  api.messages.push(from('writer', '**The text** for #4 is ready, in order_form.'));
   api.news();
   await expect(row(page, 'writer').getByLabel('1 new')).toBeVisible();
-  await expect(row(page, 'writer')).toContainText('The text is ready.');
+  await expect(row(page, 'writer')).toContainText('The text for #4 is ready, in order_form.');
 });
 
 test('a message goes to this one agent, and what was begun is not lost', async ({ page }) => {
@@ -110,6 +112,36 @@ test('a message goes to this one agent, and what was begun is not lost', async (
   await expect(box(page)).toHaveValue('');
   await page.getByTestId('chat-row').filter({ hasText: 'I do.' }).click();
   await expect(box(page)).toHaveValue('half a thought');
+});
+
+for (const [width, height] of [[390, 844], [1360, 860]]) test(`what one would say often is one tap away, ${width} wide`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await page.addInitScript(() => localStorage.setItem('ws-chat', 'shop-lead'));
+  api.messages = [from('shop-lead', 'The page is ready.')];
+  await page.goto(`${api.url}/app/#/talk/shop-lead`);
+  const offers = page.getByRole('group', { name: 'What you could say' }), all = () => offers.getByRole('button').allTextContents();
+  await expect(offers).toBeVisible();
+  expect(await all()).toEqual(['How is it going?', 'What comes next?', 'What is new since yesterday?']);
+  for (const b of await offers.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'they move by themselves, and the page does not').toBe(true);
+  await box(page).fill('half a thought');
+  await offers.getByRole('button', { name: 'What comes next?' }).click();
+  await expect.poll(() => api.messages.at(-1)).toMatchObject({ body: 'What comes next?', delivered: ['shop-lead'] });
+  await expect(box(page), 'what stands in the box stays').toHaveValue('half a thought');
+  await expect(messages(page).last(), 'the row does not lie over it').toBeInViewport({ ratio: 1 });
+  expect(await all(), 'what was said is not offered again').toEqual(['How is it going?', 'What is new since yesterday?']);
+  await box(page).fill('Can we print receipts?');
+  await box(page).press('Enter');
+  await expect.poll(() => api.messages.at(-1)!.body).toBe('Can we print receipts?');
+  api.messages.push(from('shop-lead', 'Not yet. It would be a day of work.'));
+  api.news();
+  await expect(offers.getByRole('button').first(), 'an answer to a question of theirs can go on the board').toHaveText('Make it a ticket');
+  expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
+  // Where a question waits, its answers are what one could say.
+  api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop', 'A new one'] });
+  api.news();
+  await expect(page.getByTestId('conversation')).toContainText('Which bank account gets the payments?');
+  await expect(offers).toHaveCount(0);
 });
 
 test('a message that the news brings before its own answer is there once', async ({ page }) => {
@@ -295,17 +327,21 @@ test('on a phone an empty message box has one line, also when the page opens in 
 test('the page opens on Agenity itself, which stands above the projects', async ({ page }, info) => {
   api.itself = { state: 'works' };
   await open(page);
-  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*writing/s);
   await expect(page.getByRole('navigation', { name: 'Your conversations' }).getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']);
   await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'See its work' })).toBeVisible(); // its terminal, as with every agent (itself-seen.spec.ts)
-  await expect(page.getByText('Agenity writes')).toBeAttached();
+  // Nobody has said anything yet, so nobody writes and nothing moves.
+  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*Speak with me about all your projects/s);
+  await expect(page.getByText('Agenity writes')).toHaveCount(0);
+  await expect(page.getByTestId('at-work')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('agenity-itself.png') });
-  await page.getByRole('button', { name: 'Start a new project:' }).click();
+  await page.getByRole('button', { name: 'Start a new project', exact: true }).click();
   await expect(box(page)).toHaveValue('Start a new project: ');
   await box(page).pressSequentially('a shop for socks');
   await box(page).press('Enter');
   await expect.poll(() => api.messages.at(-1)).toMatchObject({ body: 'Start a new project: a shop for socks', delivered: ['Agenity'] });
+  await expect(page.getByText('Agenity writes')).toBeAttached();
+  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*writing/s);
   api.itself = {};
   api.messages.push(from('Agenity', 'I have begun the project socks. Its lead starts now.'));
   api.news();

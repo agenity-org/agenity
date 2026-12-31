@@ -33,6 +33,9 @@ const config: ExpoConfig = {
     infoPlist: {
       NSLocalNetworkUsageDescription: NETWORK,
       CADisableMinimumFrameDurationOnPhone: true,
+      // Sound while one speaks with the screen off, and a look now and then for what calls the person (docs/adr/0038).
+      UIBackgroundModes: ['audio', 'fetch'],
+      BGTaskSchedulerPermittedIdentifiers: ['org.agenity.look'], // as in Closed.swift
     },
   },
   android: {
@@ -53,7 +56,7 @@ const config: ExpoConfig = {
     // With false here the text of the next line goes too, and iOS ends an app that opens the microphone without one.
     ['expo-camera', { cameraPermission: CAMERA, recordAudioAndroid: false, microphonePermission: MICROPHONE }],
     ['expo-speech-recognition', { microphonePermission: MICROPHONE, speechRecognitionPermission: SPEECH }],
-    // It plays only while one talks, and never records: so nothing goes on in the background.
+    // It plays only while one speaks, and never records. What an iPhone needs for that behind a dark screen stands above.
     ['expo-audio', { microphonePermission: MICROPHONE, recordAudioAndroid: false, enableBackgroundPlayback: false }],
     ['expo-local-authentication', { faceIDPermission: FACE }],
     ['expo-secure-store', { configureAndroidBackup: false, faceIDPermission: FACE }],

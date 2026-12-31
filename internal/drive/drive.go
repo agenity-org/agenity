@@ -49,6 +49,8 @@ type Message struct {
 	ID   string // of the message in Agenity. The same one is told once
 	From string // an agent, a person ("operator"), "daemon" for Agenity itself, or "" when the same step goes on with it
 	Talk string // the conversation in the chat that it belongs to
+	// Person is which person wrote it, by their ID, "" for the first one.
+	Person string `json:",omitempty"`
 	// Text is what the program reads. It names the ID: after a crash the program says what it was told,
 	// and two equal texts could not be told apart.
 	Text string
@@ -157,9 +159,10 @@ type (
 		Code int `json:"code"`
 	}
 	ToldData struct {
-		From string `json:"from,omitempty"`
-		Talk string `json:"talk,omitempty"`
-		Says string `json:"says,omitempty"`
+		From   string `json:"from,omitempty"`
+		Talk   string `json:"talk,omitempty"`
+		Says   string `json:"says,omitempty"`
+		Person string `json:"person,omitempty"` // as Message.Person
 	}
 	ToolData struct {
 		Name  string          `json:"name,omitempty"`

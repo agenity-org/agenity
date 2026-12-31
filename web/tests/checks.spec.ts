@@ -1,0 +1,131 @@
+// The settings of the checks after each push: where they run and why, how much each may use, what it reaches.
+import { expect, test, type Page } from '@playwright/test';
+import { agent, standIn, type StandIn } from './stand-in';
+import { openSettings, settings } from './page';
+import { paleTexts } from './contrast';
+
+let api: StandIn;
+test.beforeEach(async () => {
+  api = await standIn();
+  api.sessions = [agent('lead', { role: 'orchestrator' })];
+});
+test.afterEach(() => api.close());
+
+async function opened(page: Page, theme: string) {
+  await page.addInitScript((theme) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', theme); }, theme);
+  await page.goto(api.url + '/app/');
+  await openSettings(page, 'Checks');
+  return settings(page);
+}
+
+const WIDTHS = { phone: 390, tablet: 720, desk: 1360 };
+
+for (const theme of ['light', 'dark']) {
+  for (const [name, width] of Object.entries(WIDTHS)) {
+    test(`the checks in the settings (${name}, ${theme})`, async ({ page }, info) => {
+      api.rounds.rounds = [{ id: 'r2', state: 'waits' }, { id: 'r1', state: 'runs' }];
+      api.rounds.settings = { hosts: ['npm.example.org'], hosts_of: { 'https://git.example.org/ada/a-shop-with-a-long-name-for-a-narrow-screen': ['registry.example.org'] } };
+      await page.setViewportSize({ width, height: 900 });
+      const settings = await opened(page, theme);
+      await expect(settings.getByTestId('checks-where')).toHaveText('Each check runs in a box of its own on this computer, because podman is here.');
+      await expect(settings).toContainText('Now 1 check runs and 1 waits.');
+      await expect(settings).toContainText('Up to 4 processors, and:');
+      await expect(settings.getByLabel('Minutes for a check')).toHaveValue('10');
+      await expect(settings).toContainText('Only for ada/a-shop-with-a-long-name');
+      await expect(settings.getByLabel('Memory, in GB')).toHaveValue('4');
+      await expect(settings).toContainText('This computer has 16 GB.');
+      expect(await paleTexts(page, '.settings-body')).toEqual([]);
+      expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
+      for (const it of await settings.locator('.settings-body section :is(button, input)').all()) expect((await it.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      await page.screenshot({ path: info.outputPath(`checks-${name}-${theme}.png`) });
+      await settings.getByLabel('Another host').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: info.outputPath(`checks-hosts-${name}-${theme}.png`) });
+    });
+  }
+}
+
+test('a person sets how much a box may use, and Agenity chooses again', async ({ page }) => {
+  const settings = await opened(page, 'light');
+  const memory = settings.getByLabel('Memory, in GB');
+  await expect(settings.getByRole('button', { name: 'Let Agenity choose' })).toHaveCount(0);
+  await memory.fill('6');
+  await memory.press('Tab');
+  await expect(settings).toContainText('Saved. It holds from the next check on, and what a lower limit has ended is checked again.');
+  expect(api.rounds.settings).toEqual({ memory_mib: 6144 });
+  await settings.getByLabel('Checks at once').fill('3');
+  await settings.getByLabel('Checks at once').press('Tab');
+  await expect.poll(() => api.rounds.settings).toEqual({ memory_mib: 6144, at_once: 3 });
+  await settings.getByLabel('Minutes for a check').fill('25');
+  await settings.getByLabel('Minutes for a check').press('Tab');
+  await expect.poll(() => api.rounds.settings).toEqual({ memory_mib: 6144, at_once: 3, minutes: 25 });
+  await settings.getByRole('button', { name: 'Let Agenity choose' }).click();
+  await expect(settings.getByLabel('Minutes for a check')).toHaveValue('10');
+  await expect(memory).toHaveValue('4');
+  await expect(settings.getByLabel('Checks at once')).toHaveValue('2');
+});
+
+test('two changes one right after the other both hold, however late the first answer comes', async ({ page }) => {
+  api.rounds.settings = { hosts: ['a.example.org', 'b.example.org', 'c.example.org'] };
+  const settings = await opened(page, 'light');
+  await page.route('**/rounds/settings', async (route) => { await new Promise((r) => setTimeout(r, 400)); await route.continue(); });
+  for (const [field, value] of [['Memory, in GB', '6'], ['Checks at once', '3']]) {
+    await settings.getByLabel(field).fill(value);
+    await settings.getByLabel(field).press('Tab');
+  }
+  for (const host of ['a', 'b']) await settings.getByRole('button', { name: `Remove ${host}.example.org` }).click();
+  await expect(settings.getByTestId('checks-hosts').getByRole('listitem')).toHaveText(['c.example.org']);
+  expect(api.rounds.settings).toEqual({ memory_mib: 6144, at_once: 3, hosts: ['c.example.org'] });
+});
+
+test('a host comes in, a wrong one is refused in words, and one goes', async ({ page }) => {
+  const settings = await opened(page, 'light');
+  const field = settings.getByLabel('Another host');
+  await field.fill('https://npm.example.org/a/b');
+  await field.press('Enter');
+  await expect(settings).toContainText('is no name of a host. Write it like registry.example.org');
+  await expect(field).toHaveValue('https://npm.example.org/a/b');
+  await field.fill('npm.example.org');
+  await settings.getByRole('button', { name: 'Add', exact: true }).click();
+  const hosts = settings.getByTestId('checks-hosts').getByRole('listitem');
+  await expect(hosts).toHaveText(['npm.example.org']);
+  await expect(field).toHaveValue('');
+  await settings.getByRole('button', { name: 'Remove npm.example.org' }).click();
+  await expect(hosts).toHaveCount(0);
+  expect(api.rounds.settings).toEqual({ hosts: [] });
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`in a cluster the numbers are what the cluster gives (${theme})`, async ({ page }, info) => {
+    const place = 'in the cluster, because Agenity itself runs there';
+    api.rounds.where = { place: 'box', kind: 'cluster', words: `Each check runs in a box of its own ${place}.`, cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 8192, most_disk_mib: 20480 };
+    api.rounds.open = ['how many processes a check starts'];
+    const settings = await opened(page, theme);
+    await expect(settings.getByTestId('checks-where')).toHaveText(`Each check runs in a box of its own ${place}.`);
+    await expect(settings).toContainText('The cluster gives a box at most 8 GB. A check waits until a computer there has so much free.');
+    await expect(settings).toContainText('A check that writes more is ended. The cluster gives a box at most 20 GB.');
+    await expect(settings).toContainText('Agenity cannot limit in a cluster how many processes a check starts. Whoever runs the cluster can (podPidsLimit).');
+    await expect(settings).not.toContainText('This computer');
+    expect(await paleTexts(page, '.settings-body')).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`checks-cluster-${theme}.png`) });
+  });
+}
+test('a host that one project was allowed stands with that project, and goes alone', async ({ page }) => {
+  const [shop, blog] = ['https://git.example.org/ada/shop', 'https://git.example.org/ada/blog'];
+  api.rounds.settings = { hosts: ['npm.example.org'], hosts_of: { [shop]: ['registry.example.org'], [blog]: ['registry.example.org'] } };
+  const settings = await opened(page, 'light');
+  await expect(settings.getByTestId('checks-hosts').getByRole('listitem')).toHaveText(['npm.example.org']);
+  await settings.getByRole('button', { name: 'Remove registry.example.org for ada/shop' }).click();
+  await expect(settings.getByText('Only for ada/shop')).toHaveCount(0);
+  await expect(settings.getByText('Only for ada/blog')).toBeVisible();
+  expect(api.rounds.settings).toEqual({ hosts: ['npm.example.org'], hosts_of: { [blog]: ['registry.example.org'] } });
+});
+
+test('without a box it says why, and offers nothing that changes nothing', async ({ page }) => {
+  api.rounds.where = { place: 'beside', words: 'The checks run beside Agenity, one after the other, because there is no podman on this computer.', at_once: 1, minutes: 10 };
+  api.rounds.open = ['the ports of Agenity'];
+  const settings = await opened(page, 'light');
+  await expect(settings).toContainText('because there is no podman on this computer.');
+  await expect(settings).toContainText('here it is not kept from: the ports of Agenity.');
+  await expect(settings.locator('.settings-body input')).toHaveCount(1); // the time holds there too
+  await expect(settings.getByLabel('Minutes for a check')).toHaveValue('10');
+});

@@ -22,7 +22,8 @@ import (
 // http to another machine. A page on another port or subdomain is a foreign one too.
 // Programs that are no browser send neither, and pass.
 //
-// asksNobody is true in the mode "none", without the sign-in token.
+// asksNobody is true without the sign-in token: in the mode "none", and in the mode "oidc", where the
+// browser is signed in by the cookie of the gate, whichever page asks.
 func ownPageOnly(next http.Handler, asksNobody bool, terminal io.Writer) http.Handler {
 	var mu sync.Mutex
 	told := map[string]time.Time{} // when the terminal last said it about a page
@@ -70,10 +71,10 @@ func refusal(r *http.Request, asksNobody bool) string {
 			"If you do not know that page, another website tried to use this Agenity.",
 			page, r.Host, r.Header.Get("X-Forwarded-Host"))
 	case asksNobody && nameProvesNothing(r) && strings.HasPrefix(origin, "https:"):
-		return fmt.Sprintf("refused: a browser asked for a page at %.200q. Nothing shows that this request came over https too, and here nobody has to sign in (AGENITY_AUTH_MODE=none). "+
+		return fmt.Sprintf("refused: a browser asked for a page at %.200q. Nothing shows that this request came over https too, and here no page has to show the sign-in token (AGENITY_AUTH_MODE is none or oidc). "+
 			"If that page is Agenity's own, load it again, and let the browser keep its cookies.", origin)
 	case asksNobody && nameProvesNothing(r):
-		return fmt.Sprintf("refused: a browser asked for a page at %.200q. Over plain http that name does not show that the page is Agenity's own, and here nobody has to sign in (AGENITY_AUTH_MODE=none). "+
+		return fmt.Sprintf("refused: a browser asked for a page at %.200q. Over plain http that name does not show that the page is Agenity's own, and here no page has to show the sign-in token (AGENITY_AUTH_MODE is none or oidc). "+
 			"Open the dashboard over https, or at the IP address, or use the sign-in token: start Agenity without that setting.", origin)
 	}
 	return ""
@@ -92,7 +93,7 @@ func onlyShowsThePage(r *http.Request) bool {
 // stored key or read many files. Another website can make a browser send such a GET, for
 // a picture say, and over plain http to another machine it looks like that of a program.
 // The website does not get the answer, but could use up what the provider allows. So
-// where nobody signs in, whoever does not say what the page says gets ten in a minute.
+// where no token is asked for, whoever does not say what the page says gets ten in a minute.
 func fewFromPrograms(asksNobody bool) func(http.HandlerFunc) http.HandlerFunc {
 	var mu sync.Mutex
 	var lately []time.Time
@@ -108,7 +109,7 @@ func fewFromPrograms(asksNobody bool) func(http.HandlerFunc) http.HandlerFunc {
 				mu.Unlock()
 				if many {
 					w.Header().Set("Retry-After", "60")
-					writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "programs may ask for this ten times in a minute, all together, because here nobody has to sign in (AGENITY_AUTH_MODE=none). Wait a minute, or start Agenity without that setting and send the token."})
+					writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "programs may ask for this ten times in a minute, all together, because here nobody shows the sign-in token (AGENITY_AUTH_MODE is none or oidc). Wait a minute, or start Agenity without that setting and send the token."})
 					return
 				}
 			}

@@ -38,7 +38,7 @@ const files = {
 };
 
 async function open(page: Page, theme = 'dark') {
-  await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
+  await page.addInitScript((t) => { if (window !== top) return; localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + '/app/#agents');
   await bar(page).waitFor();
   await show(page, 'Changes');
@@ -147,7 +147,7 @@ for (const wide of [true, false]) {
     expect(await paleTexts(page, '.changes')).toEqual([]);
     await page.getByRole('button', { name: 'report.md' }).click();
     const read = page.getByRole('region', { name: 'What stands in the file' });
-    await read.getByRole('button', { name: 'Code' }).click();
+    await read.getByRole('radio', { name: 'Code' }).click();
     await expect(read).toContainText('# My report');
   });
 }
@@ -185,7 +185,7 @@ test('it follows the agent that the person looks at, and says what to do when th
   api.sessions = [agent('one'), agent('two')]; // it runs again: nobody presses the button
   await shows(page, '1 file changed');
   await page.getByTitle('Choose which agent this list shows').click();
-  await page.locator('.ws-leaf-popover').getByText('one').click();
+  await page.getByRole('menuitemcheckbox', { name: /^one/ }).click();
   await shows(page, '4 files changed');
 });
 
@@ -231,12 +231,12 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
     [LINK.id]: { link: true, parts: [{ from: 1, lines: ['+/etc/passwd'] }] }, [BIG.id]: { binary: true },
   };
   api.sessions = [agent('one')];
-  api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big' } };
+  api.changes.one = { list: { ...clean, lying: [REPORT, PICTURE, LINK, BIG], more_lying: 7 }, whole, saved: { all: 'a zip', [REPORT.id]: 'the report', [BIG.id]: 'too big', [PICTURE.id]: 'a picture' } };
   await open(page);
   await shows(page, 'Nothing changed since the last saved version.', 'All 11 files in this folder', 'And 7 more files that this list leaves out. “Download all” has them.', 'Choose a file to read it.');
   const file1 = page.getByRole('region', { name: 'What stands in the file' });
   await page.getByRole('button', { name: REPORT.path }).click();
-  await file1.getByRole('button', { name: 'Code' }).click(); // it opens with its preview: preview.spec.ts
+  await file1.getByRole('radio', { name: 'Code' }).click(); // it opens with its preview: preview.spec.ts
   await expect(file1.locator('.line')).toHaveText(['# The report ' + HTML, ''], { useInnerText: false });
   await expect(file1.locator('.sign')).toHaveCount(0);
   expect(await paleTexts(page, '.changes')).toEqual([]);
@@ -255,7 +255,9 @@ test('what an agent has committed can still be read and downloaded', async ({ pa
   await file1.getByRole('button', { name: 'Download' }).click();
   await expect(pane(page).getByRole('alert')).toHaveText('It could not be downloaded: this file is too big to download here.');
   await page.getByRole('button', { name: PICTURE.path }).click();
+  await expect(file1.locator('iframe')).toBeVisible(); // its preview is there, so only the download finds nothing
   await expect(pane(page).getByRole('alert')).toHaveCount(0);
+  delete api.changes.one.saved![PICTURE.id];
   await file1.getByRole('button', { name: 'Download' }).click();
   await expect(pane(page).getByRole('alert')).toHaveText('This file is not there any more. Refresh the list.');
   expect(await page.evaluate(() => (window as any).ran)).toBeUndefined();

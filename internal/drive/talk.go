@@ -835,7 +835,7 @@ func (t *talk) takes(m Message) {
 	t.told[m.ID] = true
 	m.Text, m.Says = clean(m.Text), clean(m.Says)
 	t.events = append(t.events, Event{ID: "told:" + m.ID, At: time.Now(), Kind: Told, About: m.ID, Text: m.Text})
-	t.events[len(t.events)-1].Data, _ = json.Marshal(ToldData{From: m.From, Talk: m.Talk, Says: m.Says})
+	t.events[len(t.events)-1].Data, _ = json.Marshal(ToldData{From: m.From, Talk: m.Talk, Person: m.Person, Says: m.Says})
 	m.Says = ""
 	t.st.Queue = append(t.st.Queue, waiting{Message: m})
 }
@@ -864,7 +864,7 @@ func (t *talk) beginTurn(on *turn) {
 	t.st.Turn, t.changed = on, true
 	t.said.about, t.said.text, t.nameless, t.open, t.st.Wakes = "", "", 0, "", time.Time{}
 	t.context = UsedData{}
-	t.add(TurnBegan, "turn:"+on.ID+":began", on.ID, "", ToldData{From: on.From, Talk: on.Talk})
+	t.add(TurnBegan, "turn:"+on.ID+":began", on.ID, "", ToldData{From: on.From, Talk: on.Talk, Person: on.Person})
 }
 
 func (t *talk) prompts() {
@@ -898,7 +898,7 @@ func (t *talk) joined(offer string, says message) {
 	m, in := t.st.Queue[i].Message, says.Error == nil && is.Outcome == "injected"
 	switch {
 	case in && t.st.Turn != nil:
-		t.add(SteeredNow, "joined:"+offer, m.ID, "", ToldData{From: m.From, Talk: m.Talk})
+		t.add(SteeredNow, "joined:"+offer, m.ID, "", ToldData{From: m.From, Talk: m.Talk, Person: m.Person})
 		t.st.Queue = slices.Delete(t.st.Queue, i, i+1)
 		t.st.Turn.Joined = append(t.st.Turn.Joined, joined{Message: m})
 	case t.st.Turn != nil && t.st.Turn.Own && says.Error == nil: // no turn runs

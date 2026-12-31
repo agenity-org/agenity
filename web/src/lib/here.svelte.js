@@ -1,6 +1,7 @@
 // Where in the page the person is, and how they get elsewhere. The address of the browser is the only place that knows it: every view reads it here, a link
 // is a plain <a href={to('board')}>, and the way back is the one of the browser.
-import { PLACES, lead, read, write } from './address.js';
+import { PLACES, lead, linkIn, read, write } from './address.js';
+import { seen } from './moment.svelte.js';
 
 export const to = write;
 
@@ -9,6 +10,7 @@ let now = $state.raw(HOME), under = $state.raw(HOME), project = $state(''), of =
 let began = false;
 let entry = 0; // the entry of the history one is at; a new one gets the next number
 let last = 0;
+let before = null; // where they were before they went to a conversation that fills the page
 
 export const here = {
   /** The place, what it names, and which part of that. */
@@ -25,6 +27,7 @@ export const here = {
 
 /** Reads the address again, after somebody else has changed it. */
 function look() {
+  if (linkIn(location.hash)) return; // lib/live.svelte.js reads it, and then the page begins anew without it
   let is = read(location.hash);
   if (!is) { is = lead(location.hash); history.replaceState(history.state, '', write(is.place, is.what, is.part)); }
   if (typeof history.state?.entry === 'number') { entry = history.state.entry; last = Math.max(last, entry); } else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); }
@@ -35,7 +38,23 @@ function look() {
   agent = url.searchParams.get('agent') ?? '';
   of = url.searchParams.get('project') ?? '';
   if (is.place !== 'ticket' || !began) project = of; // what lies below a ticket stays as it was
+  if (is.place !== 'talk') before = { ...is, of, agent };
 }
+
+/**
+ * What the person has in front of them, for somebody to whom they say "that": the place, the project where it is about one, the ticket or the agent, and
+ * the moment. In a conversation that fills the page it is what they came from. undefined where nobody knows.
+ */
+export function inFront() {
+  const is = now.place === 'talk' ? before : { ...now, of, agent };
+  if (!is) return undefined;
+  return {
+    place: is.place, before: now.place === 'talk' || undefined, at: seen() ? new Date(seen()).toISOString() : undefined,
+    project: OF_PROJECT.includes(is.place) && is.of || undefined, ticket: is.place === 'ticket' ? Number(is.what) || undefined : undefined,
+    agent: (is.place === 'agent' ? is.what : is.place === 'ticket' && is.agent) || undefined,
+  };
+}
+const OF_PROJECT = ['home', 'state', 'board', 'ticket', 'room', 'library', 'document'];
 
 /** A tap that wants the link here, and not beside or as a file. */
 export const plain = (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;

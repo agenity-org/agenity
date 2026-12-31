@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,8 +13,8 @@ import (
 
 // What a round runs is code that an agent wrote, and it runs as the user of the daemon. So it runs
 // in a box: a process of this program that takes the rights away before the first line of that code,
-// and ends everything that it has started when the round is over (box_linux.go). Until a round has a
-// container of its own (docs/adr/0030, point 6) this is what keeps it apart.
+// and ends everything that it has started when the round is over (box_linux.go). Where a round has a
+// container of its own (docs/adr/0039) the same process runs in there, and tells how a step ended.
 
 // BoxCommand is the command of this program that is the box.
 const BoxCommand = "round-box"
@@ -29,6 +30,45 @@ type Spec struct {
 	Read  []string `json:"read"`  // what it may read beside the programs of the system
 	Ports []int    `json:"ports"` // of this computer that it does not reach: those of Agenity
 	Must  bool     `json:"must"`  // it does not run where files or sockets cannot be kept from it
+
+	// In a container of its own: Folder is the only one in which the program can write, Most is how
+	// much may lie there and Left what the disk has to keep free, both in bytes. No socket file of
+	// this computer is in there, so the program may open its own.
+	Folder string `json:"folder,omitempty"`
+	Most   int64  `json:"most,omitempty"`
+	Left   int64  `json:"left,omitempty"`
+	Memory int64  `json:"memory,omitempty"` // that the container has, in bytes
+}
+
+// ending is how a step ended. Our own program tells it, and not the one that ran.
+type ending struct {
+	Code int `json:"-"` // below 0 when the step ended the program that ran it
+	// Limit is what ended it: limitMemory, limitDisk, or limitFull and limitComputer when the disk or
+	// the memory of the whole computer was used up. limitUnclear is one of both memories, and nobody can say
+	// which.
+	Limit string `json:"limit,omitempty"`
+	Fault string `json:"fault,omitempty"` // the box could not be built
+}
+
+const (
+	limitTime     = "time"
+	limitMemory   = "memory"
+	limitDisk     = "disk"
+	limitFull     = "full"
+	limitComputer = "computer"
+	limitUnclear  = "unclear"
+)
+
+// read is an ending out of the exit code and what our program said on its own way.
+func readEnding(code int, said string) (e ending, err error) {
+	if said = strings.TrimSpace(said); said != "" && json.Unmarshal([]byte(said), &e) != nil {
+		e.Fault = said
+	}
+	e.Code = code
+	if e.Fault != "" {
+		return e, errors.New(e.Fault)
+	}
+	return e, nil
 }
 
 // Walls are what this computer can keep from the program in a box.
@@ -63,37 +103,38 @@ var ErrNoWalls = errors.New("this computer cannot keep the code of a round apart
 
 // runBox runs a program in a box and writes what it says to out. self is how this program is called.
 // When ctx ends, all that the program has started ends, and the error is the cause of ctx.
-func runBox(ctx context.Context, self []string, spec Spec, out io.Writer) (code int, err error) {
+func runBox(ctx context.Context, self []string, spec Spec, out io.Writer) (ending, error) {
+	none := ending{Code: errNoBox}
 	if walls := WallsHere(); spec.Must && !(walls.Files && walls.Sockets) {
-		return errNoBox, ErrNoWalls
+		return none, ErrNoWalls
 	}
 	text, err := json.Marshal(spec)
 	if err != nil {
-		return errNoBox, err
+		return none, err
 	}
 	cmd := exec.CommandContext(ctx, self[0], append(append([]string(nil), self[1:]...), BoxCommand)...)
 	cmd.Env = []string{} // the box has no use for any
 	cmd.Dir = spec.Dir
-	cmd.Stdout, cmd.Stderr = out, out
+	var said bytes.Buffer // our own program alone writes there
+	cmd.Stdout, cmd.Stderr = out, &said
 	// The box lives as long as this pipe is open. So it ends also when Agenity is killed.
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return errNoBox, err
+		return none, err
 	}
 	cmd.Cancel, cmd.WaitDelay = in.Close, boxEnds
 	if err := cmd.Start(); err != nil {
-		return errNoBox, err
+		return none, err
 	}
 	_, writes := in.Write(append(text, '\n'))
 	err = cmd.Wait()
 	if ctx.Err() != nil {
-		return errNoBox, context.Cause(ctx)
+		return none, context.Cause(ctx)
 	}
-	var ended *exec.ExitError
-	if errors.As(err, &ended) {
-		return ended.ExitCode(), nil
+	if ended := (*exec.ExitError)(nil); err != nil && !errors.As(err, &ended) || err == nil && writes != nil {
+		return none, errors.Join(err, writes)
 	}
-	return cmd.ProcessState.ExitCode(), errors.Join(err, writes)
+	return readEnding(cmd.ProcessState.ExitCode(), said.String())
 }
 
 // boxEnv is the environment of a round. It is made from nothing: no token of the daemon or of an

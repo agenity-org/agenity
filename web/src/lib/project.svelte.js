@@ -2,6 +2,7 @@
 import { chooseProject, here } from './here.svelte.js';
 import { projectsOf } from './home.svelte.js';
 import { live } from './live.svelte.js';
+import { w } from '../words/index.js';
 
 const KEY = 'ws-project';
 
@@ -16,6 +17,8 @@ export const project = {
   /** Its lead, else the first of its agents with a repository. Without a project, whoever has one. */
   get first() { const its = live.sessions.filter((s) => (s.repo_url || s.github_url) && (!now || s.team === now)); return its.find((s) => s.plan) || its[0]; },
 };
+
+export const projectName = w.home.called;
 
 /** Another one, on the place where one is. */
 export function choose(name, how) {

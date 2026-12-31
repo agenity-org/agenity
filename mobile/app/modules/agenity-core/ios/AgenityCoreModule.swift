@@ -24,11 +24,12 @@ public final class AgenityCoreModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("AgenityCore")
-    Events("state", "news", "net")
+    Events("state", "news", "net", "ends")
 
     OnCreate {
       self.net.pathUpdateHandler = { [weak self] path in self?.sendEvent("net", ["online": path.status == .satisfied]) }
       self.net.start(queue: .global(qos: .utility))
+      Closed.it.onEnd = { [weak self] in self?.sendEvent("ends", [:]) }
     }
     Function("online") { () -> Bool in self.net.currentPath.status == .satisfied }
 
@@ -47,6 +48,7 @@ public final class AgenityCoreModule: Module {
       self.phone?.close()
       var why: NSError?
       self.phone = CoreOpen(connection, Ear(self), &why)
+      Closed.it.line = self.phone
       if let why { throw Said(why) }
     }
     // One that waits for the line must not hold up the others.
@@ -56,6 +58,17 @@ public final class AgenityCoreModule: Module {
         do {
           let answer = try phone.ask(method, path: path, body: body)
           promise.resolve(["status": answer.status, "text": answer.text()])
+        } catch {
+          promise.reject(Said(error))
+        }
+      }
+    }
+    AsyncFunction("picture") { (path: String, promise: Promise) in
+      guard let phone = self.phone else { return promise.reject(Exception(name: "ERR_LINE", description: "This phone is not connected.")) }
+      questions.async {
+        do {
+          let answer = try phone.ask("GET", path: path, body: "")
+          promise.resolve(["status": answer.status, "body": (answer.body ?? Data()).base64EncodedString()])
         } catch {
           promise.reject(Said(error))
         }
@@ -72,8 +85,21 @@ public final class AgenityCoreModule: Module {
         }
       }
     }
-    Function("sleep") { (_: String) in self.phone?.sleep() }
-    Function("wake") { self.phone?.wake() }
+    Function("sleep") { (newest: String) in
+      self.phone?.sleep()
+      DispatchQueue.main.async { Closed.it.toBack(newest) }
+    }
+    Function("wake") {
+      DispatchQueue.main.async { Closed.it.toFront() }
+      self.phone?.wake()
+    }
+    // What calls the person while nobody looks at the app, see Closed.swift.
+    AsyncFunction("mayTell") { (promise: Promise) in Closed.may { promise.resolve($0) } }
+    Function("tell") { (connection: String, quiet: Bool) in DispatchQueue.main.async { Closed.it.start(connection, quiet: quiet) } }
+    Function("tellNoMore") { DispatchQueue.main.async { Closed.it.stop() } }
+    Function("count") { (questions: Int) in Closed.it.counts(questions) }
+    Function("stays") { (title: String, newest: String) in DispatchQueue.main.async { Closed.it.stays(title, newest: newest) } }
+    Function("hears") { (chats: String, partner: String) in DispatchQueue.main.async { Closed.it.hears(chats, partner: partner) } }
     Function("close") { self.phone?.close(); self.phone = nil }
     OnDestroy { self.phone?.close(); self.phone = nil; self.net.cancel() }
   }

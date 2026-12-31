@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -103,6 +104,32 @@ func TestEachMomentIsAsItWas(t *testing.T) {
 	}
 }
 
+// The small line of a project goes through the same moments as the big one, and ends where one looks.
+func TestTheSmallLineIsTheBigOne(t *testing.T) {
+	for seed := range uint64(20) {
+		c := Fold(anything(seed, 80), noon.Add(14*day)).Course
+		first := c.Moments[0].At
+		for _, end := range []time.Time{first.Add(time.Minute), first.Add(5 * day), noon.Add(14 * day)} {
+			got := c.LeftUntil(end, 40)
+			if len(got) != 40 || got[0] != c.Moments[c.At(first)].Left || got[39] != c.Moments[c.At(end)].Left {
+				t.Fatalf("seed %d, until %s: %v", seed, end, got)
+			}
+			for i, n := range got {
+				near := end.Sub(first) * time.Duration(i) / 39 // to the nanosecond, so the moment before it is right too
+				if a, b := c.Moments[c.At(first.Add(near))].Left, c.Moments[max(0, c.At(first.Add(near-time.Microsecond)))].Left; n != a && n != b {
+					t.Fatalf("seed %d, until %s: %d were left at step %d, and it says %d", seed, end, a, i, n)
+				}
+			}
+		}
+		if before := c.LeftUntil(first, 40); before != nil {
+			t.Errorf("before there was anything: %v", before)
+		}
+	}
+	if none := (Course{}).LeftUntil(noon, 40); none != nil {
+		t.Errorf("a project without tickets: %v", none)
+	}
+}
+
 // A day is what its last moment says, and what moved in it is what moved in its moments.
 func TestTheMomentsOfADayAreThatDay(t *testing.T) {
 	for seed := range uint64(20) {
@@ -180,20 +207,51 @@ func TestHowBigACourseIs(t *testing.T) {
 		events = append(events, e)
 	}
 	end := events[len(events)-1].At.Add(time.Hour)
-	began := time.Now()
-	s := Fold(events, end)
-	folded := time.Since(began)
-	text, err := json.Marshal(s.Course)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrote := time.Since(began) - folded
+	var s State
+	var text []byte
+	folded := works(func() { s = Fold(events, end) })
+	wrote := works(func() {
+		var err error
+		if text, err = json.Marshal(s.Course); err != nil {
+			t.Fatal(err)
+		}
+	})
 	var small bytes.Buffer
 	z, _ := gzip.NewWriterLevel(&small, gzip.BestSpeed)
 	_, _ = z.Write(text)
 	_ = z.Close()
-	t.Logf("%d moments, folded in %s, written in %s, %d kB, packed %d kB in %s", len(s.Course.Moments), folded, wrote, len(text)>>10, small.Len()>>10, time.Since(began)-folded-wrote)
-	if len(s.Course.Moments) < 35_000 || small.Len() > 700<<10 || folded+wrote > time.Second {
+	t.Logf("%d moments, folded with %s, written with %s, %d kB, packed %d kB", len(s.Course.Moments), folded, wrote, len(text)>>10, small.Len()>>10)
+	if len(s.Course.Moments) < 35_000 || small.Len() > 700<<10 {
 		t.Error("that is too much for a page that is to stand at once")
+	}
+	folded.within(t, "to fold", len(events), 80<<20, time.Second/2)
+	wrote.within(t, "to write", 10_000, 60<<20, time.Second/2)
+}
+
+// work is what a piece of the program needed. The time says something only where nobody else uses the machine and
+// nobody watches each access to the memory, but how much it asks the memory for is the same everywhere.
+type work struct {
+	allocs, bytes int
+	time          time.Duration
+}
+
+func works(do func()) work {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	began := time.Now()
+	do()
+	took := time.Since(began)
+	runtime.ReadMemStats(&after)
+	return work{int(after.Mallocs - before.Mallocs), int(after.TotalAlloc - before.TotalAlloc), took}
+}
+
+func (w work) String() string {
+	return fmt.Sprintf("%d allocations of %d MB in %s", w.allocs, w.bytes>>20, w.time)
+}
+
+func (w work) within(t *testing.T, what string, allocs, bytes int, took time.Duration) {
+	t.Helper()
+	if w.allocs > allocs || w.bytes > bytes || !watched && w.time > took {
+		t.Errorf("%s: %s. That is more than %d allocations of %d MB, or %s", what, w, allocs, bytes>>20, took)
 	}
 }

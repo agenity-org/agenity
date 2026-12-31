@@ -7,13 +7,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -32,6 +36,7 @@ func aTeam(t *testing.T) *talkers {
 func (h *talkers) gives() {
 	h.t.Helper()
 	tools := mcpserver.NewWithDeliverer(h.rt, h.deliverer)
+	tools.Scribe, tools.Memory = h.person.Scribe, h.person.Memory
 	tools.SetTaskStore(h.store.Tasks())
 	tools.SetAuthToken("person")
 	if err := tools.StartHTTP("127.0.0.1:0"); err != nil {
@@ -89,23 +94,35 @@ func (h *talkers) page() http.Handler {
 	mux := http.NewServeMux()
 	h.person.chatRoutes(mux)
 	h.person.forYouRoutes(mux)
+	h.person.allOfMineRoutes(mux)
 	return mux
+}
+
+// phone is what a phone of the first person asks for. That Agenity has to know it is checked over a real line, see
+// TestAPhoneWaitsForASignInOfTheCompany.
+func (h *talkers) phone() http.Handler { return aPhoneOf(h.person) }
+
+func aPhoneOf(s *Server) http.Handler {
+	way := s.whatAPhoneAsks()
+	return noWayUp(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		way.ServeHTTP(w, r.WithContext(s.inNameOf(r.Context(), "")))
+	}))
 }
 
 // waits checks the number on every way.
 func (h *talkers) waits(when, want string) {
 	h.t.Helper()
-	for name, way := range map[string]http.Handler{"page": h.page(), "phone": h.person.ForPhones()} {
+	for name, way := range map[string]http.Handler{"page": h.page(), "phone": h.phone()} {
 		if got := h.number(way); got != want {
 			h.t.Errorf("%s the %s shows %s, want %s", when, name, got, want)
 		}
 	}
 }
 
-// An hour of a team. Agents are noisy, and the person is called three times: for each question that only
-// they can answer once, and for nothing else.
+// An hour of a team. Agents are noisy, and the person is called for each question that only they can answer
+// once, and for nothing else. The hour takes seconds here, so the second question joins the first one in its
+// note, without a sound. Then they look into the app, and the third one rings again.
 func TestAnHourOfATeam(t *testing.T) {
-	reads = 300 * time.Millisecond
 	h := aTeam(t)
 	hub := rooms.NewHub()
 	srv := httptest.NewServer(hub)
@@ -126,29 +143,12 @@ func TestAnHourOfATeam(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	go h.person.RingPhones(ctx)
-	b := bells{make(chan string, 1000)}
+	b := newBells()
 	w, err := core.Listen(connection, "", b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
-	var rung []string
-	rings := func(what string) {
-		t.Helper()
-		for late := time.After(20 * time.Second); ; {
-			select {
-			case one := <-b.heard:
-				if strings.HasPrefix(one, "ann") || strings.HasPrefix(one, "bob") {
-					if rung = append(rung, one); !strings.Contains(one, what) {
-						t.Errorf("the phone rings for %q, want %q", one, what)
-					}
-					return
-				}
-			case <-late:
-				t.Fatalf("the phone does not ring for %q", what)
-			}
-		}
-	}
+	defer func() { w.Close() }()
 
 	h.writes("ann", "bob", "Your piece is ticket #12: the order page.")
 	h.tells("bob", "progress", "Ticket #12: half of the page is there.")
@@ -158,7 +158,7 @@ func TestAnHourOfATeam(t *testing.T) {
 	h.waits("after the first quarter", "0 0")
 
 	h.tells("ann", "question", "Which bank account gets the payments?", "why=Only you have it.", "meanwhile=All but the payment goes on.", "choices=Connect it|Later")
-	rings("Which bank account gets the payments?")
+	b.shows(t, "rings: Tech Lead · shop: Which bank account gets the payments? [Connect it|Later|You decide]")
 	h.tells("ann", "question", "Payments: what bank account should get them?", "why=Only you have it.")
 	if got := h.tells("bob", "question", "May I use another font?", "why=It is a matter of taste."); got["routed"] != "lead" || got["to"] != "ann" {
 		t.Errorf("the question of a helper: %v", got)
@@ -175,33 +175,44 @@ func TestAnHourOfATeam(t *testing.T) {
 	h.waits("after half an hour", "1 1")
 
 	h.tells("ann", "question", "Until when can people order for the next day?", "why=Your habit decides this.", "choices=18:00|20:00")
-	rings("Until when can people order")
+	b.shows(t, "is quiet: 2 questions for you: Tech Lead · shop: Which bank account gets the payments?\nTech Lead · shop: Until when can people order for the next day? []")
 	h.tells("ann", "decision", "Prices are shown with tax.")
 	h.tells("bob", "progress", "Ticket #12: the page is there, and I check it on a small phone.")
 	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "Does it work on my old phone?", "answers": []string{}}, 201, nil)
 	h.tells("ann", "answer", "Yes, bob tries it there now.")
 	h.says(http.MethodPost, "/ann/read", map[string]any{"at": time.Now()}, 200, nil)
+	w.Close() // they open the app, and put it away again
+	var newest time.Time
+	for _, c := range func() map[string]chat { _, by := h.list(); return by }() {
+		if c.Last != nil && c.Last.At.After(newest) {
+			newest = c.Last.At
+		}
+	}
+	if w, err = core.Listen(connection, core.Since(b.kept, newest.Format(time.RFC3339Nano)), b); err != nil {
+		t.Fatal(err)
+	}
 	h.tells("ann", "question", "May the shop go online under its own name?", "why=It cannot be undone.")
-	rings("May the shop go online under its own name?")
+	last := b.shows(t, "rings: Tech Lead · shop: May the shop go online under its own name? [You decide]")
 	_, info := h.rt.Get("ann")
 	h.rt.HeardPerson(runtime.Caller{ID: info.AgentID, Name: "ann"})
 	h.rt.EndsTurn(runtime.Caller{ID: info.AgentID, Name: "ann"}, "That is all for now. Shall I go on tomorrow?") // no kind
 	h.waits("after the hour", "3 1")
 
 	time.Sleep(4 * reads) // a bell that comes late
-	for {
-		select {
-		case one := <-b.heard:
-			if strings.HasPrefix(one, "ann") || strings.HasPrefix(one, "bob") {
-				rung = append(rung, one)
-			}
-			continue
-		default:
-		}
-		break
+	if more := b.rest(); len(more) > 0 {
+		t.Errorf("the phone shows more than the three questions:\n  %s", strings.Join(more, "\n  "))
 	}
-	if len(rung) != 3 {
-		t.Errorf("the phone rings %d times, want 3:\n  %s", len(rung), strings.Join(rung, "\n  "))
+	b.until(t, "the number at the icon is that of the open questions", func() bool { return b.count == 3 })
+	if err := w.Answer(last.Chat, last.Question, "You decide"); err != nil { // a tap on the button of the note
+		t.Fatal(err)
+	}
+	b.until(t, "the number at the icon after the answer", func() bool { return b.count == 2 })
+	h.waits("after an answer from the note", "2 1")
+	if chat := h.chat("ann"); chat[len(chat)-1] != "I: You decide" {
+		t.Errorf("the lead reads %q", chat[len(chat)-1])
+	}
+	if more := b.rest(); len(more) > 0 {
+		t.Errorf("after the answer the phone shows\n  %s", strings.Join(more, "\n  "))
 	}
 
 	// All is there, on its place: progress in the room of the team, and no chat has it.
@@ -274,7 +285,7 @@ func TestAQuestionIsAnsweredOnEveryWay(t *testing.T) {
 	post(h.page(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": " "}, 400)
 	post(h.page(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "Yes"}, 201)
 	h.waits("after the answer on the page", "0 0")
-	if late := post(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "No"}, 409); !strings.Contains(late["error"].(string), "“Yes”") {
+	if late := post(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "No"}, 409); !strings.Contains(late["error"].(string), "“Yes”") {
 		t.Errorf("the second device reads %v", late)
 	}
 	last := rows()
@@ -287,7 +298,7 @@ func TestAQuestionIsAnsweredOnEveryWay(t *testing.T) {
 
 	// On the phone.
 	id = asks("Shall it take cards?")
-	post(h.person.ForPhones(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "You decide"}, 201)
+	post(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "You decide"}, 201)
 	h.waits("after the answer on the phone", "0 0")
 
 	// In the chat: whoever writes there says what it answers. An older phone does not, and then it is the one that is open.
@@ -296,7 +307,7 @@ func TestAQuestionIsAnsweredOnEveryWay(t *testing.T) {
 	h.waits("after a question of theirs", "1 0")
 	post(h.page(), "/api/v1/chats/ann/messages", map[string]any{"body": "The drawing is fine.", "answers": []string{}}, 201)
 	h.waits("after a message about something else", "1 0")
-	if got := post(h.person.ForPhones(), "/api/v1/chats/ann/messages", map[string]any{"body": "With tax."}, 201); fmt.Sprint(got["answered"]) != "["+id+"]" {
+	if got := post(h.phone(), "/api/v1/chats/ann/messages", map[string]any{"body": "With tax."}, 201); fmt.Sprint(got["answered"]) != "["+id+"]" {
 		t.Errorf("the phone hears %v", got)
 	}
 	h.waits("after the answer in the chat", "0 0")
@@ -440,6 +451,424 @@ func TestAQuestionEndsByItself(t *testing.T) {
 	}
 	h.person.endsWhatIsOver(t.Context())
 	h.waits("when the agent is gone", "0 0")
+}
+
+// Whether a ticket works can be a question that only the person answers. Their answer is the proof, whichever
+// way it takes, and nothing that they say otherwise is taken for one.
+func TestTheAnswerIsTheProof(t *testing.T) {
+	h := newTalkers(t)
+	git := boardtest.New(t, "gitea")
+	git.Clock = time.Now
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.connects(git)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.asked("bob", "shop", "backend-developer")
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
+	h.person.rt.KeepLog(h.person.Scribe.Log())
+	mux := http.NewServeMux()
+	mux.Handle("/", h.page())
+	mux.HandleFunc("/api/v1/kanban/move", h.person.kanbanMove)
+	reads := func() {
+		t.Helper()
+		if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads()
+	made := 0
+	asks := func() (number int, id string) {
+		t.Helper()
+		made++
+		git.Add(boardtest.Issue{Title: fmt.Sprint("Piece ", made), Text: "Proven when: it is there", Labels: []string{"status/completed", "points/3"}})
+		if err := h.rt.GiveTicket("bob", runtime.Ticket{Repo: git.Repo(), Number: made}); err != nil {
+			t.Fatal(err)
+		}
+		reads()
+		if _, err := h.person.Scribe.AsksForProof(t.Context(), git.Repo(), made, ledger.By{Agent: "ann"}, ledger.By{Person: true}, ledger.By{Agent: "bob"}, "Look at the colour of the front page in your shop.", strings.TrimSpace); err != nil {
+			t.Fatal(err)
+		}
+		q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: fmt.Sprintf("Ticket %d, Piece %d: does it work?", made, made), Choices: []string{board.Works, board.WorksNot}, Ticket: made, Repo: git.Repo(), Proof: true})
+		h.waits("when it is asked", "1 0")
+		return made, q.ID
+	}
+	says := func(way http.Handler, path string, body map[string]any, code int) string {
+		t.Helper()
+		rec := h.ask(way.ServeHTTP, http.MethodPost, path, body)
+		if rec.Code != code {
+			t.Fatalf("%s %v: %d %s, want %d", path, body, rec.Code, rec.Body, code)
+		}
+		return rec.Body.String()
+	}
+	stands := func(number int, column, waits string) {
+		t.Helper()
+		reads()
+		table, err := h.person.Scribe.Table(t.Context(), git.Repo(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range table.Cards {
+			if c.Number == number && c.Column != column {
+				t.Errorf("#%d lies in %s and not in %s", number, c.Column, column)
+			}
+		}
+		h.waits(fmt.Sprintf("after #%d", number), waits)
+	}
+	heard := func(who, words string) bool {
+		return slices.ContainsFunc(h.talk("shop"), func(row string) bool { return strings.Contains(row, words) && strings.Contains(row, "delivered "+who) })
+	}
+
+	// On the first page.
+	n, id := asks()
+	git.Fail(http.StatusBadGateway)
+	says(mux, "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It works"}, http.StatusBadGateway)
+	git.Fail(0)
+	h.waits("after the server could not be asked", "1 0")
+	says(mux, "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It works"}, 201)
+	stands(n, ledger.Proven, "0 0")
+	if is := git.See(n); !is.Closed || len(is.Comments) != 1 {
+		t.Errorf("#%d is not closed, or has words that nobody said: %+v", n, is)
+	}
+	if !heard("ann", fmt.Sprintf("(Answers your question “Ticket %d, Piece %d: does it work?”)", n, n)) {
+		t.Errorf("the lead does not hear it: %q", h.talk("shop"))
+	}
+
+	// On a phone, with what they saw: whoever built it reads that, and the lead has the answer.
+	n, id = asks()
+	says(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
+	stands(n, ledger.InWork, "0 0")
+	if c := git.See(n).Comments; c[len(c)-1] != "**It does not work yet.** the yellow is too pale." {
+		t.Errorf("the ticket says %q", c)
+	}
+	if !heard("bob", fmt.Sprintf("Ticket #%d “Piece %d” does not work yet: the yellow is too pale.", n, n)) || !heard("ann", "It does not work: the yellow is too pale.") {
+		t.Errorf("not all of them hear it: %q", h.talk("shop"))
+	}
+
+	// On the board, where nobody knows of the question.
+	n, id = asks()
+	says(mux, "/api/v1/kanban/move", map[string]any{"repo": git.Repo() + ".git", "number": n, "to": ledger.Proven}, 200)
+	stands(n, ledger.Proven, "0 0")
+	if is, _ := h.rt.ForYou().One(id); is.How != foryou.Answered || is.Said != "It works" {
+		t.Errorf("the question ends as %+v", is)
+	}
+	if !heard("ann", fmt.Sprintf("Ticket %d, Piece %d: does it work?”)", n, n)) {
+		t.Errorf("the lead does not hear it: %q", h.talk("shop"))
+	}
+
+	// In the chat only words that say so are an answer.
+	n, _ = asks()
+	says(mux, "/api/v1/chats/ann/messages", map[string]any{"body": "I look at it in the evening, it works better with my glasses."}, 201)
+	stands(n, ledger.Unproven, "1 0")
+	says(mux, "/api/v1/chats/ann/messages", map[string]any{"body": "It works."}, 201)
+	stands(n, ledger.Proven, "0 0")
+
+	// They leave it to the others. That proves nothing.
+	n, id = asks()
+	says(mux, "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "You decide"}, 201)
+	stands(n, ledger.Unproven, "0 0")
+
+	// The lead has it built again, so nobody has to look now. Built again it is another question, also within the hour.
+	n, id = asks()
+	git.Edit(n, func(i *boardtest.Issue) { i.Labels = []string{"status/in-progress", "points/3"} })
+	reads()
+	h.person.endsWhatIsOver(t.Context())
+	stands(n, ledger.InWork, "0 0")
+	if is, _ := h.rt.ForYou().One(id); is.How != foryou.Closed || is.Said != fmt.Sprintf("Ticket #%d does not wait for its proof any more.", n) {
+		t.Errorf("the question ends as %+v", is)
+	}
+	for _, words := range []string{"It does not work", "It works"} {
+		q, was := h.rt.AsksPerson("ann", foryou.Item{Text: "Does it work now?", Ticket: n, Repo: git.Repo(), Proof: true})
+		if was != foryou.New {
+			t.Errorf("before %q: they are not asked again", words)
+		}
+		says(mux, "/api/v1/for-you/"+q.ID+"/answer", map[string]any{"text": words}, 201)
+	}
+	stands(n, ledger.Proven, "0 0")
+}
+
+// broughtTo keeps what Agenity itself brings to its agents.
+type broughtTo struct {
+	a2a.Deliverer
+	all []string
+}
+
+func (b *broughtTo) Deliver(ctx context.Context, m a2a.Message) (*a2a.Task, error) {
+	if text, err := a2a.ExtractText(m); err == nil && m.From == runtime.Itself {
+		b.all = append(b.all, m.ContextID+": "+text)
+	}
+	return b.Deliverer.Deliver(ctx, m)
+}
+
+// Whoever asked hears what became of it, whoever ends the question. The person's own words win against whoever ends the
+// questions that nobody needs an answer to: that one looks the moment that the ticket is closed.
+func TestWhoeverAskedAlwaysHears(t *testing.T) {
+	h := newTalkers(t)
+	git := boardtest.New(t, "gitea")
+	git.Clock = time.Now
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.connects(git)
+	h.gives()
+	h.asked("ann", "shop", "tech-lead")
+	h.asked("bob", "shop", "backend-developer")
+	h.itsOwn("ann")
+	h.itsOwn("bob")
+	s := h.person.Scribe
+	if s == nil {
+		s = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
+		h.person.Scribe = s
+	}
+	h.rt.KeepLog(s.Log())
+	page := http.NewServeMux()
+	page.Handle("/", h.page())
+	page.HandleFunc("/api/v1/kanban/move", h.person.kanbanMove)
+	made := 0
+	asks := func() (int, string) {
+		t.Helper()
+		made++
+		git.Add(boardtest.Issue{Title: fmt.Sprint("Piece ", made), Text: "Proven when: it is there", Labels: []string{"status/completed", "points/3"}})
+		if err := h.rt.GiveTicket("bob", runtime.Ticket{Repo: git.Repo(), Number: made}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AsksForProof(t.Context(), git.Repo(), made, ledger.By{Agent: "ann"}, ledger.By{Person: true}, ledger.By{Agent: "bob"}, "Look at the colour of the front page in your shop.", strings.TrimSpace); err != nil {
+			t.Fatal(err)
+		}
+		q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: fmt.Sprintf("Ticket %d, Piece %d: does it work?", made, made), Choices: []string{board.Works, board.WorksNot}, Ticket: made, Repo: git.Repo(), Proof: true})
+		return made, q.ID
+	}
+	ends := func(id string, how foryou.How, said string) {
+		t.Helper()
+		if is, _ := h.rt.ForYou().One(id); is.How != how || !strings.Contains(is.Said, said) {
+			t.Errorf("it ends as %q with %q, and not as %q with %q", is.How, is.Said, how, said)
+		}
+	}
+	itself := &broughtTo{Deliverer: h.person.Deliverer}
+	h.person.Deliverer = itself
+	hears := func(when string, want ...string) {
+		t.Helper()
+		if !slices.Equal(itself.all, want) {
+			t.Errorf("%s they hear %q, want %q", when, itself.all, want)
+		}
+		itself.all = nil
+	}
+
+	// Whoever ends the questions looks at the worst moment: the ticket is closed, and the person's words are not on their way yet.
+	looks := 0
+	s.OnNews(func(string) {
+		looks++
+		h.person.endsWhatIsOver(t.Context())
+	})
+	for _, to := range []string{ledger.Proven, ledger.InWork} {
+		n, id := asks()
+		before := looks
+		body := map[string]any{"repo": git.Repo(), "number": n, "to": to}
+		says := board.Works
+		if to == ledger.InWork {
+			body["said"], says = "the button is gone", board.WorksNot+": the button is gone"
+		}
+		if rec := h.ask(page.ServeHTTP, http.MethodPost, "/api/v1/kanban/move", body); rec.Code != 200 {
+			t.Fatal(rec.Body)
+		}
+		if looks == before {
+			t.Fatal("nobody has looked while it was put there, so this tries nothing")
+		}
+		ends(id, foryou.Answered, says)
+		if !slices.ContainsFunc(h.talk("shop"), func(row string) bool {
+			return strings.Contains(row, fmt.Sprintf("Ticket %d, Piece %d: does it work?”)", n, n)) && strings.Contains(row, "delivered ann")
+		}) {
+			t.Errorf("%s: the lead does not hear it: %q", to, h.talk("shop"))
+		}
+	}
+	s.OnNews(func(string) {})
+	hears("when the person has said it")
+
+	// Somebody closes it at the Git server, or puts it back there. The person has said nothing, and the lead hears that nobody will.
+	n, id := asks()
+	git.Edit(n, func(i *boardtest.Issue) { i.Closed = true })
+	h.person.endsWhatIsOver(t.Context())
+	h.person.endsWhatIsOver(t.Context())
+	ends(id, foryou.Closed, "is closed")
+	hears("when it is closed at the Git server", fmt.Sprintf("ann: Ticket #%d “Piece %d” is closed now, so nobody answers what you asked about it. Go on with what comes next.", n, n))
+	n, id = asks()
+	git.Edit(n, func(i *boardtest.Issue) { i.Labels = []string{"status/in-progress", "points/3"} })
+	if err := s.Read(t.Context(), git.Repo()); err != nil {
+		t.Fatal(err)
+	}
+	h.person.endsWhatIsOver(t.Context())
+	ends(id, foryou.Closed, "does not wait for its proof any more")
+	hears("when it is put back at the Git server", fmt.Sprintf("ann: Ticket #%d “Piece %d” does not wait for its proof any more, so nobody says now whether it works. Look at how it stands, and ask again when it is built.", n, n))
+
+	// Nobody hears of their own doing.
+	n, id = asks()
+	if said, refused := h.call("ann", "write_ticket", map[string]any{"number": n, "column": "in-progress"}); refused {
+		t.Fatal(said)
+	}
+	h.person.endsWhatIsOver(t.Context())
+	ends(id, foryou.Closed, "does not wait for its proof any more")
+	hears("when the lead takes it back itself")
+}
+
+// The whole way, with the tools of the agents and the line of a phone: a lead asks the person whether a ticket
+// works, it stands on Home and rings, and it is gone the moment that anybody has said it or the ticket goes back.
+func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
+	h := newTalkers(t)
+	git := boardtest.New(t, "gitea")
+	git.Clock = time.Now
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.connects(git)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
+	h.person.rt.KeepLog(h.person.Scribe.Log())
+	h.gives()
+	for name, role := range map[string]string{"ann": "tech-lead", "bob": "backend-developer", "eve": "qa-engineer"} {
+		h.asked(name, "shop", role)
+		h.itsOwn(name)
+	}
+	git.Add(boardtest.Issue{Title: "Order page", Text: "Proven when: a guest orders a bread", Labels: []string{"status/completed", "points/3"}})
+	if err := h.rt.GiveTicket("bob", runtime.Ticket{Repo: git.Repo(), Number: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+		t.Fatal(err)
+	}
+
+	hub := rooms.NewHub()
+	srv := httptest.NewServer(hub)
+	defer srv.Close()
+	h.person.Phones = phonesOf(t, srv.URL)
+	link, _, _, err := h.person.Phones.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	go h.person.Phones.Serve(h.person.ForPhones())
+	connection, err := core.Connect(link, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.person.Phones.Rings(h.person.Phones.List()[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	h.person.followCourses()
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go h.person.RingPhones(ctx)
+	go h.person.KeepsForYou(ctx) // its round comes only each minute
+	b := newBells()
+	w, err := core.Listen(connection, "", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+
+	page := http.NewServeMux()
+	page.Handle("/", h.page())
+	page.HandleFunc("/api/v1/kanban/move", h.person.kanbanMove)
+	const why = "Look at the yellow of the first page in your shop."
+	asks := func(when string) (id string) {
+		t.Helper()
+		if said, refused := h.call("ann", "prove", map[string]any{"number": 1, "by": "operator", "why": why}); refused {
+			t.Fatalf("%s: %s", when, said)
+		}
+		note := b.shows(t, "rings: Tech Lead · shop: Ticket 1, Order page: does it work? [It works|It does not work|You decide]")
+		for name, way := range map[string]http.Handler{"page": h.firstPage(), "phone": h.phone()} {
+			got := h.home(way, "")
+			if got.ForYou != 1 || len(got.Questions) != 1 || got.Questions[0].Ticket != 1 || got.Questions[0].Why != why || !slices.Equal(got.Questions[0].Choices, []string{"It works", "It does not work"}) || !strings.Contains(got.Says, "one question waits for you") {
+				t.Fatalf("%s: Home on the %s has %d for the person, %+v, and says %q", when, name, got.ForYou, got.Questions, got.Says)
+			}
+			if id = got.Questions[0].ID; note.Question != id {
+				t.Errorf("%s: the note answers %q, and Home %q", when, note.Question, id)
+			}
+		}
+		h.waits(when, "1 0")
+		return id
+	}
+	gone := func(when, column, how, said string) {
+		t.Helper()
+		began := time.Now()
+		for h.home(h.firstPage(), "").ForYou != 0 {
+			if time.Since(began) > 20*time.Second {
+				t.Fatalf("%s: it still waits for the person", when)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		h.waits(when, "0 0")
+		if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+		if table, err := h.person.Scribe.Table(t.Context(), git.Repo(), true); err != nil || len(table.Cards) != 1 || table.Cards[0].Column != column {
+			t.Errorf("%s: the ticket is not in %s: %+v %v", when, column, table.Cards, err)
+		}
+		var chat struct{ Messages []chatRow } // the same question says there what became of it
+		h.says(http.MethodGet, "/ann/messages", nil, 200, &chat)
+		var last *foryou.Item
+		for _, m := range chat.Messages {
+			if m.Item != nil && m.Item.Kind == foryou.Question {
+				last = m.Item
+			}
+		}
+		if last == nil || last.Open() || string(last.How) != how || !strings.Contains(last.Said, said) {
+			t.Errorf("%s: in the chat it is %+v, and not %q with %q", when, last, how, said)
+		}
+	}
+	says := func(way http.Handler, path string, body map[string]any, code int) {
+		t.Helper()
+		if rec := h.ask(way.ServeHTTP, http.MethodPost, path, body); rec.Code != code {
+			t.Fatalf("%s %v: %d %s", path, body, rec.Code, rec.Body)
+		}
+	}
+	again := func() { // it is repaired and handed in again
+		t.Helper()
+		git.Edit(1, func(i *boardtest.Issue) { i.Labels = []string{"status/completed", "points/3"} })
+		if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if said, refused := h.call("bob", "prove", map[string]any{"number": 1, "by": "operator", "why": why}); !refused {
+		t.Errorf("a helper asks the person: %s", said)
+	}
+	h.waits("after a helper has tried it", "0 0")
+
+	id := asks("the first time")
+	says(h.phone(), "/api/v1/for-you/"+id+"/answer", map[string]any{"text": "It does not work: the yellow is too pale."}, 201)
+	gone("when they have said on the phone that it does not work", ledger.InWork, "answered", "It does not work: the yellow is too pale.")
+
+	again()
+	asks("when it is repaired")
+	if said, refused := h.call("ann", "write_ticket", map[string]any{"number": 1, "column": "in-progress"}); refused {
+		t.Fatal(said)
+	}
+	gone("when its lead takes it back", ledger.InWork, "closed", "does not wait for its proof any more")
+
+	again()
+	asks("when it is in again")
+	if said, refused := h.call("eve", "prove", map[string]any{"number": 1, "passed": false, "seen": "On a small phone the button for the order lies under the clock."}); refused {
+		t.Fatal(said)
+	}
+	gone("when somebody else has seen that it does not work", ledger.InWork, "closed", "does not wait for its proof any more")
+
+	again()
+	asks("after that")
+	git.Edit(1, func(i *boardtest.Issue) { i.Labels = []string{"status/in-progress", "points/3"} })
+	if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+		t.Fatal(err)
+	}
+	gone("when somebody takes it back at the Git server", ledger.InWork, "closed", "does not wait for its proof any more")
+
+	again()
+	asks("once more")
+	says(page, "/api/v1/kanban/move", map[string]any{"repo": git.Repo(), "number": 1, "to": ledger.Proven}, 200)
+	gone("when they have said in its sheet that it works", ledger.Proven, "answered", "It works")
+	if is := git.See(1); !is.Closed {
+		t.Errorf("it is proven, and still open: %+v", is)
+	}
 }
 
 // A decision holds until the person takes it back, and then the lead reads that.

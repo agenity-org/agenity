@@ -1,46 +1,39 @@
 <!--
-  TeamTranscript — the Team room (#659 epic #654): what the agents of a team write each other,
-  beside what the person writes there. The person's conversation with one agent is the Chat.
-  Shows ALL messages across team(s) with sender/recipient chips, ticket
-  auto-links, color-coded team chips, expand-collapse for long bodies,
-  Enter-sends compose. Single source of truth replacing A2A Inbox + Inbox.
+  TeamTranscript: the team room. What the agents of a team write each other, beside what a person writes there. A person's
+  conversation with one agent is the Chat.
+
+    known, sessions   the lists that the page keeps up to date anyway
+    team              the one that the address of the page names
+    onteam            (name): the person chose another one here
+    only              just the messages that name this ticket, until onall()
+    head              (choice): the page has a head of its own, and the choice of the team and who is in it stand in it
 -->
 <script>
-  import { agentIdentity } from '../lib/agentIdentity.js';
   import { notAnswered, timesHere } from '../lib/agentHalt.js';
   import { onMount, untrack } from 'svelte';
   import Face from './chat/Face.svelte';
-  import Icon from './Icon.svelte';
-  import { chatOf } from '../lib/chats.svelte.js';
+  import Button from '../parts/Button.svelte';
+  import Empty from '../parts/Empty.svelte';
+  import Pick from '../parts/Pick.svelte';
+  import SayBox from '../parts/SayBox.svelte';
+  import { ticketLink } from '../frame/does.svelte.js';
+  import { projectName } from '../lib/project.svelte.js';
+  import { w } from '../words/index.js';
+  import { calledOf, chatOf } from '../lib/chats.svelte.js';
 
-  // known and sessions: the lists the workspace page keeps up to date anyway.
-  // Without them Talk asks for the teams itself, once.
-  // team: the one that the address of the page names, onteam: the person chose another one here. titled: its name stands above it already.
-  // only: just the messages that name this ticket, until onall().
-  let { team = '', known = null, sessions = [], titled = true, onteam = () => {}, only = 0, onall = () => {} } = $props();
+  let { team = '', known = [], sessions = [], onteam = () => {}, only = 0, onall = () => {}, head } = $props();
 
-  // The "All" aggregate scope was removed from the picker — it confused more
-  // than it helped (team = the current view; recipient lives in the @mention).
-  // Consumers may still pass team="all" as a prop, so resolve that to a real
-  // team rather than leaving an unselectable scope. The backend ?teams=all
-  // endpoint is untouched; we just stop offering it in the UI.
-  //
-  // Without a team from the page, Talk opens on the one the person chose
-  // last, kept in this browser.
+  const r = w.room;
+  // Without a team in the address it opens on the one that the person chose last, kept in this browser.
   const LAST_TEAM = 'ws-talk-team';
-  let chosen = '';
-  if (!team || team === 'all') {
-    try { chosen = localStorage.getItem(LAST_TEAM) || ''; } catch {}
-  } else {
-    chosen = team;
-  }
+  let chosen = team;
+  if (!team) try { chosen = localStorage.getItem(LAST_TEAM) || ''; } catch {}
   let selectedScope = $state(chosen || 'default');
-  let teams = $state([]);            // list of teams from /api/v1/teams
+  let teams = $state([]);            // their names
   let transcript = $state({ scope: '', channel: null, messages: [] });
   let composeBody = $state('');
-  let composeSending = $state(false);
   let composeError = $state('');
-  let lastFetchError = $state('');
+  let old = $state(false);           // it could not be read again
   let messagesEl = $state(null);
   let composeEl = $state(null);
   let newestSeen = '';               // id of the newest message on the page
@@ -48,27 +41,16 @@
   let userScrolledUp = $state(false);
   let expanded = $state({});         // {msgId: bool} for show-more bodies
 
-  // @-autocomplete state (#664)
+  // The list of names that opens at an @.
   let mentionOpen = $state(false);
   let mentionQuery = $state('');     // text after the @ up to the caret
   let mentionStart = $state(-1);     // index in composeBody of the '@'
   let mentionIndex = $state(0);      // highlighted item index
-  let leadTargets = $state({});      // { teamName: leadHandle } populated lazily (#662)
+  let leadTargets = $state({});      // { teamName: leadHandle } populated lazily
 
-  // Ticket-filter state (#665) — set when kanban dispatches chepherd-transcript-filter
-  let ticketFilter = $state(null);   // { repo, num } or null
-  $effect(() => { ticketFilter = only ? { repo: '', num: only } : null; });
+  const id = $props.id();
 
   const API = '/api/v1';
-
-  async function loadTeams() {
-    try {
-      const r = await fetch(`${API}/teams`);
-      if (!r.ok) return;
-      const j = await r.json();
-      teamsAre((j.teams || []).map(t => t.name || t));
-    } catch {}
-  }
 
   // teamsAre takes the list of teams. A team that is gone is not offered any
   // more; Talk then goes to the first team with agents in it. It does so too
@@ -83,12 +65,11 @@
     const here = names.includes(selectedScope);
     if (here && (chosen || composeBody || has(selectedScope))) return;
     if (!here) chosen = '';
-    const next = ['default', ...names].find((n) => names.includes(n) && has(n));
+    const next = [...names.filter((n) => n !== 'default'), 'default'].find((n) => names.includes(n) && has(n));
     if (next || !here) selectedScope = next || names[0];
   }
   $effect(() => {
-    if (!known) return;
-    const names = known.map((t) => t.name || t);
+    const names = (known || []).map((t) => t.name || t);
     sessions;
     untrack(() => teamsAre(names));
   });
@@ -98,12 +79,10 @@
     try { localStorage.setItem(LAST_TEAM, name); } catch {}
     onteam(name);
   }
-  $effect(() => { if (team && team !== 'all') untrack(() => { if (team !== selectedScope) { chosen = team; selectedScope = team; } }); });
+  $effect(() => { if (team) untrack(() => { if (team !== selectedScope) { chosen = team; selectedScope = team; } }); });
 
   async function refresh() {
     try {
-      // selectedScope is always a single real team (the "all" aggregate was
-      // removed from the picker in 991e700 and consumers no longer pass it).
       const scope = selectedScope;
       let merged = { scope, channel: { name: scope, members: [] }, messages: [] };
       const r = await fetch(`${API}/teams/${encodeURIComponent(scope)}/messages`);
@@ -131,10 +110,8 @@
       if (grew && !userScrolledUp) {
         setTimeout(() => { if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight; }, 50);
       }
-      lastFetchError = '';
-    } catch (e) {
-      lastFetchError = e?.message || 'fetch failed';
-    }
+      old = !r.ok;
+    } catch { old = true; }
   }
 
   function onScroll() {
@@ -143,34 +120,21 @@
     userScrolledUp = !atBottom;
   }
 
-  async function send() {
-    const body = composeBody.trim();
-    if (!body) return;
+  async function send(body) {
     composeError = '';
-    composeSending = true;
+    mentionOpen = false;
+    const back = (why) => { composeError = why; composeBody ||= body; }; // what was not sent stands in the box again
     try {
-      const r = await fetch(`${API}/teams/${encodeURIComponent(selectedScope)}/messages`, {
+      const got = await fetch(`${API}/teams/${encodeURIComponent(selectedScope)}/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ author: 'operator', body }),
+        body: JSON.stringify({ author: 'operator', body: body.trim() }),
       });
-      const text = await r.text();
-      if (!r.ok) {
-        let msg = `HTTP ${r.status}`;
-        try { msg = JSON.parse(text).error || msg; } catch { msg = text.slice(0, 80); }
-        composeError = msg;
-        return;
-      }
-      composeBody = '';
-      mentionOpen = false;
+      const says = await got.json().catch(() => ({}));
+      if (!got.ok) return back(says.error || r.notSent);
       await refresh();
-      const off = JSON.parse(text || '{}').stopped || [];
-      if (off.length) composeError = `${off.join(', ')} ${off.length > 1 ? 'are stopped. Start them' : 'is stopped. Start it'}, then write again.`;
-    } catch (e) {
-      composeError = e?.message || 'send failed';
-    } finally {
-      composeSending = false;
-    }
+      if (says.stopped?.length) composeError = r.stopped(says.stopped);
+    } catch { back(w.agent.noLine); }
   }
 
   // Who gets the message, as the server reads it: every name that is there.
@@ -180,12 +144,11 @@
     : n.startsWith('team-') ? sessions.filter((s) => s.team === n.slice(5)).map((s) => s.name)
     : inTeam.includes(n) || sessions.some((s) => s.name === n) ? [n] : []))]);
 
-  // Sort + group messages (with optional ticket-filter from kanban click, #665)
   const filteredMessages = $derived.by(() => {
     const all = (transcript.messages || []).slice();
-    if (!ticketFilter || !ticketFilter.num) return all;
+    if (!only) return all;
     // Word-boundary-ish match: #N not followed by another digit
-    const re = new RegExp(`#${ticketFilter.num}(?!\\d)`);
+    const re = new RegExp(`#${only}(?!\\d)`);
     return all.filter(m => re.test(m.body || ''));
   });
   const sortedMessages = $derived.by(() => {
@@ -203,23 +166,16 @@
     return [...groups.entries()];
   });
 
-  // #695 — compact one-line rendering helpers.
-  // timeHM: right-aligned muted HH:MM; full date on hover (title).
+  // 14:02, everywhere of the same width. The day stands in its title.
   function timeHM(ts) {
     if (!ts) return '';
-    // #709.8 — fixed-width 24h (14:02), never locale 12h ("03:25 AM").
     return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   }
   // Consecutive same-author messages within 3 min group under one chip.
-  const faceOf = (name) => (name === 'operator' ? { name: 'You' } : chatOf(name) || { name });
+  const faceOf = (name, by) => (name === 'operator' ? { name: by || r.you } : chatOf(name) || { name }); // by: another person
 
   function isGrouped(msgs, i) {
-    // #709.9 (review fix) — compute the row's POSITION within its
-    // consecutive same-author run and chip at every 7th position
-    // (0, 7, 14…). The first cut counted backwards without stopping at
-    // re-chip boundaries, so past row 6 every row chipped (a 15-message
-    // run rendered 9 chips). Position-modulo gives runs of 15 exactly
-    // 3 anchors.
+    // One name for up to seven messages in a row, so that who looks into a long one still sees whose it is.
     let pos = 0;
     let j = i;
     while (j > 0 && isGroupedShallow(msgs, j)) { pos++; j--; }
@@ -228,13 +184,11 @@
   function isGroupedShallow(msgs, i) {
     if (i === 0) return false;
     const prev = msgs[i - 1], cur = msgs[i];
-    return prev && prev.author === cur.author &&
+    return prev && prev.author === cur.author && prev.by === cur.by &&
       (new Date(cur.created_at) - new Date(prev.created_at)) < 180000;
   }
-  // Body rendering: @-mention highlight + #-ticket auto-link.
-  // Per-row team_github_url (backend #665/#662 contract) drives the repo
-  // for #-ticket links. Without one, or with one that is no address, #12 stays text:
-  // the value is written into the page as HTML below.
+  // #12 is a link where the daemon says in which repository the team works. That address is written into the page as HTML below, so what is
+  // no address of the web is none, and #12 stays text.
   function repoForMsg(m) {
     const url = (m?.team_github_url || '').replace(/\/+$/, '');
     return /^https?:\/\/[^\s"'<>`\\]+$/.test(url) ? url : '';
@@ -245,35 +199,26 @@
     // escape minimal HTML
     html = html.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // @mention
-    // #695 — @mentions render in the mentioned member's identity color.
     html = html.replace(/@([a-zA-Z][a-zA-Z0-9_-]*)/g, (_mm, nm) =>
-      `<span class="mention" style="color: ${agentIdentity(nm).color}">@${nm}</span>`);
-    // #ticket — link to GitHub. Use data-ticket attrs so the click
-    // handler can intercept and dispatch chepherd-ticket-focus (#665)
-    // alongside the GitHub navigation.
+      `<b class="mention">@${nm}</b>`);
+    // #12 leads to the ticket.
     const repo = repoForMsg(m);
     if (repo) html = html.replace(/#(\d+)\b/g, (_match, num) => {
       const url = `${repo}/issues/${num}`;
-      return `<a class="ticket" href="${url}" target="_blank" rel="noopener" data-ticket-num="${num}" data-ticket-repo="${repo}">#${num} ↗</a>`;
+      return `<a class="ticket" href="${url}" target="_blank" rel="noopener" data-ticket-num="${num}">#${num}</a>`;
     });
     return html;
   }
 
-  // Intercept clicks inside the message body so #-ticket clicks ALSO emit
-  // the chepherd-ticket-focus event (kanban listens, scrolls to card). We
-  // don't preventDefault — the link still opens in a new tab — but the
-  // event fires for the in-dashboard kanban link (#665).
+  // A number opens the ticket here, and shows its card on a board that stands beside. With the middle button, or where nobody knows
+  // whose ticket it is, it leads to the Git server.
   function onMessagesClick(e) {
-    const a = e.target?.closest?.('a.ticket');
-    if (!a) return;
-    const num = parseInt(a.getAttribute('data-ticket-num') || '0', 10);
-    const repo = a.getAttribute('data-ticket-repo') || '';
+    const num = Number(e.target?.closest?.('a.ticket')?.dataset.ticketNum);
     if (!num) return;
-    try {
-      window.dispatchEvent(new CustomEvent('chepherd-ticket-focus', {
-        detail: { repo, num },
-      }));
-    } catch {}
+    const by = transcript.messages.find((m) => m.id === e.target.closest('[data-message]')?.dataset.message)?.author;
+    const link = selectedScope !== 'default' ? ticketLink({ number: num }, selectedScope) : sessions.some((s) => s.name === by) ? ticketLink({ number: num }, '', by) : null;
+    link?.onclick(e);
+    window.dispatchEvent(new CustomEvent('chepherd-ticket-focus', { detail: { num } }));
   }
 
   // Truncate long bodies (>2 lines / ~200 chars) — show [show more] toggle.
@@ -288,7 +233,7 @@
     return body.slice(0, cut) + (body.length > cut ? '…' : '');
   }
 
-  // ── @-autocomplete (#664) ────────────────────────────────────────────
+  // ── @-autocomplete ────────────────────────────────────────────
   // Whom a message can reach: the agents of this team, then the others.
   const mentionCandidates = $derived([...new Set([
     ...inTeam, ...(inTeam.length > 1 ? ['everyone'] : []), ...sessions.map((s) => s.name),
@@ -375,10 +320,6 @@
         return;
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      send();
-    }
   }
 
   function handleInput() {
@@ -397,7 +338,7 @@
     setTimeout(() => { mentionOpen = false; }, 150);
   }
 
-  // ── Default-route hint (#662) ────────────────────────────────────────
+  // ── Default-route hint ────────────────────────────────────────
   // Lazy-fetch the team's lead handle when the scope changes; show in the
   // compose meta strip. If the backend doesn't have the endpoint yet we
   // just leave the hint empty (graceful degrade).
@@ -429,45 +370,25 @@
   }
 
   const defaultTarget = $derived(leadTargets[selectedScope] || '');
+  const members = $derived(transcript.channel?.members || []);
   // Its terminal moves: it works on an answer. Talk alone would look as if nobody had heard.
   const atWork = $derived(sessions.filter((s) => s.team === selectedScope && s.live && s.idle_seconds < 6 && s.bytes_5m > 0).map((s) => s.name));
 
-  // ── Per-row alert-kind styling (#667) ────────────────────────────────
-  function kindClass(m) {
-    const k = (m && m.kind) || '';
-    if (k === 'alert:failure') return 'alert-failure';
-    if (k === 'alert:stuck') return 'alert-stuck';
-    if (k === 'alert:question') return 'alert-question';
-    if (k === 'alert:accomplishment') return 'alert-accomplishment';
-    return '';
-  }
-  function kindLabel(m) {
-    const k = (m && m.kind) || '';
-    if (!k || k === 'message' || !k.startsWith('alert:')) return '';
-    const bare = k.slice('alert:'.length);
-    const icon =
-      bare === 'failure' ? '⛔' :
-      bare === 'stuck' ? '⏸' :
-      bare === 'question' ? '⚠' :
-      bare === 'accomplishment' ? '✅' : '•';
-    return `${icon} ${bare}`;
-  }
+  const kindOf = (m) => (m.kind?.startsWith('alert:') ? m.kind.slice(6) : '');
+  const toOf = (m) => (m.recipients?.length > 1 ? m.recipients : m.routed_to_default && m.default_target ? [m.default_target] : []);
 
   // What became of a message, by the names in its row. A row without any says nothing.
   function became(m) {
-    const all = [];
-    if (m.reached_nobody) all.push({ bad: true, text: 'reached nobody: no agent was there to get it' });
-    if (m.undelivered?.length) all.push({ bad: true, text: 'not delivered to ' + m.undelivered.join(', ') });
-    if (m.failed?.length) all.push({ bad: true, text: 'failed at ' + m.failed.join(', ') });
-    if (m.delivered?.length) all.push({ bad: false, text: 'delivered to ' + m.delivered.join(', ') });
+    const all = [], names = (of) => of.map((n) => calledOf(n));
+    if (m.reached_nobody) all.push({ bad: true, text: r.nobody });
+    if (m.undelivered?.length) all.push({ bad: true, text: r.notTo(names(m.undelivered)) });
+    if (m.failed?.length) all.push({ bad: true, text: r.failed(names(m.failed)) });
+    if (m.delivered?.length) all.push({ bad: false, text: r.delivered(names(m.delivered)) });
     for (const text of notAnswered(m, sessions)) all.push({ bad: true, text });
     return all;
   }
 
-  // #660 — live push via SSE. The per-team /stream endpoint ticks the
-  // instant the transcript changes (operator post OR agent activity);
-  // we refetch on tick (~50ms) instead of busy-polling every 5s. A slow
-  // 15s safety poll remains to survive a dropped SSE.
+  // The daemon says when something new stands here; every 15 seconds the page asks by itself, for the time when that line is broken.
   let evtSource = null;
   function subscribeStream() {
     if (evtSource) { evtSource.close(); evtSource = null; }
@@ -482,28 +403,13 @@
   }
 
   onMount(() => {
-    if (!known) loadTeams();
     refresh();
     subscribeStream();
-    const id = setInterval(refresh, 15000); // #660 — slow safety net, not the primary path
-
-    // Listen for kanban → transcript filter requests (#665).
-    const onFilter = (ev) => {
-      const d = ev.detail || {};
-      if (!d.num) return;
-      ev.preventDefault(); // it is taken
-      ticketFilter = { repo: d.repo || '', num: d.num };
-    };
-    window.addEventListener('chepherd-transcript-filter', onFilter);
-    // The page opens the conversation with a lead that the person has just started.
-    const onTeam = (e) => { choose(e.detail); selectedScope = e.detail; };
-    window.addEventListener('agenity-talk-team', onTeam);
+    const every = setInterval(refresh, 15000);
 
     return () => {
-      clearInterval(id);
+      clearInterval(every);
       if (evtSource) { evtSource.close(); evtSource = null; }
-      window.removeEventListener('chepherd-transcript-filter', onFilter);
-      window.removeEventListener('agenity-talk-team', onTeam);
     };
   });
 
@@ -519,222 +425,115 @@
   });
 </script>
 
-<section class="transcript" data-testid="team-transcript">
-  <header class="header">
-    <div class="header-row">
-      {#if titled}<h1>Team room</h1>{/if}
-      <label>
-        <select aria-label="Project"  bind:value={selectedScope} onchange={(e) => choose(e.currentTarget.value)} class="team-picker" data-testid="team-picker">
-          {#each teams as t}
-            <option value={t}>{t}</option>
-          {/each}
-          {#if !teams.length}
-            <option value={selectedScope}>{selectedScope}</option>
-          {/if}
-        </select>
-      </label>
-      <div class="members">
-        {#each (transcript.channel?.members || []).slice(0, 8) as mem}
-          <span class="member-chip" title={mem === 'operator' ? 'You' : mem}><Face chat={faceOf(mem)} size={26} /></span>
-        {/each}
-        {#if (transcript.channel?.members || []).length > 8}
-          <span class="member-chip muted">+{(transcript.channel?.members || []).length - 8}</span>
-        {/if}
-      </div>
-    </div>
-  </header>
+{#snippet choice()}
+  <span class="members" role="img" aria-label={members.length ? r.with(members.map((n) => (n === 'operator' ? r.you : calledOf(n)))) : undefined}>
+    {#each members.slice(0, 8) as name (name)}<span title={name === 'operator' ? r.you : calledOf(name)}><Face chat={faceOf(name)} size={30} /></span>{/each}
+    {#if members.length > 8}<small>{r.more(members.length - 8)}</small>{/if}
+  </span>
+  <Pick label={r.team} value={selectedScope} onchange={(name) => { selectedScope = name; choose(name); }} data-testid="team-picker">
+    {#each teams.length ? teams : [selectedScope] as t (t)}<option value={t}>{projectName(t)}</option>{/each}
+  </Pick>
+{/snippet}
 
-  {#if ticketFilter && ticketFilter.num}
-    <div class="filter-chip" data-testid="transcript-filter-chip">
-      Only what names <strong>#{ticketFilter.num}</strong>
-      <button class="x" onclick={() => { ticketFilter = null; onall(); }} aria-label="Show all messages"><Icon name="close" size={14} /></button>
-    </div>
+<section class="transcript" data-testid="team-transcript">
+  {#if head}{@render head(choice)}{:else}<header><h2>{w.frame.room}</h2>{@render choice()}</header>{/if}
+
+  {#if only}
+    <div class="filter" data-testid="transcript-filter-chip"><p>{r.only} <b>#{only}</b></p><Button onclick={onall}>{r.showAll}</Button></div>
   {/if}
 
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="messages" bind:this={messagesEl} onscroll={onScroll} onclick={onMessagesClick}>
-    {#each groupedMessages as [day, msgs]}
-      <div class="day-divider"><span>{day}</span></div>
+    {#each groupedMessages as [day, msgs] (day)}
+      <p class="day"><span>{day}</span></p>
       {#each msgs as m, mi (m.id)}
-        <!-- #695 — one-line compact rows: [identity chip | inline content | HH:MM].
-             Consecutive same-author messages (3-min window) suppress the chip;
-             recipient appears inline (▸ name) ONLY when not a broadcast. -->
-        {#if m.kind === 'alert:shift'}
+        {#if ['alert:shift', 'theirs'].includes(m.kind)}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
-        <article class="msg compact {kindClass(m)}" class:grouped={isGrouped(msgs, mi)} data-testid="transcript-row" data-kind={m.kind || 'message'}>
-          {#if !isGrouped(msgs, mi)}<span class="face-col"><Face chat={faceOf(m.author)} size={34} /></span>{/if}
-          <span class="chip-col">
-            <!-- #709.9 — chip always rendered; grouped rows reveal it on
-                 hover so orphaned runs keep their author reachable. -->
-            <span class="chip from" class:ghost={isGrouped(msgs, mi)} title={'@' + m.author + ' · ' + new Date(m.created_at).toLocaleString()}>{m.author === 'operator' ? 'You' : m.author}</span>
-          </span>
-          <span class="content-col">
-            <!-- #695 row was "<author> > <team> ▸ <recipient> <body>" — the
-                 team is the current view and the recipient already lives in
-                 the @mention inside the body, so the breadcrumb was pure
-                 redundancy. Render "<author> <body>" only; keep alert kind
-                 labels, multi-recipient badge, routed-sub, and links. -->
-            {#if kindLabel(m)}
-              <span class="kind-label kind-{(m.kind || '').replace('alert:', '')}">{kindLabel(m)}</span>
-            {/if}
-            {#if m.recipients && m.recipients.length > 1}
-              <span class="badge multi">multi ({m.recipients.length})</span>
-            {/if}
-          {#if m.routed_to_default && m.default_target}
-            <span class="routed-sub" data-testid="routed-sub">↪ <span class="mention" style="color: {agentIdentity(m.default_target).color}">@{m.default_target}</span> <span class="muted">(lead)</span></span>
-          {/if}
-          {#if isLong(m.body) && !expanded[m.id]}
-            <span class="body">
-              {@html renderBody({ body: preview(m.body), team_github_url: m.team_github_url })}
-              <button class="expand" onclick={() => expanded = { ...expanded, [m.id]: true }}>Show all of it</button>
-            </span>
-          {:else}
-            <span class="body">{@html renderBody(m)}</span>
-            {#if isLong(m.body) && expanded[m.id]}
-              <button class="expand" onclick={() => expanded = { ...expanded, [m.id]: false }}>Show less</button>
-            {/if}
-          {/if}
-          {#each became(m) as b}
-            <span class="became" class:bad={b.bad} data-testid="became">{b.text}</span>
-          {/each}
-          </span>
-          <span class="ts" title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</span>
-        </article>
+          {@const same = isGrouped(msgs, mi)}
+          <article class="msg" class:same data-testid="transcript-row" data-kind={m.kind || 'message'} data-message={m.id}>
+            {#if !same}<span class="face"><Face chat={faceOf(m.author, m.by)} size={36} /></span>{/if}
+            <p class="who"><b class="chip from" class:heard={same}>{m.author === 'operator' ? m.by || r.you : calledOf(m.author)}</b>{#if m.author !== 'operator' && calledOf(m.author) !== m.author}{' '}<span class="handle">@{m.author}</span>{/if} <time datetime={m.created_at} title={new Date(m.created_at).toLocaleString()}>{timeHM(m.created_at)}</time>{#if toOf(m).length} <span>{r.to(toOf(m).map((n) => calledOf(n)))}</span>{/if}</p>
+            <div class="says">
+              {#if r.kind[kindOf(m)]}<span class="kind {kindOf(m)}">{r.kind[kindOf(m)]}</span>{/if}
+              <span class="body">{@html renderBody(isLong(m.body) && !expanded[m.id] ? { ...m, body: preview(m.body) } : m)}</span>
+              {#if isLong(m.body)}<button class="expand" type="button" aria-expanded={!!expanded[m.id]} onclick={() => (expanded = { ...expanded, [m.id]: !expanded[m.id] })}>{expanded[m.id] ? r.less : r.whole}</button>{/if}
+              {#each became(m) as b (b.text)}<span class="became" class:bad={b.bad} data-testid="became">{b.text}</span>{/each}
+            </div>
+          </article>
         {/if}
       {/each}
     {/each}
-    {#if !transcript.messages?.length}
-      <p class="empty">Nobody has written here yet.</p>
-    {/if}
-    {#if atWork.length && transcript.messages?.length}
-      <p class="at-work" data-testid="at-work">{new Intl.ListFormat('en').format(atWork)} {atWork.length > 1 ? 'are' : 'is'} working…</p>
-    {/if}
-    {#if lastFetchError}
-      <p class="err">last fetch: {lastFetchError}</p>
-    {/if}
+    {#if transcript.scope === selectedScope && !sortedMessages.length}<Empty title={only && transcript.messages.length ? r.noneNames(only) : r.empty} />{/if}
+    {#if atWork.length && transcript.messages?.length}<p class="at-work" data-testid="at-work">{r.works(atWork.map((n) => calledOf(n)))}</p>{/if}
+    {#if old}<p class="bad" role="status">{r.noLine}</p>{/if}
   </div>
 
-  <footer class="compose">
-    <div class="compose-wrap">
-      <textarea
-        bind:this={composeEl}
-        bind:value={composeBody}
-        placeholder={defaultTarget ? `Write to ${defaultTarget}, or @name for somebody else` : 'Write to the team. @name for one agent, @everyone for all'}
-        onkeydown={handleKeydown}
-        oninput={handleInput}
-        onclick={handleClickOrSelect}
-        onkeyup={handleClickOrSelect}
-        onblur={handleBlur}
-        disabled={composeSending}
-        data-testid="transcript-compose"
-      ></textarea>
-      <button
-        class="primary" type="button" aria-label="Send"
-        onclick={send}
-        disabled={composeSending || !composeBody.trim()}
-        data-testid="transcript-send"
-      >
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-      </button>
-      {#if mentionOpen && mentionFiltered.length > 0}
-        <ul class="mention-popup" data-testid="mention-popup">
-          {#each mentionFiltered as cand, i}
-            <li
-              class:active={i === mentionIndex}
-              data-testid="mention-item"
-              onmousedown={(e) => { e.preventDefault(); acceptMention(cand); }}
-              onmouseenter={() => mentionIndex = i}
-            >@{cand}</li>
+  <footer>
+    <div class="write">
+      {#if mentionOpen && mentionFiltered.length}
+        <ul role="listbox" id="{id}-names" aria-label={r.names} data-testid="mention-popup">
+          {#each mentionFiltered as cand, i (cand)}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <li role="option" id="{id}-{i}" aria-selected={i === mentionIndex} data-testid="mention-item" onmousedown={(e) => { e.preventDefault(); acceptMention(cand); }} onmouseenter={() => (mentionIndex = i)}>@{cand}</li>
           {/each}
         </ul>
       {/if}
+      <SayBox bind:value={composeBody} bind:element={composeEl} label={r.label} placeholder={r.write(calledOf(defaultTarget))} onsend={send} testid="transcript" data-testid="transcript-compose"
+        onkeydown={handleKeydown} oninput={handleInput} onclick={handleClickOrSelect} onkeyup={handleClickOrSelect} onblur={handleBlur}
+        aria-autocomplete="list" aria-controls={mentionOpen ? `${id}-names` : undefined} aria-activedescendant={mentionOpen && mentionFiltered.length ? `${id}-${mentionIndex}` : undefined} />
     </div>
-    <div class="compose-meta">
-      {#if goesTo.length}
-        <span class="cost-preview" data-testid="goes-to">
-          <span class="muted">→ {goesTo.map((n) => '@' + n).join(', ')}</span>
-        </span>
-      {:else if named.length && named[0] !== 'everyone'}
-        <span class="cost-preview muted" data-testid="goes-to">No agent has the name @{named[0]}.</span>
-      {:else if defaultTarget && inTeam.length}
-        <span class="cost-preview" data-testid="default-target-hint">
-          <span class="muted">→ @{defaultTarget}</span>
-        </span>
-      {:else}
-        <span class="cost-preview muted">{inTeam.length ? '' : 'No agent is in this team yet, so nobody answers.'}</span>
-      {/if}
-    </div>
-    {#if composeError}
-      <p class="err">{composeError}</p>
-    {/if}
+    <p class="to">
+      {#if goesTo.length}<span data-testid="goes-to">{r.goesTo(goesTo)}</span>
+      {:else if named.length && named[0] !== 'everyone'}<span data-testid="goes-to">{r.noSuch(named[0])}</span>
+      {:else if defaultTarget && inTeam.length}<span data-testid="default-target-hint">{r.goesTo([defaultTarget])}</span>
+      {:else if !inTeam.length}{r.noAgent}{/if}
+    </p>
+    {#if composeError}<p class="bad" role="alert">{composeError}</p>{/if}
   </footer>
 </section>
 
 <style>
-  .transcript { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--calm-surface); color: var(--calm-fg); }
-  .header { flex: 0 0 auto; padding: 0.7rem 1.4rem; border-bottom: 1px solid var(--calm-border); }
-  .header-row { display: flex; align-items: center; gap: 0.9rem; min-height: 36px; }
-  h1 { margin: 0; font-size: 1.12rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
-  .team-picker { min-height: 36px; padding: 0 0.6rem; border: 1px solid var(--calm-border); border-radius: 9px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.9rem; font-weight: 600; }
-  .members { display: flex; flex: 1; min-width: 0; justify-content: flex-end; align-items: center; }
-  .member-chip { flex: 0 0 auto; display: inline-flex; margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--calm-surface); }
-  .member-chip.muted { margin-left: 0.4rem; box-shadow: none; font-size: 0.8rem; color: var(--calm-fg-muted); }
-  .filter-chip { display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 1.4rem; border-bottom: 1px solid var(--calm-border); font-size: 0.84rem; background: color-mix(in srgb, var(--calm-accent) 10%, transparent); }
-  .filter-chip .x { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
-  .messages { flex: 1; min-height: 0; overflow-y: auto; padding: 0.4rem 1.4rem 1rem; container-type: inline-size; }
-  .day-divider { display: flex; align-items: center; gap: 0.8rem; margin: 1rem 0 0.5rem; font-size: 0.78rem; font-weight: 600; color: var(--calm-fg-muted); }
-  .day-divider::before, .day-divider::after { content: ''; flex: 1; height: 1px; background: var(--calm-border); }
-  .shift { margin: 0.8rem 0; text-align: center; color: var(--calm-fg-muted); font-size: 0.82rem; }
+  .transcript { display: flex; flex-direction: column; height: 100%; min-height: 0; container-type: inline-size; }
+  header { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
+  header h2 { margin-inline-end: auto; }
+  .members { display: flex; align-items: center; padding-inline-start: 8px; }
+  .members > span { display: inline-flex; margin-inline-start: -8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ground); }
+  small { margin-inline-start: var(--s2); color: var(--soft); }
+  @container (max-width: 560px) { .members { display: none; } }
+  .filter { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s2) var(--side, var(--s4)); background: var(--tint); }
+
+  .messages { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--side, var(--s4)) var(--s4); }
+  .day { margin: var(--s4) 0 var(--s2); border-bottom: 1px solid var(--line); padding-bottom: var(--s1); font-size: var(--small); font-weight: var(--w-strong); color: var(--soft); }
+  .shift { max-width: 44rem; margin: var(--s3) 0; padding-inline-start: calc(36px + var(--s3)); color: var(--soft); font-size: var(--small); }
 
   /* One who writes: the face, the name and the time, and below it what they say. */
-  .msg.compact { position: relative; display: grid; grid-template-columns: 34px max-content minmax(0, 1fr); column-gap: 0.75rem; align-items: baseline; margin-top: 0.85rem; padding: 0.1rem 0.6rem; margin-inline: -0.6rem; border-radius: 8px; }
-  .msg.compact:hover { background: var(--calm-surface-2); }
-  .msg.compact.grouped { margin-top: 0.1rem; }
-  .face-col { grid-column: 1; grid-row: 1 / span 2; align-self: start; padding-top: 0.15rem; }
-  .chip-col { grid-column: 2; grid-row: 1; min-width: 0; }
-  .chip.from { font-size: 0.92rem; font-weight: 700; color: var(--calm-fg); }
-  .chip.from.ghost { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ts { grid-column: 3; grid-row: 1; font-size: 0.74rem; color: var(--calm-fg-muted); }
-  .grouped .ts { grid-column: 1; grid-row: 2; visibility: hidden; font-size: 0.68rem; }
-  .grouped:hover .ts { visibility: visible; }
-  .content-col { grid-column: 2 / -1; grid-row: 2; min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.5; }
+  .msg { position: relative; max-width: 48rem; margin-top: var(--s4); padding-inline-start: calc(36px + var(--s3)); }
+  .same { margin-top: var(--s2); }
+  .face { position: absolute; inset-inline-start: 0; top: 2px; }
+  .who { font-size: var(--small); color: var(--soft); overflow-wrap: anywhere; }
+  .from { font-size: var(--text); color: var(--ink); margin-inline-end: 4px; }
+  .who span { margin-inline-start: 4px; }
+  .same .who { position: absolute; inset-inline-start: 0; top: 3px; width: 36px; font-size: var(--tiny); visibility: hidden; }
+  .same .who span { display: none; }
+  .same:hover .who { visibility: visible; }
+  .says { overflow-wrap: anywhere; }
   .body { white-space: pre-wrap; }
-  .body :global(.mention), .routed-sub .mention { color: var(--calm-accent-text); font-weight: 600; }
-  .body :global(.ticket) { color: var(--calm-accent-text); font-weight: 600; text-decoration: none; cursor: pointer; }
-  .body :global(.ticket:hover) { text-decoration: underline; }
-  .expand { display: inline-block; padding: 0; border: 0; background: transparent; color: var(--calm-accent-text); font: inherit; font-size: 0.84rem; cursor: pointer; }
-  .expand:hover { text-decoration: underline; }
-  .kind-label, .badge.multi { display: inline-block; margin-right: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 7px; font-size: 0.76rem; font-weight: 600; background: var(--calm-chip); color: var(--calm-fg-muted); }
-  .kind-label.kind-failure { background: var(--red-wash); color: var(--calm-danger-text); }
-  .kind-label.kind-stuck, .kind-label.kind-question { background: var(--sun-wash); color: var(--calm-warn-text); }
-  .kind-label.kind-accomplishment { background: var(--sea-wash); color: var(--calm-ok-text); }
-  .routed-sub { font-size: 0.82rem; color: var(--calm-fg-muted); margin-right: 0.3rem; }
-  .became { display: block; margin-top: 0.05rem; font-size: 0.76rem; color: var(--calm-fg-muted); }
-  .became.bad { color: var(--calm-danger-text); font-weight: 600; }
-  .at-work { margin: 0.9rem 0 0; padding-left: calc(34px + 0.75rem); font-size: 0.84rem; color: var(--calm-fg-muted); }
-  .empty { margin: 3rem 0; text-align: center; color: var(--calm-fg-muted); }
-  .err { margin: 0.4rem 0 0; color: var(--calm-danger-text); font-size: 0.84rem; }
+  .body :global(.ticket) { color: inherit; font-weight: var(--w-strong); text-underline-offset: 3px; }
+  .expand { display: block; min-height: 32px; padding: 0; border: 0; background: none; font-size: var(--small); font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .kind { display: inline-block; margin-inline-end: var(--s2); padding: 0 var(--s2); border: 1px solid var(--edge); font-size: var(--small); font-weight: var(--w-strong); }
+  .kind.accomplishment { border-color: var(--sea); color: var(--sea); }
+  .became { display: block; color: var(--soft); font-size: var(--small); }
+  .bad { color: var(--red); font-weight: var(--w-strong); font-size: var(--small); }
+  .at-work { margin-top: var(--s4); padding-inline-start: calc(36px + var(--s3)); color: var(--soft); font-size: var(--small); }
+  .messages > :global(.empty) { margin-top: var(--s5); }
 
-  .compose { flex: 0 0 auto; padding: 0.5rem 1.4rem 1rem; }
-  .compose-wrap { position: relative; display: flex; align-items: flex-end; gap: 0.4rem; padding: 0.35rem 0.4rem 0.35rem 1rem; border: 1px solid var(--calm-border-strong); border-radius: 24px; background: var(--calm-input); }
-  .compose-wrap:focus-within { border-color: var(--calm-accent); }
-  .compose textarea { flex: 1; min-width: 0; box-sizing: border-box; min-height: 40px; max-height: 30vh; padding: 0.55rem 0; border: 0; outline: none; resize: none; field-sizing: content; background: transparent; color: var(--calm-fg); font: inherit; font-size: 0.94rem; line-height: 1.4; }
-  .compose textarea::placeholder { color: var(--calm-fg-muted); }
-  .primary { flex: 0 0 auto; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--calm-primary); color: var(--calm-on-primary); cursor: pointer; }
-  .primary:disabled { background: var(--calm-chip); color: var(--calm-fg-muted); cursor: default; }
-  .compose-meta { min-height: 1.1rem; margin: 0.25rem 1rem 0; font-size: 0.78rem; color: var(--calm-fg-muted); }
-  .mention-popup { position: absolute; left: 0.6rem; bottom: calc(100% + 6px); z-index: 50; min-width: 12rem; max-height: 14rem; margin: 0; padding: 0.35rem; overflow-y: auto; list-style: none; border: 1px solid var(--calm-border); border-radius: 12px; background: var(--calm-surface); box-shadow: var(--calm-shadow-lg); font-size: 0.88rem; }
-  .mention-popup li { padding: 0.4rem 0.65rem; border-radius: 8px; cursor: pointer; }
-  .mention-popup li.active, .mention-popup li:hover { background: color-mix(in srgb, var(--calm-accent) 14%, transparent); }
-
-  @media (max-width: 719px) {
-    .header { padding: 0.45rem 0.9rem; }
-    .header-row { gap: 0.6rem; }
-    h1 { font-size: 1.25rem; }
-    .team-picker { min-height: 40px; max-width: 36vw; font-size: 16px; }
-    .messages { padding: 0 0.9rem 0.6rem; }
-    .compose { padding: 0.3rem 0.6rem 0.4rem; }
-    .compose textarea { font-size: 16px; }
-    .mention-popup li { min-height: 44px; box-sizing: border-box; padding: 0.7rem; }
-  }
+  footer { flex: 0 0 auto; padding: var(--s2) var(--side, var(--s4)) var(--s3); }
+  .write { position: relative; max-width: 48rem; }
+  .to { min-height: 1.5em; margin: var(--s1) var(--s4) 0; color: var(--soft); font-size: var(--small); overflow-wrap: anywhere; }
+  footer .bad { margin: 0 var(--s4); }
+  ul { position: absolute; inset-inline-start: var(--s3); bottom: calc(100% + 6px); z-index: 5; min-width: 13rem; max-height: 16rem; overflow-y: auto; list-style: none; border: var(--size-stroke) solid var(--ink); background: var(--ground); }
+  li { display: flex; align-items: center; min-height: var(--size-tap); padding: 0 var(--s4); cursor: pointer; }
+  li[aria-selected='true'] { background: var(--ink); color: var(--ground); }
+  @media (pointer: coarse) { .expand { min-height: var(--size-tap); } }
 </style>

@@ -109,7 +109,7 @@ test('a person writes before, while and after the lead changes, and each message
   writeFileSync(join(first, 'full'), `97 ${fresh}`);
   await expect.poll(() => a.has('reads'), { message: 'the next lead reads', timeout: 60_000 }).toBe(true);
   await writes(page, 'during the switch');
-  await expect(rows(page, 'during the switch').getByTestId('became')).toHaveText('delivered to lead', soon);
+  await expect(rows(page, 'during the switch').getByTestId('became')).toHaveText('delivered to Tech Lead', soon);
   await expect(shifts(page)).toHaveCount(0);
 
   writeFileSync(join(a.work, 'go'), '');
@@ -129,8 +129,8 @@ test('a person writes before, while and after the lead changes, and each message
   await expect(rows(page, 'after the switch')).toHaveCount(2, soon); // the question and its answer
   for (const [who, text] of [['claude-1', 'before the switch'], ['claude-2', 'during the switch'], ['claude-2', 'after the switch']]) {
     await expect(rows(page, text)).toHaveCount(2);
-    await expect(rows(page, `${who} answers ${text}`).locator('.chip.from')).toContainText('lead');
-    await expect(rows(page, `${who} answers ${text}`).locator('.chip.from')).not.toContainText('-'); // it is the lead, before and after
+    await expect(rows(page, `${who} answers ${text}`).locator('.who')).toContainText('Tech Lead @lead');
+    await expect(rows(page, `${who} answers ${text}`).locator('.who')).not.toContainText('-'); // it is the lead, before and after
   }
   await expect(rows(page, 'goes on talking')).toHaveCount(0);
   await expect(shifts(page)).toHaveCount(1);

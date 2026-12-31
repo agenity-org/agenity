@@ -1,0 +1,34 @@
+// The plan of a lead, what stops all agents, and the lines above the page about both.
+const money = (n) => '$' + (n || 0).toFixed(2);
+const helpers = (n) => `at most ${n} ${n === 1 ? 'helper' : 'helpers'} at the same time`;
+const limits = (p) => (p.agents?.length ? helpers(p.together) : 'alone') + (p.usd ? `, and at most ${money(p.usd)} in all` : '');
+
+export default {
+  wantsMore: (p) => ` works, and wants more than you have set: ${limits(p)}. Say yes in the conversation, or what should be different.`,
+  has: ' has a plan. Say yes in the conversation, or what should be different.',
+  begun: ' works by a plan.',
+  several: (n) => `${n} leads work by a plan.`,
+  read: 'Read the plan',
+  readIt: 'Read it',
+  readThem: 'Read them',
+  plans: 'Their plans',
+  limits: (p) => limits(p).replace(/^./, (c) => c.toUpperCase()),
+  different: 'If something should be different, say so in the conversation.',
+  spent: (most) => ` has used its ${money(most)} and waits.`,
+  upTo: 'Up to, in US dollars',
+  goOn: 'Let it go on',
+
+  title: (lead) => `The plan of ${lead}`,
+  helps: 'Who helps',
+  runs: (a) => [a.program, a.model, a.skills?.length && `with the skills ${a.skills.join(', ')}`].filter(Boolean).join(', '),
+  alone: (lead) => `${lead} does it alone.`,
+  most: (p) => (p.agents?.length ? `At most ${p.together} ${p.together === 1 ? 'helper' : 'helpers'} at the same time${p.usd ? `, and ${money(p.usd)} in all` : ''}.` : p.usd ? `At most ${money(p.usd)}.` : ''),
+  untilYes: (before) => `Until you say yes it works on ${limits(before)}.`,
+  used: (usd) => `${money(usd)} are used so far. When the money is used up, all of them stop asking their models.`,
+  uncounted: (names) => `${names.join(' and ')} works on your own account there. Agenity cannot count or limit what that costs.`,
+  close: 'Close',
+
+  silent: 'The workspace does not answer, trying again',
+  ended: (maker) => `The ${maker} sign-in has ended.`,
+  signIn: 'Sign in again',
+};

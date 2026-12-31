@@ -1,35 +1,28 @@
 // What the screens say.
+import frame from '../../../../web/src/words/frame.js';
+
 const agents = (n: number) => `${n} ${n === 1 ? 'agent' : 'agents'}`;
 
 /** The way to Agenity. */
 export const line = { looks: 'Looking for your Agenity …' };
 
-export const tabs = { home: 'Home', state: 'State', talk: 'Talk', board: 'Board', library: 'Library' };
+export const tabs = { home: frame.home, board: frame.board, talk: frame.talk, team: frame.team, library: frame.library };
 
 /** The five places, where the page does not say it already (web/src/words). */
 export const places = {
   menu: 'More', which: 'Project', all: 'All projects',
   old: 'Your Agenity is older than this app. It shows what it has. The rest comes when it is updated.',
   oldLibrary: 'This Agenity cannot show a phone what the project knows. That comes with one of its next versions.',
+  comes: 'What is new comes in a moment.',
   noProject: 'No project yet', noProjectWhy: 'Tell Agenity what you want to get done. It makes the project and finds who does it.', talk: 'Talk to Agenity',
   waitsForYou: 'Waits for you', onlyComputer: (n: number) => `${n === 1 ? 'One file belongs' : `${n} files belong`} to it. Open Agenity on your computer to look at ${n === 1 ? 'it' : 'them'}.`,
-  opens: 'Open it at the Git server', way: 'Its way', noTicket: 'This ticket is not on the board any more.',
-  provenWhen: 'Proven when:', about: 'What it is about', looked: 'Who has looked', works: 'It works', worksNot: 'It does not work yet', you: 'You', said: 'What was said', words: 'its words',
-  picture: 'there is a picture of it, which Agenity shows on a computer', noWords: (why: string) => `Its words are not here now. ${why}`,
-  libraryNow: 'The library shows what is known now.',
+  keptMe: 'Kept for you. On your computer it stands in the library, under Mine.',
+  opens: 'Open it at the Git server', noTicket: 'This ticket is not on the board any more.',
+  libraryNow: 'The library shows what is known now.', teamNow: 'Team shows who is there now.',
+  needsYou: 'an agent needs you', atComputer: 'You do that in Agenity on your computer.',
 };
-export const library = {
-  what: 'what your project knows', answer: 'what speaks of it', ask: 'Ask what the project knows',
-  notYet: 'Not here yet', trouble: 'The library cannot be shown now',
-  noRepo: 'Nothing to look in yet', noRepoWhy: 'This project has no repository at a Git server. What it knows is read from there.',
-  nothing: 'Nothing speaks of this', nothingWhy: 'No text, no ticket and no commit of this project has these words.', near: 'Close to it',
-  unknown: (all: string[]) => `No text of this project has ${all.map((x) => `“${x}”`).join(', ')}.`,
-  newest: 'Decisions that hold', sources: 'Where it comes from',
-  source: (is: string) => ({ repository: 'The repository', tickets: 'The tickets' } as Record<string, string>)[is] ?? is,
-  count: (all: Record<string, number>) => Object.entries(all).filter(([, n]) => n).map(([kind, n]) => `${n} ${kind}${n === 1 ? '' : 's'}`).join(', '),
-  read: (when: string) => `Read ${when}`, unread: 'Not read yet', old: 'An old version', replaced: (by: string) => `Replaced by “${by}”`,
-};
-export const menu = { title: 'More', chats: 'Chats', chatsWhy: 'With each agent, one by one', team: 'Team', teamWhy: 'Who does what, on which model, and what it has cost', settings: 'Settings', settingsWhy: 'Your Agenity, voice, lock' };
+export const library = { notYet: 'Not here yet' }; // the rest is the page's (web/src/words/library.js)
+export const menu = { title: 'More', chats: 'Chats', chatsWhy: 'With each agent, one by one', settings: 'Settings', settingsWhy: 'Your Agenity, voice, lock' };
 
 export const head = { back: 'Back', lead: 'Tech Lead', talk: 'Talk with Agenity live' };
 
@@ -62,11 +55,10 @@ export const chat = {
   stopped: (who: string) => `${who} is stopped and gets no messages. Start it on the page.`,
   messageLead: 'Message your Tech Lead', message: (who: string) => `Message ${who}`, to: (who: string) => `Message to ${who}`,
   speakLead: 'Speak with your lead', speak: (who: string) => `Speak with ${who}`,
-  kinds: { question: 'A question for you', failure: 'A problem', stuck: 'It is stuck' } as Record<string, string>,
   yes: 'Yes', no: 'No', saysYes: 'Yes.', saysNo: 'No.',
   you: 'You', said: (who: string, text: string) => `${who}: ${text}`, copy: 'Hold to copy',
   unsent: (why: string) => `Not sent. ${why}`, again: 'Send it again',
-  missed: 'It did not get this message.',
+  missed: 'It did not get this message.', later: 'It gets this message as soon as it runs again.',
 };
 
 export const projects = {
@@ -92,7 +84,6 @@ export const project = {
   noTickets: 'There are no tickets yet. The Tech Lead writes them once the goal is clear.',
   left: (left: number, unit: string, all: number) => `${left} ${unit} are left of ${all}`, today: 'today',
   tickets: 'Tickets', more: (n: number) => `All ${n}`,
-  team: 'Team', room: 'Team room', roomWhy: 'What they write each other', atWork: 'at work', stopped: 'stopped', waits: 'waits',
   parts: 'Who does what',
   cost: 'Cost', paid: 'Paid so far', worth: 'Worth on subscriptions', worthWhy: 'Your subscriptions cover this work. The worth is what it would have cost by use.',
 };
@@ -111,8 +102,9 @@ export const settings = {
   line: 'The line goes from this phone to your Agenity, and nobody between can read it. You can remove this phone at any time on the page, in the settings.',
   sure: 'Disconnect this phone?', sureWhy: 'What it knows of your chats is deleted here. At your Agenity nothing changes. You need a new code to come back.', keep: 'Keep it', disconnect: 'Disconnect',
   messages: 'Messages', tell: 'Tell me while the app is closed',
-  tellLocked: 'The app is locked, so a note says who has written and not what.',
-  tellWhy: 'You can answer right in the note. The phone gets the message from your Agenity itself, and no push service hears of it.',
+  tellLocked: 'The app is locked, so a notification says who has written and not what.',
+  tellWhy: 'A question for you, and an answer that you wait for. You can answer right in the notification. The phone gets it from your Agenity itself, and no push service hears of it.',
+  tellSeldom: 'You can answer right in the notification. It comes at once while you speak with Agenity, and for half a minute after you have left the app. Later an iPhone lets a closed app look only now and then, so a question can come minutes or hours after it was asked.',
   voice: 'Voice', listens: 'Turns your words into text', speaks: 'Reads the answers aloud', language: 'Language', asPhone: 'As this phone', usual: 'Its usual one',
   speed: 'Speed', speeds: [{ id: 0.85, label: 'Slow' }, { id: 1, label: 'Usual' }, { id: 1.2, label: 'Fast' }],
   lock: 'Lock', lockFace: 'Open with Face ID or the code', lockFinger: 'Open with the finger or the code', lockLabel: 'Lock the app', lockWhy: 'After one minute away the app asks who you are.',
@@ -124,7 +116,10 @@ export const pick = { find: 'Find', nothing: 'Nothing has this name.' };
 
 export const lock = { ask: 'Open Agenity', locked: 'Agenity is locked', open: 'Open' };
 
-export const offer = { title: 'Shall I tell you when an agent writes?', why: 'Also while the app is closed. You can answer right in the note.', yes: 'Yes, tell me', no: 'Not now' };
+export const offer = {
+  title: 'Shall I tell you when there is a question for you?', why: 'Also while the app is closed. You can answer right in the notification.',
+  seldom: 'You can answer right in the notification. While the app is closed an iPhone lets it look only now and then, so a question can come later.', yes: 'Yes, tell me', no: 'Not now',
+};
 
 export const phone = {
   title: 'Your agents, wherever you are',

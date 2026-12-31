@@ -111,7 +111,7 @@ func (t *talk) afterReplay(was *replay) {
 	for _, w := range t.st.Queue {
 		if w.Joins { // nobody knows whether it went in
 			if _, answered := was.has(w.Text); answered {
-				t.add(SteeredNow, "joined:"+w.offer(), w.ID, "", ToldData{From: w.From, Talk: w.Talk})
+				t.add(SteeredNow, "joined:"+w.offer(), w.ID, "", ToldData{From: w.From, Talk: w.Talk, Person: w.Person})
 				continue
 			}
 			unread = append(unread, w.Message)

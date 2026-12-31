@@ -51,8 +51,8 @@ func newSpokenHouse(t *testing.T) *spokenHouse {
 
 func (h *spokenHouse) talks() {
 	d := h.d
-	h.r.TalkOverACP(Spoken{Log: h.store.Conversations(), Again: d.Again, Person: func(agent, text string) error {
-		_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", From: "operator", ContextID: agent, Parts: []a2a.Part{{Kind: "text", Text: text}}})
+	h.r.TalkOverACP(Spoken{Log: h.store.Conversations(), Again: d.Again, Person: func(agent, person, text string) error {
+		_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", From: "operator", Person: person, ContextID: agent, Parts: []a2a.Part{{Kind: "text", Text: text}}})
 		return err
 	}})
 }
@@ -286,7 +286,7 @@ func TestAgenityHasAWordWithASpokenAgent(t *testing.T) {
 	h.bob()
 	h.says("lead", "bob", "say 1", true)
 	before := h.wanted("bob")
-	ok(t, h.r.PokePrompt("bob", "say 1"))
+	ok(t, h.r.PokePrompt(itDoes, "bob", "say 1"))
 	until(t, "it has heard that", func() bool { return len(h.got("bob")) == 2 })
 	has(t, "bob", h.got("bob")[1], "updated working instructions")
 	if after := h.wanted("bob"); after.wish != before.wish {

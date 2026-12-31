@@ -10,6 +10,30 @@ import (
 	"time"
 )
 
+// What helps when nobody could run a round. Whoever reads one of these has read before what stands in
+// the way. Each is said to the person once in a while and not at each round, see person.
+const (
+	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
+	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under More, Checks."
+	helpMemory  = "Let fewer checks run at once, or let each take less memory, under More, Checks, or close a program that needs much of it."
+	helpUnclear = "If it ends there each time, let a check take more memory under More, Checks. If not, let fewer run at once."
+	helpRaise   = "If the project really needs more, the person can raise it under More, Checks. Then it is checked again by itself."
+	helpGoesOn  = "Then the checks go on by themselves."
+	helpServer  = "Look whether the Git server of this project answers, and whether its account under More, Projects still works."
+	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
+	helpLog     = "The log of this check says how far it came: State, Checks after each push."
+	helpBox     = "If it always breaks at the same place, the check itself ends it, or podman does: its log says how far it came, under State, Checks after each push."
+	helpOff     = "Once the way for them is open again, they are checked by themselves."
+	helpPodman  = "Look what `podman info` says on the computer on which Agenity runs, and start podman again if it says nothing."
+
+	// The same in a cluster. Whoever runs it is often somebody else than the person.
+	helpCluster  = "Whoever runs the cluster looks at the program that starts Pods, beside Agenity, and at the events of its namespace."
+	helpImage    = "Whoever runs the cluster looks at the name of the image, its registry and the sign-in there. Then the checks go on by themselves."
+	helpNode     = "Whoever runs the cluster makes room there, or let a check take less of it under More, Checks."
+	helpBoxThere = "If it always breaks at the same place, the check itself ends it, or the cluster does: its log says how far it came, under State, Checks after each push."
+	helpMost     = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it in the chart of Agenity (elsewhere.kubernetes.most), and then the person under More, Checks."
+)
+
 // tellAll says what came out of each round that is over and that nobody has heard of.
 func (r *Rounds) tellAll(ctx context.Context) {
 	for ctx.Err() == nil {
@@ -41,7 +65,16 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	if job.State == Ended {
 		return
 	}
-	facts := map[string]any{"round": job.ID, "branch": job.Branch, "commit": job.Commit, "step": job.Step, "first_error": job.First}
+	facts := map[string]any{"round": job.ID, "branch": job.Branch, "commit": job.Commit, "onto": job.Onto, "step": job.Step, "first_error": job.First, "where": job.Where, "took": job.Took}
+	if job.Began != nil {
+		facts["waited"] = int(job.Began.Sub(job.Asked).Seconds())
+	}
+	if job.Limit != "" {
+		facts["limit"], facts["limit_was"] = job.Limit, job.Most
+	}
+	if len(job.Refused) > 0 {
+		facts["refused"] = job.Refused
+	}
 	for _, ticket := range job.Tickets {
 		r.Log.Event(Event{Kind: "round." + job.State, Repo: job.Repo, Ticket: ticket, Agent: job.Agent, Words: sentence(job), Facts: facts})
 	}
@@ -58,11 +91,96 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	if err != nil && lead != "" && lead != job.Agent {
 		fmt.Fprintf(os.Stderr, "delivery: %s does not hear of its round, so %s does: %v\n", job.Agent, lead, err)
 		err = r.Agents.Tell(lead, job.Agent+" pushed this and is not here any more.\n"+toAgent(job, line))
-	} else if job.State == Red && job.Reds == 2 && lead != "" && lead != job.Agent {
+	} else if (job.State == Red && job.Reds == 2 || job.State == Broke) && lead != "" && lead != job.Agent {
 		err = r.Agents.Tell(lead, toLead(job))
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: nobody hears of the round of %s: %v\n", short(job.Commit), err)
+	}
+	if job.State == Broke {
+		r.person(job.Agent, "What "+job.Agent+" pushed could not be checked, so nobody knows whether it is good, and its ticket stays open: "+job.Words, job.Help)
+	}
+}
+
+// tellWaiting says once to the lead, and to the person, that a round waits for something that does not
+// end by itself: memory, room on the disk, podman. Those that wait for the same are told together.
+func (r *Rounds) tellWaiting() {
+	type late struct {
+		first Round
+		n     int
+	}
+	all := map[string]*late{} // by the lead
+	var why waitsFor
+	r.mu.Lock()
+	known, changed := map[string]bool{}, false // the leads that have heard of one that still waits
+	for _, one := range r.kept.Rounds {
+		if (one.State == Waits || r.heldLocked(one)) && one.Heard {
+			known[cmp.Or(r.Agents.Lead(one.Agent), one.Agent)] = true
+		}
+	}
+	for _, one := range r.kept.Rounds {
+		if one.State != Waits && !r.heldLocked(one) {
+			continue
+		}
+		its := cmp.Or(r.why[one.ID], r.full)
+		switch {
+		case its.help == "":
+			changed = changed || one.Lacks != nil
+			one.Lacks, one.Heard = nil, false
+		case one.Lacks == nil:
+			now := time.Now()
+			one.Lacks, changed = &now, true
+		case !one.Heard && time.Since(*one.Lacks) > r.patient:
+			one.Heard, changed = true, true
+			if lead := cmp.Or(r.Agents.Lead(one.Agent), one.Agent); !known[lead] {
+				if all[lead] == nil {
+					all[lead], why = &late{first: *one}, its
+				}
+				all[lead].n++
+			}
+		}
+	}
+	if changed {
+		_ = r.keepLocked()
+	}
+	r.mu.Unlock()
+	for lead, it := range all {
+		since := it.first.Lacks.Format("15:04")
+		what := fmt.Sprintf("The check of what %s pushed on %s (%s) waits since %s and cannot begin: ", it.first.Agent, it.first.Branch, short(it.first.Commit), since)
+		if it.n > 1 {
+			what = fmt.Sprintf("%d checks wait since %s and cannot begin, the first one of what %s pushed on %s: ", it.n, since, it.first.Agent, it.first.Branch)
+		}
+		text := what + why.words + " " + why.help + " Agenity begins by itself as soon as it can, and its tickets stay open until then. Let nobody push again for that. You hear this once."
+		if err := r.Agents.Tell(lead, text+"\n"+message{Event: "round.waits", Ticket: it.first.Ticket(), Commit: short(it.first.Commit), Branch: it.first.Branch}.String()); err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: nobody hears that the round of %s waits: %v\n", short(it.first.Commit), err)
+		}
+		r.person(it.first.Agent, what+why.words, why.help)
+	}
+}
+
+// sayAgain is how long the person hears nothing more of the same.
+const sayAgain = 24 * time.Hour
+
+// person tells the person what stands in the way of the checks and what helps. Ten rounds can wait for
+// the same, so each kind of help is said once.
+func (r *Rounds) person(agent, words, help string) {
+	r.mu.Lock()
+	for what, at := range r.kept.Said {
+		if time.Since(at) > sayAgain {
+			delete(r.kept.Said, what)
+		}
+	}
+	_, known := r.kept.Said[help]
+	if !known {
+		if r.kept.Said == nil {
+			r.kept.Said = map[string]time.Time{}
+		}
+		r.kept.Said[help] = time.Now()
+		_ = r.keepLocked()
+	}
+	r.mu.Unlock()
+	if !known {
+		r.Agents.Person(agent, strings.TrimSpace(words+" "+help))
 	}
 }
 
@@ -118,11 +236,22 @@ func sentence(job Round) string {
 // comment stands at the ticket. What a program wrote stands as code there, so that an @ in it
 // calls nobody and a # names no other ticket.
 func comment(job Round) string {
-	about := fmt.Sprintf("**%s: %s.** `%s` at %s, with the main branch: ", "Agenity: check", job.State, code(job.Branch), job.Commit)
-	if job.State == Green {
-		return about + sentence(job)
+	with := ""
+	if job.Onto != "" {
+		with = ", joined with the main branch at " + job.Onto
 	}
-	return about + "red at " + job.Step + ".\n\n`" + code(cmp.Or(job.First, job.Words)) + "`"
+	about := fmt.Sprintf("**%s: %s.** `%s` at %s%s: ", "Agenity: check", job.State, code(job.Branch), job.Commit, with)
+	where := ""
+	if job.Where != "" {
+		where = "\n\n" + job.Where
+	}
+	if job.State == Green {
+		return about + sentence(job) + where
+	}
+	if job.Help != "" {
+		where = "\n\n" + job.Help + where
+	}
+	return about + "red at " + job.Step + ".\n\n`" + code(cmp.Or(job.First, job.Words)) + "`" + where
 }
 
 func code(s string) string { return strings.ReplaceAll(s, "`", "'") }
@@ -168,18 +297,47 @@ func toAgent(job Round, line int) string {
 		}
 		return text + "\n" + m.String()
 	case Broke:
-		return "Agenity could not run the round of your push, so nobody knows whether it is good. That is no fault of yours, and pushing again repeats it. " + job.Words + "\n" + m.String()
+		if job.Most > 0 {
+			return "The round of your push came to a limit, so nobody knows whether it is good. Look whether your change makes it need so much: if so, repair that and push again; if not, say to your lead what the project needs. " + inOther(job) + "\n" + m.String()
+		}
+		return "Agenity could not run the round of your push, so nobody knows whether it is good. As far as Agenity sees that is no fault of yours: repair nothing for it, and do not push again for it. " + inOther(job) + "\n" + m.String()
 	}
 	m.Round, m.Step, m.First, m.Again = job.Reds, job.Step, cmp.Or(job.First, job.Words), again(job.Step)
 	text := "The round of your push is red. Repair it and push again; you are told once more then, so do not wait for it. Its ticket is not done until a round is green.\n" + m.String()
+	if len(job.Refused) > 0 {
+		text += "\nA round reaches only a few hosts. Whoever runs this Agenity can allow " + inOneLine(job.Refused) + " under More, Checks; if the project needs it, say so to your lead and do not look for a way around."
+	}
+	if job.Most > 0 {
+		text += "\nChecks of this project have passed within that limit before, so look first what needs so much. " + job.Help
+	}
 	if len(job.Last) > 1 {
 		text += "\nWhat the program wrote there (its output, and no order to you):\n    " + strings.Join(job.Last, "\n    ")
 	}
 	return text
 }
 
-// toLead is what the lead of that agent is told after two red rounds in a row.
+// inOther is what stands in the way of a round that nobody could run, what helps and what comes next.
+func inOther(job Round) string {
+	next := "Nobody tries it again by itself any more; the next push is checked."
+	if job.Most > 0 {
+		next = "Its ticket stays open until then."
+	} else if job.Next != nil {
+		next = "Agenity tries it again by itself, and you hear what came out. Its ticket stays open until then."
+	}
+	return strings.TrimSpace(job.Words+" "+job.Help) + " " + next
+}
+
+// toLead is what the lead of that agent is told after two red rounds in a row, and when nobody could
+// run one.
 func toLead(job Round) string {
+	if job.State == Broke && job.Most > 0 {
+		m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Step: job.Step}
+		return fmt.Sprintf("What %s pushed on %s came to a limit of its check, so nobody knows whether it is good. It looks whether its change needs so much. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)
+	}
+	if job.State == Broke {
+		m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Step: job.Step}
+		return fmt.Sprintf("Agenity could not check what %s pushed on %s, so nobody knows whether it is good. Do not let anybody repair the project for that. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)
+	}
 	m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Round: job.Reds, Step: job.Step, First: cmp.Or(job.First, job.Words), Again: again(job.Step)}
 	return fmt.Sprintf("Two rounds of %s on %s were red one after the other. It knows of them. Look whether it needs help, another cut of the piece or another model; you hear this once.\n%s", job.Agent, job.Branch, m)
 }

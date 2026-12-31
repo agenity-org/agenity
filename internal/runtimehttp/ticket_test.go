@@ -33,7 +33,7 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 	}
 	git.Add(boardtest.Issue{Title: "Socks", Text: "Proven when: somebody wears them", Labels: []string{"points/5"}})
 	other.Add(boardtest.Issue{Title: "The plan of the bank", Text: "very secret"})
-	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	h.person.Phones = phonesOf(t, "")
 
 	// The account can read both, so what follows proves that the way is shut and not the server.
@@ -57,7 +57,7 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 	shown, page := see("I put the sock on my foot, walked through the snow with it, and it stayed warm.", drawn), see("I opened the shop, pressed the sock, and what I show here says that it is a picture.", []byte("<script>alert(1)</script>"))
 	_, proof, _ := strings.Cut(shown, "/")
 	named := url.QueryEscape(other.Repo())
-	for who, door := range map[string]http.Handler{"the page": h.person.Handler(), "a phone": h.person.ForPhones()} {
+	for who, door := range map[string]http.Handler{"the page": h.person.Handler(), "a phone": h.phone()} {
 		gets := func(path string) *httptest.ResponseRecorder {
 			rec, req := httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil)
 			req.Header.Set("X-Agenity-Page", "1")
@@ -67,9 +67,12 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 			}
 			return rec
 		}
-		var sheet board.Sheet
+		var sheet struct {
+			board.Sheet
+			Several bool
+		}
 		rec := gets("/api/v1/teams/shop/tickets/1")
-		if err := json.Unmarshal(rec.Body.Bytes(), &sheet); err != nil || rec.Code != http.StatusOK || sheet.Card.Title != "Socks" || sheet.Proven != "somebody wears them" || sheet.Repo != git.Repo() {
+		if err := json.Unmarshal(rec.Body.Bytes(), &sheet); err != nil || rec.Code != http.StatusOK || sheet.Card.Title != "Socks" || sheet.Proven != "somebody wears them" || sheet.Repo != git.Repo() || sheet.Several {
 			t.Errorf("%s: %d %s", who, rec.Code, rec.Body)
 		}
 		if rec := gets("/api/v1/teams/shop/tickets/1?repo=" + named); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Socks") {
@@ -94,4 +97,35 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The log says of a person only that it was one (docs/adr/0032). With several of them the page may not say "you" to
+// each about what one of them has seen, also not when that one has left.
+func TestATicketSaysThatSeveralPeopleAreHere(t *testing.T) {
+	h := theTwo(t, "link")
+	git := boardtest.New(t, "github")
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	h.asked("ann", "shop", "tech-lead")
+	if err := runtime.SaveGitProviders(h.rt.StateDir(), []*runtime.GitProvider{{ID: "1", Kind: "github", RepoURL: git.URL, Token: git.Token, CommitName: "Ada"}}); err != nil {
+		t.Fatal(err)
+	}
+	git.Add(boardtest.Issue{Title: "Socks", Text: "Proven when: somebody wears them", Labels: []string{"points/5", "status/uat"}})
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
+	answer(t, h.person, h.grace(), "POST", "/api/v1/kanban/move", `{"repo":"`+git.Repo()+`","number":1,"to":"proven","said":"I wear them."}`, 200, nil)
+	sees := func(when, token string) {
+		t.Helper()
+		var is struct {
+			Several bool
+			Proofs  []board.Proof
+		}
+		answer(t, h.person, token, "GET", "/api/v1/teams/shop/tickets/1", "", 200, &is)
+		if !is.Several || len(is.Proofs) != 1 || !is.Proofs[0].By.Person {
+			t.Errorf("%s: %+v", when, is)
+		}
+	}
+	sees("Ada reads what Grace has seen", h.ada())
+	answer(t, h.person, h.ada(), "DELETE", "/api/v1/people/"+h.graceID, "", 200, nil)
+	sees("Grace has left", h.ada())
 }

@@ -4,7 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /** The names of the places: at the left, on a phone below. */
 export const bar = (page: Page) => page.getByRole('navigation', { name: 'Agenity' });
 /** One of them. Behind its name can stand how much is new there. */
-export const place = (page: Page, name: string) => bar(page).getByRole('link', { name: new RegExp(`^${name}( \\d.*| Something new)?$`) });
+export const place = (page: Page, name: string) => bar(page).getByRole('link', { name: new RegExp(`^${name}( \\d.*| Something new| An agent needs you)?$`) });
 /** Which place fills the page, by its address: 'board', 'agent'. */
 export const at = (page: Page) => page.locator('#content').getAttribute('data-place');
 
@@ -72,6 +72,12 @@ export async function withOthers(page: Page) {
 export const settings = (page: Page) => page.getByRole('region', { name: 'Settings' });
 /** Opens the settings, in a section. */
 export async function openSettings(page: Page, section?: string) { await more(page, section); }
+
+/** Where something stands once it has come to rest: a sheet slides in from below on a phone. */
+export async function restsAt(it: Locator) {
+  await it.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+  return (await it.boundingBox())!;
+}
 
 /** What the menu of a pane does: 'Close pane', 'Split right'. */
 export async function inPane(pane: Locator, name: string) {

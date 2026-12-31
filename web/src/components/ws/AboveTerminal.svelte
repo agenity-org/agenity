@@ -7,22 +7,20 @@
   change   the words on the button; without them there is none
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
   let { what = '', now = '', off = false, change = '', onchange } = $props();
 </script>
 
 <div class="on" data-testid="runs-on">
-  <p>{#if what}<b>{what}</b>{/if} <span class:off role="status">{now}</span></p>
-  {#if change}<button type="button" onclick={onchange}>{change}</button>{/if}
+  <p>{#if what}<span class="what">{what}</span>{/if} <span class:off role="status">{now}</span></p>
+  {#if change}<Button quiet onclick={onchange}>{change}</Button>{/if}
 </div>
 
 <style>
-  .on { flex: 0 0 auto; display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--calm-border); }
-  p { flex: 1; min-width: 0; margin: 0; font-size: 0.78rem; line-height: 1.4; overflow-wrap: anywhere; }
-  b { display: block; font-weight: 600; }
-  span { color: var(--calm-fg-muted); }
-  .off { color: var(--calm-warn-text); }
-  button { flex: 0 0 auto; padding: 0.4rem 0.75rem; background: var(--calm-chip); color: var(--calm-fg); border: 1px solid var(--calm-border); border-radius: 8px; font: inherit; font-size: 0.8rem; cursor: pointer; }
-  button:hover { background: var(--calm-chip-hover); }
-  button:focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 1px; }
-  @media (max-width: 719px) { button { min-height: 44px; } }
+  .on { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s3); min-height: 48px; padding: 2px var(--s3); border-bottom: 1px solid var(--line); }
+  .on > :global(.button) { flex: 0 0 auto; font-size: var(--small); }
+  p { flex: 1; min-width: 0; font-size: var(--small); line-height: 1.35; overflow-wrap: anywhere; }
+  .what { display: block; color: var(--ink); }
+  span { color: var(--soft); }
+  .off { color: var(--red); }
 </style>

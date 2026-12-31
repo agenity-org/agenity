@@ -1,15 +1,17 @@
 // Package auth provides chepherd's pluggable authentication layer (#128).
 //
-// Two backing implementations:
+// Three backing implementations:
 //
 //   - LocalProvider — generates a bootstrap token on first start, an HS256
 //     JWT signed with a per-installation secret. No external dependency.
 //     The default.
 //
-//   - NoneProvider — no check, for a daemon behind a sign-in gate. Chosen
-//     with CHEPHERD_AUTH_MODE=none, never by default or after an error.
+//   - OIDCProvider — the sign-in of a company (OpenID Connect): the ID token
+//     that a gate in front passes on, see oidc.go.
 //
-// Company sign-ins (OpenID Connect) are not checked here: New refuses "oidc".
+//   - NoneProvider — no check, for one person on their own computer, or behind
+//     a sign-in gate that lets one person through. Chosen with
+//     CHEPHERD_AUTH_MODE=none, never by default or after an error.
 package auth
 
 import (
@@ -32,8 +34,8 @@ import (
 // AuthProvider.Validate; consumed by handlers that need to know "who is
 // making this request".
 type Identity struct {
-	Subject string            // user-id ("operator" or "agent-<name>")
-	Issuer  string            // "chepherd-local"
+	Subject string            // user-id ("operator" or "agent-<name>", or the name that the company's sign-in has for a person)
+	Issuer  string            // "chepherd-local", or the address of the company's sign-in
 	Claims  map[string]any    // raw token claims (for richer authz logic later)
 	Expiry  time.Time         // absolute expiry — handlers can short-circuit early
 	Extra   map[string]string // implementation-specific attributes
@@ -41,7 +43,7 @@ type Identity struct {
 
 // AuthProvider is the unified authentication interface.
 type AuthProvider interface {
-	// Mode returns "local" or "none". Used in logs.
+	// Mode returns "local", "oidc" or "none". Used in logs.
 	Mode() string
 	// Validate parses + verifies a raw token (no "Bearer " prefix).
 	// Returns ErrInvalidToken for any failure so callers don't leak
@@ -62,9 +64,12 @@ var ErrNotSupported = errors.New("not supported by this auth provider")
 
 // New constructs the configured AuthProvider. Selection priority:
 //
-//	$CHEPHERD_AUTH_MODE = "local" | "none"
-//	else $CHEPHERD_PROFILE = "enterprise" → oidc, which is refused
+//	$CHEPHERD_AUTH_MODE = "local" | "oidc" | "none"
+//	else $CHEPHERD_PROFILE = "enterprise" → oidc
 //	else local
+//
+// The mode oidc reads $CHEPHERD_OIDC_ISSUER, $CHEPHERD_OIDC_AUDIENCE and
+// $CHEPHERD_OIDC_KEYS_URL (NewOIDCProvider).
 //
 // Any other word is an error. A caller that gets an error must not serve:
 // nothing would check who calls.
@@ -86,10 +91,13 @@ func New(mode, stateDir string) (AuthProvider, error) {
 	case "none":
 		return NoneProvider{}, nil
 	case "oidc":
-		return nil, errors.New("auth: the mode oidc (also chosen by CHEPHERD_PROFILE=enterprise) is not built: Agenity does not check company sign-ins. " +
-			"Put a sign-in gate in front of it and set CHEPHERD_AUTH_MODE=none, or set CHEPHERD_AUTH_MODE=local for one shared token")
+		p, err := NewOIDCProvider(os.Getenv("CHEPHERD_OIDC_ISSUER"), os.Getenv("CHEPHERD_OIDC_AUDIENCE"), os.Getenv("CHEPHERD_OIDC_KEYS_URL"))
+		if err != nil { // no nil of a type in an interface
+			return nil, err
+		}
+		return p, nil
 	default:
-		return nil, fmt.Errorf("auth: unknown mode %q in CHEPHERD_AUTH_MODE (want local | none)", mode)
+		return nil, fmt.Errorf("auth: unknown mode %q in CHEPHERD_AUTH_MODE (want local | oidc | none)", mode)
 	}
 }
 
@@ -214,8 +222,8 @@ func hmacSHA256(key, msg []byte) []byte {
 
 // ─── NoneProvider — no check ─────────────────────────────────────────────────
 
-// NoneProvider is the mode "none": the daemon checks nothing, because a
-// sign-in gate in front of it does. It vouches for no token and issues none.
+// NoneProvider is the mode "none": the daemon checks nothing, and whoever comes
+// is the first person. It vouches for no token and issues none.
 type NoneProvider struct{}
 
 func (NoneProvider) Mode() string { return "none" }

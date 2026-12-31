@@ -21,7 +21,7 @@ import (
 type Scribe struct {
 	stateDir string
 	log      ledger.Log
-	holders  func(repo string) map[int]string // who has which ticket
+	holders  func(repo string) map[int]ledger.By // who has which ticket
 
 	Librarian *Librarian // gets what was read, for the memory of the project
 
@@ -42,13 +42,12 @@ type kept struct {
 	book    sync.Mutex
 	events  []ledger.Event // the log
 	has     map[string]bool
-	newest  time.Time               // learned
-	tickets map[int]Issue           // as the server showed them last, without their text
-	asOf    time.Time               // when that was
-	said    string                  // what went wrong the last time
-	folded  map[string]ledger.State // of so many events, by the day and where it ends; see Known
-	of      int
-	stood   *standing // see Table
+	newest  time.Time                   // learned
+	tickets map[int]Issue               // as the server showed them last, without their text
+	asOf    time.Time                   // when that was
+	said    string                      // what went wrong the last time
+	counted map[string]*ledger.Counting // by where a day ends; see Known
+	stood   *standing                   // see Table
 
 	foretells sync.Mutex
 	end       *ledger.When // see End
@@ -67,7 +66,7 @@ const (
 )
 
 // NewScribe is one for the accounts in a state folder.
-func NewScribe(stateDir string, log ledger.Log, holders func(repo string) map[int]string) *Scribe {
+func NewScribe(stateDir string, log ledger.Log, holders func(repo string) map[int]ledger.By) *Scribe {
 	return &Scribe{stateDir: stateDir, log: log, holders: holders, repos: map[string]*kept{}}
 }
 
@@ -128,8 +127,20 @@ func (s *Scribe) Did(repo string, e ledger.Event) {
 	k := s.of(project)
 	e.At = time.Now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	k.did = append(slices.DeleteFunc(k.did, func(d ledger.Event) bool { return e.At.Sub(d.At) > overlap }), e)
+	s.mu.Unlock()
+	s.Soon(repo)
+}
+
+// Soon looks at a repository in a moment, because something is different there or here.
+func (s *Scribe) Soon(repo string) {
+	if s == nil {
+		return
+	}
+	project := runtime.RepoAddress(repo)
+	k := s.of(project)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if k.soon != nil {
 		k.soon.Reset(atOnce)
 		return
@@ -264,11 +275,13 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	if err != nil {
 		return false, err
 	}
+	at, from, now := b.issues.(history), string(b.at.kind), time.Now()
+
+	holders := s.holders(project) // before the log is read, so what the log gets when one is given is in it
 	log, err := s.events(ctx, project, k)
 	if err != nil {
 		return false, err
 	}
-	at, from, now := b.issues.(history), string(b.at.kind), time.Now()
 
 	// All that the server had until the newest event of it was read together with that one.
 	var since time.Time
@@ -306,7 +319,6 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 	s.Librarian.hear(project, b, issues, nil, whole, nil)
 
 	var news []ledger.Event
-	holders := s.holders(project)
 	add := func(e ledger.Event, id string) {
 		if has[id] {
 			return
@@ -396,6 +408,18 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept, did []ledger
 			add(ledger.Event{Ticket: n, At: now, Kind: ledger.TicketDropped, Data: ledger.Data{Why: "gone", Estimated: true}}, ledger.ServerID(project, "gone", n, last[n].UnixMilli()))
 		}
 	}
+	// Whoever has a ticket works at it, whoever began with it: a lead that gave it away a moment later,
+	// or a person on the Board.
+	for n, is := range ledger.Tickets(slices.Concat(log, news)) {
+		if by := holders[n]; is.Place() == ledger.InWork && by.Agent != "" && !is.With(by) {
+			at := now
+			if last := newest[n]; !at.After(last) {
+				at = last.Add(time.Millisecond)
+			}
+			news = append(news, ledger.Event{ID: ledger.NewID(), At: at, Project: project, Ticket: n, Kind: ledger.WorkHandedOver, From: ledger.Own,
+				Data: ledger.Data{To: by.Agent, ToID: by.ID, ToModel: by.Model, Why: ledger.Given}})
+		}
+	}
 	// What is closed from now on is built, and proven when somebody has seen it work.
 	if id := ledger.ServerID(project, "proofs"); !has[id] {
 		news = append(news, ledger.Event{ID: id, At: now, Project: project, Kind: ledger.ProofsBegan, From: ledger.Own})
@@ -428,7 +452,7 @@ func (b *Board) asWritten(ctx context.Context, issues []Issue) []Issue {
 
 // attribute says who did what a server tells: whoever did it here at that time, and of work the
 // agent that has the ticket.
-func attribute(e *ledger.Event, did []ledger.Event, holders map[int]string) {
+func attribute(e *ledger.Event, did []ledger.Event, holders map[int]ledger.By) {
 	for _, d := range did {
 		if d.Ticket == e.Ticket && d.Kind == e.Kind && d.Data.Points == e.Data.Points && d.At.Sub(e.At).Abs() <= sameTime {
 			e.By, e.Data.Why = d.By, cmp.Or(d.Data.Why, e.Data.Why)
@@ -436,7 +460,8 @@ func attribute(e *ledger.Event, did []ledger.Event, holders map[int]string) {
 		}
 	}
 	if e.Kind == ledger.WorkStarted || e.Kind == ledger.WorkSubmitted {
-		e.By.Agent = holders[e.Ticket]
+		by := holders[e.Ticket]
+		e.By.Agent, e.By.ID, e.By.Model = by.Agent, by.ID, by.Model
 	}
 }
 

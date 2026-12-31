@@ -97,6 +97,13 @@ a turn of its own, before all that waits. [joined.go](../../internal/drive/joine
 - **A question waits 10 seconds for Agenity** (`Alone`). While Agenity is away nobody can answer, so the carrier then allows it, for that one time, and writes that down first. The answer is known: all agents may do all in their own box.
 - **When an agent goes back into its terminal,** what its program never got or read is told there again, each message once, with a knock.
 
+**12. Several people, and what one of them wants (0042).** Each message carries who wrote it, from the queue to the log, so what the agent answers in the chat belongs to them; when there are
+several, the message names them. What is typed in the terminal is the message of who typed it. The card of 0042 does not come with the message, although that would be the surest way: the driver keeps
+each message in the database and in the folder of the agent, and 0042 lets the card into neither. So as long as there is a card that the session has not read, the message ends with the order to call
+`agenity.get_task` before anything else, and the card stands beside that answer, as for every other program. This is weaker than for a program in its terminal, which hears nothing at all without that tool:
+a model that does not do what it is told begins without the card, and has it with its next call of a tool of Agenity. The other choice, a message without its text until the tool was called, was not
+taken: a model that forgets the tool would leave a person without an answer, and that costs more than an answer in another style.
+
 ## Going back, and what is older
 
 - An agent of an earlier version goes on: the way is chosen at a start, and a run in another cluster that began in a terminal stays there until it ends.

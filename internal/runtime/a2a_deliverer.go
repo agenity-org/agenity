@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/a2a"
-	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/register"
@@ -190,8 +189,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	}
 
 	if text, _ := a2a.ExtractText(msg); text != "" { // it gets all of it, when Agenity talks with it (docs/adr/0041)
-		from := cmp.Or(msg.From, "daemon")
-		over, err := d.rt.tells(info.ID, drive.Message{ID: task.ID, From: from, Talk: msg.Talk, Text: wholeMessage(task.ID, from, text), Says: text})
+		over, err := d.rt.says(info.ID, task.ID, msg, text)
 		if err != nil {
 			msg.TaskID = task.ID
 			failed := d.failedTask(msg, err.Error())
@@ -437,7 +435,7 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		return
 	}
 	ctx = context.WithoutCancel(ctx) // who has sent it may be gone by now, and the agent gets it all the same
-	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk}
+	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Place: msg.Place}
 	if d.onMessage != nil && msg.Talk == "" {
 		saved.Channels = d.onMessage(ctx, msg.From, msg.ContextID)
 	}
@@ -531,7 +529,7 @@ func (d *A2ADeliverer) SendMissed(name string, since time.Time) {
 			continue
 		}
 		msg := saved.Message
-		msg.TaskID, msg.Talk = row.ID, saved.Talk
+		msg.TaskID, msg.Talk, msg.Person = row.ID, saved.Talk, saved.Person
 		if _, err := d.Deliver(ctx, msg); err != nil {
 			fmt.Fprintf(os.Stderr, "[a2a] %s has missed a message again: %v\n", name, err)
 			return
@@ -555,7 +553,7 @@ func (d *A2ADeliverer) Again(message string) error {
 		return err
 	}
 	msg := saved.Message
-	msg.TaskID, msg.Talk = row.ID, saved.Talk
+	msg.TaskID, msg.Talk, msg.Person = row.ID, saved.Talk, saved.Person
 	_, err = d.Deliver(ctx, msg)
 	return err
 }

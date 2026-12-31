@@ -72,8 +72,8 @@ fi
 # With a disk for each account the program may make one, never take one away, and a rule of its own
 # holds it to one form. Agenity gets no disk of these.
 each() { on --set elsewhere.kubernetes.signIns.enabled=true "$@"; }
-if [ "$(each | grep -A1 'resources: \["persistentvolumeclaims"\]$' | sed -n 's/^    verbs: //p')" != '["create", "get", "list"]' ]; then
-	echo "FAIL: the program that creates Pods does not have the three rights for the disks of accounts"
+if [ "$(each | grep -A1 'resources: \["persistentvolumeclaims"\]$' | sed -n 's/^    verbs: //p')" != '["create", "get"]' ]; then
+	echo "FAIL: the program that creates Pods does not have the two rights for the disks of accounts, or has more"
 	exit 1
 fi
 if [ "$(each | grep -cE '^kind: ValidatingAdmissionPolicy(Binding)?$')" != 4 ] || [ "$(each | grep -A1 'name: AGENITY_PODS_SIGN_INS$' | grep -c 'value: account$')" != 1 ] ||
@@ -95,6 +95,15 @@ fi
 # What the installation brings lies where Agenity looks for it.
 if [ "$(helm template chepherd deploy/chart --set 'register.files.a\.yaml=x' --set register.keysSecret=k | grep -cE 'mountPath: /etc/agenity/(register|keys)$|^  a.yaml: x$|secretName: k$')" != 4 ]; then
 	echo "FAIL: the files of the installation do not get to Agenity"
+	exit 1
+fi
+
+# What opens the things of each person comes from the place that the installation names, and from no other.
+own='name: AGENITY_OWN_SECRET_FILE$|value: /etc/agenity/own/secret$|mountPath: /etc/agenity/own$'
+if [ "$(helm template chepherd deploy/chart --set own.secret=k | grep -cE "$own|secretName: k$")" != 4 ] ||
+	[ "$(helm template chepherd deploy/chart --set own.secretProviderClass=k | grep -cE "$own|driver: secrets-store.csi.k8s.io$|secretProviderClass: k$")" != 5 ] ||
+	helm template chepherd deploy/chart | grep -qE "$own"; then
+	echo "FAIL: the secret for what each person has here does not get to Agenity"
 	exit 1
 fi
 

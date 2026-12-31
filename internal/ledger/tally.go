@@ -5,15 +5,17 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 )
 
-// Tally are numbers that move no line of the project: how the checks of the pushes ended, and what the work
-// cost. They have times of their own, so that tokens are no moment to which somebody can go. Each row is
+// Tally are numbers that move no line of the project: how the checks of the pushes ended, what the work
+// cost, and how long tickets took. They have times of their own, so that tokens are no moment to which somebody can go. Each row is
 // what one event changed, so they can be looked up at any time (docs/adr/0037).
 type Tally struct {
-	At []time.Time // in order: when it counted, as Moment.At
-	By []map[string]int64
+	At   []time.Time // in order: when it counted, as Moment.At
+	By   []map[string]int64
+	from int // the first row that is written, see State.Since
 }
 
 func (s *Tally) add(at time.Time, by map[string]int64) {
@@ -22,6 +24,8 @@ func (s *Tally) add(at time.Time, by map[string]int64) {
 		s.At, s.By = append(s.At, at), append(s.By, by)
 	}
 }
+
+func (s Tally) clip() Tally { return Tally{At: slices.Clip(s.At), By: slices.Clip(s.By)} }
 
 // Until is each sum as it stood at a time.
 func (s Tally) Until(t time.Time) map[string]int64 {
@@ -37,12 +41,15 @@ func (s Tally) Until(t time.Time) map[string]int64 {
 // MarshalJSON writes them for web/src/lib/course.js: the names, and for each row the seconds since the one
 // before it, and then in pairs a name by its place and how much it changed.
 func (s Tally) MarshalJSON() ([]byte, error) {
-	names, rows, last := listed[string](), make([][]int64, len(s.At)), int64(0)
-	for i, at := range s.At {
+	names, rows, last := listed[string](), make([][]int64, len(s.At)-s.from), int64(0)
+	if s.from > 0 {
+		last = seconds(s.At[s.from-1])
+	}
+	for i, at := range s.At[s.from:] {
 		row := []int64{seconds(at) - last}
 		last = seconds(at)
-		for _, name := range slices.Sorted(maps.Keys(s.By[i])) {
-			row = append(row, int64(names.of(name)), s.By[i][name])
+		for _, name := range slices.Sorted(maps.Keys(s.By[s.from+i])) {
+			row = append(row, int64(names.of(name)), s.By[s.from+i][name])
 		}
 		rows[i] = row
 	}
@@ -144,4 +151,48 @@ func (f *fold) cost(on time.Time, was, is map[string]int64, used *Event) {
 		by[FromCache] += used.Data.Cached
 	}
 	f.Cost.add(on, by)
+}
+
+// The names of State.Took. It is of the proven tickets of which somebody saw the beginning, as Lines.Usual, and
+// one that comes back leaves it until its next proof.
+const (
+	Within = "within." // and one of spans in seconds: how many took no longer than that, but longer than the span before it; 0 is longer than all
+	OfSize = "size."   // and points: how many of that size there are
+	Middle = "middle." // and points: half of that size took no more than so many seconds, 0 while there are fewer than NeedOfSize
+	Handed = "handed." // and Limit, Chosen or Given: how often the work at a ticket went over to another agent
+)
+
+// NeedOfSize is how many of a size have to be proven before something is said of that size.
+const NeedOfSize = 3
+
+// The names are made once: they are asked for with each proof of a long history.
+var (
+	spans          = []int{1, 4, 8, 24, 48, 72, 7 * 24} // hours
+	within         [8]string                            // for each of them, and the last for all that is longer
+	ofSize, middle [MostPoints + 1]string
+)
+
+func init() {
+	for i, hours := range spans {
+		within[i] = Within + strconv.Itoa(hours*3600)
+	}
+	within[len(spans)] = Within + "0"
+	for points := range ofSize {
+		ofSize[points], middle[points] = OfSize+strconv.Itoa(points), Middle+strconv.Itoa(points)
+	}
+}
+
+func spanOf(took int) string {
+	i := slices.IndexFunc(spans, func(hours int) bool { return took <= hours*3600 })
+	if i < 0 {
+		i = len(spans)
+	}
+	return within[i]
+}
+
+func middleOf(took []int) int64 {
+	if len(took) < NeedOfSize {
+		return 0
+	}
+	return int64(took[(len(took)+1)/2-1])
 }

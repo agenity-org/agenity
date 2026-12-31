@@ -66,6 +66,14 @@ type Message struct {
 	// Talk is the ID of the message in the Talk of a team that this delivers to one of its
 	// recipients. Only Agenity sets it: it is never read from a request.
 	Talk string `json:"-"`
+
+	// Person is the ID of the person who wrote it, "" for the first one and where no person did. As with
+	// Talk, no request can say it.
+	Person string `json:"-"`
+
+	// Place is what the person had in front of them on the page, as one line of JSON. Only a message to Agenity
+	// itself has it, and the daemon writes it.
+	Place string `json:"-"`
 }
 
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
@@ -74,6 +82,10 @@ type SavedMessage struct {
 	Message
 	// Talk is Message.Talk. Such a task is a delivery, and no message of its own.
 	Talk string `json:"chepherd_talk,omitempty"`
+	// Person is Message.Person.
+	Person string `json:"agenity_person,omitempty"`
+	// Place is Message.Place.
+	Place string `json:"agenity_place,omitempty"`
 	// Channels are the IDs of the ones in whose Talk the message stands. It is nil in a row
 	// that does not say so: one of a version before, or a task that came another way.
 	Channels []string `json:"chepherd_channels"`

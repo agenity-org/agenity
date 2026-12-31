@@ -49,7 +49,13 @@ type Plan struct {
 	// Heard is when the person wrote to the lead first since it proposed this plan. Before that
 	// nobody can have said yes to it.
 	Heard time.Time `json:"heard,omitzero"`
-	Named Named     `json:"named,omitzero"`
+	// Voices are the people who have written to the lead since then, by their ID, and By is whose yes it was. ""
+	// is the first person, also where a version before has written the plan down. Yes: a person has said it. A plan can
+	// also hold without that.
+	Voices []string `json:"voices,omitempty"`
+	Yes    bool     `json:"yes,omitempty"`
+	By     string   `json:"by,omitempty"`
+	Named  Named    `json:"named,omitzero"`
 	// AfterNo: the person has stopped the plan before this one, and this one waits for their yes.
 	// Until then nobody new starts.
 	AfterNo bool `json:"after_no,omitempty"`
@@ -127,7 +133,7 @@ const unseenUSD = 20
 func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
 	// Only this is the lead's to say.
 	p := Plan{Goal: says.Goal, How: says.How, Agents: slices.Clone(says.Agents), Together: says.Together, USD: says.USD}
-	if err := r.checkPlan(p); err != nil {
+	if err := r.checkPlan(p, r.orderOf(by.ID)); err != nil {
 		return Plan{}, err
 	}
 	asks := r.Setup().AskFirst
@@ -341,7 +347,7 @@ func (d *desired) moreThan() error {
 
 // checkPlan says what in a plan cannot work, so that its lead can repair it before a person
 // reads it.
-func (r *Runtime) checkPlan(p Plan) error {
+func (r *Runtime) checkPlan(p Plan, by Order) error {
 	most := r.Setup().MostTogether()
 	switch {
 	case strings.TrimSpace(p.How) == "":
@@ -353,7 +359,7 @@ func (r *Runtime) checkPlan(p Plan) error {
 	case len(p.Agents) == 0 != (p.Together == 0):
 		return errors.New("agents and together: name the kinds of helpers and how many of them work at the same time, or neither when you do it alone")
 	}
-	c := r.Choices().ForAgents()
+	c := r.Choices(by).ForAgents()
 	for n, a := range p.Agents {
 		i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == a.Program })
 		if i < 0 {
@@ -397,8 +403,8 @@ func (p ProgramChoice) takes(sources []ProviderChoice, model string) error {
 
 // modelFor is the name of a model that an agent chose for a new one, as the program calls it. One
 // that no source here has is refused: the new agent would start and never answer.
-func (r *Runtime) modelFor(program, model string) (string, error) {
-	c := r.Choices().ForAgents()
+func (r *Runtime) modelFor(program, model string, by Order) (string, error) {
+	c := r.Choices(by).ForAgents()
 	i := slices.IndexFunc(c.Programs, func(one ProgramChoice) bool { return one.ID == program })
 	if i < 0 || strings.TrimSpace(model) == "" {
 		return model, nil // the start says why the program cannot be used
@@ -407,9 +413,12 @@ func (r *Runtime) modelFor(program, model string) (string, error) {
 	return model, c.Programs[i].takes(c.Providers, model)
 }
 
-// PersonSaid notes that the person has written to an agent, in the conversation or in its
+// PersonSaid notes that a person has written to an agent, in the conversation or in its
 // terminal. It is named by its name or by the ID of its run.
-func (r *Runtime) PersonSaid(agent string) {
+func (r *Runtime) PersonSaid(agent, person string) {
+	if o := r.overOf(agent); o != nil {
+		o.typist.Store(&person)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.wantedLocked(agent)
@@ -419,18 +428,18 @@ func (r *Runtime) PersonSaid(agent string) {
 	if d != nil {
 		r.goesOnForPersonLocked(d)
 	}
-	if d != nil && d.through {
-		d.through = false // they speak with it directly again
+	if d != nil && slices.Contains(d.through, person) {
+		d.through = without(d.through, person) // they speak with it directly again
 		_ = r.saveLocked(d)
 	}
 	if d == nil || d.plan == nil {
 		return
 	}
 	p := *d.plan
-	if p.Heard.IsZero() && (p.State == PlanWaits || p.State == PlanApproved) {
-		p.Heard = time.Now().UTC()
+	if p.State == PlanWaits || p.State == PlanApproved {
+		p.hears(person)
 	}
-	if p.Named.Known = max(p.Named.Known, d.used()); p.Heard.Equal(d.plan.Heard) && p.Named == d.plan.Named {
+	if p.Named.Known = max(p.Named.Known, d.used()); len(p.Voices) == len(d.plan.Voices) && p.Named == d.plan.Named {
 		return
 	}
 	if err := r.planLocked(d, &p); err != nil {
@@ -441,8 +450,9 @@ func (r *Runtime) PersonSaid(agent string) {
 // AnswerPlan is what the person said to the plan of a lead, as the lead understood it: yes,
 // also with other numbers (0 leaves the one of the plan, and more money is another plan), or no. Whether it was a yes is the
 // judgement of the lead. That the person said something at all since they could know the plan is
-// not: Agenity has seen it. Only what makes a plan smaller counts at once.
-func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd float64) (Plan, error) {
+// not: Agenity has seen it. Only what makes a plan smaller counts at once. who is the name of the person, see
+// whoAnswers.
+func (r *Runtime) AnswerPlan(by Caller, yes bool, said, who string, together int, usd float64) (Plan, error) {
 	most := r.Setup().MostTogether()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -465,9 +475,16 @@ func (r *Runtime) AnswerPlan(by Caller, yes bool, said string, together int, usd
 	if strings.TrimSpace(said) == "" {
 		return Plan{}, errors.New("said: what did the person say, in their own words?")
 	}
-	if !yes {
-		return r.noLocked(d)
+	whose, err := r.whoAnswers(&p, who)
+	if err != nil {
+		return Plan{}, err
 	}
+	if !yes {
+		p, err = r.noLocked(d)
+		p.By = whose
+		return p, err
+	}
+	p.Yes, p.By = !p.Heard.IsZero(), whose
 	if usd > p.USD && p.USD > 0 {
 		return Plan{}, fmt.Errorf("usd: the plan names $%.2f. Propose it again with more, so that the person knows the sum before they agree", p.USD)
 	}
@@ -574,6 +591,13 @@ func (r *Runtime) helpersLocked(lead string) (names []string) {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// HelpersOf are the agents below another one, by their names.
+func (r *Runtime) HelpersOf(name string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.helpersLocked(name)
 }
 
 // GiveMoney is a person's word on how much an agent and all below it may use in all. It
@@ -723,7 +747,7 @@ A person talks to you about this work. ` + whose + ` They see what you send to `
 ` + open + `3. **Cut the work into pieces.** Each piece has a check that shows that it is done: a test, a command, something to look at. Say which piece needs which other one.
    **How many agents** follows from the size, not from the roles: all roles are carried in every work. A piece or two you do alone, with all of them. When pieces can go on side by side, or a second pair of eyes is worth its price, give some of the roles away: one helper can carry several, and whoever wrote a change is not the one who checks it. Who checks runs on a model of another maker when there is one, else on another model: the same model overlooks its own mistakes. A big work has several teams: each gets a helper with the role ` + "`tech-lead`" + ` for its part, which starts its own helpers, and with many tickets one with ` + "`scrum-master`" + `. When the work gets smaller, stop helpers, and their roles are yours again.
 ` + begins + `   For each kind of work take the cheapest model that did well at it, and a strong one only for what needs it. Each helper gets the skills of its roles by itself, in the version that its model needs: name others, at most three, only when they fit the piece better.
-   **A new project begins with the ticket “The line stands”** where it has one: do it yourself, before the first feature and before any helper. From then on Agenity runs ` + "`setup`" + ` and ` + "`check`" + ` of ` + "`mise.toml`" + ` after each push, on the merge with the main branch, and tells whoever pushed what came out: end your turn after a push, and do not wait or ask. A ticket whose round is red is not done.
+   **A new project begins with the ticket “Each change is tried out by itself before it counts”** where it has one (in older projects “The line stands”): do it yourself, before the first feature and before any helper. From then on Agenity runs ` + "`setup`" + ` and ` + "`check`" + ` of ` + "`mise.toml`" + ` after each push, on the merge with the main branch, and tells whoever pushed what came out: end your turn after a push, and do not wait or ask. A ticket whose round is red is not done.
 5. **Give out the pieces.** Start a helper with ` + "`agenity.spawn`" + `, with the ` + "`roles`" + ` that it answers for, then send it its piece with ` + "`agenity.send_to_session`" + `: what, where, the check, what to hand in, and the number of its ticket. One piece for each helper. Two helpers never work on the same files: give each its own copy, for example ` + "`git worktree add .agenity/work/<piece> -b <piece>`" + ` in your folder with ` + "`.agenity/`" + ` in ` + "`.git/info/exclude`" + `, and start it with that ` + "`cwd`" + `. A piece that needs another one waits until that one is finished.
 6. **Look at what comes back.** Run the check yourself and read the change. What is not good goes back with the reason, at most twice; then give it to another model or do it yourself. A helper that is silent for long is asked, then stopped. ` + "`agenity.economy`" + ` says what each one has cost, and how full the subscriptions are. When the money or the helpers will not do, ` + until + `
 7. **Stop each helper** whose work is done, with ` + "`agenity.stop_session`" + `. Put the pieces together and run all checks once more.

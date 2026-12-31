@@ -6,17 +6,18 @@
     project            its name, or null for all of them. Without it the one that was chosen here last
     onproject(name)    the person wants another one
     onwork(name)       they want to see what an agent does
+    pane               it stands beside others, and not beside the conversation
     hero, state, corner, sheetOf  see Home. The hero stands there only when the project has tickets, else the sentence
 -->
 <script>
   import { itself, page } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
-  import { untrack } from 'svelte';
-  import { watchHome } from '../../lib/home.svelte.js';
+  import { onDestroy, untrack } from 'svelte';
+  import { onHome, watchHome } from '../../lib/home.svelte.js';
   import { seen } from '../../lib/moment.svelte.js';
   import Home from './Home.svelte';
 
-  let { project = undefined, onproject = () => {}, onwork = () => {}, hero = null, state: charts = null, corner = null, sheetOf = undefined } = $props();
+  let { project = undefined, onproject = () => {}, onwork = () => {}, hero = null, state: charts = null, corner = null, pane = false, sheetOf = undefined } = $props();
 
   const KEY = 'ws-home';
   let last = $state((() => { try { return localStorage.getItem(KEY); } catch { return null; } })()); // null: all of them
@@ -27,21 +28,35 @@
     try { if (name === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, name); } catch {}
   }
 
-  let home = $state.raw(null), trouble = $state('');
+  // What the daemon said last, and of which moment. Whatever is of another one than the page shows goes away: from now to the
+  // past and back at once, and while somebody drags as soon as the next answer takes longer than a blink.
+  let is = $state.raw({ home: null, at: 0 }), trouble = $state(''), late = $state(false);
+  const other = $derived(!!is.home && is.at !== seen());
+  const waits = $derived(other && (late || !!trouble || !is.at !== !seen()));
+  $effect(() => {
+    is;
+    late = false;
+    if (!other) return;
+    const soon = setTimeout(() => { late = true; }, 300);
+    return () => clearTimeout(soon);
+  });
   let watch = null;
   $effect(() => {
-    home = null;
-    watch = watchHome(chosen, (got, why, gone) => {
+    is = { home: null, at: 0 };
+    watch = watchHome(chosen, (got, why, gone, at) => {
       if (gone) { show(null); return; }
-      if (got) home = got;
+      if (got) is = { home: got, at };
       trouble = why;
     }, untrack(seen));
     return () => watch.end();
   });
   $effect(() => watch?.goTo(seen()));
+  // In a moment that is over nothing can be answered here.
+  $effect(() => { const home = is.home; if (!pane) onHome.shows(home ? (home.past || waits ? [] : [...home.questions, ...home.look].map((q) => q.id)) : trouble ? [] : null); });
+  onDestroy(() => { if (!pane) onHome.shows([]); });
 
-  const one = $derived(hero && home && !home.all ? home.name : ''), known = $derived(courseOf(one));
+  const one = $derived(hero && is.home && !is.home.all ? is.home.name : ''), known = $derived(courseOf(one));
   $effect(() => follow(one));
 </script>
 
-<Home {home} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />
+<Home home={is.home} {waits} {trouble} hero={!known || known.course?.many ? hero : null} state={charts} {corner} {sheetOf} {onwork} onproject={show} onchat={(name) => page.showsChat(name || itself()?.name || '')} onsent={() => watch?.again()} />

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,12 +64,12 @@ func TestTheDaysOfAProject(t *testing.T) {
 	if got := asks(""); got.Days != nil || got.Repo == "" {
 		t.Errorf("nobody keeps a log, and there are days: %+v", got)
 	}
-	s.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.TicketHolders)
+	s.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
 	got := asks("?zone=UTC")
 	if len(got.Days) != 4 {
 		t.Fatalf("the days: %+v", got)
 	}
-	if len(got.Cards) != 2 || got.Cards[0].Title != "Shoes" || got.Cards[0].Number != 2 || got.Cards[0].URL == "" || got.Server == "" {
+	if len(got.Cards) != 2 || got.Cards[1].Title != "Shoes" || got.Cards[1].Number != 2 || got.Cards[1].URL == "" || got.Server == "" {
 		t.Errorf("what a person reads of them: %+v", got)
 	}
 	left := 0
@@ -186,6 +187,100 @@ func TestAnOpenPageHearsOfNews(t *testing.T) {
 		case <-deadline:
 			t.Fatal("nobody told the page")
 		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// An open page asks after each news. It gets what is new since the last time, and all of it when what it has is not true any more.
+func TestAPageGetsWhatIsNew(t *testing.T) {
+	h, git, _ := aShop(t)
+	h.person.steps = func() map[string]bool { return map[string]bool{"ann": true, "bob": true} }
+	type answer struct {
+		Mark, After string
+		Cards       []card
+		Alone       []alone
+		Models      map[string]string
+		Days        []ledger.Day
+		Course      struct {
+			At   []int64
+			Ways [][]int
+		}
+		tag  string
+		size int
+	}
+	asks := func(since, tag string) (got answer) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/teams/shop/course?zone=UTC&since="+url.QueryEscape(since), nil)
+		r.Header.Set("If-None-Match", tag)
+		rec := httptest.NewRecorder()
+		h.person.Handler().ServeHTTP(rec, r)
+		got.tag, got.size = rec.Header().Get("ETag"), rec.Body.Len()
+		if rec.Code == http.StatusNotModified && got.size == 0 {
+			got.After = "the same"
+		} else if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.Mark == "" {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return got
+	}
+	happens := func(ticket int, kind ledger.Kind, by ledger.By, d ledger.Data) {
+		t.Helper()
+		e := ledger.Event{ID: ledger.NewID(), Project: runtime.RepoAddress(git.Repo()), Ticket: ticket, Kind: kind, By: by, At: time.Now(), From: ledger.Own, Data: d}
+		if err := h.person.Scribe.Log().Append(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := func() {
+		t.Helper()
+		if err := h.person.Scribe.Read(t.Context(), git.Repo()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asks("", "")
+	reads()
+	all := asks("", "")
+	if all.After != "" || len(all.Cards) != 3 || len(all.Course.Ways) != 3 || len(all.Days) != 4 {
+		t.Fatalf("all of it: %+v", all)
+	}
+	if again := asks(all.Mark, all.tag); again.After != "the same" {
+		t.Errorf("nothing is new: %+v", again)
+	}
+	if again := asks(all.Mark, ""); again.After != all.Mark || again.Mark != all.Mark || again.tag != all.tag || len(again.Course.At) != 0 || len(again.Course.Ways) != 0 || len(again.Cards) != 0 {
+		t.Errorf("nothing is new, for a page whose proxy takes the tag away: %+v", again)
+	}
+
+	happens(3, ledger.WorkStarted, ledger.By{Agent: "eve"}, ledger.Data{})
+	begun := asks(all.Mark, all.tag)
+	if begun.After != all.Mark || begun.Mark == all.Mark || len(begun.Course.At) != 1 || len(begun.Course.Ways) != 1 || begun.Course.Ways[0][0] != 3 || len(begun.Cards) != 0 || len(begun.Days) != 1 || len(begun.Alone) != 1 || begun.size > 2<<10 {
+		t.Errorf("one has begun: %+v", begun)
+	}
+	if whole := asks("", begun.tag); whole.After != "the same" {
+		t.Errorf("whoever has it in parts has all of it: %+v", whole)
+	}
+	// What moves no line is news too.
+	happens(3, ledger.TokensUsed, ledger.By{Agent: "eve", Model: "claude-opus-5-5"}, ledger.Data{Activity: ledger.Build, Out: 5})
+	happens(3, ledger.ProofPassed, ledger.By{Person: true}, ledger.Data{How: "seen"})
+	if cost := asks(begun.Mark, begun.tag); cost.After != begun.Mark || cost.Models["claude-opus-5-5"] != runtime.ShownModel("claude-opus-5-5") {
+		t.Errorf("tokens were used: %+v", cost)
+	}
+	git.Add(boardtest.Issue{Title: "Bread", Labels: []string{"points/2"}})
+	reads()
+	more := asks(begun.Mark, begun.tag)
+	if more.After != begun.Mark || len(more.Cards) != 1 || more.Cards[0].Title != "Bread" {
+		t.Errorf("a new ticket: %+v", more)
+	}
+
+	git.Edit(2, func(i *boardtest.Issue) { i.Title = "Page for orders" })
+	reads()
+	if other := asks(more.Mark, more.tag); other.After != "" || len(other.Cards) != 4 || other.Cards[1].Title != "Page for orders" || len(other.Days) != 4 {
+		t.Errorf("a ticket has another title: %+v", other)
+	}
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), h.person.Scribe.Log(), h.rt.Holding)
+	if after := asks(more.Mark, more.tag); after.After != "" || len(after.Days) != 4 {
+		t.Errorf("Agenity has begun again: %+v", after)
+	}
+	for _, none := range []string{"x", "_", "__", "a_-1_b", "a_9_b", strings.Split(more.Mark, "_")[0] + "_9_x", strings.Split(more.Mark, "_")[0] + "_-1_x"} {
+		if got := asks(none, ""); got.After != "" || len(got.Days) != 4 {
+			t.Errorf("%q is no mark: %+v", none, got)
 		}
 	}
 }

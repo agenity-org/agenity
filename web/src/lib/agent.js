@@ -1,14 +1,21 @@
 // What an agent is and how it stands, in the few words of a list.
 import { agentHalt } from './agentHalt.js';
-import { chatOf, modelOf } from './chats.svelte.js';
+import { calledOf, chatOf, modelOf, needsYou } from './chats.svelte.js';
 import { stepOf } from './continue.svelte.js';
+import { crewOf } from './crew.svelte.js';
 import { isItself } from './itself.svelte.js';
 import { atWork, isStopped } from './lifecycle.js';
+import { w } from '../words/index.js';
 
 /** An agent as Face wants it. */
 export const faceOf = (s) => ({ name: s.name, team: s.team, lead: !!chatOf(s.name)?.lead, itself: isItself(s.name) });
-/** What it is: "Tech Lead · Opus 5.6". */
-export const isWhat = (s) => [chatOf(s.name)?.lead ? 'Tech Lead' : ['', 'worker', 'agent'].includes(s.role || '') ? '' : s.role, modelOf(s)].filter(Boolean).join(' · ') || 'agent';
+/** What it is for in its project, in the words of "Who does what": "Frontend Developer". "" when it has no role. */
+export function forWhat(s, most = 9) {
+  const roles = crewOf(s.name)?.roles ?? (chatOf(s.name)?.lead ? [w.frame.lead] : []);
+  return roles.length > most ? w.frame.andMore(roles.slice(0, most).join(', '), roles.length - most) : roles.join(', ');
+}
+/** What it is, beside its name: "Frontend Developer · Opus 5.6". Who is called what it is needs it no second time. */
+export const isWhat = (s) => [calledOf(s.name) !== s.name ? '' : forWhat(s, 2), modelOf(s)].filter(Boolean).join(' · ') || w.frame.helper;
 /** The place of an agent that runs on another computer. The daemon names it. */
 export const placeOf = (s) => s?.far?.place ?? s?.where ?? '';
 
@@ -27,8 +34,8 @@ export function statusLabel(s) {
 /** What it does now, in words of `w` (words/frame.js), and whether the person has to do something about it. */
 export function doesNow(s, w) {
   const halt = agentHalt(s);
-  if (halt) return { says: halt, needs: s.halt.kind !== 'limit' };
-  if (s.far?.state === 'sign_in' && !s.exited) return { says: 'Sign in to Claude', needs: true };
+  if (halt) return { says: halt, needs: needsYou(s) };
+  if (s.far?.state === 'sign_in' && !s.exited) return { says: 'Sign in to Claude', needs: needsYou(s) };
   if (stepOf(s)) return { says: stepOf(s) };
   const is = statusLabel(s);
   if (is !== 'live') return { says: { exited: w.ended, stopped: w.stopped, offline: w.offline, unknown: w.unknown }[is] };

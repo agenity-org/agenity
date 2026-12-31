@@ -59,7 +59,7 @@ func readAnswer(b []byte) (toolAnswer, error) {
 			IsError bool
 		}
 	}
-	if err := json.Unmarshal(b, &a); err != nil || len(a.Result.Content) != 1 {
+	if err := json.Unmarshal(b, &a); err != nil || len(a.Result.Content) == 0 { // a second one is the card, see own.go
 		return toolAnswer{}, fmt.Errorf("not the answer of a tool (%v): %.300s", err, b)
 	}
 	return toolAnswer{a.Result.Content[0].Text, a.Result.IsError}, nil
@@ -485,7 +485,7 @@ func TestWhoStopsAnAgentThatWaits(t *testing.T) {
 	}
 	about := 0
 	for _, e := range rt.Events(0) {
-		if e.Kind == "exit" || e.Kind == "session_stopped" {
+		if e.Kind == "agent_removed" || e.Kind == "session_stopped" {
 			about++
 			if e.Actor != "boss" {
 				t.Errorf("%s is under the name of %q: %s", e.Kind, e.Actor, e.Body)

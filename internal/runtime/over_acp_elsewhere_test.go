@@ -87,7 +87,7 @@ func (a *spokenAfar) open() (o *spoke) {
 func (a *spokenAfar) says(o *spoke, does string) (id string) {
 	a.t.Helper()
 	id = uuid.NewString()
-	over, err := a.r.tells(o.session, drive.Message{ID: id, From: "lead", Text: wholeMessage(id, "lead", does), Says: does})
+	over, err := a.r.tells(o.session, drive.Message{ID: id, From: "lead", Text: wholeMessage(id, "lead", "", does), Says: does})
 	if ok(a.t, err); !over {
 		a.t.Fatal("it is in its terminal")
 	}

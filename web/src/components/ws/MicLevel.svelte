@@ -8,6 +8,7 @@
 -->
 <script>
   import { HEARD } from "../../lib/speech.js";
+  import { w } from "../../words/index.js";
 
   let { level = 0, name = "" } = $props();
   const WAIT = 5000;
@@ -22,10 +23,10 @@
 </script>
 
 <span class="level" aria-hidden="true" data-testid="mic-level"><i style:width={`${width}%`}></i></span>
-<span aria-live="polite" data-testid="mic-silent">{#if late && !heard}Nothing comes from {name ? `“${name}”` : "the microphone"} so far. If you are speaking, choose another microphone, or look whether it is muted.{/if}</span>
+<span aria-live="polite" data-testid="mic-silent">{#if late && !heard}{w.aloud.silentHere(name)}{/if}</span>
 
 <style>
-  .level { display: inline-block; width: 6rem; height: 0.6rem; border-radius: 0.3rem; overflow: hidden; background: var(--calm-bg); border: 1px solid var(--calm-border-strong); }
-  i { display: block; height: 100%; background: var(--calm-accent); transition: width 100ms linear; }
+  .level { display: inline-block; width: 6rem; height: 0.7rem; overflow: hidden; border: 1px solid var(--edge); }
+  i { display: block; height: 100%; background: var(--ink); transition: width 100ms linear; }
   @media (prefers-reduced-motion: reduce) { i { transition: none; } }
 </style>

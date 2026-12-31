@@ -7,28 +7,25 @@
     matrix   the answer of the daemon
 -->
 <script>
+  import { calledOf } from '../../lib/chats.svelte.js';
+  import { w } from '../../words/index.js';
   let { matrix } = $props();
 
-  const PARTS = {
-    R: ['R', 'does the work'],
-    A: ['A', 'has the last word'],
-    C: ['C', 'is asked before'],
-    I: ['I', 'hears about it afterwards'],
-  };
-  const words = (part) => [...part].map((p) => PARTS[p][1]).join(' and ');
-  const called = (who) => (who.name === 'person' ? 'You' : who.name);
+  const t = w.roles;
+  const words = (part) => [...part].map((p) => t.parts[p]).join(t.and);
+  const called = (who) => (who.name === 'person' ? t.you : calledOf(who.name));
 </script>
 
 <div class="wide">
   <table data-testid="raci">
     <thead>
       <tr>
-        <th scope="col">Role</th>
+        <th scope="col">{t.role}</th>
         {#each matrix.who as who (who.name)}
           <th scope="col">
             <span class="name">{called(who)}</span>
-            {#if who.leads}<span class="sub">leads</span>{/if}
-            {#if who.model || who.program}<span class="sub" title={who.model || who.program}>{(who.model || who.program).split('/').pop()}</span>{/if}
+            {#if who.leads}<span class="sub">{t.leads}</span>{/if}
+            {#if who.model || who.program}<span class="sub">{who.model_name || (who.model || who.program).split('/').pop()}</span>{/if}
           </th>
         {/each}
       </tr>
@@ -43,7 +40,7 @@
               {#if part}
                 <span class="parts" title={`${called(who)}: ${words(part)}`}>
                   {#each [...part] as p (p)}<span class="part {p}" aria-hidden="true">{p}</span>{/each}
-                  <span class="only-read">{words(part)}</span>
+                  <span class="heard">{words(part)}</span>
                 </span>
               {/if}
             </td>
@@ -53,26 +50,28 @@
     </tbody>
   </table>
 </div>
-<ul class="key" aria-label="What the letters mean">
-  {#each Object.values(PARTS) as [letter, says] (letter)}<li><span class="part {letter}" aria-hidden="true">{letter}</span> {says}</li>{/each}
+<ul class="key" aria-label={t.key}>
+  {#each Object.entries(t.parts) as [letter, says] (letter)}<li><span class="part {letter}" aria-hidden="true">{letter}</span> {says}</li>{/each}
 </ul>
 
 <style>
-  .wide { overflow-x: auto; border: 1px solid var(--calm-border); border-radius: 10px; background: var(--calm-surface); }
-  table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 0.87rem; color: var(--calm-fg); }
-  th, td { padding: 0.45rem 0.7rem; text-align: center; border-bottom: 1px solid var(--calm-border); }
+  .wide { position: relative; overflow-x: auto; border-block: 1px solid var(--line); }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--small); }
+  th, td { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); text-align: center; }
   tbody tr:last-child > * { border-bottom: 0; }
-  thead th { vertical-align: bottom; font-weight: 600; }
-  th:first-child { position: sticky; left: 0; z-index: 1; text-align: left; font-weight: 500; background: var(--calm-surface); border-right: 1px solid var(--calm-border); }
-  thead th:not(:first-child) { min-width: 5.2rem; }
+  thead th { vertical-align: bottom; }
+  th { font-weight: var(--w-strong); }
+  th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; padding-inline-start: 0; border-inline-end: 1px solid var(--line); background: var(--ground); text-align: start; }
+  thead th:not(:first-child) { min-width: 5.5rem; }
   .name { display: block; overflow-wrap: break-word; }
-  .sub { display: block; font-size: 0.75rem; font-weight: 400; color: var(--calm-fg-muted); overflow-wrap: break-word; }
-  .parts { display: inline-flex; gap: 0.2rem; }
-  .part { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 6px; font-size: 0.8rem; font-weight: 700; border: 1px solid var(--calm-border-strong); color: var(--calm-fg); }
-  .part.R { background: color-mix(in srgb, var(--calm-accent) 26%, var(--calm-surface)); border-color: var(--calm-accent); }
-  .part.A { border-color: var(--calm-accent); border-width: 2px; }
-  .part.C, .part.I { border-color: transparent; background: var(--calm-surface-2); font-weight: 600; color: var(--calm-fg-muted); }
-  .key { display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; margin: 0.6rem 0 0; padding: 0; list-style: none; font-size: 0.82rem; color: var(--calm-fg-muted); }
-  .key li { display: inline-flex; align-items: center; gap: 0.4rem; }
-  .only-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sub { display: block; color: var(--soft); font-size: var(--tiny); font-weight: var(--w-text); overflow-wrap: break-word; }
+  .parts { display: inline-flex; gap: var(--s1); }
+  .part { display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; border: 1px solid transparent; font-weight: var(--w-strong); }
+  .R { background: var(--ink); color: var(--ground); }
+  .A { border: 2px solid var(--ink); }
+  .C, .I { background: var(--tint); }
+  .key { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s3); list-style: none; color: var(--soft); font-size: var(--small); }
+  .key li { display: inline-flex; align-items: center; gap: var(--s2); }
+  .key .part { color: var(--ink); }
+  .key .R { color: var(--ground); }
 </style>
