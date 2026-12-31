@@ -29,6 +29,7 @@ import { clock, dayOf } from '../when';
 import { w } from '../words';
 
 const useStyles = styles((c) => ({
+  sought: { backgroundColor: c.sunWash },
   paper: { flex: 1, backgroundColor: c.ground }, list: { paddingHorizontal: SIZE.side, paddingVertical: SPACE[3] },
   day: { alignSelf: 'center', marginTop: SPACE[4], marginBottom: SPACE[2] }, shift: { alignSelf: 'center', textAlign: 'center', maxWidth: 320, marginVertical: SPACE[2] },
   item: { alignSelf: 'stretch', marginTop: SPACE[2], gap: SPACE[1] }, one: { marginTop: 6 }, first: { marginTop: SPACE[4] }, mine: { alignItems: 'flex-end' },
@@ -45,8 +46,8 @@ const AT_ONCE = 5 * 60 * 1000;
 type Shown = Message & { day: string; first: boolean; last: boolean; about: string; waited: boolean };
 const none: Message[] = [];
 
-/** tab: it is the place Talk, so there is no way back, and the way to the other chats stands in its head. */
-export function Conversation({ name, tab }: { name: string; tab?: boolean }) {
+/** tab: it is the place Talk, so there is no way back, and the way to the other chats stands in its head. at: the message to begin at. */
+export function Conversation({ name, tab, at = '' }: { name: string; tab?: boolean; at?: string }) {
   const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets();
   const chat = useApp((a) => chatOf(a.chats, name));
   const said = useApp((a) => a.said[name]), mine = useApp((a) => a.mine[name] ?? none), up = useApp((a) => a.line.state === 'up');
@@ -70,7 +71,12 @@ export function Conversation({ name, tab }: { name: string; tab?: boolean }) {
       };
     }).reverse();
   }, [said, mine]);
-  const newest = rows[0];
+  const newest = rows[0], sought = at ? rows.findIndex((m) => m.id === at || m.id === `alert:${at}`) : -1, went = useRef('');
+  useEffect(() => {
+    if (sought < 0 || went.current === at) return;
+    went.current = at;
+    requestAnimationFrame(() => list.current?.scrollToIndex({ index: sought, viewPosition: 0.5, animated: false }));
+  }, [sought, at]);
   const asks = newest && !newest.by_person && newest.kind === 'question' && !newest.item; // of an Agenity that does not know who it is for
 
   function go(body: string, instead?: Message) {
@@ -93,12 +99,13 @@ export function Conversation({ name, tab }: { name: string; tab?: boolean }) {
             <FlatList ref={list} inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log"
               keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" scrollEventThrottle={100}
               maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
+              onScrollToIndexFailed={({ index, averageItemLength }) => { list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false }); setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }), 100); }} // it has not been drawn yet
               onScroll={(e) => setAway(e.nativeEvent.contentOffset.y > 240)}
               ListHeaderComponent={<View>
                 {asks ? <View style={s.quick}><Button full onPress={() => go(w.chat.saysYes)}>{w.chat.yes}</Button><Button onPress={() => go(w.chat.saysNo)}>{w.chat.no}</Button></View> : null}
                 {chat?.state === 'works' ? <Dots label={chat.itself ? w.chat.writes : w.chat.works} /> : null}
               </View>}
-              renderItem={({ item }) => <One m={item} title={title} onagain={() => go(item.body, item)} />} />
+              renderItem={({ item, index }) => <One m={item} title={title} sought={index === sought} onagain={() => go(item.body, item)} />} />
           ) : !said ? <View style={s.empty}>{up ? <Waiting what={w.chat.what} /> : null}</View> : (
             <View style={s.empty}>
               {chat?.itself ? (
@@ -114,6 +121,7 @@ export function Conversation({ name, tab }: { name: string; tab?: boolean }) {
           {away ? <View style={s.newer}><Button sign="down" onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}>{w.chat.newest}</Button></View> : null}
         </View>
         <View style={[s.foot, { paddingBottom: low }]}>
+          {at && said && sought < 0 ? <Text of="small" role="alert" style={s.note}>{c.notThere}</Text> : null}
           {note ? <Text of="small" soft role="status" style={s.note}>{note}</Text> : null}
           <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={chat?.lead ? w.chat.messageLead : w.chat.message(title)}
             voice={name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />} />
@@ -123,7 +131,7 @@ export function Conversation({ name, tab }: { name: string; tab?: boolean }) {
   );
 }
 
-const One = memo(function One({ m, title, onagain }: { m: Shown; title: string; onagain(): void }) {
+const One = memo(function One({ m, title, sought, onagain }: { m: Shown; title: string; sought?: boolean; onagain(): void }) {
   const s = useStyles();
   const copy = () => { setStringAsync(m.body).then(feel.good, () => {}); };
   if (m.kind === 'shift') return <View><Day day={m.day} /><Text of="tiny" soft style={s.shift}>{m.body}</Text></View>;
@@ -131,7 +139,7 @@ const One = memo(function One({ m, title, onagain }: { m: Shown; title: string; 
   return (
     <View>
       <Day day={m.day} />
-      <View style={[s.one, m.first && !m.day && s.first, m.by_person && s.mine]} testID={m.says ? 'saying' : 'message'} aria-hidden={m.says}>
+      <View style={[s.one, m.first && !m.day && s.first, m.by_person && s.mine, sought && s.sought]} testID={m.says ? 'saying' : 'message'} aria-hidden={m.says}>
         {m.about ? <Text of="small" soft>{c.answers(m.about)}</Text> : null}
         {kind ? <Text of="small" style={red && s.red}><B>{kind}</B></Text> : m.first && !m.by_person ? <Text of="small" aria-hidden><B>{title}</B></Text> : null}
         <Pressable onLongPress={copy} delayLongPress={350} aria-label={w.chat.said(m.by_person ? w.chat.you : title, m.body)} accessibilityHint={w.chat.copy} style={m.by_person ? [s.bubble, (m.waits || m.unsent || m.says) && s.pale] : undefined}>

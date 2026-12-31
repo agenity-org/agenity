@@ -19,6 +19,12 @@ export function courseOf(name: 'shop' | 'year') {
   };
 }
 
+/** A project at its own time, as the page's tests count it by hand (web/tests/questions.spec.ts), and when that is. */
+export const countedOf = (name: 'shop' | 'year') => {
+  const { answer, now } = COURSES[name];
+  return { now, answer: { ...answer, repo: REPO, server: 'Gitea', models: { 'claude-opus-5-5': 'Opus 5.5', 'glm-5.2': 'GLM 5.2', 'kimi-k2.5': 'Kimi K2.5' }, cards: answer.course.ways.map(([number]: number[]) => ({ number, title: `Piece ${number}`, url: `${REPO}/issues/${number}` })) } };
+};
+
 /** An hour of a day from today, where the browser of the tests is (playwright.config.ts). */
 export const time = (days: number, hour: number) => new Date((Math.floor((Date.now() + 4 * HOUR) / (24 * HOUR)) + days) * 24 * HOUR + (hour - 4) * HOUR);
 /** When it is done, as the daemon says it (internal/ledger/when.go). */

@@ -22,7 +22,7 @@ import { useApp } from '../../store';
 import { SIZE, SPACE, styles } from '../../theme';
 import { w } from '../../words';
 
-const FEW = 6, MANY = 20, READS = 4000; // so often it looks while Agenity reads the repository for the first time
+const FEW = 6, MANY = 20, READS = 4000, FAILS = 10_000, RESTS = 60_000; // so often it looks while something is still to come, while something could not be read, and else
 const useStyles = styles((c) => ({
   in: { marginHorizontal: SIZE.side, marginTop: SPACE[3], gap: SPACE[3] }, passage: { minHeight: SIZE.tap, paddingVertical: SPACE[1], justifyContent: 'center' }, pressed: { backgroundColor: c.tint }, hit: { backgroundColor: c.sunWash }, more: { marginTop: SPACE[3], alignItems: 'flex-start' },
 }));
@@ -36,26 +36,40 @@ function Of({ team }: { team: string }) {
   const s = useStyles(), router = useRouter(), up = useApp((a) => a.line.state === 'up'), seen = useFocused();
   const [is, setIs] = useState<Is | null>(null), [not, setNot] = useState(false), [wrong, setWrong] = useState('');
   const [text, write] = useState(''), [asked, setAsked] = useState(''), [answer, setAnswer] = useState<Answer | null>(null), [refused, refuse] = useState('');
-  const [most, setMost] = useState(FEW), [near, showNear] = useState(false), turn = useRef(0);
+  const [most, setMost] = useState(FEW), [near, showNear] = useState(false), [other, isOther] = useState(false), turn = useRef(0);
   const load = useCallback(async () => {
     try { setIs(await library(team)); setNot(false); setWrong(''); } catch (e) { if (e instanceof NotYet) setNot(true); else setWrong(words(e)); }
   }, [team]);
-  const reads = !!is?.repo && !is.sources.some((x) => x.read || x.said);
+  // Something is still to come: the Git server starts, or one of the two was never read.
+  const early = !!is?.repo && (!!is.starts || !['repository', 'tickets'].every((of) => is.sources.some((x) => x.source === of && (x.read || x.said)))), some = !!is?.sources.some((x) => x.read || x.said);
+  const again = early ? READS : is?.sources.some((x) => x.said) ? FAILS : RESTS;
   useEffect(() => { if (up && seen) load(); }, [up, seen, load]);
-  useEffect(() => { if (!reads || !up || !seen) return; const again = setInterval(load, READS); return () => clearInterval(again); }, [reads, up, seen, load]);
+  useEffect(() => { if (!up || !seen) return; const looks = setInterval(load, again); return () => clearInterval(looks); }, [again, up, seen, load]);
 
   async function find(q: string, limit: number) {
     const mine = ++turn.current;
     refuse('');
     try { const got = await search(team, q, limit); if (mine === turn.current) setAnswer(got); } catch (e) { if (mine === turn.current) refuse(words(e)); }
   }
-  const asks = (q: string) => { setAsked(q); setAnswer(null); setMost(FEW); showNear(false); find(q, FEW); };
+  const asks = (q: string) => { setAsked(q); setAnswer(null); setMost(FEW); showNear(false); isOther(false); find(q, FEW); };
+  // An answer belongs to what had been read when it was given. When a source was read again the open question is asked again:
+  // what changes nothing is not noticed, and what fails leaves the answer that is there.
+  const stands = is ? JSON.stringify([early, is.sources.map((x) => [x.source, x.read, x.said])]) : '', given = useRef('');
+  useEffect(() => {
+    const was = given.current;
+    given.current = stands;
+    if (!was || !stands || was === stands || !asked) return;
+    if (!answer) { find(asked, most); return; }
+    const mine = ++turn.current, waited = early || !answer.results.length && !!answer.not_asked?.length;
+    search(team, asked, most).then((got) => { if (mine !== turn.current) return; if (!waited && says(got) !== says(answer)) isOther(true); refuse(''); setAnswer(got); }, () => {});
+  }, [stands]);
   const opens = (id: string) => router.push({ pathname: '/source', params: { team, id, repo: is?.repo ?? '' } });
 
   if (not) return <View style={s.in}><Empty title={w.library.notYet}>{w.places.oldLibrary}</Empty></View>;
   if (is && !is.repo) return <View style={s.in}><Empty title={t.noRepository}>{t.noRepositoryWhy}</Empty></View>;
   if (!is) return <View style={s.in}>{wrong ? <Trouble title={t.failedAll} why={wrong} onagain={load} /> : <Waiting what={t.looking} rows={4} />}</View>;
-  const found = bySource(answer?.results ?? []) as Hit[][], close = bySource(answer?.near ?? []) as Hit[][];
+  const found = bySource(answer?.results ?? []) as Hit[][], soon = early && !!answer && !refused && !answer.results.length, // nothing yet, and not all was read
+    close = bySource(answer?.near ?? []) as Hit[][];
   return (
     <>
       <View style={s.in}>
@@ -63,18 +77,20 @@ function Of({ team }: { team: string }) {
         {asked ? <Text of="name" role="heading">{`“${asked}”`}</Text> : null}
         {!asked || answer || refused ? null : <Waiting what={t.looking} rows={3} />}
         {refused ? <Trouble title={t.failed} why={refused} onagain={() => find(asked, most)} /> : null}
-        {answer && !found.length ? <Empty title={answer.not_asked?.length ? t.nothingInRest : t.nothing}>{answer.not_asked?.length ? t.nothingInRestWhy : answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty> : null}
-        {answer && !found.length && close.length && !near ? <View style={s.more}><Button onPress={() => showNear(true)}>{t.near}</Button></View> : null}
-        {answer?.not_asked?.map((x) => <Text key={x.source} of="small" soft>{t.notAsked(x.source, x.why)}</Text>)}
+        {soon ? <Empty title={t.soon}>{is.starts ? t.soonStarts : t.soonReads}</Empty> : answer?.read ? <Text of="small" soft>{t.asOf(whenWas(answer.read))}{other ? <B>{` ${t.other}`}</B> : null}</Text> : null}
+        {answer && !found.length && !soon ? <Empty title={answer.not_asked?.length ? t.nothingInRest : t.nothing}>{answer.not_asked?.length ? t.nothingInRestWhy : answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty> : null}
+        {answer && !found.length && !soon && close.length && !near ? <View style={s.more}><Button onPress={() => showNear(true)}>{t.near}</Button></View> : null}
+        {early ? null : answer?.not_asked?.map((x) => <Text key={x.source} of="small" soft>{t.notAsked(x.source, x.why)}</Text>)}
       </View>
       {found.length ? <Group><Rows label={t.answer}>{found.map((all) => <Found key={all[0].id} all={all} onopen={opens} />)}</Rows>{found.length >= most && most < MANY ? <View style={s.more}><Button onPress={() => { setMost(MANY); find(asked, MANY); }}>{t.more}</Button></View> : null}</Group> : null}
       {near && close.length ? <Group title={t.nearIs}><Rows>{close.map((all) => <Found key={all[0].id} all={all} onopen={opens} />)}</Rows></Group> : null}
-      {reads ? <Group><Empty title={t.first}>{t.firstWhy}</Empty></Group> : null}
-      {!reads && !asked && is.newest.length ? <Group title={t.newest}><Rows>{is.newest.map((x) => <Row key={x.id} title={x.title} more={x.when ? whenWas(x.when) : undefined} onPress={() => opens(x.id)} />)}</Rows></Group> : null}
-      {!reads && !asked ? <Group title={t.sources}><Rows>{is.sources.map((x) => <Row key={x.source} title={(t.from as Record<string, string>)[x.source] ?? x.source} more={holds(x)} />)}</Rows></Group> : null}
+      {soon ? null : is.starts ? <Group><Empty title={t.starts}>{some ? t.startsBefore : t.startsWhy}</Empty></Group> : !some ? <Group><Empty title={t.first}>{t.firstWhy}</Empty></Group> : null}
+      {some && !asked && is.newest.length ? <Group title={t.newest}><Rows>{is.newest.map((x) => <Row key={x.id} title={x.title} more={x.when ? whenWas(x.when) : undefined} onPress={() => opens(x.id)} />)}</Rows></Group> : null}
+      {some && !asked ? <Group title={t.sources}><Rows>{is.sources.map((x) => <Row key={x.source} title={(t.from as Record<string, string>)[x.source] ?? x.source} more={holds(x)} />)}</Rows></Group> : null}
     </>
   );
 }
+const says = (a: Answer) => JSON.stringify([a.results.map((h) => [h.id, h.state, h.text]), a.unknown, a.near?.map((h) => h.id)]);
 const KINDS = ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'];
 function holds(x: From) {
   const all = KINDS.filter((k) => x.count[k]).map((k) => t.counted(k, x.count[k], x.count[k].toLocaleString())).join(', ');

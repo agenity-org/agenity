@@ -1,6 +1,6 @@
 // Source: a text of the project, open at the place that was asked for, and below it what it belongs to: what it names itself,
 // and what speaks of it. Each line has its word and its sentence, and leads to the other one. It is always as it is now.
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, ScrollView, View } from 'react-native';
 import { around, boxes, called, rows, said, server, thing } from '../../../../web/src/lib/library.js';
@@ -22,6 +22,7 @@ const FEW = 8, MANY = 50;
 const useStyles = styles((c) => ({
   above: { gap: SPACE[2], alignItems: 'flex-start', marginBottom: SPACE[3] }, state: { backgroundColor: c.sunWash, paddingVertical: SPACE[2], paddingHorizontal: SPACE[3], alignSelf: 'stretch' },
   place: { backgroundColor: c.sunWash, borderStartWidth: 4, borderStartColor: c.sun, paddingVertical: SPACE[2], paddingStart: SPACE[2], paddingEnd: SPACE[2], marginVertical: SPACE[2] },
+  quote: { borderStartWidth: 1, borderStartColor: c.edge, paddingStart: SPACE[3], alignSelf: 'stretch' },
   code: { fontFamily: MONO, fontSize: LETTER.small.fontSize, lineHeight: LETTER.small.lineHeight, color: c.ink }, under: { marginTop: SPACE[2] },
 }));
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error: /, '');
@@ -29,7 +30,7 @@ type One = Thing & { relation: string; quote: string };
 
 export default function Source() {
   const { team, id: first, repo = '' } = useLocalSearchParams<{ team: string; id: string; repo?: string }>();
-  const s = useStyles(), up = useApp((a) => a.line.state === 'up');
+  const s = useStyles(), router = useRouter(), up = useApp((a) => a.line.state === 'up');
   const [way, setWay] = useState<{ id: string; title: string }[]>([{ id: first, title: '' }]), { id } = way.at(-1)!, before = way.at(-2);
   const [has, setHas] = useState<Opened | null>(null), [wrong, setWrong] = useState(''), [near, setNear] = useState<Related | null>(null), turn = useRef(0);
   const read = useCallback(async () => {
@@ -51,10 +52,11 @@ export default function Source() {
 
   const { up: names, down: named } = (near ? boxes(near) : { up: [], down: [] }) as { up: One[]; down: One[] };
   const line = (x: One, word: string) => <Row key={`${word} ${x.id}`} testID="belongs" title={called(x)} more={[x.quote ? t.line(word, x.quote) : word, x.there ? '' : t.notHere].filter(Boolean).join('\n')} onPress={x.there ? () => go(x.id) : undefined} />;
-  const web = /^https?:\/\//.test(has?.url ?? '');
+  const web = /^https?:\/\//.test(has?.url ?? ''), message = (has?.kind === 'message' ? has.id : has?.shown?.message)?.replace(/^message:/, ''); // in which an agent has shown it
+  const toMessage = message && has?.chat ? () => { router.back(); router.push({ pathname: '/chat/[name]', params: { name: has.chat!, at: message } }); } : undefined;
   return (
     <Sheet title={has ? called(has) : t.opened} kicker={has ? [t.kind(has.kind), has.when && whenWas(has.when)].filter(Boolean).join(' · ') : undefined} scroll={to}
-      actions={web ? <Button onPress={() => { Linking.openURL(has!.url!).catch(() => {}); }}>{t.open(server(has!.url))}</Button> : undefined}>
+      actions={web || toMessage ? <>{toMessage ? <Button onPress={toMessage}>{t.toMessage}</Button> : null}{web ? <Button onPress={() => { Linking.openURL(has!.url!).catch(() => {}); }}>{t.open(server(has!.url))}</Button> : null}</> : undefined}>
       {before ? <View style={s.above}><Button onPress={() => setWay((all) => all.slice(0, -1))}>{t.back(before.title)}</Button></View> : null}
       {wrong ? <Trouble title={t.openFailed} why={wrong} onagain={read} /> : !has ? <Waiting what={t.opened} rows={5} /> : (
         <>
@@ -75,13 +77,14 @@ export default function Source() {
 
 /** What one has to know before one believes it. */
 function Above({ has, ongo, whole }: { has: Opened; ongo(id: string): void; whole(): void }) {
-  const s = useStyles(), some = !!rows(has.place) && ((has.from ?? 1) > 1 || !!around(has)[2]);
+  const s = useStyles(), some = !!has.part && (!!rows(has.place) || !!has.passages);
   const says = has.newer ? t.older : has.state === 'replaced' ? has.by?.there ? t.replacedBy : t.replaced : has.state === 'source-changed' ? has.moved?.length ? t.movedLines(has.moved) : t.moved : '';
-  if (!says && !some) return null;
+  if (!says && !some && !has.shown) return null;
   return (
     <View style={s.above}>
       {says ? <View style={s.state}><Text of="strong">{says}</Text></View> : null}
       {has.newer ? <Button onPress={() => ongo(thing(has.newer!.id))}>{t.now}</Button> : has.state === 'replaced' && has.by?.there ? <Button onPress={() => ongo(has.by!.id)}>{called(has.by)}</Button> : null}
+      {has.shown ? <View style={s.quote}><Text>{has.shown.quote}</Text></View> : null}
       {some ? <><Text of="small" soft>{t.partOf}</Text><Button onPress={whole}>{t.whole}</Button></> : null}
     </View>
   );
@@ -89,7 +92,7 @@ function Above({ has, ongo, whole }: { has: Opened; ongo(id: string): void; whol
 
 function Lines({ has, repo, onplace }: { has: Opened; repo: string; onplace(e: { nativeEvent: { layout: { y: number } } }): void }) {
   const s = useStyles(), file = has.id.startsWith('file:'), written = file && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(has.id); // code: each line stays a line
-  if (!file) return <View>{has.passages?.length ? has.passages.map((p) => {
+  if (!file || has.passages) return <View>{has.passages?.length ? has.passages.map((p) => {
     const at = said(p.place), here = p.place === has.place;
     return <View key={p.place} style={here && s.place} onLayout={here ? onplace : undefined} testID={here ? 'place' : undefined}>{at ? <Text of="small" soft>{t.comment(whenWas(at))}</Text> : null}<Words text={p.text} repo={repo} /></View>;
   }) : <Words text={has.text} repo={repo} />}</View>;
