@@ -174,6 +174,8 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		return failed, err
 	}
 	task := d.workingTask(msg)
+	isThere := d.rt.comes(info.AgentID)
+	defer isThere()
 	// #225 row A4 — persist the Task row so GetTask/ListTasks see it.
 	// The task row MUST be persisted before the knock marker reaches
 	// the agent's PTY, otherwise agenity.get_task races with the
@@ -200,6 +202,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 			return task, nil
 		}
 	}
+	isThere() // the knock tells it only which one that is
 
 	// #615 knock pattern — write the [agenity-knock] marker line then
 	// the agent's submit sequence so claude-code processes the marker as

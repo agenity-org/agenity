@@ -481,7 +481,7 @@ func TestKilledAtAnyMomentWhileTwoPeopleWrite(t *testing.T) {
 								t.Errorf("message %d came again without a word", i)
 							}
 						case strings.Contains(m, id):
-							t.Errorf("Agenity names message %d, and the agent had it %d times", i, seen[id])
+							t.Errorf("Agenity names message %d, and the agent had it %d times: %.1500q", i, seen[id], m)
 						}
 					}
 				}
@@ -500,4 +500,116 @@ func TestKilledAtAnyMomentWhileTwoPeopleWrite(t *testing.T) {
 			})
 		}
 	}
+}
+
+// An agent was cut off in the middle of its work, and Agenity tells it to go on. A message that comes in that moment comes by itself, however
+// far it is. It is no order from before, and an agent that reads it a second time there would do it twice.
+func TestAWordToGoOnNamesNoMessageThatComesMeanwhile(t *testing.T) {
+	const text = "say 7"
+	for _, far := range []string{"it is done", "it is only stored", "the program does not have it"} {
+		t.Run(far, func(t *testing.T) {
+			h := newSpokenHouse(t)
+			h.r.KnowPeople(bothPeople)
+			slow := &logThatWaits{ConversationRepository: h.store.Conversations()}
+			h.r.TalkOverACP(Spoken{Log: slow, Again: h.d.Again})
+			o := h.bob()
+			defer h.tells(o)
+			h.ended(o, h.writes("", "say 3"))
+			h.isDone(o)
+
+			h.r.mu.Lock()
+			hooks := h.r.workHooks
+			h.r.mu.Unlock()
+			came, stands, told := make(chan string, 1), make(chan struct{}), make(chan struct{})
+			waits := sync.OnceFunc(func() { // the message goes no further until the agent is told to go on, or could have been
+				close(stands)
+				select {
+				case <-told:
+				case <-time.After(time.Second):
+				}
+			})
+			writes := sync.OnceFunc(func() { go func() { came <- h.writes("p-1", text) }() })
+			talked, tell := hooks.Talked, hooks.Tell
+			hooks.Tell = func(name, text string) error {
+				defer close(told)
+				return tell(name, text)
+			}
+			cuts := func() { h.change("bob", func(d *desired) { d.work.Cut = &cut{At: time.Now(), Mid: true} }) }
+			switch far {
+			case "it is done": // while Agenity looks what is open
+				hooks.Talked = func() []SentMessage { // nobody else asks for that: only bob was cut off
+					writes()
+					until(t, far, func() bool {
+						return slices.ContainsFunc(h.got("bob"), func(m string) bool { return strings.HasSuffix(m, text) }) && o.rests()
+					})
+					return talked()
+				}
+			case "it is only stored":
+				h.d.SetTaskStore(&tasksThatWait{h.store.Tasks(), text, waits}, "daemon")
+				hooks.Talked = func() []SentMessage { writes(); <-stands; return talked() }
+			case "the program does not have it": // and Agenity hears just now that the last program has died
+				slow.mu.Lock()
+				slow.text, slow.waits = text, waits
+				slow.mu.Unlock()
+				writes()
+				<-stands
+				cuts = func() {
+					h.change("bob", func(d *desired) { d.work.Turn = time.Now() })
+					h.r.cutOffOwn(h.as("bob"))
+				}
+			}
+			h.r.KeepWork(hooks)
+			cuts()
+
+			ofAgenity := func(m string) bool { return strings.Contains(m, "from=Agenity]") }
+			until(t, "it is told to go on", func() bool { return slices.ContainsFunc(h.got("bob"), ofAgenity) })
+			id := <-came
+			h.isDone(o)
+			times := 0
+			for _, m := range h.got("bob") {
+				switch {
+				case strings.Contains(m, "[agenity-message "+id):
+					times++
+				case strings.Contains(m, id), strings.Contains(m, text):
+					t.Errorf("Agenity says the message once more that comes by itself: %.1500q", m)
+				}
+			}
+			if times != 1 {
+				t.Errorf("the message came %d times", times)
+			}
+		})
+	}
+}
+
+// tasksThatWait stores a message with this text, and then waits.
+type tasksThatWait struct {
+	persistence.TaskRepository
+	text  string
+	waits func()
+}
+
+func (s *tasksThatWait) Save(ctx context.Context, task *persistence.Task) error {
+	err := s.TaskRepository.Save(ctx, task)
+	if strings.Contains(string(task.InputBlob), s.text) {
+		s.waits()
+	}
+	return err
+}
+
+// logThatWaits waits before it takes an event with this text.
+type logThatWaits struct {
+	persistence.ConversationRepository
+	mu    sync.Mutex
+	text  string
+	waits func()
+}
+
+func (s *logThatWaits) Append(ctx context.Context, id string, state []byte, events []persistence.ConversationEvent) ([]persistence.ConversationEvent, error) {
+	s.mu.Lock()
+	text, waits := s.text, s.waits
+	s.mu.Unlock()
+	if text != "" && slices.ContainsFunc(events, func(e persistence.ConversationEvent) bool { return strings.HasSuffix(e.Text, text) }) {
+		waits()
+	}
+	return s.ConversationRepository.Append(ctx, id, state, events)
 }

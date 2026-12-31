@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
@@ -356,8 +357,8 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		if _, starting := answering.Load(sess); starting {
 			continue
 		}
-		if o := r.overLocked(d); o != nil && !o.rests() {
-			continue // what it was told before comes first
+		if r.isToldLocked(d) {
+			continue // that comes first
 		}
 		if first == nil || d.created.Before(first.created) {
 			first = d
@@ -367,6 +368,30 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		return nil, nil
 	}
 	return first, copyOf(r.info[r.byName[first.spec.Name]])
+}
+
+// isToldLocked is whether somebody is telling d something just now, or its program has not done with what it was told. Until then nobody knows
+// whether a message is one that the agent never got, and it would hear that one twice: from us, and by itself.
+func (r *Runtime) isToldLocked(d *desired) bool {
+	o := r.overLocked(d)
+	return r.coming[d.id] > 0 || o != nil && !o.rests()
+}
+
+// comes notes that somebody brings a message to an agent. It is called before the message is stored, and isThere when the program has it or
+// the list of what the agent has not read.
+func (r *Runtime) comes(agent string) (isThere func()) {
+	add := func(n int) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.coming == nil {
+			r.coming = map[string]int{}
+		}
+		if r.coming[agent] += n; r.coming[agent] == 0 {
+			delete(r.coming, agent)
+		}
+	}
+	add(1)
+	return sync.OnceFunc(func() { add(-1) })
 }
 
 // quietLockedWhy is why an agent is not told now although it runs, "" when nothing speaks against
@@ -515,9 +540,6 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
-	if d.typed.session == info.ID {
-		o.has = slices.Clone(d.typed.messages)
-	}
 	before := d.wasOn
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed && !anew && !brought {
@@ -544,6 +566,14 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	}
 	several := r.several()
 	r.mu.Lock()
+	if d.work.Cut == nil || r.isToldLocked(d) { // somebody has written since it was chosen. It is looked at again
+		r.mu.Unlock()
+		return
+	}
+	// Where the messages stand is read after the messages: one that has come meanwhile is no order from before.
+	if o.cut.Unread = slices.Clone(d.work.Cut.Unread); d.typed.session == info.ID {
+		o.has = slices.Clone(d.typed.messages)
+	}
 	r.readsTalkLocked(&o, d, talked, told)
 	r.mu.Unlock()
 	o.cut.Mid = o.cut.Mid || halt != nil // what it was asked last was refused, and now it would not be
