@@ -94,7 +94,7 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     await expect(cards(page).first()).toContainText('The contract with the bank is yours.');
     await expect(cards(page).first()).toContainText('Until then: All but the payment goes on.');
     await expect(cards(page).first().getByRole('button')).toHaveText(['The one of the shop', 'A new one', 'Something else …', 'You decide']);
-    await expect(page.getByTestId('home-waited')).toHaveText('In the last 2 days you were asked 3 times, and that waited 3.5 hours in all.');
+    await expect(page.getByTestId('home-waited')).toHaveText('In the last 2 days you were asked 3 times. Something waited for you for 3.5 hours.');
     const works = part(page, /^At work/).getByRole('listitem');
     await expect(works).toContainText('bob');
     await expect(works).toContainText('Kimi K3.1 Pro');
@@ -653,6 +653,11 @@ for (const theme of ['light', 'dark']) for (const [width, height] of WIDTHS) {
     await look.getByRole('button', { name: 'Keep for the project' }).click();
     await expect(look.getByRole('status')).toBeVisible();
     api.kept = [{ ...it, id: 'k1', files: it.files, kept: ago(60) }, { ...it, id: 'k2', text: 'How we name things: short words, no numbers.', files: [], kept: ago(60 * 24 * 9) }];
+    for (const [hours, says] of [[1 / 60, '1 minute'], [0.001, 'less than a minute'], [1, '1 hour']] as const) {
+      api.home.shop.waited = [{ day: '2026-12-30', asked: 0, hours: 0 }, { day: '2026-12-31', asked: 1, hours }];
+      await page.reload();
+      await expect(page.getByTestId('home-waited')).toHaveText(`In the last 2 days you were asked once. Something waited for you for ${says}.`);
+    }
     api.home.shop.waited = [];
     Object.assign(q, { ended: ago(0), how: 'answered' });
     api.news();

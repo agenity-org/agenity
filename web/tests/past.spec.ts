@@ -59,7 +59,8 @@ async function shop(page: Page, others = false) {
     checks: { rounds: [{ id: 'r', branch: 'TODAY', commit: '0123456789', agent: 'bob', state: 'red', step: 'check TODAY', first_error: 'x', at: iso(NOW) }] },
   };
   api.economy = { now: iso(NOW), hands_over_by_itself: true, subscriptions: [{ id: 's', name: 'Subscription TODAY', agents: ['ann'], five_hours: { used_per_cent: 30 } }], agents: [{ name: 'ann', program: 'claude-code', runs: true, worth_usd: 9.6 }] };
-  api.course.shop = { ...courseOf('shop', NOW), error: 'no', as_of: iso(NOW - 3 * 3_600_000) };
+  const when = { at: iso(NOW), likely: iso(NOW + 86_400_000), safe: iso(NOW + 2 * 86_400_000), held: 17, of: 20, ends: Array.from({ length: 200 }, (_, i) => 60_000 + 500 * i) };
+  api.course.shop = { ...courseOf('shop', NOW), when, alone: [{ ticket: 9, who: 'ben', why: 'stopped' }], error: 'no', as_of: iso(NOW - 3 * 3_600_000) };
   await page.clock.setFixedTime(NOW);
   await page.addInitScript(() => { if (window === top) localStorage.setItem('chepherd-token', 'x'); });
 }
@@ -88,8 +89,9 @@ const reached = (page: Page) => page.locator('#content').evaluate((content) => [
  *  A new part is not in this list, and the test says so: write here what one reads in it at an earlier moment. */
 const T = iso(THEN);
 const HERO = {
-  hero: /^How far the project is 15 of 30 points proven 15 left: 7 in work, 3 wait for their proof, 5 not begun\. Burn-down since .*: 15 points left of 30, 3 of them built/,
+  hero: /^How far the project is 15 of 30 points proven When it is done is counted from now, and not from an earlier moment\. 15 left: 7 in work, 3 wait for their proof, 5 not begun\. Burn-down since .*: 15 points left of 30, 3 of them built/,
   happened: /^What happened here .* Thu 14 Jan, 19:20$/,
+  'hero-alone': null, end: null,
 };
 const HOME = {
   'home-you': 'Waited for you then 1 Only what nobody else can answer.',
@@ -122,11 +124,11 @@ const PAGES: Record<string, { place: string; others?: boolean; says: Record<stri
       'q-still': /^What stands still\? .* Piece 5 9 hours ada, 3 points\. Waits for its proof\. Piece 4 7\.5 hours eli, 5 points\. Piece 10 3\.5 hours ben, 2 points\.$/,
       'q-good': /^Is it good\? 3 of 4 proven tickets were right at the first try\. .* 5 of 6 were right at the first try\. .* Check 1$/,
       'q-cost': /^What does it cost\? A proven point took 333 thousand tokens\. .* In all it took 5\.2 million tokens\. .* Planning and talking 210 thousand$/,
-      'q-me': /^Does it wait for me\? One question waited for you\. In the last 7 days you were asked 3 times, and that waited 2 hours in all\. .* Fri 8 nothing .* Thu 14 2 hours$/,
+      'q-me': /^Does it wait for me\? One question waited for you\. In the last 7 days you were asked 3 times\. Something waited for you for 2 hours\. .* Fri 8 nothing .* Thu 14 2 hours$/,
       'q-pile': /^Where does work pile up\? 10 points are begun and not proven: 7 in work and 3 wait for their proof\. .* Proven 15 Waits for proof 3 In work 7 Not begun 5 Thu 14 Jan, 22:00$/,
       'q-who': /^Who worked on what\? .* “Piece 10”, 3\.5 hours, still in work .* “Piece 5”, 6 hours /,
       'q-long': /^How long does a ticket take\? .* counted from all 4 proven tickets\. /,
-      checks: null, who: null, raci: null, Costs: null, 'Subscription TODAY': null,
+      'q-when': null, checks: null, who: null, raci: null, Costs: null, 'Subscription TODAY': null,
     },
     leads: ['Go to a moment of the project', 'Replay', 'What was proven on each day, in points. The arrow keys go from one day to the next.', 'The numbers as a table', 'Piece 5 9 hours', 'Piece 4 7.5 hours', 'Piece 10 3.5 hours', 'Piece 3', 'Piece 2', 'Piece 8',
       'Piece 1, came back once', '“Piece 2”, 8.5 hours', '“Piece 8”, 7 hours', '“Piece 10”, 3.5 hours, still in work', '“Piece 1”, 28 hours', '“Piece 4”, 7.5 hours, still in work', '“Piece 3”, 2.5 hours', '“Piece 1”, 24 hours', '“Piece 5”, 6 hours'],
@@ -275,7 +277,7 @@ test('while the answer for a moment is on its way or does not come, nothing of a
   const slider = page.getByRole('slider', { name: 'Go to a moment of the project' }), chart = page.getByTestId('hero').getByRole('img').first();
   const place = await chart.boundingBox(), high = () => page.getByTestId('home').evaluate((e) => e.scrollHeight), was = await high();
   /** What stands there of the answer, and what can be pressed. */
-  const left = async () => ({ parts: Object.keys(await parts(page)).filter((k) => !['home', 'hero', 'happened'].includes(k)), leads: (await reached(page)).filter((lead) => !/^(What happened here|Last) /.test(lead)) }); // the picture and what stands under it are counted on the page
+  const left = async () => ({ parts: Object.keys(await parts(page)).filter((k) => !['home', 'hero', 'hero-alone', 'end', 'happened'].includes(k)), leads: (await reached(page)).filter((lead) => !/^(What happened here|Last) /.test(lead)) }); // the picture and what stands under it are counted on the page
   const NONE = { parts: [], leads: ['Go to a moment of the project', 'Replay'] };
   const says = page.getByTestId('home').getByText('Looking up your project');
 

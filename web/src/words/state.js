@@ -169,7 +169,7 @@ export default {
   forMe: 'Does it wait for me?',
   waitsForMe: (n, past) => (n ? `${n === 1 ? (past ? 'One question waited' : 'One question waits') : `${say(n)} questions ${past ? 'waited' : 'wait'}`} for you.` : `Nothing ${past ? 'waited' : 'waits'} for you.`),
   notAsked: (days) => `In the last ${say(days)} days no agent asked you anything.`,
-  waitedLabel: 'How long questions waited for you on each day, all of them together',
+  waitedLabel: 'How long something waited for you on each day',
   nothing: 'nothing',
 
   pile: 'Where does work pile up?',

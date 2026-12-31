@@ -67,6 +67,16 @@ func TestThePastAndTheStateAreOfWhoeverAsks(t *testing.T) {
 			t.Errorf("%s was asked %d questions in the project that day", one.who, last.Asked)
 		}
 	}
+	// Each of them has the days of their own clock: between these two there is always another date.
+	h.rt.PersonIsAt("", 14*60)
+	h.rt.PersonIsAt(h.graceID, -12*60)
+	for token, zone := range map[string]int{h.ada(): 14, h.grace(): -12} {
+		var is waited
+		answer(t, h.person, token, "GET", "/api/v1/teams/shop/waited", "", 200, &is)
+		if day := time.Now().In(time.FixedZone("", zone*3600)).Format(time.DateOnly); is.Days[len(is.Days)-1].Day != day {
+			t.Errorf("at UTC%+d it is %s, and State says %s", zone, day, is.Days[len(is.Days)-1].Day)
+		}
+	}
 	answer(t, h.person, "", "GET", "/api/v1/teams/shop/waited", "", 401, nil)
 	answer(t, h.person, h.ada(), "GET", "/api/v1/teams/shop/waited?at=yesterday", "", 400, nil)
 }
