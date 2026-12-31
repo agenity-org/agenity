@@ -44,12 +44,12 @@ const phonePage = `<!doctype html>
 // pageLook is that of the app, in the colours of web/src/lib/look.js (web/tests/look.spec.ts compares them). These pages may load nothing, so the
 // letters are those of the device.
 const pageLook = `
-:root { color-scheme: light dark; --ground: #ffffff; --ink: #111111; --soft: #575757; --sun: #ffd500 }
-@media (prefers-color-scheme: dark) { :root { --ground: #131313; --ink: #f3f3f3; --soft: #b5b5b5; --sun: #f2c800 } }
+:root { color-scheme: light dark; --ground: #ffffff; --ink: #10213a; --soft: #4c5d75; --head: #e4eefc }
+@media (prefers-color-scheme: dark) { :root { --ground: #0d1522; --ink: #e9f0f9; --soft: #aab9cd; --head: #16294a } }
 * { box-sizing: border-box; margin: 0 }
 body { font: 17px/1.45 Archivo, system-ui, sans-serif; color: var(--ink); background: var(--ground); overflow-wrap: anywhere }
 header, main { padding: 28px max(18px, 50vw - 17rem) }
-header { color: #111111; background: var(--sun) }
+header { background: var(--head) }
 h1 { margin-top: 12px; font-size: 1.9rem; font-weight: 800; line-height: 1.1; text-wrap: balance }
 main > * + * { margin-top: 18px }
 li + li { margin-top: 8px }

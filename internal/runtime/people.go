@@ -17,6 +17,8 @@ type People interface {
 	NameOf(id string) string // how the others see somebody
 	Several() bool
 	IsHere(id string) bool // false for somebody who was taken out
+	// WhoIs is who somebody is now who was written down at a time, "" for the first person.
+	WhoIs(id string, at time.Time) string
 	// WhoseSubscription is who has connected a subscription or stored a key. here is false when they were taken out.
 	WhoseSubscription(id string) (person string, here bool)
 }
@@ -41,6 +43,18 @@ func (r *Runtime) NameOfPerson(id string) string {
 		return ""
 	}
 	return p.NameOf(id)
+}
+
+// WhoIsPerson is who somebody is now who was written down at a time, see People.WhoIs. What waits for an agent can be from
+// before the installation named somebody else as the first person.
+func (r *Runtime) WhoIsPerson(id string, at time.Time) string {
+	r.itself.mu.Lock()
+	p := r.itself.people
+	r.itself.mu.Unlock()
+	if p == nil {
+		return id
+	}
+	return p.WhoIs(id, at)
 }
 
 // nameOfGone is how somebody was called who was taken out, also when only one person is left.
@@ -275,11 +289,11 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 	defer r.wakeShifts() // nothing runs on their subscriptions any more, see leavesNotTheirs
 	defer r.AsksAboutPlans()
 	name := r.nameOfGone(person)
-	for _, q := range r.askedNoMore(person) {
+	for _, q := range r.askedNoMore(person) { // everybody reads what an agent hears, so it says when that was, and not what was asked
 		if q.Plan != "" { // Agenity asks somebody who is here
 			continue
 		}
-		waits = append(waits, Unanswered{q.By, fmt.Sprintf("%s, whom you asked “%s”, is not here any more, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, q.Text)})
+		waits = append(waits, Unanswered{q.By, fmt.Sprintf("%s, whom you asked something at %s, is not here any more, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, clock(q.At))})
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -364,6 +378,60 @@ func (r *Runtime) IsFirstNow(was string) {
 		}
 		if err := r.saveLocked(d); err != nil {
 			fmt.Fprintf(os.Stderr, "[people] what %q works on cannot be written down as that of the first person: %v\n", d.spec.Name, err)
+		}
+	}
+}
+
+// WasFirst is for whoever was the first person until the installation named somebody else, and goes on under this ID. The work
+// stays with the first person, whoever that is. What somebody waits for does not: the agents that have heard them and have not
+// answered yet answer them, their questions are theirs, and so is what they have said to a plan. What is from before them
+// stays with the first person too. Say it once, before the next one is here.
+func (r *Runtime) WasFirst(id string) {
+	r.itself.mu.Lock()
+	people := r.itself.people
+	r.itself.mu.Unlock()
+	if id == "" || people == nil {
+		return
+	}
+	then := func(at time.Time) string { return people.WhoIs("", at) }
+	r.forYou.WasFirst(then)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	named := func(all []string, is string) []string {
+		all = slices.Clone(all)
+		for i := range all {
+			if all[i] == "" {
+				all[i] = is
+			}
+		}
+		return all
+	}
+	var saidTo func(p *Plan) *Plan
+	saidTo = func(p *Plan) *Plan {
+		if p == nil {
+			return nil
+		}
+		is := *p
+		if len(is.Voices) == 0 && !is.Heard.IsZero() {
+			is.Voices = []string{""} // a version before has not noted who, see hears
+		}
+		is.Voices = named(is.Voices, then(is.Heard))
+		if is.Yes && is.By == "" {
+			is.By = then(is.Heard)
+		}
+		is.Before = saidTo(is.Before)
+		return &is
+	}
+	for _, d := range r.desired {
+		if d.wish.Of != "" && d.wish.With == "" {
+			d.wish.With = id
+		}
+		d.through, d.plan, d.others = named(d.through, id), saidTo(d.plan), named(d.others, id)
+		if d.id != itselfID && d.spec.For == "" && !slices.Contains(d.others, id) {
+			d.others = append(d.others, id) // it was their project, and its agents can know what is theirs alone, see sharedLocked
+		}
+		if err := r.saveLocked(d); err != nil {
+			fmt.Fprintf(os.Stderr, "[people] whom %q answers cannot be written down: %v\n", d.spec.Name, err)
 		}
 	}
 }

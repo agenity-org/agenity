@@ -11,6 +11,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/foryou"
 )
 
 // theyAre is a list of people: the ID and the name of each.
@@ -19,6 +22,8 @@ type theyAre map[string]string
 func (p theyAre) NameOf(id string) string { return p[id] }
 func (p theyAre) Several() bool           { return len(p) > 1 }
 func (p theyAre) IsHere(id string) bool   { return p[id] != "" }
+
+func (p theyAre) WhoIs(id string, _ time.Time) string { return id }
 
 // WhoseSubscription is the first person's here. Whoever tests the others takes ownersAre.
 func (p theyAre) WhoseSubscription(string) (string, bool) { return "", true }
@@ -183,6 +188,146 @@ func TestAModelWithoutAProgramAnswersEachPersonAlone(t *testing.T) {
 	}
 	if !slices.Equal(hers[Itself], []string{"Hello", "Hello"}) || !slices.Equal(hers[ItselfTeam("p-1")], []string{"Hello p-1"}) || len(hers) != 2 {
 		t.Errorf("the answers stand in %q", hers)
+	}
+}
+
+// wasFirst are people of whom Eve was the first one for a while.
+type wasFirst struct {
+	theyAre
+	from, until time.Time
+}
+
+func (p wasFirst) WhoIs(id string, at time.Time) string {
+	if id == "" && !at.Before(p.from) && at.Before(p.until) {
+		return "p-eve"
+	}
+	return id
+}
+
+// The setting names somebody else as the first person. What agents have open with the one before stays with that one: whom
+// they answer, what they have asked, and who has said yes to a plan. What is from before stays with the first person.
+func TestSomebodyElseIsTheFirstPerson(t *testing.T) {
+	r := planHouse(t)
+	r.KnowPeople(theyAre{"": "Eve", "p-1": "Grace"})
+	waitsForAYes(t, r)
+	lead := someLead(t, r)
+	from := time.Now()
+	said := func(yes bool) {
+		t.Helper()
+		if _, err := r.ProposePlan(lead, Plan{How: "x", Together: 4, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
+			t.Fatal(err)
+		}
+		r.PersonSaid("lead", "")
+		if yes {
+			if _, err := r.AnswerPlan(lead, true, "yes", "", 0, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	said(true)
+	r.AnswersThroughItself("lead", "")
+	r.AnswersThroughItself("lead", "p-1")
+	before, _ := r.ForYou().Ask(foryou.Item{ID: "msg-before", By: "lead", Team: "x", Text: "From before?", At: from.Add(-time.Hour)})
+	hers, _ := r.AsksPerson("lead", foryou.Item{Text: "Which bank?"})
+	r.HeardPerson(lead)
+	r.AnswersTo(lead, "m-1", "")
+	is := func() desired {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return *r.wantedLocked("lead")
+	}
+	plan := is().plan
+
+	r.KnowPeople(wasFirst{theyAre{"": "Ada", "p-1": "Grace", "p-eve": "Eve"}, from, time.Now()})
+	r.WasFirst("") // nobody else is it
+	if got := is(); got.wish.With != "" || !slices.Equal(got.through, []string{"", "p-1"}) {
+		t.Errorf("nothing changed, and it answers %q and %q", got.wish.With, got.through)
+	}
+	r.WasFirst("p-eve")
+	got := is()
+	if got.wish.With != "p-eve" || !slices.Equal(got.through, []string{"p-eve", "p-1"}) {
+		t.Errorf("it owes %q an answer, and answers %q through Agenity", got.wish.With, got.through)
+	}
+	if got.plan.By != "p-eve" || !slices.Equal(got.plan.Voices, []string{"p-eve"}) || plan.By != "" {
+		t.Errorf("the plan has the yes of %q, and %q have written about it", got.plan.By, got.plan.Voices)
+	}
+	for id, whose := range map[string]string{before.ID: "", hers.ID: "p-eve"} {
+		if q, _ := r.ForYou().One(id); q.Person != whose {
+			t.Errorf("%q waits for %q, want %q", q.Text, q.Person, whose)
+		}
+	}
+	if q, _ := r.AsksPerson("lead", foryou.Item{Text: "And which doctor?"}); q.Person != "p-eve" {
+		t.Errorf("after Eve wrote to it, it asks %q", q.Person)
+	}
+
+	// Where no plan has a yes yet, hers does not become the yes of the next one.
+	said(false)
+	r.KnowPeople(wasFirst{theyAre{"": "Ada", "p-eve": "Eve"}, from, time.Now()})
+	r.WasFirst("p-eve")
+	r.PersonSaid("lead", "")
+	if p, err := r.AnswerPlan(lead, true, "yes", "", 0, 0); err == nil {
+		t.Errorf("two have written about the plan, and it is the yes of %q", p.By)
+	}
+	if p, err := r.AnswerPlan(lead, true, "yes", "Eve", 0, 0); err != nil || p.By != "p-eve" {
+		t.Errorf("the yes of Eve is that of %q: %v", p.By, err)
+	}
+}
+
+// Somebody waits for the answer of an agent whose step ends without a word. It still asks them, and nobody else.
+func TestAStepWithoutAWordForgetsNobody(t *testing.T) {
+	r := planHouse(t)
+	r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
+	lead := someLead(t, r)
+	r.HeardPerson(lead)
+	r.AnswersTo(lead, "m-1", "p-1")
+	r.EndsTurn(lead, "")
+	if q, _ := r.AsksPerson("lead", foryou.Item{Text: "Which bank?"}); q.Person != "p-1" {
+		t.Errorf("Grace waits for its answer, and it asks %q", q.Person)
+	}
+}
+
+// Grace has written to agents of a project that Ada has begun, and Agenity is killed and starts again. Each agent gets its own order
+// once more, whatever stands in it. Their lead reads of an answer of hers only that it was there, and what the agents ask then goes
+// to her, and not to Ada.
+func TestAfterARestartAnAnswerStaysBetweenTheTwo(t *testing.T) {
+	h := newWorkHouse(t)
+	writes := func(to, words, private string) {
+		t.Helper()
+		task, err := h.d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "operator", ContextID: to, Talk: "m-" + to, Person: "p-1", Private: private, Parts: []a2a.Part{{Kind: "text", Text: words}}})
+		ok(t, err)
+		h.r.HeardPerson(h.as(to))
+		h.r.AnswersTo(h.as(to), "m-"+to, "p-1")
+		h.r.HasRead(h.as(to), task.ID)
+	}
+	h.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
+	for _, name := range []string{"ann", "bob", "cid"} {
+		h.helper(name, SpawnSpec{})
+	}
+	writes("lead", "The one of my aunt.", "answer")
+	writes("ann", "My doctor is Miss Petrel.", "answer")
+	writes("bob", "Paint the door.", a2a.ForEverybody)
+	writes("cid", "It is as the kittiwake says.", "") // a version before has not said what it is
+	h.r.Shutdown(10 * time.Second)
+	h.next()
+	h.r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
+	h.settled()
+	for name, words := range map[string]string{"lead": "The one of my aunt.", "ann": "My doctor is Miss Petrel.", "bob": "Paint the door.", "cid": "It is as the kittiwake says."} {
+		got := h.hears(name)
+		if len(got) != 1 {
+			t.Fatalf("%s hears %q", name, got)
+		}
+		has(t, name, got[0], "> "+words)
+		if q, _ := h.r.AsksPerson(name, foryou.Item{Text: "Which bank, says " + name + "?"}); q.Person != "p-1" {
+			t.Errorf("Grace has written to %s, and it asks %q", name, q.Person)
+		}
+	}
+	lead := h.hears("lead")[0]
+	has(t, "the lead", lead, "“Paint the door.”", "is between the two of them, so it does not stand here.")
+	hasNot(t, "the lead", lead, "Petrel", "kittiwake")
+	for _, m := range h.d.Talked() {
+		if want := map[string]string{"lead": "answer", "ann": "answer", "bob": a2a.ForEverybody}[m.To]; IsPerson(m.From) && (m.Person != "p-1" || m.Private != want || m.Talk != "m-"+m.To) {
+			t.Errorf("of what was said nobody knows whose it is: %+v", m)
+		}
 	}
 }
 

@@ -630,10 +630,15 @@ func (s *Server) notMeThen(ctx context.Context, id string, at time.Time) string 
 
 // isMine says whether something that was written down at a time as that of a person is that of who asks.
 func (s *Server) isMine(ctx context.Context, id string, at time.Time) bool {
+	return s.whoIs(id, at) == s.who(ctx)
+}
+
+// whoIs is people.WhoIs, also where nobody but the first person is known.
+func (s *Server) whoIs(id string, at time.Time) string {
 	if s.People == nil {
-		return id == ""
+		return id
 	}
-	return s.People.WhoIs(id, at) == s.who(ctx)
+	return s.People.WhoIs(id, at)
 }
 
 // wrote is who changes something, as it is written down there: a name when there are several people.

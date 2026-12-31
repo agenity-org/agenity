@@ -201,7 +201,7 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		if !s.isFor(ctx, q) {
 			_, first := s.rt.ForYou().End(q.ID, foryou.Closed, runtime.NoProofNow(number), time.Now())
 			if to := s.rt.NameNow(q.By); first && to != "" && !slices.Contains(heard, to) {
-				if there, err := s.tell(ctx, q.Team, to, stands); err == nil && there {
+				if there, err := s.tell(ctx, q.Team, to, stands, forEverybody); err == nil && there {
 					heard = append(heard, to)
 				}
 			}
@@ -239,7 +239,7 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		return repairs
 	}
 	_, info := s.rt.Get(repairs)
-	if there, err := s.tell(ctx, info.Team, repairs, stands); err != nil || !there {
+	if there, err := s.tell(ctx, info.Team, repairs, stands, forEverybody); err != nil || !there {
 		return ""
 	}
 	return repairs

@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { standIn, type StandIn } from './stand-in';
-import { LOOKS } from '../src/lib/look.js';
+import { LOOKS, on } from '../src/lib/look.js';
 
 const HOME = '/index.html'; // at / a daemon shows its own page, and a site this one
 const PAGES = [HOME, '/docs/', '/download/', '/brand/', '/vs/claude-code/', '/vs/openrouter/', '/vs/tmux/'];
@@ -31,7 +31,7 @@ for (const look of ['light', 'dark'] as const) for (const width of [360, 720, 13
         out: [...document.querySelectorAll('.grid > *, .colours > *, td, th, .topbar a')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5 || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent!.trim().slice(0, 40)),
       };
     });
-    expect(found, path).toEqual({ ground: rgb(LOOKS[look].ground), head: rgb(LOOKS[look].sun), letters: 'Archivo', loaded: true, fits: true, goesOn: true, steps: true, small: 0, out: [] });
+    expect(found, path).toEqual({ ground: rgb(LOOKS[look].ground), head: rgb(on('sun', look).ground), letters: 'Archivo', loaded: true, fits: true, goesOn: true, steps: true, small: 0, out: [] });
     if (path !== '/brand/') expect(await paleTexts(page, 'body'), path).toEqual([]); // that page shows colours of its own
     await page.evaluate(() => scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath(`visit-${width}-${look}-${path.replace(/\W+/g, '-').replace(/^-|-$/g, '')}.png`), fullPage: true });

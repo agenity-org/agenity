@@ -181,7 +181,7 @@ func (s *Server) cutOffOf(ctx context.Context, person string, began time.Time) (
 	}
 	slices.Reverse(open)
 	got, first := []string{}, open[0].At
-	waits := s.points.newest(s.rt.StateDir()) // an older one may wait there too
+	waits := s.points.newest(s.rt.StateDir(), s.whoIs) // an older one may wait there too
 	for _, name := range s.allAgents() {
 		is, known := s.rt.Standing(name)
 		if at := waits[waiter{name, person}]; known && (at.After(first) || slices.ContainsFunc(s.chatRowsOf(ctx, name, is.Team, tasks), func(m chatRow) bool {
@@ -202,7 +202,7 @@ func (s *Server) cutOffOf(ctx context.Context, person string, began time.Time) (
 // Above does what Agenity itself asks for with its tools, see mcpserver.Above.
 func (s *Server) Above() interface {
 	Projects(context.Context) (any, error)
-	PassOn(ctx context.Context, to, text string, quote *string, now bool) (any, error)
+	PassOn(ctx context.Context, to, text string, quote *string, answers *[]string, now bool) (any, error)
 	NewProject(ctx context.Context, wanted runtime.NewProject) (any, error)
 	Connect(ctx context.Context, agent string) (any, error)
 	Answers(to string, ids *[]string, words string)
@@ -353,7 +353,7 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) [
 	ctx = s.inNameOf(ctx, person)
 	all := []itsProject{}
 	busy := s.inAStep()
-	_, waits := s.points.waiting(s.rt.StateDir())
+	_, waits := s.points.waiting(s.rt.StateDir(), s.whoIs)
 	teams := map[string]bool{}
 	for _, name := range s.allAgents() {
 		if is, known := s.rt.Standing(name); known && !is.Itself() {
@@ -466,8 +466,8 @@ func inTheirWords(words []string, short string) string {
 
 // PassOn gives a message to an agent. On whose word that is says the daemon, not the model: it
 // knows what Agenity is answering at this moment. What the person said about it goes along in their
-// own words, so that a lead sees when Agenity has understood something wrongly.
-func (a above) PassOn(ctx context.Context, to, text string, quote *string, now bool) (any, error) {
+// own words, so that a lead sees when Agenity has understood something wrongly. answers are the questions that it answers.
+func (a above) PassOn(ctx context.Context, to, text string, quote *string, answers *[]string, now bool) (any, error) {
 	s := a.s
 	is, known := s.rt.Standing(to)
 	switch {
@@ -493,10 +493,10 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, now b
 		}
 		return map[string]any{"ok": true, "to": to}, nil
 	}
-	one := point{Words: s.rt.Quoted(quote), Short: text, At: time.Now().UTC(), Person: by.Person}
+	one := point{Words: s.rt.Quoted(quote), Short: text, At: time.Now().UTC(), Person: by.Person, Private: s.isAnAnswer(s.inNameOf(ctx, by.Person), to, answers)}
 	ended := s.rt.SetsGoing("given this to " + to)
 	if !now && s.inAStep()[to] {
-		err := s.points.add(s.rt.StateDir(), to, one)
+		err := s.points.add(s.rt.StateDir(), s.whoIs, to, one)
 		ended(err)
 		if err != nil {
 			return nil, err
@@ -504,12 +504,12 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, now b
 		return map[string]any{"ok": true, "to": to, "note": to + " is in the middle of a step. It gets this when the step ends, as one message with all that the person says for it until then. Tell the person so."}, nil
 	}
 	// What has waited goes along, before this: it was said before.
-	waited := s.points.take(s.rt.StateDir(), waiter{to, by.Person})
+	waited := s.points.take(s.rt.StateDir(), s.whoIs, waiter{to, by.Person})
 	said, err := s.fromPerson(ctx, by.Person, to, append(waited, one))
 	ended(err)
 	if err != nil {
 		for _, one := range waited {
-			err = errors.Join(err, s.points.add(s.rt.StateDir(), to, one))
+			err = errors.Join(err, s.points.add(s.rt.StateDir(), s.whoIs, to, one))
 		}
 		return nil, err
 	}
@@ -541,13 +541,17 @@ func (a above) Answers(to string, ids *[]string, words string) {
 func (s *Server) fromPerson(ctx context.Context, person, to string, all []point) (map[string]any, error) {
 	several := s.rt.NameOfPerson(person) != ""
 	body, short := oneMessage(all, !several)
+	private := privateOf(all)
+	if private == forEverybody && !several && slices.ContainsFunc(all, func(one point) bool { return len(one.Words) > 0 }) {
+		private = ownWords
+	}
 	ctx = s.inNameOf(ctx, person)
 	is, _ := s.rt.Standing(to)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
 	if err != nil {
 		return nil, err
 	}
-	said, err := s.postTo(ctx, "", ch, is.Team, "operator", body, to)
+	said, err := s.postTo(ctx, "", ch, is.Team, "operator", body, to, private)
 	if err == nil {
 		s.rt.AnswersThroughItself(to, person)
 		if several {
@@ -632,7 +636,11 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 	ended := s.rt.SetsGoing("begun the project " + cmp.Or(asName(strings.TrimSuffix(path.Base(repository), ".git")), asName(name)))
 	var stays []string
 	defer func() { ended(err, stays...) }()
-	begin := beginAgent{Says: inTheirWords(s.rt.Quoted(wanted.Quote), goal), Agent: best.Program, StatSheet: runtime.AgentStatSheet{ModelTier: best.Model}, Goal: goal, ProviderID: account}
+	words, private := s.rt.Quoted(wanted.Quote), forEverybody
+	if len(words) > 0 {
+		private = ownWords
+	}
+	begin := beginAgent{Says: inTheirWords(words, goal), private: private, Agent: best.Program, StatSheet: runtime.AgentStatSheet{ModelTier: best.Model}, Goal: goal, ProviderID: account}
 	used := s.usedNames()
 	builtIn := account == string(runtime.GitProviderEmbedded)
 	made := ""

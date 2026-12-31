@@ -27,6 +27,7 @@
   import { leave, newWork } from '../../frame/does.svelte.js';
   import { lastAgent } from '../../frame/last.svelte.js';
   import { appearance, applyFont, applyLetters, applyTheme, toggleTheme } from '../../lib/appearance.svelte.js';
+  import Schemes from './Schemes.svelte';
   import { stays, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { people, tellsApart } from '../../lib/people.svelte.js';
@@ -139,6 +140,10 @@
     {#if section === 'appearance'}
       <h2>{more.places.appearance}</h2>
       <p class="lede">{more.appearance.why}</p>
+      <div class="field">
+        <div class="field-label">{f.colours}</div>
+        <Schemes />
+      </div>
       <div class="field">
         <div class="field-label">{f.look}</div>
         <Switch label={f.look} value={appearance.chosen} options={[{ id: '', label: f.asDevice }, { id: 'light', label: f.light }, { id: 'dark', label: f.dark }]} onchange={applyTheme} />

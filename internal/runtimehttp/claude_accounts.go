@@ -167,6 +167,20 @@ func (s *Server) owns(ctx context.Context, id string) error {
 	return s.People.Own(people.Subscription, id, s.me(ctx))
 }
 
+// stores keeps a key of who asks, in the place of the one with this ID or as a new one. Whose a new one is, is written down
+// before it is there: one of which nobody has said it is the first person's, also after a stop between the two.
+func (s *Server) stores(ctx context.Context, id, provider, label, envVar, value string) (string, error) {
+	noted := ""
+	is, err := s.Vault.SetFor(id, provider, label, envVar, value, func(id string) error {
+		noted = id
+		return s.owns(ctx, id)
+	})
+	if err != nil && noted != "" && s.People != nil {
+		s.People.Disown(people.Subscription, noted)
+	}
+	return is, err
+}
+
 func (s *Server) claudeLogins(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/v1/claude-logins"), "/")
 	id, sub, _ := strings.Cut(path, "/")
