@@ -40,5 +40,9 @@
   .no { white-space: nowrap; }
   .more { display: block; }
   .mine { display: block; color: var(--red); font-weight: var(--w-strong); }
+  @container board (min-width: 640px) and (max-width: 1019px) {
+    .at :global(.card) { padding: 9px 8px; }
+    .at :global(.title) { font-size: .9375rem; hyphens: auto; -webkit-line-clamp: 5; line-clamp: 5; }
+  }
   .meant :global(.card) { box-shadow: 0 0 0 var(--size-ring) var(--ink); }
 </style>

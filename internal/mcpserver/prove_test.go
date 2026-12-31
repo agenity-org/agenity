@@ -65,7 +65,7 @@ func proving(t *testing.T, kind string) *proofs {
 	p.h.Clock = func() time.Time { return time.Now().Add(2 * time.Second) } // a server counts in seconds
 	connect(t, p.rt, p.h, p.h.Token)
 	s := NewWithDeliverer(p.rt, p.post)
-	p.scribe = board.NewScribe(p.rt.StateDir(), p.log, p.rt.TicketHolders)
+	p.scribe = board.NewScribe(p.rt.StateDir(), p.log, p.rt.Holding)
 	s.Scribe, p.server = p.scribe, s
 	p.rt.KeepLog(p.scribe.Log())
 	if err := p.scribe.Read(t.Context(), p.h.Repo()); err != nil { // so proofs have begun
@@ -499,6 +499,80 @@ func TestAChoreWaitsForADay(t *testing.T) {
 	n := p.made(map[string]any{"type": "chore"})
 	ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
 	fails(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw}, "is in since", "one day after it is in")
+}
+
+// A lead that gives work away has not built it, in whatever order it does that. The log says who
+// works there, and the lead can look whether it works.
+func TestWhoGivesWorkAwayHasNotBuiltIt(t *testing.T) {
+	for way, begins := range map[string]func(p *proofs) int{
+		"in one call": func(p *proofs) int {
+			return p.made(map[string]any{"column": "in-progress"})
+		},
+		"in one call for a ticket that is there": func(p *proofs) int {
+			n := p.made(map[string]any{"agent": ""})
+			ok(p.t, p.lead, "write_ticket", map[string]any{"number": n, "agent": "hand", "column": "in-progress"}, nil)
+			return n
+		},
+		"into work first, and then given": func(p *proofs) int {
+			n := p.made(map[string]any{"agent": "", "column": "in-progress"})
+			ok(p.t, p.lead, "write_ticket", map[string]any{"number": n, "agent": "hand"}, nil)
+			return n
+		},
+		"and the log was read between the two": func(p *proofs) int {
+			n := p.made(map[string]any{"agent": "", "column": "in-progress"})
+			if is := p.is(n); is.Who != "lead" {
+				p.t.Errorf("nobody else has it, and it is with %q", is.Who)
+			}
+			ok(p.t, p.lead, "write_ticket", map[string]any{"number": n, "agent": "hand"}, nil)
+			return n
+		},
+		"a person has put it into work": func(p *proofs) int {
+			n := p.made(map[string]any{"agent": ""})
+			p.is(n)
+			if _, err := p.scribe.Puts(p.t.Context(), p.h.Repo(), n, ledger.InWork, ""); err != nil {
+				p.t.Fatal(err)
+			}
+			ok(p.t, p.lead, "write_ticket", map[string]any{"number": n, "agent": "hand"}, nil)
+			return n
+		},
+	} {
+		t.Run(way, func(t *testing.T) {
+			p := proving(t, "github")
+			n := begins(p)
+			if is := p.is(n); is.Who != "hand" || is.Place() != ledger.InWork {
+				t.Errorf("it is with %q in %q", is.Who, is.Place())
+			}
+			p.is(n) // and to look again says nothing new
+			events, err := p.log.Read(t.Context(), p.h.Repo(), time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if busy := ledger.Busy(events); busy["hand"] != n || len(busy) != 1 {
+				t.Errorf("who works where: %v", busy)
+			}
+			over, want := 0, 1
+			if strings.HasPrefix(way, "in one call") {
+				want = 0
+			}
+			for _, e := range events {
+				if e.Kind == ledger.WorkHandedOver {
+					over++
+				}
+			}
+			if over != want {
+				t.Errorf("it was handed over %d times, and not %d", over, want)
+			}
+			if hands := ledger.Hands(events, n); slices.ContainsFunc(hands, func(h ledger.Hand) bool { return h.Agent == "lead" }) || len(hands) == 0 {
+				t.Errorf("who worked on it: %+v", hands)
+			}
+			ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
+			p.is(n)
+			seen := map[string]any{"number": n, "passed": true, "seen": saw, "output": "open"}
+			fails(t, p.hand, "prove", seen, "You have built ticket")
+			ok(t, p.lead, "prove", seen, nil)
+			p.stands("and then", n, ledger.Proven)
+		})
+	}
 }
 
 // Of whom nobody knows who built it, no agent can prove it: it could be the one.

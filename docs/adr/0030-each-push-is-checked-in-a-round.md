@@ -17,7 +17,7 @@ of npm, then the usual ones of the language. They run without Agenity too. A com
 One workflow file calls the same commands at GitHub, Gitea and Forgejo, and a short one at GitLab. It runs only where the repository has the variable
 `AGENITY_RUNNER`, so nobody pays for a runner without knowing.
 
-**2. The first ticket of a new project is "The line stands"**, with two points. Agenity makes it for each repository that it makes itself, before the lead starts. Its
+**2. The first ticket of a new project is "Each change is tried out by itself before it counts"** (until December 2026 "The line stands"), with two points. The person has not asked for it, so its text begins with why it is first. Agenity makes it for each repository that it makes itself, before the lead starts. Its
 proof is the green status, not a sentence of an agent. Projects that run already get no such ticket.
 
 **3. A round follows each push of an agent.** Every 20 seconds the daemon asks the Git servers for the newest commits of the branches in whose repositories agents work,
