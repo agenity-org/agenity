@@ -41,7 +41,7 @@ export default function Ticket() {
     return <Sheet title={ticket?.title || before?.title || kicker} kicker={kicker} actions={actions}>{before && known?.old ? <Text>{[column, size(before.points)].filter(Boolean).join(', ')}</Text> : known?.course || known?.old ? <Empty title={w.places.noTicket} /> : <Waiting what={t.what} />}</Sheet>;
   }
   const column = (t.columns as [string, string[]][]).find(([, places]) => places.includes(now.place))?.[0] ?? '';
-  const who = (by: { agent?: string; person?: boolean; model?: string }) => b.by(by, told?.models?.[by.model ?? ''] ?? by.model);
+  const who = (by: { agent?: string; person?: boolean; model?: string }) => b.by(by, told?.models?.[by.model ?? ''] ?? by.model, told?.several);
   const why = told?.error || wrong, proofs = (told?.proofs ?? []).filter(until), talk = (told?.talk ?? []).filter(until), asked = at ? undefined : told?.asked;
   const steps = (ticket.steps as Step[]).filter((x) => x.from <= place).toReversed(); // the newest first
   return (
@@ -51,7 +51,7 @@ export default function Ticket() {
         <Text soft>{[t.size(now), [now.name, now.model].filter(Boolean).join(', '), now.back ? t.cameBack(now.back) : ''].filter(Boolean).join(' · ')}</Text>
         {told && !told.error ? <Text>{told.proven_when ? <><B>{b.provenWhen}</B> {told.proven_when}</> : <B>{b.notNamed}</B>}</Text> : null}
         {told?.rule ? <Text of="small" soft>{b.rule(told.card?.type ?? '', told.rule)}</Text> : null}
-        {asked ? asked.to === 'person' ? <Card title={b.asked}><Text>{b.askedBy(asked.by.agent)}</Text>{asked.words ? <Words text={asked.words} repo={course?.repo} /> : null}</Card> : <Text>{b.asksOther(asked.to, asked.by.agent)}</Text> : null}
+        {asked ? asked.to === 'person' && !told?.card?.waits_for ? <Card title={b.asked}><Text>{b.askedBy(asked.by.agent)}</Text>{asked.words ? <Words text={asked.words} repo={course?.repo} /> : null}</Card> : <><Text>{b.asksOther(told?.card?.waits_for || asked.to, asked.by.agent)}</Text>{asked.words ? <Words text={asked.words} repo={course?.repo} /> : null}</> : null}
       </View>
       {proofs.length ? <Group within title={b.proofs}><Rows>{proofs.map((p) => (
         <Row key={p.id} title={p.passed ? b.passed : b.failed_} more={[who(p.by), whenWas(p.at, at || undefined)].filter(Boolean).join(' · ')}>

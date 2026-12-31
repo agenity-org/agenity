@@ -422,7 +422,7 @@ func TestWhoeverGoesOnKeepsTheFolder(t *testing.T) {
 	}
 	check("at first")
 	for _, name := range []string{"lead", "helper"} {
-		_, err := h.r.Restart(name)
+		_, err := h.r.Restart(Doer{}, name)
 		ok(t, err)
 		until(t, name+" runs", func() bool { return !h.starting(name) })
 		_, err = h.r.StartFresh(name)

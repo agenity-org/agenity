@@ -96,7 +96,7 @@ const (
 	allProjects = "/" // as foryou.List notes a visit to the page above all
 )
 
-func (s *Server) homeRoutes(mux *http.ServeMux) {
+func (s *Server) homeRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/home", s.home)
 	mux.HandleFunc("POST /api/v1/home/visit", s.visitsHome)
 }
@@ -106,7 +106,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	if !s.keepsChats(w) {
 		return
 	}
-	at := s.rt.PersonsClock()
+	at := s.rt.PersonsClock(s.who(r.Context()))
 	past := r.URL.Query().Has("at")
 	if past {
 		then, err := time.Parse(time.RFC3339, r.URL.Query().Get("at"))
@@ -119,7 +119,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	agents := s.whoIsWhere()
-	all := s.itsTeams(agents)
+	all := s.itsTeams(r.Context(), agents)
 	if name := r.URL.Query().Get("project"); r.URL.Query().Has("project") {
 		if !slices.Contains(all, name) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is no project %q any more.", name)})
@@ -142,14 +142,14 @@ func (s *Server) visitsHome(w http.ResponseWriter, r *http.Request) {
 	if a.Project != nil {
 		where = *a.Project
 	}
-	s.rt.ForYou().Visits(where, time.Now())
+	s.rt.ForYou().Visits(s.who(r.Context()), where, time.Now())
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// itsTeams are the projects that somebody works in, and those that still have something for the person.
-func (s *Server) itsTeams(agents map[string][]anAgent) []string {
+// itsTeams are the projects that somebody works in, and those that still have something for whoever asks.
+func (s *Server) itsTeams(ctx context.Context, agents map[string][]anAgent) []string {
 	all := slices.Collect(maps.Keys(agents))
-	for _, i := range s.rt.ForYou().All(func(i foryou.Item) bool { return i.Open() && (i.Kind == foryou.Question || i.Kind == foryou.Look) }) {
+	for _, i := range slices.Concat(s.waiting(ctx, foryou.Question, nil), s.waiting(ctx, foryou.Look, nil)) {
 		all = append(all, i.Team)
 	}
 	slices.Sort(all)
@@ -192,13 +192,14 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		where, one = names[0], &names[0]
 	}
 	since := time.Time{}
-	h := home{All: all, Names: s.itsTeams(agents), Past: past, Now: now, News: []news{}, Work: []worksNow{}, Decided: []foryou.Item{}, Projects: []homeInShort{}, Waited: []foryou.Day{}}
+	h := home{All: all, Names: s.itsTeams(ctx, agents), Past: past, Now: now, News: []news{}, Work: []worksNow{}, Decided: []foryou.Item{}, Projects: []homeInShort{}, Waited: []foryou.Day{}}
 	if past {
-		h.Questions, h.Look = s.waitedThen(foryou.Question, one, now), s.waitedThen(foryou.Look, one, now)
+		h.Questions, h.Look = s.waitedThen(ctx, foryou.Question, one, now), s.waitedThen(ctx, foryou.Look, one, now)
 	} else {
-		since = s.rt.ForYou().Since(where, now)
-		h.Questions, h.Look, h.Waited = s.waiting(foryou.Question, one), s.waiting(foryou.Look, one), s.rt.ForYou().Days(one, now, waitedDays)
-		h.Kept = len(s.rt.ForYou().Mine())
+		since = s.rt.ForYou().Since(s.who(ctx), where, now)
+		h.Questions, h.Look = s.waiting(ctx, foryou.Question, one), s.waiting(ctx, foryou.Look, one)
+		h.Waited = s.rt.ForYou().Days(func(i foryou.Item) bool { return (one == nil || i.Team == *one) && s.isFor(ctx, i) }, now, waitedDays)
+		h.Kept = len(s.kept(ctx))
 	}
 	if h.First = since.IsZero(); h.First {
 		since = now.Add(-24 * time.Hour)
@@ -232,7 +233,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		if past {
 			short.Says = howItStood(p, short.ForYou)
 		} else {
-			short.Says = howItStands(p, short.ForYou, now)
+			short.Says = howItStands(p, short.ForYou, s.askedToo(ctx, p.name), now)
 		}
 		h.Projects = append(h.Projects, short)
 		h.Work = append(h.Work, p.work...)
@@ -258,7 +259,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 			}
 		}
 	}
-	for _, i := range s.rt.ForYou().All(func(i foryou.Item) bool { return one == nil || i.Team == *one }) {
+	for _, i := range s.rt.ForYou().All(func(i foryou.Item) bool { return (one == nil || i.Team == *one) && s.isFor(ctx, i) }) {
 		i = s.asItIsNow(i)
 		ticket := tickets[fmt.Sprint(i.Repo, "#", i.Ticket)]
 		if ticket == nil && i.Ticket > 0 {
@@ -290,7 +291,7 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 	h.ForYou, h.AtWork, h.ToLookAt = len(h.Questions), len(h.Work), len(h.Look)
 	finished := []string{}
 	for _, p := range projects {
-		if p.isFinished(count(h.Questions, p.name)) && !past && p.name != "" {
+		if p.isFinished(count(h.Questions, p.name), s.askedToo(ctx, p.name)) && !past && p.name != "" {
 			finished = append(finished, p.name)
 		}
 	}
@@ -299,14 +300,25 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 }
 
 // waitedThen is what waited at a moment that is over.
-func (s *Server) waitedThen(kind foryou.Kind, team *string, at time.Time) []foryou.Item {
+func (s *Server) waitedThen(ctx context.Context, kind foryou.Kind, team *string, at time.Time) []foryou.Item {
 	all := s.rt.ForYou().All(func(i foryou.Item) bool {
-		return i.Kind == kind && (team == nil || i.Team == *team) && !i.At.After(at) && (i.Open() || i.Ended.After(at))
+		return i.Kind == kind && s.isFor(ctx, i) && (team == nil || i.Team == *team) && !i.At.After(at) && (i.Open() || i.Ended.After(at))
 	})
 	for n := range all {
 		all[n].How, all[n].Ended, all[n].Said = "", time.Time{}, ""
 	}
 	return all
+}
+
+// askedToo are the others for whom a question of a project waits. What it says nobody else reads, but a project that
+// stands still for one of them has a reason.
+func (s *Server) askedToo(ctx context.Context, team string) (names []string) {
+	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
+		if name := s.notMeThen(ctx, q.Person, q.At); q.Team == team && name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // aProject looks at all that a project does now, or at what the log knows of a moment before.
@@ -328,7 +340,7 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	}
 	var holds map[int]string
 	if p.repo != "" {
-		is, err := s.Scribe.Known(ctx, p.repo, false, s.rt.PersonsClock())
+		is, err := s.Scribe.Known(ctx, p.repo, false, s.rt.PersonsClock(s.who(ctx)))
 		p.issues, p.read, p.silent = is.Issues, is.AsOf, err != nil || is.Said != ""
 		at := len(is.Course.Moments) - 1
 		if then != nil {
@@ -477,17 +489,18 @@ func (p aProject) far() string {
 }
 
 // isFinished is a project in which all that was planned is proven, where nobody works any more and
-// nothing waits for the person.
-func (p aProject) isFinished(forYou int) bool {
-	return p.counted.Scope > 0 && p.counted.Left == 0 && len(p.work) == 0 && forYou == 0
+// nothing waits for a person, whoever that is.
+func (p aProject) isFinished(forYou int, forOthers []string) bool {
+	return p.counted.Scope > 0 && p.counted.Left == 0 && len(p.work) == 0 && forYou == 0 && len(forOthers) == 0
 }
 
-func howItStands(p aProject, forYou int, now time.Time) string {
+// forOthers are the names of those who were asked something too.
+func howItStands(p aProject, forYou int, forOthers []string, now time.Time) string {
 	far := p.far()
 	waits := someOf(forYou, "question waits", "questions wait") + " for you"
 	busy := len(p.work)
 	switch {
-	case p.isFinished(forYou):
+	case p.isFinished(forYou, forOthers):
 		return "Finished: " + strings.ToLower(far[:1]) + far[1:] + "."
 	case busy > 0 && forYou > 0:
 		return fmt.Sprintf("%s, %s at work, and %s.", far, someOf(busy, "agent is", "agents are"), waits)
@@ -497,6 +510,8 @@ func howItStands(p aProject, forYou int, now time.Time) string {
 		return fmt.Sprintf("%s, and nobody is at work: %s.", far, waits)
 	case p.agents == 0:
 		return far + ", and its agents are stopped."
+	case len(forOthers) > 0:
+		return fmt.Sprintf("%s, and nobody is at work: it has asked %s something.", far, strings.Join(forOthers, " and "))
 	}
 	if still := now.Sub(p.last); !p.last.IsZero() && still >= aRest {
 		return fmt.Sprintf("%s, and nobody has been at work for %s.", far, howLong(still))

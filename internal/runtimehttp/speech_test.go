@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // The page records and plays, the daemon has the key: a source of the installation listens and
@@ -141,7 +143,7 @@ func TestThePageListensAndSpeaksThroughTheDaemon(t *testing.T) {
 	if _, got, _ := call("GET", "/api/v1/register", ""); strings.Contains(got, key) || strings.Contains(got, dir) {
 		t.Error("the page gets the key or the place where it lies")
 	}
-	if c := h.rt.Choices().ForAgents(); len(c.Providers) != 0 {
+	if c := h.rt.Choices(runtime.Order{}).ForAgents(); len(c.Providers) != 0 {
 		t.Errorf("agents hear of it: %+v", c.Providers)
 	}
 }

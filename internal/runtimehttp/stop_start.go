@@ -25,9 +25,9 @@ func (s *Server) stopOrStart(w http.ResponseWriter, r *http.Request, name, sub s
 	var err error
 	switch sub {
 	case "stop":
-		err = s.rt.StopAndKeep("operator", name)
+		err = s.rt.StopAndKeep(s.doer(r.Context()), name)
 	case "start", "start-fresh":
-		info, err = s.rt.StartNow(name, sub == "start", r.URL.Query().Get("anyway") == "true")
+		info, err = s.rt.StartNow(s.doer(r.Context()), name, sub == "start", r.URL.Query().Get("anyway") == "true")
 	default:
 		return false
 	}

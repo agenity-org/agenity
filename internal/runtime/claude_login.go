@@ -229,15 +229,5 @@ func (r *Runtime) signedIn(account string, person bool) {
 		}
 	}
 	// Those that could not start without a sign-in are tried now.
-	r.mu.Lock()
-	for _, d := range r.desired {
-		if d.state == stateWaiting {
-			d.next = time.Now()
-		}
-	}
-	r.mu.Unlock()
-	select {
-	case r.wake <- struct{}{}:
-	default:
-	}
+	r.TriesWaiting()
 }

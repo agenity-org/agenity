@@ -63,7 +63,7 @@ func (a *crossOrgGrantAdapter) Check(ctx context.Context, callerOrg, scope strin
 // for signing + OrgID for issuer). When wiring is incomplete the
 // endpoint returns 503 so cross-org callers see a clear error
 // rather than a 404 that could be mistaken for routing failure.
-func (s *Server) mountCrossOrgFederationMint(mux *http.ServeMux) {
+func (s *Server) mountCrossOrgFederationMint(mux router) {
 	if s.OrgID == "" || s.KeyStore == nil {
 		mux.HandleFunc("/api/v1/federation/jwt",
 			func(w http.ResponseWriter, _ *http.Request) {

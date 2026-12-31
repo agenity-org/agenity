@@ -82,11 +82,11 @@ func TestAYesIsNoneToThePlanAfterIt(t *testing.T) {
 	if _, err := r.ProposePlan(lead, Plan{How: "One small helper.", Together: 1, USD: 1, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "reads"}}}); err != nil {
 		t.Fatal(err)
 	}
-	r.PersonSaid("lead")
+	r.PersonSaid("lead", "")
 	if _, err := r.ProposePlan(lead, Plan{How: "Other work.", Together: 5, USD: 100, Agents: []PlannedAgent{{Program: "coder", Model: "house/big", Does: "x"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.AnswerPlan(lead, true, "yes", 0, 0); !errors.Is(err, ErrPlan) {
+	if _, err := r.AnswerPlan(lead, true, "yes", "", 0, 0); !errors.Is(err, ErrPlan) {
 		t.Errorf("a yes to a plan that the person does not know: %v", err)
 	}
 	if _, info := r.Get("lead"); info.StatSheet.TokenBudgetUSD != firstUSD {

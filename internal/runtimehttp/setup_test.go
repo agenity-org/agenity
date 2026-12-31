@@ -160,7 +160,7 @@ func TestWhatAPersonChoosesInTheSetup(t *testing.T) {
 	const kubernetes = "version: agenity.org/v1\nkind: place\nid: cluster\nname: Our cluster\ntrust: checked\nready: true\n---\nversion: agenity.org/v1\nkind: place\nid: later\nname: The new cluster\ntrust: own\n"
 	s, state := setupServer(t, kubernetes)
 	wayTo(t, s, "cluster")
-	if can := s.rt.Choices().ForAgents().Places; len(can) != 1 || can[0].ID != "here" {
+	if can := s.rt.Choices(runtime.Order{}).ForAgents().Places; len(can) != 1 || can[0].ID != "here" {
 		t.Errorf("before a person chose, a lead can choose from %+v", can)
 	}
 	for body, words := range map[string]string{
@@ -178,7 +178,7 @@ func TestWhatAPersonChoosesInTheSetup(t *testing.T) {
 	if rec := call(t, s, http.MethodPut, "/api/v1/setup", `{"places":["cluster","cluster"]}`); rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	if can := s.rt.Choices().ForAgents().Places; len(can) != 1 || can[0].ID != "cluster" {
+	if can := s.rt.Choices(runtime.Order{}).ForAgents().Places; len(can) != 1 || can[0].ID != "cluster" {
 		t.Errorf("a lead can choose from %+v", can)
 	}
 	if rec := call(t, s, http.MethodPut, "/api/v1/setup", `{"finished":true}`); rec.Code != http.StatusOK {
@@ -335,7 +335,7 @@ func TestTheModelsAtAnAddressOfOnesOwn(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	missing(t, s, "git")
-	can := s.rt.Choices().ForAgents()
+	can := s.rt.Choices(runtime.Order{}).ForAgents()
 	if len(can.Programs) != 1 || can.Programs[0].ID != "opencode" || len(can.Providers) != 1 || can.Providers[0].Models[1].ID != "own-our-models/big" || !can.Providers[0].Models[1].Leads {
 		t.Errorf("an agent can be made of %+v", can)
 	}

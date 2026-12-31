@@ -218,7 +218,7 @@ func TestAWordInTheTerminalLetsTheWorkGoOn(t *testing.T) {
 	ok(t, err)
 	time.Sleep(200 * time.Millisecond)
 	h.heardTimes(3, 3)
-	h.r.PersonSaid(s.ID)
+	h.r.PersonSaid(s.ID, "")
 	until(t, "both are told again", func() bool { return len(h.hears("ann")) == 4 && len(h.hears("lead")) == 4 })
 }
 

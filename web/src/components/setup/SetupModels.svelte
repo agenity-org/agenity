@@ -14,6 +14,7 @@
   import ClaudeAccountConnect from '../v09/ClaudeAccountConnect.svelte';
   import Entry from './Entry.svelte';
   import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../lib/register.js';
+  import { calledBy, several } from '../../lib/people.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { SIGN_INS, signInOf } from '../../lib/signIn.js';
   import { clock } from '../../lib/agentHalt.js';
@@ -27,6 +28,10 @@
   let claude = $state([]); // the subscriptions, also the plans of other makers: those have a maker
   let handOver = $state(true); // agents hand over to the next subscription by themselves
   let known = $state(false);
+  let owners = $state({}); // the names of the others who have connected one, by its ID
+  let left = $state([]); // what somebody has left who was taken out, for the person whose Agenity it is
+  let lent = $state({}); // the projects that may use one too, by its ID
+  let rules = $state(true); // who looks may change what holds for everybody here
   let error = $state('');
   let news = $state('');
 
@@ -43,7 +48,8 @@
     }
   }
   $effect(() => { load(); });
-  function take(c) { claude = c.accounts || []; handOver = c.hand_over !== false; }
+  function take(c) { claude = c.accounts || []; handOver = c.hand_over !== false; owners = c.owners || {}; left = c.left || []; lent = c.lent || {}; rules = c.rules !== false; }
+  const mine = $derived(claude.filter((a) => !owners[a.id]));
   // How full a subscription is changes while agents work.
   const look = () => ask('/claude-accounts').then(take).catch(() => {});
   $effect(() => { const every = setInterval(look, 30000); return () => clearInterval(every); });
@@ -51,12 +57,19 @@
   const saysOf = (a) => (a.ended ? 'Sign-in ended' : !a.barred ? 'Connected'
     : `Claude does not let Agenity use it. Sign in to it again${a.id === 'host' ? '' : ', or take it out'}.`);
   const full = (q, of) => q && `${Math.round(q.used)} % of ${of} used${q.reset ? `, fresh again ${clock(q.reset)}` : ''}.`;
-  const linesOf = (a) => [
+  const linesOf = (a) => (owners[a.id] ? linesOfTheirs(a) : linesOfMine(a));
+  const linesOfTheirs = (a) => [
+    lent[a.id] ? `Only the work that ${owners[a.id]} has ordered runs on it, and all work of ${lent[a.id].length > 1 ? 'the projects' : 'the project'} ${lent[a.id].join(', ')}.`
+      : `Only the work that ${owners[a.id]} has ordered runs on it.`,
+    left.includes(a.id) && `${owners[a.id]} is not here any more, so nothing runs on it. You can remove it.`,
+  ].filter(Boolean);
+  const linesOfMine = (a) => [
     [full(a.five_hours, 'the five hours'), full(a.week, 'the week')].filter(Boolean).join(' ') || (a.agents && 'Nobody knows yet how full it is.'),
     a.agents && `${a.moves ? 'Handing over' : 'At work'}: ${a.agents.join(', ')}.`,
-    a.next && claude.length > 1 && 'It is next: your agents go on here when the other one is nearly used up.',
-    a.use === 'itself' && claude.length > 1 && 'Only agents that you start on it work here, and those that they start. When it is nearly used up, they pause until it is fresh again.',
-    a.alone && a.use !== 'itself' && claude.filter((x) => x.maker === a.maker).length > 1 && 'No work comes here by itself from the other subscription of the same maker, which does not allow that.',
+    a.next && mine.length > 1 && 'It is next: your agents go on here when the other one is nearly used up.',
+    a.use === 'itself' && mine.length > 1 && 'Only agents that you start on it work here, and those that they start. When it is nearly used up, they pause until it is fresh again.',
+    a.alone && a.use !== 'itself' && mine.filter((x) => x.maker === a.maker).length > 1 && 'No work comes here by itself from the other subscription of the same maker, which does not allow that.',
+    lent[a.id] && `You have lent it to ${lent[a.id].join(', ')}: all work there may run on it, whoever has ordered it.`,
   ].filter(Boolean);
   let wrong = $state('');
   async function set(call) {
@@ -68,6 +81,10 @@
   const handOverNow = (a) => set(async () => {
     await ask(`/claude-accounts/${encodeURIComponent(a.id)}/hand-over`, 'POST', {});
     news = `The agents on ${a.label} hand over. That takes some minutes.`;
+  });
+  const takeBack = (a, project) => set(async () => {
+    await ask(`/claude-accounts/${encodeURIComponent(a.id)}/lent/${encodeURIComponent(project)}`, 'DELETE');
+    news = `${a.label} is not lent to ${project} any more.`;
   });
   const byItself = (on) => set(() => ask('/claude-accounts', 'PATCH', { hand_over: on }));
 
@@ -96,7 +113,14 @@
         },
       })),
       ...ofInstallation(register).filter((a) => !known.has(a.id)).map((a) => ({ id: a.id, name: a.provider_label, installation: true })),
-    ].map((row) => (row.about === row.name ? { ...row, about: '' } : row));
+    ].map((row) => (row.about === row.name ? { ...row, about: '' } : row))
+      .map((row) => {
+        const key = vault.find((v) => v.id === row.id), of = owners[row.id] || key?.owner;
+        if (!of) return row;
+        // Whoever has connected it decides about it, and nobody else signs in to it, changes it or removes it.
+        const mayGo = left.includes(row.id) || key?.left;
+        return { ...row, theirs: true, again: '', about: [row.about, `connected by ${of}`].filter(Boolean).join(', '), remove: mayGo ? row.remove : null };
+      });
   });
 
   const sources = $derived(register.providers
@@ -182,19 +206,27 @@
       {#each rows as r (r.id)}
         <Entry {...r}>
           {#if r.again}<button class="link" type="button" aria-label={`Sign in to ${r.name} again`} onclick={() => choose(r.again, r.id)}>Sign in again</button>{/if}
-          {#if r.claude && claude.length > 1}
+          {#if r.claude && !r.theirs && mine.length > 1}
             <label class="for">For <select aria-label={`What ${r.name} is for`} value={r.claude.use || ''} onchange={(e) => use(r.claude, e.currentTarget.value)}>
               <option value="">everything</option><option value="lead">leads</option><option value="helpers">helpers</option><option value="itself">only what I start on it</option>
             </select></label>
             {#if r.claude.agents && !r.claude.moves && r.claude.use !== 'itself'}<button class="link" type="button" aria-label={`Hand over the work on ${r.name} now`} onclick={() => handOverNow(r.claude)}>Hand over now</button>{/if}
           {/if}
+          {#if r.claude && !r.theirs}
+            {#each lent[r.id] ?? [] as p (p)}<button class="link" type="button" aria-label={`Take ${r.name} back from ${p}`} onclick={() => takeBack(r.claude, p)}>Take back from {p}</button>{/each}
+          {/if}
         </Entry>
       {/each}
     </ul>
   {/if}
-  {#if claude.length > 1}
+  {#if several() && known}
+    <p>Your work runs on your own subscriptions only. To let a project use one of them whoever orders the work, open the project and lend it there.</p>
+  {/if}
+  {#if mine.length > 1 && rules}
     <label class="tick"><input type="checkbox" checked={handOver} onchange={(e) => byItself(e.currentTarget.checked)} />
-      When a subscription is nearly used up, its agents hand their work over to the next one. Without this they pause until it is fresh again.</label>
+      When a subscription is nearly used up, its agents hand their work over to the next one{several() ? ' of the same person' : ''}. Without this they pause until it is fresh again.</label>
+  {:else if mine.length > 1}
+    <p>When a subscription is nearly used up, its agents {handOver ? 'hand their work over to your next one' : 'pause until it is fresh again'}. {calledBy('')} has chosen that for everybody here.</p>
   {/if}
   {#if wrong}<p class="bad" role="alert">{wrong}</p>{/if}
   <p role="status" hidden={!news}>{news}</p>
