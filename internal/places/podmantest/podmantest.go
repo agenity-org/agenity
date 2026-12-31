@@ -81,7 +81,8 @@ func (e *Engine) Call() []string {
 }
 
 // Put changes what it knows: "facts" is what podman info says, "image" the ID and the label of the
-// image, "fault" what each call ends with. An empty text takes it away.
+// image, "fault" what each call ends with, and "locked" what looking at the image ends with. An empty
+// text takes it away.
 func (e *Engine) Put(name, text string) {
 	e.t.Helper()
 	at := filepath.Join(e.Dir, name)
@@ -188,6 +189,15 @@ func info(dir string, args []string) (int, error) {
 }
 
 func image(dir string, args []string) (int, error) {
+	if len(args) == 2 && args[0] == "exists" { // podman says it with the code alone
+		if read(dir, "image") == "" {
+			return 1, nil
+		}
+		return 0, nil
+	}
+	if locked := read(dir, "locked"); locked != "" {
+		return 125, errors.New(locked)
+	}
 	if len(args) != 4 || args[0] != "inspect" || args[1] != "--format" || args[2] != `{{.Id}} {{index .Labels "org.agenity.box"}}` {
 		return 125, fmt.Errorf("the stand-in does not know this call of image: %q", args)
 	}

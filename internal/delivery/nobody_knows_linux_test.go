@@ -207,6 +207,25 @@ func TestPodmanAnswersLateAfterARestart(t *testing.T) {
 	}
 }
 
+// Podman cannot look at the image now. That is no reason to run beside Agenity.
+func TestTheImageCannotBeLookedAt(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	r := b.open()
+	r.look(t.Context(), b.repo)
+	engine.Put("locked", "database is locked")
+	b.computer.(*places.Podman).Forget()
+	b.goOn()
+	commit := b.push("feat/x", "x (#7)", nil)
+	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" || r.State != Waits })
+	if one.State != Waits || one.Waiting.Why != "Podman does not answer: database is locked" {
+		t.Errorf("%+v %+v", one, one.Waiting)
+	}
+	engine.Put("locked", "")
+	b.computer.(*places.Podman).Forget()
+	b.ends(commit, Green)
+}
+
 // Nothing can run now, because the image is of an older Agenity and nothing closes the files here. Then
 // what is pushed has its round later.
 func TestWhatIsPushedWhileNothingRuns(t *testing.T) {

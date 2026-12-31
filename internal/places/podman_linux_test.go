@@ -167,6 +167,8 @@ func TestWhyThereIsNoBox(t *testing.T) {
 		"no image":     {"image", "", "but not the image of the agents", false},
 		"an old image": {"image", "sha256:ab", "from before Agenity had boxes", false},
 		"no answer":    {"fault", "cannot connect to the socket", "Podman does not answer: cannot connect", false},
+		// It is there, and podman cannot look at it now.
+		"a locked storage": {"locked", "database is locked", "Podman does not answer: database is locked", true},
 	} {
 		p, engine := aPodman(t)
 		engine.Put(c.put, c.text)
