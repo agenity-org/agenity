@@ -34,12 +34,8 @@ func (r *Runtime) KeepOwn(o *own.Own) { r.own = o }
 // Own is what the persons have here, nil when nothing is kept.
 func (r *Runtime) Own() *own.Own { return r.own }
 
-// OnOwn connects the pages.
-func (r *Runtime) OnOwn(h OwnHooks) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.ownHooks = h
-}
+// OnOwn connects the pages. It waits for nobody who works with the state, as the pages do not.
+func (r *Runtime) OnOwn(h OwnHooks) { r.ownHooks.Store(&h) }
 
 // worksFor is the person for whom an agent works (docs/adr/0029), and the project in which it does. For Agenity
 // itself it is the one with whom it speaks. shared says that others take part in that project.
@@ -198,9 +194,10 @@ func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
 	if len(plainWords(quote)) < 2 {
 		return own.Thing{}, errors.New("quote: the words of the person that you want to note, exactly as they stand in their message to you")
 	}
-	r.mu.Lock()
-	hooks := r.ownHooks
-	r.mu.Unlock()
+	var hooks OwnHooks
+	if h := r.ownHooks.Load(); h != nil {
+		hooks = *h
+	}
 	var said []SaidByPerson
 	if hooks.Said != nil {
 		said = hooks.Said(by.Name)

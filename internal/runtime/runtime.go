@@ -445,7 +445,7 @@ type Runtime struct {
 	keepAnswer func(HumanInboxEntry) bool // see OnAnswer
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	own        *own.Own                   // see own.go, nil when nothing of a person is kept
-	ownHooks   OwnHooks
+	ownHooks   atomic.Pointer[OwnHooks]
 	covers     Covers                     // see HoldMethod
 	unproven   func(repo string) []int    // see KeepProofs
 

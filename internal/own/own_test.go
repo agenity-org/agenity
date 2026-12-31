@@ -565,7 +565,12 @@ func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 	f.broken = nil
 
 	o := Open(state, []Secrets{keys})
-	n, err := o.TakeIn(old, address, asBefore)
+	n, err := o.TakeIn(old, address, func(id string, at time.Time) string {
+		if id == "bob" && at.Hour() == 11 {
+			return "p-9" // his ID was another one when he kept it
+		}
+		return id
+	})
 	if n != 2 || err == nil || !strings.Contains(err.Error(), "0190-c") || !strings.Contains(err.Error(), "0190-d") {
 		t.Errorf("%d moved, %v", n, err)
 	}
@@ -576,7 +581,7 @@ func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 	if name, text, err := o.File("", "0190-a", 0); name != "order/order.html" || string(text) != "<p>Simit with sesame</p>" || err != nil {
 		t.Errorf("its page: %s %q %v", name, text, err)
 	}
-	if his := must[[]Thing](t)(o.All("bob")); len(his) != 1 || his[0].ID != "0190-b" {
+	if his := must[[]Thing](t)(o.All("p-9")); len(his) != 1 || his[0].ID != "0190-b" {
 		t.Errorf("he has %+v", his)
 	}
 	if in := onDisk(t, state, []byte("sesame"), []byte("0190-a"), []byte("0190-b")); len(in) != 0 {
