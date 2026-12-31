@@ -109,15 +109,19 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	}
 
 	at(stepTools)
-	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
+	opens, end := context.WithTimeoutCause(ctx, r.Limit, errLimit)
 	defer end()
-	b, err := r.open(tools, job, w, where, main, r.stockOf(job.Repo), log)
+	b, err := r.open(opens, job, w, where, main, r.stockOf(job.Repo), log)
 	if wait := (waitsFor{}); errors.As(err, &wait) {
-		return did{state: Waits, words: wait.words}
+		return did{state: Waits, words: wait.words, help: wait.help}
+	} else if errors.Is(err, errNoStart) {
+		return broke(stepTools, capital(err.Error())+".", helpPodman, err)
 	} else if err != nil {
 		return broke(stepTools, capital(strings.TrimSuffix(err.Error(), "."))+".", helpLog, err)
 	}
 	defer b.close()
+	tools, end := context.WithTimeoutCause(ctx, r.Limit, errLimit) // what the box needed to begin is not its fault
+	defer end()
 	run := func(ctx context.Context, step, title string, args ...string) (ending, string, error) {
 		began := time.Now()
 		_, _ = fmt.Fprintf(log, "== %s ==\n", title)
@@ -195,7 +199,9 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	hosts := slices.Clone(r.kept.Settings.Hosts)
 	r.mu.Unlock()
 	c, err := r.boxes.open(ctx, r.Computer, job.ID, where, hosts, log)
-	if err != nil {
+	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later { // it does not answer now
+		return nil, waitsFor{words: no.Message, help: helpPodman}
+	} else if err != nil {
 		return nil, err
 	}
 	c.locked = locked

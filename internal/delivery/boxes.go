@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"crypto/ed25519"
@@ -195,8 +196,8 @@ type box interface {
 // errBoxGone is the end of a box in the middle of a step. The change can have done that.
 var errBoxGone = errors.New("the box ended in the middle of it")
 
-// waitsFor is an error that says what the round has to wait for.
-type waitsFor struct{ words string }
+// waitsFor is an error that says what the round has to wait for, and what helps.
+type waitsFor struct{ words, help string }
 
 func (w waitsFor) Error() string { return w.words }
 
@@ -261,16 +262,23 @@ type container struct {
 	over   chan struct{} // the line has ended
 }
 
-const comes = time.Minute // so long a box has to call
+// asksPlace is how often somebody looks whether the place still answers, while a box does not come.
+var asksPlace = 30 * time.Second
 
-// open starts a container and waits until its first process calls.
+// open starts a container and waits until its first process calls. A place can take minutes for that,
+// when its disk is slow or it copies an image. So nobody counts to some number: it goes on until the
+// container ends, the place does not answer any more, or ctx ends, which is the time of a round.
 func (b *boxes) open(ctx context.Context, at Computer, job string, w Where, hosts []string, log io.Writer) (*container, error) {
 	id := job + "-" + strings.ToLower(rand.Text()[:8]) // the same job can come again
 	c := &container{of: b, at: at, id: id, where: w, log: log, gate: &gate{own: hosts, dialer: b.dial}, over: make(chan struct{})}
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()
-	door := line.Door{To: "stdio", As: id, Token: b.host.Invite(id, comes), Key: b.host.Fingerprint()}
+	lasts := time.Hour
+	if end, is := ctx.Deadline(); is {
+		lasts = time.Until(end)
+	}
+	door := line.Door{To: "stdio", As: id, Token: b.host.Invite(id, lasts), Key: b.host.Fingerprint()}
 	fail := func(err error) (*container, error) {
 		said, _ := at.Log(context.WithoutCancel(ctx), id)
 		c.close()
@@ -292,23 +300,54 @@ func (b *boxes) open(ctx context.Context, at Computer, job string, w Where, host
 		return fail(err)
 	}
 	c.over = make(chan struct{})
-	go func() { defer close(c.over); _ = b.host.Serve(conn) }()
-	near, cancel := context.WithTimeout(ctx, comes)
+	go func() { defer close(c.over); _ = b.host.Serve(onceItSpeaks(conn)) }()
+	near, cancel := context.WithCancel(ctx)
 	defer cancel()
 	came := make(chan error, 1)
 	go func() { _, err := b.host.Await(near, id); came <- err }()
+	silent := make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-near.Done():
+				return
+			case <-time.After(asksPlace):
+			}
+			if _, err := at.Facts(near); err != nil && near.Err() == nil {
+				silent <- err
+				return
+			}
+		}
+	}()
 	select {
 	case err = <-came:
 	case <-c.over: // it ended before it came
-		err = errors.New("the box did not start")
+		err = errNoStart
+	case err = <-silent:
+		_, _ = fail(err)
+		return nil, waitsFor{words: err.Error(), help: helpPodman}
 	}
 	if ctx.Err() != nil {
-		err = context.Cause(ctx)
+		if err = context.Cause(ctx); errors.Is(err, errLimit) {
+			err = fmt.Errorf("%w within %s", errNoStart, inWords(lasts))
+		}
 	}
 	if err != nil {
 		return fail(err)
 	}
 	return c, nil
+}
+
+// errNoStart: the place did not bring the box about. Nothing of the change has run then.
+var errNoStart = errors.New("the box did not start")
+
+// onceItSpeaks is the line of a container that waits for its first word before anybody asks for one. The
+// other side has a few seconds for its handshake (internal/line), and they begin when it is there: what
+// podman needs to start it does not count.
+func onceItSpeaks(conn net.Conn) net.Conn {
+	from := bufio.NewReader(conn)
+	_, _ = from.Peek(1) // what went wrong the next one who reads finds too
+	return begun{conn, from}
 }
 
 func (c *container) close() {
@@ -363,7 +402,7 @@ func (c *container) fill(ctx context.Context, bundle, commit, main string) error
 	}
 	if has := int(bytes>>20) - diskLeft; has < c.where.DiskMiB {
 		if has < min(leastDisk, c.where.DiskMiB) {
-			return waitsFor{fmt.Sprintf("The disk of this computer has %s free, and a box needs at least %s.", places.GB(int(bytes>>20)), places.GB(min(leastDisk, c.where.DiskMiB)+diskLeft))}
+			return waitsFor{words: fmt.Sprintf("The disk of this computer has %s free, and a box needs at least %s.", places.GB(int(bytes>>20)), places.GB(min(leastDisk, c.where.DiskMiB)+diskLeft))}
 		}
 		c.where.DiskMiB = has
 	}

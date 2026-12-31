@@ -1,10 +1,14 @@
 package delivery
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // What Agenity does when it could not run a round: podman, the disk, the network or a server had a bad
@@ -105,6 +109,57 @@ func TestTheLineDoesNotStandBecauseNobodyKnows(t *testing.T) {
 	if got := r.MayClose(t.Context(), b.repo, 1); got != "" {
 		t.Errorf("%q", got)
 	}
+}
+
+// Podman needs its time to start a box: a slow disk, or a copy of the image. The box has a few seconds
+// for its handshake, and they begin when it is there.
+func TestABoxThatStartsSlowly(t *testing.T) {
+	b := newBench(t)
+	dir := b.slowed()
+	put(t, dir, map[string]string{"run": "sleep 18\n"})
+	b.run()
+	if one := b.ends(b.push("feat/x", "x (#7)", nil), Green); one.Tries != 1 {
+		t.Errorf("%+v", one)
+	}
+}
+
+func TestABoxThatDoesNotStart(t *testing.T) {
+	was := asksPlace
+	t.Cleanup(func() { asksPlace = was })
+	b := newBench(t)
+	b.limit = 3 * time.Second
+	dir := b.slowed()
+	put(t, dir, map[string]string{"run": "cat >/dev/null\nexit 1\n"})
+	b.run()
+	commit := b.push("feat/x", "x (#7)", nil)
+	one := b.ends(commit, Broke)
+	if one.Words != "The box did not start within 3 seconds." || one.Help != helpPodman || one.Step != stepTools {
+		t.Errorf("%+v", one)
+	}
+	if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "nobody knows") {
+		t.Errorf("its ticket may be closed: %q", got)
+	}
+	// Podman does not answer at all any more: nobody waits for the box until its time is up.
+	b.stop()
+	b.limit, asksPlace = time.Hour, 50*time.Millisecond
+	put(t, dir, map[string]string{"info": "echo 'Error: the lock is held' >&2; exit 125\n"})
+	b.open()
+	b.goesOn()
+	b.goOn()
+	b.until(commit, func(r Round) bool { return r.State == Runs && r.Step == stepTools })
+	b.computer.(*places.Podman).Forget()
+	one = b.until(commit, func(r Round) bool { return r.State == Waits && r.Waiting.Why != "" })
+	if one.Waiting.Why != "Podman does not answer: the lock is held" {
+		t.Errorf("%+v", one.Waiting)
+	}
+	for _, name := range []string{"run", "info"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.computer.(*places.Podman).Forget()
+	b.goesOn()
+	b.becomes(commit, Green)
 }
 
 func TestWhenNobodyKnowsItIsTriedLaterAndLater(t *testing.T) {

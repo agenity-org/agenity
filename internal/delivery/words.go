@@ -18,6 +18,7 @@ const (
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
 	helpLog     = "The log of this check says how far it came: State, Checks after each push."
 	helpOff     = "Once the way for them is open again, they are checked by themselves."
+	helpPodman  = "Look what `podman info` says on the computer on which Agenity runs, and start podman again if it says nothing."
 )
 
 // tellAll says what came out of each round that is over and that nobody has heard of.

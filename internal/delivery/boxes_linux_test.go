@@ -72,6 +72,22 @@ func (b *bench) standIn() *podmantest.Engine {
 	return e
 }
 
+// slowed puts a script before podman, the real one or the stand-in: what lies in the folder that it
+// returns under the name of a call ("image", "run", "info") runs before that call, and can take its
+// place.
+func (b *bench) slowed() string {
+	b.t.Helper()
+	b.boxed()
+	p, dir := b.computer.(*places.Podman), b.t.TempDir()
+	at := filepath.Join(dir, "podman")
+	text := fmt.Sprintf("#!/bin/sh\n[ ! -f %s/$1 ] || . %s/$1\nexec %s \"$@\"\n", dir, dir, strings.Join(p.Command, " "))
+	if err := os.WriteFile(at, []byte(text), 0o755); err != nil {
+		b.t.Fatal(err)
+	}
+	b.computer = &places.Podman{Command: []string{at}, Image: p.Image, Owner: owner}
+	return dir
+}
+
 type realPodman struct{ t *testing.T }
 
 func (r realPodman) ask(args ...string) string {
