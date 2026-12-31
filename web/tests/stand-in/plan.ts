@@ -8,12 +8,16 @@ export const plan = () => ({
   then: null as null | ((at: number) => any), // of a moment that is over: { projects, ...top }
   now: 0, // the moment it answers at, 0 for the clock
   asked: [] as string[],
+  zone: undefined as number | undefined, // so many hours the clock of the page is before Greenwich; else it is the clock of who runs the tests
   late: 0, // so many milliseconds until it answers
   fails: 0, // it answers with this status
 });
 
 const DAY = 864e5;
-const midnight = (now: number, back = 0) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return +d - back * DAY; };
+const midnight = (now: number, zone?: number) => {
+  if (zone !== undefined) return Math.floor((now + zone * 36e5) / DAY) * DAY - zone * 36e5;
+  return new Date(now).setHours(0, 0, 0, 0);
+};
 
 /** The numbers of a project as they follow from its course until a moment. How the ledger counts them its own tests prove (internal/ledger/plan_test.go). */
 export function numbersFrom(name: string, answer: any, now: number, since: Record<string, string>) {
@@ -43,7 +47,7 @@ export function planSays(s: any, { path, query, res }: Call): Says {
     if (my.fails) return [{ error: 'The daemon does not answer now.' }, my.fails];
     if (of !== null && !names.includes(of)) return [{ error: `There is no project "${of}" any more.` }, 404];
     const at = Date.parse(query.get('at') ?? '') || 0, now = at || my.now || s.now?.() || Date.now();
-    const since: Record<string, string> = Object.fromEntries(Object.entries({ visit: now - DAY, today: midnight(now), week: now - 7 * DAY }).filter(([id]) => !at || id !== 'visit').map(([id, t]) => [id, new Date(t).toISOString()]));
+    const since: Record<string, string> = Object.fromEntries(Object.entries({ visit: now - DAY, today: midnight(now, my.zone), week: now - 7 * DAY }).filter(([id]) => !at || id !== 'visit').map(([id, t]) => [id, new Date(t).toISOString()]));
     const then = at ? my.then?.(at) : null;
     const projects = names.filter((x) => of === null || x === of).map((x) => {
       const course = typeof s.course[x] === 'function' ? {} : s.course[x]; // such a one counts how often it is asked

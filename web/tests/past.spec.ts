@@ -27,7 +27,7 @@ const repo_url = 'https://github.com/example/app';
 /** A project in which every part of both pages has something to say, now and at each moment before. What is of now has the word TODAY in it. */
 async function shop(page: Page, others = false) {
   api = await standIn();
-  api.of.plan.now = NOW; // the daemon has the clock of the page
+  Object.assign(api.of.plan, { now: NOW, zone: 4 }); // the daemon has the clock of the page
   const [lead, bob] = api.sessions = [agent('ann', { team: 'shop', repo_url, plan: { goal: 'x' } }), agent('bob', { team: 'shop', repo_url })];
   Object.assign(lead, { idle_seconds: 1, bytes_5m: 4000 });
   Object.assign(bob, { idle_seconds: 1, bytes_5m: 4000 });
@@ -106,7 +106,7 @@ const PAGES: Record<string, { hash: string; others?: boolean; says: Record<strin
   'the progress of a project': {
     hash: '?more=1#/', says: {
       'home-page': 'shop 15 of 30 points left shop Progress Quality Speed and cost', 'project-page': '', questions: '', 'one-project': '', ...HERO, ...NEWS, 'home-fell': null,
-      band: 'Since when That day 7 days points done 0 , came in 0 , left As many on that day', verdict: 'No plan yet', 'no-plan': 'The first plan is kept tonight, as the work stands then.', 'burn-span': '',
+      band: 'Since when That day 7 days points done 5 , came in 2 , left 3 fewer on that day', verdict: 'No plan yet', 'no-plan': 'The first plan is kept tonight, as the work stands then.', 'burn-span': '',
       sprint: 'Sprint No sprint with a promise runs now.', velocity: 'Velocity It is counted from the first sprint that is over.', shrinks: 'Does the backlog shrink? No In the last 7 days 15 points were done and 30 came in.',
       came: 'Came in after the first plan As soon as there is a first plan, all that comes in after it stands here, by its kind.', finished: 'Finished on that day Nothing was finished in this time.', more: /^More about this project What stands still/,
       'q-daily': /^How fast does it go\? 15 points proven in 5 days\. .* 0 2 4 6 5 10 Jan 11 Jan 12 Jan 13 Jan 14 Jan The numbers as a table$/,
@@ -124,7 +124,7 @@ const PAGES: Record<string, { hash: string; others?: boolean; says: Record<strin
     hash: '#/', others: true, says: {
       'home-page': 'How the work stands How far the work is, and when it is done. How the work stands Progress Quality Speed and cost', ...NEWS, 'home-news': `What was new then Decided: Decision of ${T} ann · shop · 21:00`,
       band: 'Since when That day 7 days on that day', portfolio: 'All projects and how far they are Project Left Done of the whole backlog That day Sprint and velocity Done likely',
-      'project-row': 'bakery No tickets yet shop 15 points From 2 points on 10 Jan to 15 15 of 30 50% 0 done 0 came in No sprint runs Sun 17 Jan No plan yet',
+      'project-row': 'bakery No tickets yet shop 15 points From 2 points on 10 Jan to 15 15 of 30 50% 5 done 2 came in No sprint runs Sun 17 Jan No plan yet',
     },
     leads: [...TABS, ...SINCE, 'bakery', 'shop', `Decided: Decision of ${T} ann · shop · 21:00`],
   },
