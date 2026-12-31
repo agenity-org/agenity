@@ -455,7 +455,7 @@ func TestASignInAtTheGitServerThatHasEnded(t *testing.T) {
 	if d := m.one("ada"); d.spec.Where != "" || d.shift != nil || d.moves.Failed != 0 || m.ordered() != orders || asked() != 1 {
 		t.Errorf("it is in %q, %+v, asked %d times, with %d more orders", d.spec.Where, d.moves, asked(), m.ordered()-orders)
 	}
-	if n := m.chat("has ended. Sign in there again, in the settings, under “Accounts”."); n != 1 {
+	if n := m.chat("has ended. Sign in there again, under More, Accounts."); n != 1 {
 		t.Errorf("the person has read %q", m.heard())
 	}
 	if _, why := m.r.cannotMove("ada"); !strings.Contains(why, "Sign in there again") {
