@@ -312,6 +312,11 @@ func inside() error {
 	_ = unix.Setpriority(unix.PRIO_PROCESS, 0, 19)
 	const idle, ofProcess = 3 << 13, 1
 	_, _, _ = unix.Syscall(unix.SYS_IOPRIO_SET, ofProcess, 0, idle)
+	// The kernel hands the memory of one that crashes to a program of the computer, also out of a container,
+	// and that one keeps it on the disk of the computer.
+	if err := unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}); err != nil {
+		return err
+	}
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return err
 	}

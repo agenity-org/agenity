@@ -1,6 +1,6 @@
 # 0045: A cluster in a building of your own calls its Agenity
 
-- Status: proposed, 31 December 2026
+- Status: accepted, 31 December 2026. Built for the checks. For agents, and the versions of point 7, see "What is not built yet"
 - Patterns: reverse connection (the side behind the wall opens it); trust on first use with a one-time token, then a key of one's own; end-to-end encryption through a relay that need not be trusted; ports and adapters; one image and one chart
 - Builds on: [0007](0007-agents-call-home.md) (the line), [0008](0008-agents-run-in-places.md) (places), [0039](0039-each-round-has-a-box-of-its-own.md) (a box for each round)
 
@@ -16,41 +16,57 @@ checks shall run there. Today the small program that starts Pods (`agenity pods`
 
 ## The decision
 
-**1. The small program calls, and Agenity orders over that line.** `agenity pods` gets a setting `--line`. With it, it opens the line of 0007
-to its Agenity, one connection to the outside, over the same WebSocket or the same hub as an agent. Agenity opens channels of a new kind on
+**1. The small program calls, and Agenity orders over that line.** `agenity pods` gets a setting `--key-secret`, which
+says that Agenity is somewhere else, and the door to it in `AGENITY_LINE`. With them it opens the line of 0007 to its Agenity, one connection to the outside, over the same WebSocket or the same hub as an agent. Agenity opens channels of a new kind on
 it, `orders@agenity.org`, and speaks on them what it speaks today with the program beside it: the same questions, the same orders, the same
 answers. So `places.Kubernetes` stays one adapter; only how its client gets a connection is different. This side of the line offers nothing
 else: no terminal and no command, because whoever could run something there would have its rights in the cluster.
 
 **2. It proves itself with a key that it made, and never with one of the cluster.** Agenity makes a token that opens a line once and within an
 hour, as for a container. The program makes its key at its first start, shows the token with it, and from then on that key counts. The
-private half stays in one Secret in its namespace. It has the right to read and write that one Secret, by name, and no other. It knows
+private half stays in one Secret in its namespace. The setting `--key-secret` names it. It has the right to read and write that one Secret, by name, and no other. It knows
 Agenity by the fingerprint that came with the token, so nobody between the two can be either of them. Agenity gets no token, no address and
 no certificate of the cluster, and asks for none.
 *The person can take a cluster out at any time:* its key does not count from that moment, and what ran there is stopped or ends by itself.
 
 **3. The Pods call the small program, and it passes the bytes on.** An agent or a box there finds its Agenity at a port of the small program
-in the same cluster. For each call it opens a channel `carry@agenity.org` to Agenity and copies. What it copies is the SSH of 0007 between
+in the same cluster (`--pass`, and `--here` is its address there). For each call it opens a channel `carry@agenity.org` to Agenity and copies. What it copies is the SSH of 0007 between
 the Pod and Agenity: the Pod knows Agenity by its fingerprint, and the small program can neither read it nor take a side. So one connection
 leaves the building, to one address, and a box still reaches nothing but one port in its own cluster. What a box fetches comes over
 the same way, from the hosts of 0039, point 4.
 
-**4. One chart and one command.** It is the chart of Agenity with one value: `helm install agenity-here <chart> --set-string home.line=...`.
+**4. One chart and one command.** It is the chart of Agenity with one value: `helm upgrade --install agenity-here <chart> --set-string home.line=...`.
 With it the chart installs only the small program, its account, its rules for Pods and for the network, and that Secret. They are the same
 templates as in 0008 and 0039, so nothing holds in one cluster and not in the other. The page shows the command with everything in it, once.
-The token in it is worth nothing after the first line, and nothing after an hour.
+The token in it is worth nothing after the first line, nothing after an hour, and nothing after Agenity itself has begun again: it is in no
+file. The page then says that the cluster needs a new command, and one tap gives it. The chart has to be readable without a sign-in, and the
+release ends red when it is not.
 
 **5. The person chooses where, and gets a proposal.** A cluster that called is a place like the others, with the name that the person
 gave it, on the page and for the lead. For the checks there is one choice under More, Checks: *Where Agenity proposes it* (in the cluster in
-which Agenity runs, else with podman on its computer, else beside it), or one of the places by name. Nothing moves by itself to a
-place that the person did not choose, also when the chosen one is full or away: then the work waits, and the page says for what.
+which Agenity runs, else with podman on its computer, else beside it), or one of the clusters that call, by name. Nothing moves by itself to
+a place that the person did not choose, also when the chosen one is full, away or taken out: then the work waits, and the page says for what.
+- *It counts for all projects of this Agenity,* so only the person whose Agenity it is chooses. Everybody else reads where the checks run.
+- *What waits goes there too.* A round that has no box yet takes the new place at once. One that has a box ends where it is.
+- *Its wall is tried in each box,* as in 0039, point 12, before a file of the change is in it. When the network of the cluster holds no
+  NetworkPolicy, no check runs there, the page says so, and it is tried again after ten minutes.
+- *Each kind of processor has a store of its own* (0039, point 7), because the programs of one do not run on the other.
+- *The Git server does not hear the name of the cluster.* A status at a commit is read by everybody who reads the repository, and the name of
+  a building is nobody's business there. It stands on the page, in the log of the round and at the lead.
 
 **6. When the line breaks.** The small program calls again, with the pauses of 0007. Its Pods go on. Agents find back in through it. A check
 that ran is "nobody knows" and runs again. While there is no line Agenity gives no order there, and says "The cluster <name> has not called
-since 14:05" instead of a guess. An order that was sent and not answered is asked for again by its name, as today.
+for 12 minutes" instead of a guess. That does not count as a try, so a line that is down for a night turns no commit red. An order that was
+sent and not answered is asked for again by its name, as today. What an earlier Agenity has left there is taken away before the first box.
 
 **7. Versions.** The program says its version and that of its image at each line. An older one than Agenity still works as far as the orders
-have the same form, and the page shows the one command that brings it up to date. A field that it does not know is refused by name, as today.
+have the same form, and the page shows the one command that brings it up to date. That is the same command as in point 4. A field that it does not know is refused by name, as today.
+
+## What is not built yet
+
+- **Agents there.** The line carries them, but no agent can be sent to such a cluster yet.
+- **Point 7.** The program does not say its version, so the page cannot say that it is older. "New command" brings the one of this
+  Agenity at any time.
 
 ## What was rejected
 
