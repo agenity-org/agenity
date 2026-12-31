@@ -63,6 +63,21 @@ type kept struct {
 	foretells sync.Mutex
 	end       *ledger.When // see End
 	endOf     [2]int64     // the hour, and how many events
+
+	judges sync.Mutex
+	scored map[string]*scored // by where a day ends, see Scores
+}
+
+type scored struct {
+	ledger.Judge
+	is *ledger.Scores
+	of scoredOf
+}
+
+type scoredOf struct {
+	hour   int64
+	events int
+	counts string // State.Of
 }
 
 const (

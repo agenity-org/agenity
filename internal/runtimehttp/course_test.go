@@ -205,6 +205,11 @@ func TestAPageGetsWhatIsNew(t *testing.T) {
 			At   []int64
 			Ways [][]int
 		}
+		Scores *struct {
+			Now   []ledger.Axis
+			Days  []json.RawMessage
+			Rules []ledger.Rules
+		}
 		tag  string
 		size int
 	}
@@ -241,17 +246,23 @@ func TestAPageGetsWhatIsNew(t *testing.T) {
 	if all.After != "" || len(all.Cards) != 3 || len(all.Course.Ways) != 3 || len(all.Days) != 4 {
 		t.Fatalf("all of it: %+v", all)
 	}
+	if s := all.Scores; s == nil || len(s.Now) != 6 || len(s.Days) != 3 || len(s.Rules) != 1 || s.Now[0].Score == nil {
+		t.Fatalf("and all scores: %+v", s)
+	}
 	if again := asks(all.Mark, all.tag); again.After != "the same" {
 		t.Errorf("nothing is new: %+v", again)
 	}
-	if again := asks(all.Mark, ""); again.After != all.Mark || again.Mark != all.Mark || again.tag != all.tag || len(again.Course.At) != 0 || len(again.Course.Ways) != 0 || len(again.Cards) != 0 {
+	if again := asks(all.Mark, ""); again.After != all.Mark || again.Mark != all.Mark || again.tag != all.tag || len(again.Course.At) != 0 || len(again.Course.Ways) != 0 || len(again.Cards) != 0 || again.Scores != nil {
 		t.Errorf("nothing is new, for a page whose proxy takes the tag away: %+v", again)
 	}
 
 	happens(3, ledger.WorkStarted, ledger.By{Agent: "eve"}, ledger.Data{})
 	begun := asks(all.Mark, all.tag)
-	if begun.After != all.Mark || begun.Mark == all.Mark || len(begun.Course.At) != 1 || len(begun.Course.Ways) != 1 || begun.Course.Ways[0][0] != 3 || len(begun.Cards) != 0 || len(begun.Days) != 1 || len(begun.Alone) != 1 || begun.size > 2<<10 {
-		t.Errorf("one has begun: %+v", begun)
+	if begun.After != all.Mark || begun.Mark == all.Mark || len(begun.Course.At) != 1 || len(begun.Course.Ways) != 1 || begun.Course.Ways[0][0] != 3 || len(begun.Cards) != 0 || len(begun.Days) != 1 || len(begun.Alone) != 1 || begun.size > 4<<10 {
+		t.Errorf("one has begun, in %d bytes: %+v", begun.size, begun)
+	}
+	if s := begun.Scores; s == nil || len(s.Now) != 6 || len(s.Days) != 0 || s.Rules != nil || len(s.Now[3].Parts[0].Doing) != 1 {
+		t.Errorf("the scores of now are other ones, and those of the days before are there: %+v", s)
 	}
 	if whole := asks("", begun.tag); whole.After != "the same" {
 		t.Errorf("whoever has it in parts has all of it: %+v", whole)
@@ -275,10 +286,10 @@ func TestAPageGetsWhatIsNew(t *testing.T) {
 		t.Errorf("a ticket has another title: %+v", other)
 	}
 	h.person.Scribe = board.NewScribe(h.rt.StateDir(), h.person.Scribe.Log(), h.rt.Holding)
-	if after := asks(more.Mark, more.tag); after.After != "" || len(after.Days) != 4 {
+	if after := asks(more.Mark, more.tag); after.After != "" || len(after.Days) != 4 || after.Scores == nil || len(after.Scores.Days) != 3 {
 		t.Errorf("Agenity has begun again: %+v", after)
 	}
-	for _, none := range []string{"x", "_", "___", "a_-1_b_c", "a_9_b_c", strings.Split(more.Mark, "_")[0] + "_9_x_y", strings.Split(more.Mark, "_")[0] + "_-1_x_y"} {
+	for _, none := range []string{"x", "_", "______", "a_-1_b_c_d_e_1", "a_9_b_c_d_e_1", "a_1_b_c_d_e_f", strings.Split(more.Mark, "_")[0] + "_9_x_y_z_d_1", strings.Split(more.Mark, "_")[0] + "_-1_x_y_z_d_1"} {
 		if got := asks(none, ""); got.After != "" || len(got.Days) != 4 {
 			t.Errorf("%q is no mark: %+v", none, got)
 		}

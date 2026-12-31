@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,59 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	}
 	if state, err := (*Scribe)(nil).Known(context.Background(), h.Repo(), true, time.Now()); err != nil || state.Days != nil {
 		t.Errorf("where nobody keeps a log: %+v, %v", state, err)
+	}
+}
+
+// The scores are made once for each news, and a new version of their rules is written down once, so that the course can mark
+// the day.
+func TestTheScoresAndTheirRules(t *testing.T) {
+	was, asked := newRules, 0
+	defer func() { newRules = was }()
+	newRules = func(log []ledger.Event) int {
+		asked++
+		for _, e := range log {
+			if e.Kind == ledger.ScoresRuled {
+				return 0
+			}
+		}
+		return 2
+	}
+	h := boardtest.New(t, "gitea")
+	h.Clock = func() time.Time { return time.Now().Add(-time.Hour) } // what changed a moment ago is not compared yet
+	h.Add(boardtest.Issue{Labels: []string{"points/3"}, Text: "Proven when: it rains."})
+	h.Add(boardtest.Issue{})
+	s := scribe(t, h, nil)
+	for range 3 {
+		if err := s.Read(context.Background(), h.Repo()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ruled []ledger.Event
+	for _, e := range s.all() {
+		if e.Kind == ledger.ScoresRuled {
+			ruled = append(ruled, e)
+		}
+	}
+	if len(ruled) != 1 || ruled[0].Data.Version != 2 || asked < 3 {
+		t.Errorf("the rules were asked for %d times and are in the log as %+v", asked, ruled)
+	}
+	now := time.Now()
+	is, err := s.Known(context.Background(), h.Repo(), false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scores := s.Scores(h.Repo(), is, now)
+	if p := scores.Now[0].Parts; p[0].N != 1 || p[0].Of != 2 || p[1].N != 1 || !slices.Equal(p[0].Tickets, []int{2}) {
+		t.Errorf("one of two says when it is proven: %+v", p)
+	}
+	if again := s.Scores(h.Repo(), is, now); &again.Now[0] != &scores.Now[0] {
+		t.Error("they were made again, and nothing is new")
+	}
+	if there := s.Scores(h.Repo(), is, now.In(time.FixedZone("", 9*3600))); &there.Now[0] == &scores.Now[0] {
+		t.Error("whose day ends at another time gets the days of somebody else")
+	}
+	if none := (*Scribe)(nil).Scores(h.Repo(), is, now); none.Now != nil {
+		t.Errorf("where nobody keeps a log: %+v", none)
 	}
 }
 

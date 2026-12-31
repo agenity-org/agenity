@@ -20,6 +20,9 @@ import (
 // what it brings is written into the log. Before somebody acts on one ticket only that one is read: they do not
 // wait for the others. Both make the same events with the same IDs, so whoever comes second adds nothing.
 
+// newRules is another one in a test.
+var newRules = ledger.NewRules
+
 // reading is one of the two, from what the log has before the server is asked to what is new.
 type reading struct {
 	s       *Scribe
@@ -37,6 +40,7 @@ type reading struct {
 	before  map[int]ledger.Ticket // what they come to
 	has     map[string]bool
 	begun   bool              // all of the project was read before
+	rules   int               // of the scores, that the log does not know, see ledger.NewRules
 	since   time.Time         // and what the server has from this time on is read again, see overlap
 	last    map[int]time.Time // when something was done to a ticket itself
 	newest  map[int]time.Time // when something happened to it at all
@@ -61,7 +65,7 @@ func (s *Scribe) begins(ctx context.Context, project string, only int) (*reading
 	if r.log, err = s.events(ctx, project, k); err != nil {
 		return nil, err
 	}
-	r.seen = len(r.log)
+	r.seen, r.rules = len(r.log), newRules(r.log)
 	alone := map[string]bool{}
 	k.book.Lock()
 	for _, e := range k.alone {
@@ -257,6 +261,9 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 	}
 	if !r.begun { // what is closed from now on is built, and proven when somebody has seen it work
 		r.add(ledger.Event{At: r.now, Kind: ledger.ProofsBegan, From: ledger.Own}, ledger.ServerID(project, "proofs"))
+	}
+	if r.rules > 0 {
+		r.add(ledger.Event{At: r.now, Kind: ledger.ScoresRuled, From: ledger.Own, Data: ledger.Data{Version: r.rules}}, ledger.ServerID(project, "scores", r.rules))
 	}
 	r.differs(issues)
 	if whole {
