@@ -132,6 +132,11 @@
   </div>
 {:else if live.comesIn}<WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
 {:else if live.closed}<WsClosed {...live.closed} />
+{:else if live.left}
+  <Door title={w.people.signedOut} data-testid="signed-out">
+    <p>{w.people.signedOutWhy}</p>
+    <Button full onclick={() => location.reload()}>{w.people.signIn}</Button>
+  </Door>
 {:else if live.needLogin}
   <Door title={f.welcome} class="login">
     <form onsubmit={(e) => { e.preventDefault(); enter(); }}>
@@ -147,9 +152,9 @@
     {#if size.rail}<Names talk={!beside()} forYou={forYou()} {fresh} {calls} bare={begins && setsUp} />{/if}
     <div class="middle">
       <PastBar />
-      <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} asksThere={live.asksThere} onchanged={refresh} />
+      <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
       <NotSent />
-      <WsPlan sessions={live.sessions} onchanged={refresh} />
+      <WsPlan sessions={live.sessions} about={about || (here.under.place === 'talk' && live.sessions.find((s) => s.name === here.under.what)?.team) || ''} onchanged={refresh} />
       <WsProjects sessions={live.sessions} teams={live.teams} bind:open={() => does.others, withOthers} onstarted={onLeadStarted} />
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>
         {#if here.under.place === 'home'}<Home {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />

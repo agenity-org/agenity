@@ -690,6 +690,21 @@ test('500 tickets: how fast they stand, and how many pictures while a card is dr
   await page.close();
 });
 
+test('before somebody says that it works they read that the main branch does not have it', async ({ page }) => {
+  bakery();
+  const counts = 'Its change is not in the main branch yet: it lies on “feat/bread”. If you say that it works, the ticket counts as proven, and the lead is told to take the change in.';
+  api.sheets[7] = { ...api.sheets[7], counts };
+  await open(page);
+  await card(page, 7).click();
+  const said = sheet(page).getByTestId('ticket-counts'), works = sheet(page).getByRole('button', { name: 'It works', exact: true });
+  await expect(said).toHaveText(counts);
+  await expect(works).toBeVisible();
+  for (const width of [390, 720, 1360]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await said.evaluate((p) => p.scrollWidth <= p.clientWidth), `${width} wide`).toBe(true);
+  }
+});
+
 test('no more moves than the device wants', async ({ page }) => {
   bakery();
   await page.emulateMedia({ reducedMotion: 'reduce' });

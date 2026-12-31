@@ -20,6 +20,10 @@ export const project = {
 
 export const projectName = w.home.called;
 
+/** The order of projects in a list: the one that the page is about, the others by name, and last who is in none. */
+export const byProject = (a, b) => turn(a) - turn(b) || a.localeCompare(b);
+const turn = (name) => (!name || name === 'default' ? 2 : name === now ? 0 : 1);
+
 /** Another one, on the place where one is. */
 export function choose(name, how) {
   last = name || last;

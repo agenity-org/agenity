@@ -32,6 +32,8 @@ type Spec struct {
 	List  []string `json:"list,omitempty"`
 	Ports []int    `json:"ports"` // of this computer that it does not reach: those of Agenity
 	Must  bool     `json:"must"`  // it does not run where files or sockets cannot be kept from it
+	// Screen is for a program that may open a window: it gets a display that nobody sees, where there is a program for one.
+	Screen bool `json:"screen,omitempty"`
 
 	// In a container of its own: Folder is the only one in which the program can write, Most is how
 	// much may lie there and Left what the disk has to keep free, both in bytes. No socket file of

@@ -35,6 +35,7 @@ works. The log follows who has a ticket: when it is in work and is given to anot
 | `agenity.write_ticket` with `closed`, or with the column `completed` | refused as long as the ticket is not proven |
 | The label `status/completed` at the Git server, by any tool | the ticket was handed in, and waits for proof |
 | Closing it there, or a pull request that says "closes #7" | the same. Agenity does not open it again: it is built, and that is what the server says |
+| `agenity.prove` while the change lies on a branch and the main branch does not have it | refused, with the branch. Agenity tells the lead once to take it in. The person reads it in one sentence and can still say that it works: then the ticket counts, and the lead is told again. The rounds know the branches (`internal/delivery/outside.go`); a branch taken over as one new commit is in, and one that is deleted at the server holds nobody up |
 | A ticket of which nobody knows who built it | an agent cannot prove it before that is known. The person can |
 
 **3. The proof is written before the work.** "Proven when: ..." is a line in the text of the ticket (`proven_when` of `agenity.write_ticket`). Once the work has begun, the one who builds it does

@@ -46,6 +46,8 @@ export async function standIn() {
     sent: [] as any[], // what the person has sent to an agent, as it came
     asked: [] as string[], // the full address of every request, terminals too
     tokens: [] as string[], // what came with them as a token, in a header or in the address
+    gate: null as { user: string; email: string; preferredUsername?: string } | null, // a sign-in gate in front, and whom it lets in
+    gateNo: false, // it cannot sign out
     auth: 'local', // CHEPHERD_AUTH_MODE: "local" takes the token below, "none" checks nobody
     token: 'x',
     referers: [] as string[], // the page that a call named as its own
@@ -140,6 +142,7 @@ export async function standIn() {
     kept: [] as any[], // for the person themselves
     mine: [] as any[], // what they have said (docs/adr/0042), the newest first
     minePlace: 'folder', // where the key of it lies
+    mineLost: undefined as undefined | string, // when the key of what was there before was found to be gone
     mineOff: false, // they speak off the record
     mineShared: [] as string[], // the projects in which others take part
     mineSeveral: false, // more than one person uses this Agenity
@@ -152,6 +155,7 @@ export async function standIn() {
     course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
     flows: [] as any[], // what somebody has said of the sprints
     flowNo: '', // why that is not taken
+    found: {} as Record<string, any>, // what is not safe, by the project
     waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
     place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
@@ -567,7 +571,7 @@ export async function standIn() {
       if (which === 'search') return json(s.mineFinds[query.get('q')!] ?? { results: [], near: [] });
       if (which === 'along') { res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="agenity-mine-2027-01-06.zip"' }); return res.end('PK'); }
       if (which === 'off-the-record') { s.mineOff = body.off; s.news(); return json({ off: s.mineOff }); }
-      if (!which && method === 'GET') return json({ things: all, place: all.length ? s.minePlace : '', off: s.mineOff, shared: s.mineShared, several: s.mineSeveral });
+      if (!which && method === 'GET') return json({ things: all, place: all.length ? s.minePlace : '', lost: s.mineLost, off: s.mineOff, shared: s.mineShared, several: s.mineSeveral });
       if (body?.team && !repo) return json(nowhere, 422);
       if (!which && method === 'POST') { s.mine.unshift({ id: `own-${s.mine.length + 1}`, kind: 'said', text: body.text, ...holds, at: new Date().toISOString(), noted: new Date().toISOString() }); return json(s.mine[0], 201); }
       if (!which) { const r = receipt(all, 'sealed'); s.mine = []; s.kept = []; s.news(); return json(r); }
@@ -620,6 +624,8 @@ export async function standIn() {
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
     const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
     if (waits) return json(s.waited(query.get('at')));
+    const [, leaks] = path.match(/^\/api\/v1\/teams\/([^/]+)\/found$/) ?? [];
+    if (leaks) return json(s.found[leaks] ?? {});
     if (run) {
       const is = s.course[run], answer = (typeof is === 'function' ? is(query.get('since') ?? '') : is) ?? { cards: [], course: { at: [], lines: {}, ways: [] } }, tag = `"${answer.mark}"`;
       if (answer.mark) res.setHeader('etag', tag);
@@ -701,11 +707,22 @@ export async function standIn() {
     } catch { res.writeHead(404); res.end(); }
   }
 
+  /** oauth2-proxy v7.15.6 in front (oauthproxy.go, UserInfo, SignOut, Proxy), whose sign-in service still knows the person: it signs in again without a question. */
+  function atGate(req: IncomingMessage, res: ServerResponse, path: string) {
+    const isIn = /gate=in/.test(req.headers.cookie ?? ''), says = (code: number, head: Record<string, string>, body = '') => { res.writeHead(code, head); res.end(body); return true; };
+    if (path === '/oauth2/sign_out') return s.gateNo ? says(500, {}) : says(302, { location: '/', 'set-cookie': 'gate=; Path=/; Max-Age=0' });
+    if (path === '/oauth2/userinfo') return isIn ? says(200, { 'content-type': 'application/json' }, JSON.stringify(s.gate)) : says(401, {}, 'Unauthorized\n');
+    if (!isIn) return path.startsWith('/api') ? says(401, { 'content-type': 'application/json' }, '{}') : says(302, { location: req.url!, 'set-cookie': 'gate=in; Path=/; HttpOnly; SameSite=Lax' });
+    res.setHeader('GAP-Auth', s.gate!.email || s.gate!.user);
+    return false;
+  }
+
   const server = createServer(async (req, res) => {
     const { pathname: path, searchParams } = new URL(req.url!, 'http://x');
     const token = req.headers.authorization?.replace('Bearer ', '') || searchParams.get('token');
     s.asked.push(req.url!);
     if (token) s.tokens.push(token);
+    if (s.gate && atGate(req, res, path)) return;
     if (path === '/') { res.writeHead(302, { location: '/app/?token=word' }); return res.end(); } // as some installations do
     if (path === '/their-git-server') { // it asks the person, and sends them to Agenity, which sends them on
       const at = s.gitServers.find((g) => g.id === searchParams.get('server')), says = searchParams.get('says'), to = '/app/?' + searchParams.get('to');

@@ -64,6 +64,9 @@ func (a alone) inWords(when func(time.Time) string) string {
 // whyNot says why an agent does nothing now, with an empty Why while it works. One whose model is refused does not work,
 // whatever its screen does: it prints the refusal.
 func whyNot(is *runtime.SessionInfo, known, inAStep bool, now time.Time) alone {
+	if is != nil && whichSignIn(is) != "" { // also before it runs, and where it runs elsewhere
+		return alone{Why: isHalted, Halt: whichSignIn(is)}
+	}
 	switch {
 	case inAStep && (is == nil || is.Halt == nil):
 		return alone{}

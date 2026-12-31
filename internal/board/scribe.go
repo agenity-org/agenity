@@ -25,6 +25,9 @@ type Scribe struct {
 	holders  func(repo string) map[int]ledger.By // who has which ticket
 
 	Librarian *Librarian // gets what was read, for the memory of the project
+	// Outside is the branch that has the change of a ticket while the main branch does not have it, "" for none or when nobody
+	// knows. What was pushed before merged is in. Nil where no work is checked. See internal/delivery.
+	Outside func(ctx context.Context, repo string, number int, merged time.Time) string
 
 	mu    sync.Mutex
 	repos map[string]*kept

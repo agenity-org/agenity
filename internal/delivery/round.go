@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,6 +147,11 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	}
 
 	at(stepTools)
+	if where.Place != InBox {
+		most, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
+		job.browser = r.browserOf(most, w.tree, runtime.GOARCH, log)
+		end()
+	}
 	opens, end := ctx, context.CancelFunc(func() {})
 	if where.site.Door == "" { // a cluster may let a box wait, and says what for
 		opens, end = context.WithTimeoutCause(ctx, where.limit, errLimit)
@@ -169,7 +175,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	fetched := func() int64 { return 0 } // beside Agenity nobody counts it, and what was fetched stays there
 	if its, is := b.(*container); is {
 		where, fetched = its.where, its.gate.came.Load // it can have less disk than the settings say
-		job.processor = its.processor
+		job.processor, job.browser = its.processor, its.browser
 	}
 	if look != nil {
 		at(stepSafe)
@@ -271,7 +277,7 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 		if err != nil {
 			return nil, err
 		}
-		return beside{r: r, w: w, mise: mise, log: log, locked: locked}, nil
+		return beside{r: r, w: w, mise: mise, log: log, locked: locked, browser: job.browser}, nil
 	}
 	bundle, commit, err := r.bundle(ctx, w, main, where.DiskMiB)
 	if err != nil {
@@ -302,6 +308,9 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	}
 	if c.processor, err = c.asks(ctx, nil, boxKind); err == nil && stocked {
 		err = c.stocks(ctx, r.stockOf(job.Repo, c.processor))
+	}
+	if err == nil {
+		err = c.browses(ctx, r, w.tree)
 	}
 	if err != nil {
 		c.close()
@@ -388,6 +397,13 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	case fetches && noNetwork.MatchString(said):
 		return unknown("something could not be fetched: "+first, helpNetwork)
 	}
+	if words, help := job.browser.lacks(step, said); words != "" {
+		return unknown(words, help)
+	}
+	if other := job.browser.other(said); other != "" {
+		words := "the tests want " + other + ", and Agenity has Chromium for them"
+		return over(Red, words, words)
+	}
 	d := red(step, said)
 	d.refused = refused
 	return &d
@@ -433,18 +449,20 @@ type beside struct {
 	mise   string
 	log    io.Writer
 	locked bool
+	browser
 }
 
 func (s beside) run(ctx context.Context, step string, args ...string) (ending, string, error) {
 	said := &ends{to: s.log}
 	spec := Spec{Run: append([]string{s.mise}, args...), Dir: s.w.tree, Must: s.r.Agents.Contained(), Ports: s.r.Ports(),
-		Env:   boxEnv(s.w.home, s.w.tmp, s.w.cache, append(proxies(os.Environ()), miseEnv(s.w.tree, s.w.home, s.w.cache, s.w.tools, s.locked)...)...),
+		Env:   boxEnv(s.w.home, s.w.tmp, s.w.cache, slices.Concat(proxies(os.Environ()), miseEnv(s.w.tree, s.w.home, s.w.cache, s.w.tools, s.locked))...),
 		Write: []string{s.w.tree, s.w.home, s.w.tmp, s.w.cache}, Read: []string{s.w.mirror, s.mise}}
 	if step == stepTools { // only there: the checks do not change the tools for the next round
 		spec.Write = append(spec.Write, s.w.tools)
 	} else {
 		spec.Read = append(spec.Read, s.w.tools)
 	}
+	s.browser.goesInto(&spec, step)
 	e, err := runBox(ctx, s.r.Self, spec, said)
 	return e, said.String(), err
 }

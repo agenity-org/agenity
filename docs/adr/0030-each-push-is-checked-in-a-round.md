@@ -20,7 +20,7 @@ One workflow file calls the same commands at GitHub, Gitea and Forgejo, and a sh
 **2. The first ticket of a new project is "Each change is tried out by itself before it counts"** (until December 2026 "The line stands"), with two points, which count apart from those of the project ([0032](0032-one-log-and-the-rules-of-counting.md), point 8). The person has not asked for it, so its text begins with why it is first. Agenity makes it for each repository that it makes itself, before the lead starts. Its
 proof is the green status, not a sentence of an agent. Projects that run already get no such ticket.
 
-**3. A round follows each push of an agent.** Every 20 seconds the daemon asks the Git servers for the newest commits of the branches in whose repositories agents work,
+**3. A round follows each push of an agent.** At the first look the main branch is as it was found, and what an agent has pushed to another one by then has its round too. Every 20 seconds the daemon asks the Git servers for the newest commits of the branches in whose repositories agents work,
 and the folders of the agents for who pushed them. It merges the commit with the main branch in a folder of its own, installs the tools, and runs `setup`, `check`, and
 `walk` where there is one: 10 minutes in total or what the person sets, one round at a time for the whole installation. A newer push ends the older round of that branch. A round that a
 restart has cut off runs once more, not twice. What a person pushes gets none, and a project without `check` in its `mise.toml` has none at all until it has
@@ -74,7 +74,7 @@ So it runs in a box (`internal/delivery/box_linux.go`): a process that takes the
 | The environment: no token of the daemon or of an agent. Only the way through a proxy goes along | Made from nothing |
 | All files but its own folder, its home, its cache, and the programs of the system: the state folder, the sign-ins and folders of the agents, your home | Landlock, Linux 5.13 |
 | The memory and the environment of other processes | Landlock |
-| Sockets with a name in the file system (podman, the bus, the keyring), io_uring | seccomp |
+| Sockets with a name in the file system (podman, the bus, the keyring), io_uring. Those that the round opens itself work, see [0058](0058-a-browser-for-the-checks.md) | seccomp |
 | The ports of Agenity on this computer | Landlock, Linux 6.7 |
 | Signals to processes outside | Landlock, Linux 6.12 |
 | What it leaves running | All of it ends with the round, also when Agenity is killed |

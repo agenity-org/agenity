@@ -86,6 +86,9 @@ func TestNobodyWaitsForASignInInTheCluster(t *testing.T) {
 	asks := func() (all []string) {
 		for _, one := range r.SignInsThere("") {
 			all = append(all, one.Account+": "+strings.Join(one.Agents, " "))
+			if len(one.Waits) > 0 {
+				t.Errorf("they work, and it says that these wait: %q", one.Waits)
+			}
 		}
 		return all
 	}
@@ -227,7 +230,7 @@ func TestAnAgentThatCanOnlyRunInTheCluster(t *testing.T) {
 	a.shows(s, "Paste code")
 	waits := func() bool {
 		asks := r.SignInsThere("")
-		return len(asks) == 2 && asks[0].Account == "work" && slices.Equal(asks[0].Agents, []string{"ada"})
+		return len(asks) == 2 && asks[0].Account == "work" && slices.Equal(asks[0].Agents, []string{"ada"}) && slices.Equal(asks[0].Waits, []string{"ada"})
 	}
 	until(t, "the page asks for the account that it waits for", waits)
 	if _, err := s.Write([]byte("max\r")); err != nil {

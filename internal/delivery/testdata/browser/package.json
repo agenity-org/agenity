@@ -1,0 +1,13 @@
+{
+  "name": "counts-words",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --check extension/count.js",
+    "test:e2e": "node walk.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

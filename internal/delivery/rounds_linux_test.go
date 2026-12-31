@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -41,6 +42,7 @@ type bench struct {
 	noWalls bool                   // this computer closes nothing beside Agenity, as a Mac
 	keepJob time.Duration          // how long a building keeps a box that nobody asks for
 	safety  *safety.Search         // see searches
+	browser *browsers.Kept         // see TestABrowserForTheChecks
 	later   atomic.Pointer[[]byte] // what osv.dev has for all kinds a day later
 	stop    func()
 }
@@ -218,7 +220,7 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 func (b *bench) open() *Rounds {
 	b.t.Helper()
 	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety})
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety, Browsers: b.browser})
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -326,6 +328,29 @@ func TestAGreenRound(t *testing.T) {
 	}
 	if !slices.ContainsFunc(b.log.all, func(e Event) bool { return e.Kind == "round.green" && e.Ticket == 7 && e.Agent == "ben" }) {
 		t.Errorf("the events: %+v", b.log.all)
+	}
+}
+
+// An agent can push before Agenity has looked for the first time: it looks every 20 seconds. That has its round. What somebody
+// else has left on a branch has none, and neither has what lies in a repository with a long past.
+func TestWhatWasPushedBeforeTheFirstLook(t *testing.T) {
+	b := newBench(t)
+	old := b.pushes(false, "old/one", "of a person (#3)", map[string]string{"old": "x\n"})
+	gitIn(t, b.clone, "checkout", "-q", "--detach", "HEAD~1")
+	early := b.push("feat/early", "early (#7)", map[string]string{"early": "x\n"})
+	b.run()
+	b.ends(early, Green)
+	for _, one := range b.rounds.Show("").Rounds {
+		if one.Commit == old || one.Branch == "main" {
+			t.Errorf("a round for %s", one.Branch)
+		}
+	}
+	many := map[string]string{"main": "1"}
+	for i := range mostNew {
+		many[fmt.Sprint("b", i)] = "2"
+	}
+	if n := len(before(many, "main")); n != len(many) {
+		t.Errorf("%d of %d are new", len(many)-n, len(many))
 	}
 }
 

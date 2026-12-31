@@ -43,8 +43,9 @@ var (
 const secretSize = 32
 
 // Places are those that there are for an Agenity with this state folder, the best first. mounted is the
-// file that the installation names, "" for none.
-func Places(state, mounted string) (all []Secrets) {
+// file that the installation names, "" for none. ends says whether a folder is gone with this container
+// while the state is kept: a secret there would be gone at the next start, and all that it opens with it.
+func Places(state, mounted string, ends func(folder string) bool) (all []Secrets) {
 	if mounted != "" {
 		all = append(all, mountedFile(mounted))
 	}
@@ -54,10 +55,15 @@ func Places(state, mounted string) (all []Secrets) {
 	case "macos-security", "linux-secret-tool":
 		all = append(all, ring{b, Keyring, askFor})
 	}
+	beside := folder{filepath.Join(state, "own-secret"), Beside}
 	if settings, err := os.UserConfigDir(); err == nil && !within(state, settings) {
-		all = append(all, folder{filepath.Join(settings, "agenity", "own"), Folder})
+		is := folder{filepath.Join(settings, "agenity", "own"), Folder}
+		if ends(is.dir) {
+			return append(all, beside, ending{is})
+		}
+		all = append(all, is)
 	}
-	return append(all, folder{filepath.Join(state, "own-secret"), Beside})
+	return append(all, beside)
 }
 
 // within says whether a folder lies in another one, also by a link.
@@ -126,6 +132,14 @@ func (f folder) Destroy(name string) error {
 		return err
 	}
 	return nil
+}
+
+// ending is a folder that is gone with this container. What a version before has put there is read as long
+// as it is there, and nothing new comes into it.
+type ending struct{ folder }
+
+func (ending) Make(string) ([]byte, error) {
+	return nil, errors.New("this folder is gone with the container")
 }
 
 // ring is a keyring, or OpenBao. A keyring can ask the person first, and then a program that starts by

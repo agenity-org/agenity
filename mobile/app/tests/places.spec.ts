@@ -236,7 +236,7 @@ test('why nobody can say when it is done, and no old date after a cold start', a
   const is = agenity.state.courses.bookshop = { ...openOf('shop'), when: { no: 'early', hours: 5, day: 24, done: 2, need: 5 } };
   await app('/state');
   await expect(page.getByTestId('when')).toHaveText(words.done(unpack(is).when, Date.now()));
-  await expect(page.getByTestId('when')).toContainText('5 hours');
+  await expect(page.getByTestId('when')).toContainText('19 more hours');
   await expect(page.getByTestId('end')).toHaveCount(0);
   await page.waitForTimeout(1300);
   await page.addInitScript(([likely, safe]) => { // the app writes down what it knows when it goes away, so this comes after it

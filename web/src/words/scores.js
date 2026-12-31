@@ -153,6 +153,13 @@ export default {
   andMore: (n) => `And ${say(n)} more.`,
   onlyNow: 'Which tickets are behind a number is said only for now.',
   noFiles: 'In which files it is, the checks of the project say, not this page.',
+  // What is not safe, on the page of Security
+  found: 'What was found',
+  looked: (at) => `In the main branch, the worst first. Programs looked last on ${DATE.format(at)}.`,
+  foundNone: (gaps) => (gaps ? 'Nothing was found where a program has looked.' : 'Nothing was found.'),
+  foundNot: 'What was found cannot be shown now',
+  grade: (level) => { const name = GRADES.find(([grade]) => grade === level)?.[1] ?? level; return name[0].toUpperCase() + name.slice(1); },
+  aside: (day) => `set aside until ${DAY.format(new Date(`${day}T00:00`))}`,
   rules: (n) => `Made by version ${n} of the rules. The rules are the same for each project, and nobody can change a score by hand.`,
 
   // The line on Home

@@ -103,8 +103,8 @@ branches and stashes stay in the folder, and go with the last one who is left th
 While the share of the cluster is used up nobody goes, and that counts as no try. The chat of a project gets one line for all its agents before the first one goes, with what does not come along: a program that
 one of them has started, and files outside of its repository. Settings, "Where agents run", turns it off.
 
-**6. Nobody stands still for a sign-in.** An agent on an account without a sign-in in the cluster starts here, also when the cluster was named for it by nobody. The page asks once for each account, on the first page only
-when agents wait for it. The button opens the sign-in of Claude Code in a small container that has the disk of that account and nothing else. After it the agents of the account move by point 5. Whoever signs in with another address than the one of the account, there or in the terminal of an agent, reads as whom its agents work, and the sign-in is
+**6. Nobody stands still for a sign-in.** An agent on an account without a sign-in in the cluster starts here, also when the cluster was named for it by nobody. The settings ask once for each account, and
+nothing else does: it only makes something better. An agent that can run only in the cluster does wait for it, and then Home says so under "For you". The button opens the sign-in of Claude Code in a small container that has the disk of that account and nothing else. After it the agents of the account move by point 5. Whoever signs in with another address than the one of the account, there or in the terminal of an agent, reads as whom its agents work, and the sign-in is
 taken away: else all of them would go on with the subscription of somebody else. In the same way
 a hand-over inside the cluster to a subscription that is not signed in there comes back into this installation first and goes on from here.
 

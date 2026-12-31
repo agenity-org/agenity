@@ -283,6 +283,52 @@ func TestAnotherAgentIsAskedFirst(t *testing.T) {
 	h.wants("when she is gone", fmt.Sprint("#", n))
 }
 
+// The change of a ticket lies on a branch, and the main branch does not have it. The lead hears that once and has time to take it in. No agent
+// can prove the ticket meanwhile. The person can, and reads before that what happens then; the lead is told to take it in after that too.
+func TestWhatIsNotInTheMainBranch(t *testing.T) {
+	h := waitsForProof(t, "bob", "eve")
+	branch := "feat/door"
+	h.person.Scribe.Outside = func(_ context.Context, _ string, _ int, _ time.Time) string { return branch }
+	n := h.built("bob", "The door", "a person walks through")
+	seen := map[string]any{"number": n, "passed": true, "seen": "I pressed the handle on the first page, the door turned and I stood in the next room.", "output": "open"}
+	if said, no := h.call("eve", "prove", seen); !no || !strings.Contains(said, "lies on the branch feat/door") {
+		t.Errorf("eve proves it: %s", said)
+	}
+	if said, no := h.call("ann", "prove", map[string]any{"number": n, "by": "operator", "why": "The handle of the door on the first page of the shop."}); !no || !strings.Contains(said, "Whoever leads merges it") {
+		t.Errorf("the lead asks the person: %s", said)
+	}
+	h.letsItPass(n)
+	h.round(0)
+	h.wants("after the step of the lead", "", fmt.Sprintf("ann: Ticket #%d “The door” is handed in, and its change lies on the branch feat/door: the main branch does not have it. Merge it", n))
+	h.round(5 * time.Minute)
+	h.wants("while the lead can still take it in", "")
+	h.round(25 * time.Minute)
+	h.wants("after that", fmt.Sprint("#", n))
+	const counts = "Its change is not in the main branch yet: it lies on “feat/door”. If you say that it works, the ticket counts as proven, and the lead is told to take the change in."
+	if open := h.rt.ForYou().Waiting(foryou.Question); len(open) != 1 || !strings.HasSuffix(open[0].Why, counts) {
+		t.Errorf("they read %+v", open)
+	}
+	if sheet, err := h.person.Scribe.Sheet(t.Context(), h.git.Repo(), n); err != nil || sheet.Counts != counts {
+		t.Errorf("in the ticket they read %q, %v", sheet.Counts, err)
+	}
+	put, _, err := h.person.puts(t.Context(), h.git.Repo(), n, ledger.Proven, "", "")
+	if err != nil || put.Column != ledger.Proven {
+		t.Fatalf("%+v %v", put, err)
+	}
+	if said := strings.Join(h.heard.all, "\n"); !strings.Contains(said, fmt.Sprintf("ann: "+"Ticket #%d “The door” works, and it counts as proven. Its change lies on the branch feat/door, and the main branch does not have it: take it in", n)) {
+		t.Errorf("the lead hears %q", said)
+	}
+
+	// Once it is in, it goes as ever.
+	n = h.built("bob", "The window", "it opens")
+	branch = ""
+	seen["number"] = n
+	h.does("eve", "prove", seen, nil)
+	if sheet, err := h.person.Scribe.Sheet(t.Context(), h.git.Repo(), n); err != nil || sheet.Counts != "" {
+		t.Errorf("in the ticket they read %q, %v", sheet.Counts, err)
+	}
+}
+
 // The lead asks an agent itself, and that one lets it pass. It has never got to ask, because it does nothing: also then somebody is asked.
 func TestTenQuietMinutes(t *testing.T) {
 	h := waitsForProof(t, "bob", "eve")
@@ -458,6 +504,7 @@ func TestWhoHasSaidSomethingElseIsNotAskedAgain(t *testing.T) {
 	h.does("eve", "prove", map[string]any{"number": n, "passed": false, "seen": "I pressed the handle on the first page and the door did not turn."}, nil)
 	h.heard.all = nil
 	h.does("ann", "stop_session", map[string]any{"name": "eve"}, nil)
+	h.git.Clock = func() time.Time { return time.Now().Add(4 * time.Second) } // that took a while: in the same second the log could not tell the two apart
 	h.does("ann", "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
 	h.reads()
 	h.round(11 * time.Minute)

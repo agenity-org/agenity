@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/safety"
@@ -108,6 +109,7 @@ type Round struct {
 	searched  []string         // the programs that have looked it through
 	files     string           // git's name of all its files together, joined with the main branch
 	notes     *notes           // of its quality, see counts.go
+	browser   browser          // that its tests drive
 }
 
 // Took is how long a step took.
@@ -234,6 +236,8 @@ type Options struct {
 	Limit time.Duration
 	// Safety looks each change through for what is not safe. Nil only in tests: then no round has the step.
 	Safety *safety.Search
+	// Browsers are those that the tests of projects drive. Nil only in tests.
+	Browsers *browsers.Kept
 	// Look is how often somebody looks for new commits, 20 seconds when it is 0.
 	Look time.Duration
 	// Site gives each round a container of its own. It has no Boxes where nothing can, and NoSite says
@@ -521,6 +525,22 @@ func (r *Rounds) lookAll(ctx context.Context) {
 	}
 }
 
+// mostNew is how many branches the first look asks about. Each costs a question to every agent of the project.
+const mostNew = 50
+
+// before are the branches that are nobody's round when somebody looks for the first time. The main branch is as it was found.
+// What lies on another one an agent can have pushed a moment ago, and that has its round. A repository with very many has a past.
+func before(heads map[string]string, main string) map[string]string {
+	if len(heads) > mostNew {
+		return heads
+	}
+	found := map[string]string{}
+	if heads[main] != "" {
+		found[main] = heads[main]
+	}
+	return found
+}
+
 func (r *Rounds) lookingAt(repo string) *looking {
 	at, _ := r.looks.LoadOrStore(repo, &looking{odd: map[string]int{}})
 	return at.(*looking)
@@ -552,8 +572,11 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		return
 	}
 	at.fails = 0
-	if !p.Seen && !p.New { // what was pushed before anybody looked is nobody's round
-		p.Heads = heads
+	if !p.Seen && !p.New {
+		p.Heads = before(heads, main)
+		if off { // an agent can have pushed the others: they stay new until the rounds run
+			heads = p.Heads
+		}
 	}
 	for _, branch := range slices.Sorted(maps.Keys(heads)) {
 		commit := heads[branch]

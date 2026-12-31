@@ -29,12 +29,16 @@ deleted is in none of these. It is also the same for both databases. One daemon 
 | A file that the installation mounts, `AGENITY_OWN_SECRET_FILE` (on OpenOva out of OpenBao, by the Secrets Store driver) | A server | Copies of the state from before can be opened by whoever has both, until they end |
 | OpenBao itself, when Agenity was given one (`internal/keychain`) | A server | Destroys the secret: every copy is unreadable at once |
 | The keyring of the system (macOS, the Secret Service of Linux) | One's own computer | The same |
-| A file in the folder for settings of the user, which is not in the state folder | A computer without a keyring | The same, but a copy of the whole disk has both |
+| A file in the folder for settings of the user, which is not in the state folder and stays when the program is updated | A computer without a keyring | The same, but a copy of the whole disk has both |
 
 The key of a person is random. It lies in their folder, locked with one that is made from this secret (HKDF-SHA256). So it can be locked with another secret without anything else being written
 again: that happens by itself when nothing protected it until now, or when the installation names a place. **When none of these places is there** (a Pod without the setting, whose only disk is the state), the
 secret lies beside the state. It works as before, for what was kept lay open until now, but Agenity does not call it protected: the page says that whoever has a copy of the folder can read it, and
 what the installation can set. A secret that is gone or does not fit changes nothing: the place stays closed, the page says why, and no new key is made over the old things.
+
+**The folder for settings does not count in a container whose home is new with each one** while the state is kept: a key there would be gone at the next update, and with it all that it opens. Agenity
+sees that in the file systems it runs on, by the same rule as in [0040](0040-an-agent-without-a-repository-has-a-folder-of-its-own.md). A key that a version before had put there moves beside the state as long as it is there.
+When it went with its container, nothing can bring it back, and only then a new folder begins: the old one is put aside as it is, the page says since when, and "Forget all" deletes it too.
 
 **What this does not protect against,** and the page says it: the program must open it to use it, so whoever rules the running computer can read it. An agent without a container of its
 own runs as the same user. What goes to a model, its maker reads. And where several people use one Agenity, each of them can open the terminal of an agent, which shows what its program prints (open in 0029).

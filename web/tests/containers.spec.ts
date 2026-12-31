@@ -31,30 +31,29 @@ async function open(page: Page, theme: 'dark' | 'light', view = '') {
   await expect(bar(page)).toBeVisible();
 }
 const asks = (page: Page) => page.getByTestId('sign-in-there');
-const WORK = 'Sign in once more for ann@example.org, then its agents get containers of their own.';
-const SPARE = 'Sign in once more for Spare, then its agents get containers of their own.';
+const WORK = 'Agents on ann@example.org share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.';
+const SPARE = 'Agents on Spare share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.';
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
-  test(`the page asks once for each account, and the answer is a sign-in in the cluster, ${size.width} wide`, async ({ page }, info) => {
+  test(`the settings ask once for each account, and the answer is a sign-in in the cluster, ${size.width} wide`, async ({ page }, info) => {
     await page.setViewportSize(size);
     await open(page, theme);
-    // On the first page only for an account that agents work on.
-    await expect(asks(page)).toHaveCount(1);
-    await expect(asks(page)).toContainText(WORK);
-    await expect(asks(page).getByRole('button')).toBeInViewport({ ratio: 1 });
-    expect(await wide(page)).toBeLessThanOrEqual(0);
-    expect(await paleTexts(page, '[data-testid="sign-in-there"]')).toEqual([]);
-    await page.screenshot({ path: info.outputPath('first-page.png') });
+    // Its agents work, so nothing above the page and nothing on Home asks.
+    await expect(page.locator('#content')).toContainText('For you');
+    await page.waitForTimeout(500);
+    await expect(asks(page)).toHaveCount(0);
 
     await openSettings(page, 'Accounts');
     const settings = theSettings(page);
     await expect(settings.getByTestId('sign-in-there')).toHaveText([new RegExp(WORK.replaceAll('.', '\\.')), new RegExp(SPARE.replaceAll('.', '\\.'))]);
     await settings.getByTestId('sign-in-there').first().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath('settings.png') });
+    expect(await paleTexts(page, '[data-testid="sign-in-there"]')).toEqual([]);
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`share-settings-${size.width}-${theme}.png`) });
 
     // A wrong code changes nothing. The right one takes the question away, in both places.
-    await settings.getByRole('button', { name: 'Sign in for ann@example.org' }).click();
+    await settings.getByRole('button', { name: 'Sign in with Claude for ann@example.org' }).click();
     await expect(signInWindow(page)).toContainText('Sign in to Claude in your cluster');
     await expect(signInWindow(page)).toContainText('This window runs in a small container of your cluster');
     await page.screenshot({ path: info.outputPath('window.png') });
@@ -69,6 +68,40 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await place(page, 'Home').click();
     await expect(asks(page)).toHaveCount(0);
     expect(api.claude, 'the account here is as it was').toEqual([{ id: 'work', label: 'ann@example.org' }, { id: 'spare', label: 'Spare' }]);
+  });
+}
+
+// ada worked there until its sign-in ended, and its new container waits for one: the daemon says both of it.
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const) {
+  test(`only an agent that does nothing before the sign-in is said on Home, under "For you", ${width} ${theme}`, async ({ page }, info) => {
+    api.asksThere[0].waits = ['ada'];
+    api.sessions = ['boss', 'ada', 'cem'].map((name) => agent(name, { team: 'shop', claude_account: 'work', ...(name === 'boss' && { role: 'orchestrator' }), ...(name === 'ada' && { where: 'cluster', far: { place: 'Our cluster', state: 'sign_in' }, halt: { kind: 'sign_in' } }) }));
+    api.home.shop = { says: 'It goes on.', lead: 'boss', proven: 1, of: 2, work: [], news: [], rest: [{ who: 'ada', team: 'shop', why: 'halted', halt: 'sign_in' }] };
+    api.home.blog = { says: 'It goes on.', lead: 'dora', proven: 1, of: 2, work: [], news: [] };
+    api.sessions.push(agent('dora', { team: 'blog', role: 'orchestrator' }));
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, theme, '?project=shop');
+    const you = page.getByRole('region', { name: 'For you' });
+    await expect(you.getByTestId('sign-in-there')).toContainText('ann@example.org: ada waits until you sign in with Claude in your cluster, once.');
+    await expect(asks(page), 'and nowhere else, also not above the page').toHaveCount(1);
+    await expect(you, 'it is said once').not.toContainText('cannot go on');
+    await expect(page.locator('.notice'), 'no line above the page').toHaveCount(0);
+    await expect(you).not.toContainText('Nothing waits for you');
+    expect(await paleTexts(page, '[data-testid="sign-in-there"]')).toEqual([]);
+    expect(await wide(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`share-home-${width}-${theme}.png`) });
+    await page.goto(api.url + '/app/?project=blog');
+    await expect(you).toContainText('Nothing waits for you');
+    await expect(asks(page), 'the other project has nothing to do with it').toHaveCount(0);
+
+    await page.goto(api.url + '/app/?project=shop');
+    await you.getByRole('button', { name: 'Sign in with Claude for ann@example.org' }).click();
+    await expect(signInWindow(page)).toContainText('Sign in to Claude in your cluster');
+    api.home.shop.rest = [];
+    await typesCode(page, 'good');
+    await expect(signInWindow(page)).toHaveCount(0);
+    changes('ada', { halt: undefined, far: { place: 'Our cluster', state: 'runs' } });
+    await expect(asks(page)).toHaveCount(0);
   });
 }
 

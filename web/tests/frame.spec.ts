@@ -657,6 +657,18 @@ test('who goes back finds a long page as far down as they left it', async ({ pag
   await expect(page.getByTestId('agent').first()).toBeInViewport();
 });
 
+test('under Team the chosen project stands first and in sight, however many there are', async ({ page }, info) => {
+  const name = (i: number) => `team-${String(i).padStart(2, '0')}`, all = Array.from({ length: 14 }, (_, i) => name(i));
+  api.sessions = all.map((team, i) => agent(`a${i}`, { team }));
+  await open(page, { phone: true, to: '?project=team-13#/team' });
+  const names = page.locator('[data-place="team"] .agents section h2');
+  await expect(names).toHaveText(['team-13', ...all.slice(0, 13)]);
+  await expect(names.first()).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('team-chosen-390.png') });
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await page.screenshot({ path: info.outputPath('team-chosen-1360.png') });
+});
+
 test('new work is for the project that one is in, and never for another one', async ({ page }) => {
   const github = { id: 'github-ada', kind: 'github', repo_url: 'https://github.com', login: 'ada', display_name: 'ada at github.com', registered_at: '2026-01-01T00:00:00Z' };
   api.providers = [{ ...github, id: 'github-bob', login: 'bob', display_name: 'bob at github.com' }, github];

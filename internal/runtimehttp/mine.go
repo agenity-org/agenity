@@ -109,7 +109,11 @@ func (s *Server) mineAll(w http.ResponseWriter, r *http.Request) {
 	for i, t := range all {
 		things[i] = s.asThing(r.Context(), t)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"things": things, "place": place, "off": off, "shared": s.rt.SharedBy(who), "several": len(s.everybody()) > 1})
+	answer := map[string]any{"things": things, "place": place, "off": off, "shared": s.rt.SharedBy(who), "several": len(s.everybody()) > 1}
+	if lost := s.rt.Own().Lost(who); !lost.IsZero() {
+		answer["lost"] = lost
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 func (s *Server) mineSearch(w http.ResponseWriter, r *http.Request) {

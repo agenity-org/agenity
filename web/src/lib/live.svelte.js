@@ -21,7 +21,7 @@ const { signInAgain: SIGN_IN_AGAIN, noAccess: NO_ACCESS } = w.works.page;
 
 let sessions = $state.raw([]), teams = $state.raw([]), memberships = $state.raw([]), events = $state.raw([]);
 let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
-let asksThere = $state.raw([]); // the accounts of agents that nobody has signed in to in the cluster
+let asksThere = $state.raw([]); // the accounts with agents that do nothing before somebody has signed in to them in the cluster
 let version = $state('');
 // Whether the daemon takes a token. It says so itself on /healthz, null until then.
 // A 401 would not tell: a sign-in gate in front of a daemon without one sends it too.
@@ -31,6 +31,8 @@ let needLogin = $state(false), loginError = $state('');
 let comesIn = $state.raw(null); // the link that lets somebody in, with which the page was opened
 let closed = $state.raw(null); // { why, out }: the daemon itself does not let this person in
 let refused = $state(''); // what to do when a gate in front refuses, in the middle
+let gate = $state(''); // whom a gate in front lets in, as oauth2-proxy says it with each answer (GAP-Auth); '' where there is none
+let left = $state(false); // the person has signed out at that gate
 let rebuilds = $state(0); // how often it let in again: what it had cut off begins anew
 // Two questions in a row without an answer: then what the page shows is no longer known.
 // A gate in front that refuses did answer.
@@ -50,7 +52,7 @@ export const live = {
   get teams() { return teams; }, get memberships() { return memberships; }, get events() { return events; },
   get memoryLow() { return memoryLow; }, get asksThere() { return asksThere; }, get version() { return version; },
   get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
-  get comesIn() { return comesIn; }, get closed() { return closed; },
+  get comesIn() { return comesIn; }, get closed() { return closed; }, get gate() { return gate; }, get left() { return left; },
   get refused() { return refused; }, get rebuilds() { return rebuilds; }, get silent() { return silent; },
   /** While it does not answer: when it answered last. */
   get since() { return line.cut ? line.at : since; },
@@ -83,7 +85,9 @@ export async function refresh() {
     const read = async (path) => {
       const r = await fetch(API + path, { redirect: 'manual', signal: stop.signal });
       if (r.type === 'opaqueredirect') return fetch(API + path).then((on) => (on.ok ? on.json() : Promise.reject())).catch(() => Promise.reject({ status: 401 }));
-      return r.status === 401 || r.status === 403 || r.status >= 502 ? Promise.reject(r) : r.json(); // 502 and up: a gate in front of nothing
+      if (r.status === 401 || r.status === 403 || r.status >= 502) return Promise.reject(r); // 502 and up: a gate in front of nothing
+      gate = r.headers.get('gap-auth') ?? '';
+      return r.json();
     };
     const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
     if (misses > 1 && !evStream) startEventStream(); // it had given up
@@ -106,7 +110,7 @@ export async function refresh() {
     registerRoster([...(s.sessions || [])].sort(byAge).map((x) => x.name));
     sessions = s.sessions || [];
     memoryLow = s.memory_is_low || '';
-    asksThere = (s.sign_ins_there || []).filter((a) => a.agents?.length);
+    asksThere = (s.sign_ins_there || []).filter((a) => a.waits?.length);
     if (sessions.length) noneSince = 0;
     else if (!noneSince) noneSince = first ? 1 : Date.now();
     none = noneSince > 0 && Date.now() - noneSince > 15000;
@@ -264,13 +268,22 @@ export async function signIn(t) {
 }
 /** Who came in with a link has a session, which ends when they sign out. They need another link to come back. */
 export const hasSession = () => people().how === 'link' && !people().token;
-export function signOut() {
+/** Signs out. Where a gate lets people in, its session ends: that of the place where they signed in does not, and the page says so. Returns why it did not work. */
+export async function signOut() {
+  if (gate) {
+    stopLiveLoop(); // an answer that is under way could bring the session back
+    // Where it leads to is a page behind the gate, which would sign in again without a question. So nobody follows it.
+    const r = await fetch('/oauth2/sign_out', { redirect: 'manual' }).catch(() => null);
+    if (r?.type !== 'opaqueredirect') { startLiveLoop(); return w.people.stillIn; }
+    left = true;
+  }
   if (hasSession()) fetch(`${API}/people/sign-out`, { method: 'POST' }).catch(() => {}); // it still goes out with the token
   keepToken('');
   stopLiveLoop();
   throwAllAway();
   forgets();
-  needLogin = true;
+  needLogin = !left;
+  return '';
 }
 /** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */
 export function cameIn(token) {

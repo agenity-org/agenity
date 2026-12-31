@@ -1,8 +1,11 @@
 package memory
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"errors"
+	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -103,20 +106,45 @@ func exam(t testing.TB, k *Keeper, who Reader, questions map[string]string) (fir
 	return first, amongFive
 }
 
-func TestExamOverOurOwnDecisions(t *testing.T) {
-	const from = "../../docs/adr"
-	files := map[string]string{}
-	all, err := os.ReadDir(from)
+// ourDecisions are docs/adr as they were on 31 December 2026, packed. The exam measures the search and not our texts:
+// over the texts of today a new sentence in one record moved the ranks of the others.
+func ourDecisions(t *testing.T) map[string]string {
+	t.Helper()
+	packed, err := os.Open("testdata/decisions.tar.gz")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range all {
-		text, err := os.ReadFile(filepath.Join(from, f.Name()))
+	defer packed.Close()
+	open, err := gzip.NewReader(packed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for all := tar.NewReader(open); ; {
+		one, err := all.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		files["docs/adr/"+f.Name()] = string(text)
+		if one.Typeflag != tar.TypeReg {
+			continue
+		}
+		text, err := io.ReadAll(all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[one.Name] = string(text)
 	}
+	if len(files) != 49 {
+		t.Fatalf("%d decisions, want 49", len(files))
+	}
+	return files
+}
+
+func TestExamOverOurOwnDecisions(t *testing.T) {
+	files := ourDecisions(t)
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
 		r.commit("docs: decisions", files)

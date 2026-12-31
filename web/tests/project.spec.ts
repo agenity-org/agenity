@@ -82,6 +82,20 @@ test('a phone counts from the tickets where Agenity gives no course', () => {
   expect(costs([{ usd_used: 2, worth_usd: 10, tokens: 60 }, { usd_used: 1 }], 13)).toEqual({ paid: 3, worth: 10, tokens: 60, all: 13, each: 1, tokensEach: 60 / 13 });
 });
 
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const) test(`who does what is said in words, ${width} wide, ${theme}`, async ({ page }, info) => {
+  team();
+  await page.setViewportSize({ width, height: 860 });
+  await open(page, theme);
+  const who = page.getByTestId('who');
+  await expect(who.getByRole('heading', { level: 3 })).toHaveText('Who does what');
+  await expect(who.getByRole('row', { name: /^Frontend Developer/ }).getByRole('cell')).toHaveText([/^\s*$/, /^answers for it\s+does it\s*$/, /^is asked\s*$/, /^is told\s*$/]);
+  await expect(who).not.toContainText(/RACI|letters/);
+  expect(await who.locator('td *').evaluateAll((all) => all.map((e) => e.textContent!.trim()).filter((text) => /^[RACI]+$/.test(text)))).toEqual([]);
+  await who.scrollIntoViewIfNeeded();
+  await who.screenshot({ path: info.outputPath(`who-${width}-${theme}.png`) });
+  expect(await paleTexts(page, '[data-testid="who"]')).toEqual([]);
+});
+
 for (const theme of ['light', 'dark']) {
   test(`a project shows who does what, and its charts (${theme})`, async ({ page }, info) => {
     team();
@@ -94,8 +108,9 @@ for (const theme of ['light', 'dark']) {
     for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
     const raci = page.getByTestId('raci');
     await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /Tech Lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
-    await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText('has the last word and does the work');
-    await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', /has the last word/, /does the work/, /hears about it afterwards/]);
+    await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText(/answers for it\s+does it/);
+    await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', 'answers for it', 'does it', 'is told']);
+    await expect(project(page), 'no word that needs a legend').not.toContainText(/RACI|What the letters mean/);
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
 
@@ -209,7 +224,7 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   api.board.cards = TICKETS.filter((t) => !(t as any).dropped).map((t) => onBoard(t.number, t.title, { completed: 'proven', backlog: 'ready', 'in-progress': 'work' }[t.column] ?? t.column, { points: t.points }));
   await open(page);
   await expect(page.getByTestId('who')).toContainText('1 of 3 agents is at work.');
-  await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
+  await expect(project(page).getByRole('heading', { name: 'Who does what', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('counts.png') });
   builder.idle_seconds = 60;
   await expect(page.getByTestId('who')).toContainText('0 of 3 agents are at work.');
@@ -225,7 +240,7 @@ test('it counts who works and what is done, and the Board counts the same', asyn
 test('what was left undone stands there in one line, and only then', async ({ page }) => {
   team();
   await open(page);
-  await expect(project(page).getByRole('heading', { name: 'Who does what (RACI)' })).toBeVisible();
+  await expect(project(page).getByRole('heading', { name: 'Who does what', exact: true })).toBeVisible();
   await expect(project(page).locator('.undone')).toHaveCount(0);
   api.progress.shop.undone = ['ticket', 'sent'];
   await page.reload();

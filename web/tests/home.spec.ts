@@ -1001,3 +1001,36 @@ test('while somebody writes on a phone Home stays as it is', async ({ page }) =>
   await expect(page.getByRole('navigation', { name: 'Agenity' })).toBeHidden();
   await expect(far).toBeVisible();
 });
+
+// Two notices of a project that nobody looked at took a third of a phone. Each stands with its own project, and over the others there is one line.
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const) test(`what waits in other projects is one line, and leads there, ${width} wide, ${theme}`, async ({ page }, info) => {
+  const plan = { goal: 'x', how: 'One writes, I look at it.', state: 'approved', at: '2026-12-31T08:00:00Z' };
+  api.sessions = [agent('ann', { team: 'shop', plan: { goal: 'x' } }), agent('cem', { team: 'blog', plan, stat_sheet: { token_budget_usd: 0.1 }, spent: { usd: 0.1 } }), agent('eva', { team: 'band', plan: { ...plan, state: 'waits' } })];
+  api.home.blog = { ...api.home.shop, lead: 'cem', work: [] };
+  api.home.band = { ...api.home.shop, lead: 'eva', work: [] };
+  await keeps(page, { 'chepherd-theme': theme });
+  await page.setViewportSize({ width, height: width === 390 ? 780 : 860 });
+  const whole = page.getByTestId('money-line').or(page.getByTestId('plan-line')).or(page.getByTestId('plan-begun')), line = page.getByTestId('elsewhere-line');
+  for (const at of ['/app/?project=shop#/', '/app/#/', '/app/#/team']) {
+    await open(page, at);
+    await expect(line).toHaveText(at.includes('shop') ? /^\s*2 agents of other projects need you\.\s*Show\s*$/ : /^\s*2 agents need you\.\s*Show\s*$/);
+    await expect(whole).toHaveCount(0);
+    expect((await line.boundingBox())!.height, 'one line').toBeLessThan(50);
+    expect(await paleTexts(page, '[data-testid="elsewhere-line"]')).toEqual([]);
+    await fits(page);
+    await page.screenshot({ path: info.outputPath(`elsewhere-${at.includes('shop') ? 'other' : at.endsWith('team') ? 'team' : 'all'}-${width}-${theme}.png`) });
+  }
+  await line.getByRole('button', { name: 'Show' }).click();
+  const who = page.getByRole('dialog', { name: 'Who needs you' });
+  await expect(who.getByRole('listitem')).toHaveText([/cem · blog\s*needs more money\./, /eva · band\s*has a plan\./]);
+  await who.getByRole('button', { name: /blog/ }).click();
+  await expect(page).toHaveURL(/project=blog#\/$/);
+  await expect(page.getByTestId('money-line')).toContainText('has used its $0.10 and waits.');
+  await expect(page.getByTestId('plan-begun')).toBeVisible();
+  await expect(line).toHaveText(/eva · band has a plan\.\s*Show/);
+  await page.screenshot({ path: info.outputPath(`elsewhere-own-${width}-${theme}.png`) });
+  await line.getByRole('button', { name: 'Show' }).click();
+  await expect(page).toHaveURL(/project=band#\/$/);
+  await expect(page.getByTestId('plan-line')).toHaveCount(1);
+  await expect(line).toHaveText(/cem · blog needs more money\.\s*Show/);
+});

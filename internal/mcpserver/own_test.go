@@ -76,7 +76,7 @@ func TestWhatThePersonWantsGoesAlong(t *testing.T) {
 	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mine := own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret))
+	mine := own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret, func(string) bool { return false }))
 	rt.KeepOwn(mine)
 	said := map[string][]runtime.SaidByPerson{}
 	news := 0
@@ -223,7 +223,7 @@ func TestAPasswordGoesToNobody(t *testing.T) {
 	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mine := own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret))
+	mine := own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret, func(string) bool { return false }))
 	rt.KeepOwn(mine)
 	news := 0
 	said := []runtime.SaidByPerson{
@@ -283,7 +283,7 @@ func TestTheCardLiesNowhere(t *testing.T) {
 	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mine := own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret))
+	mine := own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret, func(string) bool { return false }))
 	if _, err := mine.Note("", own.Thing{Text: "Always write heliotrope.", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestTheCardLiesNowhere(t *testing.T) {
 	if err := os.WriteFile(secret, []byte(strings.Repeat("x", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rt.KeepOwn(own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret)))
+	rt.KeepOwn(own.Open(rt.StateDir(), own.Places(rt.StateDir(), secret, func(string) bool { return false })))
 	if err := rt.Stop("ada"); err != nil {
 		t.Fatal(err)
 	}

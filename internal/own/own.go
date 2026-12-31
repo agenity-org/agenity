@@ -356,7 +356,8 @@ func (o *Own) ForgetAll(person string) (*Receipt, error) {
 	defer o.mu.Unlock()
 	dir := filepath.Join(o.dir, folderOf(person))
 	v, err := o.of(person)
-	if v == nil && err == nil {
+	lost := o.asides(person)
+	if v == nil && err == nil && len(lost) == 0 {
 		return nil, ErrNotThere
 	}
 	r := &Receipt{Stays: []string{InConversation, AtMaker}}
@@ -381,6 +382,9 @@ func (o *Own) ForgetAll(person string) (*Receipt, error) {
 	delete(o.open, person)
 	o.changes.Add(1)
 	err = errors.Join(gone(os.Remove(filepath.Join(dir, lockFile))), os.RemoveAll(dir), o.find.drops(person))
+	for _, l := range lost {
+		err = errors.Join(err, os.RemoveAll(l))
+	}
 	if err == nil && v != nil && v.isOff() { // who speaks off the record goes on doing so
 		if v, err = o.made(person); err == nil {
 			v.off = []span{{Begin: time.Now().UTC()}}
