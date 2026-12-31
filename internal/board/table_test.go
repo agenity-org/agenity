@@ -48,6 +48,24 @@ func TestWhatATicketSaysOfItsProof(t *testing.T) {
 	}
 }
 
+func TestATicketSaysWhatItNeeds(t *testing.T) {
+	for text, want := range map[string]bool{
+		"":                                       false,
+		"It needs: an oven.":                     false,
+		"This needs a door.":                     false,
+		"Needs:":                                 false,
+		"**Needs:**\n\nA door.":                  false,
+		"Needs: nothing":                         true,
+		"Now it is shut.\r\nNeeds: #3":           true,
+		"- **Needs:** #3, #7":                    true,
+		"Proven when: it opens\nneeds : the key": true,
+	} {
+		if got := SaysNeeds(text); got != want {
+			t.Errorf("%q says what it needs: %v", text, got)
+		}
+	}
+}
+
 func TestTheTypeOfATicket(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		b, ctx := open(t, h, h.Token), context.Background()

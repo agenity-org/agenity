@@ -74,7 +74,7 @@ func TestTheScoresAndTheirRules(t *testing.T) {
 	}
 	h := boardtest.New(t, "gitea")
 	h.Clock = func() time.Time { return time.Now().Add(-time.Hour) } // what changed a moment ago is not compared yet
-	h.Add(boardtest.Issue{Labels: []string{"points/3"}, Text: "Proven when: it rains."})
+	h.Add(boardtest.Issue{Labels: []string{"points/3"}, Text: "Needs: nothing\n\nProven when: it rains."})
 	h.Add(boardtest.Issue{})
 	s := scribe(t, h, nil)
 	for range 3 {
@@ -97,8 +97,8 @@ func TestTheScoresAndTheirRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	scores := s.Scores(h.Repo(), is, now)
-	if p := scores.Now[0].Parts; p[0].N != 1 || p[0].Of != 2 || p[1].N != 1 || !slices.Equal(p[0].Tickets, []int{2}) {
-		t.Errorf("one of two says when it is proven: %+v", p)
+	if p := scores.Now[0].Parts; p[0].N != 1 || p[0].Of != 2 || p[1].N != 1 || p[2].N != 1 || p[2].Of != 2 || !slices.Equal(p[0].Tickets, []int{2}) {
+		t.Errorf("one of two says when it is proven and what it needs: %+v", p)
 	}
 	if again := s.Scores(h.Repo(), is, now); &again.Now[0] != &scores.Now[0] {
 		t.Error("they were made again, and nothing is new")

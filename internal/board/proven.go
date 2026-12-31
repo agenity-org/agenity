@@ -18,6 +18,7 @@ var (
 	// Up to the next empty line. A person can also write it as a heading with the words below it.
 	provenLine = regexp.MustCompile(`(?im)^[ \t]*(?:[>*+-][ \t]+)?(?:#{1,6}[ \t]*)?[*_]{0,3}proven when\b[*_ \t]*(?::[*_]{0,3}|\n)[ \t]*\n?(.*(?:\n[ \t]*\S.*)*)`)
 	manySpaces = regexp.MustCompile(`\s+`)
+	needsLine  = regexp.MustCompile(`(?im)^[ \t]*(?:[>*+-][ \t]+)?(?:#{1,6}[ \t]*)?[*_]{0,3}needs[*_ \t]*:[*_ \t]*[^\s*_]`)
 )
 
 // ProvenWhen is what the text of a ticket says about its proof, "" when it says nothing.
@@ -29,6 +30,10 @@ func ProvenWhen(text string) string {
 	}
 	return inOneLine(found[1])
 }
+
+// SaysNeeds is whether the text of a ticket names what has to be there before the work can begin: "Needs: #3, #7", or
+// "Needs: nothing" (docs/adr/0047, point 8).
+func SaysNeeds(text string) bool { return needsLine.MatchString(lineEnds.Replace(text)) }
 
 func inOneLine(words string) string {
 	words = strings.TrimSpace(manySpaces.ReplaceAllString(words, " "))
