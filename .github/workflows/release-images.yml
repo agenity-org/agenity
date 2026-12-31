@@ -25,7 +25,9 @@ permissions:
 
 jobs:
   # The image of agents that run on another computer (docs/adr/0007): in a Pod of their own, or
-  # on ioGrid, whose computers have processors of both kinds.
+  # on ioGrid, whose computers have processors of both kinds. Its tools are an image of their own, by far the
+  # largest part, and made here only when they are not at the registry yet (docs/adr/0055). So a computer that has
+  # the last version fetches the program and not the tools.
   agent-image:
     strategy:
       matrix:
@@ -44,20 +46,41 @@ jobs:
         run: |
           tag=latest
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag=$GITHUB_REF_NAME; fi
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-agent:$tag-${{ matrix.arch }}" >> "$GITHUB_ENV"
-      - name: Build it
-        run: podman build --pull -f Dockerfile.agent -t "$IMAGE" .
+          package=ghcr.io/${GITHUB_REPOSITORY,,}-agent
+          before=$(git ls-remote --tags --refs --sort=-version:refname origin 'v*' | sed 's|.*/||' | grep -vx "$GITHUB_REF_NAME" | sed -n 1p)
+          {
+            echo "PACKAGE=$package"
+            echo "IMAGE=$package:$tag-${{ matrix.arch }}"
+            echo "BEFORE=$package:$before-${{ matrix.arch }}"
+          } >> "$GITHUB_ENV"
+      # Docker, podman, skopeo and cosign all read this one.
+      - name: Sign in to the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf %s "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: 'v2.4.1'
+      - name: Find its tools, or make them
+        env:
+          SIGNED: 'yes'
+        run: |
+          tools=$(scripts/agent-image.sh tools "$PACKAGE")
+          echo "TOOLS=$tools" >> "$GITHUB_ENV"
+      - name: Build it on them
+        run: scripts/agent-image.sh build "$TOOLS" "$IMAGE"
       - name: Ask the programs in it, as an agent finds them
         run: |
           podman run --rm --network none "$IMAGE" sh -c \
             'agenity version && agenity elsewhere --help && mise --version && claude --version && opencode --version && git --version && curl --version && grep disableRemoteControl /etc/claude-code/managed-settings.json'
-      - uses: redhat-actions/podman-login@v1
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push it
         run: podman push "$IMAGE"
+      # Red on main when the tools would be fetched again. A version is not held back by that: it is slower, not wrong.
+      - name: What does a computer fetch that has the version before?
+        continue-on-error: ${{ github.ref_type == 'tag' }}
+        shell: bash # with pipefail, or tee hides what is red
+        run: scripts/agent-image.sh cost "$IMAGE" "$TOOLS" "$BEFORE" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # One name for both kinds of processor.
   agent-image-both:

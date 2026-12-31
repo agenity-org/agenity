@@ -322,6 +322,11 @@ waits for. A conversation does not move between computers, so *Handoff* refuses 
 
 With its own settings the chart starts no agent. `compose.yaml` gives the daemon neither the machine's podman nor the agents' programs.
 
+**The image of the agents has two parts** ([ADR 0055](adr/0055-the-tools-of-the-agents-are-an-image-of-their-own.md)). The system and the
+programs of others are an image of their own at the registry, `tools-<month>-<sum of their text in Dockerfile.agent>-<processor>`, which a
+release makes only when it is not there. Agenity's program and its scripts, about 18 MB, lie on top of it, by its digest. So a computer that has
+one version fetches only those for the next. `scripts/agent-image.sh` does that; `Dockerfile.agent` alone gives the same image without it.
+
 ## 4. How a message travels
 
 ```mermaid
