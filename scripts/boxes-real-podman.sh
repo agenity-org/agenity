@@ -39,7 +39,7 @@ WORKDIR /home/agent
 LABEL org.agenity.box=1
 EOF
 podman build --quiet -t "$image" "$work" >/dev/null
-# The same with the real mise, which Agenity fetches as in Dockerfile.agent.
+# The same with the real mise, which Agenity fetches.
 cat >"$work/Dockerfile" <<EOF
 FROM $image
 USER root

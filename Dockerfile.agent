@@ -1,4 +1,19 @@
-# ─── stage 1: build chepherd binary ────────────────────────────────────────
+# The image that agents in containers run in. It has two parts, so that a new version of Agenity costs a computer
+# seconds and not minutes (docs/adr/0055):
+#
+#   tools     the system and the programs of others, by far the most of it. At the registry they are an image of
+#             their own, named by the month and by exactly the text of that part. scripts/agent-image.sh makes it
+#             only where it is not there yet.
+#   on top    Agenity's own program and its few scripts. Only this is new with each version.
+#
+# Built as it is, this file gives both at once, and needs no image of ours:
+#   podman build -f Dockerfile.agent -t chepherd-agent:latest .
+#
+# The trade: the system gets its repairs once a month, and not with each version, because whoever fetches them
+# fetches the tools again. When one cannot wait: start the workflow agent-tools, and then build the next version.
+# On your own computer the tools stay in the store of podman or docker; --pull --no-cache makes them anew.
+
+# ─── Agenity's program, for the part on top ────────────────────────────────
 # We bake chepherd into the agent image so claude-code can spawn the
 # MCP-bridge subprocess (`chepherd mcp --url ...`) without chepherd
 # having to bind-mount its own executable from the host (which doesn't
@@ -11,77 +26,37 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags '-s -w' -o /chepherd .
 
-# ─── stage 2: agent runtime ────────────────────────────────────────────────
-FROM ubuntu:22.04
-
-# The version that the start of the agents was tried with. The questions that
-# claude-code asks at its start change between versions: try a new one first.
-ARG CLAUDE_VERSION=2.1.357
-# Its settings change between versions too: internal/runtime/runtime.go, openCodeSettings.
-ARG OPENCODE_VERSION=2.6.7
-# So do its questions and settings: internal/runtime/codex.go, and codex in the register.
-ARG CODEX_VERSION=0.180.0
-# node 22: @qwen-code/qwen-code requires node>=22 (EBADENGINE on 20). gemini-cli,
-# copilot, claude-code, opencode all support 22 (LTS). (#741)
-ARG NODE_VERSION=22
+# ─── the tools ─────────────────────────────────────────────────────────────
+# Nothing from this folder goes in here: the registry's tools are built from this text alone, which is their name.
+# Comments do not count. What changes most often stands last, and each version right before its step: then a new
+# version of one program leaves the steps above it as they are, and a computer fetches only the rest.
+FROM ubuntu:22.04 AS tools
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV HOME=/home/agent
+# For the steps below only. What npm has fetched does not stay in the image.
+ARG npm_config_cache=/tmp/npm
 
-RUN apt-get update && apt-get install -y \
+# The upgrade brings the repairs that are newer than the image of Ubuntu.
+RUN apt-get update && apt-get upgrade -y && apt-get install -y \
     curl git ca-certificates gnupg \
     build-essential python3 python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
-# chepherd binary (for the MCP-bridge subprocess claude-code launches).
-COPY --from=chepherd-builder /chepherd /usr/local/bin/chepherd
-RUN ln -s chepherd /usr/local/bin/agenity
-
-# mise runs the commands of a project. Agenity itself fetches the version that it uses, and takes it
-# only with the right checksum (internal/delivery/mise.go).
-RUN HOME=/tmp/mise agenity mise --version \
- && install -m 755 /tmp/mise/.cache/agenity/mise-*/mise /usr/local/bin/mise && rm -rf /tmp/mise
+# mise runs the commands of a project. This is the version that Agenity itself fetches elsewhere, taken only with
+# the right checksum. Both stand in internal/delivery/mise.go too, and a test there compares them.
+ARG MISE_VERSION=2026.12.10
+RUN case "$(uname -m)" in \
+      x86_64) arch=x64 sum=00f2ca162da3c37aca3a479d23251f3e89710200827ba223d743405d0426a93f ;; \
+      aarch64) arch=arm64 sum=1e655f5f145789f076b2865b06b47a8f84db26ecc9449c9b864babf938a1957d ;; \
+      *) echo "there is no mise for $(uname -m)" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/mise.tar.gz "https://github.com/jdx/mise/releases/download/v$MISE_VERSION/mise-v$MISE_VERSION-linux-$arch-musl.tar.gz" \
+ && echo "$sum  /tmp/mise.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/mise.tar.gz -C /tmp \
+ && install -m 755 /tmp/mise/bin/mise /usr/local/bin/mise \
+ && rm -rf /tmp/mise /tmp/mise.tar.gz
 ENV AGENITY_MISE=/usr/local/bin/mise
-
-# Node.js
-RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \
-    && apt-get install -y nodejs \
-    && rm -rf /var/lib/apt/lists/*
-
-# claude-code. These settings go above all others. An agent in a container is reached through
-# Agenity and in no other way, so claude-code opens no way of its own (Remote Control).
-RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_VERSION} \
- && mkdir -p /etc/claude-code \
- && echo '{"disableRemoteControl": true}' > /etc/claude-code/managed-settings.json
-
-# qwen-code — npm pkg @qwen-code/qwen-code ships binary `qwen`, but the
-# agentcatalog slug expects /usr/local/bin/qwen-code. Pin + symlink to
-# reconcile binary↔catalog. (Old `qwen-code` pkg name was wrong; #741.)
-RUN npm install -g @qwen-code/qwen-code@0.18.1 \
- && ln -sf "$(command -v qwen)" /usr/local/bin/qwen-code
-
-# gemini-cli — npm pkg @google/gemini-cli ships binary `gemini`. Symlink
-# into /usr/local/bin to match the agentcatalog Binary path. (#741)
-RUN npm install -g @google/gemini-cli@0.46.0 \
- && ln -sf "$(command -v gemini)" /usr/local/bin/gemini
-
-# github copilot CLI — npm pkg @github/copilot ships binary `copilot`.
-# Symlink into /usr/local/bin to match the agentcatalog Binary path. (#741)
-RUN npm install -g @github/copilot@1.0.62 \
- && ln -sf "$(command -v copilot)" /usr/local/bin/copilot
-
-# opencode. npm fetches the program for every kind of Linux and its own installer takes the
-# one that runs here; the others, 775 MB, go again. It writes into its home at the first
-# start, so the try gets another one.
-RUN npm install -g @opencode/cli@${OPENCODE_VERSION} \
- && rm -rf "$(npm root -g)"/@opencode/cli/node_modules/@opencode/cli-* \
- && ln -sf "$(command -v opencode)" /usr/local/bin/opencode \
- && HOME=/tmp/try opencode --version && rm -rf /tmp/try
-
-# codex. Without its optional parts npm brings no program at all, so the try says it.
-RUN npm install -g @openai/codex@${CODEX_VERSION} \
- && ln -sf "$(command -v codex)" /usr/local/bin/codex \
- && HOME=/tmp/try codex --version && rm -rf /tmp/try
 
 # aider — lean single-request coding agent (pip pkg `aider-chat`, binary `aider`).
 # The agentcatalog Binary path is /usr/local/bin/aider. Unlike opencode, aider
@@ -93,6 +68,85 @@ RUN npm install -g @openai/codex@${CODEX_VERSION} \
 RUN pip3 install --no-cache-dir aider-chat \
  && test -x /usr/local/bin/aider
 
+# Node.js. node 22: @qwen-code/qwen-code requires node>=22 (EBADENGINE on 20). gemini-cli,
+# copilot, claude-code, opencode all support 22 (LTS). (#741)
+ARG NODE_VERSION=22
+RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - \
+    && apt-get install -y nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# qwen-code — npm pkg @qwen-code/qwen-code ships binary `qwen`, but the
+# agentcatalog slug expects /usr/local/bin/qwen-code. Pin + symlink to
+# reconcile binary↔catalog. (Old `qwen-code` pkg name was wrong; #741.)
+RUN npm install -g @qwen-code/qwen-code@0.18.1 \
+ && ln -sf "$(command -v qwen)" /usr/local/bin/qwen-code \
+ && rm -rf /tmp/npm
+
+# gemini-cli — npm pkg @google/gemini-cli ships binary `gemini`. Symlink
+# into /usr/local/bin to match the agentcatalog Binary path. (#741)
+RUN npm install -g @google/gemini-cli@0.46.0 \
+ && ln -sf "$(command -v gemini)" /usr/local/bin/gemini \
+ && rm -rf /tmp/npm
+
+# github copilot CLI — npm pkg @github/copilot ships binary `copilot`.
+# Symlink into /usr/local/bin to match the agentcatalog Binary path. (#741)
+RUN npm install -g @github/copilot@1.0.62 \
+ && ln -sf "$(command -v copilot)" /usr/local/bin/copilot \
+ && rm -rf /tmp/npm
+
+# opencode. npm fetches the program for every kind of Linux and its own installer takes the
+# one that runs here; the others, 775 MB, go again. It writes into its home at the first
+# start, so the try gets another one.
+# Its settings change between versions: internal/runtime/runtime.go, openCodeSettings.
+ARG OPENCODE_VERSION=2.6.7
+RUN npm install -g @opencode/cli@${OPENCODE_VERSION} \
+ && rm -rf "$(npm root -g)"/@opencode/cli/node_modules/@opencode/cli-* \
+ && ln -sf "$(command -v opencode)" /usr/local/bin/opencode \
+ && HOME=/tmp/try opencode --version && rm -rf /tmp/try /tmp/npm
+
+# codex. Without its optional parts npm brings no program at all, so the try says it.
+# Its questions and settings change between versions: internal/runtime/codex.go, and codex in the register.
+ARG CODEX_VERSION=0.180.0
+RUN npm install -g @openai/codex@${CODEX_VERSION} \
+ && ln -sf "$(command -v codex)" /usr/local/bin/codex \
+ && HOME=/tmp/try codex --version && rm -rf /tmp/try /tmp/npm
+
+# claude-code. These settings go above all others. An agent in a container is reached through
+# Agenity and in no other way, so claude-code opens no way of its own (Remote Control).
+# The version is the one that the start of the agents was tried with. The questions that
+# claude-code asks at its start change between versions: try a new one first.
+ARG CLAUDE_VERSION=2.1.357
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_VERSION} \
+ && mkdir -p /etc/claude-code \
+ && echo '{"disableRemoteControl": true}' > /etc/claude-code/managed-settings.json \
+ && rm -rf /tmp/npm
+
+# Non-root agent user (UID 1000) — required by chepherd's spawn contract.
+# Host UID 1000 in rootless Podman maps to container root; the actual
+# agent user inside is UID 1000 ≠ container root. All credentials and
+# state are provided through /run/secrets/ mounts owned via the U flag.
+# Its home is there before the user is, so that useradd puts no files of Ubuntu into it.
+RUN mkdir -p /home/agent/.claude/projects /run/secrets /home/agent/.local/bin \
+    && useradd -m -u 1000 -s /bin/bash agent \
+    && ln -sf /usr/bin/claude /home/agent/.local/bin/claude \
+    && chown -R agent:agent /home/agent
+# ↑ /home/agent/.local/bin/claude symlink quiets Claude Code 2.1.160+'s
+# self-doctor warning ("installMethod is native, but claude command not
+# found at /home/agent/.local/bin/claude"). The npm-global install lands
+# at /usr/bin/claude → symlink keeps both paths valid + the self-check
+# happy without changing the actual install method.
+
+# `agenity doctor` reads this. An image without it is from before 0.9.8.
+LABEL org.agenity.claude-code=$CLAUDE_VERSION
+
+# ─── on top: what is new with each version of Agenity ──────────────────────
+# Nothing is installed here, a test holds that. At the registry this line names the tools by their digest.
+FROM tools
+
+# chepherd binary (for the MCP-bridge subprocess claude-code launches).
+COPY --from=chepherd-builder /chepherd /usr/local/bin/chepherd
+RUN ln -s chepherd /usr/local/bin/agenity
+
 # lean-coder — chepherd-native ultra-lean MCP mesh agent. Pure-stdlib python3
 # (already installed). The free mesh node opencode/gemini/qwen/aider can't be.
 COPY --chmod=755 scripts/lean-coder.py /usr/local/bin/lean-coder
@@ -101,20 +155,6 @@ COPY --chmod=755 scripts/lean-coder.py /usr/local/bin/lean-coder
 # MCP-over-HTTP path, but runs a real tool loop (read_file/write_file/run_bash)
 # driven by the model's tool_calls — proven on free Cerebras/Groq/Gemini.
 COPY --chmod=755 scripts/tool-coder.py /usr/local/bin/tool-coder
-
-# Non-root agent user (UID 1000) — required by chepherd's spawn contract.
-# Host UID 1000 in rootless Podman maps to container root; the actual
-# agent user inside is UID 1000 ≠ container root. All credentials and
-# state are provided through /run/secrets/ mounts owned via the U flag.
-RUN useradd -m -u 1000 -s /bin/bash agent \
-    && mkdir -p /home/agent/.claude/projects /run/secrets /home/agent/.local/bin \
-    && ln -sf /usr/bin/claude /home/agent/.local/bin/claude \
-    && chown -R agent:agent /home/agent
-# ↑ /home/agent/.local/bin/claude symlink quiets Claude Code 2.1.160+'s
-# self-doctor warning ("installMethod is native, but claude command not
-# found at /home/agent/.local/bin/claude"). The npm-global install lands
-# at /usr/bin/claude → symlink keeps both paths valid + the self-check
-# happy without changing the actual install method.
 
 # Entrypoint: puts the sign-ins of the other programs, and what claude-code was told, where
 # each program reads it. The sign-in of claude-code itself lies in a mounted folder.
@@ -140,8 +180,6 @@ RUN chmod +x /usr/local/bin/agent-entrypoint \
 
 USER agent
 WORKDIR /home/agent
-# `agenity doctor` reads this. An image without it is from before 0.9.8.
-LABEL org.agenity.claude-code=$CLAUDE_VERSION
 # A round of checks can have a container of this image for itself (docs/adr/0039): its agenity knows
 # how, and mise is in it.
 LABEL org.agenity.box=1
