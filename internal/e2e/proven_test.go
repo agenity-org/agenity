@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,12 +26,13 @@ type shop struct {
 	*house
 	git *boardtest.Host
 	own map[string]string // the credential of each agent, as its programs have it
+	ago atomic.Int64      // how far the clock of the Git server is behind
 }
 
 func newShop(t *testing.T) *shop {
 	t.Helper()
-	s := &shop{newHouse(t, "state"), boardtest.New(t, "gitea"), map[string]string{}}
-	s.git.Clock = time.Now
+	s := &shop{house: newHouse(t, "state"), git: boardtest.New(t, "gitea"), own: map[string]string{}}
+	s.git.Clock = func() time.Time { return time.Now().Add(-time.Duration(s.ago.Load())) }
 	s.opens()
 	s.does(http.MethodPost, "/git-providers", fmt.Sprintf(`{"kind":"gitea","repo_url":%q,"token":%q}`, s.git.URL, s.git.Token), nil)
 	for _, name := range []string{"lead", "ann", "eyes"} {

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -419,7 +420,11 @@ func TestSomebodyIsAskedToLook(t *testing.T) {
 	if c := p.h.See(n).Comments; len(c) != 1 || !strings.HasPrefix(c[0], "**The person is asked to look.** whether the red") {
 		t.Errorf("the ticket says %q", c)
 	}
-	ok(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open", "check": "TestTheDoor"}, nil)
+	var did struct{ Note string }
+	ok(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open", "check": "TestTheDoor"}, &did)
+	if !strings.Contains(did.Note, "Nobody looked whether there is a check “TestTheDoor”") {
+		t.Errorf("no code is read here, and the answer says %q", did.Note)
+	}
 	if c := p.h.See(n).Comments; !strings.Contains(c[len(c)-1], "The check that holds it: TestTheDoor") {
 		t.Errorf("the ticket says %q", c)
 	}
@@ -499,6 +504,19 @@ func TestAChoreWaitsForADay(t *testing.T) {
 	n := p.made(map[string]any{"type": "chore"})
 	ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
 	fails(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw}, "is in since", "one day after it is in")
+}
+
+// A lead that builds a ticket itself does not choose an easier type for it once the work has begun.
+func TestWhoBuildsItDoesNotChangeItsType(t *testing.T) {
+	p := proving(t, "github")
+	for _, kind := range []string{"bug", ""} {
+		n := p.made(map[string]any{"type": kind, "agent": "", "column": "in-progress"})
+		p.stands("begun", n, ledger.InWork)
+		fails(t, p.lead, "write_ticket", map[string]any{"number": n, "type": "spike"}, "you do not change its type", "Nothing was changed")
+		ok(t, p.lead, "write_ticket", map[string]any{"number": n, "type": cmp.Or(kind, "story"), "comment": "The handle is new."}, nil)
+	}
+	n := p.made(map[string]any{"type": "bug", "column": "in-progress"}) // it is with somebody else
+	ok(t, p.lead, "write_ticket", map[string]any{"number": n, "type": "spike"}, nil)
 }
 
 // A lead that gives work away has not built it, in whatever order it does that. The log says who

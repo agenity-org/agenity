@@ -594,7 +594,8 @@ and an adapter for each kind of server. In which column a ticket stands is count
 Ready, In work, Waits for proof, Proven, Set aside. The labels at the server (`status/uat` and so on) and closing it there say what somebody did,
 and nobody proves a ticket by them.
 - Whoever built a ticket cannot prove it: `agenity.prove` takes the word of another agent or of the person, with what they saw
-  ([adr/0035](adr/0035-proven-poker-and-sprints.md)).
+  ([adr/0035](adr/0035-proven-poker-and-sprints.md)). What each type of ticket needs stands in `internal/ledger/proof.go`, and `internal/board/prove.go` looks up what a program can:
+  whether a check with that name stands in the code of the main branch, whether the tickets exist that a review names, whether another change went through a pipeline since then.
 - `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
   with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
   (`web/src/components/board`), with an address of its own. Both go by the name of the project, so a phone can read it.

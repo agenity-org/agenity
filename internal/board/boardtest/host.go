@@ -59,6 +59,8 @@ type Host struct {
 	// Guarded is a main branch that takes a change only through a pull request, see files.go.
 	Guarded bool
 
+	Code atomic.Pointer[http.Handler] // answers git, when a test has a repository to read
+
 	held   atomic.Value // see Hold
 	mu     sync.Mutex
 	issues []*Issue
@@ -199,6 +201,10 @@ var (
 )
 
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if code := h.Code.Load(); code != nil && (strings.HasSuffix(r.URL.Path, "/info/refs") || strings.HasSuffix(r.URL.Path, "/git-upload-pack")) {
+		(*code).ServeHTTP(w, r)
+		return
+	}
 	if until, holds := h.held.Load().(<-chan struct{}); holds && until != nil {
 		<-until
 	}

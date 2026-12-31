@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -219,7 +220,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			change.Title = &a.Title
 		}
 		if w.agent && s.Scribe != nil {
-			keep, no := s.beforeItIsProven(ctx, repo, issue, w, a.ProvenWhen, a.Text != "", a.Closed != nil && *a.Closed || a.Column == board.Done.ID)
+			keep, no := s.beforeItIsProven(ctx, repo, issue, w, a.ProvenWhen, a.Type, a.Text != "", a.Closed != nil && *a.Closed || a.Column == board.Done.ID)
 			if no != nil {
 				return nil, no
 			}
@@ -360,7 +361,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		{"moved to " + a.Column, a.Column != "" && a.Column != issue.Column, move},
 		{"estimated", a.Points != nil && *a.Points != issue.Points, estimate},
 		{"now of the type " + a.Type, a.Type != "" && a.Type != issue.Type, func() error {
-			s.Scribe.Did(repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketTyped, By: by})
+			s.Scribe.Did(repo, ledger.Event{Ticket: ticket.Number, Kind: ledger.TicketTyped, By: by, Data: ledger.Data{Type: a.Type}})
 			return b.Type(ctx, ticket.Number, a.Type)
 		}},
 		{"a comment added", a.Comment != "", func() error {
@@ -441,7 +442,7 @@ func (s *Server) isAWish(repo, text string, sized bool) []string {
 
 // beforeItIsProven is why an agent may not close a ticket, or change what proves it. keep is the
 // line about the proof that a new text has to have.
-func (s *Server) beforeItIsProven(ctx context.Context, repo string, issue board.Issue, w who, names *string, newText, closes bool) (keep string, no *rpcErr) {
+func (s *Server) beforeItIsProven(ctx context.Context, repo string, issue board.Issue, w who, names *string, kind string, newText, closes bool) (keep string, no *rpcErr) {
 	is, log, err := s.Scribe.Standing(ctx, repo, issue)
 	if err != nil {
 		return "", &rpcErr{Code: -32000, Message: err.Error()}
@@ -449,9 +450,13 @@ func (s *Server) beforeItIsProven(ctx context.Context, repo string, issue board.
 	if closes && !is.Proven {
 		return "", &rpcErr{Code: -32000, Message: fmt.Sprintf("Ticket #%d is not proven, so nobody calls it done yet: somebody who did not build it has to see it work. Hand it in with the column uat. When it is in, ask somebody with agenity.prove (number, by), and when they have seen it work it is closed by itself. If nobody wants it any more, say why with dropped. Nothing was changed.", issue.Number)}
 	}
-	builds := issue.Proven != "" && is.Started && (ledger.Built(ledger.Builders(log, issue.Number), s.rt.By(w.Name)) || s.rt.TicketHolders(repo)[issue.Number] == w.Name)
+	builds := is.Started && (ledger.Built(ledger.Builders(log, issue.Number), s.rt.By(w.Name)) || s.rt.TicketHolders(repo)[issue.Number] == w.Name)
 	switch {
 	case !builds:
+		return "", nil
+	case kind != "" && kind != cmp.Or(issue.Type, "story"):
+		return "", &rpcErr{Code: -32000, Message: fmt.Sprintf("You build ticket #%d, and the work has begun, so you do not change its type: that says what proves it. If it is wrong, ask the person or another one who leads. Nothing was changed.", issue.Number)}
+	case issue.Proven == "":
 		return "", nil
 	case names != nil && strings.TrimSpace(*names) != issue.Proven:
 		return "", &rpcErr{Code: -32000, Message: fmt.Sprintf("You build ticket #%d, and the work has begun, so you do not change when it is proven: it says “%s”. If that is wrong, ask the person or another one who leads. Nothing was changed.", issue.Number, issue.Proven)}

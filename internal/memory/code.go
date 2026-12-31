@@ -81,6 +81,48 @@ func (k *Keeper) Code(ctx context.Context, project, text string, most int) ([]Co
 	return files, err
 }
 
+// Named says whether something in the code of the newest commit is called by one of these names: a file, or words in
+// one. What the copy does not have can have come a minute ago, so it is brought up to date before the answer is no.
+func (k *Keeper) Named(ctx context.Context, project string, names []string) (bool, error) {
+	_, dir, commit := k.of(project).now()
+	if commit != "" {
+		if is, err := (repository{dir}).named(ctx, commit, names); is || err != nil {
+			return is, err
+		}
+	}
+	dir, newest, err := k.o.Mirror(ctx, project)
+	if err != nil || newest == "" || newest == commit {
+		return false, err
+	}
+	return repository{dir}.named(ctx, newest, names)
+}
+
+func (r repository) named(ctx context.Context, commit string, names []string) (bool, error) {
+	files, err := r.files(ctx, commit)
+	if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if isCode(f.name) && slices.ContainsFunc(names, func(n string) bool { return f.name == n || strings.HasSuffix(f.name, "/"+n) }) {
+			return true, nil
+		}
+	}
+	args := []string{"grep", "-I", "-F", "-l", "-z"}
+	for _, n := range names {
+		args = append(args, "-e", n)
+	}
+	out, err := r.git(ctx, nil, append(args, commit, "--")...)
+	if exit := (*exec.ExitError)(nil); err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+		return false, err
+	}
+	for name := range strings.SplitSeq(string(out), "\x00") {
+		if name = strings.TrimPrefix(name, commit+":"); name != "" && isCode(name) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // codeWords are the words of a text that can stand in code: names first, then long ones.
 func codeWords(text string) (all []string) {
 	is := map[string]bool{}
