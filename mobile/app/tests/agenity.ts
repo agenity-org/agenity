@@ -178,7 +178,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           Object.assign(it, 'team' in given ? holds : {}, given.text ? { text: given.text } : {}, { changed: new Date().toISOString() });
           return json(r, 200, it);
         }
-        if (what === 'teams' && part === 'course' && !state.old) return json(r, 200, state.courses[name] ?? { cards: [], days: [] });
+        if (what === 'teams' && part === 'course' && !state.old) { const is = state.courses[name] ?? { cards: [], days: [] }; return json(r, 200, typeof is === 'function' ? is(url.searchParams.get('since') ?? '') : is); }
         if (what === 'teams' && part === 'waited' && state.waited) return json(r, 200, state.waited);
         if (what === 'teams' && path.includes('/pictures/')) { const is = state.pictures; r.writeHead(is ? 200 : 404, { 'content-type': is ? 'image/png' : 'text/plain' }); return r.end(is ? readFileSync(join(__dirname, '../assets/icon.png')) : '404 page not found'); }
         if (what === 'teams' && part === 'tickets' && state.sheets[path.split('/').at(-1)!]) return json(r, 200, state.sheets[path.split('/').at(-1)!]);

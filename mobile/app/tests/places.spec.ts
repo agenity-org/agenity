@@ -240,8 +240,8 @@ test('why nobody can say when it is done, and no old date after a cold start', a
   await expect(page.getByTestId('end')).toHaveCount(0);
   await page.waitForTimeout(1300);
   await page.addInitScript(([likely, safe]) => { // the app writes down what it knows when it goes away, so this comes after it
-    const last = JSON.parse(localStorage.getItem('last courses')!), is = JSON.parse(last.bookshop.text);
-    is.when = { likely, safe, held: 17, of: 20 }; last.bookshop.text = JSON.stringify(is); localStorage.setItem('last courses', JSON.stringify(last));
+    const last = JSON.parse(localStorage.getItem('last courses')!), part = last.bookshop.parts[0], is = JSON.parse(part.text);
+    is.when = { likely, safe, held: 17, of: 20 }; part.text = JSON.stringify(is); localStorage.setItem('last courses', JSON.stringify(last));
   }, [time(-1, 5).toISOString(), time(2, 5).toISOString()]);
   agenity.away(true);
   await page.reload();

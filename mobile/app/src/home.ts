@@ -11,7 +11,7 @@ export type Item = {
   id: string; kind: string; team: string; from: string; text: string; ticket?: number; repo?: string; at: string;
   how?: string; why?: string; choices?: string[]; meanwhile?: string; files?: { name: string; size?: number }[]; where?: string;
 };
-export type Short = { name: string; lead?: string; says: string; for_you: number; at_work: number; to_look_at: number; proven: number; of: number; unit: 'points' | 'tickets' };
+export type Short = { name: string; lead?: string; says: string; for_you: number; at_work: number; to_look_at: number; proven: number; of: number; unit: 'points' | 'tickets'; /** What was left from the first moment until this one, at even distances. */ left?: number[] };
 export type Works = { name: string; team: string; lead?: boolean; model?: string; ticket?: Ticket; since?: string; step?: string; at?: string };
 export type News = { id: string; kind: string; team: string; by?: string; text: string; said?: string; at: string; ticket?: Ticket };
 export type Home = Short & {

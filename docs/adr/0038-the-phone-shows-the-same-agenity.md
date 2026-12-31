@@ -142,6 +142,13 @@ from. Three things are the phone's own:
 
 Who opens the app in a conversation came from nowhere, and then nothing is sent. An Agenity from before that does not read the field.
 
+**19. After the first time the app asks only for what is new in a course** ([0037](0037-every-moment-of-a-project.md), point 14). It uses the function of the
+page (`web/src/lib/course.js`). The page forgets a course when it is closed, but the app writes it down, so that it stands at the next start without a network. It
+writes down what came: all of it once, and each part after that, and puts them together at the start with the same function. So nothing on the phone has a form of its own.
+A part in which nothing had happened is replaced by the next one. Once there are 24 parts, the app asks for what is new since the first,
+which is one part again, and asks for all only when that would be as much. Agenity decides whether a mark still holds: after another time zone, a new counting or something learned
+late it gives all of it. One without marks gives all of it each time, as before.
+
 ## What we decided against
 
 | Instead | Why not |
