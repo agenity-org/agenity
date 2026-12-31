@@ -37,7 +37,7 @@ func (s *Server) repoOf(team string) (repo string, names []string) {
 // is what the log knows, so it does not wait for the Git server; when there is news, the stream of events
 // says "course". ?zone= says where a day ends.
 func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string) {
-	repo, _ := s.repoOf(team)
+	repo, names := s.repoOf(team)
 	answer := struct {
 		Repo   string       `json:"repo,omitempty"`
 		Server string       `json:"server,omitempty"` // as a person calls it
@@ -45,8 +45,9 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		AsOf   *time.Time   `json:"as_of,omitempty"`  // and when it did the last time
 		Cards  []card       `json:"cards"`
 		When   *ledger.When `json:"when,omitempty"` // when it is done, as far as that can be said
+		Alone  []alone      `json:"alone"`          // in work, and nobody works on them
 		*ledger.State
-	}{Repo: repo, Cards: []card{}}
+	}{Repo: repo, Cards: []card{}, Alone: []alone{}}
 	if repo != "" {
 		now := time.Now().In(zone(r))
 		is, err := s.Scribe.Known(r.Context(), repo, false, now)
@@ -58,7 +59,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 			answer.Server = b.Server
 		}
 		end := s.Scribe.End(repo, is, now)
-		answer.When = &end
+		answer.When, answer.Alone = &end, s.leftAlone(r.Context(), runtime.RepoAddress(repo), names, is.State, now)
 		if answer.Error, answer.State = is.Said, &is.State; is.Said != "" && !is.AsOf.IsZero() {
 			answer.AsOf = &is.AsOf
 		}
@@ -97,9 +98,16 @@ func writePacked(w http.ResponseWriter, r *http.Request, v any) {
 	_ = z.Close()
 }
 
-// followCourses wakes the pages that are open when something is new in a project.
+// followCourses wakes the pages that are open when something is new in a project, and whoever looks after
+// the questions of the person, see KeepsForYou.
 func (s *Server) followCourses() {
 	if s.Scribe != nil {
-		s.Scribe.OnNews(func(project string) { s.courses.notify(runtime.RepoAddress(project)) })
+		s.Scribe.OnNews(func(project string) {
+			s.courses.notify(runtime.RepoAddress(project))
+			select {
+			case s.moved <- struct{}{}:
+			default: // it looks soon anyway
+			}
+		})
 	}
 }

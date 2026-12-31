@@ -66,16 +66,14 @@ func Builders(events []Event, ticket int) (who []By) {
 		}
 		who[at].ID, who[at].Model = cmp.Or(who[at].ID, b.ID), cmp.Or(who[at].Model, b.Model)
 	}
+	all = placed(all, ticket)
 	for _, e := range all {
-		if e.Ticket != ticket {
-			continue
-		}
 		switch e.Kind {
 		case WorkStarted, WorkSubmitted:
 			add(e.By)
 		case WorkHandedOver:
 			add(e.By)
-			add(By{Agent: e.Data.To, Model: e.Data.ToModel})
+			add(By{Agent: e.Data.To, ID: e.Data.ToID, Model: e.Data.ToModel})
 		case TokensUsed:
 			if e.Data.Activity == Build || e.Data.Activity == Rework {
 				add(e.By)
@@ -83,6 +81,33 @@ func Builders(events []Event, ticket int) (who []By) {
 		}
 	}
 	return who
+}
+
+// toPlace is how long a ticket can be in work until it is with the one who builds it.
+const toPlace = 2 * time.Minute
+
+// placed are the events of a ticket, by their time, without the beginnings that were none: a lead puts
+// a ticket into work, and gives it to somebody a moment later. That is no building.
+func placed(all []*Event, ticket int) []*Event {
+	all = slices.DeleteFunc(all, func(e *Event) bool { return e.Ticket != ticket })
+	return slices.DeleteFunc(slices.Clone(all), func(e *Event) bool {
+		if e.Kind != WorkStarted || e.By.Agent == "" {
+			return false
+		}
+		for _, next := range all[slices.Index(all, e)+1:] {
+			switch {
+			case next.At.Sub(e.At) > toPlace:
+				return false
+			case next.Kind == WorkSubmitted: // in the same second as the server counts them, it can stand first
+				return next.By.Agent != "" && next.By.Agent != e.By.Agent
+			case next.Kind == WorkHandedOver && next.By.Agent == "": // nobody had it
+				return next.Data.To != e.By.Agent
+			case next.Kind == WorkStarted && next.By.Agent != "":
+				return next.By.Agent != e.By.Agent
+			}
+		}
+		return false
+	})
 }
 
 // Built says whether one of them is this agent, whatever its name is now.
@@ -165,11 +190,33 @@ func Marks(events []Event, ticket int) (way []Mark) {
 	return way
 }
 
-// Sum is a column of the board: how many tickets stand there, and how many points they count.
+// Steps are the parts of the way of a ticket in this project, in their order. Between the work and its
+// proof stands what the log has of any of its tickets: where nobody runs checks, nobody waits for them.
+func Steps(events []Event) []string {
+	between, has := []string{Checked, Read, Merged, RolledOut}, map[string]bool{}
+	for _, e := range events {
+		switch e.Kind {
+		case RoundGreen, RoundRed:
+			has[Checked] = true
+		case ReviewPassed, ReviewReturned:
+			has[Read] = true
+		case WorkSubmitted, WorkBuilt:
+			has[Merged] = has[Merged] || e.Data.Pull > 0
+		case DeployDone:
+			has[RolledOut] = true
+		}
+	}
+	return slices.Concat([]string{Wishes, Ready, InWork}, slices.DeleteFunc(between, func(s string) bool { return !has[s] }), []string{Proven})
+}
+
+// Sum is a column of the board: how many tickets stand there, and how many points they have. What
+// nobody has sized has none that a person reads there. The charts count it, and say that it is a guess.
 type Sum struct {
 	ID      string `json:"id"`
 	Tickets int    `json:"tickets"`
 	Points  int    `json:"points"`
+	Unsized int    `json:"unsized,omitempty"` // of the tickets
+	Guessed int    `json:"-"`                 // the points that those have in the charts
 }
 
 // Columns are those of the board, from the left. What is handed in is still in work there.
@@ -194,9 +241,13 @@ func Sums(tickets []Ticket) []Sum {
 	}
 	for _, t := range tickets {
 		if at := slices.Index(Columns, t.Column()); at >= 0 {
-			size, _ := t.Size()
 			sums[at].Tickets++
-			sums[at].Points += size
+			if size, guessed := t.Size(); guessed {
+				sums[at].Unsized++
+				sums[at].Guessed += size
+			} else {
+				sums[at].Points += size
+			}
 		}
 	}
 	return sums

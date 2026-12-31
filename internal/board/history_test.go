@@ -49,7 +49,13 @@ func scribe(t *testing.T, h *boardtest.Host, holders map[int]string) scribed {
 	t.Helper()
 	state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: h.Token})
 	log := newLog(t)
-	return scribed{NewScribe(state, log, func(string) map[int]string { return holders }), t, log, h}
+	return scribed{NewScribe(state, log, func(string) map[int]ledger.By {
+		all := map[int]ledger.By{}
+		for n, name := range holders {
+			all[n] = ledger.By{Agent: name}
+		}
+		return all
+	}), t, log, h}
 }
 
 // read asks the server, and returns what is new in the log since the last time.
@@ -349,7 +355,7 @@ func aStory(t *testing.T, state, repo string) {
 	do(b.Change(ctx, made.Number, Change{Closed: ptr(true)}))
 	do(b.Change(ctx, made.Number, Change{Closed: ptr(false)}))
 	log := newLog(t)
-	s := NewScribe(state, log, func(string) map[int]string { return map[int]string{made.Number: "ada"} })
+	s := NewScribe(state, log, func(string) map[int]ledger.By { return map[int]ledger.By{made.Number: {Agent: "ada"}} })
 	for range 2 {
 		do(s.Read(ctx, repo))
 	}
@@ -411,7 +417,7 @@ func TestTheLogSaysOnceFromWhenOnClosingProvesNothing(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		ctx, state := context.Background(), connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: h.Token})
 		reader := func(log ledger.Log) *Scribe {
-			return NewScribe(state, log, func(string) map[int]string { return nil })
+			return NewScribe(state, log, func(string) map[int]ledger.By { return nil })
 		}
 		has := func(what string, log ledger.Log, want ...string) {
 			t.Helper()
@@ -525,7 +531,7 @@ func TestTheLogAtARealGitea(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := newLog(t)
-	s := NewScribe(state, log, func(string) map[int]string { return map[int]string{1: "ada"} })
+	s := NewScribe(state, log, func(string) map[int]ledger.By { return map[int]ledger.By{1: {Agent: "ada"}} })
 	var before []ledger.Event
 	then := func(what string, err error, want ...string) {
 		t.Helper()

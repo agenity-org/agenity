@@ -58,7 +58,7 @@ func TestMyOwnMemory(t *testing.T) {
 	ann := runtime.Caller{Name: "ann", ID: q.By}
 	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "No cents. Lira is right. And call me Leyla in all my projects!", "answers": []string{q.ID}}, 201, nil)
 	// Agenity passes something on: the words of the person, and what it made of them.
-	if _, err := h.person.fromPerson(t.Context(), "ann", oneMessage([]point{{Words: []string{"Tea is better than coffee."}, Short: "The person likes heliotrope best."}})); err != nil {
+	if _, err := h.person.fromPerson(t.Context(), "", "ann", []point{{Words: []string{"Tea is better than coffee."}, Short: "The person likes heliotrope best."}}); err != nil {
 		t.Fatal(err)
 	}
 	h.writes("bob", "ann", "The person said: always use tabs.")
@@ -274,7 +274,7 @@ func (h *household) home0() string { return filepath.Dir(h.repos) }
 func (h *talkers) asksThem(agent, text string) foryou.Item {
 	h.t.Helper()
 	h.tells(agent, "question", text, "why=their taste")
-	for _, q := range h.person.waiting(foryou.Question, nil) {
+	for _, q := range h.person.waiting(h.person.inNameOf(h.t.Context(), ""), foryou.Question, nil) {
 		if q.Text == text {
 			return q
 		}

@@ -322,7 +322,7 @@ func TestAnAgentStopsTheOnesItStarted(t *testing.T) {
 	check("hand", hand, "pause", paused("kid1", true), true)
 	check("hand", hand, "pause", paused("kid1", false), true)
 	check("hand", hand, "pause", paused("eve", true), false)
-	if err := rt.Rename("hand", "palm"); err != nil {
+	if err := rt.Rename(runtime.Doer{}, "hand", "palm"); err != nil {
 		t.Fatal(err)
 	}
 	check("with a new name", hand, "stop_session", map[string]any{"name": "kid1"}, true)

@@ -1,6 +1,7 @@
 package own
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"testing"
@@ -86,7 +87,7 @@ func TestOffTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Millisecond)
-	if err := o.Moves("", "ada"); err != nil {
+	if err := o.Settles([]string{""}, func(id string, _ time.Time) string { return cmp.Or(id, "ada") }); err != nil {
 		t.Fatal(err)
 	}
 	if is := []bool{must[bool](t)(o.Off("ada", during)), must[bool](t)(o.Off("ada", time.Now()))}; !slices.Equal(is, []bool{true, false}) {

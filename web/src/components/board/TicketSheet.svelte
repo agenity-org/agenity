@@ -18,7 +18,7 @@
   import Waiting from '../../parts/Waiting.svelte';
   import Words from '../chat/Words.svelte';
   import Proof from './Proof.svelte';
-  import { askSheet, followSheet, put, sheetAt, sheetOf, wayOf } from '../../lib/board.svelte.js';
+  import { askSheet, followSheet, nameOf, put, sheetAt, sheetOf, wayOf } from '../../lib/board.svelte.js';
   import { page } from '../../lib/chats.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { ask } from '../../lib/setup.js';
@@ -31,10 +31,13 @@
   $effect(() => followSheet(path));
   const is = $derived(sheetOf(path)), sheet = $derived(is?.value), card = $derived(sheet?.card);
   const model = (id) => sheet.models?.[id] ?? id ?? '';
-  const by = (b) => w.by(b, model(b.model));
+  const by = (b) => w.by(b, model(b.model), sheet.several);
 
   const way = $derived(sheet ? wayOf(sheet) : []);
-  const mine = $derived(sheet?.asked?.to === 'person');
+  const here = $derived(card?.column === 'proven' ? way.length - 1 : way.findIndex((s) => s.now));
+  const next = $derived(here >= 0 ? way[here + 1]?.step : undefined);
+  const of = $derived(sheet || project !== 'default' ? nameOf(sheet?.repo ?? '', project) : '');
+  const mine = $derived(sheet?.asked?.to === 'person' && !card.waits_for);
   const last = $derived.by(() => {
     if (card?.column !== 'proven') return '';
     const mark = sheet.way.findLast((m) => m.step === 'proven');
@@ -99,7 +102,7 @@
   {/if}
 {/snippet}
 
-<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, card.type, card.points, card.guessed) : w.ticket(number)} fixed={says} {onclose} actions={card ? actions : undefined} data-testid="ticket">
+<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed) : w.ticket(number, of)} fixed={says} {onclose} actions={card ? actions : undefined} data-testid="ticket">
   {#if !sheet && is?.failed}
     <Trouble title={w.sheetFailed} why={is.failed} onagain={() => askSheet(path)} />
   {:else if !sheet}
@@ -116,12 +119,16 @@
 
     {#if mine}
       <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(sheet.asked.by.agent)}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
-    {:else if sheet.asked}<p class="gap-top">{w.asksOther(sheet.asked.to, sheet.asked.by.agent)}</p>{/if}
+    {:else if sheet.asked}<p class="gap-top">{w.asksOther(card.waits_for || sheet.asked.to, sheet.asked.by.agent)}</p>{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}{/if}
 
     <h3>{w.way}</h3>
-    <div class="way" aria-hidden="true">{#each way as s (s.step)}<i class:seen={s.seen} class:now={s.now} title={w.step(s.step)}></i>{/each}</div>
-    <p class="heard">{w.wayHeard(way.filter((s) => s.seen).map((s) => w.step(s.step)), w.step(way.find((s) => s.now)?.step))}</p>
-    <p>{w.stands(card, last, card.agent)}</p>
+    <div class="way" style:--many={way.length} aria-hidden="true">
+      {#each way as s (s.step)}<i class:seen={s.seen} class:now={s.now} title={w.step(s.step)}></i>{/each}
+      <!-- The name begins under its part, or before it where there is too little room. -->
+      {#if here >= 0}<p style:--here={here}><b>{way[here].now ? w.isAt(way[here].step) : w.step('proven')}</b>{#if next}<span class="soft">{w.then(next)}</span>{/if}</p>{/if}
+    </div>
+    <p class="heard">{w.wayHeard(way.filter((s) => s.seen).map((s) => w.step(s.step)), way[here]?.now && w.isAt(way[here].step), next && w.step(next))}</p>
+    <p>{w.stands(card, last, card.agent, sheet.steps.includes('read'))}</p>
     <details>
       <summary>{w.steps}</summary>
       <ol>{#each sheet.way as m, i (i)}<li><time datetime={m.at}>{at(m.at)}</time><span>{w.mark(m)}{#if by(m.by)}<span class="soft">, {by(m.by)}</span>{/if}</span></li>{/each}</ol>
@@ -139,7 +146,7 @@
 
     <h3>{w.work}</h3>
     {#if hands.length}
-      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you : h.agent} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
+      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you(sheet.several) : h.agent} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
     {:else}<p class="soft">{w.noHands}</p>{/if}
 
     {#if sheet.pulls.length || sheet.no_pulls}
@@ -174,9 +181,12 @@
   .soft { color: var(--soft); font-size: var(--small); }
   .gap { margin-bottom: var(--s3); }
   .gap-top, .ask { margin-top: var(--s3); }
-  .way { display: flex; gap: 3px; margin: var(--s2) 0 var(--s1); }
+  .way { display: grid; grid-template-columns: repeat(var(--many), 1fr); gap: 4px 3px; margin: var(--s2) 0 var(--s1); }
+  .way p { grid-area: 2 / 1 / auto / -1; display: flex; align-items: baseline; white-space: nowrap; }
+  .way p::before { content: ''; flex: 0 1 calc(100% * var(--here) / var(--many)); }
+  .way .soft { margin-inline-start: var(--s2); }
   /* What nobody saw stays empty, with a border that can be seen; where it is now is on the sun, with one too. */
-  .way i { flex: 1; height: 14px; box-shadow: inset 0 0 0 1px var(--edge); }
+  .way i { grid-row: 1; height: 14px; box-shadow: inset 0 0 0 1px var(--edge); }
   .way .seen { background: var(--ink); box-shadow: none; }
   .way .now { background: var(--sun); box-shadow: inset 0 0 0 var(--size-stroke) var(--ink); }
   details { margin-top: var(--s1); }

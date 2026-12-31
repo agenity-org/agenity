@@ -12,15 +12,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// What waits for the person (docs/adr/0031): the questions of all projects, and the ways on which
+// What waits for a person (docs/adr/0031): the questions of all projects, and the ways on which
 // they are answered. An answer is a message of the person to the agent, like every other one.
+//
+// Each of them is for one person (docs/adr/0029): the others neither read nor answer it, and whoever asks for one of
+// theirs hears that there is none.
 
-func (s *Server) forYouRoutes(mux *http.ServeMux) {
+func (s *Server) forYouRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/for-you", s.forYou)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
@@ -33,15 +38,30 @@ func (s *Server) forYou(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Nothing is kept here."})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"questions": s.waiting(foryou.Question, nil), "to_look_at": s.waiting(foryou.Look, nil)})
+	writeJSON(w, http.StatusOK, map[string]any{"questions": s.waiting(r.Context(), foryou.Question, nil), "to_look_at": s.waiting(r.Context(), foryou.Look, nil)})
 }
 
-// waiting are the open ones of a kind, the oldest first, with the names that the agents have now.
+// isFor says whether whoever asks may see what an agent has put before one person. What is for everybody in a project
+// is for them too.
+func (s *Server) isFor(ctx context.Context, i foryou.Item) bool {
+	return !foryou.OfOne(i.Kind) || s.isMine(ctx, i.Person, i.At)
+}
+
+// oneFor is the one with this ID, when it is for whoever asks.
+func (s *Server) oneFor(ctx context.Context, id string) (foryou.Item, bool) {
+	is, known := s.rt.ForYou().One(id)
+	if !known || !s.isFor(ctx, is) {
+		return foryou.Item{}, false
+	}
+	return is, true
+}
+
+// waiting are the open ones of a kind for whoever asks, the oldest first, with the names that the agents have now.
 // project is nil for all of them.
-func (s *Server) waiting(kind foryou.Kind, project *string) []foryou.Item {
+func (s *Server) waiting(ctx context.Context, kind foryou.Kind, project *string) []foryou.Item {
 	all := []foryou.Item{}
 	for _, i := range s.rt.ForYou().Waiting(kind) {
-		if project == nil || i.Team == *project {
+		if (project == nil || i.Team == *project) && s.isFor(ctx, i) {
 			all = append(all, s.asItIsNow(i))
 		}
 	}
@@ -53,26 +73,46 @@ func (s *Server) asItIsNow(i foryou.Item) foryou.Item {
 	return i
 }
 
-// asksNow are the open questions of the agent that has this name now.
-func (s *Server) asksNow(name string) []foryou.Item {
-	return slices.DeleteFunc(s.waiting(foryou.Question, nil), func(q foryou.Item) bool { return q.From != name })
+// asksNow are the open questions to whoever asks of the agent that has this name now.
+func (s *Server) asksNow(ctx context.Context, name string) []foryou.Item {
+	return slices.DeleteFunc(s.waiting(ctx, foryou.Question, nil), func(q foryou.Item) bool { return q.From != name })
 }
 
 // itsAnswer is what the agent reads before the words of the person, so that it knows what they are
 // about. The chat shows the question over them instead.
 var itsAnswer = regexp.MustCompile(`^(?:\((?:Answers your question|Takes back your decision) “[^”]*”[^\n]*\)\n)+\n`)
 
+// isAnAnswer says whether a message to an agent is one of those.
+func isAnAnswer(m a2a.Message) bool {
+	text, err := a2a.ExtractText(m)
+	return err == nil && itsAnswer.MatchString(text)
+}
+
 func about(what, text, more string) string {
 	text = strings.ReplaceAll(strings.Join(strings.Fields(text), " "), "”", "\"")
 	return fmt.Sprintf("(%s “%s”%s)\n", what, short(text, 300), more)
 }
 
+// answersTo stands over an answer of whoever asks to a question that an agent asked them. With several people it says that
+// it is between the two, but for what a ticket keeps in any case: whether it works.
+func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
+	more := ""
+	if between := s.rt.BetweenYou(s.who(ctx)); between != "" && !q.Proof {
+		more = "." + between
+	}
+	return about("Answers your question", q.Text, more)
+}
+
 // answers ends the questions that the person has just answered, and returns them. ids are the ones that
 // they meant. When whoever sends the message does not say it (nil), it is the only open question of that
 // agent, unless the person asks something themselves.
-func (s *Server) answers(agent string, ids *[]string, words string) (ended []foryou.Item) {
+//
+// Whether a ticket works they say in so many words, see board.Verdict: that is its proof, and nothing is
+// taken for it that only could be meant.
+func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words string) (ended []foryou.Item) {
 	how := foryou.Answered
-	open := s.asksNow(agent)
+	verdict, passed, seen := board.Verdict(words)
+	open := s.asksNow(ctx, agent)
 	if ids == nil {
 		if how = foryou.InTheChat; len(open) != 1 || runtime.IsQuestion(words) {
 			return nil
@@ -81,9 +121,21 @@ func (s *Server) answers(agent string, ids *[]string, words string) (ended []for
 		open = slices.DeleteFunc(open, func(q foryou.Item) bool { return !slices.Contains(*ids, q.ID) })
 	}
 	for _, q := range open {
-		if q, first := s.rt.ForYou().End(q.ID, how, words, time.Now()); first {
-			ended = append(ended, q)
+		if q.Proof && ids == nil && !verdict {
+			continue
 		}
+		q, first := s.rt.ForYou().End(q.ID, how, words, time.Now())
+		if !first {
+			continue
+		}
+		if q.Proof && verdict {
+			if err := s.judges(ctx, q, passed, seen); err != nil {
+				fmt.Fprintf(os.Stderr, "[for-you] the proof of ticket #%d: %v\n", q.Ticket, err)
+				s.rt.ForYou().Again(q.ID)
+				continue
+			}
+		}
+		ended = append(ended, q)
 	}
 	return ended
 }
@@ -106,14 +158,14 @@ func (s *Server) belongs(message string, ended []foryou.Item, err error) {
 // answersQuestion sends the answer that the person gave under a question.
 func (s *Server) answersQuestion(w http.ResponseWriter, r *http.Request) {
 	s.ends(w, r, foryou.Question, foryou.Answered, func(q foryou.Item, words string) string {
-		return about("Answers your question", q.Text, "") + "\n" + words
+		return s.answersTo(r.Context(), q) + "\n" + words
 	})
 }
 
 // takesBack tells the agent that a decision does not hold any more.
 func (s *Server) takesBack(w http.ResponseWriter, r *http.Request) {
 	s.ends(w, r, foryou.Decision, foryou.TakenBack, func(d foryou.Item, words string) string {
-		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and ask before you decide this again.") + "\n" + words
+		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and ask before you decide this again."+s.rt.BetweenYou(s.who(r.Context()))) + "\n" + words
 	})
 }
 
@@ -135,10 +187,10 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 		return
 	}
 	if a.Zone != nil {
-		s.rt.PersonIsAt(*a.Zone)
+		s.rt.PersonIsAt(s.who(r.Context()), *a.Zone)
 	}
 	list := s.rt.ForYou()
-	is, known := list.One(r.PathValue("id"))
+	is, known := s.oneFor(r.Context(), r.PathValue("id"))
 	if !known || is.Kind != kind {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "This is not there any more."})
 		return
@@ -153,6 +205,13 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 	if !first { // on another device, or it is over
 		writeJSON(w, http.StatusConflict, map[string]any{"error": over(is), "item": s.asItIsNow(is)})
 		return
+	}
+	if verdict, passed, seen := board.Verdict(a.Text); is.Proof && verdict {
+		if err := s.judges(r.Context(), is, passed, seen); err != nil {
+			list.Again(is.ID)
+			boardSays(w, err)
+			return
+		}
 	}
 	sent, err := s.toAgent(r.Context(), to, body(is, a.Text))
 	if err != nil {
@@ -184,7 +243,7 @@ func over(i foryou.Item) string {
 
 // toAgent is a message of the person to this agent alone.
 func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any, error) {
-	is, _ := s.chatPartner(name)
+	is, _ := s.chatPartner(ctx, name)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, is.Team)
 	if err != nil {
 		return nil, err
@@ -198,13 +257,19 @@ func (s *Server) toAgent(ctx context.Context, name, body string) (map[string]any
 const looksEach = time.Minute
 
 // KeepsForYou ends the questions that nobody needs an answer to any more, until ctx ends: their
-// ticket is closed, also by somebody at the Git server, or the agent is gone.
+// ticket is closed, also by somebody at the Git server, or the agent is gone. Whether a ticket works
+// nobody asks any more the moment that it goes back.
 func (s *Server) KeepsForYou(ctx context.Context) {
+	round := time.NewTicker(looksEach)
+	defer round.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(looksEach):
+		case <-s.moved:
+			// What is known here can be a moment behind, so it only says for which ones the Git server is asked.
+			s.endsAbout(ctx, func(q foryou.Item) bool { return q.Proof && s.Scribe.Looks(q.Repo, q.Ticket) != ledger.Person })
+		case <-round.C:
 			s.endsWhatIsOver(ctx)
 		}
 	}
@@ -213,10 +278,15 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
 	s.rt.ForYou().Sweep(time.Now())
+	s.endsAbout(ctx, func(foryou.Item) bool { return true })
+}
+
+// endsAbout asks the Git server about the tickets of these questions, and ends those that are over.
+func (s *Server) endsAbout(ctx context.Context, these func(foryou.Item) bool) {
 	looked := map[string]bool{}
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
 		ticket := fmt.Sprint(q.Repo, "#", q.Ticket)
-		if q.Ticket == 0 || q.Repo == "" || looked[ticket] || len(looked) >= 20 {
+		if q.Ticket == 0 || q.Repo == "" || looked[ticket] || len(looked) >= 20 || !these(q) {
 			continue
 		}
 		looked[ticket] = true
@@ -225,8 +295,13 @@ func (s *Server) endsWhatIsOver(ctx context.Context) {
 			continue // nobody can look there now
 		}
 		asks, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if issue, err := b.Read(asks, q.Ticket); err == nil && issue.Closed {
+		issue, err := b.Read(asks, q.Ticket)
+		if err == nil && issue.Closed {
 			s.rt.TicketClosed(q.Repo, q.Ticket)
+		} else if err == nil && s.Scribe != nil {
+			if is, _, err := s.Scribe.Standing(asks, q.Repo, issue); err == nil && is.Looks() != ledger.Person { // it is in work again
+				s.rt.NoProof(q.Repo, q.Ticket, noProof(q.Ticket))
+			}
 		}
 		cancel()
 	}
@@ -243,7 +318,7 @@ type calling struct {
 	Choices  []string  `json:"choices,omitempty"`
 }
 
-// newestCall is when the last of them came.
+// newestCall is when the last of them came to whoever asks.
 func (s *Server) newestCall(ctx context.Context) (newest time.Time) {
 	for _, c := range s.chatList(ctx) {
 		if c.Calls != nil && c.Calls.At.After(newest) {

@@ -130,3 +130,42 @@ func TestWhatThePersonWantsGoesToAnotherMaker(t *testing.T) {
 		t.Errorf("it is still there: %v, %v", all, err)
 	}
 }
+
+// Who has written to an agent that works for somebody else takes part in its project: also after a restart, also under the ID that
+// they get when they become the first person, and until they are out.
+func TestWhoTakesPartInAProject(t *testing.T) {
+	h := newShiftHouse(t)
+	h.connects()
+	who := h.owned()
+	lead := func() Caller { return Caller{ID: h.one("lead").id, Name: "lead"} }
+	shared := func(when, person string, want ...string) {
+		t.Helper()
+		if got := h.r.SharedBy(person); !slices.Equal(got, append([]string{}, want...)) {
+			t.Errorf("%s: %q shares %q, want %q", when, person, got, want)
+		}
+	}
+	team := h.one("lead").spec.Team
+	shared("nobody else has written", "")
+	h.r.AnswersTo(lead(), "m-1", "")
+	shared("Ada has written to her own agent", "")
+	h.r.AnswersTo(lead(), "m-2", "p-1")
+	h.r.AnswersTo(lead(), "m-3", "")
+	shared("Grace has written, and Ada after her", "", team)
+	shared("Grace has written, and works on nothing here", "p-1")
+	h.r.Shutdown(10 * time.Second)
+	h.r = h.daemon()
+	loop(t, h.r)
+	until(t, "the lead is there again", func() bool { return h.one("lead").id != "" })
+	h.r.KnowPeople(who)
+	shared("after a restart", "", team)
+	who.leaves("p-1")
+	shared("Grace is out", "")
+	who.comesBack("p-1")
+	shared("Grace is back", "", team)
+	h.r.IsFirstNow("p-1")
+	shared("Grace is the first one now, and the agent works for her", "")
+	h.r.AnswersTo(lead(), "m-4", "p-2")
+	shared("Eve has written", "", team)
+	who.leaves("p-2")
+	shared("Eve is out", "")
+}

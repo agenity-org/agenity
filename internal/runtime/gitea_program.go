@@ -244,6 +244,7 @@ func (g *EmbeddedGiteaInfo) answers() bool {
 // started again.
 func startGitea(stateDir, program, dir string, info *EmbeddedGiteaInfo) error {
 	stopGitea() // one that runs and does not answer
+	giteaComes.Store(true)
 	said, err := os.OpenFile(filepath.Join(dir, "gitea.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
@@ -277,6 +278,11 @@ func startGitea(stateDir, program, dir string, info *EmbeddedGiteaInfo) error {
 // watch waits until the program ends, and starts it again when nobody wanted that.
 func (c *giteaChild) watch() {
 	_ = c.cmd.Wait()
+	select {
+	case <-c.quit:
+	default:
+		giteaComes.Store(true)
+	}
 	close(c.ended)
 	giteaMu.Lock()
 	pause := giteaPause
@@ -328,9 +334,14 @@ func (r *Runtime) endBuiltInGit() {
 // StartBuiltInGit starts the built-in Git server in the background when somebody has used it before,
 // and else only where it is wanted: its first start takes a while, and an agent asks for it at once.
 func (r *Runtime) StartBuiltInGit(wanted bool) {
-	if !r.ReachesEmbeddedGitea() || !wanted && giteaLogin(r.stateDir).password == "" {
+	login := giteaLogin(r.stateDir)
+	if !r.ReachesEmbeddedGitea() || !wanted && login.password == "" {
 		return
 	}
+	if login.address != "" {
+		giteaAt.Store(GitServer(login.address))
+	}
+	giteaComes.Store(true) // who begins to ask after this knows it
 	go func() {
 		for pause := giteaFirstPause; ; pause = min(2*pause, 5*time.Minute) {
 			_, err := EnsureEmbeddedGitea(r.stateDir, "")

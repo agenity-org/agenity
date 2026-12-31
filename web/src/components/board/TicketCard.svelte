@@ -9,12 +9,14 @@
 -->
 <script>
   import Card from '../../parts/Card.svelte';
+  import { waitsForMe } from '../../lib/board.svelte.js';
   import w from '../../words/board.js';
   let { card, href, meant = false, onopen = () => {}, ...rest } = $props();
 
-  const mine = $derived(card.asked === 'person');
+  const mine = $derived(waitsForMe(card));
   const more = $derived.by(() => {
     if (card.moves) return w.beingMoved;
+    if (card.waits_for) return w.waitsFor(card.waits_for);
     if (card.column === 'built' && card.asked && !mine) return w.looksAt(card.asked);
     if (card.column !== 'work') return '';
     return card.agent ? w.worksAt(card.agent) : card.handed ? w.handedIn : '';
@@ -40,5 +42,9 @@
   .no { white-space: nowrap; }
   .more { display: block; }
   .mine { display: block; color: var(--red); font-weight: var(--w-strong); }
+  @container board (min-width: 640px) and (max-width: 1019px) {
+    .at :global(.card) { padding: 9px 8px; }
+    .at :global(.title) { font-size: .9375rem; hyphens: auto; -webkit-line-clamp: 5; line-clamp: 5; }
+  }
   .meant :global(.card) { box-shadow: 0 0 0 var(--size-ring) var(--ink); }
 </style>

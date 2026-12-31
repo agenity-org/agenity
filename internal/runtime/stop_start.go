@@ -23,12 +23,12 @@ import (
 // StopAndKeep ends the program of the agent called name, which stays in the list until
 // somebody starts or removes it. The error is ErrNotSaved when it is stopped and the next
 // daemon starts it again, and errStillRuns when its container could not be stopped.
-func (r *Runtime) StopAndKeep(caller, name string) error {
+func (r *Runtime) StopAndKeep(by Doer, name string) error {
 	notSaved, still, err := r.stopAndKeep(name)
 	if err != nil {
 		return fmt.Errorf("runtime.Stop: %w", err)
 	}
-	r.RecordEvent(Event{Kind: "agent_stopped", Actor: caller, Body: fmt.Sprintf("agent %q was stopped", name), Meta: map[string]any{"name": name}})
+	r.did(by, "agent_stopped", fmt.Sprintf("agent %q was stopped", name), map[string]any{"name": name})
 	r.broadcast()
 	if notSaved != nil {
 		notSaved = fmt.Errorf("%q is stopped now, but it starts again when Agenity does, because %w. Stop it once more when Agenity can write again", name, notSaved)
@@ -79,7 +79,7 @@ func (r *Runtime) IsStopped(name string) bool {
 
 // StartFresh starts an agent, or restarts it, with a new conversation. Its files stay.
 func (r *Runtime) StartFresh(name string) (*SessionInfo, error) {
-	return r.StartNow(name, false, false)
+	return r.StartNow(itDoes, name, false, false)
 }
 
 // WhyNot says why an agent has no session although there is one of this name or ID. It is

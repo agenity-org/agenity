@@ -45,6 +45,7 @@ func Everywhere(text string) bool { return all.MatchString(words(text)) }
 type span struct {
 	Begin time.Time `json:"begin"`
 	End   time.Time `json:"end,omitzero"`
+	Here  time.Time `json:"here,omitzero"` // as in Thing
 }
 
 const offFile = "off"

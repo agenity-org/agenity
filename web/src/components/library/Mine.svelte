@@ -45,6 +45,7 @@
   }
   onMount(() => { read(); return onNews(read); });
   const things = $derived(has?.things || []);
+  const inARow = (names) => new Intl.ListFormat(lang, { type: 'conjunction' }).format(names);
   const groups = $derived(byPlace(things)), kept = $derived(things.filter((x) => x.kind === 'kept'));
 
   // What was looked for. A slow answer that comes after the next question is not shown any more.
@@ -91,6 +92,7 @@
     {#if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />{/if}
     <h2>{t.title}</h2>
     <p class="soft">{t.how}</p>
+    {#if has.shared?.length}<p class="shared" data-testid="mine-shared">{t.shared(inARow(has.shared), has.shared.length)}</p>{/if}
     <div class="does">
       <Button full sign="plus" onclick={() => { over = 'add'; }}>{t.add}</Button>
       <Button aria-pressed={!!has.off} aria-describedby="mine-off" busy={busy === 'off'} onclick={off}>{t.off}</Button>
@@ -121,7 +123,7 @@
     <section class="lies">
       <h2>{t.where}</h2>
       <p class:open={has.place === 'beside'}>{t.lies[has.place || '']}</p>
-      <p class="soft">{t.limits}</p>
+      <p class="soft">{t.limits}{#if has.several}{' '}{t.others}{/if}</p>
       {#if things.length}
         <div class="does"><Button sign="load" href="/api/v1/mine/along" download="">{t.along}</Button><Button onclick={() => { receipt = null; over = 'all'; }}>{t.all}</Button></div>
       {/if}
@@ -156,6 +158,7 @@
   .does { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
   .off { margin-top: var(--s2); font-size: var(--small); }
   .off.on { padding: var(--s2) var(--s3); background: var(--sun-wash); color: var(--ink); font-size: inherit; font-weight: var(--w-strong); }
+  .shared { margin-top: var(--s3); padding-inline-start: var(--s3); border-inline-start: var(--size-stroke) solid var(--edge); }
   .ask { margin-top: var(--s4); }
   .answer h2 { overflow-wrap: anywhere; }
   .passage { white-space: pre-line; }

@@ -22,8 +22,8 @@ import (
 
 // What Agenity knows about the person who asks, and what they have kept for themselves
 // (docs/adr/0042). No request names a person: whose things these are comes from who asks.
-func (s *Server) mineRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/mine", s.mine)
+func (s *Server) mineRoutes(mux router) {
+	mux.HandleFunc("GET /api/v1/mine", s.mineAll)
 	mux.HandleFunc("GET /api/v1/mine/search", s.mineSearch)
 	mux.HandleFunc("GET /api/v1/mine/open", s.mineOpen)
 	mux.HandleFunc("GET /api/v1/mine/along", s.mineAlong)
@@ -34,8 +34,8 @@ func (s *Server) mineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/mine", s.mineForgetAll)
 }
 
-// asks is the person who asks: the first one, until people sign in as themselves (docs/adr/0029).
-func (s *Server) asks(*http.Request) string { return "" }
+// asks is the person who asks, "" for the first one (docs/adr/0029).
+func (s *Server) asks(r *http.Request) string { return s.who(r.Context()) }
 
 // aThing is one as the page has it: with the chat in which it was said or shown.
 type aThing struct {
@@ -43,11 +43,11 @@ type aThing struct {
 	Chat string `json:"chat,omitempty"`
 }
 
-func (s *Server) asThing(t own.Thing) aThing {
+func (s *Server) asThing(ctx context.Context, t own.Thing) aThing {
 	is := aThing{Thing: t}
 	if t.Message != "" && t.By != "" {
 		if name := s.rt.NameNow(t.By); name != "" {
-			if _, there := s.chatPartner(name); there {
+			if _, there := s.chatPartner(ctx, name); there {
 				is.Chat = name
 			}
 		}
@@ -81,7 +81,7 @@ func (s *Server) hasMine(w http.ResponseWriter) bool {
 	return false
 }
 
-func (s *Server) mine(w http.ResponseWriter, r *http.Request) {
+func (s *Server) mineAll(w http.ResponseWriter, r *http.Request) {
 	if !s.hasMine(w) {
 		return
 	}
@@ -100,9 +100,9 @@ func (s *Server) mine(w http.ResponseWriter, r *http.Request) {
 	}
 	things := make([]aThing, len(all))
 	for i, t := range all {
-		things[i] = s.asThing(t)
+		things[i] = s.asThing(r.Context(), t)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"things": things, "place": place, "off": off})
+	writeJSON(w, http.StatusOK, map[string]any{"things": things, "place": place, "off": off, "shared": s.rt.SharedBy(who), "several": len(s.everybody()) > 1})
 }
 
 func (s *Server) mineSearch(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +127,7 @@ func (s *Server) mineOpen(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		*memory.Opened
 		Mine aThing `json:"mine"`
-	}{is, s.asThing(t)})
+	}{is, s.asThing(r.Context(), t)})
 }
 
 // mineAlong gives all of it as one file that opens without Agenity.
@@ -177,7 +177,7 @@ func (s *Server) mineAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.rt.Own().Note(s.asks(r), own.Thing{Text: a.Text, Project: project, Team: a.Team, At: time.Now().UTC()})
 	if !s.noMine(w, err) {
-		writeJSON(w, http.StatusCreated, s.asThing(t))
+		writeJSON(w, http.StatusCreated, s.asThing(r.Context(), t))
 	}
 }
 
@@ -200,7 +200,7 @@ func (s *Server) mineChange(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.rt.Own().Change(s.asks(r), r.PathValue("id"), a.Text, project, a.Team)
 	if !s.noMine(w, err) {
-		writeJSON(w, http.StatusOK, s.asThing(t))
+		writeJSON(w, http.StatusOK, s.asThing(r.Context(), t))
 	}
 }
 
@@ -259,35 +259,57 @@ func (s *Server) mineOff(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// saidTo are the messages of the person to an agent, in their own words alone, the newest first. What
-// Agenity made of them when it passed them on does not count.
+// saidTo are the messages of persons to an agent, each in their own words alone, the newest first. What
+// Agenity made of them when it passed them on does not count. Each person is asked for as themselves, so
+// that nobody's words are taken for those of somebody else.
 func (s *Server) saidTo(agent string) []runtime.SaidByPerson {
-	is, known := s.chatPartner(agent)
-	if !known || s.ChannelStore == nil {
+	if s.ChannelStore == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, s.readSent(ctx))
 	all := []runtime.SaidByPerson{}
-	for _, m := range slices.Backward(chatWith(rows, agent, is.Team != "" && s.resolveTeamLead(is.Team) == agent)) {
-		if !m.ByPerson {
-			continue
+	for _, person := range s.everybody() {
+		ctx := s.inNameOf(ctx, person)
+		is, known := s.chatPartner(ctx, agent)
+		if !known {
+			return nil
 		}
-		if at := strings.LastIndex(m.Body, passedOn); m.passed && at >= 0 {
-			m.Body = m.Body[:at]
+		rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, s.readSent(ctx))
+		for _, m := range chatWith(rows, agent, is.Team != "" && s.resolveTeamLead(is.Team) == agent) {
+			if !m.ByPerson || m.By != "" || m.Kind == theirs {
+				continue
+			}
+			if at := strings.LastIndex(m.Body, passedOn); m.passed && at >= 0 {
+				m.Body = m.Body[:at]
+			}
+			all = append(all, runtime.SaidByPerson{ID: m.ID, Person: person, Text: m.Body, At: m.At})
 		}
-		all = append(all, runtime.SaidByPerson{ID: m.ID, Text: m.Body, At: m.At})
+	}
+	slices.SortStableFunc(all, func(a, b runtime.SaidByPerson) int { return b.At.Compare(a.At) })
+	return all
+}
+
+// everybody are the IDs of all who are here, "" for the first person.
+func (s *Server) everybody() []string {
+	all := []string{""}
+	if s.People == nil {
+		return all
+	}
+	for _, one := range s.People.List() {
+		if one.ID != s.People.First() && s.People.IsHere(one.ID) {
+			all = append(all, one.ID)
+		}
 	}
 	return all
 }
 
-// noted adds to the messages of the person which of their sentences were noted.
-func (s *Server) noted(all []chatRow) []chatRow {
+// noted adds to the messages of whoever asks which of their sentences were noted.
+func (s *Server) noted(ctx context.Context, all []chatRow) []chatRow {
 	if s.rt == nil || s.rt.Own() == nil {
 		return all
 	}
-	things, err := s.rt.Own().All("")
+	things, err := s.rt.Own().All(s.who(ctx))
 	if err != nil {
 		return all // the page Library says it
 	}

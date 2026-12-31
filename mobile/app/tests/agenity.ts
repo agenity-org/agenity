@@ -4,7 +4,7 @@ import { test as base, expect, type Page } from '@playwright/test';
 import { readFileSync, existsSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
-import { courseOf, homes } from './projects';
+import { courseOf, homes, type Memory } from './projects';
 
 const DIST = join(__dirname, '../dist');
 const KINDS: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf' };
@@ -37,8 +37,9 @@ export function usual() {
     sounds: [] as { language: string | null; before: string; kind?: string; seconds: number; quiet: number; loud: number; at: number }[], understands: [] as (string | Promise<string>)[], // what it hears, and what it finds in that, one after the other
     talks: 0, // when the last conversation aloud began, on whatever device
     homes: homes(), courses: { bookshop: courseOf('shop').answer, 'garden-sensors': { cards: [], days: [] } } as Record<string, any>, // as Home and State get them
-    memory: null as null | { library: object; found: Record<string, object> }, // null: phones cannot ask for it yet
+    memory: null as null | Memory, // null: an Agenity in which phones cannot ask for it
     sheets: {} as Record<string, object>, // none: this Agenity cannot tell more of a ticket than its way
+    pictures: true, // whether the ones that somebody has shown are still there
     answered: [] as { id: string; what: string; text?: string; zone?: number; for?: string }[], // what the person has done on Home
     asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
@@ -95,7 +96,7 @@ export function usual() {
   };
 }
 
-type Agenity = { at: string; state: State; news(kind?: string, data?: object): void; answers(to: string, body: string, more?: object): void; away(is: boolean): void };
+export type Agenity = { at: string; state: State; news(kind?: string, data?: object): void; answers(to: string, body: string, more?: object): void; away(is: boolean): void };
 let count = 0;
 
 export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Promise<Page> }>({
@@ -157,8 +158,13 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           return json(r, 201, part === 'keep' ? { ok: true, item: { id: name, kind: 'look', how: 'kept for me', where: 'in your folder' } } : { id: `p${++count}` });
         }
         if (what === 'teams' && part === 'course' && !state.old) return json(r, 200, state.courses[name] ?? { cards: [], days: [] });
+        if (what === 'teams' && path.includes('/pictures/')) { const is = state.pictures; r.writeHead(is ? 200 : 404, { 'content-type': is ? 'image/png' : 'text/plain' }); return r.end(is ? readFileSync(join(__dirname, '../assets/icon.png')) : '404 page not found'); }
         if (what === 'teams' && part === 'tickets' && state.sheets[path.split('/').at(-1)!]) return json(r, 200, state.sheets[path.split('/').at(-1)!]);
-        if (what === 'teams' && part === 'memory' && state.memory) return json(r, 200, path.endsWith('/search') ? state.memory.found[url.searchParams.get('q')!] ?? { results: [], unknown: [url.searchParams.get('q')] } : state.memory.library);
+        if (what === 'teams' && part === 'memory' && state.memory) {
+          const of = path.split('/')[6], { library, search, open, related } = state.memory, q = url.searchParams.get('q') ?? '', id = url.searchParams.get('id') ?? '';
+          const is = !of ? library : of === 'search' ? search[q] ?? { results: [], unknown: [q] } : (of === 'open' ? open : related)[id];
+          return is ? json(r, 200, is) : json(r, 404, { error: 'There is nothing at this place that you can read.' });
+        }
         if (what === 'teams' && !name) return json(r, 200, { teams: Object.keys(state.progress) });
         if (what === 'teams' && part === 'messages') return json(r, 200, { messages: state.rooms[name] ?? [] });
         if (what === 'teams' && part === 'progress') return json(r, 200, state.progress[name] ?? { tickets: [], agents: [] });

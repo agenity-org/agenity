@@ -29,7 +29,7 @@ import (
 // keptIn is the folder of the repository.
 const keptIn = memory.KeptIn
 
-func (s *Server) lookRoutes(mux *http.ServeMux) {
+func (s *Server) lookRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/for-you/{id}/files/{n}", s.shownFile)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/keep", s.keepsIt)
 	mux.HandleFunc("GET /api/v1/kept", s.keptForMe)
@@ -38,7 +38,7 @@ func (s *Server) lookRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) shownFile(w http.ResponseWriter, r *http.Request) {
-	is, known := s.rt.ForYou().One(r.PathValue("id"))
+	is, known := s.oneFor(r.Context(), r.PathValue("id"))
 	n, err := strconv.Atoi(r.PathValue("n"))
 	if !known || err != nil || n < 0 || n >= len(is.Files) {
 		noFile(w)
@@ -122,7 +122,7 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 	s.keeping.Lock()
 	defer s.keeping.Unlock()
 	list := s.rt.ForYou()
-	is, there := list.One(r.PathValue("id"))
+	is, there := s.oneFor(r.Context(), r.PathValue("id"))
 	switch {
 	case !there || is.Kind != foryou.Look:
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "This is not there any more."})

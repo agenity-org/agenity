@@ -87,6 +87,10 @@ spec:
               value: "yes"
             {{- end }}
             {{- end }}
+            {{- if or .Values.own.secretProviderClass .Values.own.secret }}
+            - name: AGENITY_OWN_SECRET_FILE
+              value: /etc/agenity/own/secret
+            {{- end }}
             {{- if .Values.voice.small.enabled }}
             - name: AGENITY_VOICE_SMALL_URL
               value: http://{{ include "chepherd.fullname" . }}-voice.{{ .Release.Namespace }}.svc:8080
@@ -121,6 +125,11 @@ spec:
               mountPath: /etc/agenity/keys
               readOnly: true
             {{- end }}
+            {{- if or .Values.own.secretProviderClass .Values.own.secret }}
+            - name: own
+              mountPath: /etc/agenity/own
+              readOnly: true
+            {{- end }}
             {{- if .Values.elsewhere.kubernetes.enabled }}
             - name: pods-token
               mountPath: /var/run/agenity/pods
@@ -131,7 +140,7 @@ spec:
               mountPath: /etc/chepherd/tls
               readOnly: true
             {{- end }}
-      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled .Values.register.files .Values.register.keysSecret }}
+      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled .Values.register.files .Values.register.keysSecret .Values.own.secretProviderClass .Values.own.secret }}
       volumes:
         {{- if .Values.register.files }}
         - name: register
@@ -142,6 +151,18 @@ spec:
         - name: register-keys
           secret:
             secretName: {{ . }}
+        {{- end }}
+        {{- if .Values.own.secretProviderClass }}
+        - name: own
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: {{ .Values.own.secretProviderClass }}
+        {{- else if .Values.own.secret }}
+        - name: own
+          secret:
+            secretName: {{ .Values.own.secret }}
         {{- end }}
         {{- with include "chepherd.signIns" . }}
         - name: sign-ins

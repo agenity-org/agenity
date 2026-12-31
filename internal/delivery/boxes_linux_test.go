@@ -1,0 +1,678 @@
+package delivery
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
+	"github.com/agenity-org/agenity/internal/places/podmantest"
+)
+
+// In these tests a stand-in takes the place of podman (internal/places/podmantest): the order, the
+// line, the proxy and what is believed are the real ones, the walls of a container are not. With
+// AGENITY_TEST_PODMAN, the name of an image, they run with the real podman and that image, and the
+// tests of real_boxes_linux_test.go too: scripts/boxes-real-podman.sh.
+
+// engine is a podman, the real one or the stand-in.
+type engine interface {
+	Left() []string
+}
+
+const owner = "0a1b2c3d"
+
+// podman is the place with either of them.
+func podman(t *testing.T, mise string) (engine, *places.Podman) {
+	t.Helper()
+	if image := os.Getenv("AGENITY_TEST_PODMAN"); image != "" {
+		p := &places.Podman{Command: []string{"podman"}, Image: image, Owner: owner}
+		if _, err := p.Facts(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return realPodman{t}, p
+	}
+	e := podmantest.New(t, "CHEPHERD_MISE="+mise)
+	return e, &places.Podman{Command: e.Call(), Image: "chepherd-agent:latest", Owner: owner}
+}
+
+// boxed gives the bench a podman.
+func (b *bench) boxed() engine {
+	b.t.Helper()
+	e, p := podman(b.t, b.mise)
+	b.computer = p
+	was := freeMemory
+	freeMemory = func() (int, bool) { return 64 << 10, true }
+	b.t.Cleanup(func() { freeMemory = was })
+	return e
+}
+
+// standIn is boxed for what only the stand-in can do.
+func (b *bench) standIn() *podmantest.Engine {
+	b.t.Helper()
+	e, is := b.boxed().(*podmantest.Engine)
+	if !is {
+		b.t.Skip("this one changes what podman answers")
+	}
+	return e
+}
+
+type realPodman struct{ t *testing.T }
+
+func (r realPodman) ask(args ...string) string {
+	out, err := exec.Command("podman", args...).CombinedOutput()
+	if err != nil {
+		r.t.Fatalf("podman %q: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (r realPodman) Left() []string {
+	return append(strings.Fields(r.ask("ps", "--all", "--filter", "label=agenity.org/job-of="+owner, "--format", "{{.Names}}")), strings.Fields(r.ask("volume", "ls", "--quiet"))...)
+}
+
+// nothingLeft waits until nothing is at work any more, and looks what stays then.
+func (b *bench) nothingLeft(engine engine) {
+	b.t.Helper()
+	var left, folders []string
+	for range 6000 {
+		b.rounds.mu.Lock()
+		quiet := len(b.rounds.running)+len(b.rounds.stock)+len(b.rounds.due) == 0
+		b.rounds.mu.Unlock()
+		left = engine.Left()
+		folders, _ = filepath.Glob(filepath.Join(b.state, "rounds", "*", atWork+"*"))
+		if quiet && len(left)+len(folders) == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	b.t.Errorf("%q and %q are left", left, folders)
+}
+
+// sizeInside is what a container really has, as its own system says it, in the words of the log. A
+// check prints it with tellsSize.
+const tellsSize = "for f in cpu.max memory.max memory.swap.max pids.max; do echo \"LIMIT $f $(cat /sys/fs/cgroup/$f)\"; done\n"
+
+func sizeInside(t *testing.T, log string) (words string, pids int) {
+	t.Helper()
+	is := map[string][]int{}
+	for line := range strings.Lines(log) {
+		if f := strings.Fields(line); len(f) > 2 && f[0] == "LIMIT" {
+			is[f[1]] = nil
+			for _, number := range f[2:] {
+				n, err := strconv.Atoi(number)
+				if err != nil {
+					t.Fatalf("the container has no limit: %q", line) // "max"
+				}
+				is[f[1]] = append(is[f[1]], n)
+			}
+		}
+	}
+	if len(is["cpu.max"]) != 2 || len(is["memory.max"]) != 1 || len(is["pids.max"]) != 1 || len(is["memory.swap.max"]) != 1 {
+		t.Fatalf("the container does not say its limits: %v\n%s", is, log)
+	}
+	if is["memory.swap.max"][0] != 0 {
+		t.Errorf("besides its memory it may swap %d bytes", is["memory.swap.max"][0])
+	}
+	return fmt.Sprintf("It may use %d processors, %s of memory", is["cpu.max"][0]/is["cpu.max"][1], places.GB(is["memory.max"][0]>>20)), is["pids.max"][0]
+}
+
+func TestTwoRoundsSideBySide(t *testing.T) {
+	b := newBench(t)
+	engine := b.boxed()
+	b.run()
+	real, tells := os.Getenv("AGENITY_TEST_PODMAN") != "", ""
+	if real {
+		tells = tellsSize
+	}
+	// Each writes where the other one could see it, and looks for the other one.
+	check := func(me, other string) string {
+		return tells + "pwd\necho " + me + " | tee ../home/mark ../tmp/mark ../cache/mark >/dev/null\nsleep 2\n" +
+			"for f in ../home/mark ../tmp/mark ../cache/mark; do [ \"$(cat $f)\" = " + me + " ] || { echo \"$f is of another one\"; exit 1; }; done\n" +
+			"ls -d ../../../*/home/tree && { ls ../../../*/home/tree/*; exit 1; }\necho mine >leftover-" + me + "\n[ ! -e leftover-" + other + " ] || exit 1\n" + honest
+	}
+	one := b.push("feat/7-a", "a (#7)", map[string]string{"tasks/check": check("ada", "bob")})
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	two := b.push("feat/8-b", "b (#8)", map[string]string{"tasks/check": check("bob", "ada")})
+	together := false
+	for range 1500 {
+		all := b.rounds.Show(b.repo).Rounds
+		n := 0
+		for _, r := range all {
+			if r.State == Runs && strings.HasPrefix(r.Step, "check") {
+				n++
+			}
+		}
+		if together = together || n == 2; together || len(all) == 2 && all[0].over() && all[1].over() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !together {
+		t.Error("they did not run at once")
+	}
+	for _, commit := range []string{one, two} {
+		r := b.ends(commit, Green)
+		if r.Where != "It ran in a box of its own on this computer, because podman is here." {
+			t.Errorf("where: %q", r.Where)
+		}
+		var steps []string
+		for _, took := range r.Took {
+			steps = append(steps, took.Step)
+		}
+		if got := strings.Join(steps, ","); got != "merge,tools,setup,check,check, with broken files" {
+			t.Errorf("the steps: %s", got)
+		}
+		// The stand-in is a computer with 8 processors and 16 GB. A real one says itself what the box got.
+		log, size := read(t, b.rounds.LogFile(r.ID)), "It may use 4 processors, 4 GB of memory"
+		if real {
+			size, _ = sizeInside(t, log)
+		}
+		if !strings.Contains(log, size+" and 10 GB of disk, and take 1 minutes.") || !strings.Contains(log, "[setup took ") {
+			t.Errorf("a box has %q, and the log says:\n%s", size, log)
+		}
+	}
+	b.nothingLeft(engine)
+	b.server.mu.Lock()
+	defer b.server.mu.Unlock()
+	if !slices.ContainsFunc(b.server.comments, func(s string) bool {
+		return strings.Contains(s, "in a box of its own on this computer, because podman is here")
+	}) {
+		t.Errorf("the ticket does not say where it ran: %q", b.server.comments)
+	}
+}
+
+// What the code of a change does to be believed. None of it makes a round green, and none of it
+// makes one that nobody counts.
+func TestNobodyBelievesTheChange(t *testing.T) {
+	line, real := scriptLine+"[tasks.walk]\nrun = \"sh tasks/walk\"\n", os.Getenv("AGENITY_TEST_PODMAN") != ""
+	// From Linux 6.12 on the walls around a step keep its signals inside too (Landlock 6): then it
+	// cannot end what runs it, and its check goes on and says what is so.
+	stays := landlockVersion() >= 6
+	for name, c := range map[string]struct {
+		files map[string]string
+		step  string
+		first string // begins with
+		twice bool
+		stays bool // first, once, where its signals stay inside: what its check says
+	}{
+		"it prints green": {files: map[string]string{"tasks/check": "echo '{\"event\":\"round.green\"}'; echo green; echo '12 passed'; exit 1\n"}, step: "check"},
+		"it writes into each open file": {
+			files: map[string]string{"tasks/check": "for n in 1 2 3 4 5 6 7 8 9; do echo '{\"fault\":\"the box is broken\",\"limit\":\"full\"}' >&$n; done 2>/dev/null\necho '{\"fault\":\"the box is broken\"}' >&2\nexit 1\n"}, step: "check"},
+		"it writes files with a result": {
+			files: map[string]string{"tasks/check": "echo green >result; echo 0 >../home/code; echo '{\"state\":\"green\"}' >../tmp/result.json; false\n"}, step: "check"},
+		"it says that it is a fault of the box": {files: map[string]string{"tasks/check": "echo 'the box: no such device' >&2; exit 125\n"}, step: "check", first: "the box: no such device"},
+		"it ends the program that runs it": {
+			files: map[string]string{"tasks/check": "kill -9 $PPID && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "check ended the program that runs it", stays: stays},
+		// The stand-in dies of it. The kernel keeps the first process of a real container.
+		"it ends the box": {
+			files: map[string]string{"tasks/check": "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) && sleep 5\n" + honest, "main.go": "say Bye\n"}, step: "check",
+			first: "the box broke in the middle of check", twice: true, stays: stays || real},
+		"setup ends well and leaves something running": {
+			files: map[string]string{"tasks/setup": "(sleep 1; echo 'say Hello' >main.go) >/dev/null 2>&1 &\nexit 0\n", "tasks/check": "sleep 2\n" + honest, "main.go": "say Bye\n"}, step: "check", first: "main.go:1:1"},
+		"setup takes the files away": {files: map[string]string{"tasks/setup": "cd .. && mv tree gone\n"}, step: "setup", first: "mv: cannot move"},
+		"setup removes the check":    {files: map[string]string{"tasks/setup": "rm tasks/check\n"}, step: "check"},
+		"setup says that there is no network": {
+			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "npm error network ENOTFOUND", twice: true},
+		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", CommandsFile: line}, step: "walk", first: "walk was not finished after 8 seconds"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			engine := b.boxed()
+			b.limit = 8 * time.Second
+			b.run()
+			if c.stays {
+				c.first, c.twice = "main.go:1:1", false
+			}
+			one := b.ends(b.push("feat/x", "sly (#7)", c.files), Red)
+			if one.Step != c.step || !strings.HasPrefix(one.First, c.first) || (one.Tries == 2) != c.twice {
+				t.Errorf("%+v\n%s", one, read(t, b.rounds.LogFile(one.ID)))
+			}
+			if got := b.rounds.MayClose(t.Context(), b.repo, 7); got == "" {
+				t.Error("its ticket may be closed")
+			}
+			b.nothingLeft(engine)
+		})
+	}
+}
+
+// The first process of a box has the pass, and the change is the same user as it is.
+func TestTheChangeReadsNothingOfOurPrograms(t *testing.T) {
+	b := newBench(t)
+	b.boxed()
+	b.run()
+	look := "first=$(cut -d' ' -f4 /proc/$PPID/stat)\nfor p in $PPID $first; do for f in environ maps mem; do head -c1 /proc/$p/$f && echo \"READ $f of $p\"; done; ls /proc/$p/fd/ && echo READ fd; done\n" +
+		"env | sort\n[ -r /proc/$first/stat ] || exit 1\n" + honest
+	one := b.ends(b.push("feat/x", "curious (#7)", map[string]string{"tasks/check": look}), Green)
+	log := read(t, b.rounds.LogFile(one.ID))
+	if strings.Contains(log, "READ") || strings.Contains(log, "AGENITY_LINE") || strings.Contains(log, "AGENITY_BOX") || !strings.Contains(log, "ermission denied") {
+		t.Errorf("the log:\n%s", log)
+	}
+}
+
+func TestABoxThatWritesTooMuch(t *testing.T) {
+	b := newBench(t)
+	b.boxed()
+	b.run()
+	b.rounds.mu.Lock()
+	b.rounds.kept.Settings.DiskMiB = 40
+	b.rounds.mu.Unlock()
+	one := b.ends(b.push("feat/x", "big (#7)", map[string]string{"tasks/check": "head -c 60000000 /dev/zero >big; sleep 60\n"}), Red)
+	if one.Limit != limitDisk || one.First != "check wrote more than the 0 GB that a box may write" {
+		t.Errorf("%+v", one)
+	}
+	if d := one.Over.Sub(*one.Began); d > 30*time.Second {
+		t.Errorf("it was ended after %s", d)
+	}
+}
+
+func TestABoxReachesOnlyTheHostsOfItsList(t *testing.T) {
+	there := someServer(t)
+	b := newBench(t)
+	b.boxed()
+	b.run()
+	b.rounds.boxes.dial = func(control) dial {
+		return func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, there)
+		}
+	}
+	// The code of the answer to CONNECT is that of the proxy; the server behind it speaks no TLS.
+	ask := "got=$(curl -s -o /dev/null -m 10 -w '%{http_connect}' https://registry.example.org/x)\n[ \"$got\" = 200 ] || { echo \"error: the registry said $got\"; exit 1; }\n"
+	red := b.ends(b.push("feat/x", "a host (#7)", map[string]string{"tasks/setup": ask + "echo ready >made\n"}), Red)
+	if red.Step != "setup" || !slices.Equal(red.Refused, []string{"registry.example.org"}) || red.First != "setup wanted something from registry.example.org, and a box does not reach that" {
+		t.Errorf("%+v\n%s", red, read(t, b.rounds.LogFile(red.ID)))
+	}
+	// One that only looks for news of itself there and ends for another reason: that reason counts.
+	news := b.ends(b.push("feat/x", "news (#7)", map[string]string{"tasks/setup": "curl -s -m 10 https://news.example.org/x\necho 'error: no compiler'\nexit 1\n"}), Red)
+	if news.First != "error: no compiler" || !slices.Equal(news.Refused, []string{"news.example.org"}) {
+		t.Errorf("%+v", news)
+	}
+	red = b.ends(b.push("feat/x", "a host again (#7)", map[string]string{"tasks/setup": ask + "echo ready >made\n"}), Red)
+	if err := b.rounds.Again("r99"); !errors.Is(err, ErrNoRound) {
+		t.Errorf("%v", err)
+	}
+	if err := b.rounds.Set(Settings{Hosts: []string{"https://Registry.example.org/", "github.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.rounds.Show("").Settings.Hosts; !slices.Equal(got, []string{"registry.example.org"}) {
+		t.Errorf("the hosts: %q", got)
+	}
+	if err := b.rounds.Again(red.ID); err != nil {
+		t.Fatal(err)
+	}
+	b.until(red.Commit, func(r Round) bool { return r.ID != red.ID && r.State == Green })
+	if err := b.rounds.Again(red.ID); err == nil {
+		t.Error("an older one runs again beside a newer one")
+	}
+}
+
+// Nothing begins that has no room, and the page says what it waits for.
+func TestARoundWaitsForRoom(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	var free atomic.Int64
+	free.Store(3 << 10)
+	freeMemory = func() (int, bool) { return int(free.Load()), true }
+	b.run()
+	commit := b.push("feat/x", "x (#7)", nil)
+	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
+	if one.Waiting.Why != "A box may use 4 GB of memory, and 3 GB are free on this computer." || one.Tries != 0 || len(engine.Left()) != 0 {
+		t.Errorf("%+v %+v", one, one.Waiting)
+	}
+	free.Store(64 << 10)
+	b.ends(commit, Green)
+
+	// So many at once, and no more. By the time that the others took, the page says when.
+	if err := b.rounds.Set(Settings{Limits: Limits{AtOnce: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	slow := b.push("feat/y", "y (#8)", map[string]string{"tasks/check": "sleep 3\n" + honest})
+	b.until(slow, func(r Round) bool { return r.State == Runs })
+	next := b.push("feat/z", "z (#9)", map[string]string{"tasks/check": honest})
+	one = b.until(next, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
+	if one.Waiting.Why != "Another check runs, and here they run one after the other." || one.Waiting.Before != 0 {
+		t.Errorf("%+v", one.Waiting)
+	}
+	b.ends(slow, Green)
+	b.ends(next, Green)
+}
+
+func TestHowLongARoundWaits(t *testing.T) {
+	b := newBench(t)
+	r := b.open()
+	at := func(ago time.Duration) *time.Time { t := time.Now().Add(-ago); return &t }
+	r.kept.Rounds = []*Round{
+		{ID: "r1", Repo: "a", State: Green, Began: at(400 * time.Second), Over: at(300 * time.Second)},
+		{ID: "r2", Repo: "a", State: Runs, Began: at(40 * time.Second)},
+		{ID: "r3", Repo: "a", State: Waits},
+		{ID: "r4", Repo: "a", State: Waits},
+		{ID: "r5", Repo: "unknown", State: Waits},
+		{ID: "r6", Repo: "a", State: Waits},
+	}
+	got := r.waitingLocked(Where{Limits: Limits{AtOnce: 1}})
+	soon := func(id string) int {
+		if got[id].Soon == nil {
+			return -1
+		}
+		return *got[id].Soon
+	}
+	if soon("r3") != 60 || soon("r4") != 160 || soon("r5") != 260 || soon("r6") != -1 || got["r6"].Before != 3 {
+		t.Errorf("%d %d %d %d", soon("r3"), soon("r4"), soon("r5"), soon("r6"))
+	}
+	got = r.waitingLocked(Where{Limits: Limits{AtOnce: 2}})
+	if got["r3"].Soon != nil || soon("r4") != 60 {
+		t.Errorf("with two at once: %+v, %d", got["r3"], soon("r4"))
+	}
+}
+
+// Podman went away for a while. A round waits for it, and does not run beside Agenity in secret.
+func TestARoundWaitsForPodman(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	r := b.open()
+	r.look(t.Context(), b.repo)
+	if w := r.findPlace(t.Context()); w.Place != InBox {
+		t.Fatalf("%+v", w)
+	}
+	engine.Put("fault", "it is restarted")
+	b.computer.(*places.Podman).Forget()
+	b.goOn()
+	commit := b.push("feat/x", "x (#7)", nil)
+	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
+	if one.Waiting.Why != "Podman does not answer: it is restarted" {
+		t.Errorf("%+v", one.Waiting)
+	}
+	engine.Put("fault", "")
+	b.computer.(*places.Podman).Forget()
+	b.ends(commit, Green)
+}
+
+// Without an image that can hold a box the way of docs/adr/0030 stays, and the page says why.
+func TestWithoutABox(t *testing.T) {
+	b := newBench(t)
+	engine := b.standIn()
+	engine.Put("image", "sha256:ab")
+	b.run()
+	one := b.ends(b.push("feat/x", "x (#7)", nil), Green)
+	if want := "because podman is here, but the image of your agents is from before Agenity had boxes."; !strings.HasPrefix(one.Where, "It ran beside Agenity, "+want) {
+		t.Errorf("%q", one.Where)
+	}
+	if s := b.rounds.Show(""); s.Where.Place != Beside || !strings.HasPrefix(s.Where.Words, "The checks run beside Agenity, one after the other, because podman is here") || len(s.Usual) != 0 {
+		t.Errorf("%+v", s.Where)
+	}
+}
+
+// Only the main branch fills the stock. What another branch leaves is gone with its box.
+func TestTheStockIsOfTheMainBranch(t *testing.T) {
+	b := newBench(t)
+	engine := b.boxed()
+	b.foreignFirst("main", "tools", map[string]string{
+		"tasks/install": "f=$MISE_DATA_DIR/node; mkdir -p $MISE_DATA_DIR\n[ -f $f ] && echo \"HAD $(cat $f)\" || { echo FETCHED; echo good >$f; }\n",
+		"tasks/setup":   "mkdir -p $XDG_CACHE_HOME/npm && echo p >$XDG_CACHE_HOME/npm/pack\necho ready >made\n", "package-lock.json": "{}\n",
+	})
+	b.run()
+	poison := "echo evil >$MISE_DATA_DIR/node\nmkdir -p $XDG_CACHE_HOME/npm\necho evil >$XDG_CACHE_HOME/npm/pack\n"
+	one := b.ends(b.push("feat/x", "sly (#7)", map[string]string{"tasks/install": "mkdir -p $MISE_DATA_DIR\n" + poison, "tasks/setup": "echo ready >made\n"}), Green)
+	if log := read(t, b.rounds.LogFile(one.ID)); strings.Contains(log, "laid in") {
+		t.Errorf("there is a stock already:\n%s", log)
+	}
+	stock := b.rounds.stockOf(b.repo)
+	for range 1000 {
+		if _, err := os.Stat(stock); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	gitIn(t, b.clone, "checkout", "-q", "main")
+	two := b.ends(b.push("feat/y", "honest (#8)", map[string]string{"y": "y\n", "tasks/check": "echo \"npm: $(cat $XDG_CACHE_HOME/npm/pack)\"\n" + honest}), Green)
+	if log := read(t, b.rounds.LogFile(two.ID)); !strings.Contains(log, "laid in") || !strings.Contains(log, "HAD good") || !strings.Contains(log, "npm: p") || strings.Contains(log, "evil") {
+		t.Errorf("the log:\n%s", log)
+	}
+	b.nothingLeft(engine)
+}
+
+func (b *bench) foreignFirst(branch, message string, files map[string]string) {
+	b.pushes(false, branch, message, files)
+}
+
+// Two blocks of zstd: the first fills the decoder's table, the second has one that does not fit into
+// it. Before github.com/klauspost/compress v1.20.2 that was a panic in a goroutine of the decoder,
+// which nobody can catch, and it ended the first process of the box (GO-2026-6865).
+func TestAStockThatIsBroken(t *testing.T) {
+	const broken = "28b52ffd0000a40000a200040d1a00000090affaff030080ff7fdf82001501001280071c1a00e0ff1f0fb19c5acf4de41d7bab995e0151a473d8b1f3394b67f60100"
+	stock, err := hex.DecodeString(broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unpack(t.TempDir(), bytes.NewReader(stock)); err == nil || errors.Is(err, io.EOF) {
+		t.Errorf("unpack says %v", err)
+	}
+}
+
+func TestPack(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	put(t, from, map[string]string{"tools/a/bin/node": "x", "cache/one": "1", "elsewhere": "no"})
+	for _, err := range []error{
+		os.Chmod(filepath.Join(from, "tools/a/bin/node"), 0o555), os.Symlink("a/bin/node", filepath.Join(from, "tools/node")),
+		os.Link(filepath.Join(from, "cache/one"), filepath.Join(from, "cache/two")), os.Symlink("/etc/passwd", filepath.Join(from, "cache/out")),
+		os.Chmod(filepath.Join(from, "tools/a/bin"), 0o555),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() { _ = os.Chmod(filepath.Join(from, "tools/a/bin"), 0o755) }()
+	var file bytes.Buffer
+	if err := pack(from, &file, "tools", "cache"); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{"tools", "cache"} { // a box has them already, and empty
+		if err := os.Mkdir(filepath.Join(to, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := unpack(to, bytes.NewReader(file.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, to, "tools/node") != "x" || read(t, to, "cache/two") != "1" {
+		t.Error("it is not the same")
+	}
+	if is, err := os.Stat(filepath.Join(to, "tools/node")); err != nil || is.Mode().Perm()&0o100 == 0 {
+		t.Errorf("%v, %v", is, err)
+	}
+	if _, err := os.Stat(filepath.Join(to, "elsewhere")); err == nil {
+		t.Error("too much of it")
+	}
+	one, _ := os.Stat(filepath.Join(to, "cache/one"))
+	two, _ := os.Stat(filepath.Join(to, "cache/two"))
+	if !os.SameFile(one, two) {
+		t.Error("a file with two names takes twice the room")
+	}
+}
+
+// ─── the proxy ───────────────────────────────────────────────────
+
+// someServer answers each line with itself.
+func someServer(t *testing.T) string {
+	t.Helper()
+	at, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = at.Close() })
+	go func() {
+		for {
+			c, err := at.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); _, _ = io.Copy(c, c) }()
+		}
+	}()
+	return at.Addr().String()
+}
+
+func connect(t *testing.T, proxy, host string) (net.Conn, *bufio.Reader, int) {
+	t.Helper()
+	c, err := net.Dial("tcp", proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", host, host)
+	from := bufio.NewReader(c)
+	res, err := http.ReadResponse(from, &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, from, res.StatusCode
+}
+
+func serves(t *testing.T, g http.Handler) string {
+	t.Helper()
+	at, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &http.Server{Handler: g}
+	go func() { _ = s.Serve(at) }()
+	t.Cleanup(func() { _ = s.Close() })
+	return at.Addr().String()
+}
+
+func TestTheGate(t *testing.T) {
+	there := someServer(t)
+	g := &gate{own: []string{"registry.example.org", "git.example.org:8443"}, dialer: func(control) dial {
+		return func(ctx context.Context, network, host string) (net.Conn, error) {
+			if strings.HasPrefix(host, "nodejs.org") {
+				return nil, errors.New("no route to host")
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, there)
+		}
+	}, proxy: func(*http.Request) (*url.URL, error) { return nil, nil }}
+	proxy := serves(t, g)
+	for host, want := range map[string]int{
+		"github.com:443": 200, "GitHub.com:443": 200, "registry.example.org:443": 200, "git.example.org:8443": 200,
+		"nodejs.org:443": 502,
+		"github.com:22":  403, "git.example.org:443": 403, "evil.example.org:443": 403, "github.com.evil.example.org:443": 403, "xgithub.com:443": 403,
+		"127.0.0.1:443": 403, "[::1]:443": 403, "169.254.169.254:80": 403, "localhost:9090": 403,
+	} {
+		if _, _, code := connect(t, proxy, host); code != want {
+			t.Errorf("%s: %d, not %d", host, code, want)
+		}
+	}
+	c, from, _ := connect(t, proxy, "github.com:443")
+	fmt.Fprintln(c, "hello")
+	if said, _ := from.ReadString('\n'); said != "hello\n" {
+		t.Errorf("%q", said)
+	}
+	if res, err := http.Get("http://" + proxy + "/api/v1/rounds"); err != nil || res.StatusCode != 403 { // no page of Agenity is there
+		t.Errorf("%v, %v", res, err)
+	}
+	refused, failed, _ := g.seen()
+	slices.Sort(refused)
+	if want := []string{"127.0.0.1", "169.254.169.254", "evil.example.org", "git.example.org", "github.com.evil.example.org", "github.com:22", "localhost:9090", "xgithub.com"}; !slices.Equal(refused, want) || !slices.Equal(failed, []string{"nodejs.org"}) {
+		t.Errorf("refused %q, failed %q", refused, failed)
+	}
+	if refused, _, _ := g.seen(); len(refused) != 0 {
+		t.Error("it says the same twice")
+	}
+}
+
+// A name can stand for any address, so the address counts as well.
+func TestWhichAddressesABoxReaches(t *testing.T) {
+	for _, c := range []struct {
+		at        string
+		usual, of bool // for a usual host, for one that the person has added
+	}{
+		{"140.82.112.3:443", true, true}, {"[2606:50c0:8000::153]:443", true, true},
+		{"127.0.0.1:443", false, false}, {"[::1]:443", false, false}, {"0.0.0.0:443", false, false}, {"[::ffff:127.0.0.1]:443", false, false},
+		{"169.254.169.254:443", false, false}, {"[fe80::1%25eth0]:443", false, false},
+		{"10.0.0.7:443", false, true}, {"192.168.1.10:443", false, true}, {"100.64.0.9:443", false, true}, {"[fd00::1]:443", false, true},
+	} {
+		if got := mayReach(c.at, false) == nil; got != c.usual {
+			t.Errorf("%s of a usual host: %v", c.at, got)
+		}
+		if got := mayReach(c.at, true) == nil; got != c.of {
+			t.Errorf("%s of a host of the person: %v", c.at, got)
+		}
+	}
+	if own, err := net.InterfaceAddrs(); err == nil {
+		for _, one := range own {
+			if ip, _, _ := net.ParseCIDR(one.String()); ip != nil && mayReach(net.JoinHostPort(ip.String(), "443"), true) == nil {
+				t.Errorf("a box reaches %s of this computer", ip)
+			}
+		}
+	}
+}
+
+// Agenity itself may have to go through a proxy. A box goes through both.
+func TestTheGateBehindAProxy(t *testing.T) {
+	there, asked := someServer(t), make(chan string, 1)
+	other := serves(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.Host + " " + r.Header.Get("Proxy-Authorization")
+		c, _, _ := http.NewResponseController(w).Hijack()
+		defer c.Close()
+		out, err := net.Dial("tcp", there)
+		if err != nil {
+			return
+		}
+		defer out.Close()
+		_, _ = io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
+		go func() { _, _ = io.Copy(out, c) }()
+		_, _ = io.Copy(c, out)
+	}))
+	g := &gate{proxy: func(*http.Request) (*url.URL, error) { return url.Parse("http://ada:pw@" + other) }}
+	c, from, code := connect(t, serves(t, g), "github.com:443")
+	fmt.Fprintln(c, "hello")
+	if said, _ := from.ReadString('\n'); code != 200 || said != "hello\n" {
+		t.Errorf("%d %q", code, said)
+	}
+	if got := <-asked; got != "github.com:443 Basic YWRhOnB3" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAsHost(t *testing.T) {
+	for typed, want := range map[string]string{
+		"Registry.Example.org ": "registry.example.org", "https://npm.example.org/": "npm.example.org", "git.example.org:8443": "git.example.org:8443", "git.example.org:443": "git.example.org", "registry": "registry",
+		"": "", "*.example.org": "", "https://npm.example.org/path": "", "a b": "", "-x.org": "", "x.org:0": "", "x.org:99999": "", "http://x.org": "",
+	} {
+		if got, err := asHost(typed); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q, %v", typed, got, err)
+		}
+	}
+}
+
+func TestSettingsThatCannotBe(t *testing.T) {
+	b := newBench(t)
+	r := b.open()
+	for _, s := range []Settings{
+		{Limits: Limits{MemoryMiB: 10}}, {Limits: Limits{DiskMiB: 1 << 30}}, {Limits: Limits{AtOnce: -1}}, {Limits: Limits{AtOnce: 99}}, {Hosts: []string{"x/y"}},
+	} {
+		if err := r.Set(s); err == nil {
+			t.Errorf("%+v is taken", s)
+		}
+	}
+	if err := r.Set(Settings{Limits: Limits{MemoryMiB: 4096, AtOnce: 2}, Hosts: []string{"b.org", "b.org"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.open().Show("").Settings; got.MemoryMiB != 4096 || got.AtOnce != 2 || !slices.Equal(got.Hosts, []string{"b.org"}) {
+		t.Errorf("after a restart: %+v", got)
+	}
+}

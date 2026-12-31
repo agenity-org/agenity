@@ -101,7 +101,7 @@ func TestWhatAnAgentShowsIsKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := shown[0].ID
-	for name, way := range map[string]http.Handler{"page": h.page(), "phone": h.person.ForPhones()} {
+	for name, way := range map[string]http.Handler{"page": h.page(), "phone": h.phone()} {
 		rec := h.ask(way.ServeHTTP, http.MethodGet, "/api/v1/for-you/"+id+"/files/0", nil)
 		if rec.Code != 200 || rec.Body.String() != "<h1>Order</h1><img src=img/cake.png>" {
 			t.Errorf("the %s shows %d %q", name, rec.Code, rec.Body)

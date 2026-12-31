@@ -111,6 +111,34 @@ jobs:
       - run: go vet ./...
       - run: go test ./... -race -count=1 -timeout 25m
 
+  boxes:
+    # The tests of the rounds have a stand-in for podman, which has no walls. This is the real one,
+    # without root, as a person has it: the same tests, and those of the walls and limits.
+    name: checks in boxes, with podman
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # a pull request with the commit that it is compared to
+      - name: Does this change the boxes?
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
+              internal/delivery internal/places internal/line Dockerfile.agent scripts/boxes-real-podman.sh .github/workflows/ci.yml; then
+            echo "Not run: this pull request does not change the boxes of the checks." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-go@v5
+        if: steps.changes.outputs.yes
+        with:
+          go-version: '1.27'
+      - run: scripts/boxes-real-podman.sh
+        if: steps.changes.outputs.yes
+
   real-gitea:
     # The other tests of the Board and of the log ask a stand-in. This one is a Gitea that runs.
     name: Board and log at a real Gitea
@@ -126,8 +154,8 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/board internal/ledger scripts/board-real-gitea.sh; then
-            echo "Not run: this pull request changes neither the Board nor the log." | tee -a "$GITHUB_STEP_SUMMARY"
+              internal/board internal/ledger internal/memory internal/runtime scripts/board-real-gitea.sh; then
+            echo "Not run: this pull request changes neither the Board, the log, the memory nor what reads a repository." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
           fi

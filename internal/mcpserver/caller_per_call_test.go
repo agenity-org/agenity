@@ -485,7 +485,7 @@ func TestWhoStopsAnAgentThatWaits(t *testing.T) {
 	}
 	about := 0
 	for _, e := range rt.Events(0) {
-		if e.Kind == "exit" || e.Kind == "session_stopped" {
+		if e.Kind == "agent_removed" || e.Kind == "session_stopped" {
 			about++
 			if e.Actor != "boss" {
 				t.Errorf("%s is under the name of %q: %s", e.Kind, e.Actor, e.Body)

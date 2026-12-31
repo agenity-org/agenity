@@ -9,12 +9,16 @@ const points = (n) => many(n, 'point');
 /** So many tokens as a person reads them: "930 thousand". */
 const tokens = (n) => (n < 1000 ? say(n) : n < 999_500 ? `${say(Math.round(n / 1000))} thousand` : `${say(Math.round(n / 100_000) / 10)} million`);
 
+/** The log says of a person only that it was one, so with several people nobody reads "you" there. */
+const you = (several) => (several ? 'one of you' : 'you');
+
 const TYPES = {
   story: 'Story', bug: 'Bug', task: 'Task', chore: 'Chore', spike: 'Question', test: 'Test', document: 'Document', review: 'Review',
   pipeline: 'Pipeline', deployment: 'Deployment', incident: 'Incident', debt: 'Debt',
 };
 const type = (t) => TYPES[t || 'story'] ?? t;
 const COLUMNS = { wishes: 'Wishes', ready: 'Ready', work: 'In work', built: 'Waits for proof', proven: 'Proven', parked: 'Set aside' };
+const STEPS = { wishes: 'Wish', ready: 'Ready', work: 'In work', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' };
 const named = (title, number) => (title ? `“${title}”` : `Ticket ${number}`);
 
 export default {
@@ -26,11 +30,13 @@ export default {
   board: 'Board',
   about: 'All types of work count. Points burn only when somebody else has proven it in use.',
   column: (id) => COLUMNS[id],
-  sums: (p, t) => `${points(p)} in ${many(t, 'ticket')}`,
+  sum: state.sum,
+  sums: (p, t, unsized) => `${points(p)} in ${many(t, 'ticket')}${unsized ? `, ${say(unsized)} of them without a size` : ''}`,
   empty: 'Empty',
   drop: 'Put it here',
   setAside: 'Set it aside: it does not count until somebody takes it up',
   waitsForYou: 'Waits for you',
+  waitsFor: (name) => `Waits for ${name}`,
   worksAt: (name) => `${name} works on it`,
   looksAt: (name) => `${name} looks whether it works`,
   handedIn: 'Handed in',
@@ -65,8 +71,8 @@ export default {
   },
 
   // The sheet
-  kicker: (n, t, size, guessed) => `Ticket ${n}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}`,
-  ticket: (n) => `Ticket ${n}`,
+  kicker: (n, project, t, size, guessed) => `Ticket ${n} of ${project}, ${type(t).toLowerCase()}, ${guessed ? 'no size yet' : points(size)}`,
+  ticket: (n, project) => (project ? `Ticket ${n} of ${project}` : `Ticket ${n}`),
   theTicket: 'the ticket',
   sheetFailed: 'The ticket could not be shown',
   sheetOld: (at) => `Agenity does not answer now. This is the ticket from ${when(at)}.`,
@@ -86,18 +92,23 @@ export default {
   whatNot: 'What did you see?',
   whatNotWhy: 'Whoever repairs it reads this.',
   sendNot: 'Send it back',
+  openIt: 'Open the ticket',
   cancel: 'Cancel',
 
   way: 'Way',
-  step: (s) => ({ wishes: 'Wish', ready: 'Ready', work: 'In work', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' })[s],
-  wayHeard: (seen, now) => `${seen.length ? `Done: ${seen.join(', ')}.` : ''}${now ? ` Now: ${now}.` : ''}`,
-  /** Where it is, in one or two sentences. `last` is the last proof that passed, `who` has it now. */
-  stands: (card, last, who) => {
+  step: (s) => STEPS[s],
+  /** Where it is, over all of its steps. */
+  isAt: (s) => ({ proven: 'Waits for proof' })[s] ?? STEPS[s],
+  then: (s) => `then ${STEPS[s]}`,
+  wayHeard: (seen, now, next) => [seen.length ? `Done: ${seen.join(', ')}.` : '', now ? `Now: ${now}.` : '', next ? `Next: ${next}.` : ''].filter(Boolean).join(' '),
+  /** Where it is, in one or two sentences. `last` is the last proof that passed, `who` has it now, `reads` says that this
+   *  project has second readers. */
+  stands: (card, last, who, reads) => {
     const back = card.back === 1 ? ' It came back once.' : card.back > 1 ? ` It came back ${say(card.back)} times.` : '';
     switch (card.column) {
       case 'wishes': return `It is a wish: it is ready when it says ${list([...(card.named ? [] : ['when it is proven']), ...(card.guessed ? ['how big it is'] : [])]) || 'more'}.${back}`;
       case 'ready': return `It is ready, and nobody has begun.${back}`;
-      case 'work': return `${card.handed ? `${who || 'Whoever built it'} has handed it in, and somebody else reads it.` : `${who || 'Somebody'} works on it.`}${back}`;
+      case 'work': return `${card.handed ? `${who || 'Whoever built it'} has handed it in${reads ? ', and somebody else reads it' : ''}.` : `${who || 'Somebody'} works on it.`}${back}`;
       case 'built': return `It is in. Nobody who did not build it has seen it work yet, so its points do not count.${back}`;
       case 'parked': return `It is set aside. It counts again when somebody takes it up.${back}`;
       default: return `${last ? `Proven on ${last}` : 'Proven'}${back ? `.${back} It was repaired.` : '.'}`;
@@ -105,7 +116,7 @@ export default {
   },
   provenBy: (at, by) => `${when(at)}, by ${by}`,
   provenClosed: (at) => `${when(at)}, because it was closed: that was before Agenity asked for a proof`,
-  you: 'you',
+  you,
   somebody: 'somebody who did not build it',
   steps: 'Each step with its time',
   mark: (m) => {
@@ -116,7 +127,7 @@ export default {
       returned: m.how === 'ticket.reopened' ? 'It was opened again' : m.how === 'review.returned' ? 'It came back from its review' : 'It did not work, and came back', parked: 'It was set aside',
     })[m.step] ?? m.step;
   },
-  by: (b, model) => (b.person ? 'you' : b.agent ? (model ? `${b.agent}, ${model}` : b.agent) : ''),
+  by: (b, model, several) => (b.person ? you(several) : b.agent ? (model ? `${b.agent}, ${model}` : b.agent) : ''),
 
   proofs: 'What was seen',
   passed: 'It worked',

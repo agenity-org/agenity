@@ -535,6 +535,9 @@ func TestChangeAndOnlyHere(t *testing.T) {
 }
 
 // What a version before has kept in the clear moves in, and nothing of it stays in the clear.
+// asBefore is for a store in which everybody has the ID that they had.
+func asBefore(id string, _ time.Time) string { return id }
+
 func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 	state := t.TempDir()
 	old := filepath.Join(state, "kept-for-me")
@@ -556,13 +559,13 @@ func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 	// A place that does not open takes nothing in and takes nothing away.
 	was := files(t, old)
 	f.broken = errors.New("it is locked")
-	if n, err := Open(state, []Secrets{keys}).TakeIn(old, address); n != 0 || err == nil || len(files(t, old)) != len(was) {
+	if n, err := Open(state, []Secrets{keys}).TakeIn(old, address, asBefore); n != 0 || err == nil || len(files(t, old)) != len(was) {
 		t.Errorf("into a shut place: %d, %v, %d of %d files are left", n, err, len(files(t, old)), len(was))
 	}
 	f.broken = nil
 
 	o := Open(state, []Secrets{keys})
-	n, err := o.TakeIn(old, address)
+	n, err := o.TakeIn(old, address, asBefore)
 	if n != 2 || err == nil || !strings.Contains(err.Error(), "0190-c") || !strings.Contains(err.Error(), "0190-d") {
 		t.Errorf("%d moved, %v", n, err)
 	}
@@ -582,7 +585,7 @@ func TestWhatWasKeptInTheClearMovesIn(t *testing.T) {
 	if left, _ := os.ReadDir(old); len(left) != 3 {
 		t.Errorf("what could not be moved: %v", left)
 	}
-	if n, err := o.TakeIn(filepath.Join(state, "none"), address); n != 0 || err != nil {
+	if n, err := o.TakeIn(filepath.Join(state, "none"), address, asBefore); n != 0 || err != nil {
 		t.Errorf("without such a folder: %d, %v", n, err)
 	}
 }
@@ -619,7 +622,7 @@ func TestItGoesAlongWhenTheFirstPersonChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	o.finds(t, Who{}, "simit")
-	if err := o.Moves("", "ada"); err != nil {
+	if err := o.Settles([]string{""}, func(id string, _ time.Time) string { return cmp.Or(id, "ada") }); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -708,5 +711,84 @@ func TestThousandsOfThings(t *testing.T) {
 	t.Logf("%d things: opened in %s, first question %s, then %s in the middle and %s at the 95th of 100", size, opened.Round(time.Millisecond), first.Round(time.Millisecond), all[100].Round(time.Microsecond), all[190].Round(time.Microsecond))
 	if all[190] > 300*time.Millisecond {
 		t.Error("that is too slow")
+	}
+}
+
+// Somebody else becomes the first person (docs/adr/0029, 4): what the one before has said goes with them, what the new one had
+// under another ID comes, and what they say then stays, however often Agenity starts again.
+func TestWhatIsMineComesAlong(t *testing.T) {
+	state := t.TempDir()
+	_, keys := aRing()
+	o := Open(state, []Secrets{keys})
+	notes := func(person, text string) {
+		t.Helper()
+		if _, err := o.Note(person, Thing{Text: text, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notes("", "One of Ada.")
+	if err := o.Keep("", Thing{ID: "0190-a", Text: "Kept by Ada.", At: time.Now(), Files: []File{{Name: "a.md"}}}, [][]byte{[]byte("# Simit")}); err != nil {
+		t.Fatal(err)
+	}
+	notes("p-2", "One of Eve.")
+	err := o.OffRecord("", true)
+	time.Sleep(time.Millisecond)
+	then := time.Now()
+	time.Sleep(time.Millisecond)
+	if err := errors.Join(err, o.OffRecord("", false)); err != nil {
+		t.Fatal(err)
+	}
+	// Ada was the first one until now, and is p-1 from here on. Eve is the first one, and was p-2.
+	time.Sleep(time.Millisecond)
+	now := time.Now()
+	whoIs := func(id string, at time.Time) string {
+		switch {
+		case id == "p-2" || id == "" && !at.Before(now):
+			return ""
+		case id == "":
+			return "p-1"
+		}
+		return id
+	}
+	texts := func(o *Own, person string) string {
+		t.Helper()
+		all, err := o.All(person)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var is []string
+		for _, one := range all {
+			is = append(is, one.Text)
+		}
+		slices.Sort(is)
+		return strings.Join(is, " ")
+	}
+	for start := range 3 {
+		if err := o.Settles([]string{"", "p-1", "p-2"}, whoIs); err != nil {
+			t.Fatal(err)
+		}
+		if start == 0 {
+			notes("", "Another one of Eve.")
+		}
+		for _, o := range []*Own{o, Open(state, []Secrets{keys})} { // as it is open, and as it lies there
+			if ada, eve, gone := texts(o, "p-1"), texts(o, ""), texts(o, "p-2"); ada != "Kept by Ada. One of Ada." || eve != "Another one of Eve. One of Eve." || gone != "" {
+				t.Errorf("start %d: Ada has %q, Eve %q, and under the old ID lies %q", start, ada, eve, gone)
+			}
+			if _, content, err := o.File("p-1", "0190-a", 0); string(content) != "# Simit" || err != nil {
+				t.Errorf("start %d: the file of Ada is %q, %v", start, content, err)
+			}
+			hers, _ := o.Off("p-1", then)
+			eves, _ := o.Off("", then)
+			if !hers || eves {
+				t.Errorf("start %d: what was said then is off the record for Ada: %v, for Eve: %v", start, hers, eves)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(state, "own", folderOf("p-2"))); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the old place of Eve is still there: %v", err)
+	}
+	// What somebody finds is theirs then too.
+	if found, err := o.Search(t.Context(), Who{Person: ""}, memory.Question{Words: "Ada simit"}); err != nil || len(found.Results) > 0 {
+		t.Errorf("Eve finds something of Ada: %+v, %v", found, err)
 	}
 }

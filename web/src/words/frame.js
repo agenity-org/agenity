@@ -26,7 +26,7 @@ export default {
   notLoadedWhy: 'The connection may be gone, or Agenity has a newer version. Load the page again.',
   loadAgain: 'Load again',
   welcome: 'Welcome back',
-  pasteToken: ['Paste the sign-in token. It is in the file', '; Agenity says at each start where that is.'],
+  pasteToken: ['Paste the sign-in token. It is in the file', '; Agenity says at each start where that is. Did somebody let you in? Then ask them for a new link.'],
   token: 'Sign-in token',
   enter: 'Enter',
 

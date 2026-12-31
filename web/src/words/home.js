@@ -83,6 +83,9 @@ export default {
   newSince: (when) => `New since ${when}`,
   newThen: 'What was new then',
   unchanged: 'Nothing has changed.',
+  same: (when) => `Nothing has changed since ${when}.`,
+  sameFirst: 'Nothing is new in the last day.',
+  sameThen: 'Nothing was new then.',
   more: (n) => `And ${n} more. They stand in the chats and on the board.`,
   // What happened, in one word each.
   what: { ticket: 'Done', finished: 'Finished', decision: 'Decided', problem: 'A problem', question: 'Needs no answer any more' },

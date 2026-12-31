@@ -20,11 +20,12 @@ type Card struct {
 	Column    string    `json:"column"` // see ledger.Columns
 	Type      string    `json:"type,omitempty"`
 	Points    int       `json:"points"`
-	Guessed   bool      `json:"guessed,omitempty"` // nobody has said how big it is
-	Named     bool      `json:"named,omitempty"`   // its text says when it is proven
-	Handed    bool      `json:"handed,omitempty"`  // whoever built it says that it is done
-	Asked     string    `json:"asked,omitempty"`   // who is to look whether it works, see ledger.Ticket
-	Back      int       `json:"back,omitempty"`    // how often it came back
+	Guessed   bool      `json:"guessed,omitempty"`   // nobody has said how big it is
+	Named     bool      `json:"named,omitempty"`     // its text says when it is proven
+	Handed    bool      `json:"handed,omitempty"`    // whoever built it says that it is done
+	Asked     string    `json:"asked,omitempty"`     // who is to look whether it works, see ledger.Ticket
+	WaitsFor  string    `json:"waits_for,omitempty"` // of several people whom it waits for, when that is not who reads this. The log knows no names
+	Back      int       `json:"back,omitempty"`      // how often it came back
 	Closed    bool      `json:"closed,omitempty"`
 	Free      bool      `json:"free,omitempty"`
 	Labels    []Label   `json:"labels,omitempty"` // without those that stand in the fields above
@@ -73,7 +74,7 @@ func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error
 	for _, i := range is.Issues {
 		if ticket := known.now(i); ticket.Column() != "" {
 			tickets = append(tickets, ticket)
-			t.Cards = append(t.Cards, i.card(ticket, holders[i.Number]))
+			t.Cards = append(t.Cards, i.card(ticket, holders[i.Number].Agent))
 		}
 	}
 	t.Columns = ledger.Sums(tickets)
@@ -105,7 +106,7 @@ func fewer(cards []Card) (some []Card, left int) {
 func (i Issue) card(is ledger.Ticket, agent string) Card {
 	size, guessed := is.Size()
 	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Points: size, Guessed: guessed, Named: is.Named,
-		Handed: is.Handed, Asked: is.Asked, Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
+		Handed: is.Handed, Asked: is.Looks(), Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
 		Assignees: i.Assignees, Comments: i.Comments, Created: i.Created, Updated: i.Updated, Agent: agent}
 	for _, l := range i.Labels {
 		if columnOf([]Label{l}) == Columns[0].ID && typeOf(l.Name) == "" && !saysPoints.MatchString(l.Name) && !strings.EqualFold(l.Name, Free) {

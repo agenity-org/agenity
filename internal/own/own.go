@@ -49,6 +49,7 @@ type Thing struct {
 	At      time.Time `json:"at"`                // when it was said or shown
 	Noted   time.Time `json:"noted"`
 	Changed time.Time `json:"changed,omitzero"` // by the person, on the page
+	Here    time.Time `json:"here,omitzero"`    // when it came under the ID that its person has now, see Settles
 	Files   []File    `json:"files,omitempty"`
 
 	number string // of its file
@@ -393,20 +394,63 @@ func words(text string) string {
 
 func sameWords(a, b string) bool { return words(a) == words(b) }
 
-// Moves gives the things of one person to another ID: somebody else became the first person
-// (docs/adr/0029, 4). They are written anew, because each is bound to whose it is.
-func (o *Own) Moves(from, to string) error {
+// Settles puts each thing under the ID that its person has now: somebody else can have become the first person
+// (docs/adr/0029, 4). ids are all under which something can lie, and whoIs says whom one of them meant at a time.
+// Twice is as good as once, so a start that breaks off leaves nothing half.
+func (o *Own) Settles(ids []string, whoIs func(id string, at time.Time) string) (err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	was, err := o.of(from)
+	for _, id := range ids {
+		if no := o.settles(id, whoIs); no != nil { // the others go on
+			err = errors.Join(err, no)
+		}
+	}
+	return err
+}
+
+func (o *Own) settles(id string, whoIs func(id string, at time.Time) string) error {
+	was, err := o.of(id)
 	if was == nil {
 		return err
 	}
+	goes := map[string][]Thing{}
+	for _, t := range was.all() {
+		if to := whoIs(id, later(t.Noted, t.Here)); to != id {
+			goes[to] = append(goes[to], t)
+		}
+	}
+	for _, s := range was.off {
+		if to := whoIs(id, later(s.Begin, s.Here)); to != id && goes[to] == nil {
+			goes[to] = []Thing{}
+		}
+	}
+	for to, things := range goes {
+		if err := o.gives(was, to, things, func(s span) bool { return whoIs(id, later(s.Begin, s.Here)) == to }); err != nil {
+			return err
+		}
+	}
+	if len(goes) == 0 || len(was.things) > 0 || len(was.off) > 0 {
+		return nil
+	}
+	return o.ends(was)
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// gives moves these things of a person, and the times for which hers says so, to another one. They are written
+// anew, because each is bound to whose it is.
+func (o *Own) gives(was *vault, to string, things []Thing, hers func(span) bool) error {
 	is, err := o.made(to)
 	if err != nil {
 		return err
 	}
-	for _, t := range was.all() {
+	now := time.Now().UTC()
+	for _, t := range things {
 		files := make([][]byte, len(t.Files))
 		for i := range files {
 			if files[i], err = was.read(t.number + "." + strconv.Itoa(i)); err != nil {
@@ -414,7 +458,7 @@ func (o *Own) Moves(from, to string) error {
 			}
 		}
 		old := t
-		t.number = ""
+		t.number, t.Here = "", now
 		if _, there := is.things[t.ID]; !there {
 			if err := o.put(is, t, files); err != nil {
 				return err
@@ -425,13 +469,29 @@ func (o *Own) Moves(from, to string) error {
 		}
 		delete(was.things, t.ID)
 	}
-	if len(was.off) > 0 && len(is.off) == 0 {
-		is.off = was.off
+	if slices.ContainsFunc(was.off, hers) {
+		for _, s := range was.off {
+			if hers(s) {
+				s.Here = now
+				is.off = append(is.off, s)
+			}
+		}
+		slices.SortFunc(is.off, func(a, b span) int { return a.Begin.Compare(b.Begin) })
 		if err := is.writeOff(); err != nil {
 			return err
 		}
+		was.off = slices.DeleteFunc(slices.Clone(was.off), hers)
+		if err := was.writeOff(); err != nil {
+			return err
+		}
 	}
-	delete(o.open, from)
+	o.changes.Add(1)
+	return nil
+}
+
+// ends destroys the place of a person of which nothing is left, with its key.
+func (o *Own) ends(was *vault) error {
+	delete(o.open, was.person)
 	o.changes.Add(1)
 	if i := slices.IndexFunc(o.places, func(s Secrets) bool { return s.Place() == was.place }); i >= 0 {
 		var l lock
@@ -439,7 +499,7 @@ func (o *Own) Moves(from, to string) error {
 			_ = o.places[i].Destroy(l.Name)
 		}
 	}
-	return errors.Join(os.RemoveAll(was.dir), o.find.drops(from))
+	return errors.Join(os.RemoveAll(was.dir), o.find.drops(was.person))
 }
 
 func (t Thing) String() string { return fmt.Sprintf("%s %s", t.Kind, t.ID) } // never its words, in no log

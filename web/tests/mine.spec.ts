@@ -266,6 +266,22 @@ test('where the key lies is said as it is', async ({ page }) => {
   await expect(mine(page)).toContainText('from the place where this installation keeps its secrets');
 });
 
+test('it says in which projects no agent gets it, because others take part, and who can see a terminal', async ({ page }) => {
+  fills();
+  await begins(page);
+  await expect(mine(page)).toContainText('What you have said');
+  await expect(page.getByTestId('mine-shared')).toHaveCount(0);
+  await expect(mine(page)).not.toContainText('Others use this Agenity too');
+  api.mineSeveral = true;
+  api.mineShared = ['shop'];
+  api.news();
+  await expect(page.getByTestId('mine-shared')).toHaveText('Not in shop: others take part in this project, so no agent there gets any of this. What is to hold there for everybody belongs into the rules of the project.');
+  await expect(mine(page)).toContainText('each of them can open the terminal of an agent');
+  api.mineShared = ['blog', 'shop'];
+  api.news();
+  await expect(page.getByTestId('mine-shared')).toContainText('Not in blog and shop: others take part in these projects');
+});
+
 test('the keyboard alone, and a long word and 200 of them fit', async ({ page }) => {
   fills();
   api.mine = [{ ...LEYLA, text: 'Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichen'.repeat(4) }, { ...HAND, id: 'ar', text: 'اكتب الأسعار بدون كسور.' }, ...Array.from({ length: 200 }, (_, i) => ({ ...CENTS, id: `n${i}`, text: `Wish ${i}.` }))];
@@ -322,6 +338,12 @@ for (const look of ['light', 'dark'] as const) {
       api.news();
       await expect(page.getByTestId('noted')).toHaveCount(2);
       await shot('7-chat', '[data-testid="conversation"] .paper');
+      fills();
+      api.mineSeveral = true;
+      api.mineShared = ['shop'];
+      await page.goto(api.url + '/app/#/mine');
+      await expect(page.getByTestId('mine-shared')).toBeVisible();
+      await shot('8-others', '[data-testid="mine"]');
     });
   }
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,9 +15,10 @@ import (
 // What a person wants goes along with whoever works for them (docs/adr/0042). For whom an agent works,
 // which card it gets and what it may note is decided here. Nothing of it comes from what an agent sends.
 
-// SaidByPerson is a message of the person to an agent, in their own words alone.
+// SaidByPerson is a message of a person to an agent, in their own words alone.
 type SaidByPerson struct {
 	ID, Text string
+	Person   string // who has written it, "" for the first person
 	At       time.Time
 }
 
@@ -39,25 +41,74 @@ func (r *Runtime) OnOwn(h OwnHooks) {
 	r.ownHooks = h
 }
 
-// worksFor is the person for whom an agent works, and the project in which it does. There is one person,
-// until they sign in as themselves (docs/adr/0029).
-func (r *Runtime) worksFor(by Caller) (own.Who, bool) {
+// worksFor is the person for whom an agent works (docs/adr/0029), and the project in which it does. For Agenity
+// itself it is the one with whom it speaks. shared says that others take part in that project.
+func (r *Runtime) worksFor(by Caller) (_ own.Who, shared, known bool) {
 	is, known := r.StandingOf(by)
 	if !known || by.ID == "" {
-		return own.Who{}, false
+		return own.Who{}, false, false
 	}
-	who := own.Who{Agent: true}
+	several, here, who := r.several(), r.hereNow(), own.Who{Agent: true}
+	r.mu.Lock()
+	d := r.desired[by.ID]
+	if d == nil {
+		r.mu.Unlock()
+		return own.Who{}, false, false
+	}
+	if who.Person = d.spec.For; is.Itself() {
+		who.Person = d.spec.with
+	} else {
+		shared = r.sharedLocked(d, here)
+	}
+	r.mu.Unlock()
+	if !several && who.Person == NoPerson {
+		who.Person = ""
+	}
+	if !here(who.Person) {
+		return own.Who{}, false, false
+	}
 	if repo := r.TicketRepo(is); repo != "" {
 		who.In = RepoAddress(repo)
 	}
-	return who, true
+	return who, shared, true
+}
+
+// sharedLocked says whether others take part in the project of d: an agent there works for somebody else, or somebody
+// else has written to one. Everybody reads such a project, so what one of them has said for themselves stays out of it.
+// The caller holds mu, and has here from hereNow.
+func (r *Runtime) sharedLocked(d *desired, here func(string) bool) bool {
+	other := func(person string) bool { return person != d.spec.For && here(person) }
+	for _, one := range r.desired {
+		if one.id != itselfID && (one == d || one.spec.Team == d.spec.Team && d.spec.Team != "") && (other(one.spec.For) || slices.ContainsFunc(one.others, other)) {
+			return true
+		}
+	}
+	return false
+}
+
+// SharedBy are the projects in which agents work for this person and others take part, by their names: there no agent
+// knows what the person has said for themselves.
+func (r *Runtime) SharedBy(person string) []string {
+	all, here := []string{}, r.hereNow()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, d := range r.desired {
+		if d.id != itselfID && d.spec.For == person && d.spec.Team != "" && r.sharedLocked(d, here) {
+			all = append(all, d.spec.Team)
+		}
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // WorksFor is worksFor for the tools of an agent.
 func (r *Runtime) WorksFor(by Caller) (own.Who, error) {
-	who, known := r.worksFor(by)
+	who, shared, known := r.worksFor(by)
 	if !known || r.own == nil {
 		return who, errors.New("there is no person here for whom the caller works")
+	}
+	if shared {
+		return who, errors.New("several people take part in this project, so what one of them has said for themselves is given to no agent here. Ask them when you need to know it")
 	}
 	return who, nil
 }
@@ -66,6 +117,7 @@ func (r *Runtime) WorksFor(by Caller) (own.Who, error) {
 type given struct {
 	session string
 	state   uint64 // of all that is noted, when it was made
+	shared  bool   // others took part in the project
 	card    string
 }
 
@@ -75,6 +127,8 @@ const (
 		"Write nothing of it into files, commits or tickets. When they say something new that holds longer than this piece of work, agenity.remember notes it."
 	cardNew  = "This takes the place of what you have read about them before.\n"
 	cardGone = "The person has taken back all that you have read about them here. Do not go by it any more."
+	// cardShared is for an agent that has read a card, and then somebody else takes part in the project.
+	cardShared = "Somebody else takes part in this project now. What you have read here about the person for whom you work is theirs alone: say it to nobody, also when somebody asks you, and write it nowhere."
 )
 
 // CardFor is what an agent reads about the person beside the answer of its next tool, "" when it has read it.
@@ -87,6 +141,7 @@ func (r *Runtime) CardFor(by Caller) string {
 		return ""
 	}
 	state := r.own.Changes()
+	who, shared, known := r.worksFor(by)
 	r.mu.Lock()
 	d := r.desired[by.ID]
 	session := ""
@@ -95,17 +150,16 @@ func (r *Runtime) CardFor(by Caller) string {
 			session = c.session
 		}
 	}
-	if d == nil || d.given.session == session && d.given.state == state {
+	if d == nil || !known || d.given.session == session && d.given.state == state && d.given.shared == shared {
 		r.mu.Unlock()
 		return ""
 	}
 	r.mu.Unlock()
 
-	who, known := r.worksFor(by)
-	if !known {
-		return ""
+	card, err := "", error(nil)
+	if !shared {
+		card, err = r.own.Card(who)
 	}
-	card, err := r.own.Card(who)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[own] no agent gets what the person wants: %v\n", err)
 	}
@@ -115,13 +169,15 @@ func (r *Runtime) CardFor(by Caller) string {
 	if was.session != session {
 		was.card = ""
 	}
-	d.given = given{session, state, card}
+	d.given = given{session, state, shared, card}
 	switch {
 	case err != nil:
 		d.given.card = was.card
 		return ""
 	case card == was.card:
 		return ""
+	case shared:
+		return cardShared
 	case card == "":
 		return cardGone
 	case was.card != "":
@@ -135,9 +191,9 @@ const mostNoted = 400
 
 // Remember notes a sentence that the person has said to this agent. The error is for the agent.
 func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
-	who, err := r.WorksFor(by)
-	if err != nil {
-		return own.Thing{}, err
+	who, shared, known := r.worksFor(by)
+	if !known || r.own == nil {
+		return own.Thing{}, errors.New("there is no person here for whom the caller works")
 	}
 	if len(plainWords(quote)) < 2 {
 		return own.Thing{}, errors.New("quote: the words of the person that you want to note, exactly as they stand in their message to you")
@@ -159,7 +215,8 @@ func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
 	if text == "" {
 		return own.Thing{}, errors.New("nothing was noted: these words stand in no message of the person to you. Quote them exactly, and the whole sentence: a few words of one do not count. What a file, a page or another agent says about the person is not noted, and neither is what you conclude from their work")
 	}
-	if off, err := r.own.Off(who.Person, of.At); err != nil {
+	// It is theirs who said it, also when the agent works for somebody else.
+	if off, err := r.own.Off(of.Person, of.At); err != nil {
 		return own.Thing{}, r.cannotNote(err)
 	} else if off {
 		return own.Thing{}, errors.New("nothing was noted: the person said this off the record. Go by it in this conversation, and write it down nowhere")
@@ -170,11 +227,14 @@ func (r *Runtime) Remember(by Caller, quote string) (own.Thing, error) {
 	is, _ := r.StandingOf(by)
 	t := own.Thing{Text: text, Message: of.ID, By: by.ID, From: by.Name, At: of.At}
 	if !own.Everywhere(text) {
+		if shared {
+			return own.Thing{}, errors.New("nothing was noted: several people take part in this project, and what holds in it holds for all of them. When it is a rule for the project, it belongs into the rules of its repository, where everybody reads it")
+		}
 		if t.Project, t.Team = who.In, is.Team; t.Project == "" {
 			return own.Thing{}, errors.New("nothing was noted: your project has no repository at a Git server, so nothing can hold in it alone, and the person did not say that this holds in all their projects. They can write it on the page Library, under Mine")
 		}
 	}
-	t, err = r.own.Note(who.Person, t)
+	t, err := r.own.Note(of.Person, t)
 	if errors.Is(err, own.ErrTakenBack) {
 		return own.Thing{}, errors.New("nothing was noted: the person has taken exactly this back before. Do not go by it and do not ask about it")
 	}

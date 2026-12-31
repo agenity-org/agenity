@@ -65,7 +65,7 @@ var roundBoxCmd = &cobra.Command{
 	Short:              "Run one step of a round apart from everything else (used by the daemon; not interactive)",
 	Hidden:             true,
 	DisableFlagParsing: true,
-	Run:                func(_ *cobra.Command, args []string) { os.Exit(delivery.ServeBox(args, os.Stdin, os.Stderr)) },
+	Run:                func(_ *cobra.Command, args []string) { os.Exit(delivery.ServeBox(args, os.Stdin, os.Stdout, os.Stderr)) },
 }
 
 func init() {

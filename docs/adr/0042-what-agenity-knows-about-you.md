@@ -1,6 +1,6 @@
 # 0042: What Agenity knows about you
 
-- Status: accepted, 31 December 2026. It builds on [0036](0036-what-a-project-knows.md), [0031](0031-each-kind-of-message-has-its-own-way.md) and 0029 (people sign in as themselves)
+- Status: accepted, 31 December 2026. It builds on [0036](0036-what-a-project-knows.md), [0031](0031-each-kind-of-message-has-its-own-way.md) and [0029](0029-people-sign-in-as-themselves.md)
 - Patterns: envelope of a key (what opens it lies at another place); crypto-shredding (a destroyed key makes every copy unreadable); an index in memory only; default deny
   (nobody but the person is asked for); a quote as proof; expand and contract for what was kept before
 
@@ -15,6 +15,9 @@ It must not go into the repository: Git cannot forget, and others read it.
 **1. A place for each person, in no database and in no Git** (`internal/own`, `<state>/own/<person>/`). It holds two kinds of things: what the person has said for longer than the moment
 ("entries"), and what they kept for themselves, with its files. Each is one file, encrypted with AES-256-GCM (as the vault file is) under the key of that person; its name and its owner are
 bound to it, so no file can be put into the place of another. A person is an ID (0029); no ID is the first person.
+
+Somebody else can become the first person (0029, 4). Then each thing and each time off the record goes to the ID that its person has now, asked of the one list that knows who had an ID at a time.
+That runs at the change and at each start, and a second time changes nothing, so it cannot break off half. The old place goes with its key.
 
 Why files and not rows: a row that is deleted goes on in the free pages, in the write-ahead log and in the archives of the database, and in PostgreSQL until it is vacuumed. A file that is
 deleted is in none of these. It is also the same for both databases. One daemon owns the state folder, so there is no second writer.
@@ -34,7 +37,7 @@ secret lies beside the state. It works as before, for what was kept lay open unt
 what the installation can set. A secret that is gone or does not fit changes nothing: the place stays closed, the page says why, and no new key is made over the old things.
 
 **What this does not protect against,** and the page says it: the program must open it to use it, so whoever rules the running computer can read it. An agent without a container of its
-own runs as the same user. And what goes to a model, its maker reads.
+own runs as the same user. What goes to a model, its maker reads. And where several people use one Agenity, each of them can open the terminal of an agent, which shows what its program prints (open in 0029).
 
 **3. Found by an index that is only in memory.** At the first question the things of a person are opened, and the search of 0036 runs over them in a database that has no file. So there is nothing
 to clean up behind something forgotten, and the ranking, "I find nothing about this" and the relations are the same. It is a database apart from the one of the projects: no number, no statistic
@@ -57,14 +60,31 @@ place. An agent proposes one with the tool `agenity.remember`; the daemon, and n
 
 On the page the person writes, changes, widens, narrows ("only here") and forgets.
 
-**5. Who gets it.** Only an agent that works for this person. The daemon takes the person from who the agent is, never from what it sends. It gets what holds everywhere and what holds in its
-project, and nothing of another project: a card of at most twelve lines and 1,200 letters, the newest first. All else it can ask for (`agenity.search` with `where: "person"`). For others none of
+**5. Who gets it.** Only an agent that works for this person. The daemon takes the person from who the agent is, never from what it sends: whoever ordered its work (0029), and for Agenity itself the one
+with whom it speaks. It gets what holds everywhere and what holds in its project, and nothing of another project: a card of at most twelve lines and 1,200 letters, the newest first. All else it can ask for (`agenity.search` with `where: "person"`). For others none of
 this exists: a question by its address gets the answer for something that is not there.
 
 The card comes **beside the answer of the first tool** that a session of an agent calls, and again when something in it has changed, then with the sentence that it takes the place of the one
 before. It does not stand in the briefing. That is a file in the clear in the folder of the agent, or the line of a command that every program on the computer can read, so it would lie beside the
 lock. An agent hears what it is to do through a tool of Agenity, so it has the card before it begins, whatever its program and model: the daemon writes it, and no program has to be able to do anything
 for it. What this costs: Agenity itself can answer without any tool, and a program that shortens its own conversation can lose the card until something changes. Both are open.
+
+**5a. With several people.** What a sentence says belongs to whoever wrote the message in which it stands, also when the agent works for somebody else. A page, a phone, a search, a count and an address give
+each one what is theirs, and answer to everybody else as if it were not there.
+
+A project in which others take part gets nothing of this. Others take part when an agent there works for somebody else, or when somebody else has written to one of its agents. Everybody reads the
+tickets, the commits and the conversations of such a project, and an agent that knows what one person wants for themselves writes by it for all of them. A lead who answers three people cannot
+hold one card for each apart either: all three stand in the same conversation of the model. So:
+
+- Its agents get no card and find nothing with `where: "person"`. The answer says why, so that they ask the person instead.
+- An agent that had a card is told that somebody else takes part now, and that what it has read belongs to nobody else. What it has read cannot be taken out of its conversation; the next one after a
+  change of the program or the model does not have it.
+- "In all my projects" is noted there for the one who said it. What would hold only in that project is not noted: it holds for all of them, so the agent is told to put it into the rules of the repository, where
+  everybody reads it.
+- The page names these projects.
+
+Once others have taken part it stays so until they are taken out of this Agenity: what they have read cannot be made unread, but nobody is left who could read more. For a person who was taken out no agent works any more
+with what they had. It lies there, locked, and is there when they come back.
 
 **6. Forgetting is one step**: the file, the index in memory, the card, and the copy of what was shown that waits under "To look at". Then a receipt says what went, and what could not be reached: the
 message in the conversation, what the maker of a model has received and the program of an agent has written into its log, and copies of the state that somebody made. "Forget all about me" destroys
@@ -86,6 +106,5 @@ before does not find it any more; so "Take it along" writes all of it into one f
 ## What follows
 
 - The chart has to mount a secret and name it. Until it does, the page of that installation says that the key lies beside the things.
-- With one person here all agents work for them. When several people sign in (0029), an agent works for whoever ordered its work, and the lead of a project that several of them write to gets the card of
-  nobody.
+- Two people who share all their projects have a page of their own and no agent that goes by it. That is the price of 5a, and the rules of the repository are the place for what both want.
 - Who loses the secret loses the things. That is the price of "nobody else can read it", so "Take it along" stands beside it.

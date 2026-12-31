@@ -2,11 +2,12 @@
 // signed in. A view reads `live`; nobody else asks for the same again.
 import './calls.js';
 import { registerRoster } from './agentIdentity.js';
-import { loadChats, watchChats } from './chats.svelte.js';
+import { forgetChats, loadChats, watchChats } from './chats.svelte.js';
 import { courseNews } from './courses.svelte.js';
 import { newsForAll } from './followed.svelte.js';
 import { ticketNews } from './home.svelte.js';
 import { setItself } from './itself.svelte.js';
+import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
 import { theseAreHere } from './work.svelte.js';
 import { byAge, newNames } from '../components/ws/layoutWs.js';
 
@@ -22,6 +23,8 @@ let version = $state('');
 let takesToken = $state(null);
 let waits = $state(''); // why the page has not begun yet
 let needLogin = $state(false), loginError = $state('');
+let comesIn = $state.raw(null); // the link that lets somebody in, with which the page was opened
+let closed = $state.raw(null); // { why, out }: the daemon itself does not let this person in
 let refused = $state(''); // what to do when a gate in front refuses, in the middle
 let rebuilds = $state(0); // how often it let in again: what it had cut off begins anew
 // Two questions in a row without an answer: then what the page shows is no longer known.
@@ -42,6 +45,7 @@ export const live = {
   get teams() { return teams; }, get memberships() { return memberships; }, get events() { return events; },
   get memoryLow() { return memoryLow; }, get version() { return version; },
   get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
+  get comesIn() { return comesIn; }, get closed() { return closed; },
   get refused() { return refused; }, get rebuilds() { return rebuilds; }, get silent() { return silent; },
   /** Nobody is there, and it is not only for a moment. */
   get none() { return none; },
@@ -73,8 +77,9 @@ export async function refresh() {
     };
     const [s, t, m, ev] = await Promise.all([read('/sessions'), read('/teams'), read('/memberships'), read('/events?limit=80')]);
     misses = 0; answered = Date.now();
-    if (refused) { // The gate lets in again. What it had cut off has given up, so it begins anew.
-      refused = '';
+    if (refused || closed) { // The gate lets in again. What it had cut off has given up, so it begins anew.
+      if (closed) loadPeople().catch(() => {});
+      refused = ''; closed = null;
       rebuilds += 1;
       startEventStream();
     }
@@ -105,8 +110,14 @@ export async function refresh() {
     misses = 0;
     if (tok !== getToken()) return;
     if (takesToken && e.status === 401) { stopLiveLoop(); needLogin = true; return; }
-    refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
+    const no = e.status === 403 ? await e.json?.().catch(() => null) : null;
     stopEventStream();
+    if (no?.closed) { // it says why, and nothing of before stays on the page
+      closed = { why: no.error, out: !!no.out };
+      forgetPeople(); forgetChats(); sessions = []; teams = []; memberships = []; events = [];
+      return;
+    }
+    refused = e.status === 401 ? SIGN_IN_AGAIN : NO_ACCESS;
   } finally { clearTimeout(timer); }
 }
 
@@ -120,7 +131,7 @@ function startEventStream() {
   // No-op while signed out: a queued retry must NOT revive the stream after
   // sign-out/unmount (its `if (evStream) return` guard is null then, so it
   // would re-open and reflood). needLogin / no-token short-circuits that.
-  if (needLogin || refused || !signedIn()) return;
+  if (needLogin || refused || closed || !signedIn()) return;
   if (evStream) return;
   const tok = getToken();
   const q = tok ? '?token=' + encodeURIComponent(tok) : '';
@@ -150,16 +161,20 @@ function startEventStream() {
 // token login starts the polling without a hard reload. Idempotent.
 let pollIv = null;
 let endChats = () => {};
+let endPeople = null;
 function startLiveLoop() {
   if (pollIv) return;
   refresh();
   startEventStream();
   endChats = watchChats();
+  loadPeople().catch(() => {}); // the settings say why
+  endPeople = setInterval(() => { if (tellsApart()) loadPeople().catch(() => {}); }, 60_000); // somebody comes, or a browser of mine
   pollIv = setInterval(refresh, 2500);
 }
 function stopLiveLoop() {
   if (pollIv) { clearInterval(pollIv); pollIv = null; }
   endChats();
+  clearInterval(endPeople);
   stopEventStream();
 }
 function stopEventStream() {
@@ -186,6 +201,8 @@ async function askAuth(limit) {
   version = (h.version || '').replace(/^(?=\d)/, 'v');
   return auth;
 }
+// With "none" it asks nobody, and with "oidc" the gate in front brings what it asks for.
+const takes = (auth) => auth !== 'none' && auth !== 'oidc';
 // Keeps a token when the daemon takes it. Otherwise it returns what is wrong.
 async function keepIfTaken(limit, t) {
   let headers;
@@ -202,7 +219,7 @@ async function keepIfTaken(limit, t) {
 export async function signIn(t) {
   if (!t) { loginError = 'paste the sign-in token'; return false; }
   try {
-    takesToken = (await askAuth(30_000)) !== 'none'; // it can run in the other mode by now
+    takesToken = takes(await askAuth(30_000)); // it can run in another mode by now
     loginError = takesToken ? await keepIfTaken(30_000, t) : '';
   } catch (e) { loginError = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. Try again.'; return false; }
   if (loginError || !takesToken) keepToken('');
@@ -211,11 +228,26 @@ export async function signIn(t) {
   startLiveLoop();
   return true;
 }
+/** Who came in with a link has a session, which ends when they sign out. They need another link to come back. */
+export const hasSession = () => people().how === 'link' && !people().token;
 export function signOut() {
+  if (hasSession()) fetch(`${API}/people/sign-out`, { method: 'POST' }).catch(() => {}); // it still goes out with the token
   keepToken('');
   stopLiveLoop();
+  forgetPeople(); forgetChats(); events = []; // the next one who signs in here can be somebody else
   needLogin = true;
 }
+/** Somebody has used the link: the page begins anew, as theirs. Otherwise it returns what is wrong. */
+export function cameIn(token) {
+  keepToken(token);
+  if (getToken() !== token) return 'This browser keeps no data for this page, so you cannot sign in.';
+  clearLink();
+  location.reload();
+  return '';
+}
+/** The link is not used. */
+export function stays() { clearLink(); location.reload(); }
+const onHash = () => { if (linkHere()) location.reload(); }; // a link that is opened where the page is already
 
 /** Begins: asks the daemon how it checks who asks, as long as it takes, and then for everything. `begins` is called once,
  *  when that is known and before the first question about an agent. Returns what ends it. */
@@ -224,12 +256,12 @@ export function startLive(begins) {
   let again;
   let limit = 5000;
   async function ask() {
-    let takes;
+    let asks;
     let wrong = '';
     try {
-      takes = (await askAuth(limit)) !== 'none';
+      asks = takes(await askAuth(limit));
       const t = new URL(location.href).searchParams.get('token');
-      if (takes && t) wrong = await keepIfTaken(limit, t);
+      if (asks && t) wrong = await keepIfTaken(limit, t);
     } catch (e) {
       if (left) return;
       waits = e?.status === 401 ? SIGN_IN_AGAIN : 'Agenity does not answer. This page keeps asking. If you have to sign in first, load it again.';
@@ -240,14 +272,18 @@ export function startLive(begins) {
     if (left) return;
     // Where none is taken none is kept, also not an old one: what is stored goes into the
     // addresses of the streams and terminals.
-    if (!takes) keepToken('');
+    if (!asks) keepToken('');
     const url = new URL(location.href);
     if (url.searchParams.has('token')) { url.searchParams.delete('token'); history.replaceState(history.state, '', url.toString()); }
-    takesToken = takes;
+    takesToken = asks;
+    if (!asks) clearLink(); // nobody has to come in here
     begins();
+    window.addEventListener('hashchange', onHash);
+    comesIn = linkHere();
+    if (comesIn) return;
     if (signedIn()) startLiveLoop();
     else { needLogin = true; loginError = wrong; }
   }
   ask();
-  return () => { left = true; clearTimeout(again); stopLiveLoop(); };
+  return () => { left = true; clearTimeout(again); window.removeEventListener('hashchange', onHash); stopLiveLoop(); };
 }

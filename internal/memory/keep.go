@@ -31,6 +31,11 @@ type Options struct {
 	Mirror func(ctx context.Context, project string) (dir, commit string, err error)
 	// Server is the kind of Git server of a project ("github", "gitea", "gitlab"), for the links.
 	Server func(project string) string
+	// Starts says whether the Git server of a project starts at this moment. It is not asked then, and
+	// whoever knows that it stands calls Soon.
+	Starts func(project string) bool
+	// AskTickets has the tickets of a project asked for soon, when none of them were ever read. It does not wait.
+	AskTickets func(project string)
 }
 
 // Keeper reads the sources of the projects, and answers.
@@ -57,6 +62,60 @@ type known struct {
 	project Project // its files
 	commit  string  // of them
 	dir     string
+	rung    bool            // somebody looked for what was never read, and it was asked for
+	waits   map[string]bool // what could not be read because the server starts: Repository, Tickets
+}
+
+// Waits notes that a source of a project could not be read, because its Git server starts. Until it is
+// read the next time, whoever asks hears that it starts.
+func (k *Keeper) Waits(project, source string) {
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.waits == nil {
+		n.waits = map[string]bool{}
+	}
+	n.waits[source] = true
+}
+
+func (k *Keeper) waited(project, source string) {
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.waits, source)
+}
+
+// starts says whether the Git server of a project starts, or stands and is not read yet since.
+func (k *Keeper) starts(project string) bool {
+	if k.o.Starts != nil && k.o.Starts(project) {
+		return true
+	}
+	n := k.of(project)
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.waits) > 0
+}
+
+// wanted has a project read at once that was never read, because somebody looks at it now.
+func (k *Keeper) wanted(project string, origins []persistence.MemoryOrigin) {
+	was := func(origin string) bool {
+		return slices.ContainsFunc(origins, func(o persistence.MemoryOrigin) bool { return o.Origin == origin })
+	}
+	if was(Repository) && was(Tickets) || k.starts(project) {
+		return
+	}
+	n := k.of(project)
+	n.mu.Lock()
+	again := n.rung
+	n.rung = true
+	n.mu.Unlock()
+	if again {
+		return
+	}
+	k.Soon()
+	if k.o.AskTickets != nil {
+		k.o.AskTickets(project)
+	}
 }
 
 const (
@@ -150,6 +209,11 @@ func (k *Keeper) origin(ctx context.Context, project, of string) (persistence.Me
 
 // Read brings the index of a repository up to date. It reads only what is new.
 func (k *Keeper) Read(ctx context.Context, project string) error {
+	if k.o.Starts != nil && k.o.Starts(project) {
+		k.Waits(project, Repository)
+		return nil
+	}
+	defer k.waited(project, Repository)
 	n := k.of(project)
 	n.reading.Lock()
 	defer n.reading.Unlock()
@@ -397,6 +461,7 @@ type Said struct {
 
 // Hear takes tickets and pull requests as their Git server has them. said is why it could not be asked.
 func (k *Keeper) Hear(ctx context.Context, project string, talks []Talk, said string) error {
+	defer k.waited(project, Tickets)
 	p, _, _ := k.of(project).now()
 	for some := range slices.Chunk(talks, atOnce) {
 		var sources []persistence.MemorySource

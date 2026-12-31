@@ -114,9 +114,21 @@ func TestTheLibraryOfAProject(t *testing.T) {
 		t.Errorf("a POST: %d", rec.Code)
 	}
 
+	// Somebody wants to know it now: the server is asked again, and the answer has what there is then.
+	was := gitIn(t, dirs[shop], "rev-parse", "HEAD")
+	gitIn(t, dirs[shop], "commit", "-q", "--allow-empty", "-m", "The blinds are green too")
+	if get("shop", "", http.StatusOK, &is); len(is.Sources) == 0 || is.Sources[0].Version != was {
+		t.Fatalf("it was read by itself: %+v", is)
+	}
+	rec := call(t, s, http.MethodPost, "/api/v1/teams/shop/memory/read", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &is); err != nil || rec.Code != http.StatusOK || is.Sources[0].Version != gitIn(t, dirs[shop], "rev-parse", "HEAD") {
+		t.Errorf("asked again: %d %s", rec.Code, rec.Body)
+	}
+	get("shop", "/read", http.StatusMethodNotAllowed, nil)
+
 	// A phone reads the same, by the name of a project that is here, and nothing by the address of a repository.
 	s.Phones = phonesOf(t, "")
-	h := s.ForPhones()
+	h := aPhoneOf(s)
 	phone := func(method, path string) (int, string) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(method, "/api/v1/teams/"+path, nil))
@@ -130,6 +142,11 @@ func TestTheLibraryOfAProject(t *testing.T) {
 			if code, _ := phone(method, "shop/memory"+path); code != http.StatusMethodNotAllowed && code != http.StatusNotFound {
 				t.Errorf("a phone changes something: %s %q: %d", method, path, code)
 			}
+		}
+	}
+	for _, method := range []string{"GET", "POST"} {
+		if code, _ := phone(method, "shop/memory/read"); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+			t.Errorf("a phone has the server asked: %s %d", method, code)
 		}
 	}
 	for _, path := range []string{
@@ -193,7 +210,7 @@ func TestWhatIsKeptLeadsBackToItsMessage(t *testing.T) {
 	}
 	page := http.NewServeMux()
 	page.HandleFunc("GET /api/v1/teams/{name}/memory/open", h.person.teamByName)
-	for name, way := range map[string]http.Handler{"page": page, "phone": h.person.ForPhones()} {
+	for name, way := range map[string]http.Handler{"page": page, "phone": h.phone()} {
 		is := open(way, "file:docs/kept/order.html", http.StatusOK)
 		if !strings.Contains(is.Text, "Simit with sesame") || is.Chat != "ann" || is.Shown == nil || is.Shown.Message != "message:"+kept {
 			t.Errorf("the file on the %s: %+v", name, is)

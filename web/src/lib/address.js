@@ -40,6 +40,14 @@ export function read(hash) {
 /** The hash of a place: write('agent', 'tester', 'files') is "#/agent/tester/files". */
 export const write = (place, what = '', part = '') => `#/${place === 'home' ? '' : [place, ...(part ? [what, part] : what ? [what] : [])].map(encodeURIComponent).join('/')}`;
 
+/** What a link that lets somebody in ends with, and one that signs in one more browser of a person. */
+export const LINK = { isNew: 'come-in', mine: 'sign-in' };
+/** Such a link: { code, isNew }, or null. It is no place: the page asks what to do with it before it shows any. */
+export function linkIn(hash) {
+  const [, what, code] = hash.match(/^#(come-in|sign-in)=([\w-]+)$/) ?? [];
+  return code ? { code, isNew: what === LINK.isNew } : null;
+}
+
 // The names that views had until 0.38, and where the same stands now. A view that a person has made has the address of its own name.
 const BEFORE = {
   '': 'home', home: 'home', chat: 'talk', project: 'state', 'team-room': 'room', talk: 'room', board: 'board', work: 'watch/agents', mesh: 'team', tasks: 'team', settings: 'more',

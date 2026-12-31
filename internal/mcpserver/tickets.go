@@ -52,7 +52,7 @@ func ticketTools() []map[string]any {
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it and without points a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident or debt), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is: 1, 2, 3, 5, 8, 13, 20, 40 or 100 story points, measured against the other tickets; give each new ticket some, and split what is more than 13; the person's charts are drawn from them), why (with points for a ticket on which work has begun: what is asked for now that was not before; it becomes a comment. Without it the old size goes on counting, because that it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it and without points a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident or debt), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is: 1, 2, 3, 5, 8, 13, 20, 40 or 100 story points, measured against the other tickets; give each new ticket some, and split what is more than 13; the person's charts are drawn from them), why (with points for a ticket on which work has begun: what is asked for now that was not before; it becomes a comment. Without it the old size goes on counting, because that it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "why": text, "column": column,
@@ -250,11 +250,21 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	if a.Free != nil {
 		wants = *a.Free
 	}
-	// The log gets to know who did it. Whoever has the ticket works at it, also when the lead moves it.
+	// The log gets to know who did it. Whoever has the ticket works at it, also when the lead moves it,
+	// and who gets it together with its beginning has it first.
 	by := s.by(w)
 	works := by
 	if holder := s.rt.TicketHolders(repo)[ticket.Number]; holder != "" {
 		works = s.rt.By(holder)
+	}
+	begins := a.Column == board.Columns[1].ID
+	give := func() error {
+		err := s.giveTicket(a.Agent, ticket)
+		if err == nil && begins {
+			works = s.rt.By(a.Agent)
+		}
+		s.Scribe.Soon(repo)
+		return err
 	}
 	handedIn := func(column string) bool {
 		return column == board.Columns[2].ID || column == board.Done.ID
@@ -266,7 +276,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		case err != nil:
 		case handedIn(a.Column):
 			s.rt.HandedIn(works.Agent, ticket.Number, false)
-		case a.Column == board.Columns[1].ID:
+		case begins:
 			s.rt.WorksAt(works.Agent, ticket.Number, issue.Closed || handedIn(issue.Column))
 		}
 		return err
@@ -333,6 +343,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 			}
 			return ready()
 		}},
+		{"given to " + a.Agent, a.Agent != "" && begins, give},
 		{"moved to " + a.Column, a.Column != "" && a.Column != issue.Column, move},
 		{"estimated", a.Points != nil && *a.Points != issue.Points, estimate},
 		{"now of the type " + a.Type, a.Type != "" && a.Type != issue.Type, func() error {
@@ -346,7 +357,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		{"dropped", a.Dropped != "", drop},
 		{"closed", a.Closed != nil && *a.Closed && !issue.Closed, shut(true)},
 		{"opened again", a.Closed != nil && !*a.Closed && issue.Closed, shut(false)},
-		{"given to " + a.Agent, a.Agent != "", func() error { return s.giveTicket(a.Agent, ticket) }},
+		{"given to " + a.Agent, a.Agent != "" && !begins, give},
 		{"free to take", wants && !free, func() error { return b.Free(ctx, ticket.Number, true) }},
 		{"not free to take any more", !wants && free, func() error { return b.Free(ctx, ticket.Number, false) }},
 	} {

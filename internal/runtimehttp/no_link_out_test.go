@@ -317,7 +317,7 @@ func TestNothingIsWrittenBehindALinkInPlaceOfAFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.link(never, filepath.Join(a, "sub"))
-	if _, err := h.rt.Restart("below"); err != nil {
+	if _, err := h.rt.Restart(runtime.Doer{}, "below"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Join(never, ".mcp.json")); err == nil {

@@ -1,6 +1,7 @@
 <!--
-  Team: who works, on what and whether it goes on; what the subscriptions still give, and where agents run. A click on an agent leads to its
-  terminal. What can be done with an agent or a team stands in its menu, the same as everywhere.
+  Team: who works, on what and whether it goes on; what the subscriptions still give, and where agents run. An agent is one row, and a tap on it
+  leads to its terminal. What can be done with an agent or a team stands in its menu, the same as everywhere. Only where one stands still the way
+  on stands in sight: to continue with another model.
 
     nobody, asks, onstarted   as at Home: without agents this page says how to begin
 -->
@@ -13,7 +14,7 @@
   import Row from '../parts/Row.svelte';
   import Rows from '../parts/Rows.svelte';
   import { doesNow, faceOf, isWhat, placeOf } from '../lib/agent.js';
-  import { clock } from '../lib/agentHalt.js';
+  import { agentHalt, clock } from '../lib/agentHalt.js';
   import { askOnto, canContinue } from '../lib/continue.svelte.js';
   import { stays, to } from '../lib/here.svelte.js';
   import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
@@ -42,12 +43,12 @@
   });
 
   // How full the subscriptions are, where agents may run, and which programs from elsewhere have announced themselves.
-  let accounts = $state.raw(null), handOver = $state(true), places = $state.raw([]), peers = $state.raw([]);
+  let accounts = $state.raw(null), owners = $state.raw({}), lent = $state.raw({}), handOver = $state(true), places = $state.raw([]), peers = $state.raw([]);
   onMount(() => {
     const look = async () => {
       if (document.hidden) return;
       const [a, s, p] = await Promise.allSettled([ask('/claude-accounts'), ask('/setup'), ask('/peers')]);
-      if (a.value) { accounts = a.value.accounts || []; handOver = a.value.hand_over !== false; } else accounts ??= [];
+      if (a.value) { accounts = a.value.accounts || []; owners = a.value.owners || {}; lent = a.value.lent || {}; handOver = a.value.hand_over !== false; } else accounts ??= [];
       if (s.value) places = (s.value.places?.all || []).filter((x) => x.chosen);
       if (p.value) peers = p.value.peers || [];
     };
@@ -55,21 +56,18 @@
     const every = setInterval(look, 30_000);
     return () => clearInterval(every);
   });
+  const mine = $derived((accounts || []).filter((a) => !owners[a.id])), theirs = $derived((accounts || []).filter((a) => owners[a.id]));
   const fuller = (a) => ((a.week?.used ?? -1) > (a.five_hours?.used ?? -1) ? { ...a.week, of: f.week } : a.five_hours ? { ...a.five_hours, of: f.full } : null);
   const saysOf = (a, q) => [a.ended || a.barred ? f.signInEnded : '', q?.reset ? `${q.of}, ${f.freshAgain(clock(q.reset))}` : q?.of, a.agents?.length ? f.atWork(a.agents.join(', ')) : ''].filter(Boolean).join(' · ');
 </script>
 
-{#snippet card(name, face, what, does, needs, menu, more)}
+{#snippet card(name, face, what, does, needs, menu, onto)}
   <li class="agent" data-testid={name === ITSELF ? 'agent-itself' : 'agent'} data-agent={name}>
     <div class="who">
-      <a href={to('agent', name)} oncontextmenu={(e) => menuAt(e, menu, name)}><Face chat={face} size={44} /><span class="words"><b>{name}</b><span>{what}</span></span></a>
+      <a href={to('agent', name)} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}><Face chat={face} size={44} /><span class="words"><span><b>{name}</b> <span class="what">{what}</span></span><span class="now" class:needs>{does}</span></span></a>
       <button type="button" class="menu" aria-label={f.moreFor(name)} title={f.moreFor(name)} aria-haspopup="menu" onclick={(e) => menuAt(e, menu, name)}><Icon name="more" size={20} /></button>
     </div>
-    <p class:needs>{does}</p>
-    <div class="acts">
-      <Button href={to('agent', name)}>{f.watch}</Button>
-      {@render more?.()}
-    </div>
+    {#if onto}<div class="acts"><Button onclick={onto}>{f.continueWith}</Button></div>{/if}
   </li>
 {/snippet}
 
@@ -98,8 +96,7 @@
             <ul>
               {#each g.of as s (s.name)}
                 {@const now = doesNow(s, f)}
-                {#snippet onto()}{#if canContinue(s)}<Button onclick={() => askOnto(s.name)}>{f.continueWith}</Button>{/if}{/snippet}
-                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, onto)}
+                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, (now.needs || agentHalt(s)) && canContinue(s) ? () => askOnto(s.name) : null)}
               {:else}<li class="none">{f.nobody}</li>{/each}
             </ul>
           </section>
@@ -109,10 +106,11 @@
     <div class="means">
       <section aria-labelledby="team-subs">
         <h2 id="team-subs">{f.subscriptions}</h2>
-        {#if accounts?.length}
-          <p>{handOver && accounts.length > 1 ? f.subscriptionsWhy : f.subscriptionsAlone}</p>
-          {#each accounts as a (a.id)}{@const q = fuller(a)}<Bar label={a.label} part={(q?.used ?? 0) / 100} says={q ? f.used(Math.round(q.used)) : f.notKnown} more={saysOf(a, q)} needs={!!(a.ended || a.barred)} />{/each}
-        {:else if accounts}<p>{f.noSubscription}</p>{/if}
+        {#if mine.length}
+          <p>{handOver && mine.length > 1 ? f.subscriptionsWhy : f.subscriptionsAlone}</p>
+          {#each mine as a (a.id)}{@const q = fuller(a)}<Bar label={a.label} part={(q?.used ?? 0) / 100} says={q ? f.used(Math.round(q.used)) : f.notKnown} more={saysOf(a, q)} needs={!!(a.ended || a.barred)} />{/each}
+        {:else if accounts}<p>{theirs.length ? w.people.noneOfYours : f.noSubscription}</p>{/if}
+        {#if theirs.length}<Rows label={w.people.ofOthers}>{#each theirs as a (a.id)}<Row title={a.label} more={w.people.connectedBy(owners[a.id], lent[a.id])} />{/each}</Rows>{/if}
         <Button href={to('settings', 'accounts')}>{f.accounts}</Button>
       </section>
       {#if places.length}
@@ -145,18 +143,18 @@
   .agents section:first-child { margin-top: 0; }
   .name { display: flex; align-items: center; gap: var(--s1); }
   .name h2 { flex: 1; min-width: 0; font-size: var(--name); }
-  .agent { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+  .agent { padding: var(--s2) 0; border-top: 1px solid var(--line); }
   .agents ul:first-child .agent { border-top: 0; }
   .who { display: flex; align-items: center; }
   .who a { flex: 1; min-width: 0; min-height: var(--size-tap); display: flex; align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
   @media (hover: hover) { .who a:hover b { text-decoration: underline; text-underline-offset: 3px; } }
-  .words { min-width: 0; display: grid; overflow-wrap: anywhere; }
-  .words b { font-weight: var(--w-strong); }
-  .words span { color: var(--soft); font-size: var(--small); }
+  .words { min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
+  .words b { margin-inline-end: 4px; font-weight: var(--w-strong); }
+  .what, .now { color: var(--soft); font-size: var(--small); }
+  .what { display: inline-block; } /* beside the name, or as a whole under it */
+  .now.needs { color: var(--red); font-weight: var(--w-strong); }
   .menu { flex: 0 0 auto; display: grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
   @media (hover: hover) { .menu:hover { background: var(--tint); } }
-  .agent p { margin: var(--s1) 0 0; color: var(--soft); font-size: var(--small); overflow-wrap: anywhere; }
-  .agent .needs { color: var(--red); font-weight: var(--w-strong); }
-  .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+  .acts { margin: var(--s1) 0 var(--s2) calc(44px + var(--s3)); }
   input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); margin-top: var(--s3); padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
 </style>

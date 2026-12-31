@@ -26,7 +26,8 @@ our own 4,047 of 4,988 points were merged and 16 had been seen to work: what is 
 `ledger.Ticket.Place` says that for each moment, out of the events alone. The board, its sums, the sheet of a ticket and the charts ask it, and nobody else decides it.
 
 **2. The daemon refuses the word of the one who built it.** Who built a ticket stands in the log: who began it, had it, handed it in, or used tokens to build it, by its
-lasting ID and by its name, so another name helps nobody. The ways past that are closed:
+lasting ID and by its name, so another name helps nobody. A lead that puts a ticket into work and gives it to somebody within two minutes has placed it and not built it; it can look whether it
+works. The log follows who has a ticket: when it is in work and is given to another agent, by whomever and in whatever order, that stands there as "handed over". The ways past the rule are closed:
 
 | Way | What happens |
 |---|---|
@@ -51,7 +52,7 @@ of the comment that the log names, and none that only looks like it. A picture s
 **7. How a project that runs already turns over.** When this version reads a project for the first time, the log gets one event, `proofs.began`. What was closed before it counts as proven, "from
 before", as it did. What is closed after it is built and waits for its proof. No event is changed, so no day of the past changes. Without a log, closing is the proof as before.
 
-**8. What only the person can see they are asked.** `agenity.prove` with `by: "operator"` and a reason. The ticket stands out on the board, and its sheet has two buttons, "It works" and "It does not work".
+**8. What only the person can see they are asked.** `agenity.prove` with `by: "operator"` and a reason. The ticket stands out on the board, and its sheet has two buttons, "It works" and "It does not work". It is also a question as in ADR 0031 that waits for them on Home, in the chat, on the phone and by voice. There the same words are the proof, whichever way they take, and end the question everywhere; "It works, but" and "You decide" are for the one who asked, and prove nothing. Only the one who leads asks them. It is a `question` and not a `look`: only a question counts in the number and rings the phone, once. The moment that the ticket is in work again, whoever took it back, nobody asks any more.
 Their word counts also when they have built it themselves. Nothing waits for them but that ticket, and it never burns because time has passed. They can also put the card into another
 column: under "Proven" that is their word, and out of it the ticket is open again. A wish does not become ready by that, because what it lacks is still missing.
 

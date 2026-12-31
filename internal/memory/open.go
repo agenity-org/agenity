@@ -516,6 +516,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 
 // Library is what a project has: from where, how much, how new.
 type Library struct {
+	Starts  bool    `json:"starts,omitempty"` // the Git server starts now, and is read as soon as it stands
 	Sources []From  `json:"sources"`
 	Newest  []Thing `json:"newest"`           // decisions that hold, the newest first
 	Center  string  `json:"center,omitempty"` // the one of which others speak most
@@ -536,14 +537,18 @@ func (k *Keeper) Library(ctx context.Context, who Reader) (*Library, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Library{Sources: []From{}, Newest: []Thing{}}
+	out := &Library{Starts: k.starts(who.Project), Sources: []From{}, Newest: []Thing{}}
 	origins, err := k.o.Store.Origins(ctx, who.Project)
 	if err != nil {
 		return nil, err
 	}
+	k.wanted(who.Project, origins)
 	kinds := map[string]string{Ticket: Tickets, Change: Tickets}
 	for _, o := range origins {
 		_, version, _ := strings.Cut(o.Version, ":")
+		if out.Starts {
+			o.Said = "" // of the last time that it was asked
+		}
 		out.Sources = append(out.Sources, From{Source: o.Origin, Count: map[string]int{}, Read: o.Learned, Version: version, Said: o.Said})
 	}
 	counts, err := k.o.Store.Counts(ctx, ids)

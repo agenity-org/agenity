@@ -15,7 +15,7 @@ func TestWhoLeadsAfterARenameAndAMove(t *testing.T) {
 	h.asked("other", "others", "backend-developer")
 	h.leads("crew", "boss", "at first")
 	h.leads("others", "other", "at first")
-	if err := h.rt.Rename("boss", "chief"); err != nil {
+	if err := h.rt.Rename(runtime.Doer{}, "boss", "chief"); err != nil {
 		t.Fatal(err)
 	}
 	h.leads("crew", "chief", "renamed")

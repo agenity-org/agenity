@@ -8,6 +8,7 @@ export default {
 
   title: 'What you have said',
   how: 'Every agent that works for you gets the newest of this before it begins, and can look for the rest, also after a change of its program or its model. Nobody else sees it here.',
+  shared: (projects, n) => `Not in ${projects}: others take part ${n === 1 ? 'in this project' : 'in these projects'}, so no agent there gets any of this. What is to hold there for everybody belongs into the rules of the project.`,
   one: 'You have said',
   looking: 'what is yours',
   failed: 'What is yours cannot be shown now',
@@ -75,6 +76,7 @@ export default {
     beside: 'It is not protected yet: the key lies in the same folder. Who has a copy of that folder can read all of this. Whoever runs this Agenity can give the key a place of its own.',
   },
   limits: 'Agenity opens it to use it. So whoever rules that computer can read it while Agenity runs, and what an agent reads goes to the maker of its model.',
+  others: 'Others use this Agenity too. This page is yours alone, but each of them can open the terminal of an agent, and it shows what the agent reads.',
   along: 'Take it along',
   all: 'Forget all about me',
   allSure: 'Forget all of this for good?',

@@ -32,8 +32,8 @@ type before struct {
 
 // TakeIn moves in what a version before has kept in the clear in this folder. Each thing is read back
 // before its old folder goes. What cannot be moved stays where it is, for the next start. address makes
-// the address of a project out of that of a repository.
-func (o *Own) TakeIn(folder string, address func(string) string) (moved int, err error) {
+// the address of a project out of that of a repository, and whoIs says who a person of then is now, see Settles.
+func (o *Own) TakeIn(folder string, address func(string) string, whoIs func(id string, at time.Time) string) (moved int, err error) {
 	all, no := os.ReadDir(folder)
 	if errors.Is(no, fs.ErrNotExist) {
 		return 0, nil
@@ -44,7 +44,7 @@ func (o *Own) TakeIn(folder string, address func(string) string) (moved int, err
 			continue
 		}
 		at := filepath.Join(folder, e.Name())
-		if no := o.takesIn(at, e.Name(), address); no != nil {
+		if no := o.takesIn(at, e.Name(), address, whoIs); no != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", e.Name(), no))
 			continue
 		}
@@ -58,7 +58,7 @@ func (o *Own) TakeIn(folder string, address func(string) string) (moved int, err
 	return moved, err
 }
 
-func (o *Own) takesIn(at, name string, address func(string) string) error {
+func (o *Own) takesIn(at, name string, address func(string) string, whoIs func(id string, at time.Time) string) error {
 	text, err := os.ReadFile(filepath.Join(at, "about.json"))
 	if err != nil {
 		return err
@@ -70,6 +70,7 @@ func (o *Own) takesIn(at, name string, address func(string) string) error {
 	if is.ID != name {
 		return errors.New("it is called otherwise than its folder")
 	}
+	is.Person = whoIs(is.Person, is.Kept)
 	files := make([][]byte, len(is.Files))
 	for i, f := range is.Files {
 		if !filepath.IsLocal(filepath.FromSlash(f.Name)) {
@@ -79,7 +80,7 @@ func (o *Own) takesIn(at, name string, address func(string) string) error {
 			return err
 		}
 	}
-	if err := o.Keep(is.Person, Thing{ID: is.ID, Text: is.Text, Project: address(is.Repo), Team: is.Team, Ticket: is.Ticket, Message: is.ID, From: is.From, At: is.At, Noted: is.Kept, Files: is.Files}, files); err != nil {
+	if err := o.Keep(is.Person, Thing{ID: is.ID, Text: is.Text, Project: address(is.Repo), Team: is.Team, Ticket: is.Ticket, Message: is.ID, From: is.From, At: is.At, Noted: is.Kept, Here: time.Now().UTC(), Files: is.Files}, files); err != nil {
 		return err
 	}
 	// From the disk, and not from what is open.

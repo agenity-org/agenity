@@ -13,16 +13,19 @@
   import WsCosts from './WsCosts.svelte';
   import WsSkills from './WsSkills.svelte';
   import { STEPS, ask, setupChanged } from '../../lib/setup.js';
+  import WsPeople from './WsPeople.svelte';
   import WsPhones from './WsPhones.svelte';
   import WsRoles from './WsRoles.svelte';
+  import WsChecks from './WsChecks.svelte';
   import WsTeamText from './WsTeamText.svelte';
   import Icon from '../Icon.svelte';
   import Head from '../../frame/Head.svelte';
-  import { newWork } from '../../frame/does.svelte.js';
+  import { leave, newWork } from '../../frame/does.svelte.js';
   import { lastAgent } from '../../frame/last.svelte.js';
   import { appearance, applyFont, applyLetters, applyTheme, toggleTheme } from '../../lib/appearance.svelte.js';
   import { stays, to } from '../../lib/here.svelte.js';
-  import { live, signOut } from '../../lib/live.svelte.js';
+  import { live } from '../../lib/live.svelte.js';
+  import { people, tellsApart } from '../../lib/people.svelte.js';
   import { size } from '../../lib/size.svelte.js';
   import { w } from '../../words/index.js';
 
@@ -38,6 +41,7 @@
     { title: 'What you have', items: [
       { id: 'accounts', label: 'Accounts', icon: 'person' },
       { id: 'phones', label: 'Phones', icon: 'phone' },
+      { id: 'people', label: 'People', icon: 'agents' },
       { id: 'costs', label: 'Costs and limits', icon: 'costs' },
     ] },
     { title: 'Your agents', items: [
@@ -45,10 +49,12 @@
       { id: 'roles', label: 'Roles', icon: 'role' },
       { id: 'skills', label: 'Skills', icon: 'skill' },
       { id: 'rules', label: 'Project rules', icon: 'text' },
+      { id: 'checks', label: 'Checks', icon: 'check' },
     ] },
     { title: '', items: [{ id: 'about', label: 'About', icon: 'info' }] },
   ];
-  const section = $derived(GROUPS.some((g) => g.items.some((s) => s.id === asked)) ? asked : 'appearance');
+  const has = (id) => id !== 'people' || tellsApart(); // where Agenity asks nobody who they are, there is no list of them
+  const section = $derived(GROUPS.some((g) => g.items.some((s) => s.id === asked)) && (has(asked) || !people().how) ? asked : 'appearance');
 
   let voice = $state(); // the choice of a voice, which also keeps who listens
 
@@ -114,12 +120,13 @@
       {/if}
       {#each GROUPS as grp (grp.title)}
         {#if grp.title}<div class="nav-group">{grp.title}</div>{/if}
-        {#each grp.items as s (s.id)}
+        {#each grp.items.filter((s) => has(s.id)) as s (s.id)}
           <a class="nav-item" class:active={section === s.id} aria-current={section === s.id ? 'page' : undefined} href={to('settings', s.id)}><Icon name={s.icon} size={20} />{s.label}<span class="go-in"><Icon name="next" size={16} /></span></a>
         {/each}
       {/each}
       <button class="nav-item" type="button" onclick={toggleTheme}><Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />{theme === 'dark' ? f.lightTheme : f.darkTheme}</button>
-      {#if live.takesToken}<button class="nav-item" type="button" onclick={signOut}><Icon name="out" size={20} />{f.signOut}</button>{/if}
+      {#if tellsApart() && people().me?.name}<p class="version" data-testid="me">{w.people.signedInAs(people().me.shown)}</p>{/if}
+      {#if live.takesToken}<button class="nav-item" type="button" onclick={leave}><Icon name="out" size={20} />{f.signOut}</button>{/if}
       {#if live.version}<p class="version">{f.version(live.version)}</p>{/if}
     </nav>
   </div>
@@ -223,6 +230,8 @@
       {/each}
     {:else if section === 'phones'}
       <WsPhones />
+    {:else if section === 'people'}
+      <WsPeople />
 
     {:else if section === 'costs'}
       <WsCosts />
@@ -230,6 +239,8 @@
       <WsRoles />
     {:else if section === 'skills'}
       <WsSkills />
+    {:else if section === 'checks'}
+      <WsChecks />
     {:else if section === 'rules'}
       <WsTeamText teams={live.teams} {team} />
     {/if}
@@ -245,7 +256,7 @@
   @media (hover: hover) { .nav-item:hover { background: var(--tint); } }
   .nav-item.active { background: var(--ink); color: var(--ground); font-weight: var(--w-strong); }
   .go-in { display: none; margin-inline-start: auto; }
-  .version { padding: var(--s3) 10px; color: var(--soft); font-size: var(--small); }
+  .version { margin: 0; overflow-wrap: anywhere; padding: var(--s3) 10px; color: var(--soft); font-size: var(--small); }
 
   .settings-body { position: relative; flex: 1; min-width: 0; overflow: auto; padding: var(--s4) var(--side) var(--s6); }
   .up { display: none; }

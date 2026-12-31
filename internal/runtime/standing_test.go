@@ -124,7 +124,7 @@ func TestTheStandingOfAnAgent(t *testing.T) {
 		}
 	}
 	check("they run", r, true)
-	if _, err := r.Restart("boss"); err != nil {
+	if _, err := r.Restart(Doer{}, "boss"); err != nil {
 		t.Fatal(err)
 	}
 	check("boss was restarted", r, true)
@@ -159,7 +159,7 @@ func TestARenamedAgentStartsItsOwn(t *testing.T) {
 	r := p.daemon()
 	folders := []string{t.TempDir(), t.TempDir()}
 	by := Caller{Name: "boss", ID: p.start(r, SpawnSpec{Name: "boss", Team: "crew", Cwd: folders[0]}).AgentID}
-	ok(t, r.Rename("boss", "chief"))
+	ok(t, r.Rename(Doer{}, "boss", "chief"))
 	p.start(r, SpawnSpec{Name: "boss", Team: "others", Cwd: folders[1]})
 	kid, _, err := r.SpawnFor(by, SpawnSpec{Name: "kid", AgentSlug: "claude-code"})
 	ok(t, err)

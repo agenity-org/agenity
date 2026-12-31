@@ -1,6 +1,6 @@
 # 0030: Each push is checked in a round
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Where podman is there, [0039](0039-each-round-has-a-box-of-its-own.md) takes the place of "What the code of a round reaches", of one round at a time and of the common cache
 - Patterns: ports and adapters (`internal/delivery` knows neither the runtime nor the Git servers); one consumer of a queue on the disk; a round at least once,
   the message to an agent at most once; a sandbox at the trust boundary, by an allow-list; the smallest blast radius
 
@@ -17,7 +17,7 @@ of npm, then the usual ones of the language. They run without Agenity too. A com
 One workflow file calls the same commands at GitHub, Gitea and Forgejo, and a short one at GitLab. It runs only where the repository has the variable
 `AGENITY_RUNNER`, so nobody pays for a runner without knowing.
 
-**2. The first ticket of a new project is "The line stands"**, with two points. Agenity makes it for each repository that it makes itself, before the lead starts. Its
+**2. The first ticket of a new project is "Each change is tried out by itself before it counts"** (until December 2026 "The line stands"), with two points. The person has not asked for it, so its text begins with why it is first. Agenity makes it for each repository that it makes itself, before the lead starts. Its
 proof is the green status, not a sentence of an agent. Projects that run already get no such ticket.
 
 **3. A round follows each push of an agent.** Every 20 seconds the daemon asks the Git servers for the newest commits of the branches in whose repositories agents work,
