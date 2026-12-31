@@ -261,7 +261,9 @@ test('the sheet of a ticket says what is now, and the way back leads to the earl
   await expect(page.getByTestId('past')).toHaveCount(0);
   await page.goto(`${api.url}/app/?project=shop&at=${T}`);
   await expect(page.getByTestId('past')).toBeVisible();
-  expect(await page.getByTestId('home').locator('a[href*="/ticket/"]').evaluateAll((all) => all.map((a) => new URL((a as HTMLAnchorElement).href).searchParams.get('at'))), 'also in a new tab').toEqual([null, null].slice(0, await page.getByTestId('home').locator('a[href*="/ticket/"]').count()));
+  const links = page.getByTestId('home').locator('a[href*="/ticket/"]');
+  await expect(links.first()).toBeVisible();
+  expect(await links.evaluateAll((all) => all.map((a) => new URL((a as HTMLAnchorElement).href).searchParams.get('at')).filter(Boolean)), 'also in a new tab').toEqual([]);
 });
 
 /** On the page. In the conversation beside it stands what is of now, and the red bar says so. */
