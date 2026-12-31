@@ -220,6 +220,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 		Body    string
 		Zone    *int      // how many minutes the clock of the person is ahead of UTC
 		Answers *[]string // the IDs of the questions that this answers, see answers
+		Place   *onPage   // what they had in front of them
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&a); err != nil || strings.TrimSpace(a.Body) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The message is empty, or it cannot be read."})
@@ -242,7 +243,7 @@ func (s *Server) chatWrite(w http.ResponseWriter, r *http.Request) {
 	ch, err := channelOfAnswer(r.Context(), s.rt, s.ChannelStore, team)
 	var said map[string]any
 	if err == nil {
-		said, err = s.postTo(r.Context(), ch, team, "operator", body, name)
+		said, err = s.postTo(s.withPlace(r.Context(), name, a.Place), ch, team, "operator", body, name)
 	}
 	id, _ := said["id"].(string)
 	s.belongs(id, ended, err)

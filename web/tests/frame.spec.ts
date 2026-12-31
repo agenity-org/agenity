@@ -108,6 +108,35 @@ test('beside a project stands the conversation with its own lead, and the head s
   await expect(head).toHaveText('Agenity');
 });
 
+for (const [width, height] of [[390, 844], [1360, 860]]) test(`who hears "that" knows what the person has in front of them, ${width} wide`, async ({ page }) => {
+  const of = { team: 'shop', repo_url: 'https://github.com/example/shop' };
+  api.sessions = [agent('ann', { ...of, plan: { goal: 'shop' } }), agent('ben', of), agent('kim', { team: 'band', plan: { goal: 'band' } })];
+  api.itself = { state: 'idle' };
+  await page.setViewportSize({ width, height });
+  const box = page.getByTestId('chat-box'), wide = width > 1240;
+  const says = async (words: string) => {
+    if (!wide) { await go(page, 'Talk'); if (!(await box.count())) await page.getByTestId('chat-row').filter({ hasText: 'Agenity' }).first().click(); }
+    await box.fill(words);
+    await box.press('Enter');
+    await expect.poll(() => api.sent.at(-1)?.body).toBe(words);
+    return api.sent.at(-1).place;
+  };
+  const there = wide ? {} : { before: true }; // on a phone the conversation fills the page, and they came to it from there
+  await open(page, { to: '?project=band#/board' });
+  await expect(page.locator('[data-place="board"]')).toBeVisible();
+  if (wide && await page.getByTestId('conversation').getByRole('heading', { level: 2 }).innerText() !== 'Agenity') { await page.getByRole('button', { name: /^All conversations/ }).click(); await page.getByTestId('chat-row').filter({ hasText: 'Agenity' }).first().click(); }
+  expect(await says('Stop that, please')).toEqual({ place: 'board', project: 'band', ...there });
+  await page.goto(`${api.url}/app/?project=shop#/agent/ben`);
+  await expect(page.locator('[data-place="agent"]')).toBeVisible();
+  if (wide) expect((await says('And him')).agent, 'it is his page').toBe('ben');
+  await page.goto(`${api.url}/app/?project=shop&at=2026-01-01T09:00:00Z#/state`);
+  await expect(page.locator('[data-place="state"]')).toBeVisible();
+  expect(await says('What was this')).toEqual({ place: 'state', project: 'shop', at: '2026-01-01T09:00:00.000Z', ...there });
+  await page.goto(`${api.url}/app/?project=shop#/settings/voice`);
+  await expect(page.locator('[data-place="settings"]')).toBeVisible();
+  expect(await says('How does this work'), 'the settings are of no project').toEqual({ place: 'settings', ...there });
+});
+
 for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that only this person can help is seen from every place, ${width} wide`, async ({ page }) => {
   const until = new Date(Date.now() + 36e5).toISOString(), of = { team: 'shop', repo_url: 'https://github.com/example/shop' };
   api.sessions = [agent('ann', { ...of, plan: { goal: 'shop' } }), agent('ben', { ...of, halt: { kind: 'limit', until } }), agent('cem', { ...of, halt: { kind: 'model' } }), agent('max', { team: 'default' })];
