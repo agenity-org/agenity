@@ -361,11 +361,7 @@ func (s *Server) addModels(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusInternalServerError, plain(err))
 		return
 	}
-	id, err := s.Vault.Set(old, p.Account, name, "", cmp.Or(key, "none")) // a server without a key takes any
-	if err == nil && old == "" {
-		err = s.owns(r.Context(), id)
-	}
-	if err != nil {
+	if _, err := s.stores(r.Context(), old, p.Account, name, "", cmp.Or(key, "none")); err != nil { // a server without a key takes any
 		_, _ = s.rt.RemoveModels(p.ID)
 		refuse(http.StatusInternalServerError, plain(err))
 		return

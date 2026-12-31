@@ -1310,6 +1310,7 @@ type beginAgent struct {
 	Anyway           bool                   `json:"anyway"` // also where memory is missing, see runtime.NoMemory
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
 	Said             string                 `json:"said"`   // the ID of that message, see once.go
+	private          string                 // who else reads that
 }
 
 // badAgent is what is wrong with such a wish.
@@ -1413,7 +1414,7 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		return nil, err
 	}
 	if req.Goal != "" { // it stands in its briefing too, which says how to lead; this is what makes it begin
-		if _, err := s.tellOnce(ctx, req.Said, info.Team, info.Name, cmp.Or(req.Says, req.Goal)); err != nil {
+		if _, err := s.tellOnce(ctx, req.Said, info.Team, info.Name, cmp.Or(req.Says, req.Goal), cmp.Or(req.private, forEverybody)); err != nil {
 			fmt.Fprintf(os.Stderr, "[runtimehttp] the goal did not reach %s: %v\n", info.Name, err)
 		}
 	}
@@ -1487,7 +1488,7 @@ func (s *Server) giveMoney(w http.ResponseWriter, r *http.Request, info *runtime
 	}
 	says := fmt.Sprintf("You and those that you started may use up to $%.2f in all now. Go on where you stopped.", req.USD)
 	s.record(r.Context(), runtime.Event{Kind: "money_given", Body: says, Meta: map[string]any{"name": info.Name}})
-	delivered, err := s.tell(r.Context(), info.Team, info.Name, says)
+	delivered, err := s.tell(r.Context(), info.Team, info.Name, says, forEverybody)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
@@ -1847,8 +1848,8 @@ func (s *Server) inboxOf(ctx context.Context) []runtime.HumanInboxEntry {
 	return slices.DeleteFunc(s.rt.Inbox(), func(e runtime.HumanInboxEntry) bool {
 		person, private := runtime.ItselfTalkOf(e.Team)
 		row := answerRow(e.ID, e.From, e.Body, e.At)
-		s.withoutWords(ctx, &row, e.Person)
-		return row.Kind == theirs || private && !s.isMine(ctx, person, e.At)
+		row.person = e.Person
+		return s.withoutWords(ctx, &row) || private && !s.isMine(ctx, person, e.At)
 	})
 }
 
@@ -3125,12 +3126,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			notTheirs(w)
 			return
 		}
-		id, err := s.Vault.Set(body.ID, body.Provider, body.Label, body.EnvVar, body.Value)
-		if err == nil && body.ID == "" {
-			if err = s.owns(r.Context(), id); err != nil {
-				_ = s.Vault.Delete(id)
-			}
-		}
+		id, err := s.stores(r.Context(), body.ID, body.Provider, body.Label, body.EnvVar, body.Value)
 		if err != nil {
 			http.Error(w, plain(err), http.StatusInternalServerError)
 			return
@@ -3333,14 +3329,6 @@ func (s *Server) webrtcICE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// isTheirs says whether t carries what another person has said to Agenity itself, or answered to a question. Nobody else
-// reads that, and nobody else hears that it is there.
-func (s *Server) isTheirs(ctx context.Context, t *persistence.Task) bool {
-	var saved a2a.SavedMessage
-	return json.Unmarshal(t.InputBlob, &saved) == nil && runtime.IsPerson(saved.From) &&
-		(saved.ContextID == runtime.Itself || isAnAnswer(saved.Message)) && !s.isMine(ctx, saved.Person, t.CreatedAt)
 }
 
 // tasksList implements GET /api/v1/tasks: the newest 50 messages that agents got, each with who wrote

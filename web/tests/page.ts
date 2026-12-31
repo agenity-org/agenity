@@ -84,3 +84,12 @@ export async function inPane(pane: Locator, name: string) {
   await pane.getByRole('button', { name: /^More for the pane/ }).click();
   await pane.page().getByRole('menuitem', { name, exact: true }).click();
 }
+
+/** The red of the scheme that is on, as the browser says a colour. */
+export const theRed = (page: Page) => page.evaluate(() => {
+  const one = document.body.appendChild(document.createElement('i'));
+  one.style.color = 'var(--red)';
+  const says = getComputedStyle(one).color;
+  one.remove();
+  return says;
+});

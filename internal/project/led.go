@@ -798,7 +798,7 @@ func (p *Projects) hear(l *led, id string, m Message) error {
 	case !text && m.Step == nil:
 		return no(http.StatusBadRequest, "The message is empty.")
 	}
-	got := Message{From: from.Name, To: m.To, By: oneLine(m.By, 60), Text: m.Text, At: time.Now().UTC()}
+	got := Message{From: from.Name, To: m.To, By: oneLine(m.By, 60), Person: oneLine(m.Person, 60), Text: m.Text, At: time.Now().UTC()}
 	forLead := m.To == l.Me || m.To == ""
 	l.heardLocked(from) // also when the message has to wait
 	if (text && forLead || m.Step != nil) && l.In.untold(from.Name) >= mostWaiting {

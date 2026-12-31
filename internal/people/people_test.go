@@ -308,6 +308,10 @@ func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
 		open := mustVisit(t, p, was)
 		var news []Change
 		p.Hears(func(c Change) { news = append(news, c) })
+		if len(news) != 2 {
+			t.Errorf("two have come who are not it, and it is told %+v", news)
+		}
+		news = nil
 		if come(t, p, signIn("ada"), something) != p.First() || p.Found(p.First()) {
 			t.Fatal("not the first person, or told that she was the first who came")
 		}
@@ -329,6 +333,26 @@ func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
 			}
 		}
 	})
+	t.Run("they come and are not recognised", func(t *testing.T) {
+		notChecked := signIn("ada")
+		notChecked.MailIsTheirs = false
+		for says, one := range map[string]struct {
+			names string
+			is    SignIn
+		}{"has checked it": {"ada@example.org", notChecked}, "who has not come yet": {"adaa@example.org", signIn("ada")}} {
+			p := open(t, t.TempDir(), one.names)
+			var news []Change
+			p.Hears(func(c Change) { news = append(news, c) })
+			for range 2 {
+				if come(t, p, one.is, something) == p.First() {
+					t.Fatal("she is the first person")
+				}
+			}
+			if len(news) != 1 || news[0].Was+news[0].Left != "" || !strings.HasPrefix(news[0].Text, "Person ada has signed in and does not see what is from before") || !strings.Contains(news[0].Text, says) {
+				t.Errorf("it is told %+v, and not once that %q", news, says)
+			}
+		}
+	})
 	t.Run("somebody else was it until the setting came", func(t *testing.T) {
 		dir := t.TempDir()
 		p := open(t, dir, "")
@@ -346,11 +370,14 @@ func TestTheInstallationNamesTheFirstPerson(t *testing.T) {
 		var news []Change
 		p.Hears(func(c Change) { news = append(news, c) })
 		if len(news) != 1 || !strings.Contains(news[0].Text, "Person eve") {
-			t.Errorf("the start does not say it: %+v", news)
+			t.Fatalf("the start does not say it: %+v", news)
 		}
 		eve := come(t, p, signIn("eve"), nothing) // before Ada has come
 		if eve == p.First() {
 			t.Fatal("she is still the first person")
+		}
+		if news[0].Left != eve {
+			t.Errorf("it is told that she goes on as %q, and she is %q", news[0].Left, eve)
 		}
 		if ada := come(t, p, signIn("ada"), something); ada != p.First() {
 			t.Fatal("Ada is not the first person")

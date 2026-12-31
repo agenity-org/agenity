@@ -179,3 +179,48 @@ func TestWhoTakesPartInAProject(t *testing.T) {
 	who.leaves("p-2")
 	shared("Eve is out", "")
 }
+
+// Eve has said something for herself, and the lead has read it. The installation starts again and names Ada as the first person,
+// for whom the lead works now. It goes on in its conversation, so it hears that what it has read is for nobody else.
+func TestWhatTheOneBeforeSaidIsNotForTheNextFirstPerson(t *testing.T) {
+	h := newShiftHouse(t)
+	h.connects()
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mine := own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret))
+	if _, err := mine.Note("", own.Thing{Text: "Call me Leyla."}); err != nil {
+		t.Fatal(err)
+	}
+	lead := func() Caller { return Caller{ID: h.one("lead").id, Name: "lead"} }
+	reads := func(when, want string) {
+		t.Helper()
+		if card := h.r.CardFor(lead()); want == "" && card != "" || !strings.Contains(card, want) {
+			t.Errorf("%s: it reads %q, want %q", when, card, want)
+		}
+	}
+	again := func() {
+		t.Helper()
+		h.r.Shutdown(10 * time.Second)
+		h.r = h.daemon()
+		loop(t, h.r)
+		until(t, "the lead is there again", func() bool { return h.one("lead").id != "" })
+		h.r.KeepOwn(mine)
+		h.owned()
+	}
+	h.r.KeepOwn(mine)
+	h.owned()
+	reads("Eve is the first person", "Leyla")
+	again()
+	reads("and after a restart", "Leyla")
+	again()
+	h.r.WasFirst("p-2")
+	reads("Ada is it", cardShared)
+	reads("it has heard that", "")
+	if got := h.r.SharedBy(""); !slices.Equal(got, []string{h.one("lead").spec.Team}) {
+		t.Errorf("Ada shares %q", got)
+	}
+	again()
+	reads("after one more restart", "")
+}

@@ -66,7 +66,7 @@ func TestTheFirstAnswerWhileAnAgentIsAtWork(t *testing.T) {
 	if _, by := h.list(); by[runtime.Itself].State == "works" {
 		t.Error("the page says that Agenity writes to the person, and that stands in another chat")
 	}
-	_, err := h.above.PassOn(t.Context(), "bob", "How far is the order page?", nil, true)
+	_, err := h.above.PassOn(t.Context(), "bob", "How far is the order page?", nil, nil, true)
 	h.cannot("to pass it on once more", "nobody has said anything to you", err)
 	h.ends("The order page, #2, waits: nobody works on it yet.")
 	gets("out of the tickets", id, runtime.Itself, "The order page, #2, waits: nobody works on it yet.")
