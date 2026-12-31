@@ -311,6 +311,7 @@ It has images but no packages: a test of it was wrong and stopped them. What it 
 
 ### Fixed
 
+- The data of Agenity may lie in a folder with `#`, `?` or `%` in its name. Until now its database was then a file beside that folder, with the part of the name before the sign: for `C#` it was `C`. If you have one, stop Agenity and move that file to `chepherd.db` in the folder that you named.
 - In browsers from before 2023 the page stayed empty as soon as a project had several agents.
 - On the Board all five columns stand side by side from a tablet on, also with the conversation beside them. "Waits for proof" was cut at the edge of a laptop, and "Proven" was out of sight. On a phone the Board opens at the column in which something waits for you.
 - The first ticket of a new project says what you have of it, and why it comes before what you asked for: "Each change is tried out by itself before it counts". It was called "The line stands", and it did not say when it is proven, so it lay under Wishes.
