@@ -143,7 +143,7 @@
       <clipPath id={`${id}-all`}><rect x="0" y="0" width={wide} height={high} /></clipPath>
       <pattern id={`${id}-waits`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.6" height="7" /></pattern>
     </defs>
-    {#each grid as n (n)}<path class="grid" d={`M0 ${y(n).toFixed(1)}H${wide}`} /><text class="step" x="-8" y={y(n) + 4} text-anchor="end">{w.number(n)}</text>{/each}
+    {#each grid as n (n)}<path class="ruled" d={`M0 ${y(n).toFixed(1)}H${wide}`} /><text class="step" x="-8" y={y(n) + 4} text-anchor="end">{w.number(n)}</text>{/each}
     {#if shade}{@const from = x(shade)}<rect class="shade" data-testid="burn-span" x={Math.min(from, px - 3)} y={TOP - 8} width={Math.max(3, px - from)} height={floor - TOP + 8} />{/if}
     <path class="area rest" d={`${left}V${floor}H0Z`} />
     <path class="line rest" d={left} />
@@ -207,7 +207,7 @@
   .now, .waits, .on { paint-order: stroke; stroke: var(--ground); stroke-width: 4px; stroke-linejoin: round; } /* it can stand on the line */
   .now { font-size: var(--name); font-weight: var(--w-head); }
   .scale { margin-inline-start: 44px; }
-  .grid { fill: none; stroke: var(--line); stroke-width: 1; }
+  .ruled { fill: none; stroke: var(--line); stroke-width: 1; }
   .step { fill: var(--soft); font-variant-numeric: tabular-nums; }
   .shade { fill: var(--burn, var(--ink)); opacity: 0.18; }
   .plan { fill: none; stroke: var(--soft); stroke-width: 1.4; }

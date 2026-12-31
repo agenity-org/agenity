@@ -478,8 +478,8 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 
 	// T2.B1 — exact set of skill subdirectories. claude-code v2.1+
 	// expects subdir-per-skill with SKILL.md inside (#396 reopened).
-	// The Finance Manager has one about Agenity, which each model gets.
-	want := []string{"token-economy"}
+	// The Finance Manager has one of its own, and everybody has the one about what is made for a person (docs/adr/0068).
+	want := []string{"for-people", "token-economy"}
 	if have, err := os.ReadDir(skillsRoot); err != nil || len(have) != len(want) {
 		t.Errorf("T2.B1 FAIL: %v in %s, want %v (%v)", have, skillsRoot, want, err)
 	}

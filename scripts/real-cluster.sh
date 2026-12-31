@@ -78,8 +78,8 @@ trouble() {
     echo "-- the chat of $who"
     api GET "chats/$who/messages" | jq -c '.messages[-8:][] | {at, by_person, kind, body: .body[:400]}'
   done
-  echo "-- the end of the inbox"
-  api GET inbox | jq -c '.inbox[-6:][] | {at, from, body: .body[:400]}'
+  echo "-- the end of what the person can read"
+  api GET transcript | jq -c '.messages | unique_by(.id) | sort_by(.created_at)[-6:][] | {created_at, author, body: .body[:400]}'
   echo "-- the end of Agenity's log"
   k logs "$agenity-0" --tail 200 | grep -vE 'alive sessions|streamable notification|initialize|server/discover|tools/list' | tail -40 | cut -c1-400
   echo "-- the end of the log of the program that creates Pods"
@@ -265,8 +265,11 @@ answer() {
   printf '%s' "$all"
 }
 
-# told <words> is how many lines of the person's inbox have these words.
-told() { api GET inbox | jq --arg w "$1" '[(.inbox // [])[] | select(.from == "runtime" and (.body | contains($w)))] | length'; }
+# tells <words> is what Agenity itself says to the person with these words. A line about an agent without a project stands
+# in the feed of each project, and is one all the same.
+tells() { api GET transcript | jq --arg w "$1" '[.messages[] | select(.author == "runtime" and (.body | contains($w)))] | unique_by(.id)'; }
+# told <words> is how many times it says them.
+told() { tells "$1" | jq length; }
 # twice is what stands more than once in the chat of an agent.
 twice() { api GET "chats/$1/messages" | jq -r '[.messages[].body] | group_by(.)[] | select(length > 1) | .[0]'; }
 
@@ -450,8 +453,8 @@ point_2() {
   says=$(answer ada big 120)
   say "ada: $says"
   [ "$says" = "I read why: $why 5242880 and flour" ] || fail "ada does not know why, has not what it pushed, or has not ended its work"
-  [ "$(told "$why")" = 1 ] || fail "the person reads the reason $(told "$why") times: $(api GET inbox)"
-  say "the person: $(api GET inbox | jq -r --arg w "$why" '.inbox[] | select(.from == "runtime" and (.body | contains($w))) | .body')"
+  [ "$(told "$why")" = 1 ] || fail "the person reads the reason $(told "$why") times: $(api GET transcript)"
+  say "the person: $(tells "$why" | jq -r '.[].body')"
   steps=$(answer ben long 90)
   say "ben: $steps"
   at=$(jq '.finishedAt | fromdate' <<< "$how")
@@ -743,7 +746,7 @@ point_6() {
   asks ben new 'run: echo "says $(hostname)"'
   [ "$(answer ben new 90)" = "$(pod ben | jq -r .metadata.name)" ] || fail "ben does not answer from its new Pod"
   for who in ada ben; do
-    [ "$(told "agent \"$who\" ended with its container. $went")" = 1 ] || fail "the person does not read once why $who has a new container: $(api GET inbox)"
+    [ "$(told "agent \"$who\" ended with its container. $went")" = 1 ] || fail "the person does not read once why $who has a new container: $(api GET transcript)"
   done
   k get pods -o json | jq -r '.items[] | select(.status.phase == "Pending") | .status.conditions[]? | select(.type == "PodScheduled") | "   the scheduler of the Pod of cleo: \(.message)"'
   why="All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."

@@ -166,6 +166,9 @@ func TestT10_AlertHumanPersistsToInbox(t *testing.T) {
 	const alertKind = "failure"
 	const alertFrom = "t10-test-caller"
 
+	// Somebody whom no project knows stands in the feed of each project, so there has to be one.
+	h.createTeam("t10-team")
+
 	// T10.J1 — tools/call.
 	rpc := map[string]any{
 		"jsonrpc": "2.0", "id": 1,
@@ -293,6 +296,26 @@ type inboxRow struct {
 	Body string `json:"body"`
 	Kind string `json:"kind"`
 	At   string `json:"created_at"`
+}
+
+// createTeam begins a project without anybody in it.
+func (h *e2eHarness) createTeam(name string) {
+	h.t.Helper()
+	raw, _ := json.Marshal(map[string]string{"name": name})
+	req, _ := http.NewRequest(http.MethodPost, h.base()+"/teams", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	if h.bootstrapTok != "" {
+		req.Header.Set("Authorization", "Bearer "+h.bootstrapTok)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		h.t.Fatalf("createTeam: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		said, _ := io.ReadAll(resp.Body)
+		h.t.Fatalf("createTeam: HTTP %d: %s", resp.StatusCode, said)
+	}
 }
 
 // fetchInbox reads what agents have told the person. Used by T10 to verify
