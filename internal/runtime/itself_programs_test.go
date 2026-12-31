@@ -73,7 +73,7 @@ func TestAgenityItselfOnTheProgramOfAnotherMaker(t *testing.T) {
 	until(t, "Agenity itself runs", func() bool { r.keepItself(); return itselfOn(r) != "" })
 
 	all := onOffer(r)
-	for _, want := range []string{"Claude Code: claude-opus-5-6 of Claude subscription", "Codex: GPT-6.3 Astra of ChatGPT subscription", "OpenCode: GLM-5.4 of GLM Coding Plan", "OpenCode: Kimi K3.1 Pro of Kimi Code"} {
+	for _, want := range []string{"Claude Code: Opus 5.6 of Claude subscription", "Codex: GPT-6.3 Astra of ChatGPT subscription", "OpenCode: GLM-5.4 of GLM Coding Plan", "OpenCode: Kimi K3.1 Pro of Kimi Code"} {
 		if !slices.Contains(all, want) {
 			t.Errorf("the page does not offer %s: %q", want, all)
 		}
@@ -339,12 +339,12 @@ func TestAgenityItselfGoesToTheOtherPlan(t *testing.T) {
 	second := map[string]string{"one": "two", "two": "one"}[first]
 	r.NoAnswer(me, "authentication_failed", "no")
 	until(t, "Claude hears it", func() bool { r.keepItself(); return times() == 3 })
-	if program, model, _ := r.ItselfOn(""); program != "Claude Code" || model != usualModel {
+	if program, model, _ := r.ItselfOn(""); program != "Claude Code" || model != ShownModel(usualModel) {
 		t.Errorf("the page says that it runs on %q, %q", program, model)
 	}
 	r.keepItself()
 	r.EndsTurn(me, "Hello.")
-	if got := inbox(r); !slices.Equal(got, []string{"[note] Plan " + second + " does not let me in any more. Connect it again under More, Accounts. For now I answer on Claude Code with " + usualModel + ".", "Hello."}) {
+	if got := inbox(r); !slices.Equal(got, []string{"[note] Plan " + second + " does not let me in any more. Connect it again under More, Accounts. For now I answer on Claude Code with " + ShownModel(usualModel) + ".", "Hello."}) {
 		t.Errorf("the person reads %q", got)
 	}
 	r.isGoodAgain(second)

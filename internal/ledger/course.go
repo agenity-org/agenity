@@ -2,6 +2,8 @@ package ledger
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 )
@@ -104,6 +106,23 @@ func (c Course) LeftUntil(t time.Time, times int) []int {
 	}
 	left[times-1] = c.Moments[c.At(t)].Left
 	return left
+}
+
+// Models are the IDs of the models of those who had a ticket or did something, each once.
+func (c Course) Models() []string {
+	all := map[string]bool{}
+	for _, m := range c.Moments {
+		if m.Event != nil {
+			all[m.Event.By.Model] = true
+		}
+	}
+	for _, w := range c.Ways {
+		for _, s := range w.Steps {
+			all[s.Model] = true
+		}
+	}
+	delete(all, "")
+	return slices.Sorted(maps.Keys(all))
 }
 
 // At is how the ticket stood at a moment, by its place in Course.Moments.

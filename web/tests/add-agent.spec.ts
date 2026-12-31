@@ -41,7 +41,7 @@ test('it answers for what the person ticks, and works on the project of the team
   await open(page);
   await addAgent(page, 'shop');
   await expect(sheet(page).getByRole('heading', { name: 'Add an agent to shop' })).toBeVisible();
-  await expect(sheet(page)).toContainText('It is Claude Code with claude-opus-5-6.');
+  await expect(sheet(page)).toContainText('It is Claude Code with Opus 5.6.');
   await expect(sheet(page)).toContainText('It works on the same project as lead.');
   await expect(start(page)).toBeDisabled();
   await expect(sheet(page)).toContainText('Choose what it answers for first.');

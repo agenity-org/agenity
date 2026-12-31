@@ -47,7 +47,7 @@
 
   // ---- Its model. One that is set and that nobody knows stays a choice. ----
   let set = $state({ model_tier: sheet.model_tier || '', token_budget_usd: sheet.token_budget_usd || null });
-  const choices = $derived.by(() => { const all = models(register, agent.agent), now = set.model_tier; return now && !all.some((m) => m.value === now) ? [{ value: now, label: now }, ...all] : all; });
+  const choices = $derived.by(() => { const all = models(register, agent.agent), now = set.model_tier; return now && !all.some((m) => m.value === now) ? [{ value: now, label: agent.model_name || now }, ...all] : all; });
   const modelNow = $derived(agent.model_name || choices.find((m) => m.value === sheet.model_tier)?.label || t.model.byRole);
   const keeps = () => ask(`${at}/stat-sheet`, 'PATCH', { ...(set.model_tier && { model_tier: set.model_tier }), ...((set.token_budget_usd || sheet.token_budget_usd) && { token_budget_usd: set.token_budget_usd || 0 }) });
   const saves = () => does('model', keeps, t.saved);

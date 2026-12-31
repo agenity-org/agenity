@@ -131,7 +131,7 @@ test.describe('with the keyboard alone', () => {
   });
 
   test('the screen of Agenity itself takes no key, so Tab goes on by itself', async ({ page }) => {
-    api.itself = { program: 'Claude Code', model: 'claude-sonnet-5-6', account: 'my plan' };
+    api.itself = { program: 'Claude Code', model: 'Sonnet 5.6', account: 'my plan' };
     await page.goto(`${api.url}/app/#/agent/Agenity`);
     const of = pane(page, 'Agenity'), line = page.getByTestId('itself-work').getByRole('textbox', { name: 'Write to Agenity' });
     await expect(of.locator('.xterm-rows')).toContainText('I am Agenity');

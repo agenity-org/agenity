@@ -138,7 +138,7 @@ offers: {openai-chat: "https://api.groq.com/openai/v1"}
 env: GROQ_API_KEY
 get_key: https://console.groq.com/keys
 models:
-  - {id: llama-3.3-70b-versatile, context: 131072, limits: {tokens_per_minute: 12000}}
+  - {id: llama-3.3-70b-versatile, name: Llama 3.3 70B, context: 131072, limits: {tokens_per_minute: 12000}}
 ---
 version: agenity.org/v1
 kind: provider
@@ -159,7 +159,7 @@ account: dashscope-api
 offers: {openai-chat: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"}
 env: DASHSCOPE_API_KEY
 get_key: https://dashscope.console.aliyun.com
-models: [{id: qwen3-coder-plus}, {id: qwen3-coder}]
+models: [{id: qwen3-coder-plus, name: Qwen3 Coder Plus}, {id: qwen3-coder, name: Qwen3 Coder}]
 ---
 version: agenity.org/v1
 kind: provider
@@ -169,7 +169,7 @@ account: qwen-oauth
 login: qwen
 offers: {own: ""}
 get_key: https://chat.qwen.ai
-models: [{id: qwen3-coder-plus}, {id: qwen3-coder}]
+models: [{id: qwen3-coder-plus, name: Qwen3 Coder Plus}, {id: qwen3-coder, name: Qwen3 Coder}]
 ---
 version: agenity.org/v1
 kind: provider

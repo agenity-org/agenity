@@ -132,11 +132,11 @@ func (c Choice) shown() string {
 	for _, s := range set.Providers {
 		for _, m := range s.Models {
 			if m.ID == c.Model && register.Fits(p, s) == register.Own {
-				return cmp.Or(m.Name, m.ID)
+				return m.Name
 			}
 		}
 	}
-	return cmp.Or(c.Model, p.Name, c.Program)
+	return cmp.Or(register.NameOf(c.Model), p.Name, c.Program)
 }
 
 // modelName is what a person reads for the model of an agent, "" when nobody knows which one it is.
@@ -150,11 +150,17 @@ func modelName(program, model string) string {
 // ShownModel is that name where nobody knows which program ran it: the log has only the model.
 func ShownModel(model string) string {
 	for _, p := range register.Current().Programs {
-		if name := modelName(p.ID, model); name != model {
+		if name := modelName(p.ID, model); name != register.NameOf(model) {
 			return name
 		}
 	}
-	return model
+	return register.NameOf(model)
+}
+
+// programName is what a person reads for a program.
+func programName(id string) string {
+	p, _ := register.Current().Program(id)
+	return cmp.Or(p.Name, id)
 }
 
 // ─── what there is to choose from ────────────────────────────────
@@ -221,7 +227,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 				}
 				for _, m := range s.Models {
 					o := o
-					o.Model, o.Name = modelFor(via, s.ID, m.ID), cmp.Or(m.Name, m.ID)
+					o.Model, o.Name = modelFor(via, s.ID, m.ID), m.Name
 					if o.Now = o.Onto == is; o.Now {
 						o.Why = ""
 					}

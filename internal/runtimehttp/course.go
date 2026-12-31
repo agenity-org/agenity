@@ -86,7 +86,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		Cards  []card            `json:"cards"`
 		When   *ledger.When      `json:"when,omitempty"` // when it is done, as far as that can be said
 		Alone  []alone           `json:"alone"`          // in work, and nobody works on them
-		Models map[string]string `json:"models"`         // what a person reads for each model in State.Cost
+		Models map[string]string `json:"models"`         // what a person reads for each model in State
 		*ledger.State
 	}{Repo: repo, Cards: []card{}, Alone: []alone{}, Models: map[string]string{}}
 	if repo == "" {
@@ -129,6 +129,9 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		if model, by := strings.CutPrefix(name, ledger.ByModel); by && model != "" {
 			answer.Models[model] = runtime.ShownModel(model)
 		}
+	}
+	for _, model := range news.Course.Models() {
+		answer.Models[model] = runtime.ShownModel(model)
 	}
 	text, err := json.Marshal(answer)
 	if err != nil {

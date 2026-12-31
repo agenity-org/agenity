@@ -441,7 +441,7 @@ test.describe('a lead decides', () => {
       await open(page, 'light');
       const start = page.getByTestId('ws-start'), send = start.getByRole('button', { name: 'Send' });
       // Nothing has to be chosen: the strongest model that is connected leads.
-      await expect(start.locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
+      await expect(start.locator('.runs')).toContainText('Your lead is Claude Code with Opus 5.6.');
       await expect(start.getByText('First connect your account')).toHaveCount(0);
       await expect(send).toBeDisabled();
       await start.getByRole('textbox').fill('Make a website for my coffee shop');
@@ -501,7 +501,7 @@ test.describe('a lead decides', () => {
     api.claude = [{ id: 'c1', label: 'my account' }];
     await page.reload();
     await page.getByRole('button', { name: 'New work', exact: true }).click();
-    await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with claude-opus-5-6.');
+    await expect(page.getByTestId('ws-start').locator('.runs')).toContainText('Your lead is Claude Code with Opus 5.6.');
   });
 
   // The accounts are slow to come, and the person is not.
@@ -547,10 +547,10 @@ test.describe('a lead decides', () => {
     await start.getByRole('button', { name: 'Change the lead' }).click();
     await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');
     await start.getByRole('textbox').first().fill('Repair the login');
-    await expect(start.locator('.project')).toContainText('A new project, repair-login, on The built-in Git server.');
+    await expect(start.locator('.project')).toContainText('A new project, repair-login, on the built-in Git server.');
     await start.getByRole('button', { name: 'Change the project' }).click();
     await start.getByRole('radio', { name: 'agenity/shop' }).check();
-    await expect(start.locator('.project')).toContainText('Project agenity/shop on The built-in Git server.');
+    await expect(start.locator('.project')).toContainText('Project agenity/shop on the built-in Git server.');
     await start.getByRole('button', { name: 'Send' }).click();
     await expect(start.getByRole('alert')).toContainText('this folder has settings of its own');
     await start.getByRole('button', { name: 'Trust this folder and start' }).click();
@@ -566,7 +566,7 @@ test.describe('a lead decides', () => {
       await expect(page.getByTestId('plan-line')).toContainText('Tech Lead has a plan. Say yes in the conversation, or what should be different.');
       await page.getByRole('button', { name: 'Read the plan' }).click();
       const dialog = page.getByRole('dialog', { name: 'The plan of Tech Lead' });
-      for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'opencode, deepseek/deepseek-flash, with the skills tdd, debugging', 'At most 2 helpers at the same time, and $3.00 in all.', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
+      for (const text of ['Make the page fast', 'One writes, I look at it.', 'writes the code', 'OpenCode, DeepSeek V4.1 Flash, with the skills tdd, debugging', 'At most 2 helpers at the same time, and $3.00 in all.', '$0.25 are used so far', 'Claude Code works on your own account there.']) await expect(dialog).toContainText(text);
       await page.screenshot({ path: info.outputPath('plan.png') });
       expect(await paleTexts(page, 'dialog')).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

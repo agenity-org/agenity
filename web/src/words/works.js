@@ -17,7 +17,7 @@ export default {
     signIn: 'Sign-in ended',
   },
   advice: {
-    model: (model) => `Its account has no model "${model}". Its lead was told. An agent on another model can take its place.`,
+    model: (model) => `Its account does not have the model ${model}. Its lead was told. An agent on another model can take its place.`,
     plan: (maker) => `${maker} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under More, Accounts.`,
     limit: (halt) => `${halt}. The agent goes on by itself then.`,
     signIn: (maker) => `Its ${maker} sign-in has ended. The agent goes on after you sign in again.`,

@@ -213,7 +213,7 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 				c.Spent, c.SpentBelow = new(d.spent), new(d.below)
 			}
 			if d.plan != nil {
-				c.Plan = new(*d.plan)
+				c.Plan = new(d.plan.named())
 			}
 			if c.Shift = d.inShift(); d.led == "" {
 				c.Rests = d.rests

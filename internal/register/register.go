@@ -496,8 +496,41 @@ func build(added, files []string, why string) *Set {
 			}
 		}
 	}
+	for _, p := range providers {
+		for i, m := range p.Models {
+			p.Models[i].Name = cmp.Or(m.Name, NameOf(m.ID))
+		}
+	}
 	s.Programs, s.Providers, s.Places, s.Git, s.Voices = inOrder(programs), inOrder(providers), inOrder(places), inOrder(servers), inOrder(voices)
 	return s
+}
+
+// The makers whose IDs follow a rule: what stands before the version, and how a person writes it.
+var makers = map[string]string{"claude": "", "gpt": "GPT-", "glm": "GLM-", "gemini": "Gemini ", "kimi": "Kimi ", "deepseek": "DeepSeek "}
+
+var (
+	dated   = regexp.MustCompile(`-20\d{6}$`)
+	numbers = regexp.MustCompile(`(\d)-(\d{1,2})(-|$)`)
+)
+
+// NameOf is what a person reads for the ID of a model whose entry has no name, or that has no entry: "Opus 5.6" for
+// claude-opus-5-6. An ID that follows no rule we know is the only name that there is, and stays as it is.
+func NameOf(id string) string {
+	id = strings.TrimSpace(id)
+	bare := dated.ReplaceAllString(strings.TrimSuffix(id[strings.LastIndex(id, "/")+1:], "[1m]"), "")
+	if slices.Contains([]string{"opus", "sonnet", "haiku", "fable"}, bare) { // as Claude Code takes them too
+		bare = "claude-" + bare
+	}
+	maker, rest, _ := strings.Cut(bare, "-")
+	front, known := makers[maker]
+	if !known || rest == "" {
+		return id
+	}
+	words := strings.Split(numbers.ReplaceAllString(rest, "$1.$2$3"), "-")
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:min(1, len(w))]) + w[min(1, len(w)):]
+	}
+	return front + strings.Join(words, " ")
 }
 
 func inOrder[T any](m map[string]T) []T {

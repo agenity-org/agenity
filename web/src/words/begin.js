@@ -1,4 +1,6 @@
 // New work, one more agent, what an agent runs on, and the first steps of a person.
+import { within } from './lang.js';
+
 export default {
   /** One button does two things after another, or the page waits for one. */
   notSaid: (why) => `Agenity did not say what is there: ${why}`,
@@ -25,7 +27,7 @@ export default {
     changeProject: 'Change the project',
     /** The line under the box: which project it is for. `name` is bold. */
     newProject: 'A new project',
-    onAccount: (account) => `on ${account}`,
+    onAccount: (account) => `on ${within(account)}`,
     project: 'Project',
     leadOf: (team) => `the lead of ${team}`,
     doneProject: 'Done with the project',

@@ -12,7 +12,7 @@ export function agentHalt(s) {
 // What that means for the person who looks at the agent.
 export function haltAdvice(s) {
   if (!agentHalt(s)) return '';
-  if (s.halt.kind === 'model') return w.advice.model(s.stat_sheet?.model_tier ?? '');
+  if (s.halt.kind === 'model') return w.advice.model(s.model_name ?? '');
   if (s.halt.kind === 'plan') return w.advice.plan(makerOf(s));
   return s.halt.kind === 'limit' ? w.advice.limit(agentHalt(s)) : w.advice.signIn(makerOf(s));
 }

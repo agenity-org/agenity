@@ -377,6 +377,41 @@ test('500 tickets, 20 agents and their talk on a phone four times slower: each p
   await context.close();
 });
 
+// A lazy program would take the ID away and say nothing, or change one place: so each has to say the name, and none the ID.
+test('a model has one name wherever it stands, and its ID is never seen', async ({ page }) => {
+  test.slow();
+  const url = 'https://github.com/example/shop', now = Date.UTC(2026, 2, 10, 12), opus = 'claude-opus-5-6';
+  api.sessions = [
+    agent('ada', { team: 'shop', repo_url: url, model: opus, plan: { goal: 'A shop', state: 'waits', at: '2026-01-01T00:00:00Z', how: 'One writes.', together: 2, agents: [{ program: 'claude-code', model: 'claude-sonnet-5-6', does: 'writes the code' }] } }),
+    agent('ben', { team: 'shop', repo_url: url, stat_sheet: { model_tier: opus } }), agent('cem', { team: 'shop', repo_url: url, model: opus, stat_sheet: { model_tier: opus }, halt: { kind: 'model' } }),
+  ];
+  api.raci = { shop: { team: 'shop', lead: 'ada', goal: 'A shop', who: [{ name: 'person' }, { name: 'ada', program: 'claude-code', model: opus, leads: true }, { name: 'ben', program: 'claude-code' }], rows: [{ role: 'tech-lead', parts: { ada: 'A' } }] } };
+  api.economy = { subscriptions: [], agents: [{ name: 'ada', roles: ['tech-lead'], program: 'claude-code', model: opus }, { name: 'ben', program: 'codex' }] };
+  api.skillFit = { checks: true, skills: [{ id: 'tdd', name: 'Tests first', asks: 'A test for each thing.', full: 'Write the test.', measurable: true }], models: [{ program: 'claude-code', model: opus, fits: { tdd: { level: 'light', by: 'person' } } }] };
+  api.course = { shop: long(200, 20, now) } as any;
+  api.vault = [{ id: 'k', provider: 'claude-oauth', label: 'Work' }];
+  api.providers = [];
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await open(page, { to: '#/home' });
+  const says = () => page.evaluate(() => {
+    const all = [document.body.innerText];
+    for (const e of document.querySelectorAll('[aria-label], [title], [placeholder], option')) all.push(e.getAttribute('aria-label') ?? '', e.getAttribute('title') ?? '', e.getAttribute('placeholder') ?? '', e.tagName === 'OPTION' ? e.textContent! : '');
+    return all.join('\n');
+  });
+  const names: Record<string, string> = { '#/state': 'Opus 5.6', '#/team': 'Opus 5.6', '#/agent/ada/about': 'Opus 5.6', '#/agent/ben/about': 'Opus 5.6', '#/talk/ada': 'Opus 5.6', '#/talk/cem': 'Opus 5.6', '#/settings/costs': 'Claude Code, Opus 5.6', '#/settings/skills': 'Opus 5.6 on Claude Code', '#/new': 'Claude Code with Opus 5.6' };
+  const seesNone = async (at: string) => expect((await says()).match(/\b(?:claude-(?:opus|sonnet|haiku|fable)|gpt|glm|kimi|gemini|deepseek)-[\w.\-]*\d[\w.\-]*/gi) ?? [], at).toEqual([]);
+  for (const at of ['#/home', '#/board', '#/library', '#/room', '#/projects', '#/more', '#/settings/accounts', '#/settings/roles', '#/settings/runtime', ...Object.keys(names)]) {
+    await page.evaluate((to) => { location.hash = to; }, at);
+    if (names[at]) await expect.poll(says, `${at} says which model it is`).toContain(names[at]);
+    else await page.waitForTimeout(500);
+    await seesNone(at);
+  }
+  await page.evaluate(() => { location.hash = '#/talk/ada'; });
+  await page.getByRole('button', { name: 'Read the plan' }).first().click();
+  await expect(page.getByRole('dialog'), 'the plan').toContainText('Claude Code, Sonnet 5.6');
+  await seesNone('the plan');
+});
+
 test('a phone opens where the person was, and with Agenity itself when it is alone', async ({ page }, info) => {
   const again = async (to: string) => { await page.goto(api.url + '/favicon.svg'); await page.goto(api.url + '/app/' + to); await bar(page).waitFor(); };
   await open(page, { phone: true });
@@ -586,7 +621,7 @@ test('new work is for the project that one is in, and never for another one', as
     ['bakery', 'cem', 'Project ada/bakery on bob at github.com.'], // on the account of the last time
     ['band', 'bea', 'Project ada/band on bob at github.com.'],
     ['choir', 'dan', 'Project ada/choir on ada at github.com.'], // nobody has begun work there from here yet
-    ['drums', 'eva', 'Project agenity/drums on The built-in Git server.'],
+    ['drums', 'eva', 'Project agenity/drums on the built-in Git server.'],
     ['far', 'fay', 'A new project on bob at github.com.'], // no account reaches it
     ['talk', 'gil', 'A new project on bob at github.com.'], // it has no repository
   ]) {

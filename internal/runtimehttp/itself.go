@@ -668,7 +668,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 		}
 		note += "."
 	}
-	return map[string]any{"project": info.Team, "repository": made, "lead": info.Name, "model": best.Model, "note": note}, nil
+	return map[string]any{"project": info.Team, "repository": made, "lead": info.Name, "model": runtime.ShownModel(best.Model), "note": note}, nil
 }
 
 // whereCodeLies says it as a person reads it, "" when it is not known.

@@ -282,10 +282,10 @@ test("a chat that closes while it scrolls is no error", async ({ page }) => {
 });
 
 test("the page says on what Agenity runs, in its chat and among the agents", async ({ page }, info) => {
-  api.itself = { program: "Claude Code", model: "claude-sonnet-5-6", account: "my plan" };
+  api.itself = { program: "Claude Code", model: "Sonnet 5.6", account: "my plan" };
   api.sessions = [];
   await opens(page, undefined, "Agenity");
-  const runs = "Claude Code · claude-sonnet-5-6 · on my plan";
+  const runs = "Claude Code · Sonnet 5.6 · on my plan";
   await expect(page.getByTestId("conversation")).toContainText(runs);
   await show(page, 'Team');
   const card = page.getByTestId("agent-itself");
