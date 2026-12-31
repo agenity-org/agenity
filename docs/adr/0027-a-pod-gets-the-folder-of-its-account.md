@@ -64,7 +64,7 @@ lock. Before several Pods share an account in earnest, that is to be tried on th
 ## One claim for each account
 
 - **The program that creates Pods makes the claim,** and nobody else (`internal/pods/claims.go`): `ReadWriteOnce`, 1 GB, of the class in the settings, before the first Pod of the account. It may
-  create, get and list claims, and not delete one: nothing removes a sign-in by itself, also not the end of the installation, because the claim has no owner. A person who wants it gone removes the claim.
+  create and get claims, and not delete one: nothing removes a sign-in by itself, also not the end of the installation, because the claim has no owner. A person who wants it gone removes the claim.
 - **Two installations can be in one namespace,** and both can have an account of the same ID. So the claim is called `<installation>-account-<account>`. Over 63 characters that is cut to the first 52, a dash and
   ten characters of its SHA-256. A claim that is there is taken only when its labels `agenity.org/pods-of` and `agenity.org/account` have the right values; else the order is refused in one sentence. The rule of the
   cluster holds the Pod and the claim to the same names. It cannot compute a hash: of a name that is cut it sees the first 52 characters only, and there the labels alone tell two accounts apart.
