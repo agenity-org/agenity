@@ -167,12 +167,22 @@ func (r *Runtime) getsMessage(id, from, message string) {
 	if d.far != nil {
 		d.far.Worked = true
 	}
+	if d.typed.session != id {
+		d.typed = typed{session: id}
+	}
+	d.typed.messages = newest(append(d.typed.messages, message), mostUnread)
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
 	if over := len(d.work.Unread) - mostUnread; over > 0 {
 		d.work.Unread = d.work.Unread[over:]
 	}
 	_ = r.saveLocked(d)
+}
+
+// typed are the messages that the program in one session got.
+type typed struct {
+	session  string
+	messages []string
 }
 
 // HasRead notes that an agent has read a message. It does so in a turn.
@@ -455,6 +465,8 @@ type open struct {
 	earlier      []SentMessage // orders before that one
 	said         []SentMessage // by itself
 	unread       []SentMessage
+	has          []string // what its program got since it runs: that was not cut off
+	newer        bool     // an order is among that
 	changes      *Changes
 	noChanges    error
 	folderIs     string // see own_folder.go
@@ -490,6 +502,9 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	is, _ := r.standingLocked(info.Name)
 	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
+	if d.typed.session == info.ID {
+		o.has = slices.Clone(d.typed.messages)
+	}
 	before := d.wasOn
 	r.mu.Unlock()
 	if info.Far != nil && info.Resumed && !anew && !brought {
@@ -641,6 +656,8 @@ func (r *Runtime) readsTalkLocked(o *open, d *desired, talked, told []SentMessag
 			o.unread = append(o.unread, m)
 		}
 		switch {
+		case m.To == name && r.ordersLocked(d, m.From) && slices.Contains(o.has, m.ID) && !slices.Contains(o.cut.Unread, m.ID):
+			o.newer = true // it works on that, and would do it twice if it stood here again
 		case m.To == name && r.ordersLocked(d, m.From) && (!m.Failed || slices.Contains(o.cut.Unread, m.ID)):
 			orders = append(orders, m)
 		case m.From == name:
@@ -919,9 +936,15 @@ func (o open) text() string {
 	if len(o.tickets) > 0 {
 		fmt.Fprintf(&b, "## Your ticket\n\n%s. Read it with `agenity.ticket`: it says what is done and what comes next.\n\n", ticketsText(o.tickets))
 	}
-	if o.order != nil {
+	switch {
+	case o.newer:
+		b.WriteString("## A newer order\n\nSomebody has written to you since you run again. You have that already, it counts more than all of this, and it is not repeated here: do it once.\n\n")
+		if o.order != nil {
+			fmt.Fprintf(&b, "## Your last order before that\n\n%s", o.order.quoted(mostOfOrder))
+		}
+	case o.order != nil:
 		fmt.Fprintf(&b, "## Your last order\n\n%s", o.order.quoted(mostOfOrder))
-	} else {
+	default:
 		b.WriteString("## Your last order\n\nAgenity finds none that somebody has sent you. Your briefing says what you are here for.\n\n")
 	}
 	if !o.knows && len(o.earlier) > 0 {
