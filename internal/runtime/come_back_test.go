@@ -36,6 +36,24 @@ type place struct {
 	db     string
 	store  *sqlite.Store
 	bin    string
+
+	programs map[string]string // in bin, see program
+}
+
+// program puts a stand-in into bin, and the next daemon leaves it as it is: the programs of an image do not change
+// when Agenity is started again. It is done in one step, because an agent can be starting it just now, and a file that
+// is being written cannot be started.
+func (p *place) program(name, text string) {
+	p.t.Helper()
+	at := filepath.Join(p.bin, name)
+	write(p.t, at+".new", text)
+	if err := errors.Join(os.Chmod(at+".new", 0o755), os.Rename(at+".new", at)); err != nil {
+		p.t.Fatal(err)
+	}
+	if p.programs == nil {
+		p.programs = map[string]string{}
+	}
+	p.programs[name] = text
 }
 
 var quickPace = pace{
@@ -123,7 +141,7 @@ func (p *place) daemon() *Runtime {
 	p.t.Helper()
 	r := withFakeClaude(p.t, p.state, p.store)
 	// In one write, so that the lines of two do not mix. A file says how it ends.
-	write(p.t, filepath.Join(p.bin, "claude"), asClaude+`printf '%s|%s|git=%s asks after %s min\n' "$CHEPHERD_AGENT_NAME" "$(echo "$*" | tr '\n' ' ')" "$GITHUB_TOKEN" "$CLAUDE_CODE_RESUME_THRESHOLD_MINUTES" >> `+p.bin+`/starts
+	p.program("claude", cmp.Or(p.programs["claude"], asClaude+`printf '%s|%s|git=%s asks after %s min\n' "$CHEPHERD_AGENT_NAME" "$(echo "$*" | tr '\n' ' ')" "$GITHUB_TOKEN" "$CLAUDE_CODE_RESUME_THRESHOLD_MINUTES" >> `+p.bin+`/starts
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes" ] && { read -r talk at < "`+p.bin+`/$CHEPHERD_AGENT_NAME.notes"; ln -sfn "$(echo "$*" | sed -n 's/.*ln -sfn \([0-9a-f-]*\).*/\1/p')/$talk" "$at"; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.ends"; exit 7; }
 [ -f "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks" ] && { cat "`+p.bin+`/$CHEPHERD_AGENT_NAME.asks"; read -r line; printf '%s: answer %s\n' "$CHEPHERD_AGENT_NAME" "$line" >> `+p.bin+`/heard; sleep 1; }
@@ -134,10 +152,7 @@ while read -r line; do
 	[ "$line" = /exit ] && exit 0
 	[ "$line" = crash ] && exit 7
 done
-`)
-	if err := os.Chmod(filepath.Join(p.bin, "claude"), 0o755); err != nil {
-		p.t.Fatal(err)
-	}
+`))
 	p.t.Setenv("PATH", p.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	r.pace = quickPace
 	r.memory = func() memoryLeft { return memoryLeft{} }

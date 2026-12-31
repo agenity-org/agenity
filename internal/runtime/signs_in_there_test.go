@@ -2,7 +2,10 @@ package runtime
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -276,5 +279,77 @@ func TestAHelperThatStaysHereForALeadInTheCluster(t *testing.T) {
 	}
 	if projects, err := r.Projects(); err != nil || len(projects) != 0 {
 		t.Errorf("the projects of the person: %+v, %v", projects, err)
+	}
+}
+
+// An agent in the cluster waits for a sign-in while another Agenity comes. That one asks for it too.
+func TestTheNextAgenityAsksForASignInToo(t *testing.T) {
+	a := newAfar(t)
+	r := a.daemon()
+	a.hasFoldersOfItsOwn(r)
+	if _, _, err := r.Spawn(SpawnSpec{Name: "ada", AgentSlug: "claude-code", Where: "kubernetes", ClaudeTokenID: "work", RepoURL: a.git}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := r.Get("ada")
+	a.shows(s, "Paste code")
+	waits := func() bool {
+		return slices.ContainsFunc(r.SignInsThere(""), func(one SignInThere) bool { return one.Account == "work" && slices.Equal(one.Waits, []string{"ada"}) })
+	}
+	until(t, "the page asks", waits)
+	r.Shutdown(5 * time.Second)
+	r = a.daemon()
+	a.hasFoldersOfItsOwn(r)
+	comeBack(t, r, 1)
+	until(t, "the page asks again", waits)
+	until(t, "the card says it", func() bool { return farStateOf(r, "ada").State == "sign_in" })
+	s, _ = r.Get("ada")
+	if _, err := s.Write([]byte("max\r")); err != nil {
+		t.Fatal(err)
+	}
+	a.shows(s, "I am ada")
+	until(t, "nobody is asked any more", func() bool { return r.signedInThere("work") && !waits() })
+}
+
+// What becomes of a sign-in in the window hangs on what is said about it. Without an answer of Agenity, which ends just
+// then, it stays, and nothing is said about it that nobody knows.
+func TestASignInThatNobodyHasJudged(t *testing.T) {
+	bin, home := t.TempDir(), t.TempDir()
+	did := filepath.Join(home, "did")
+	write(t, filepath.Join(bin, "claude"), "#!/bin/sh\necho \"$*\" >> "+did+"\n[ \"$2\" != status ] || [ -f "+home+"/in ] || exit 1\n[ \"$2\" != login ] || : > "+home+"/in\n")
+	write(t, filepath.Join(bin, "curl"), "#!/bin/sh\ncat > /dev/null\ncat "+home+"/says\n")
+	for _, name := range []string{"claude", "curl"} {
+		ok(t, os.Chmod(filepath.Join(bin, name), 0o755))
+	}
+	window := func(says string) (code int, out, all string) {
+		write(t, filepath.Join(home, "says"), says)
+		_, _ = os.Remove(did), os.Remove(filepath.Join(home, "in"))
+		cmd := exec.Command("bash", "-c", farSignIn)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin", "AGENITY_HOME=http://nobody", "AGENITY_ACCOUNT=ann"}
+		cmd.Dir = home
+		b, _ := cmd.CombinedOutput()
+		return cmd.ProcessState.ExitCode(), string(b), mustRead(t, did)
+	}
+	if code, out, all := window("yes"); code != 0 || strings.Contains(all, "logout") {
+		t.Errorf("code %d, it did %s and says %s", code, all, out)
+	}
+	if code, out, all := window("You signed in as bob."); code != 1 || !strings.Contains(all, "auth logout") || !strings.HasSuffix(out, "You signed in as bob.\n") {
+		t.Errorf("code %d, it did %s and says %s", code, all, out)
+	}
+	if code, out, all := window(""); code != 1 || strings.Contains(all, "logout") {
+		t.Errorf("nobody has said anything against it. Code %d, it did %s and says %s", code, all, out)
+	}
+
+	r := newAfar(t).daemon()
+	for said, says := range map[string]string{
+		"":                    "Claude Code did not say who has signed in, so this sign-in does not count and is taken away again. Try it once more.",
+		`{"loggedIn": false}`: "Nobody is signed in to Claude here.",
+		`{"loggedIn": true}`:  "yes",
+	} {
+		w := httptest.NewRecorder()
+		sign := &signRun{account: "work"}
+		r.signHome(w, httptest.NewRequest(http.MethodPost, "/signed-in", strings.NewReader(said)), sign)
+		if w.Body.String() != says || sign.done != (says == "yes") {
+			t.Errorf("to %q it says %q, signed in %v", said, w.Body, sign.done)
+		}
 	}
 }

@@ -277,6 +277,12 @@ to a place (`internal/places/`), and its container runs the image of `Dockerfile
 4. When Agenity ends, the agent goes on, and the next Agenity finds it. When its computer goes away, whoever started it is told, and the next
    agent of that name goes on from the branch.
 
+Agenity can also end in the middle of steps 2 and 3 (`farStart`). What the container asks for then is cut off, and it asks the next Agenity
+for all of it once more: nothing is used before it is whole. A clone begins again only when another Agenity is there, which its name says
+(`GET /which` over the line). An Agenity that ends answers none of these requests any more, because what it hears could be lost with it. That
+nobody is signed in is only what Claude Code itself says (`"loggedIn": false`). When it was ended or did not start, that is no answer, and
+nobody is asked to sign in.
+
 In the installation's own cluster nobody has to do that. When the container of an agent ends against its will (its memory is used up, its
 node goes, it is evicted, a signal ends its program), Agenity orders a new one by itself (`lost` in `internal/runtime/elsewhere.go`). The agent
 reads once what happened and why, its order, its last messages and its branch. What it had not pushed is gone. When the cluster says that the
@@ -288,7 +294,8 @@ disk of that computer: no other computer could take it, and it goes on when that
 Pods of the same account that cannot end there (`waitsLocked`). The scheduler only says that some computers have a taint. At a program that a
 signal ended the reason is a guess, and the words say so. In a place that costs money nothing is ordered by itself; when a person starts the
 agent there again, it reads the same. An agent whose move into the cluster has not worked for a minute yet gets no new container either: it
-goes back to where it was (`onTrial` in `moves.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)).
+goes back to where it was (`onTrial` in `moves.go`, [ADR 0033](adr/0033-the-agents-that-run-move-by-a-hand-over.md)). Only when the Agenity before
+this one ended while its container was starting, and its program had not begun, it is started there once more (`cutOff`).
 
 A container that does not find Agenity says so (`internal/line/guest.go`). Until its first line it looks for 90 seconds and then ends, and its
 last line is the reason: nobody listens there, the name is not known, no answer, or what Agenity said when it did not let it in. That line is

@@ -213,6 +213,7 @@ type SessionInfo struct {
 	goesOn    bool    // as in SpawnSpec
 	run       *farRun // of an agent elsewhere
 	lost      *lost   // its container ended, see elsewhere.go
+	onceMore  bool    // its start was cut off, and it is started again where it is
 }
 
 // Scorecard is shepherd's latest 5-axis assessment of a session.
@@ -1893,6 +1894,10 @@ func (r *Runtime) markExited(id string) {
 	if info.lost == nil {
 		info.lost = r.killedLocked(info, code)
 	}
+	// The start of one that has just moved was cut off by the end of the Agenity before this one. Nothing had begun
+	// there, so that says nothing about its new place, and it is started there once more.
+	info.onceMore = d != nil && d.onTrial() && !r.stopping && code != 0 && info.lost == nil && info.run != nil && info.run.cutOff && !info.run.Begun && !info.run.Asks && d.attempts < maxAttempts
+	again = again || info.onceMore
 	left := info.lost
 	if left != nil && d != nil {
 		again = left.back && !r.stopping
@@ -1988,6 +1993,9 @@ func (r *Runtime) markExited(id string) {
 					how, said = errors.New(left.why), ""
 				}
 				r.notStartedLocked(d, how, said)
+				if info.onceMore { // no try that came to nothing, for which it would go back
+					d.state, d.tries, d.next = stateQueued, 0, time.Time{}
+				}
 			} else if stays && r.desired[d.id] == d && !r.stopping {
 				d.stopped, d.state, d.lastError, d.output = true, stateStopped, endedByItself, "" // as StopAndKeep leaves it
 			}

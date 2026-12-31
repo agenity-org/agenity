@@ -171,7 +171,7 @@ func (r *Runtime) SignInsThere(person string) []SignInThere {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
-		waits := d.far != nil && d.far.signIn && d.far.SignIn != ""
+		waits := d.far != nil && d.far.Asks && d.far.SignIn != ""
 		if d.spec.itself || d.led != "" || d.stopped || !register.IsClaude(d.spec.AgentSlug) || d.spec.Where != "" && !(waits && d.spec.Where == where) {
 			continue
 		}
@@ -222,6 +222,7 @@ echo
 claude auth login || exit 1
 said=$(tell)
 [ "$said" = yes ] && exit 0
+[ -n "$said" ] || exit 1 # Agenity has ended and said nothing against it
 claude auth logout >/dev/null 2>&1
 echo
 echo "$said"
@@ -394,7 +395,9 @@ func (r *Runtime) signHome(w http.ResponseWriter, req *http.Request, sign *signR
 	is, understood := answerIn(string(said))
 	another := r.signedInAsAnother(sign.account, is.email)
 	switch {
-	case !understood || !is.signedIn:
+	case !understood:
+		_, _ = io.WriteString(w, "Claude Code did not say who has signed in, so this sign-in does not count and is taken away again. Try it once more.")
+	case !is.signedIn:
 		_, _ = io.WriteString(w, "Nobody is signed in to Claude here.")
 	case another != "":
 		_, _ = io.WriteString(w, another)
