@@ -45,14 +45,25 @@
 
   // ---- A team goes with its agents, the stopped ones too. One that cannot be deleted keeps the team, and it is said which one and why. ----
   let ends = $state.raw(null), kept = $state(''); // null: not known yet
-  $effect(() => { if (open === 'delete') lookUp(); });
+  let apart = $state(false);   // one of them runs in a container of its own
+  let read = $state.raw([]);   // of these the person has read what goes away with them
+  $effect(() => { if (open === 'delete') { read = []; lookUp(); } });
   async function lookUp() {
     ends = null;
-    try { ends = ((await ask('/sessions')).sessions ?? []).filter((s) => s.team === team.name).map((s) => s.name).sort(); } catch (e) { kept = why(e); }
+    try {
+      const all = ((await ask('/sessions')).sessions ?? []).filter((s) => s.team === team.name);
+      apart = all.some((s) => s.where);
+      ends = all.map((s) => s.name).sort();
+    } catch (e) { kept = why(e); }
   }
   async function deletes() {
     busy = true; kept = '';
-    const whys = await Promise.all(ends.map((n) => ask(`/sessions/${encodeURIComponent(n)}`, 'DELETE').then(() => '', (e) => `${n}: ${why(e)}`)));
+    const had = read;
+    read = [];
+    const whys = await Promise.all(ends.map((n) => ask(`/sessions/${encodeURIComponent(n)}${had.includes(n) ? '?anyway=true' : ''}`, 'DELETE').then(() => '', (e) => {
+      if (e.anyway) read = [...read, n];
+      return `${n}: ${why(e)}`;
+    })));
     kept = whys.filter(Boolean).join(' ');
     if (!kept) try { await ask(at, 'DELETE'); } catch (e) { kept = why(e); }
     busy = false;
@@ -82,10 +93,10 @@
   <Fold title={t.team.delete} says={team.name === 'default' ? t.team.stays : ''} {...fold('delete')}>
     {#if team.name === 'default'}<p>{t.team.stays}</p>
     {:else}
-      <p data-testid="team-delete-question"><b>{t.team.sure(team.name)}</b> {ends?.length ? t.team.ends(ends) : ends ? t.team.empty : ''} {t.team.room}</p>
+      <p data-testid="team-delete-question"><b>{t.team.sure(team.name)}</b> {ends?.length ? t.team.ends(ends) : ends ? t.team.empty : ''} {ends?.length && apart ? t.team.apart : ''} {t.team.room}</p>
       {#if kept}<p class="bad" role="alert">{kept}</p>{/if}
       <div class="does">
-        <Button danger disabled={!ends} {busy} onclick={deletes}>{busy ? t.team.deleting : t.team.yes}</Button>
+        <Button danger disabled={!ends} {busy} onclick={deletes}>{busy ? t.team.deleting : read.length ? t.team.anyway : t.team.yes}</Button>
         <Button disabled={busy} onclick={() => (open = '')}>{w.parts.cancel}</Button>
       </div>
     {/if}

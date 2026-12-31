@@ -18,7 +18,8 @@ import (
 //	POST /api/v1/sessions/{name}/start        it goes on with its conversation
 //	POST /api/v1/sessions/{name}/start-fresh  it begins a new one, whether it runs or not
 //
-// A start that is refused for want of memory says with "anyway" whether ?anyway=true would do it.
+// A start that is refused for want of memory says with "anyway" whether ?anyway=true would do it. All of
+// them, a restart and DELETE say it too when something of an agent lies only in its container.
 // It reports whether the call was one of them.
 func (s *Server) stopOrStart(w http.ResponseWriter, r *http.Request, name, sub string) bool {
 	if s.rt == nil || r.Method != http.MethodPost {
@@ -28,9 +29,9 @@ func (s *Server) stopOrStart(w http.ResponseWriter, r *http.Request, name, sub s
 	var err error
 	switch sub {
 	case "stop":
-		err = s.rt.StopAndKeep(s.doer(r.Context()), name)
+		err = s.rt.StopNow(s.doer(r.Context()), name, anyway(r))
 	case "start", "start-fresh":
-		info, err = s.rt.StartNow(s.doer(r.Context()), name, sub == "start", r.URL.Query().Get("anyway") == "true")
+		info, err = s.rt.StartNow(s.doer(r.Context()), name, sub == "start", anyway(r))
 	default:
 		return false
 	}
@@ -45,11 +46,16 @@ func (s *Server) stopOrStart(w http.ResponseWriter, r *http.Request, name, sub s
 	return true
 }
 
+// anyway says that somebody has read what a stop or a start costs.
+func anyway(r *http.Request) bool { return r.URL.Query().Get("anyway") == "true" }
+
 // refuse answers with the reason, in words that the page can show as they are.
 func refuse(w http.ResponseWriter, err error) {
 	says := map[string]any{"error": plain(err)}
 	if no := (*runtime.NoMemory)(nil); errors.As(err, &no) {
 		says["anyway"] = no.Anyway
+	} else if errors.As(err, new(*runtime.NotKept)) {
+		says["anyway"] = true
 	}
 	writeJSON(w, busyOr400(err), says)
 }

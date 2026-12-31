@@ -26,7 +26,7 @@ export async function ask(path, method = 'GET', body = undefined, { waits = meth
     if (!late.has(path)) late.set(path, lineBack().then(() => { late.delete(path); return ask(path); }));
     return late.get(path);
   }
-  throw Object.assign(new Error(answer?.error || (!answer && text && !text.startsWith('<') ? text : NO_ANSWER)), { status: r?.status });
+  throw Object.assign(new Error(answer?.error || (!answer && text && !text.startsWith('<') ? text : NO_ANSWER)), { status: r?.status, anyway: !!answer?.anyway });
 }
 
 /** What a step that is done holds, in one line. */

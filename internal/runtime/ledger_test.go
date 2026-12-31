@@ -214,6 +214,17 @@ func TestWhatClaudeCodeUses(t *testing.T) {
 	r.BookUse()
 	expect(t, "a second time", log.has())
 
+	home = t.TempDir() // it has moved, and its conversation lies somewhere else
+	r.mu.Lock()
+	info.claudeHome = home
+	was := folder
+	folder = talkDirs(info.talksIn(), info.Cwd, info.folder)[0]
+	r.mu.Unlock()
+	if err := os.CopyFS(folder, os.DirFS(was)); err != nil {
+		t.Fatal(err)
+	}
+	r.BookUse()
+	expect(t, "the same conversation in another folder", log.has())
 	says("the-talk.jsonl", line(now, "d", "claude", 1, 0, 0, 1)) // in the middle of a turn
 	if err := r.Stop("ada"); err != nil {
 		t.Fatal(err)
