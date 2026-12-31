@@ -142,7 +142,7 @@ func (s *Server) keepsIt(w http.ResponseWriter, r *http.Request) {
 		in, err := s.secretIn(is)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[for-you] whether a password is in something to look at could not be read: %v\n", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "It could not be kept. The log says why."})
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("It could not be kept.", err)})
 			return
 		}
 		if in != "" {
