@@ -1,7 +1,7 @@
 // Whether there is a line to Agenity, for the whole page. Every call says here how it went (calls.js). So the page knows it in one place and says it
 // once (WsTopLine), and each place keeps what it knew and goes on by itself. One call that finds nobody is no news yet: the page asks at once, and
 // again a second later, before it says anything.
-const LASTS = 900;
+export const LASTS = 900;
 const SETTLES = 1200; // so long the page asks for everything anew before it says that the line is there
 
 let away = $state(false), cut = $state(false), at = $state(0);
