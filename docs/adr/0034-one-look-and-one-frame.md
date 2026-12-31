@@ -112,6 +112,10 @@ ground of its own, because a whole head in a strong colour is loud, and was the 
 seventh is a few lines and a green test. The choice stands under More, Appearance, holds in that browser as light and dark do, and is there before the first thing is
 drawn. Who has chosen nothing sees `SCHEME`, which is Ocean. The phone app shows that one too; choosing there comes with its next version.
 
+**22. The page has the whole screen of a phone, and keeps clear of what the phone takes of it.** `viewport-fit=cover` stands in `Look.astro`, and `base.css` calls the notch and the line at the bottom `--in-top`, `--in-bottom`, `--in-left`
+and `--in-right`. The frame adds them once for all places; a sheet, a menu, the way in and the pages for visitors, which lie at the edge by themselves, add their own. `web/tests/notch.spec.ts` gives the browser the numbers of an iPhone and
+looks at each word and each button.
+
 ## What we decided against
 
 | Instead | Why not |

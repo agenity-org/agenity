@@ -61,7 +61,7 @@
 <style>
   .menu { width: max-content; min-width: 13rem; max-width: min(20rem, calc(100vw - 16px)); max-height: min(80dvh, 44rem); padding: var(--s1) 0; border: var(--size-stroke) solid var(--ink); background: var(--ground); color: var(--ink); overflow-y: auto; }
   .menu::backdrop { background: transparent; }
-  .placed { margin: 0; inset: clamp(8px, var(--y), max(8px, 100dvh - var(--h) - 8px)) auto auto clamp(8px, var(--x), max(8px, 100vw - var(--w) - 8px)); }
+  .placed { margin: 0; inset: clamp(8px, var(--y), max(8px, 100dvh - var(--h) - max(8px, var(--in-bottom)))) auto auto clamp(8px, var(--x), max(8px, 100vw - var(--w) - max(8px, var(--in-right)))); }
   button { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: var(--size-tap); padding: var(--s1) var(--s4); border: 0; background: none; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
   button span { flex: 1; min-width: 0; }
   small { display: block; font-size: var(--small); opacity: 0.75; }
@@ -72,7 +72,7 @@
   button:disabled { color: var(--soft); cursor: not-allowed; }
   hr { height: 1px; margin: var(--s1) 0; border: 0; background: var(--line); }
   @media (max-width: 759px) {
-    .menu { inset: auto 0 0; width: 100%; max-width: 100%; margin: 0; padding-bottom: max(var(--s2), env(safe-area-inset-bottom)); border-width: var(--size-stroke) 0 0; }
+    .menu { inset: auto 0 0; width: 100%; max-width: 100%; margin: 0; padding-bottom: max(var(--s2), var(--in-bottom)); border-width: var(--size-stroke) 0 0; }
     .menu::backdrop { background: rgb(0 0 0 / 0.55); }
   }
 </style>

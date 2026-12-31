@@ -18,9 +18,9 @@
 </main>
 
 <style>
-  main { position: fixed; inset: 0; display: flex; flex-direction: column; gap: var(--s5); padding-bottom: var(--s6); background: var(--ground); color: var(--ink); overflow-y: auto; }
-  header { flex: none; padding: clamp(var(--s5), 16vh, 9rem) 0 var(--s5); }
-  div { display: grid; gap: var(--s4); justify-items: start; width: min(30rem, 100%); margin-inline: auto; padding-inline: var(--size-side); }
+  main { position: fixed; inset: 0; display: flex; flex-direction: column; gap: var(--s5); padding-bottom: max(var(--s6), var(--in-bottom)); background: var(--ground); color: var(--ink); overflow-y: auto; }
+  header { flex: none; padding: max(clamp(var(--s5), 16vh, 9rem), var(--in-top)) 0 var(--s5); }
+  div { display: grid; gap: var(--s4); justify-items: start; width: min(30rem, 100%); margin-inline: auto; padding: 0 max(var(--size-side), var(--in-right)) 0 max(var(--size-side), var(--in-left)); }
   b { display: flex; align-items: center; gap: var(--s2); font-size: var(--name); font-weight: var(--w-head); }
   h1 { overflow-wrap: anywhere; }
   main :global(p) { color: var(--soft); overflow-wrap: anywhere; }

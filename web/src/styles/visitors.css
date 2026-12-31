@@ -3,8 +3,9 @@
 .visitors { scroll-behavior: smooth; }
 .visitors, .visitors body { height: auto; overflow: visible; }
 /* The ground and the lines go from edge to edge, and what one reads has a width of its own. */
-.container, .section { padding-inline: max(var(--size-side), 50% - 33rem); }
+.container, .section { padding-right: max(var(--size-side), 50% - 33rem, var(--in-right)); padding-left: max(var(--size-side), 50% - 33rem, var(--in-left)); }
 
+.visitors header { padding-top: var(--in-top); }
 .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s4); padding-block: var(--s2); }
 .topbar div { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
 .topbar a { display: inline-flex; align-items: center; gap: var(--s2); min-width: var(--size-tap); min-height: var(--size-tap); font-weight: var(--w-strong); text-decoration: none; }
@@ -77,6 +78,6 @@
 .visitors code { font-size: 0.9375em; overflow-wrap: anywhere; }
 .code-block { max-width: 52rem; padding: var(--s4); background: var(--tint); font-size: var(--small); white-space: pre-wrap; }
 
-.footer { padding-block: var(--s5); border-top: 1px solid var(--line); color: var(--soft); font-size: var(--small); }
+.footer { padding-block: var(--s5) max(var(--s5), var(--in-bottom)); border-top: 1px solid var(--line); color: var(--soft); font-size: var(--small); }
 .footer nav { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
 .footer a { display: inline-flex; align-items: center; min-width: var(--size-tap); min-height: var(--size-tap); }
