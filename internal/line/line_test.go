@@ -729,6 +729,10 @@ func TestTheSettingOfAContainer(t *testing.T) {
 			t.Error("the token is still in the environment")
 		}
 	}
+	t.Setenv(Variable, d.Plain())
+	if got, err := TakeDoor(); err != nil || got != d {
+		t.Errorf("from a command: %+v, %v", got, err)
+	}
 	for _, wrong := range []string{"", "made-up", `{"to":"x","token":"made-up"}`} {
 		t.Setenv(Variable, wrong)
 		if _, err := TakeDoor(); err == nil || strings.Contains(err.Error(), "made-up") {

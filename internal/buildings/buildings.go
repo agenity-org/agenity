@@ -118,12 +118,19 @@ func Open(dir string, key ed25519.PrivateKey, say func(string)) (*Buildings, err
 			b.refused[id] = why
 		}
 	}
+	return b, nil
+}
+
+// LetIn lets those in that have called before. Until then nobody is known at the Host, so whoever
+// wants to hear who may come (line.Host.OnGuest) says so first.
+func (b *Buildings) LetIn() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	for _, one := range b.all {
 		if one.Key != "" {
-			host.Admit(one.ID, one.Key)
+			b.host.Admit(one.ID, one.Key)
 		}
 	}
-	return b, nil
 }
 
 // Host is where they call.

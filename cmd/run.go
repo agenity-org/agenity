@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -36,6 +37,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/keychain"
@@ -441,6 +443,16 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if rounds != nil {
 		mcpSrv.Rounds = rounds
 	}
+	callers, endCallers := context.WithCancel(context.Background())
+	defer endCallers()
+	clusters, err := openBuildings(callers, stateDir, publicURL, runFlagHubURL, runFlagOrgID)
+	if err != nil {
+		return fmt.Errorf("the clusters that call this Agenity: %w", err)
+	}
+	clusters.Takes(buildings.ForAgents, func(c net.Conn) { _ = far.Serve(c) })
+	if rounds != nil {
+		clusters.Takes(buildings.ForBoxes, rounds.Serve)
+	}
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
@@ -512,6 +524,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Profile = &prof
 		rs.ReconnectAfter = reconnectAfter
 		rs.PublicURL = publicURL
+		rs.Clusters = clusters
 		rs.AgentCardStore = store.AgentCards()
 		rs.TaskStore = store.Tasks()
 		rs.SessionStore = store.Sessions()

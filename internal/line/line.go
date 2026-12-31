@@ -13,6 +13,7 @@
 package line
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,6 +65,9 @@ func (d Door) String() string {
 	return string(b)
 }
 
+// Plain is the same for a command that a person types: no shell finds a sign of its own in it.
+func (d Door) Plain() string { return base64.RawURLEncoding.EncodeToString([]byte(d.String())) }
+
 // TakeDoor reads the setting and takes it out of the environment, so that no program that is
 // started later has it. The old name is there too: settings are copied to it when Agenity starts.
 func TakeDoor() (Door, error) {
@@ -73,6 +77,9 @@ func TakeDoor() (Door, error) {
 	var d Door
 	if text == "" {
 		return d, errors.New("the setting " + Variable + " is missing. Agenity gives it to a container that it starts")
+	}
+	if plain, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(text)); err == nil {
+		text = string(plain) // from the command that a person has typed, see Plain
 	}
 	if err := json.Unmarshal([]byte(text), &d); err != nil {
 		return d, errors.New("the setting " + Variable + " cannot be read") // not why: the token is in it

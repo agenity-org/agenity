@@ -29,6 +29,7 @@ func open(t *testing.T, dir string) (*Buildings, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b.LetIn()
 	srv := httptest.NewServer(b.Host())
 	t.Cleanup(func() { b.Host().Close(); srv.Close() })
 	return b, "ws" + strings.TrimPrefix(srv.URL, "http") + "/building"

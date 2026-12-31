@@ -116,6 +116,8 @@ type Server struct {
 
 	// Rounds are the checks after each push, nil when they are off.
 	Rounds Rounds
+	// Clusters are those somewhere else that call this Agenity, nil when it takes none.
+	Clusters *Clusters
 	// NewProject is told the address of each repository that Agenity has made, before an agent
 	// works there: it gets its first ticket (internal/delivery). Nil for none.
 	NewProject func(ctx context.Context, address string)
@@ -382,6 +384,11 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("PUT /api/v1/rounds/settings", s.setRounds)
 	mux.HandleFunc("POST /api/v1/rounds/{id}/again", s.roundAgain)
+	mux.HandleFunc("GET /api/v1/clusters", s.clusters)
+	mux.HandleFunc("POST /api/v1/clusters", s.addCluster)
+	mux.HandleFunc("POST /api/v1/clusters/{id}/again", s.clusterAgain)
+	mux.HandleFunc("DELETE /api/v1/clusters/{id}", s.removeCluster)
+	mux.HandleFunc("GET "+BuildingPath, s.building)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)
 	mux.HandleFunc("POST /api/v1/speech/say", s.speechSay)
