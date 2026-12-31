@@ -807,6 +807,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	dealer := board.NewDealer(scribe, knows, board.AtTheTable{Runtime: rt})
 	rt.KeepSizes(dealer.Returned)
 	go dealer.Work(shepCtx, rt.TicketRepos)
+	rt.KeepReviews(scribe.ToReview)
+	go scribe.KeepSprints(shepCtx, rt.TicketRepos)
 	rt.HoldMethod(shepCtx, board.Covers(stateDir))
 	if rounds != nil {
 		go rounds.Run(shepCtx)

@@ -342,6 +342,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
 	mux.HandleFunc("/api/v1/teams/", s.teamByName)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", few(s.teamTicket))
+	mux.HandleFunc("POST /api/v1/teams/{name}/flow", s.teamFlow)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}", s.proofPicture)
 	// #668 — multi-team merged transcript endpoint. Replaces N per-team
 	// fetches with one round-trip for the frontend's "all" scope. Each

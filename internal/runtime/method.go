@@ -41,6 +41,8 @@ type method struct {
 
 	Proofs []int `json:"proofs,omitempty"` // tickets of which it was told that nobody has seen them work
 	Sizes  []int `json:"sizes,omitempty"`  // and those that nobody could size
+
+	Reviews []int `json:"reviews,omitempty"` // sprints that it was asked about
 }
 
 // stepEnd is what can be read when an agent has ended its turn.
@@ -99,8 +101,8 @@ func (m method) after(s stepEnd, now time.Time) (method, []string) {
 }
 
 // says is what the agent is told, on one line: it is typed into some. unproven are the tickets that
-// LacksProof is about, and unsized those of LacksSize.
-func (s stepEnd) says(tell []string, unproven, unsized []int) string {
+// LacksProof is about, unsized those of LacksSize, and review is what LacksReview asks.
+func (s stepEnd) says(tell []string, unproven, unsized []int, review string) string {
 	if len(tell) == 0 {
 		return ""
 	}
@@ -113,6 +115,9 @@ func (s stepEnd) says(tell []string, unproven, unsized []int) string {
 	}
 	if slices.Contains(tell, LacksSize) {
 		said = append(said, saysUnsized(unsized))
+	}
+	if slices.Contains(tell, LacksReview) {
+		said = append(said, review)
 	}
 	if slices.Contains(tell, LacksSent) || slices.Contains(tell, LacksSaved) {
 		if s.Files > 0 {
@@ -362,23 +367,31 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 	}
 	s = s.of(leads)
 	r.mu.Lock()
-	toProve, toSize := r.unproven, r.unsized
+	toProve, toSize, toReview := r.unproven, r.unsized, r.toReview
 	r.mu.Unlock()
+	var review string
+	ended := func(repo string) (all []int) {
+		if toReview != nil {
+			all, review = toReview(repo)
+		}
+		return all
+	}
 	unproven, new := r.waitForLead(d, is, toProve, m.Proofs)
 	unsized, unclear := r.waitForLead(d, is, toSize, m.Sizes)
+	sprints, unlearned := r.waitForLead(d, is, ended, m.Reviews)
 	if m.Told != nil {
-		new, unclear = nil, nil
+		new, unclear, unlearned = nil, nil, nil
 	}
 	still := func(told, now []int) []int {
 		return slices.DeleteFunc(slices.Clone(told), func(n int) bool { return !slices.Contains(now, n) })
 	}
-	proofs, sizes := still(m.Proofs, unproven), still(m.Sizes, unsized) // what is over is news when it comes again
+	proofs, sizes, reviews := still(m.Proofs, unproven), still(m.Sizes, unsized), still(m.Reviews, sprints) // what is over is news when it comes again
 	switch {
 	case m.Told != nil: // what it did not do is still missing
 		s.Worked = true
 	case !s.Worked && m.Below && leads: // its own files are as they were
 		s.Worked, s.Files, s.Unsent = true, 0, 0
-	case !s.Worked && len(new)+len(unclear) == 0 && len(proofs) == len(m.Proofs) && len(sizes) == len(m.Sizes):
+	case !s.Worked && len(new)+len(unclear)+len(unlearned) == 0 && len(proofs) == len(m.Proofs) && len(sizes) == len(m.Sizes) && len(reviews) == len(m.Reviews):
 		return ""
 	}
 	s.Ticket = r.hasTicket(ctx, d, is, since)
@@ -416,6 +429,10 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 		tell = append(tell, LacksSize)
 		next.Told, next.Sizes = tell, append(next.Sizes, unclear...)
 	}
+	if next.Reviews = reviews; len(unlearned) > 0 {
+		tell = append(tell, LacksReview)
+		next.Told, next.Reviews = tell, append(next.Reviews, unlearned...)
+	}
 	d.method = &next
 	for _, o := range others { // what lies there is not their work any more
 		theirs := method{}
@@ -432,7 +449,7 @@ func (r *Runtime) endOf(ctx context.Context, d *desired, stays func() bool) stri
 	if len(tell) > 0 {
 		fmt.Fprintf(os.Stderr, "[agenity-method] %s is told what is missing: %s\n", name, strings.Join(tell, ", "))
 	}
-	return s.says(tell, new, unclear)
+	return s.says(tell, new, unclear, review)
 }
 
 // makesTickets is whether an agent may make tickets, as the tool for them sees it (mayWrite).

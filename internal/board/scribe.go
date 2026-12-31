@@ -28,6 +28,7 @@ type Scribe struct {
 	mu    sync.Mutex
 	repos map[string]*kept
 	news  func(project string)
+	clock *time.Location // see Clock
 }
 
 // kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.

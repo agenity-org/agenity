@@ -41,7 +41,7 @@ func ticketTools() []map[string]any {
 	text := map[string]any{"type": "string"}
 	column := map[string]any{"type": "string", "enum": columnIDs()}
 	return []map[string]any{
-		projectTool(), proveTool(),
+		projectTool(), proveTool(), sprintTool(),
 		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is, its state (wishes: it does not say when it is proven or how big it is; ready; work; review: handed in; built: it is in, and nobody has seen it work; proven; parked) and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description). " + fromOthers, "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{

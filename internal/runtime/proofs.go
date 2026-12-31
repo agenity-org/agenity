@@ -34,6 +34,19 @@ func (r *Runtime) KeepSizes(unsized func(repo string) []int) {
 	r.unsized = unsized
 }
 
+// LacksReview is said to a lead: a sprint kept less than it promised, or something came back.
+const LacksReview = "review"
+
+// Reviews says which sprints of a repository nobody has looked back at, by a number of each, and what the one who leads is asked.
+type Reviews func(repo string) (sprints []int, asks string)
+
+// KeepReviews says who knows that.
+func (r *Runtime) KeepReviews(is Reviews) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.toReview = is
+}
+
 // waitForLead are the tickets that wait for something that d has to do: only the one hears it who leads, and
 // has nobody above that makes tickets. new are those that it was not told of yet.
 func (r *Runtime) waitForLead(d *desired, is Standing, those func(repo string) []int, told []int) (all, new []int) {

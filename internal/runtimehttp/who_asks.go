@@ -82,6 +82,7 @@ var whoMay = map[string]access{
 	"/api/v1/teams/":                            aPerson,
 	"/api/v1/teams/saved":                       aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}": aPerson,
+	"POST /api/v1/teams/{name}/flow":            aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}": aPerson,
 	"/api/v1/transcript":                 aPerson,
 	"GET /api/v1/chats":                  aPerson,

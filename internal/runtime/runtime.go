@@ -446,9 +446,10 @@ type Runtime struct {
 	forYou     *foryou.List               // see for_you.go. Its lock comes after mu
 	own        *own.Own                   // see own.go, nil when nothing of a person is kept
 	ownHooks   atomic.Pointer[OwnHooks]
-	covers     Covers                     // see HoldMethod
-	unproven   func(repo string) []int    // see KeepProofs
-	unsized    func(repo string) []int    // see KeepSizes
+	covers     Covers                  // see HoldMethod
+	unproven   func(repo string) []int // see KeepProofs
+	unsized    func(repo string) []int // see KeepSizes
+	toReview   Reviews                 // see KeepReviews
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond

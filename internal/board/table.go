@@ -47,6 +47,8 @@ type Table struct {
 	Columns []ledger.Sum `json:"columns"`
 	Cards   []Card       `json:"cards"`    // the newest first
 	Left    int          `json:"left_out"` // so many proven ones are not among them
+
+	Sprint *ledger.Sprint `json:"sprint,omitempty"` // that runs now
 }
 
 var noLog = Refusal{http.StatusConflict, "This Agenity keeps no log, so it has no board."}
@@ -80,6 +82,9 @@ func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error
 		}
 	}
 	t.Columns = ledger.Sums(tickets)
+	if events, state, err := s.history(ctx, repo, time.Now()); err == nil {
+		t.Sprint = ledger.Runs(events, state, time.Now())
+	}
 	if !all {
 		t.Cards, t.Left = fewer(t.Cards)
 	}
