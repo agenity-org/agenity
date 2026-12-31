@@ -159,7 +159,7 @@ const One = memo(function One({ m, title, sought, onagain }: { m: Shown; title: 
 function About({ m }: { m: Shown }) {
   const item = m.item!;
   if (item.kind === 'question') return !item.ended ? <Question q={item} /> : ['answered', 'in the chat'].includes(item.how ?? '') ? null : <Text of="small" soft>{item.said || c.over}</Text>;
-  if (item.kind === 'look') return item.ended ? <Text of="small" soft>{item.how === 'kept' ? `${t.keptProject} ${item.where || t.inRepo}` : item.how === 'kept for me' ? t.keptMe(item.where ?? '') : t.notKept}</Text> : <Look l={item} />;
+  if (item.kind === 'look') return item.ended ? <Text of="small" soft>{item.how === 'kept' ? `${t.keptProject} ${item.where || t.inRepo}` : item.how === 'kept for me' ? t.keptMe : t.notKept}</Text> : <Look l={item} />;
   if (item.kind === 'decision') return item.ended ? <Text of="small" soft>{c.tookBack}</Text> : <TakeBack id={item.id} />;
   return null;
 }

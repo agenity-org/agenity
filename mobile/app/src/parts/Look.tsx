@@ -29,7 +29,7 @@ export function Look({ l, who = '', when = '', past }: { l: Item; who?: string; 
       <View style={s.all}>
         {who ? <><Text of="small" soft>{t.of(who, when)}</Text><Words text={l.text} repo={l.repo} /></> : null}
         {l.files?.length ? <Text of="small" soft>{`${l.files.map((f) => f.name).join(', ')}. ${w.places.onlyComputer(l.files.length)}`}</Text> : null}
-        {done ? <Text of="strong" role="status">{done.how === 'kept' ? `${t.keptProject} ${done.where || t.inRepo}` : done.how === 'kept for me' ? t.keptMe(done.where ?? '') : t.notKept}</Text> : null}
+        {done ? <Text of="strong" role="status">{done.how === 'kept' ? `${t.keptProject} ${done.where || t.inRepo}` : done.how === 'kept for me' ? t.keptMe : t.notKept}</Text> : null}
         {wrong ? <Text of="strong" role="alert" style={s.wrong}>{wrong}</Text> : null}
       </View>
     </Card>
