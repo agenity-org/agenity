@@ -722,7 +722,15 @@ func (w *wordReader) table(n *node) {
 			widest = max(widest, len(row))
 		}
 	}
-	if arranges || widest < 2 {
+	texts := make([][]string, len(rows))
+	for i, row := range rows {
+		for _, c := range row {
+			texts[i] = append(texts[i], strings.TrimSpace(textOf(c.n)))
+		}
+	}
+	if arranges || widest < 2 || isList(texts) {
+		from := len(w.blocks)
+		defer func() { w.blocks = withNumbers(w.blocks, from) }()
 		for _, row := range rows {
 			for _, c := range row {
 				if !c.below {

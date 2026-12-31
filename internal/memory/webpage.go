@@ -26,7 +26,7 @@ func webpage(text string) (title string, pieces []piece) {
 	w := &pageReader{}
 	w.walk(root)
 	w.flush()
-	return w.title(), assemble(w.blocks)
+	return w.title(), assemble(withNumbers(w.blocks, 0))
 }
 
 // block is a paragraph, a point of a list, a table or a heading.
@@ -34,6 +34,7 @@ type block struct {
 	text  string
 	depth int // of a heading, else 0
 	table bool
+	note  bool // a footnote: its number is not one of the document
 }
 
 type pageReader struct {
@@ -266,7 +267,7 @@ func (w *pageReader) table(n *html.Node) {
 		}
 	}
 	find(n)
-	if arranges {
+	if arranges || isList(rows) {
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			w.cells(c)
 		}
@@ -280,6 +281,43 @@ func (w *pageReader) table(n *html.Node) {
 		}
 	}
 	w.add(block{text: strings.TrimSpace(b.String()), table: true})
+}
+
+// isList says whether a table only sets numbers beside their paragraphs, as laws and contracts do.
+func isList(rows [][]string) bool {
+	numbers := 0
+	for _, row := range rows {
+		row = slices.DeleteFunc(slices.Clone(row), func(cell string) bool { return cell == "" })
+		if len(row) > 2 || len(row) == 2 && !onlyNumber.MatchString(row[0]) {
+			return false
+		}
+		if len(row) == 2 {
+			numbers++
+		}
+	}
+	return numbers > 0
+}
+
+// onlyNumber is the number of a paragraph, or the sign of a point, without its text.
+var onlyNumber = regexp.MustCompile(`^(?:[•·▪◦‣■□–—\-*]|(?:\d{1,3}\.)+\d{0,3}\.?|\d{1,3}[.)]|\(?[\p{L}\d]{1,5}\)|[A-Za-z]\.|§+ ?\d+[a-z]?)$`)
+
+// withNumbers puts the numbers that stand alone since then before the paragraphs that follow them.
+func withNumbers(blocks []block, from int) []block {
+	out := blocks[:from:from]
+	for i := from; i < len(blocks); i++ {
+		b := blocks[i]
+		if i+1 < len(blocks) && b.depth == 0 && !b.table && onlyNumber.MatchString(b.text) && !blocks[i+1].table {
+			i++
+			sign := b.text
+			if strings.ContainsAny(sign, "•·▪◦‣■□–—-*") {
+				sign = "-"
+			}
+			b = blocks[i]
+			b.text = sign + " " + b.text
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 // point is the sign before a point of a list: "- ", or the number that a browser puts there.

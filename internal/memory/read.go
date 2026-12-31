@@ -201,7 +201,18 @@ const between = "|"
 func withoutSecrets(pieces []piece) []piece {
 	pieces = slices.Clone(pieces)
 	for i := range pieces {
-		pieces[i].head, pieces[i].body = credential.Without(pieces[i].head), credential.Without(pieces[i].body)
+		p := &pieces[i]
+		body := credential.Without(p.body)
+		if body != p.body && len(p.parts) > 0 { // the body is its paragraphs with an empty line between them, and has as many lines as before
+			lines, at := strings.Split(body, "\n"), 0
+			p.parts = slices.Clone(p.parts)
+			for n := range p.parts {
+				end := at + 1 + strings.Count(p.parts[n].Text, "\n")
+				p.parts[n].Text = strings.Join(lines[at:end], "\n")
+				at = end + 1
+			}
+		}
+		p.head, p.body = credential.Without(p.head), body
 	}
 	return pieces
 }

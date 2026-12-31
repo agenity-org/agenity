@@ -82,7 +82,7 @@ func markOf(text string, heading bool) (marker, bool) {
 	if m := namedClause.FindStringSubmatch(line); m != nil {
 		return namedMark(m, heading, below != "")
 	}
-	if m := decimals.FindStringSubmatch(line); m != nil {
+	if m := decimals.FindStringSubmatch(line); m != nil && (strings.ContainsFunc(m[2], unicode.IsLetter) || heading && m[2] == "") { // and not two numbers
 		return marker{level: articleLevel, ids: strings.Split(m[1], "."), form: "1.1", rest: m[2]}, true
 	}
 	if m := numberedAs.FindStringSubmatch(line); m != nil {
@@ -223,7 +223,7 @@ func marksOf(blocks []block) (marks []marker, has bool) {
 			quoted = 60
 			continue
 		}
-		if b.table {
+		if b.table || b.note {
 			continue
 		}
 		m, is := markOf(b.text, b.depth > 0)
@@ -275,6 +275,7 @@ type step struct {
 	level    int
 	id, form string
 	place    string // the whole one down to here
+	depth    int    // when a heading has the number, else 0; -1 until that is known
 }
 
 // placer goes through the paragraphs of a document and knows in which clause it is.
@@ -301,19 +302,38 @@ func clauses(blocks []block) (places []string, marks []marker) {
 	places = make([]string, len(blocks))
 	tables := map[string]int{}
 	for i, m := range marks {
-		if m.level > 0 {
+		switch b := blocks[i]; {
+		case m.level > 0:
 			p.enter(m)
+			for k := range p.path {
+				if p.path[k].depth < 0 {
+					p.path[k].depth = b.depth
+				}
+			}
+		case b.depth > 0 && !(i > 0 && marks[i-1].level > 0 && marks[i-1].rest == "" && isTitle(b, m)):
+			p.leave(b.depth)
 		}
 		places[i] = p.place()
 		if blocks[i].table {
 			tables[places[i]]++
 			places[i] = strings.TrimPrefix(fmt.Sprintf("%s__table_%d", places[i], tables[places[i]]), "__")
 		}
-		if places[i] == "" { // above the first clause
+		if places[i] == "" { // in no clause
 			places[i] = counted(i+1, i+1)
 		}
 	}
 	return places, marks
+}
+
+// leave ends what a heading without a number ends: "Signatures" is no part of the last clause.
+func (p *placer) leave(depth int) {
+	for n := len(p.path); n > 0; n-- {
+		s := p.path[n-1]
+		if s.depth == 0 && s.form == "" || s.depth > 0 && (s.depth < depth || s.depth == depth && s.level < articleLevel) {
+			return
+		}
+		p.path = p.path[:n-1]
+	}
 }
 
 func (p *placer) place() string {
@@ -405,7 +425,7 @@ func (p *placer) to(level int, id, form string, stands bool) {
 			}
 		}
 	}
-	p.path = append(p.path, step{level, id, form, place})
+	p.path = append(p.path, step{level, id, form, place, -1})
 }
 
 // sectionsUnder says whether the sections of this document are parts of its articles.
@@ -507,6 +527,7 @@ func (a *above) set(depth int, text string) {
 // assemble puts the paragraphs of a document together to passages, and gives each its place. A passage is a numbered
 // paragraph with its points.
 func assemble(blocks []block) (all []piece) {
+	blocks = withoutList(blocks)
 	places, marks := clauses(blocks)
 	if places == nil {
 		return byLength(blocks)
@@ -563,6 +584,91 @@ func assemble(blocks []block) (all []piece) {
 	flush()
 	return all
 }
+
+// withoutList leaves out a list of contents: many short paragraphs one after the other, and each begins a paragraph once
+// more further down, there with its text. An address belongs to that one. A list that is not called so and has no numbers
+// can be a sentence of its own ("these breads:"), and stays.
+func withoutList(blocks []block) []block {
+	const many, longest = 5, 30 // entries, and the words of one
+	words := func(b block) []string {
+		if b.table {
+			return nil
+		}
+		text := strings.ToLower(ofLink.ReplaceAllString(b.text, "$1"))
+		return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	last := map[string]int{} // the last paragraph that begins with these words
+	entries := make([]string, len(blocks))
+	for i, b := range blocks {
+		all := words(b)
+		if len(all) <= longest && !strings.ContainsAny(lastOf(b.text), ".;:") {
+			entries[i] = strings.Join(all, " ")
+		}
+		if i+1 < len(blocks) && len(all) < longest { // "Article 5", and its title below it
+			all = append(all, words(blocks[i+1])...)
+		}
+		begin := ""
+		for _, w := range all[:min(len(all), longest)] {
+			begin = strings.TrimSpace(begin + " " + w)
+			last[begin] = i
+		}
+	}
+	later := func(i int) int { // where the entry stands with its text, 0 when it is none
+		if i >= len(blocks) || entries[i] == "" {
+			return 0
+		}
+		at := last[entries[i]]
+		if i > 0 && entries[i-1] != "" {
+			at = max(at, last[entries[i-1]+" "+entries[i]])
+		}
+		if at <= i {
+			return 0
+		}
+		return at
+	}
+	numbered := func(all []block) (n int) {
+		for _, b := range all {
+			if m, is := markOf(b.text, b.depth > 0); is && m.level != pointLevel {
+				n++
+			}
+		}
+		return n
+	}
+	var out []block
+	for i := 0; i < len(blocks); {
+		to, leads := i, map[int]bool{} // where the entries lead
+		var only []block               // what stands only here
+		for missing := 0; to == i || to < later(i); {
+			if at := later(to); at > 0 {
+				leads[at] = true
+				to++
+				continue
+			}
+			next := to + 1 // "Article 31" and "(repealed)" stand nowhere else
+			for next < min(to+2, len(blocks)) && entries[next] != "" && later(next) == 0 {
+				next++
+			}
+			if later(next) == 0 || entries[to] == "" || 10*missing >= to-i {
+				break
+			}
+			only = append(only, blocks[to:next]...)
+			to, missing = next, missing+1
+		}
+		if n := len(leads); n >= many && later(to-1)-later(i) >= 2*n &&
+			(3*numbered(blocks[i:to]) >= n || i > 0 && ofContents.MatchString(plain(blocks[i-1].text))) {
+			out = append(out, only...)
+			i = to
+			continue
+		}
+		out = append(out, blocks[i])
+		i++
+	}
+	return out
+}
+
+var ofContents = regexp.MustCompile(`(?i)^(?:(?:table of )?contents|inhalt(?:sverzeichnis|sübersicht)?|içindekiler|sommaire|table des matières|índice|indice|(?:قائمة )?المحتويات|فهرس(?: المحتويات)?|الفهرس):?$`)
+
+var ofLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 
 // isTitle is a short line without a number and without an end: the title that stands under "Article 6".
 func isTitle(b block, m marker) bool {
