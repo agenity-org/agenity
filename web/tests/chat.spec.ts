@@ -86,10 +86,10 @@ test('the list has every agent by project, the lead first, and says what is new'
   await page.reload();
   await expect(page.getByRole('heading', { name: 'tester' })).toBeVisible(); // it stays where the person was
   // Something new in another conversation shows at once, at the tab too.
-  api.messages.push(from('writer', 'The text is ready.'));
+  api.messages.push(from('writer', '**The text** for #4 is ready, in order_form.'));
   api.news();
   await expect(row(page, 'writer').getByLabel('1 new')).toBeVisible();
-  await expect(row(page, 'writer')).toContainText('The text is ready.');
+  await expect(row(page, 'writer')).toContainText('The text for #4 is ready, in order_form.');
 });
 
 test('a message goes to this one agent, and what was begun is not lost', async ({ page }) => {

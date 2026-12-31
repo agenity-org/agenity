@@ -456,8 +456,9 @@ for (const [screen, size] of Object.entries(SCREENS)) {
 
     test('decision: an older one can be taken back too', async ({ page }) => {
       const d = api.tells('ann', 'decision', 'The shop has no sign-in.', { at: ago(60 * 24 * 3) });
+      api.home.shop.since = ago(3);
       await open(page);
-      await expect(home(page)).toContainText(/Nothing has changed since .+\./);
+      await expect(home(page)).toContainText(/Nothing has changed since (yesterday, )?\d\d:\d\d( [AP]M)?\./);
       await home(page).getByText('Decided for you before that: 1').click();
       await home(page).getByRole('button', { name: 'Take back' }).click();
       await expect.poll(() => d).toMatchObject({ how: 'taken back' });
@@ -584,6 +585,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
       await leads.click();
       await expect(first).toBeInViewport({ ratio: 1 });
       await expect(wrong.getByRole('heading')).toBeFocused();
+      await expect(wrong.getByRole('heading'), 'whole, not cut by the edge').toBeInViewport({ ratio: 1 });
       if (screen === 'computer') {
         await page.setViewportSize({ width: 1720, height: 900 });
         await expect(leads, 'here it stands beside the questions').toHaveCount(0);

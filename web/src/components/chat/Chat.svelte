@@ -16,6 +16,7 @@
   import { aloud } from '../../lib/aloud.svelte.js';
   import { helpersOf } from '../../lib/agent.js';
   import { byProject, chatOf, chats, choose, nowTalking, showsOne, titleOf } from '../../lib/chats.svelte.js';
+  import { inOneLine } from '../../lib/home.svelte.js';
   import { atWork as works } from '../../lib/lifecycle.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { w } from '../../words/index.js';
@@ -42,7 +43,7 @@
       : days < 7 ? then.toLocaleDateString([], { weekday: 'short' }) : then.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
   const helpers = $derived(helpersOf(now, list, sessions));
-  const plain = (text) => text.replace(/[*_`#>|]+/g, '').trim();
+  const plain = (text) => inOneLine(text.replace(/[*|]+/g, ' '));
 </script>
 
 <div class="chat" bind:clientWidth={wide} data-testid="chat">

@@ -85,7 +85,7 @@
   const wrong = $derived((home?.news || []).filter((n) => n.kind === 'problem')), fresh = $derived((home?.news || []).filter((n) => n.kind !== 'problem'));
   let width = $state(0), wentTo = $state();
   const aside = $derived(width >= 1060 && !calm);
-  const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(when(home?.since)));
+  const isNew = $derived(past ? t.newThen : home?.first ? t.newFirst : t.newSince(whenWas(home?.since, now, true)));
   const read = $derived(home?.now ? whenWas(home.now) : ''); // when it was so, on the clock of now
 </script>
 
@@ -142,7 +142,7 @@
 
       <!-- It keeps its place, so that the picture above stays where the hand is. -->
       <div class="columns" class:calm class:waits inert={waits}>
-        {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(when(home.since))}</p>{/if}
+        {#if !home.news.length}<p class="same soft">{past ? t.sameThen : home.first ? t.sameFirst : t.same(whenWas(home.since, now, true))}</p>{/if}
         {#if wrong.length && home.questions.length && !aside}
           <p class="below"><Button quiet sign="down" onclick={() => { wentTo?.scrollIntoView({ block: 'start' }); wentTo?.focus({ preventScroll: true }); }} data-leads data-testid="home-went-wrong">{t.wentWrong(wrong.length)}</Button></p>
         {/if}
@@ -258,6 +258,7 @@
   .below { order: 0; margin-bottom: calc(-1 * var(--s4)); }
   .you, .wrong { order: 1; } .look { order: 2; } .charts, .projects { order: 3; } .work { order: 4; } .news, .same { order: 5; }
   section { min-width: 0; }
+  #home-wrong { scroll-margin-top: var(--s4); }
   .does { margin-top: -8px; margin-inline-start: calc(44px + var(--s3)); overflow-wrap: anywhere; }
   .does a { display: inline-block; padding-block: 11px; margin-block: -11px; color: inherit; text-underline-offset: 3px; }
   summary { min-height: var(--size-tap); line-height: var(--size-tap); font-size: var(--small); font-weight: var(--w-strong); color: var(--soft); cursor: pointer; }

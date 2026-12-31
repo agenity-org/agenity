@@ -113,10 +113,10 @@ export const keptForMe = () => said(fetch("/api/v1/kept"));
 export const dropKept = async (id) => (await said(fetch(`/api/v1/kept/${encodeURIComponent(id)}`, { method: "DELETE" }))).error || "";
 
 /** A time as somebody says it, on the clock of this device. */
-export function whenWas(at, now = Date.now()) {
+export function whenWas(at, now = Date.now(), since = false) {
   const t = new Date(at), minutes = Math.round((now - t) / 60_000);
-  if (minutes < 1) return w.home.now;
-  if (minutes < 60) return w.home.minutesAgo(minutes);
+  if (!since && minutes < 1) return w.home.now;
+  if (!since && minutes < 60) return w.home.minutesAgo(minutes);
   const clock = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
   return days === 0 ? clock : days === 1 ? w.home.yesterday(clock) : w.home.day(t.toLocaleDateString(lang, days < 7 ? { weekday: "long" } : { day: "numeric", month: "long" }), clock);
