@@ -62,7 +62,7 @@ func TestE2E_486_RunnerJWT_AcceptsMintedRejectsRest(t *testing.T) {
 
 	// Runner subprocess with --require-jwt set.
 	stateDir := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "mcp.sock")
+	sock := shortSock(t)
 	const sid = "e2e-t1-sid"
 
 	cmd := exec.Command(binPath,

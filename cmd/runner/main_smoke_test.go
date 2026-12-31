@@ -39,8 +39,7 @@ func TestRunner_TP1_ScaffoldStartsAndServesHealthz(t *testing.T) {
 		t.Fatalf("go build chepherd-runner: %v\n%s", err, out)
 	}
 
-	sockDir := t.TempDir()
-	sock := filepath.Join(sockDir, "mcp.sock")
+	sock := shortSock(t)
 	stateDir := t.TempDir()
 
 	cmd := exec.Command(binPath,
