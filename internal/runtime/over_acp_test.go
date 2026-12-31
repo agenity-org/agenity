@@ -244,6 +244,14 @@ func TestAnOrderThatWaitedIsNotQuotedAgain(t *testing.T) {
 			})
 			has(t, "bob", told, "## A newer order", "say 5")
 			hasNot(t, "bob", told, "say 6", second)
+
+			until(t, "it has nothing to do", now.rests)
+			last := now.noted.Load()
+			now.noted.Store(last - 1) // as if Agenity had not come to the last thing yet
+			if now.rests() {
+				t.Error("it counts as at rest, and Agenity has not noted all that it did")
+			}
+			now.noted.Store(last)
 		})
 	}
 }
