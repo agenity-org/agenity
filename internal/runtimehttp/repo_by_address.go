@@ -189,7 +189,10 @@ func (s *Server) byAddress(ctx context.Context, typed string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := runtime.WorkspaceDir(s.rt.StateDir(), address)
+	dir, err := s.rt.RepositoryDir(runtime.WorkspaceDir(s.rt.StateDir(), address), address)
+	if err != nil {
+		return "", err
+	}
 	return dir, s.cloneOnce(ctx, dir, func() error {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			return s.rt.CloneRepository(dir, address, "", "", false)
@@ -201,7 +204,7 @@ func (s *Server) byAddress(ctx context.Context, typed string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if account != nil && account.SignedIn() {
+		if account != nil && account.AsksEachTime() {
 			return s.rt.CloneSignedIn(dir, address, account)
 		} else if account != nil {
 			return s.rt.CloneRepository(dir, address, account.User, account.Token, true)

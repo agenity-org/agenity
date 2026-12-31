@@ -110,6 +110,7 @@ const (
 	Failed     = "failed"      // Data: class
 	Noted      = "noted"       // what Agenity saw that belongs to none of these: rubbish, a line that was too long
 	NotTaken   = "not.taken"   // a message that the program was never given
+	TakenBack  = "taken.back"  // the same, and somebody brings it another way, see TakeBack
 	SteeredNow = "turn.joined" // a message went into the turn that ran
 	WasRead    = "read"        // the model has read one that went into a turn
 )

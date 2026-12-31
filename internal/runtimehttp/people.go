@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
@@ -276,16 +278,28 @@ func (s *Server) afterwards(id string) {
 			}
 		}
 		s.points.forget(s.rt.StateDir(), s.whoIs, id)
+		if err := runtime.ForgetGitAppsBegun(s.rt.StateDir(), func(person string) bool { return s.whoIs(person, time.Time{}) == s.whoIs(id, time.Time{}) }); err != nil {
+			fmt.Fprintf(os.Stderr, "[people] one is out, and what they began at GitHub is still noted: %v\n", err)
+		}
 	}
 }
 
 func (s *Server) takeOut(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
+	var req struct{ Git map[string]string }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		return refused{http.StatusBadRequest, err.Error()}
+	}
 	err := s.People.TakeOut(id)
 	if errors.Is(err, people.ErrNobody) || errors.Is(err, people.ErrFirst) {
 		return err
 	}
 	s.afterwards(id)
+	left := s.leavesGit(id, req.Git)
+	if err == nil && left != nil {
+		fmt.Fprintf(os.Stderr, "[people] one is out, and their Git accounts are not settled: %v\n", left)
+		return refused{http.StatusInternalServerError, "They are out. But what they connected at a Git server is still here: take it out under More, Accounts. " + trouble.NotKept(left)}
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[people] one is out, but it cannot be written down: %v\n", err)
 		return refused{http.StatusInternalServerError, "They are out, but only until Agenity starts again. " + trouble.NotKept(err)}

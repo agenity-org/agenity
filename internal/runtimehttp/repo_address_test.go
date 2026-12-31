@@ -1,9 +1,11 @@
 package runtimehttp
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/cgi"
@@ -22,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
 
 // Every secret in this file holds this word, so one search finds it wherever it
@@ -43,6 +46,28 @@ type gitHost struct {
 	fetches  int
 	apiToken string // what came in for /api/v1/user
 	anyName  bool   // the password is a token, which needs no name
+
+	builtIn *giteatest.Host // says who may what, when this is the built-in one
+	asAdmin int             // how often git came to it with the login of Agenity itself
+}
+
+// secrets are the words that stand nowhere where somebody could read them.
+func (h *gitHost) secrets() []string {
+	all := []string{leak}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.builtIn != nil {
+		for _, a := range h.builtIn.Accounts() {
+			for _, token := range a.Tokens {
+				all = append(all, token.Word)
+			}
+		}
+	}
+	return all
+}
+
+func (h *gitHost) hasSecret(text string) bool {
+	return slices.ContainsFunc(h.secrets(), func(one string) bool { return strings.Contains(text, one) })
 }
 
 func newGitHost(t *testing.T, user, password string) *gitHost {
@@ -63,8 +88,15 @@ func newGitHost(t *testing.T, user, password string) *gitHost {
 		Path: filepath.Join(gitIn(t, first, "--exec-path"), "git-http-backend"),
 		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"},
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := giteatest.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.look()
+		h.mu.Lock()
+		builtIn := h.builtIn
+		h.mu.Unlock()
+		if builtIn != nil && strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			builtIn.ServeHTTP(w, r)
+			return
+		}
 		if r.URL.Path == "/api/v1/user" {
 			h.mu.Lock()
 			h.apiToken = r.Header.Get("Authorization")
@@ -75,7 +107,19 @@ func newGitHost(t *testing.T, user, password string) *gitHost {
 		h.mu.Lock()
 		anyName := h.anyName
 		h.mu.Unlock()
-		if name, given, _ := r.BasicAuth(); given != password || (name != user && !anyName) {
+		name, given, _ := r.BasicAuth()
+		in := given == password && (name == user || anyName)
+		if builtIn != nil {
+			repository, does, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), ".git/")
+			may := builtIn.May(name, given, repository)
+			if may == "admin" {
+				h.mu.Lock()
+				h.asAdmin++
+				h.mu.Unlock()
+			}
+			in = may != "" && (may != "read" || does != "git-receive-pack" && r.URL.Query().Get("service") != "git-receive-pack")
+		}
+		if !in {
 			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
 			http.Error(w, "sign in", http.StatusUnauthorized)
 			return
@@ -93,9 +137,10 @@ func newGitHost(t *testing.T, user, password string) *gitHost {
 }
 
 func (h *gitHost) look() {
+	secrets := h.secrets()
 	files, _ := filepath.Glob("/proc/[0-9]*/cmdline")
 	for _, f := range files {
-		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), leak) {
+		if b, err := os.ReadFile(f); err == nil && slices.ContainsFunc(secrets, func(one string) bool { return bytes.Contains(b, []byte(one)) }) {
 			h.mu.Lock()
 			h.listed = append(h.listed, strings.ReplaceAll(string(b), "\x00", " "))
 			h.mu.Unlock()
@@ -107,7 +152,7 @@ func (h *gitHost) look() {
 func (h *gitHost) forget() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.listed, h.fetches = nil, 0
+	h.listed, h.fetches, h.asAdmin = nil, 0, 0
 }
 
 // withLogin puts a name and a password into an address of the host.
@@ -165,7 +210,7 @@ exec env -i "${vars[@]}" "$@"
 func TestTheBuiltInGitServerIsAskedOnceItRuns(t *testing.T) {
 	s, _, state := bareServer(t)
 	var runs atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := giteatest.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !runs.Load() {
 			t.Error("asked before it runs: " + r.URL.Path)
 		}
@@ -189,7 +234,8 @@ func TestTheBuiltInGitServerIsAskedOnceItRuns(t *testing.T) {
 	}
 }
 
-// embeddedGitea says that the host is the embedded Gitea of the daemon.
+// embeddedGitea says that the host is the embedded Gitea of the daemon, as an earlier version left
+// it: with the login of the administrator and no other.
 func embeddedGitea(t *testing.T, h *gitHost, state, password string) {
 	t.Helper()
 	info := runtime.EmbeddedGiteaInfo{CloneURLBase: h.url, AdminUser: "chepherd-admin", AdminPass: password}
@@ -199,6 +245,13 @@ func embeddedGitea(t *testing.T, h *gitHost, state, password string) {
 	}
 	writeFile(t, filepath.Join(state, "embedded-gitea", "credentials.json"), string(b))
 	besideGitea(t)
+	builtIn := giteatest.Open("", info.AdminUser, password)
+	for _, name := range []string{"demo", "other"} {
+		builtIn.Make(info.AdminUser+"/"+name, false)
+	}
+	h.mu.Lock()
+	h.builtIn = builtIn
+	h.mu.Unlock()
 	orig := ensureEmbeddedGiteaFn
 	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) { return &info, nil }
 	t.Cleanup(func() { ensureEmbeddedGiteaFn = orig })
@@ -221,6 +274,14 @@ git add result.txt
 git -c user.name=a -c user.email=a@example.org commit -qm result
 git fetch -q origin && git push -q origin HEAD:refs/heads/from-the-agent
 sleep 30`
+
+// Its environment lies in the clone then, where noPassword reads it.
+const showsWhatItHas = "env > .git/environment\n"
+
+// filesOfTheBuiltIn are those of the daemon in which it keeps the logins at the built-in server.
+func filesOfTheBuiltIn(state string) []string {
+	return []string{filepath.Join(state, "embedded-gitea", "credentials.json"), filepath.Join(state, "embedded-gitea", "logins.json")}
+}
 
 func startAgent(t *testing.T, s *Server, body map[string]any) (cwd string) {
 	t.Helper()
@@ -253,6 +314,9 @@ func noPassword(t *testing.T, s *Server, h *gitHost, state string, mayHoldIt ...
 	for _, line := range h.listed {
 		t.Errorf("in the process list: %s", line)
 	}
+	if h.asAdmin > 0 {
+		t.Errorf("git came %d times with the login of Agenity itself", h.asAdmin)
+	}
 	h.mu.Unlock()
 	err := filepath.WalkDir(state, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -264,7 +328,7 @@ func noPassword(t *testing.T, s *Server, h *gitHost, state string, mayHoldIt ...
 		if !d.Type().IsRegular() || slices.Contains(mayHoldIt, path) {
 			return nil
 		}
-		if b, err := os.ReadFile(path); err == nil && strings.Contains(string(b), leak) {
+		if b, err := os.ReadFile(path); err == nil && h.hasSecret(string(b)) {
 			t.Errorf("in the file %s", path)
 		}
 		return nil
@@ -273,7 +337,7 @@ func noPassword(t *testing.T, s *Server, h *gitHost, state string, mayHoldIt ...
 		t.Error(err)
 	}
 	for _, path := range []string{"/api/v1/sessions", "/api/v1/events", "/api/v1/transcript", "/api/v1/git-providers", "/api/v1/teams/saved"} {
-		if rec := call(t, s, http.MethodGet, path, ""); strings.Contains(rec.Body.String(), "leakme") {
+		if rec := call(t, s, http.MethodGet, path, ""); h.hasSecret(rec.Body.String()) {
 			t.Errorf("in the answer of %s: %s", path, rec.Body)
 		}
 	}
@@ -292,17 +356,75 @@ func TestEmbeddedGiteaPasswordIsInNoAddress(t *testing.T) {
 	h := newGitHost(t, "chepherd-admin", password)
 	s, state, calls := podmanServer(t)
 	embeddedGitea(t, h, state, password)
+	answersAgents(t, s)
 
 	startAgent(t, s, map[string]any{"name": "worker", "agent": "sovereign-shell", "team": "crew", "cwd": wizardCwd + "demo",
-		"provider_id": "embedded", "agent_args": []string{"-c", agentAtWork}})
+		"provider_id": "embedded", "agent_args": []string{"-c", showsWhatItHas + agentAtWork}})
 	pushed(t, h)
 
-	noPassword(t, s, h, state, filepath.Join(state, "embedded-gitea", "credentials.json"))
-	if b, err := os.ReadFile(calls); err != nil || strings.Contains(string(b), "leakme") {
+	noPassword(t, s, h, state, filesOfTheBuiltIn(state)...)
+	if b, err := os.ReadFile(calls); err != nil || h.hasSecret(string(b)) {
 		t.Errorf("on podman's command line (%v): %s", err, b)
 	}
 	if got, want := s.rt.List()[0].RepoURL, h.url+"/chepherd-admin/demo"; got != want {
 		t.Errorf("repo_url %s, want %s", got, want)
+	}
+}
+
+// The names of two projects can make one name for a folder. Each project has a folder of its own all the
+// same, also when both are opened at one moment, and its agents push to it and to no other one.
+func TestTwoProjectsWhoseNamesMakeOneFolder(t *testing.T) {
+	password := leak + "FromGitea"
+	h := newGitHost(t, "chepherd-admin", password)
+	s, _, state := bareServer(t)
+	embeddedGitea(t, h, state, password)
+	answersAgents(t, s)
+	names := []string{"my-app", "my.app"}
+	at := func(name string) string { return filepath.Join(filepath.Dir(h.repo), name+".git") }
+	for _, name := range names {
+		h.builtIn.Make("chepherd-admin/"+name, false)
+		first := t.TempDir()
+		writeFile(t, filepath.Join(first, "README.md"), name)
+		gitIn(t, first, "init", "--quiet")
+		gitIn(t, first, "symbolic-ref", "HEAD", "refs/heads/main")
+		gitIn(t, first, "add", "README.md")
+		gitIn(t, first, "commit", "--quiet", "-m", "first")
+		gitIn(t, first, "clone", "--quiet", "--bare", first, at(name))
+		gitIn(t, at(name), "config", "http.receivepack", "true")
+	}
+
+	var all sync.WaitGroup
+	folders := make([]string, len(names))
+	for i, name := range names {
+		all.Go(func() {
+			dir, err := s.resolveEmbeddedCwd(t.Context(), name, "")
+			if err != nil {
+				t.Errorf("%s is not opened: %v", name, err)
+			}
+			folders[i] = dir
+		})
+	}
+	all.Wait()
+	if folders[0] == folders[1] {
+		t.Fatalf("both are opened in %s", folders[0])
+	}
+	for i, name := range names {
+		cwd := startAgent(t, s, map[string]any{"name": fmt.Sprintf("worker-%d", i), "agent": "sovereign-shell", "team": "crew", "cwd": wizardCwd + name,
+			"provider_id": "embedded", "agent_args": []string{"-c", agentAtWork}})
+		if cwd != folders[i] {
+			t.Errorf("opened again %s is in %s, and was in %s", name, cwd, folders[i])
+		}
+		if b, err := os.ReadFile(filepath.Join(cwd, "README.md")); err != nil || string(b) != name {
+			t.Errorf("in the folder of %s lies %q, %v", name, b, err)
+		}
+	}
+	for _, name := range names {
+		eventually(t, "the push to "+name, func() bool {
+			return exec.Command("git", "-C", at(name), "rev-parse", "--verify", "--quiet", "refs/heads/from-the-agent").Run() == nil
+		})
+		if has := gitIn(t, at(name), "show", "from-the-agent:README.md"); has != name {
+			t.Errorf("to %s came the work on %s", name, has)
+		}
 	}
 }
 
@@ -321,6 +443,7 @@ func TestCloneFromBeforeIsCleanedAndStillPushes(t *testing.T) {
 				s, _, state = bareServer(t)
 			}
 			embeddedGitea(t, h, state, password)
+			answersAgents(t, s)
 			dir := filepath.Join(state, "workspaces", "embedded-demo")
 			login := url.UserPassword("chepherd-admin", password)
 			gitIn(t, state, "clone", "--quiet", "--depth=1", h.withLogin(t, login, "/chepherd-admin/demo.git"), dir)
@@ -331,13 +454,13 @@ func TestCloneFromBeforeIsCleanedAndStillPushes(t *testing.T) {
 			writeFile(t, filepath.Join(dir, "notes.txt"), "not committed yet")
 			h.forget()
 
-			if _, _, err := s.rt.Spawn(runtime.SpawnSpec{Name: "worker", AgentSlug: "sovereign-shell", Team: "crew", Cwd: dir, AgentArgs: []string{"-c", agentAtWork}}); err != nil {
+			if _, _, err := s.rt.Spawn(runtime.SpawnSpec{Name: "worker", AgentSlug: "sovereign-shell", Team: "crew", Cwd: dir, AgentArgs: []string{"-c", showsWhatItHas + agentAtWork}}); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = s.rt.Stop("worker") })
 			pushed(t, h)
 
-			noPassword(t, s, h, state, filepath.Join(state, "embedded-gitea", "credentials.json"))
+			noPassword(t, s, h, state, filesOfTheBuiltIn(state)...)
 			for remote, want := range map[string]string{"origin": h.url + "/chepherd-admin/demo.git", "second": h.url + "/chepherd-admin/other.git", "by-ssh": "git@github.com:o/r.git"} {
 				if got := gitIn(t, dir, "remote", "get-url", remote); got != want {
 					t.Errorf("remote %s is %s, want %s", remote, got, want)
@@ -524,7 +647,7 @@ func TestOneCloneForAWholeTeam(t *testing.T) {
 		t.Errorf("%d clones, want one", h.fetches)
 	}
 	h.mu.Unlock()
-	noPassword(t, s, h, state, filepath.Join(state, "embedded-gitea", "credentials.json"))
+	noPassword(t, s, h, state, filesOfTheBuiltIn(state)...)
 	b, _ := os.ReadFile(filepath.Join(state, "workspaces", "embedded-demo", ".git", "info", "exclude"))
 	if n := strings.Count(string(b), ".mcp.json"); n != 1 {
 		t.Errorf(".mcp.json stands %d times in the exclude file, want once", n)

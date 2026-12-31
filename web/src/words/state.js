@@ -292,6 +292,7 @@ const words = {
   notFresh: (at) => `This is from ${DATE.format(at)}. Agenity does not answer now, and this page goes on asking.`,
   noServer: (server, at) => `${server || 'The Git server'} does not answer now.${at ? ` The tickets are as they were on ${DATE.format(at)}.` : ' Agenity shows what it knows.'}`,
   noRepo: ['No tickets here', 'This project is not on GitHub, GitLab or another Git server, so there are no tickets to count.'],
+  notRead: 'The tickets cannot be read now',
   noTickets: ['No tickets yet', 'The Tech Lead makes them when the work begins, and what is left stands here from then on.'],
 
   // The numbers

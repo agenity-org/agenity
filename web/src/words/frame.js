@@ -10,6 +10,7 @@ export default {
   library: 'Library',
   mine: 'Library, what is yours',
   projects: 'Projects',
+  waits: 'Who waits for whom',
   more: 'More',
   settings: 'Settings',
   room: 'Team room',

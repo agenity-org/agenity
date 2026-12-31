@@ -467,3 +467,42 @@ func TestAProgramInItsTerminal(t *testing.T) {
 		}
 	}
 }
+
+// Two work in one folder, and the one that Agenity talks with ends its step first. It has said so, and nobody can say then whose the files are,
+// so it is looked at when the other one is still.
+func TestAStepOfASpokenAgentThatEndsBesideAnotherOne(t *testing.T) {
+	old := stillFor
+	stillFor = 500 * time.Millisecond
+	t.Cleanup(func() { stillFor = old })
+	h := newSpokenHouse(t)
+	h.r.HoldMethod(t.Context(), func(context.Context, string, time.Time, map[int]bool) (bool, error) { return false, nil })
+	in := t.TempDir() // without their lead: beside it the step would be the lead's
+	git(t, in, "init", "-q", "-b", "main")
+	for _, spec := range []SpawnSpec{
+		{Name: "bob", AgentSlug: "opencode", StatSheet: AgentStatSheet{ModelTier: "deepseek/deepseek-flash"}},
+		{Name: "beside", AgentSlug: "sovereign-shell", AgentArgs: []string{"-c", "while :; do echo at work; sleep 0.1; done"}},
+	} {
+		spec.Team, spec.Role, spec.Cwd, spec.ByPerson = "crew", RoleWorker, in, true
+		_, _, err := h.r.Spawn(spec)
+		ok(t, err)
+	}
+	o := h.open("bob")
+	t.Cleanup(func() { _ = h.r.Stop("beside") })
+	until(t, "the other one works", func() bool { sess, _ := h.r.Get("beside"); return sess != nil && len(sess.RingSnapshot()) > 0 })
+	missing := func() int {
+		return strings.Count(strings.Join(h.got("bob"), "\n"), "This is Agenity, not the person")
+	}
+	before := missing()
+	id := h.says("lead", "bob", "say 3\nwait 1s", false)
+	write(t, filepath.Join(in, "index.html"), "x")
+	late := time.Now().Add(2 * time.Second) // the look counts in seconds
+	ok(t, os.Chtimes(filepath.Join(in, "index.html"), late, late))
+	h.ended(o, id)
+	h.isDone(o)
+	h.r.looksAtSteps(t.Context())
+	if d := h.wanted("bob"); !d.unlooked || missing() != before {
+		t.Fatalf("the files can be of the other one, and it is told %q (waits: %v)", h.got("bob"), d.unlooked)
+	}
+	ok(t, h.r.Stop("beside"))
+	until(t, "it hears what is missing", func() bool { h.r.looksAtSteps(t.Context()); return missing() > before })
+}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -38,7 +39,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	r, err := delivery.New(delivery.Options{
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
-		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Git: roundGit{rt}, Log: roundLog{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
+		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
 		Browsers: &browsers.Kept{Dir: filepath.Join(stateDir, "browsers")},
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
@@ -140,7 +141,7 @@ func (a roundAgents) Repos() []string { return a.rt.ReposInWork() }
 
 func (a roundAgents) Pushed(ctx context.Context, repo, branch, commit string) (delivery.Pusher, bool, error) {
 	name, line, err := a.rt.WhoPushed(ctx, repo, branch, commit, delivery.CommandsFile)
-	return delivery.Pusher{Agent: name, Line: line}, name != "", err
+	return delivery.Pusher{Agent: name, ID: a.rt.By(name).ID, Line: line}, name != "", err
 }
 
 func (a roundAgents) Tickets(agent, repo string) []int { return a.rt.TicketsIn(agent, repo) }
@@ -152,6 +153,17 @@ func (a roundAgents) Contained() bool                  { return a.rt.AgentsAreCo
 func (a roundAgents) Person(agent, text string) {
 	a.rt.HumanInbox(cmp.Or(a.rt.LeadOf(agent), agent), "[shift] "+text)
 }
+
+// roundHands brings what an agent has in its folder, for a try (docs/adr/0052).
+type roundHands struct{ rt *runtime.Runtime }
+
+func (h roundHands) HandsIn(ctx context.Context, agent string, known []string, most int, out io.Writer) (delivery.Handed, error) {
+	is, err := h.rt.HandsIn(ctx, agent, known, most, out)
+	return delivery.Handed(is), err
+}
+func (h roundHands) Known(agent string) string                       { return h.rt.By(agent).ID }
+func (h roundHands) Goes(id string) (string, string)                 { return h.rt.GoesOn(id) }
+func (h roundHands) Used(agent string, _ string, took time.Duration) { h.rt.UsedBox(agent, took) }
 
 type roundGit struct{ rt *runtime.Runtime }
 
@@ -170,7 +182,7 @@ type roundLog struct{ rt *runtime.Runtime }
 func (l roundLog) Event(e delivery.Event) {
 	switch e.Kind {
 	case delivery.Line:
-		l.rt.PutThere(e.Repo, e.Ticket)
+		l.rt.PutThere(e.Repo, e.Ticket, "")
 		return
 	case delivery.Measured:
 		l.rt.Measured(e.Repo, e.Measures)

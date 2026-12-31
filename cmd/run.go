@@ -251,6 +251,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer unlock()
+	if err := unreadable(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: other programs of this user can read the memory of Agenity: %v\n", err)
+	}
 	persistDB := filepath.Join(stateDir, "chepherd.db")
 	store, err := sqlite.NewStore(context.Background(), persistDB)
 	if err != nil {
@@ -332,12 +335,28 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// server (graphify is unreachable as a loopback server from inside the
 	// agent's own container).
 	gfx := graphify.New(rt.StateDir())
-	if err := gfx.RemoveCopies(); err != nil {
-		fmt.Fprintf(os.Stderr, "[graphify] files of a build that was cut off: %v\n", err)
+	gfx.Room = rt.MemoryLeft
+	gfx.Tell = func(says string) {
+		rt.RecordEvent(runtime.Event{Kind: "code_map_missing", Actor: "runtime", Body: says})
+	}
+	if err := gfx.CleanUp(); err != nil {
+		fmt.Fprintf(os.Stderr, "[graphify] what earlier builds left: %v\n", err)
 	}
 	builds, endBuilds := context.WithCancel(context.Background())
 	defer gfx.Wait()
 	defer endBuilds()
+	drawMap := func(name, cwd string) {
+		f, err := rt.OpenGraphFolder(cwd)
+		if err == nil {
+			defer f.Files.Close()
+			err = gfx.BuildCodeOnly(builds, f)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[graphify] %s: code graph build skipped: %v\n", name, err)
+			return
+		}
+		fmt.Fprintf(os.Stderr, "[graphify] %s: code graph at %s\n", name, gfx.GraphPath(f.Path))
+	}
 	if gfx.Available() {
 		rt.AddSpawnHook(func(_ *session.Session, name string) {
 			_, info := rt.Get(name)
@@ -347,18 +366,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			if info.GraphifyDisabled {
 				return // operator opted out at provisioning (#725 Plugins step)
 			}
-			go func() {
-				dir, files, err := rt.OpenGraphFolder(info.Cwd)
-				if err == nil {
-					defer files.Close()
-					err = gfx.BuildCodeOnly(builds, dir, files)
-				}
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "[graphify] %s: code graph build skipped: %v\n", name, err)
-					return
-				}
-				fmt.Fprintf(os.Stderr, "[graphify] %s: code graph at %s\n", name, gfx.GraphPath(dir))
-			}()
+			go drawMap(name, info.Cwd)
 		})
 		fmt.Println("  graphify:  code-graph-on-spawn enabled (#725)")
 	}
@@ -460,6 +468,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	})
 	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
+	mcpSrv.Graphs, mcpSrv.DrawMap = gfx, drawMap
 	callers, endCallers := context.WithCancel(context.Background())
 	defer endCallers()
 	clusters, err := openBuildings(callers, stateDir, runFlagDirectAddress, publicURL, runFlagHubURL, runFlagOrgID, runFlagImages)
@@ -469,7 +478,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	clusters.Takes(buildings.ForAgents, func(c net.Conn) { _ = far.Serve(c) })
 	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, clusters.Buildings, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
 	if rounds != nil {
-		mcpSrv.Rounds = rounds
+		mcpSrv.Rounds, mcpSrv.Tries = rounds, rounds
 		clusters.Takes(buildings.ForBoxes, rounds.Serve)
 	}
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
@@ -484,6 +493,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
 	knows := memory.New(memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon})
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
+	reposHere := rt.ReposHere
+	if loadErr != nil { // then it looks as if nobody was in any of them
+		reposHere = nil
+	}
+	automated := openAutomations(store.Automations(), rt, stateDir, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known, newProjectEvents(scribe.Log(), rounds, librarian), reposHere)
+	mcpSrv.Automations = automated
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
 			return fmt.Errorf("--invitation: %w", err)
@@ -558,6 +573,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.ChannelStore = store.Channels() // #657 epic #654 — Team Transcript
 		rs.Scribe = scribe
 		rs.Memory = knows
+		rs.Automations, rs.AutomationSecrets = automated, keychain.Active()
 		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production
 		// GrantCheck that consults it. The mint endpoint (#468 Wave D2)
@@ -779,12 +795,14 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.KeepSkillsMeasured()
 	// These two ask the Git servers. The built-in one tells when it stands, and until then nobody asks it.
 	runtime.OnBuiltInGit(func() {
-		for _, repo := range rt.TicketRepos() {
-			if runtime.IsBuiltInGit(repo) {
-				scribe.Soon(repo)
+		go func() { // of which repository a clone is, the server itself may have to say
+			for _, repo := range rt.TicketRepos() {
+				if runtime.IsBuiltInGit(repo) {
+					scribe.Soon(repo)
+				}
 			}
-		}
-		knows.Soon()
+			knows.Soon()
+		}()
 	})
 	rt.StartBuiltInGit(false)
 	go scribe.Follow(shepCtx, rt.TicketRepos)
@@ -835,6 +853,13 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		go above.KeepItself(shepCtx)
 	}
 	rt.KeepProofs(scribe.Unproven)
+	automationsOver := make(chan struct{})
+	go func() {
+		defer close(automationsOver)
+		if automated != nil {
+			automated.Work(shepCtx)
+		}
+	}()
 	dealer := board.NewDealer(scribe, knows, board.AtTheTable{Runtime: rt})
 	rt.KeepSizes(dealer.Returned)
 	go dealer.Work(shepCtx, rt.TicketRepos)
@@ -862,6 +887,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		if projects != nil {
 			projects.Close()
 		}
+		<-automationsOver // each run is noted as one that begins again
 		mcpSrv.Stop()
 		rt.BookUse()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a

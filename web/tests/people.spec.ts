@@ -419,6 +419,49 @@ test.describe('what each of them sees', () => {
     await expect(found).toHaveCount(0);
   });
 
+  for (const [width, theme] of [[1360, 'light'], [1360, 'dark'], [390, 'light'], [390, 'dark']] as const) {
+    test(`who takes somebody out says what stays of their connections, ${width} wide, ${theme}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript((t) => localStorage.setItem('chepherd-theme', t), theme);
+      api.gitOf = { 'p-2': [
+        { id: 'app:https://github.com#agenity-acme-x1y2z', name: 'acme at github.com', app: true, organization: true, projects: ['shop', 'blog'], keep: true },
+        { id: 'github-grace', name: 'grace at github.com', projects: [], keep: false },
+      ] };
+      await page.goto(api.url + '/app/');
+      await openSettings(page, 'People');
+      await list(page).filter({ hasText: 'Grace' }).getByRole('button', { name: 'Take Grace out' }).click();
+      const hers = list(page).filter({ hasText: 'Grace' });
+      await expect(hers).toContainText('What Grace connected at a Git server goes too, but for what you keep. What you keep is yours then.');
+      const acme = hers.getByRole('checkbox', { name: /Keep acme at github\.com/ }), own = hers.getByRole('checkbox', { name: /Keep grace at github\.com/ });
+      await expect(acme).toBeChecked();
+      await expect(own).not.toBeChecked();
+      await expect(hers).toContainText('Projects work with it: shop, blog.');
+      await expect(hers.getByRole('button', { name: 'Keep Grace', exact: true })).toBeVisible(); // of two that say "Keep", nobody knows which
+      await expect(hers).toContainText('No project works with it.');
+      expect(await paleTexts(page, '.settings')).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      for (const line of await hers.locator('label.tick').all()) expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      await page.screenshot({ path: info.outputPath(`people-out-${width}-${theme}.png`) });
+      await acme.focus();
+      await page.keyboard.press('Space');
+      await own.check();
+      await page.waitForTimeout(5500); // the list is read again meanwhile, and what is ticked stays
+      await hers.getByRole('button', { name: 'Take out', exact: true }).click();
+      await expect.poll(() => api.tookOut).toEqual({ id: 'p-2', git: { 'app:https://github.com#agenity-acme-x1y2z': 'away', 'github-grace': 'keep' } });
+      await expect(list(page)).toHaveCount(1);
+    });
+  }
+
+  test('nobody is taken out unseen when Agenity cannot say what is theirs', async ({ page }) => {
+    api.gitOf = null;
+    await page.goto(api.url + '/app/');
+    await openSettings(page, 'People');
+    await list(page).filter({ hasText: 'Grace' }).getByRole('button', { name: 'Take Grace out' }).click();
+    await expect(page.locator('.settings').getByRole('alert')).toContainText('No answer about Grace');
+    await expect(list(page).getByRole('button', { name: 'Take out', exact: true })).toHaveCount(0);
+    expect(api.tookOut).toBeNull();
+  });
+
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     test('the closed door, the subscriptions and what is lent fit', async ({ page }) => {

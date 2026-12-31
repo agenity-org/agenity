@@ -53,6 +53,9 @@ var stacks embed.FS
 type Wanted struct {
 	Stack  string // "" for what the files say
 	GitLab bool   // the repository lies at a GitLab
+
+	// NoWorkflow leaves the workflow file out: the Git server lets no agent push one.
+	NoWorkflow bool
 }
 
 // Written is what it did.
@@ -92,7 +95,10 @@ func WriteLine(dir string, want Wanted) (w Written, err error) {
 	if want.GitLab {
 		name, text = labWorkflow, labText()
 	}
-	if there := p.read(name); there == "" {
+	if there := p.read(name); there == "" && want.NoWorkflow {
+		w.Notes = append(w.Notes, "Left out: "+name+". GitHub takes no push of an agent with a change of a workflow until the person allows it, under More, Accounts. "+
+			"Nothing is missing for the checks: Agenity runs them itself after each push. When it is allowed: agenity commands --workflow")
+	} else if there == "" {
 		err = w.put(p, name, text)
 	} else if !strings.Contains(there, "mise run check") {
 		w.Notes = append(w.Notes, name+" was there already and stays as it is. It does not call the commands: let it run `mise run setup` and `mise run check`.")
@@ -218,12 +224,12 @@ var toolsOf = map[string][]tool{
 // inFiles is where a project says which version of a tool it is made for, for whoever has no mise.
 var inFiles = map[string][]string{"node": {".nvmrc", ".node-version"}, "python": {".python-version"}}
 
-var plainVersion = regexp.MustCompile(`^v?(\d+(?:\.\d+){0,2})$`)
+var numbersOnly = regexp.MustCompile(`^v?(\d+(?:\.\d+){0,2})$`)
 
 // names is that version, "" when it says none, or one that only its own program understands (lts/*).
 func (p place) names(tool string) string {
 	for _, file := range inFiles[tool] {
-		if is := plainVersion.FindStringSubmatch(strings.TrimSpace(p.read(file))); is != nil {
+		if is := numbersOnly.FindStringSubmatch(strings.TrimSpace(p.read(file))); is != nil {
 			return is[1]
 		}
 	}

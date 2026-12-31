@@ -31,7 +31,20 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
-	who := s.reader(r, team)
+	starts := runtime.BuiltInGitStarts(s.rt.BuiltInGit()) // asked first, so that it does not come to stand in between
+	who, unknown := s.reader(r, team)
+	switch {
+	case unknown == nil || s.Memory == nil:
+	case starts && (part == "" || part == "read"):
+		writeJSON(w, http.StatusOK, map[string]any{"repo": "", "starts": true, "sources": []any{}, "newest": []any{}})
+		return
+	case starts && part == "search":
+		writeJSON(w, http.StatusOK, memory.Answer{Results: []memory.Hit{}, Silent: memory.Starting()})
+		return
+	default:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": plain(unknown)})
+		return
+	}
 	if s.Memory == nil || who.Project == "" {
 		if part == "" {
 			writeJSON(w, http.StatusOK, map[string]any{"repo": "", "sources": []any{}, "newest": []any{}})
@@ -156,16 +169,14 @@ func (s *Server) opensSource(ctx context.Context, who memory.Reader, id string) 
 }
 
 // reader is who asks in a team, for the memory. All who are signed in see the same projects (docs/adr/0029).
-// What somebody asks is written down nowhere, so nobody else sees it.
-func (s *Server) reader(_ *http.Request, team string) memory.Reader {
-	for _, a := range s.rt.Raci(team).Who[1:] {
-		if is, runs := s.rt.Standing(a.Name); runs { // the lead is the first
-			if repo := s.rt.TicketRepo(is); repo != "" {
-				return memory.Reader{Project: runtime.RepoAddress(repo)}
-			}
-		}
+// What somebody asks is written down nowhere, so nobody else sees it. The error says why nobody can tell now
+// which project that is.
+func (s *Server) reader(_ *http.Request, team string) (memory.Reader, error) {
+	repo, _, err := s.repoOf(team)
+	if repo == "" {
+		return memory.Reader{}, err
 	}
-	return memory.Reader{}
+	return memory.Reader{Project: runtime.RepoAddress(repo)}, nil
 }
 
 // memoryPart says whether a path below a team is one of teamMemory, and which.

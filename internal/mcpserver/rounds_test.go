@@ -9,6 +9,7 @@ import (
 
 // notDone says no to one ticket.
 type notDone struct {
+	Rounds
 	ticket int
 	asked  int
 }

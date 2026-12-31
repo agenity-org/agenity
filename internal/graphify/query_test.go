@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestExplain_InvokesCLIWithGraphFlag(t *testing.T) {
@@ -35,10 +37,46 @@ func TestShortestPath_InvokesCLI(t *testing.T) {
 		t.Fatalf("ShortestPath: %v", err)
 	}
 	got, _ := os.ReadFile(argsFile)
-	for _, want := range []string{"path", "A", "B", "--graph", "/g/graph.json"} {
+	for _, want := range []string{"path", "A", "B", "--undirected", "--graph", "/g/graph.json"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("path args missing %q; got:\n%s", want, got)
 		}
+	}
+}
+
+// A name that several things have, or none, is no fault of the graph, and graphify says what is
+// like it. An agent that hears of an error asks no second time.
+func TestAnAnswerThatNamesOthersIsAnAnswer(t *testing.T) {
+	for code, answers := range map[string]bool{"0": true, "3": true, "4": true, "1": false, "2": false} {
+		c := &Client{Bin: writeStub(t, "echo 'these are like it: a, b' >&2\nexit "+code+"\n")}
+		if says, err := c.Explain(context.Background(), "/g/graph.json", "x"); (err == nil) != answers || answers && says != "these are like it: a, b\n" {
+			t.Errorf("exit %s: %q, %v", code, says, err)
+		}
+	}
+}
+
+// Each question reads the whole graph into the memory, and many agents ask.
+func TestQuestionsAreAnsweredOneAfterTheOther(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	c := &Client{Bin: writeStub(t, "echo begin >> '"+log+"'\nsleep 0.3\necho end >> '"+log+"'\n")}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			if _, err := c.Explain(context.Background(), "/g/graph.json", "x"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if b, _ := os.ReadFile(log); string(b) != strings.Repeat("begin\nend\n", 3) {
+		t.Errorf("they ran as %q", b)
+	}
+	c.asks.Lock()
+	defer c.asks.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := c.Explain(ctx, "/g/graph.json", "x"); err == nil || !strings.Contains(err.Error(), "ask again in a minute") {
+		t.Errorf("who had no turn hears %v", err)
 	}
 }
 
@@ -67,7 +105,7 @@ func TestExplain_RealGraphify(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "main.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.BuildCodeOnly(context.Background(), repo, open(t, repo)); err != nil {
+	if err := c.BuildCodeOnly(context.Background(), folder(t, repo)); err != nil {
 		t.Fatalf("build: %v", err)
 	}
 	out, err := c.Explain(context.Background(), c.GraphPath(repo), "add")

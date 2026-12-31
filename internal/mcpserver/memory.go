@@ -87,7 +87,10 @@ func (s *Server) memoryCall(tool string, args json.RawMessage, w who) (any, *rpc
 	if !runs {
 		return nil, &rpcErr{Code: -32000, Message: "this is the memory of the project that the calling agent works in, and the caller is no agent"}
 	}
-	repo := s.rt.TicketRepo(me)
+	repo, err := s.rt.WhichRepo(me)
+	if err != nil {
+		return nil, notTold(err)
+	}
 	if repo == "" {
 		return nil, &rpcErr{Code: -32000, Message: "the folder that you work in has no repository at a Git server, or had none when a person started an agent there, so the project has no memory. Look in its files"}
 	}
@@ -95,7 +98,6 @@ func (s *Server) memoryCall(tool string, args json.RawMessage, w who) (any, *rpc
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var answer any
-	var err error
 	switch tool {
 	case "search":
 		if a.Limit <= 0 {

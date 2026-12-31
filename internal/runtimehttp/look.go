@@ -190,6 +190,12 @@ const keepTime = 2 * time.Minute
 // keepsForProject puts it into the repository: a single file under its name, several into a folder of
 // their own, and words alone as a text.
 func (s *Server) keepsForProject(ctx context.Context, is foryou.Item) (where, link string, err error) {
+	if is.Repo == "" { // it had none when it was shown, or nobody could tell it then
+		now, _ := s.rt.Standing(s.rt.NameNow(is.By))
+		if is.Repo, err = s.rt.WhichRepo(now); err != nil {
+			return "", "", board.Refusal{Status: http.StatusServiceUnavailable, Words: plain(err)}
+		}
+	}
 	if is.Repo == "" {
 		return "", "", board.Refusal{Status: http.StatusUnprocessableEntity, Words: "This project has no repository at a Git server yet, so there is no place to keep it for the project. Keep it for yourself."}
 	}

@@ -138,8 +138,11 @@ func readSigns(lines []string, i int) string {
 
 // seen is a line that cannot do anything where it is shown: no sign of it moves the cursor, or
 // turns the direction of the text. It is cut when it is very long.
-func seen(line string) string {
-	return cutAt(strings.Map(func(c rune) rune {
+func seen(line string) string { return cutAt(visible(line), mostOfAnError) }
+
+// visible is a line without what nobody sees or what turns its order around.
+func visible(line string) string {
+	return strings.Map(func(c rune) rune {
 		switch {
 		case c == '\t':
 			return ' '
@@ -147,7 +150,7 @@ func seen(line string) string {
 			return -1
 		}
 		return c
-	}, line), mostOfAnError)
+	}, line)
 }
 
 func cutAt(s string, most int) string {

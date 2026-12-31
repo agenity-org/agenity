@@ -22,8 +22,9 @@ import (
 // in its environment (prepareWorkspace); the daemon's own `git clone` works in
 // the same way. So the password is in no address, on no command line and in no
 // file but the encrypted list of git servers. The token of an account that a person
-// signed in to does not get that far: git asks the daemon for it (GitLoginFor), and
-// the variable has only the program that asks.
+// signed in to does not get that far, and neither does the login of a project at the
+// built-in Git server: git asks the daemon for it (GitLoginFor), and the variable has
+// only the program that asks.
 type gitLogin struct {
 	address        string // of the server, or of the one repository that it was given for
 	user, password string
@@ -31,17 +32,29 @@ type gitLogin struct {
 	id, login      string // of the account, see boundAccount
 	// signedIn is the account when a person signed in to it, else nil.
 	signedIn *GitProvider
+	// builtIn is the built-in Git server. Each project has a login of its own there, so there is
+	// no password here before fresh says of which one, and that of the administrator is in none.
+	builtIn bool
+	// short is the account when it gives a login for one repository each time (git_short.go), else nil.
+	short *GitProvider
 }
 
-// fresh sees to it that the password is good now, see Fresh.
-func (l *gitLogin) fresh(stateDir string) error {
-	if l.signedIn == nil {
-		return nil
+// fresh sees to it that the password is there and good now, for the repository that it is for.
+func (l *gitLogin) fresh(stateDir, repository string) (err error) {
+	switch {
+	case l.builtIn:
+		l.user, l.password, err = giteaLoginAt(stateDir, repository)
+	case l.short != nil:
+		l.user, l.password, err = l.short.Short.LoginAt(repository, ByAgent)
+	case l.signedIn != nil:
+		err = l.signedIn.Fresh(stateDir)
+		l.user, l.password = l.signedIn.User, l.signedIn.Token
 	}
-	err := l.signedIn.Fresh(stateDir)
-	l.user, l.password = l.signedIn.User, l.signedIn.Token
 	return err
 }
+
+// asked says whether git asks the daemon for it, each time that it needs it.
+func (l gitLogin) asked() bool { return l.signedIn != nil || l.builtIn || l.short != nil }
 
 // GitServer is the server of an address, as git compares it: https://host:port.
 // It is empty for an address that is not for http.
@@ -66,7 +79,7 @@ func (l gitLogin) env() string {
 
 // helper answers git, which asks it only for the server that it is set for.
 func (l gitLogin) helper() string {
-	if l.signedIn != nil { // an agent from before the sign-in has no variable, and mostly the program
+	if l.asked() { // an agent from before that has no variable, and mostly the program
 		return `!f() { test "$1" = get && "${` + l.variable + `:-agenity}" ` + GitLoginCommand + `; }; f`
 	}
 	return strings.ReplaceAll(`!f() { test "$1" = get && test -n "$LOGIN" && printf 'username=%s\npassword=%s\n' "${LOGIN%%:*}" "${LOGIN#*:}"; }; f`, "LOGIN", l.variable)
@@ -74,27 +87,34 @@ func (l gitLogin) helper() string {
 
 func (p *GitProvider) login() gitLogin {
 	sum := sha256.Sum256([]byte(p.ID))
-	l := gitLogin{p.RepoURL, p.User, p.Token, fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), p.ID, p.Login, nil}
+	l := gitLogin{address: p.RepoURL, user: p.User, password: p.Token, variable: fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), id: p.ID, login: p.Login}
 	if p.SignedIn() {
 		l.variable, l.signedIn = fmt.Sprintf("AGENITY_GIT_ASK_%X", sum[:6]), p
+	} else if p.Short != nil {
+		l.variable, l.short, l.password = fmt.Sprintf("%s%X", AppVariable, sum[:6]), p, ""
 	}
 	return l
 }
 
+// AppVariable is how the variable in the settings of a clone begins whose login is one of an App.
+const AppVariable = "AGENITY_GIT_ASK_APP_"
+
+// giteaLogin is the account of a project at the built-in Git server, whichever project it is. It
+// goes by the name of the administrator, as the projects of earlier versions know it. Those had
+// the login itself in AGENITY_GIT_BUILTIN.
 func giteaLogin(stateDir string) gitLogin {
 	info, err := loadGiteaCredsFromState(stateDir)
-	if err != nil {
+	if err != nil || info.AdminPass == "" {
 		return gitLogin{}
 	}
-	user := cmp.Or(info.AdminUser, giteaAdminUser)
-	return gitLogin{info.CloneURLBase, user, info.AdminPass, "AGENITY_GIT_BUILTIN", string(GitProviderEmbedded), user, nil}
+	return gitLogin{address: info.CloneURLBase, variable: "AGENITY_GIT_ASK_BUILTIN", id: string(GitProviderEmbedded), login: info.AdminUser, builtIn: true}
 }
 
 // BuiltInGit is the address of the built-in Git server, "" where nobody has used it. Only Agenity
 // and its agents reach it.
 func (r *Runtime) BuiltInGit() string { return giteaLogin(r.stateDir).address }
 
-// gitLogins are the logins that the daemon has: that of the embedded Gitea, and
+// gitLogins are the logins that projects can have: those at the embedded Gitea, and
 // those of the stored git servers.
 func gitLogins(stateDir string) []gitLogin {
 	logins := []gitLogin{giteaLogin(stateDir)}
@@ -112,7 +132,7 @@ func gitLogins(stateDir string) []gitLogin {
 			logins = slices.Insert(slices.Delete(logins, i, i+1), 0, chosen)
 		}
 	}
-	return slices.DeleteFunc(logins, func(l gitLogin) bool { return l.password == "" })
+	return slices.DeleteFunc(logins, func(l gitLogin) bool { return l.password == "" && !l.builtIn && l.short == nil })
 }
 
 // chooseLogin takes the login for an address: the one that the settings of the
@@ -120,11 +140,15 @@ func gitLogins(stateDir string) []gitLogin {
 func chooseLogin(logins []gitLogin, address, config string) (best gitLogin, found bool) {
 	var rank []int
 	for _, l := range logins {
-		if GitServer(l.address) != GitServer(address) {
+		if GitServer(l.address) != GitServer(address) || l.short != nil && !l.short.Short.Reaches(address) {
 			continue
 		}
 		r := []int{strings.LastIndex(config, l.variable), 0}
-		if strings.HasPrefix(address, l.address) {
+		if l.short != nil { // before a token, which reaches more than this repository, when it may do enough
+			if r[1] = len(address); !l.short.Short.Enough(address) {
+				r[1] = -1
+			}
+		} else if strings.HasPrefix(address, l.address) {
 			r[1] = len(l.address)
 		}
 		if !found || slices.Compare(r, rank) > 0 {
@@ -144,8 +168,8 @@ const mostPasswords = 20
 // another password keeps that, and this one gets an entry of its own.
 func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 	server := GitServer(address)
-	if l := giteaLogin(stateDir); l.password != "" && (server == GitServer(l.address) || user == l.user && password == l.password) {
-		return l, nil // of the embedded Gitea, maybe at a former address; it is stored elsewhere
+	if g, err := loadGiteaCredsFromState(stateDir); err == nil && g.AdminPass != "" && (server == GitServer(g.CloneURLBase) || user == g.AdminUser && password == g.AdminPass) {
+		return giteaLogin(stateDir), nil // of the embedded Gitea, maybe at a former address; what stood there is not needed
 	}
 	if server == "" {
 		return gitLogin{}, errors.New("it is not the address of a git server for http")
@@ -159,7 +183,7 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 	var p *GitProvider
 	accounts := 0
 	for _, q := range providers {
-		if GitServer(q.RepoURL) != server || q.OfInstallation() && q.Token == "" {
+		if GitServer(q.RepoURL) != server || q.OfInstallation() && q.Token == "" || q.Short != nil {
 			continue
 		}
 		accounts++
@@ -196,8 +220,15 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 
 // CloneRepository clones a repository into dir, unless one is there. With `keep`
 // the password is stored when it has worked, and the agents that start in the clone
-// get it. Without, it is only for the clone: the token of another git server.
+// get it. Without, it is only for the clone: the token of another git server. A project
+// at the built-in one is cloned with its own login, and nobody has to give that.
 func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool) error {
+	if l := giteaLogin(r.stateDir); password == "" && giteaPath(r.stateDir, address) != "" {
+		if err := l.fresh(r.stateDir, address); err != nil {
+			return err
+		}
+		return r.clone(dir, address, &GitProvider{User: l.user, Token: l.password}, func() (gitLogin, error) { return l, nil })
+	}
 	return r.clone(dir, address, &GitProvider{User: user, Token: password}, func() (gitLogin, error) {
 		if password == "" || !keep {
 			return gitLogin{}, nil
@@ -213,8 +244,13 @@ func (r *Runtime) CloneSignedIn(dir, address string, account *GitProvider) error
 }
 
 func (r *Runtime) clone(dir, address string, as *GitProvider, kept func() (gitLogin, error)) error {
+	if its, err := r.RepositoryDir(dir, address); err != nil {
+		return err
+	} else if its != dir {
+		return fmt.Errorf("the folder %s is of another project than %s", filepath.Base(dir), WithoutUser(address))
+	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); os.IsNotExist(err) {
-		if err := as.Fresh(r.stateDir); err != nil {
+		if err := as.at(r.stateDir, address); err != nil {
 			return err
 		}
 		err := cloneInto(dir, 0o755, func(fresh string) error {
@@ -231,7 +267,7 @@ func (r *Runtime) clone(dir, address string, as *GitProvider, kept func() (gitLo
 	_, err := cloneServers(r.stateDir, filepath.Base(dir), nil, GitServer(address))
 	if err == nil {
 		var l gitLogin
-		if l, err = kept(); err == nil && l.password != "" {
+		if l, err = kept(); err == nil && (l.password != "" || l.builtIn || l.short != nil) {
 			_, err = prepareClone(r.stateDir, dir, l)
 		}
 	}
@@ -239,6 +275,9 @@ func (r *Runtime) clone(dir, address string, as *GitProvider, kept func() (gitLo
 		fmt.Fprintf(os.Stderr, "runtime: the agents in the clone of %s may not be able to fetch and push: %v\n", address, err)
 	}
 	r.useProject(dir, address)
+	if as.Short != nil {
+		as.Short.Opened(address)
+	}
 	return nil
 }
 
@@ -559,7 +598,7 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 				return env
 			}
 			logins, servers := gitLogins(r.stateDir), slices.Clone(all[name])
-			if l := giteaLogin(r.stateDir); l.password != "" && strings.HasPrefix(name, "embedded-") {
+			if l := giteaLogin(r.stateDir); l.builtIn && strings.HasPrefix(name, "embedded-") {
 				servers = append(servers, GitServer(l.address))
 			}
 			slices.Sort(servers)
@@ -572,12 +611,22 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 	default:
 		fmt.Fprintf(os.Stderr, "runtime: a clone is not ready for its agent: %v\n", err)
 	}
+	asks := 0
 	for _, l := range used {
-		if l.signedIn != nil {
-			env = append(env, l.variable+"="+r.agentsProgram())
-		} else {
+		if !l.asked() {
 			env = append(env, l.env())
+			continue
 		}
+		env = append(env, l.variable+"="+r.agentsProgram())
+		if err != nil { // the settings may not say how git asks, so the environment does
+			for _, helper := range []string{"", l.helper()} {
+				env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=credential.%s.helper", asks, GitServer(l.address)), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", asks, helper))
+				asks++
+			}
+		}
+	}
+	if asks > 0 {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_COUNT=%d", asks))
 	}
 	return env
 }

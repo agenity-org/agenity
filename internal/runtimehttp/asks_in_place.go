@@ -264,7 +264,7 @@ func (s *Server) toOpen(ctx context.Context, repo, lead string, is board.Issue, 
 	rows := s.chatRows(s.inNameOf(ctx, ""), lead, who.Team)
 	for _, own := range []bool{true, false} { // first what is said of this ticket, then what can only be about it
 		for _, m := range slices.Backward(rows) {
-			if m.ByPerson || ofTheProgram(m) || m.Item != nil && m.Item.Proof {
+			if m.ByPerson || ofTheProgram(m) || m.Item != nil && (m.Item.Proof || m.Item.Checks != "") {
 				continue
 			}
 			its, others := about(m.Body)

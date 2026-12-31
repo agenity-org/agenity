@@ -22,6 +22,7 @@
   let link = $state(null); // { id, link, onlyHere, until, name } while it is on the screen; nobody can read it again later
   let copied = $state(false);
   let leaving = $state(''); // the ID of the person whom somebody is about to take out
+  let git = $state([]); // what that person has connected at Git servers, and whether it stays
   let name = $state('');
   let known = ''; // the name that the daemon said last: what the person writes over it stays
   let saved = $state(false);
@@ -59,7 +60,12 @@
   const makeLink = (one) => set(() => linkTo(one));
   const takeBack = (id) => set(async () => { await ask(`/people/links/${encodeURIComponent(id)}`, 'DELETE'); if (link?.id === id) link = null; });
   const rename = () => set(async () => { await ask('/people/me', 'PATCH', { name }); saved = true; });
-  const takeOut = (p) => set(async () => { leaving = ''; await ask(`/people/${encodeURIComponent(p.id)}`, 'DELETE'); });
+  // Nobody is taken out before the page knows what else goes with them.
+  const asksOut = (p) => set(async () => { git = (await ask(`/people/${encodeURIComponent(p.id)}/git`)).accounts ?? []; leaving = p.id; });
+  const takeOut = (p) => set(async () => {
+    leaving = '';
+    await ask(`/people/${encodeURIComponent(p.id)}`, 'DELETE', { git: Object.fromEntries(git.map((a) => [a.id, a.keep ? 'keep' : 'away'])) });
+  });
   const signOutThere = (b) => set(() => ask(`/people/browsers/${encodeURIComponent(b.id)}`, 'DELETE'));
   const letBack = (p) => set(async () => {
     await ask(`/people/${encodeURIComponent(p.id)}/back`, 'POST', {});
@@ -99,11 +105,17 @@
         {#snippet lead()}<Icon name="person" size={24} />{/snippet}
         {#if leaving === one.id}
           <p class="soft">{p.sureOut}</p>
-          <div class="acts"><Button danger disabled={busy} onclick={() => takeOut(one)}>{p.takeOut}</Button><Button onclick={() => (leaving = '')}>{p.keepThem}</Button></div>
+          {#if git.length}
+            <p class="soft">{p.gitLeft(one.shown)}</p>
+            {#each git as a (a.id)}
+              <label class="tick"><input type="checkbox" bind:checked={a.keep} /> <span>{p.gitKeep(a.name)}<small>{p.gitProjects(a.projects)}</small></span></label>
+            {/each}
+          {/if}
+          <div class="acts"><Button danger disabled={busy} onclick={() => takeOut(one)}>{p.takeOut}</Button><Button onclick={() => (leaving = '')}>{p.keepThem(one.shown)}</Button></div>
         {:else if me?.first && !one.me || !company && one.me}
           <div class="acts">
             {#if !company}<Button disabled={busy} label={one.me ? undefined : p.newLinkFor(one.shown)} onclick={() => makeLink(one)}>{one.me ? p.anotherDevice : p.newLink}</Button>{/if}
-            {#if me?.first && !one.me}<Button label={p.takeThemOut(one.shown)} onclick={() => (leaving = one.id)}>{p.takeOut}</Button>{/if}
+            {#if me?.first && !one.me}<Button label={p.takeThemOut(one.shown)} onclick={() => asksOut(one)}>{p.takeOut}</Button>{/if}
           </div>
         {/if}
       </Row>
@@ -166,6 +178,10 @@
   .soft { color: var(--soft); font-size: var(--small); }
   .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
   .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s2) 0; }
+  .tick { display: flex; align-items: center; gap: var(--s3); min-height: var(--size-tap); }
+  .tick > input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+  .tick > span { min-width: 0; overflow-wrap: anywhere; }
+  .tick small { display: block; color: var(--soft); font-size: var(--small); }
   .link { max-width: 44rem; margin: var(--s4) 0; padding: var(--s4); background: var(--tint); }
   .link > p { margin-top: var(--s2); }
   .link > .acts { margin: var(--s4) 0 0; }

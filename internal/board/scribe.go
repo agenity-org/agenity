@@ -375,6 +375,18 @@ func SignedBy(text, agent string) string {
 	return strings.TrimSpace(text + "\n\nWritten by the agent `" + strings.ReplaceAll(agent, "`", "'") + "` in Agenity.")
 }
 
+// byAutomation is the line under a ticket that an automation has made (docs/adr/0060). It says the same in every Agenity:
+// two of them can work on one repository, and neither has the log of the other.
+var byAutomation = regexp.MustCompile("(?m)^Written by the automation `[^`\n]*` in Agenity, run [0-9A-Za-z-]+\\.\\s*$")
+
+// SignedByAutomation puts that line under a text. run is the ID of what it did.
+func SignedByAutomation(text, name, run string) string {
+	return strings.TrimSpace(text + "\n\nWritten by the automation `" + strings.ReplaceAll(name, "`", "'") + "` in Agenity, run " + run + ".")
+}
+
+// OfAutomation says whether an automation of any Agenity has written a text.
+func OfAutomation(text string) bool { return byAutomation.MatchString(text) }
+
 // WrittenBy is the agent that wrote a text, "" when it was a person.
 func WrittenBy(text string) string {
 	if found := Signature.FindStringSubmatch(text); found != nil {

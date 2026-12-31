@@ -35,6 +35,7 @@ type Way struct {
 	Begun  int    // the moment at which the work at it began, by its place, -1 while nobody saw that
 	Steps  []Step
 
+	waited  waited
 	apart   int // the moment from which on it counts apart, see Ticket.Own, -1 while it does not
 	touched int // so many moments there were before the last event of it, which can be none itself
 }
@@ -74,7 +75,7 @@ func (f *fold) step(e *Event, k *known, was Ticket, on time.Time) {
 	f.tell(e, on)
 	w := f.ways[k.Number]
 	if w == nil {
-		w = &Way{Number: k.Number, Begun: -1, apart: -1}
+		w = &Way{Number: k.Number, Begun: -1, apart: -1, waited: k.waited}
 		f.ways[k.Number] = w
 	}
 	if w.Begun < 0 && !k.begun.IsZero() {

@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
 
 // inRepo is a folder of a person with a repository whose origin is address.
@@ -315,5 +317,52 @@ func TestAnAgentInACloneReachesItsServer(t *testing.T) {
 	fails(t, hand, "tickets", nil, "may not see the issues") // those of ada/before
 	if n := foreign.Requests(); n != 0 {
 		t.Errorf("the foreign server got %d requests", n)
+	}
+}
+
+// At the built-in Git server Agenity is the administrator. What it does there for an agent it asks
+// with the login of the agent's project, which the server lets into nothing else.
+func TestAnAgentsTicketsGoWithTheLoginOfItsProject(t *testing.T) {
+	rt := newRuntime(t)
+	h, accounts := boardtest.New(t, "gitea"), giteatest.Open("", "ada", "leakme")
+	accounts.Make("ada/app", false)
+	var mu sync.Mutex
+	asked := map[string]int{}
+	built := giteatest.Serve(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, word, _ := r.BasicAuth()
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/repos/ada/app/") || strings.Contains(r.URL.Path, "/collaborators") {
+			accounts.ServeHTTP(w, r)
+			return
+		}
+		mu.Lock()
+		asked[user+" may "+accounts.May(user, word, "ada/app")]++
+		mu.Unlock()
+		r.Header.Set("Authorization", "token "+h.Token)
+		h.ServeHTTP(w, r)
+	}))
+	defer built.Close()
+	h.URL = built.URL
+	folder := filepath.Join(rt.StateDir(), "embedded-gitea")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "credentials.json"), fmt.Appendf(nil, `{"clone_url_base":%q,"admin_user":"ada","admin_pass":"leakme"}`, h.URL), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := runtime.WorkspaceDir(rt.StateDir(), h.Repo())
+	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	setOrigin(t, dir, h.Repo())
+	lead := at(t, rt, serve(t, New(rt)), "lead", "orchestrator", dir)
+	ok(t, lead, "write_ticket", map[string]any{"title": "The door does not open", "text": "It is stuck."}, nil)
+	ok(t, lead, "write_ticket", map[string]any{"number": 1, "comment": "Oil helps"}, nil)
+	if got := ok(t, lead, "tickets", nil, nil); !strings.Contains(got, "The door does not open") {
+		t.Errorf("it reads %s", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if n := asked["agenity-app may write"]; n < 3 || len(asked) != 1 {
+		t.Errorf("the server was asked by %v", asked)
 	}
 }

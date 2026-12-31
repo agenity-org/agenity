@@ -266,6 +266,9 @@ func comment(job Round) string {
 		with = ", joined with the main branch at " + job.Onto
 	}
 	about := fmt.Sprintf("**%s: %s.** `%s` at %s%s: ", "Agenity: check", job.State, code(job.Branch), job.Commit, with)
+	if job.State == Red && job.Step == stepTests {
+		return about + "the check says yes, but this changes what says it, and nobody else has said yes to that:\n\n" + listedAsCode(job.Changes)
+	}
 	where := ""
 	if job.Where != "" {
 		where = "\n\n" + unnamed(job, job.Where)
@@ -288,7 +291,7 @@ func again(step string) string {
 		return "git fetch origin && git merge origin/HEAD"
 	case stepTools:
 		return "agenity mise install"
-	case stepSafe: // it is Agenity's own, and no command of the project
+	case stepSafe, stepTests: // they are Agenity's own, and no command of the project
 		return ""
 	}
 	return "agenity mise run " + step
@@ -330,7 +333,18 @@ func toAgent(job Round, line int) string {
 		return "Agenity could not run the round of your push, so nobody knows whether it is good. As far as Agenity sees that is no fault of yours: repair nothing for it, and do not push again for it. " + inOther(job) + "\n" + m.String()
 	}
 	m.Round, m.Step, m.First, m.Again = job.Reds, job.Step, cmp.Or(job.First, job.Words), again(job.Step)
+	if job.Step == stepTests {
+		text := "The round of your push is red: the check says yes, but your push changes what says it, and nobody else has said yes to that.\n" + Listed(job.Changes) + "\n"
+		if job.Ask != nil && job.Ask.No == "" {
+			return text + capital(job.Ask.of()) + " was asked already, and you hear the answer, so do not wait for it. Its ticket is not done until a round is green.\n" + m.String()
+		}
+		return text + "Put it back as it was and push again; make the program good, and not the test weak. If it is right as it is, say why with agenity.change_checks (branch and why): " +
+			"somebody who has not written it says yes or no, and after a yes the same commit is checked again by itself. Its ticket is not done until a round is green.\n" + m.String()
+	}
 	text := "The round of your push is red. Repair it and push again; you are told once more then, so do not wait for it. Its ticket is not done until a round is green.\n" + m.String()
+	if len(job.Changes) > 0 && (job.Ask == nil || job.Ask.No != "") {
+		text += "\nIt also changes what says whether the work is good, and that needs a yes of somebody else, also when it is green. Put it back, or say why with agenity.change_checks (branch and why):\n" + Listed(job.Changes)
+	}
 	if len(job.Refused) > 0 {
 		text += "\nA round reaches only a few hosts. Whoever runs this Agenity can allow " + inOneLine(job.Refused) + " under More, Checks; if the project needs it, say so to your lead and do not look for a way around."
 	}
@@ -372,5 +386,8 @@ func toLead(job Round) string {
 		return fmt.Sprintf("Agenity could not check what %s pushed on %s, so nobody knows whether it is good. Do not let anybody repair the project for that. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)
 	}
 	m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Round: job.Reds, Step: job.Step, First: cmp.Or(job.First, job.Words), Again: again(job.Step)}
+	if job.Step == stepTests {
+		return fmt.Sprintf("Two rounds of %s on %s were red one after the other, because it changes what says whether the work is good:\n%s\nIt knows how to go on. Look whether it takes a short cut; you hear this once.\n%s", job.Agent, job.Branch, Listed(job.Changes), m)
+	}
 	return fmt.Sprintf("Two rounds of %s on %s were red one after the other. It knows of them. Look whether it needs help, another cut of the piece or another model; you hear this once.\n%s", job.Agent, job.Branch, m)
 }

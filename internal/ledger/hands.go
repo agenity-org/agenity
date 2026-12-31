@@ -14,6 +14,9 @@ type Hand struct {
 	Until time.Time `json:"until"`
 	Uses  []Use     `json:"uses,omitempty"`   // none when nobody knows what they used
 	All   int64     `json:"tokens,omitempty"` // of these, in and out, as the costs count them
+	// Tries is how many commands it had run in boxes, and Seconds how long these worked for it.
+	Tries   int   `json:"tries,omitempty"`
+	Seconds int64 `json:"box_seconds,omitempty"`
 }
 
 // Use is what somebody has used for one activity. Calls, In and Cached are as in Data.
@@ -58,6 +61,10 @@ func Hands(events []Event, ticket int) (all []Hand) {
 			}
 		case WorkHandedOver:
 			at(By{Agent: e.Data.To, ID: e.Data.ToID, Model: e.Data.ToModel}, e.At)
+		case BoxUsed:
+			if h := at(e.By, e.At); h != nil {
+				h.Tries, h.Seconds = h.Tries+e.Data.Tries, h.Seconds+e.Data.Seconds
+			}
 		case TokensUsed:
 			h := at(e.By, e.At)
 			if h == nil {

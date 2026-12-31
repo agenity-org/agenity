@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -147,11 +148,12 @@ func renewed(stateDir, id string) (now GitProvider, err error) {
 }
 
 // GitLoginCommand is what git in a clone runs to get the login of an account that a person
-// signed in to: `agenity git-login`.
+// signed in to, or that of its project at the built-in Git server: `agenity git-login`.
 const GitLoginCommand = "git-login"
 
 // GitLoginFor is the login that git gets for an agent at a server: only that of the account
-// that the agent's own project is bound to. An agent on another computer gets none.
+// that the agent's own project is bound to, and at the built-in Git server that of this one
+// project. An agent on another computer gets none.
 func (r *Runtime) GitLoginFor(by Caller, server string) (user, password string, err error) {
 	r.mu.Lock()
 	folder := ""
@@ -169,20 +171,42 @@ func (r *Runtime) GitLoginFor(by Caller, server string) (user, password string, 
 	if err != nil {
 		return "", "", err
 	}
-	its := projects[filepath.Base(clone)]
-	if its == nil {
+	// Which account a clone uses is known when its settings could be read once. At the built-in Git server
+	// the project has its login all the same.
+	login := giteaLogin(r.stateDir)
+	if its := projects[filepath.Base(clone)]; its != nil {
+		if i := slices.IndexFunc(its.Accounts, func(b boundAccount) bool { return b.Server == server }); i >= 0 {
+			var has bool
+			if login, has = its.loginOf(gitLogins(r.stateDir), server, ""); !has || !its.Accounts[i].is(login) {
+				return "", "", none
+			}
+		}
+	}
+	if GitServer(login.address) != server {
 		return "", "", none
 	}
-	i := slices.IndexFunc(its.Accounts, func(b boundAccount) bool { return b.Server == server })
-	if i < 0 {
-		return "", "", none
+	repository := ""
+	if login.builtIn {
+		if repository, err = r.builtInRepository(clone); err != nil {
+			return "", "", err
+		}
+		if repository == "" {
+			return "", "", none
+		}
+	} else if login.short != nil {
+		if repository, err = r.shortRepository(clone); err != nil {
+			return "", "", err
+		}
+		if repository == "" || GitServer(repository) != server {
+			return "", "", none
+		}
 	}
-	login, has := its.loginOf(gitLogins(r.stateDir), server, "")
-	if !has || !its.Accounts[i].is(login) {
-		return "", "", none
-	}
-	if err := login.fresh(r.stateDir); err != nil {
+	if err := login.fresh(r.stateDir, repository); err != nil {
 		return "", "", err
+	}
+	if err := discovery.Shows(context.Background(), server); err != nil { // git takes it there itself
+		fmt.Fprintf(os.Stderr, "runtime: no login at %s for %s: %v\n", server, by.Name, err)
+		return "", "", &GitRefusal{Words: cmp.Or(BuiltInGitSilent(server), server+" does not answer now.")}
 	}
 	user, password = login.pair()
 	return user, password, nil

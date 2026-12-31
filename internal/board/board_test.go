@@ -528,6 +528,9 @@ func TestWhoIsAsked(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(state, "embedded-gitea", "credentials.json"), []byte(`{"clone_url_base":"http://gitea.local:3000","admin_pass":"made-up"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(state, "embedded-gitea", "logins.json"), []byte(`[{"path":"chepherd-admin/sandbox-1","id":1,"user":"agenity-sandbox-1","token":"its-own"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("GITHUB_TOKEN", "of-the-daemon")
 	for address, want := range map[string]struct {
 		server, api string
@@ -540,7 +543,7 @@ func TestWhoIsAsked(t *testing.T) {
 		"https://gitlab.com/group/team/app":                {"GitLab", "https://gitlab.com/api/v4/projects/group%2Fteam%2Fapp", []string{"of-gitlab"}},
 		"https://code.example.com/gitlab/group/app":        {"GitLab at code.example.com", "https://code.example.com/gitlab/api/v4/projects/group%2Fapp", []string{"in-a-folder"}},
 		"ssh://git@git.example.com/ada/app":                {"Gitea at git.example.com", "https://git.example.com/api/v1/repos/ada/app", []string{"ada:a-password", "older"}},
-		"http://gitea.local:3000/chepherd-admin/sandbox-1": {"Gitea at gitea.local:3000", "http://gitea.local:3000/api/v1/repos/chepherd-admin/sandbox-1", []string{"chepherd-admin:made-up"}},
+		"http://gitea.local:3000/chepherd-admin/sandbox-1": {"Gitea at gitea.local:3000", "http://gitea.local:3000/api/v1/repos/chepherd-admin/sandbox-1", []string{"agenity-sandbox-1:its-own"}},
 		"https://codeberg.org/ada/app":                     {"Gitea at codeberg.org", "https://codeberg.org/api/v1/repos/ada/app", nil},
 	} {
 		b, err := Open(state, address)

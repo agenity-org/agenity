@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/memory"
@@ -67,6 +68,10 @@ type taskFetchMarker interface {
 // chepherd-run process. The HTTP/WebSocket listener is started via
 // StartHTTP() and torn down via Stop().
 type Server struct {
+	// Graphs makes the code graphs, and DrawMap brings that of an agent's folder up to date.
+	Graphs  *graphify.Client
+	DrawMap func(agent, cwd string)
+
 	rt           *runtime.Runtime
 	small        smallTalk
 	deliverer    a2a.Deliverer // v0.9.2: backs the agenity.send_to_session shim onto A2A SendMessage. Removed in v1.0.
@@ -85,9 +90,9 @@ type Server struct {
 	Line http.Handler
 	// Rounds says why a ticket is not done yet (internal/delivery), nil when nobody checks what
 	// the agents push.
-	Rounds interface {
-		MayClose(ctx context.Context, repo string, ticket int) string
-	}
+	Rounds Rounds
+	// Tries runs commands of agents in boxes, nil when nothing does.
+	Tries Tries
 	// authToken is the person's token (#139/#153), see caller.
 	authToken string
 
@@ -110,6 +115,8 @@ type Server struct {
 	// Scribe writes into the log what happens to the tickets, nil when nobody keeps one.
 	Scribe *board.Scribe
 	Memory *memory.Keeper // what the projects know, nil when nobody reads them
+	// Automations are the agents that come, do one thing and are gone, nil when there are none.
+	Automations *automations.Engine
 
 	// keepAliveInterval overrides the streamable-HTTP SSE keep-alive
 	// cadence. Zero (the default in both constructors) means use the
@@ -283,7 +290,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 			if me, _ := s.rt.StandingOf(w.Caller); me.Itself() {
 				tools = itsTools()
 			} else if me.Sits() {
-				tools = []map[string]any{}
+				tools = toolsOf(me, tools)
 			}
 		}
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/list → OK (%d tools)\n", caller, len(tools))
@@ -339,7 +346,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return append([]map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names. Without it an agent goes to the cluster of this installation where that takes it, see by_itself there, and else stays beside you, as with 'here'; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, but none of another project at the built-in Git server, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names. Without it an agent goes to the cluster of this installation where that takes it, see by_itself there, and else stays beside you, as with 'here'; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -696,9 +703,16 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 	if resp.Error = s.refusal(name, args, w); resp.Error != nil {
 		return resp
 	}
+	if w.agent && s.rt != nil && name != "said" && name != "report" {
+		s.rt.DoesInTask(w.Caller, stepOf(name, args))
+	}
 	switch name {
 	case "projects", "pass_on", "new_project", "connect":
 		resp.Result, resp.Error = s.itselfDoes(name, args)
+	case "report":
+		resp.Result, resp.Error = s.reports(args, w)
+	case "propose_automation":
+		resp.Result, resp.Error = s.proposes(args, w)
 	case "spawn":
 		var a struct {
 			Name, Agent, Model, Team, Role, Cwd, Place string
@@ -1357,19 +1371,19 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "graph_explain: 'node' required"}
 			return resp
 		}
-		gp, gerr := s.graphPathForCaller(caller)
+		gp, of, gerr := s.graphPathForCaller(caller)
 		if gerr != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: gerr.Error()}
 			return resp
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), graphAnswer)
 		defer cancel()
-		out, err := graphify.New(s.rt.StateDir()).Explain(ctx, gp, a.Node)
+		out, err := s.graphs().Explain(ctx, gp, a.Node)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
-		resp.Result = map[string]any{"node": a.Node, "explanation": out}
+		resp.Result = map[string]any{"node": a.Node, "explanation": out, "graph": of}
 	case "graph_path":
 		var a struct {
 			From string `json:"from"`
@@ -1379,19 +1393,19 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "graph_path: 'from' and 'to' required"}
 			return resp
 		}
-		gp, gerr := s.graphPathForCaller(caller)
+		gp, of, gerr := s.graphPathForCaller(caller)
 		if gerr != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: gerr.Error()}
 			return resp
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), graphAnswer)
 		defer cancel()
-		out, err := graphify.New(s.rt.StateDir()).ShortestPath(ctx, gp, a.From, a.To)
+		out, err := s.graphs().ShortestPath(ctx, gp, a.From, a.To)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
 		}
-		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out}
+		resp.Result = map[string]any{"from": a.From, "to": a.To, "path": out, "graph": of}
 	case "remember":
 		resp.Result, resp.Error = s.rememberCall(args, w)
 	case "search", "fetch", "related":
@@ -1400,8 +1414,16 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result, resp.Error = s.ticketCall(name, args, w)
 	case "prove":
 		resp.Result, resp.Error = s.proveCall(args, w)
+	case "try":
+		resp.Result, resp.Error = s.tryCall(args, w)
+	case "change_checks":
+		resp.Result, resp.Error = s.checksCall(args, w)
+	case "merge":
+		resp.Result, resp.Error = s.mergeCall(args, w)
 	case "sprint":
 		resp.Result, resp.Error = s.sprintCall(args, w)
+	case "ask":
+		resp.Result, resp.Error = s.askCall(args, w)
 	case "project_ticket":
 		resp.Result, resp.Error = s.projectTicket(args, w)
 	case "hand_over", "take_over", "look_back":
@@ -1416,35 +1438,56 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 // returns the path to its code knowledge graph (#725). This is the per-agent
 // scoping primitive: an agent can only query the graph for the repo it is
 // assigned, because the path is derived from its own session — never an
-// arbitrary one. The error says why there is no graph (it builds asynchronously
-// on spawn).
-func (s *Server) graphPathForCaller(caller string) (string, error) {
+// arbitrary one. of says from when the graph is. The error says why there is none.
+// It is made beside the agents: nobody waits for it, and whoever asks has somebody
+// look whether it is still right.
+func (s *Server) graphPathForCaller(caller string) (path, of string, err error) {
 	if caller == "" {
-		return "", fmt.Errorf("graph query: no caller identity")
+		return "", "", fmt.Errorf("graph query: no caller identity")
 	}
 	_, info := s.rt.Get(caller)
 	if info == nil || info.Cwd == "" {
-		return "", fmt.Errorf("graph query: caller %q has no workspace", caller)
+		return "", "", fmt.Errorf("graph query: caller %q has no workspace", caller)
 	}
 	dir, err := s.rt.GraphFolder(info.Cwd)
 	if err != nil {
-		return "", fmt.Errorf("graph query: %w", err)
+		return "", "", fmt.Errorf("graph query: %w", err)
 	}
-	graphs := graphify.New(s.rt.StateDir())
-	gp := graphs.GraphPath(dir)
-	if _, err := os.Stat(gp); err == nil {
-		return gp, nil
-	}
-	why := graphs.WhyNot(dir)
+	graphs := s.graphs()
+	path = graphs.GraphPath(dir)
+	_, none := os.Stat(path)
 	switch {
-	case info.GraphifyDisabled:
-		return "", errors.New("graph query: the code graph was turned off when this agent was started")
-	case !graphs.Available():
-		return "", errors.New("graph query: graphify is not installed where Agenity runs, so there is no code graph")
-	case why != "":
-		return "", fmt.Errorf("graph query: there is no code graph: %s", why)
+	case none != nil && info.GraphifyDisabled:
+		return "", "", errors.New("graph query: the code graph was turned off when this agent was started")
+	case none != nil && !graphs.Available():
+		return "", "", errors.New("graph query: graphify is not installed where Agenity runs, so there is no code graph")
 	}
-	return "", errors.New("graph query: the code graph of this folder is being made, ask again in a minute")
+	why, at := graphs.WhyNot(dir), graphs.AsOf(dir)
+	how, runs := graphs.Progress(dir)
+	if !runs && !info.GraphifyDisabled && s.DrawMap != nil && graphs.Due(dir) {
+		go s.DrawMap(caller, info.Cwd)
+	}
+	switch {
+	case none == nil && why != "":
+		return path, fmt.Sprintf("of the files as they were on %s. It could not be renewed: %s", at.UTC().Format("2 January 15:04 UTC"), why), nil
+	case none == nil:
+		return path, "of the files as they were on " + at.UTC().Format("2 January 15:04 UTC"), nil
+	case runs:
+		return "", "", fmt.Errorf("graph query: the code graph of this folder is being made: %s. Go on without it, and ask again in some minutes", how)
+	case why != "":
+		return "", "", fmt.Errorf("graph query: there is no code graph: %s", why)
+	}
+	return "", "", errors.New("graph query: the code graph of this folder is being made. Go on without it, and ask again in some minutes")
+}
+
+// graphAnswer is how long an agent waits for one: graphify reads the whole graph for each.
+const graphAnswer = time.Minute
+
+func (s *Server) graphs() *graphify.Client {
+	if s.Graphs != nil {
+		return s.Graphs
+	}
+	return graphify.New(s.rt.StateDir())
 }
 
 // ownTeam is where an agent goes that the caller starts without naming a team: the

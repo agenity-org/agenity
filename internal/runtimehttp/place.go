@@ -26,7 +26,7 @@ type onPage struct {
 var inWords = map[string]string{
 	"home": "Home", "state": "State", "score": "State, what one of its scores is made of", "board": "Board", "ticket": "Board", "team": "Team", "agent": "the page of an agent", "watch": "terminals side by side",
 	"room": "the messages of the team", "library": "Library", "document": "Library, a document", "mine": "Library, what Agenity knows about them",
-	"own": "Library, what Agenity knows about them", "projects": "Projects", "more": "More", "settings": "Settings", "new": "New work",
+	"own": "Library, what Agenity knows about them", "projects": "Projects", "waits": "Who waits for whom", "more": "More", "settings": "Settings", "new": "New work",
 }
 
 // stands says in a word where a ticket is.
@@ -58,7 +58,7 @@ func (s *Server) inFront(ctx context.Context, p *onPage) string {
 		project = cmp.Or(one.Team, project)
 	}
 	clock := s.rt.PersonsClock(s.who(ctx))
-	if repo, names := s.repoOf(project); project != "" && len(names) > 0 {
+	if repo, names, _ := s.repoOf(project); project != "" && len(names) > 0 {
 		is.Project, is.Lead = project, s.resolveTeamLead(project)
 		if p.Ticket > 0 {
 			if slices.Contains(names, is.Agent) { // without a project each of them can have a repository of its own

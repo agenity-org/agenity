@@ -297,3 +297,25 @@ func TestFreeSwap(t *testing.T) {
 	group("swap.current", fmt.Sprint(100*mib))
 	swap(400)
 }
+
+// What works beside the agents gets what they do not come to: an agent that has just started
+// has not taken its memory yet.
+func TestWhatIsLeftBesideTheAgents(t *testing.T) {
+	p := newPlace(t)
+	r := p.daemon()
+	r.pace.grows = time.Hour
+	hasLeft(r, 3*ofClaude+spareMemory)
+	if left, known := r.MemoryLeft(); !known || left != 3*ofClaude {
+		t.Errorf("without agents %d are left, %v", left>>20, known)
+	}
+	p.start(r, SpawnSpec{Name: "first"})
+	if left, known := r.MemoryLeft(); !known || left != 2*ofClaude {
+		t.Errorf("beside an agent that has just started %d are left, %v", left>>20, known)
+	}
+	r.mu.Lock()
+	r.memory = func() memoryLeft { return memoryLeft{} }
+	r.mu.Unlock()
+	if _, known := r.MemoryLeft(); known {
+		t.Error("nobody can say it, and it is known")
+	}
+}

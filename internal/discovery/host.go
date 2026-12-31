@@ -38,7 +38,7 @@ var (
 // NewClient makes the client for the requests to a git host. They carry a token, so
 // it follows no answer that leads to another server.
 func NewClient() *http.Client {
-	return &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(next *http.Request, before []*http.Request) error {
+	return &http.Client{Timeout: 15 * time.Second, Transport: plainWay, CheckRedirect: func(next *http.Request, before []*http.Request) error {
 		from, to := before[0].URL, next.URL
 		same := from.Scheme == to.Scheme && from.Host == to.Host || from.Scheme == "http" && to.Scheme == "https" && from.Hostname() == to.Hostname()
 		if !same || len(before) >= 10 {
@@ -138,11 +138,13 @@ func Ask(ctx context.Context, kind Kind, method, address, token string, body io.
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	was := before(kind, req, token)
 	resp, err := NewClient().Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	was.or(resp)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		said, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		text := strings.TrimSpace(string(said))

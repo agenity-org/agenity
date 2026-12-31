@@ -44,7 +44,9 @@ type bench struct {
 	safety  *safety.Search         // see searches
 	browser *browsers.Kept         // see TestABrowserForTheChecks
 	later   atomic.Pointer[[]byte] // what osv.dev has for all kinds a day later
+	strict  bool                   // a change of the tests and of the check needs a yes. Most tests here push checks of their own
 	stop    func()
+	hands   *hand // see newTries
 }
 
 type crew struct {
@@ -224,8 +226,14 @@ func (b *bench) open() *Rounds {
 	if err != nil {
 		b.t.Fatal(err)
 	}
+	if b.hands != nil {
+		r.Hands = b.hands
+	}
 	if b.noWalls {
 		r.walls = func() Walls { return Walls{} }
+	}
+	if !b.strict {
+		r.needs = func(string, string, []Change) []Change { return nil }
 	}
 	b.rounds = r
 	if b.door != "" {

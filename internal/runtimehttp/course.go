@@ -76,15 +76,16 @@ func (s *Server) sprintsOf(ctx context.Context, repo string, now time.Time) (*bo
 	return &all, fmt.Sprintf("%x", sha256.Sum256(text))[:16], err
 }
 
-// repoOf is the repository of a project, "" when it has none, and the names of its agents.
-func (s *Server) repoOf(team string) (repo string, names []string) {
+// repoOf is the repository of a project, "" when it has none, and the names of its agents. The error says why
+// nobody can tell it now, and then nobody says that it has none.
+func (s *Server) repoOf(team string) (repo string, names []string, err error) {
 	for _, a := range s.rt.Raci(team).Who[1:] {
 		names = append(names, a.Name)
-		if is, runs := s.rt.Standing(a.Name); runs && repo == "" { // the lead is the first
-			repo = s.rt.TicketRepo(is)
+		if is, runs := s.rt.Standing(a.Name); runs && repo == "" && err == nil { // the lead is the first
+			repo, err = s.rt.WhichRepo(is)
 		}
 	}
-	return repo, names
+	return repo, names, err
 }
 
 // teamCourse answers GET /api/v1/teams/{name}/course: the project at every moment since its first
@@ -98,7 +99,7 @@ func (s *Server) repoOf(team string) (repo string, names []string) {
 // they get all of it. The sprints are in it when they are others than those that they have, and so are the scores, with the
 // days that they do not have.
 func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string) {
-	repo, names := s.repoOf(team)
+	repo, names, unknown := s.repoOf(team)
 	answer := struct {
 		Repo   string            `json:"repo,omitempty"`
 		Server string            `json:"server,omitempty"` // as a person calls it
@@ -115,6 +116,9 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		*ledger.State
 	}{Repo: repo, Cards: []card{}, Alone: []alone{}, Models: map[string]string{}}
 	if repo == "" {
+		if unknown != nil {
+			answer.Error = plain(unknown)
+		}
 		writePacked(w, r, answer)
 		return
 	}
@@ -194,7 +198,11 @@ func (s *Server) teamFlow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	repo, _ := s.repoOf(r.PathValue("name"))
+	repo, _, err := s.repoOf(r.PathValue("name"))
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": plain(err)})
+		return
+	}
 	if repo == "" || s.Scribe == nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "This project has no tickets, so it has no sprints."})
 		return

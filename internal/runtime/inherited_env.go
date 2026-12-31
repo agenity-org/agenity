@@ -15,8 +15,9 @@ import (
 // An agent can work on something that nobody trusts, and that environment can hold
 // the keys of a person. So an agent in a container gets only the names below, and
 // those in AGENITY_AGENT_ENV. Without containers the agent is the same user as the
-// daemon and can read its environment anyway; there only the daemon's own secrets
-// and the person's terminal are taken out.
+// daemon and works as the person does; there only the daemon's own secrets and the
+// person's terminal are taken out. An agent whose project has a login of its own at
+// GitHub gets nothing else that signs in there, in neither case (withoutGitHub).
 
 // daemonSecrets go to no agent, whatever AGENITY_AGENT_ENV says. The settings of
 // Agenity are there under both of its names, see internal/envalias.

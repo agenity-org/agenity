@@ -1,0 +1,523 @@
+{
+ "automations": [
+  {
+   "id": "auto-1",
+   "name": "Morning look",
+   "project": "https://git.example.org/crew/shop",
+   "owner": "",
+   "owner_name": "Ada",
+   "when": {
+    "clock": {
+     "at": "08:00",
+     "days": [
+      "mon",
+      "tue",
+      "wed",
+      "thu",
+      "fri"
+     ]
+    },
+    "zone": "Asia/Muscat"
+   },
+   "does": "Look which tickets wait for longer than two days, and tell the lead.",
+   "on": {},
+   "limits": {
+    "minutes": 10,
+    "tokens": 500000,
+    "usd": 0.5,
+    "day_tokens": 2000000,
+    "day_usd": 2
+   },
+   "active": true,
+   "made": "2026-12-30T08:00:00Z",
+   "since": "2026-12-30T08:00:00Z",
+   "day": {},
+   "starts": "every working day at 08:00",
+   "mine": true,
+   "works": true,
+   "today": {
+    "date": "2026-12-31",
+    "tokens": 115700
+   },
+   "runs": [
+    {
+     "id": "0193-1-5",
+     "automation": "auto-1",
+     "cause": "1 5",
+     "why": "every working day at 08:00",
+     "state": "runs",
+     "at": "2026-12-31T04:00:00Z",
+     "says": "",
+     "began": "2026-12-31T04:00:02Z",
+     "on": "Claude Code with Sonnet",
+     "tries": 1,
+     "tokens": 21400,
+     "steps": [
+      {
+       "at": "2026-12-31T04:00:20Z",
+       "what": "tickets"
+      },
+      {
+       "at": "2026-12-31T04:00:31Z",
+       "what": "ticket #12"
+      }
+     ]
+    },
+    {
+     "id": "0193-1-4",
+     "automation": "auto-1",
+     "cause": "1 4",
+     "why": "every working day at 08:00",
+     "state": "done",
+     "at": "2026-12-30T04:00:00Z",
+     "says": "Two tickets wait for longer than two days: #12 and #15.",
+     "began": "2026-12-30T04:00:02Z",
+     "ended": "2026-12-30T04:01:10Z",
+     "on": "Claude Code with Sonnet",
+     "tries": 1,
+     "tokens": 64200,
+     "result": {
+      "kind": "lead",
+      "text": "Two tickets wait for longer than two days: #12 and #15.",
+      "where": "told ann"
+     }
+    },
+    {
+     "id": "0193-1-3",
+     "automation": "auto-1",
+     "cause": "1 3",
+     "why": "every working day at 08:00",
+     "state": "done",
+     "at": "2026-12-29T04:00:00Z",
+     "says": "Nothing waits.",
+     "began": "2026-12-29T04:00:02Z",
+     "ended": "2026-12-29T04:00:40Z",
+     "on": "Claude Code with Sonnet",
+     "tries": 1,
+     "tokens": 30100,
+     "result": {
+      "kind": "nothing",
+      "text": "Nothing waits."
+     }
+    }
+   ],
+   "last": {
+    "id": "0193-1-5",
+    "automation": "auto-1",
+    "cause": "1 5",
+    "why": "every working day at 08:00",
+    "state": "runs",
+    "at": "2026-12-31T04:00:00Z",
+    "says": "",
+    "began": "2026-12-31T04:00:02Z",
+    "on": "Claude Code with Sonnet",
+    "tries": 1,
+    "tokens": 21400,
+    "steps": [
+     {
+      "at": "2026-12-31T04:00:20Z",
+      "what": "tickets"
+     },
+     {
+      "at": "2026-12-31T04:00:31Z",
+      "what": "ticket #12"
+     }
+    ]
+   },
+   "may": [
+    "lead"
+   ],
+   "next": "2027-01-01T04:00:00Z"
+  },
+  {
+   "id": "auto-2",
+   "name": "Sorts what comes in",
+   "project": "https://git.example.org/crew/shop",
+   "owner": "p-1",
+   "owner_name": "Grace",
+   "when": {
+    "event": "issue.opened",
+    "zone": "Asia/Muscat"
+   },
+   "does": "Read the issue. When it is a fault of ours that no ticket has, make one.",
+   "on": {},
+   "limits": {
+    "minutes": 10,
+    "tokens": 500000,
+    "usd": 0.5,
+    "day_tokens": 2000000,
+    "day_usd": 2
+   },
+   "active": true,
+   "made": "2026-12-30T08:00:00Z",
+   "since": "2026-12-30T08:00:00Z",
+   "day": {},
+   "starts": "somebody opens an issue at the Git server",
+   "mine": false,
+   "works": false,
+   "today": {
+    "date": "2026-12-31",
+    "tokens": 93000
+   },
+   "runs": [
+    {
+     "id": "0193-2-4",
+     "automation": "auto-2",
+     "cause": "2 4",
+     "why": "issue #41 was opened",
+     "state": "dropped",
+     "at": "2026-12-31T09:12:00Z",
+     "says": "Dropped: one run waited already.",
+     "ended": "2026-12-31T09:12:00Z"
+    },
+    {
+     "id": "0193-2-3",
+     "automation": "auto-2",
+     "cause": "2 3",
+     "why": "issue #40 was opened",
+     "state": "waits",
+     "at": "2026-12-31T09:11:00Z",
+     "says": "It waits: no subscription of its owner has room now"
+    },
+    {
+     "id": "0193-2-2",
+     "automation": "auto-2",
+     "cause": "2 2",
+     "why": "issue #39 was opened",
+     "state": "said",
+     "at": "2026-12-31T09:10:00Z",
+     "says": "The order page is slow on a phone.",
+     "began": "2026-12-31T09:10:02Z",
+     "ended": "2026-12-31T09:10:50Z",
+     "on": "Codex with GPT-6.3 Astra",
+     "tries": 1,
+     "tokens": 41000,
+     "result": {
+      "kind": "ticket",
+      "title": "The order page is slow on a phone",
+      "text": "It takes nine seconds."
+     }
+    },
+    {
+     "id": "0193-2-1",
+     "automation": "auto-2",
+     "cause": "2 1",
+     "why": "issue #38 was opened",
+     "state": "done",
+     "at": "2026-12-31T07:30:00Z",
+     "says": "Ticket #57: The menu lacks prices",
+     "began": "2026-12-31T07:30:02Z",
+     "ended": "2026-12-31T07:31:20Z",
+     "on": "Codex with GPT-6.3 Astra",
+     "tries": 1,
+     "tokens": 52000,
+     "result": {
+      "kind": "ticket",
+      "title": "The menu lacks prices",
+      "text": "Three of the breads have none.",
+      "ticket": 57,
+      "where": "ticket #57",
+      "link": "https://git.example.org/crew/shop/issues/57"
+     }
+    }
+   ],
+   "last": {
+    "id": "0193-2-4",
+    "automation": "auto-2",
+    "cause": "2 4",
+    "why": "issue #41 was opened",
+    "state": "dropped",
+    "at": "2026-12-31T09:12:00Z",
+    "says": "Dropped: one run waited already.",
+    "ended": "2026-12-31T09:12:00Z"
+   },
+   "may": [
+    "ticket"
+   ]
+  },
+  {
+   "id": "auto-3",
+   "name": "Why is it red",
+   "project": "https://git.example.org/crew/shop",
+   "owner": "",
+   "owner_name": "Ada",
+   "when": {
+    "event": "round.red",
+    "zone": "Asia/Muscat"
+   },
+   "does": "Say in one page why, and since which ticket.",
+   "on": {},
+   "limits": {
+    "minutes": 10,
+    "tokens": 500000,
+    "usd": 0.5,
+    "day_tokens": 2000000,
+    "day_usd": 2
+   },
+   "active": false,
+   "made": "2026-12-30T08:00:00Z",
+   "since": "2026-12-30T08:00:00Z",
+   "day": {},
+   "starts": "the checks are red on the main branch",
+   "mine": true,
+   "works": false,
+   "today": {
+    "date": "2026-12-31",
+    "tokens": 202000
+   },
+   "runs": [
+    {
+     "id": "0193-3-3",
+     "automation": "auto-3",
+     "cause": "3 3",
+     "why": "the checks are red on the main branch",
+     "state": "failed",
+     "at": "2026-12-31T06:00:00Z",
+     "says": "It was not done after 10 minutes.",
+     "began": "2026-12-31T06:00:01Z",
+     "ended": "2026-12-31T06:10:01Z",
+     "on": "OpenCode with GLM-5.4",
+     "tries": 1,
+     "tokens": 190000
+    },
+    {
+     "id": "0193-3-2",
+     "automation": "auto-3",
+     "cause": "3 2",
+     "why": "a person started it",
+     "state": "stopped",
+     "at": "2026-12-30T12:00:00Z",
+     "says": "Stopped: a person stopped it.",
+     "began": "2026-12-30T12:00:01Z",
+     "ended": "2026-12-30T12:02:00Z",
+     "on": "OpenCode with GLM-5.4",
+     "tries": 1,
+     "tokens": 12000
+    }
+   ],
+   "last": {
+    "id": "0193-3-3",
+    "automation": "auto-3",
+    "cause": "3 3",
+    "why": "the checks are red on the main branch",
+    "state": "failed",
+    "at": "2026-12-31T06:00:00Z",
+    "says": "It was not done after 10 minutes.",
+    "began": "2026-12-31T06:00:01Z",
+    "ended": "2026-12-31T06:10:01Z",
+    "on": "OpenCode with GLM-5.4",
+    "tries": 1,
+    "tokens": 190000
+   },
+   "may": [
+    "page"
+   ],
+   "off": "It failed 3 times in a row. The last time: It was not done after 10 minutes.",
+   "fails": 3
+  },
+  {
+   "id": "auto-5",
+   "name": "Asks the cluster",
+   "project": "https://git.example.org/crew/shop",
+   "owner": "",
+   "owner_name": "Ada",
+   "when": {
+    "call": true,
+    "zone": "Asia/Muscat"
+   },
+   "does": "Say what the alarm means for this project.",
+   "on": {
+    "agent": {
+     "card": "http://kagent.example/agents/team/reader",
+     "name": "reader"
+    }
+   },
+   "limits": {
+    "minutes": 10,
+    "tokens": 500000,
+    "usd": 0.5,
+    "day_tokens": 2000000,
+    "day_usd": 2
+   },
+   "active": true,
+   "made": "2026-12-30T08:00:00Z",
+   "since": "2026-12-30T08:00:00Z",
+   "day": {},
+   "starts": "a call to its address",
+   "mine": true,
+   "works": false,
+   "today": {
+    "date": "2026-12-31",
+    "tokens": 0
+   },
+   "runs": [
+    {
+     "id": "0193-5-1",
+     "automation": "auto-5",
+     "cause": "5 1",
+     "why": "a call to its address",
+     "state": "done",
+     "at": "2026-12-31T05:20:00Z",
+     "says": "The disk of the search is full since 05:10.",
+     "began": "2026-12-31T05:20:01Z",
+     "ended": "2026-12-31T05:20:40Z",
+     "on": "reader over A2A",
+     "tries": 1,
+     "task": "task-1",
+     "result": {
+      "kind": "lead",
+      "text": "The disk of the search is full since 05:10.",
+      "where": "told ann"
+     },
+     "steps": [
+      {
+       "at": "2026-12-31T05:20:02Z",
+       "what": "gave it the task task-1"
+      }
+     ]
+    }
+   ],
+   "last": {
+    "id": "0193-5-1",
+    "automation": "auto-5",
+    "cause": "5 1",
+    "why": "a call to its address",
+    "state": "done",
+    "at": "2026-12-31T05:20:00Z",
+    "says": "The disk of the search is full since 05:10.",
+    "began": "2026-12-31T05:20:01Z",
+    "ended": "2026-12-31T05:20:40Z",
+    "on": "reader over A2A",
+    "tries": 1,
+    "task": "task-1",
+    "result": {
+     "kind": "lead",
+     "text": "The disk of the search is full since 05:10.",
+     "where": "told ann"
+    },
+    "steps": [
+     {
+      "at": "2026-12-31T05:20:02Z",
+      "what": "gave it the task task-1"
+     }
+    ]
+   },
+   "may": [
+    "lead"
+   ],
+   "agent_key": true,
+   "call": {
+    "path": "/api/v1/automations/auto-5/call",
+    "a2a": "/a2a/automations/auto-5",
+    "secret": true
+   }
+  },
+  {
+   "id": "auto-4",
+   "name": "Week in words",
+   "project": "https://git.example.org/crew/shop",
+   "owner": "",
+   "owner_name": "",
+   "when": {
+    "clock": {
+     "at": "17:00",
+     "days": [
+      "fri"
+     ]
+    },
+    "zone": "Asia/Muscat"
+   },
+   "does": "Write what was proven this week.",
+   "on": {},
+   "limits": {
+    "minutes": 10,
+    "tokens": 500000,
+    "usd": 0.5,
+    "day_tokens": 2000000,
+    "day_usd": 2
+   },
+   "active": false,
+   "made": "2026-12-30T08:00:00Z",
+   "since": "2026-12-30T08:00:00Z",
+   "day": {},
+   "starts": "every Friday at 17:00",
+   "mine": true,
+   "works": false,
+   "today": {
+    "date": "2026-12-31",
+    "tokens": 0
+   },
+   "runs": [],
+   "may": [
+    "page"
+   ],
+   "proposed": "ann"
+  }
+ ],
+ "choices": {
+  "models": [
+   {
+    "program": "claude-code",
+    "model": "claude-sonnet-5-6",
+    "name": "Sonnet 5.6",
+    "runs": "Claude Code",
+    "from": "Claude"
+   },
+   {
+    "program": "opencode",
+    "model": "house/small",
+    "name": "Small",
+    "runs": "OpenCode",
+    "from": "House",
+    "paid": true
+   }
+  ],
+  "events": [
+   {
+    "event": "ticket.made",
+    "words": "a ticket is made"
+   },
+   {
+    "event": "ticket.merged",
+    "words": "a ticket is merged"
+   },
+   {
+    "event": "ticket.proven",
+    "words": "a ticket is proven"
+   },
+   {
+    "event": "ticket.waits",
+    "words": "nothing has happened at a ticket for two days"
+   },
+   {
+    "event": "round.red",
+    "words": "the checks are red on the main branch"
+   },
+   {
+    "event": "plan.nearly_used",
+    "words": "a plan is nearly used up"
+   },
+   {
+    "event": "issue.opened",
+    "words": "somebody opens an issue at the Git server"
+   },
+   {
+    "event": "pull.opened",
+    "words": "somebody opens a pull request at the Git server"
+   }
+  ],
+  "may": [
+   "ticket",
+   "page",
+   "lead",
+   "question"
+  ],
+  "limits": {
+   "minutes": 10,
+   "tokens": 500000,
+   "usd": 0.5,
+   "day_tokens": 2000000,
+   "day_usd": 2
+  }
+ }
+}

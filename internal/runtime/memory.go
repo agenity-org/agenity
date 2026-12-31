@@ -238,6 +238,21 @@ func (r *Runtime) memoryNow() memoryLeft {
 	return m
 }
 
+// MemoryLeft is how much something beside the agents can take for some minutes, without what they
+// still come to. known is false where nobody can say it.
+func (r *Runtime) MemoryLeft() (bytes int64, known bool) {
+	m := r.memoryNow()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.memory == nil && !r.sharedHome() { // it works in the daemon's container, wherever the agents are
+		m = freeMemory("/", true)
+	}
+	if no := r.noMemoryLocked(m, "", 1<<20, nil); no != nil { // nowhere is room for so many, so it counts
+		return no.Left, true
+	}
+	return m.free - spareMemory, m.known // nobody runs
+}
+
 // SetFreeMemoryForTest says how much is free, and how much fits on the disk, instead of a look.
 func (r *Runtime) SetFreeMemoryForTest(free, swap int64) {
 	r.mu.Lock()

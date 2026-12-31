@@ -205,6 +205,10 @@ func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, e
 		if k == "" {
 			return "", "", fmt.Errorf("provider kind %q has no discovery backend", p.Kind)
 		}
+		if p.Short != nil {
+			s.discovery.RegisterFor(tokenID, appRepositories{s.rt.StateDir(), p.ID})
+			return k, "none is needed", nil
+		}
 		if err := p.Fresh(s.rt.StateDir()); err != nil {
 			return "", "", err
 		}

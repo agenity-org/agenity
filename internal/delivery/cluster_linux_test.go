@@ -438,7 +438,7 @@ func TestTheSizeOfABoxInACluster(t *testing.T) {
 	b.inCluster()
 	r := b.open()
 	w := r.findPlace(t.Context())
-	if w.Place != InBox || w.Kind != InCluster || w.Limits != (Limits{MemoryMiB: 4096, DiskMiB: 10240, AtOnce: 2}) || w.Cores != 4 || w.Most != 8192 || w.MostDisk != 10240 {
+	if w.Place != InBox || w.Kind != InCluster || w.Limits != (Limits{MemoryMiB: 4096, DiskMiB: 10240, AtOnce: 2, Tries: 4}) || w.Cores != 4 || w.Most != 8192 || w.MostDisk != 10240 {
 		t.Errorf("%+v", w)
 	}
 	if w.Words != "Each check runs "+inTheCluster+"." {

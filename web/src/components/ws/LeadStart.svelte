@@ -199,6 +199,7 @@
         const { repo } = await ask('/repositories', 'POST', { account, name, private: closed });
         return { account, on, name, full_name: repo.full_name, clone_url: repo.clone_url };
       } catch (e) {
+        if (git.accounts.find((a) => a.id === account).app) picks = true; // it says where the project is made
         if (e.status !== 409 || typed.trim() || n > 8) throw e;
       }
     }

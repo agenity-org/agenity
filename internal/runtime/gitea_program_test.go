@@ -4,12 +4,16 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
 
 const standInToken = "0123456789abcdef0123456789abcdef01234567"
@@ -46,6 +50,13 @@ func TestStandInGitea(t *testing.T) {
 		note("user", "agenity")
 	case does == "generate-access-token":
 		fmt.Println(standInToken)
+	case strings.Join(args, " ") == "manager shutdown":
+		b, _ := os.ReadFile(filepath.Join(dir, "process"))
+		pid, _ := strconv.Atoi(string(b))
+		if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
 	}
 	if args[0] != "web" {
 		os.Exit(0)
@@ -58,15 +69,27 @@ func TestStandInGitea(t *testing.T) {
 	for is("slow") {
 		time.Sleep(10 * time.Millisecond)
 	}
+	_ = os.WriteFile(filepath.Join(dir, "process"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	server := giteatest.Open(filepath.Join(dir, "gitea.json"), giteaOwner, standInToken)
 	err = http.ListenAndServe(strings.TrimPrefix(address, "http://"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if user, word, _ := r.BasicAuth(); user != giteaOwner || word != standInToken {
-			w.WriteHeader(http.StatusUnauthorized)
-		} else if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/repos") {
 			note("repositories", r.URL.Path)
-			w.WriteHeader(http.StatusCreated)
 		}
+		if name, ok := strings.CutPrefix(r.URL.Path, "/assets/"); ok {
+			http.ServeFile(w, r, filepath.Join(dir, "custom", "public", "assets", filepath.Base(name)))
+			return
+		}
+		server.ServeHTTP(w, r)
 	}))
-	fmt.Println(err)
+	// Gitea does not end when another program has its port, only when it is told to.
+	fmt.Println("2026/12/31 10:00:00 cmd/web.go:388:listen() [E] Failed to start server:", err)
+	told := make(chan os.Signal, 1)
+	signal.Notify(told, syscall.SIGTERM)
+	select {
+	case <-told:
+	case <-time.After(time.Minute):
+	}
+	fmt.Println("[no logger writer]: PID: 7. Background context for manager closed - context canceled - Shutting down.")
 	os.Exit(1)
 }
 
@@ -169,6 +192,82 @@ func TestBuiltInGitComesBackByItself(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("it was killed and stays away")
 		}
+	}
+}
+
+// On a small computer, and with new tables after an update, the first answer can take longer than anybody
+// waits for it. The server is left to it, whoever asks meanwhile and as often as they ask.
+func TestBuiltInGitThatStartsSlowly(t *testing.T) {
+	r := withStandInGitea(t)
+	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	starts, hangs := giteaStarts, giteaHangs
+	t.Cleanup(func() { r.endBuiltInGit(); giteaStarts, giteaHangs = starts, hangs })
+	r.endBuiltInGit()
+	giteaStarts = time.Second
+	stands := make(chan struct{}, 10)
+	OnBuiltInGit(func() { stands <- struct{}{} })
+	t.Cleanup(func() { OnBuiltInGit(func() {}) })
+	dir := filepath.Join(r.stateDir, "built-in-git")
+	begun := func() int { b, _ := os.ReadFile(filepath.Join(dir, "calls")); return strings.Count(string(b), "web") }
+	slowly := func(on bool) {
+		t.Helper()
+		if on {
+			put(t, filepath.Join(dir, "slow"), "")
+		} else if err := os.Remove(filepath.Join(dir, "slow")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waits := func(n int) {
+		t.Helper()
+		for range 3 {
+			_, err := EnsureEmbeddedGitea(r.stateDir, "shop")
+			if err == nil || !strings.Contains(err.Error(), "is still starting") {
+				t.Errorf("who needs it hears %v", err)
+			}
+		}
+		if begun() != n || !BuiltInGitStarts(info.CloneURLBase) || BuiltInGitTrouble(r.stateDir, info.CloneURLBase) != "" {
+			t.Errorf("it was started %d times, want %d, and a person reads %q", begun(), n, BuiltInGitSilent(info.CloneURLBase))
+		}
+	}
+	comes := func(when string, n int) {
+		t.Helper()
+		slowly(false)
+		select {
+		case <-stands:
+		case <-time.After(3 * giteaFirstPause):
+			t.Fatalf("nobody hears that it stands %s", when)
+		}
+		if !info.answers() || begun() != n {
+			t.Errorf("%s it was started %d times, want %d", when, begun(), n)
+		}
+	}
+
+	slowly(true)
+	other := somebodyAt(t, info.CloneURLBase, http.StatusOK) // it is not the server, whatever it says
+	r.StartBuiltInGit(false)
+	waits(2)
+	other.leaves()
+	comes("after the start of Agenity", 2)
+
+	// The same when it ends by itself, and nobody else asks for it.
+	slowly(true)
+	giteaMu.Lock()
+	run := giteaRun
+	giteaMu.Unlock()
+	_ = syscall.Kill(-run.cmd.Process.Pid, syscall.SIGKILL)
+	<-run.ended
+	for end := time.Now().Add(3 * giteaFirstPause); begun() < 3 && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	}
+	time.Sleep(2 * giteaStarts)
+	comes("after it has ended", 3)
+
+	// One that has never answered after a long time does not start, and gets another try.
+	slowly(true)
+	r.endBuiltInGit()
+	waits(4)
+	giteaHangs = 0
+	if _, err := EnsureEmbeddedGitea(r.stateDir, "shop"); err == nil || begun() != 5 {
+		t.Errorf("one that hangs was started %d times: %v", begun(), err)
 	}
 }
 

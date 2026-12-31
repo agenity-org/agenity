@@ -39,6 +39,7 @@ families of letters are 67 MB packed and 227 MB unpacked on Ubuntu 22.04. More t
 
 **4. Each check and each walk gets a display of its own**, when the project names Playwright. Xvfb runs in a second box, with a key that only this step has, listens on no port, and
 ends with the step. It is never the display of a person.
+The new tests that run alone ([0049](0049-no-agent-weakens-its-own-judge.md), 4) get one too: without it a browser test is red whatever the program does, and would count as one that notices a fault.
 
 **5. Sockets between the programs of one box work, and none leads out.** Chromium needs one for itself and one to the display. The filter hands `socket`, `bind`, `listen` and
 `connect` to the half of the box that has no foreign code in it (seccomp user notification, Linux 5.14). For a Unix socket that half does the call itself:

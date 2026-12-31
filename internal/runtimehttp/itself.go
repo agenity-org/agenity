@@ -340,11 +340,11 @@ func (s *Server) readsTickets(ctx context.Context, all []itsProject, look itsLoo
 			if _, there := agents[team]; !there {
 				team = "" // they have no project
 			}
-			if repo := s.repoOfProject(agents[team], all[i].Lead); repo != "" && i < most {
+			if repo, unknown := s.repoOfProject(agents[team], all[i].Lead); repo != "" && i < most {
 				known, _ := s.Scribe.Known(ctx, repo, false, time.Now())
 				all[i].Tickets, all[i].NotRead = ticketsIn(ctx, s.rt, repo, known.Course, look.when)
 			} else {
-				all[i].NotRead = repo != ""
+				all[i].NotRead = repo != "" || unknown != nil
 			}
 		})
 	}
@@ -761,7 +761,7 @@ func (s *Server) accountAt(named, usual string) (id string, err error) {
 	}
 	for _, p := range accounts {
 		at, err := url.Parse(discovery.Home(discovery.Kind(p.Kind), p.RepoURL))
-		if err != nil || p.Token == "" || !strings.EqualFold(host, at.Host) && !strings.EqualFold(host, gitHostName(p.Kind)) {
+		if err != nil || !p.Connected() || !strings.EqualFold(host, at.Host) && !strings.EqualFold(host, gitHostName(p.Kind)) {
 			continue
 		}
 		if id == "" || p.ID == usual {
@@ -822,10 +822,16 @@ func (s *Server) existing(account, named string) (id, address, fullName string, 
 	}
 	for _, p := range accounts {
 		at, err := url.Parse(discovery.Home(discovery.Kind(p.Kind), p.RepoURL))
-		if err != nil || p.Token == "" || host == "" && p.ID != account || host != "" && !strings.EqualFold(host, at.Host) {
+		if err != nil || !p.Connected() || host == "" && p.ID != account || host != "" && !strings.EqualFold(host, at.Host) {
 			continue
 		}
 		at.User, at.Path = nil, strings.TrimRight(at.Path, "/")+"/"+named+".git"
+		if p.Short != nil && !p.Short.Reaches(at.String()) {
+			if host != "" { // another account at this server may
+				continue
+			}
+			return "", "", "", fmt.Errorf("Agenity does not reach %s on the account %s. The person lets it in under More, Accounts", named, p.Name())
+		}
 		return p.ID, at.String(), named, nil
 	}
 	return "", "", "", noAccountAt(cmp.Or(host, "that server"))

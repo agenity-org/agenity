@@ -59,7 +59,7 @@ func (r *Rounds) counts(ctx context.Context, repo safety.Repo, base, tree string
 	var places []string
 	for _, f := range files {
 		n.ours[f.Path] = true
-		n.tests = n.tests || safety.IsOurs(f.Path) && isATest.MatchString(f.Path)
+		n.tests = n.tests || safety.IsOurs(f.Path) && (isTest(f.Path) || otherTests.MatchString(f.Path))
 		n.linter = n.linter || linterFile.MatchString(f.Path)
 		if dir := path.Dir(f.Path); slices.Contains(quality.Manifests, path.Base(f.Path)) && safety.IsOurs(f.Path) && !slices.Contains(places, dir) {
 			places = append(places, dir)
@@ -90,8 +90,8 @@ func (r *Rounds) counts(ctx context.Context, repo safety.Repo, base, tree string
 	return n
 }
 
-// isATest are files with tests. A folder of that name can have others.
-var isATest = regexp.MustCompile(`_test\.(go|py|rs|js|ts)$|\.(test|spec|cy)\.[cm]?[jt]sx?$|(^|/)test_[^/]*\.py$`)
+// otherTests are files with tests that isTest does not know, because no round runs their tests one by one. A folder of that name can have others.
+var otherTests = regexp.MustCompile(`_test\.(rs|js|ts)$|\.cy\.[cm]?[jt]sx?$`)
 
 // hears keeps what a step has written.
 func (n *notes) hears(step, said string, e ending, err error) {

@@ -24,6 +24,7 @@ type ItselfOption struct {
 	Chosen  bool    `json:"chosen,omitempty"`    // by the person, or by nobody and it is the usual one
 	Untried bool    `json:"untried,omitempty"`   // nobody has put it to the questions of docs/adr/0019 yet
 	Cost    float64 `json:"about_usd,omitempty"` // of one answer, about. 0: the register has no price, or there is a subscription
+	paid    bool    // by use, though a program runs it, see speakersAnd
 }
 
 // PaidByUse says whether each of its answers costs something.
@@ -71,18 +72,21 @@ func (r *Runtime) ItselfOptions(person string) (all []ItselfOption) {
 // speakers are the models on which a program runs that Agenity itself can be: those of the
 // subscriptions, and those that Claude Code brings from a source that is paid by use. Any other one of
 // that kind needs no program, see paidSpeakers.
-func (c Choices) speakers() (all []ItselfOption) {
+func (c Choices) speakers() []ItselfOption { return c.speakersAnd(false) }
+
+// speakersAnd are those, and with paid also every other model on which such a program runs here.
+func (c Choices) speakersAnd(paid bool) (all []ItselfOption) {
 	for _, p := range c.Programs {
 		if !p.Installed || p.Hidden || !register.IsClaude(p.ID) && !p.held {
 			continue
 		}
 		for _, s := range c.Providers {
 			via := p.Providers[s.ID]
-			if via == "" || len(s.Accounts) == 0 || s.Plan == nil && p.held {
+			if via == "" || len(s.Accounts) == 0 || s.Plan == nil && p.held && !paid {
 				continue
 			}
 			for _, m := range s.Models {
-				all = append(all, ItselfOption{Choice: Choice{p.ID, modelFor(via, s.ID, m.ID)}, Name: m.Name, Runs: cmp.Or(p.Name, p.ID), From: cmp.Or(s.Name, s.ID), Untried: !m.Tried})
+				all = append(all, ItselfOption{Choice: Choice{p.ID, modelFor(via, s.ID, m.ID)}, Name: m.Name, Runs: cmp.Or(p.Name, p.ID), From: cmp.Or(s.Name, s.ID), Untried: !m.Tried, paid: s.Plan == nil && s.Account != claudeAccountKind})
 			}
 		}
 	}

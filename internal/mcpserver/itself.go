@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -87,9 +88,12 @@ func onlyItself(tool string) bool {
 func notItsTool(tool string, w who, me runtime.Standing) string {
 	itself := w.agent && me.Itself()
 	switch {
-	case w.agent && me.Sits() && tool != "said":
+	case w.agent && me.Sits() && tool != "said" && !slices.Contains(me.Tools(), tool):
+		if len(me.Tools()) > 0 {
+			return "you have only the tools " + strings.Join(me.Tools(), ", ") + " here"
+		}
 		return "you have no tools here. Answer in words"
-	case onlyItself(tool) && !itself:
+	case onlyItself(tool) && !itself, tool == "report" && !itself && !(w.agent && me.Sits()):
 		return "unknown tool: " + tool
 	case itself && !onlyItself(tool) && tool != "said":
 		return "Agenity itself has only the tools projects, pass_on, new_project and connect"

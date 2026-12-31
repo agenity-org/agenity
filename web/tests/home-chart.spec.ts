@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { courseOf, datedOf, long, nowOf } from './courses';
 import { paleTexts } from './contrast';
+import { WORK, speedOf } from './speed';
 import { bar, go } from './page';
 
 let api: StandIn;
@@ -147,24 +148,15 @@ test('with 500 tickets and 50,000 events on a phone four times slower Home moves
   test.setTimeout(120_000);
   api.course.shop = long(50_000, 500, NOW);
   const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
-  const page = await context.newPage(), cdp = await context.newCDPSession(page);
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const page = await context.newPage(), speed = await speedOf(page);
+  await speed.cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await open(page);
   await expect(hero(page).getByRole('heading')).toContainText('points proven', { timeout: 20_000 });
-  const box = (await hero(page).getByRole('img').boundingBox())!, y = box.y + box.height / 2;
-  const pictures = page.evaluate(() => new Promise<number[]>((done) => { const all: number[] = []; let before = performance.now(); const tick = (t: number) => { all.push(t - before); before = t; if (all.length < 240) requestAnimationFrame(tick); else done(all.slice(5)); }; requestAnimationFrame(tick); }));
-  const touch = (type: string, x: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] } as any);
-  await touch('touchStart', box.x + 260);
-  let on = true, n = 0;
-  const moves = (async () => { while (on) { n++; await touch('touchMove', box.x + 150 + 110 * Math.cos(n / 25)); } await touch('touchEnd', 0); })();
-  const all = await pictures;
-  on = false;
-  await moves;
+  const drag = await speed.finger(hero(page).getByRole('img'));
   await context.close();
-  all.sort((a, b) => a - b);
-  const second = Math.round((1000 * all.length) / all.reduce((a, b) => a + b, 0));
-  console.log(`MEASURED ${JSON.stringify({ home_with_the_chart: second, slowest_of_20: Math.round(all[Math.floor(all.length * 0.95)]) })}`);
-  expect(second, 'pictures in a second').toBeGreaterThan(30); // 62 where it was measured; a chart that is drawn anew with each answer has 20
+  console.log(`MEASURED ${JSON.stringify({ home_with_the_chart: drag })}`);
+  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5 * WORK); // 3 to 4.5; 6 to 6.8 with a chart that is drawn a second time with each step
+  expect(drag.longer, 'the time for a picture then').toBeLessThan(2.5 * WORK); // 1 to 2; a chart that is drawn anew with each answer has 3
 });
 
 // Above all projects each has the line of its own picture, in small.

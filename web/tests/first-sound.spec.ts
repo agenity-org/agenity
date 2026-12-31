@@ -54,36 +54,49 @@ function speaks(how: How | ((call: number) => How)) {
   };
 }
 
+/** What a person hears: the samples in blocks of 2048 and the time of each by the clock of the sound, and the parts that the page has placed. */
+type Tape = { parts: Float32Array[]; at: number[]; placed: { source: unknown; at: number; late: number }[]; rate: number; from: number };
 /** Opens a live conversation, with a tape on what the page plays. */
 async function opens(page: Page) {
   await withVoice(page);
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream;
-    const w = window as any, connect = AudioNode.prototype.connect as any, tapes = new WeakMap<BaseAudioContext, GainNode>();
+    const w = window as any, connect = AudioNode.prototype.connect as any, tapes = new WeakMap<BaseAudioContext, { into: GainNode; mine: Tape }>();
     const code = `registerProcessor("tape", class extends AudioWorkletProcessor {
-      all = new Float32Array(2048); n = 0;
-      process([input]) { this.all.set(input[0] ?? new Float32Array(128), this.n); this.n += 128;
-        if (this.n === 2048) { this.port.postMessage({ all: this.all.slice() }); this.n = 0; } return true; } });`;
+      all = new Float32Array(2048); n = 0; at = 0; // its clock is now and then 128 samples behind for a moment, never ahead
+      process([input]) { this.at = Math.max(this.n && this.at, currentFrame - this.n); this.all.set(input[0] ?? new Float32Array(128), this.n); this.n += 128;
+        if (this.n === 2048) { this.port.postMessage({ all: this.all.slice(), at: this.at }); this.n = 0; } return true; } });`;
     w.tapes = []; // one for each context: the microphone has its own
     const Real = AudioContext;
     w.AudioContext = class extends Real {
       constructor(...a: any[]) {
         super(...a);
         const into = this.createGain();
-        tapes.set(this, into);
+        const mine: Tape = { parts: [], at: [], placed: [], rate: this.sampleRate, from: Infinity };
+        tapes.set(this, { into, mine });
         this.audioWorklet?.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))).then(() => {
           const tape = new AudioWorkletNode(this, "tape", { channelCount: 1, channelCountMode: "explicit" });
-          const mine = { parts: [] as Float32Array[], rate: this.sampleRate, from: Infinity };
           w.tapes.push(mine);
           // from: when the first sample was heard, by the clock. A message can come late, never early.
-          tape.port.onmessage = ({ data }) => { mine.parts.push(data.all); mine.from = Math.min(mine.from, Date.now() - (mine.parts.length * 2048 * 1000) / mine.rate); };
+          tape.port.onmessage = ({ data }) => { mine.parts.push(data.all); mine.at.push(data.at); mine.from = Math.min(mine.from, Date.now() - (mine.parts.length * 2048 * 1000) / mine.rate); };
           connect.call(into, tape); connect.call(tape, this.destination);
         });
       }
     };
     (AudioNode.prototype as any).connect = function (to: any, ...more: any[]) {
-      if (to instanceof AudioDestinationNode && tapes.has(this.context)) connect.call(this, tapes.get(this.context));
+      if (to instanceof AudioDestinationNode && tapes.has(this.context)) connect.call(this, tapes.get(this.context)!.into);
       return connect.call(this, to, ...more);
+    };
+    // Where the page places each part, and how late it can have been with that. One that it takes back is no part.
+    const player = AudioBufferSourceNode.prototype as any, { start, stop } = player;
+    player.start = function (when = 0, ...more: any[]) {
+      start.call(this, when, ...more);
+      tapes.get(this.context)?.mine.placed.push({ source: this, at: Math.round(when * this.context.sampleRate), late: Math.round((this.context.currentTime - when) * this.context.sampleRate) });
+    };
+    player.stop = function (...a: any[]) {
+      const mine = tapes.get(this.context)?.mine;
+      if (mine) mine.placed = mine.placed.filter((p) => p.source !== this);
+      return stop.apply(this, a);
     };
   });
   await page.goto(api.url + "/app/#chat");
@@ -98,22 +111,28 @@ const read = (page: Page) => page.evaluate(() => (window as any).read);
 /** Agenity answers. Returns when, on the clock. */
 const answers = (body: string) => { api.messages.push({ id: "a" + body, author: "Agenity", body, created_at: new Date().toISOString() } as any); api.news(); return Date.now(); };
 
-/** What a person has heard: from when to when on the clock, the holes in it in seconds, the hardest click, and how loud each tenth of a second was. */
+/** What a person has heard: from when to when on the clock, the holes in it in seconds, the hardest click and where it lies, and how loud each tenth of a second was. */
 async function heard(page: Page) {
   await page.waitForTimeout(150); // the last of it comes to the tape
-  const tapes = await page.evaluate(() => (window as any).tapes.map((t: any) => ({ all: t.parts.flatMap((p: Float32Array) => [...p]) as number[], rate: t.rate as number, began: t.from as number })));
-  const { all, rate, began } = tapes.find((t: any) => t.all.some((v: number) => Math.abs(v) > 0.005));
+  const tapes = await page.evaluate(() => ((window as any).tapes as Tape[]).map((t) => ({ all: t.parts.flatMap((p) => [...p]), rate: t.rate, began: t.from, at: t.at, placed: t.placed.map(({ at, late }) => ({ at, late })) })));
+  const { all, rate, began, at, placed } = tapes.find((t) => t.all.some((v) => Math.abs(v) > 0.005))!;
   const from = all.findIndex((v) => Math.abs(v) > 0.005), to = all.findLastIndex((v) => Math.abs(v) > 0.005);
+  const lost = at.flatMap((v, i) => (i * 2048 > from && i * 2048 <= to && v !== at[i - 1] + 2048 ? [`${v - at[i - 1] - 2048} samples before ${((i * 2048 - from) / rate).toFixed(3)} s`] : []));
+  expect(lost, "the tape has every sample of the sound, or it hears clicks that nobody else does").toEqual([]);
   const holes: number[] = [];
-  let click = 0, quiet = 0;
+  let click = 0, hardest = from, quiet = 0;
   const turn = 2 * Math.cos((2 * Math.PI * TONE) / rate), edge = Math.round(rate * 0.012);
   for (let i = from; i <= to; i++) {
     if (Math.abs(all[i]) > 0.002) { if (quiet > rate * 0.003) holes.push(quiet / rate); quiet = 0; } else quiet++;
-    if (i > from + edge && i < to - edge) click = Math.max(click, Math.abs(all[i + 1] - turn * all[i] + all[i - 1])); // 0 in a tone that nothing disturbs
+    const off = i > from + edge && i < to - edge ? Math.abs(all[i + 1] - turn * all[i] + all[i - 1]) : 0; // 0 in a tone that nothing disturbs
+    if (off > click) [click, hardest] = [off, i];
   }
+  const time = at[hardest >> 11] + (hardest % 2048), near = placed.reduce((n, p, i) => (Math.abs(p.at - time) < Math.abs(placed[n].at - time) ? i : n), 0), beside = placed.length ? `${time - placed[near].at} samples from where part ${near + 1} of ${placed.length} begins, ` : "";
+  const late = placed.flatMap((p, i) => (p.late > 0 ? [`part ${i + 1} by ${p.late}`] : []));
+  const where = `the hardest click is ${((hardest - from) / rate).toFixed(3)} s after the first sound, ${beside}between ${all.slice(hardest - 1, hardest + 2).map((v) => v.toFixed(4)).join(", ")}; placed too late, in samples: ${late.join(", ") || "none"}`;
   const loud: number[] = [], tenth = Math.round(rate / 10);
   for (let i = from + edge; i + tenth < to - edge; i += tenth) loud.push(Math.sqrt(all.slice(i, i + tenth).reduce((n, v) => n + v * v, 0) / tenth));
-  return { from: began + (from / rate) * 1000, seconds: (to - from) / rate, holes, click, loud };
+  return { from: began + (from / rate) * 1000, seconds: (to - from) / rate, holes, click, where, loud };
 }
 
 const ANSWER = "The new page of your shop is ready to look at it now."; // 3.3 s
@@ -129,7 +148,7 @@ for (const rate of [44100, 24000]) {
     expect(done, "the service is still at work").toBe(0);
     expect(h.from - at, "the service needs 400 ms for its first sound, and 2000 ms for all of it").toBeLessThan(1000);
     expect(h.holes).toEqual([]);
-    expect(h.click).toBeLessThan(0.002);
+    expect(h.click, h.where).toBeLessThan(0.002);
     expect(h.seconds, "all of it, at its own speed").toBeCloseTo(secondsFor(ANSWER), 1);
     expect(Math.min(...h.loud), "a quiet voice is played louder, from the first word").toBeCloseTo(0.1, 2);
     expect(Math.max(...h.loud)).toBeCloseTo(0.1, 2);
@@ -146,11 +165,60 @@ for (const pace of [0.8, 1, 8]) {
     await expect(state(page)).toHaveText(LISTENS, { timeout: 8000 });
     const h = await heard(page);
     expect(h.holes).toEqual([]);
-    expect(h.click).toBeLessThan(0.002);
+    expect(h.click, h.where).toBeLessThan(0.002);
     expect(h.seconds).toBeCloseTo(secondsFor(ANSWER), 1);
     expect(h.from - at, "sooner than all of it is there").toBeLessThan(400 + (secondsFor(ANSWER) / pace) * 1000 + (pace > 2 ? 400 : -700));
   });
 }
+
+/** A page that has something else to do just when it wants to place a part, until the time of that part is over. */
+const busy = (page: Page, part: number) => page.addInitScript((part) => {
+  const player = AudioBufferSourceNode.prototype as any, start = player.start;
+  let n = 0;
+  player.start = function (when: number) { if (++n === part) while (this.context.currentTime < when + 0.01); start.call(this, when); };
+}, part);
+
+test("a page that is busy when the sound begins does not play its first part into the second one", async ({ page }) => {
+  speaks({});
+  await busy(page, 1);
+  await opens(page);
+  answers(ANSWER);
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(state(page)).toHaveText(LISTENS, { timeout: 8000 });
+  const h = await heard(page);
+  expect(h.click, h.where).toBeLessThan(0.002);
+  expect(h.holes).toEqual([]);
+  expect(h.seconds).toBeCloseTo(secondsFor(ANSWER), 1);
+});
+
+test("a part for which it is too late begins when the last one has ended", async ({ page }) => {
+  speaks({ pace: 1 });
+  await busy(page, 3);
+  await opens(page);
+  answers(ANSWER);
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(state(page)).toHaveText(LISTENS, { timeout: 10_000 });
+  const h = await heard(page);
+  expect(h.holes).toHaveLength(1);
+  expect(h.click, `it fades where it has to stop; ${h.where}`).toBeLessThan(0.02);
+  expect(h.seconds - h.holes[0], "not a word is lost").toBeCloseTo(secondsFor(ANSWER), 1);
+});
+
+test("the tape hears a part that is one sample beside its place, and says which one", async ({ page }) => {
+  speaks({ pace: 8 });
+  await page.addInitScript(() => {
+    const player = AudioBufferSourceNode.prototype as any, start = player.start;
+    let n = 0;
+    player.start = function (when: number) { start.call(this, ++n === 3 ? when + 1 / this.context.sampleRate : when); };
+  });
+  await opens(page);
+  answers(ANSWER);
+  await expect(state(page)).toHaveText(SPEAKS);
+  await expect(state(page)).toHaveText(LISTENS, { timeout: 8000 });
+  const h = await heard(page);
+  expect(h.click).toBeGreaterThan(0.004);
+  expect(h.where).toMatch(/ [01] samples from where part [34] of /);
+});
 
 test("one call at a time, and the pause between two sentences stays short", async ({ page }) => {
   speaks({});
@@ -176,7 +244,7 @@ test("a voice that becomes louder is not cut off, and does not jump", async ({ p
   expect(h.loud[2]).toBeCloseTo(0.1, 2);
   expect(Math.max(...h.loud) * Math.SQRT2, "what a speaker can do is 1").toBeLessThan(0.96);
   expect(h.holes).toEqual([]);
-  expect(h.click).toBeLessThan(0.01);
+  expect(h.click, h.where).toBeLessThan(0.01);
 });
 
 test("where the line breaks in the middle the browser reads the rest, and no word twice", async ({ page }) => {
@@ -246,7 +314,7 @@ test("a hole in what comes is one pause, not a stutter", async ({ page }) => {
   await expect(state(page)).toHaveText(LISTENS, { timeout: 10_000 });
   const h = await heard(page);
   expect(h.holes).toHaveLength(1);
-  expect(h.click, "it fades where it has to stop").toBeLessThan(0.02);
+  expect(h.click, `it fades where it has to stop; ${h.where}`).toBeLessThan(0.02);
   expect(h.seconds - h.holes[0], "not a word is lost").toBeCloseTo(secondsFor(ANSWER), 1);
   expect(await read(page)).toEqual([]);
 });

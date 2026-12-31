@@ -28,11 +28,15 @@ var rights = map[string]right{
 	"search": {also: inATeam}, "fetch": {also: inATeam}, "related": {also: inATeam}, // of its own project
 	"remember": {}, // the words of the person to itself
 
-	"tickets":      {also: inATeam},
-	"ticket":       {also: inATeam},
-	"write_ticket": {also: mayWrite},
-	"prove":        {also: inATeam},
-	"sprint":       {also: maySprint},
+	"tickets":       {also: inATeam},
+	"ticket":        {also: inATeam},
+	"write_ticket":  {also: mayWrite},
+	"prove":         {also: inATeam},
+	"try":           {also: inATeam},
+	"change_checks": {also: inATeam},
+	"merge":         {also: inATeam},
+	"sprint":        {also: maySprint},
+	"ask":           {also: inATeam}, // the tool itself knows who speaks for the project
 
 	"project_ticket": {only: arranging},
 
@@ -55,6 +59,8 @@ var rights = map[string]right{
 	"grant_channel": {person: true},
 
 	"projects": {}, "pass_on": {}, "new_project": {}, "connect": {}, // only Agenity itself, see notItsTool
+	"report":             {}, // only an agent that is there for one task, see notItsTool
+	"propose_automation": {also: inATeam},
 }
 
 var (
@@ -77,7 +83,7 @@ type asked struct {
 	Number                  int
 	Assignee                *string
 	Free                    *bool
-	Hours                   int
+	Hours                   hours
 	Points                  *int
 	Type, Dropped, By       string
 	ProvenWhen              *string `json:"proven_when"`
@@ -119,7 +125,7 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 		return &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.%s: the name %q is taken. Call it again with another one, such as %q", tool, a.Name, s.rt.FreeName(a.Name))}
 	}
 	if why := s.behindTheWall(tool, a, w); why != "" {
-		msg := fmt.Sprintf("agenity.%s: %s. The agents of a project see and reach only each other. %s", tool, why, s.whoPassesOn())
+		msg := fmt.Sprintf("agenity.%s: %s. The agents of a project see and reach only each other. %s", tool, why, s.whoPassesOn(me))
 		s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.Name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
 		return &rpcErr{Code: -32004, Message: msg}
 	}
@@ -154,7 +160,10 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 }
 
 // whoPassesOn is how something gets to another project.
-func (s *Server) whoPassesOn() string {
+func (s *Server) whoPassesOn(me runtime.Standing) string {
+	if me.Leads() {
+		return "What you need of the other project, or have to tell it, ask it with agenity.ask"
+	}
 	if s.rt.HasItself() {
 		return fmt.Sprintf("What the other one has to know, write with agenity.send_to_session to %q: it passes it on", runtime.Itself)
 	}

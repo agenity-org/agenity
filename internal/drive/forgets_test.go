@@ -119,46 +119,112 @@ func (r *rig) cannot(n int) {
 // loses takes away what the program has kept, and ends it.
 func (r *rig) loses() {
 	r.Helper()
-	_ = syscall.Kill(r.pid(), syscall.SIGSTOP) // else it writes one more line, and that would be a conversation again
-	files, _ := filepath.Glob(filepath.Join(r.dir, "*.kept"))
-	for _, f := range files {
-		if err := os.Remove(f); err != nil {
-			r.Fatal(err)
-		}
+	if err := drivetest.Forget(r.dir); err != nil {
+		r.Fatal(err)
 	}
-	_ = syscall.Kill(r.pid(), syscall.SIGKILL)
 }
 
-// A program that opens no conversation is started again once. When that does not help either, somebody hears why, once, and
-// nobody waits for ever. It has taken messages before, and that changes nothing.
-func TestItOpensNoConversationAnyMore(t *testing.T) {
-	unfit := make(chan error, 5)
-	r := newRig(t, func(s *Spec) { s.Unfit = func(why error) { unfit <- why } })
-	r.tell("m1", "say 1")
-	r.ended("m1")
-	r.cannot(1000)
-	r.loses()
-	r.tell("m2", "say 2")
-	select {
-	case why := <-unfit:
-		if !errors.Is(why, ErrOpensNone) || !strings.Contains(why.Error(), "no space left") {
-			t.Errorf("why: %v", why)
+// isGiven waits until the program that stands still has been given a message. It never reads that.
+func (r *rig) isGiven(id string) {
+	r.Helper()
+	for until := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		one, err := r.log.Get(r.Context(), string(r.id))
+		if err != nil {
+			r.Fatal(err)
 		}
-	case <-time.After(20 * time.Second):
-		t.Fatalf("nobody hears of it: %+v\n%s", r.acp.Now(r.id), show(r.all()))
+		var st state
+		if err := json.Unmarshal(one.State, &st); err != nil {
+			r.Fatal(err)
+		}
+		if st.Turn != nil && st.Turn.ID == id && st.Turn.Took {
+			return
+		}
+		if time.Now().After(until) {
+			r.Fatalf("%s is not given: %s", id, one.State)
+		}
 	}
-	if n := len(only(r.all(), Failed)); n != 2 {
-		t.Errorf("it was tried %d times\n%s", n, show(r.all()))
-	}
-	r.term.end() // as whoever starts it in its terminal does
-	<-r.acp.Done(r.id)
-	back, err := r.acp.TakeBack(t.Context(), r.id)
-	if err != nil || len(back) != 1 || back[0].ID != "m2" {
-		t.Errorf("what it never got: %+v, %v", back, err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if len(unfit) > 0 {
-		t.Error("it is said twice")
+}
+
+// A program that opens no conversation is started again once. When that does not help either, somebody hears why, once, and nobody waits for
+// ever. It has taken messages before, and that changes nothing. What somebody says meanwhile is brought another way, wherever it was just
+// then: it came before anybody knew that the program is dead, and that one was given it, or later. And when the program was working, whoever
+// brings that hears that the work was cut off. All that once.
+func TestItOpensNoConversationAnyMore(t *testing.T) {
+	for name, is := range map[string]struct{ given, works, stopped bool }{
+		"the message comes later": {}, "it was given to the program that dies": {given: true},
+		"the program was working": {works: true}, "somebody had stopped that": {works: true, stopped: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			unfit := make(chan error, 5)
+			r := newRig(t, func(s *Spec) { s.Unfit = func(why error) { unfit <- why } })
+			reason := Done
+			if is.works {
+				reason = Cut
+				r.tell("m1", "say 3", "still")
+				r.until("its first words", func(e Event) bool { return e.Kind == Said })
+				if is.stopped {
+					reason = Cancelled
+					if _, err := drivetest.Still(r.dir); err != nil {
+						t.Fatal(err)
+					}
+					if err := r.acp.Cancel(t.Context(), r.id); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				r.tell("m1", "say 1")
+				r.ended("m1")
+			}
+			r.cannot(1000)
+			if is.given {
+				if _, err := drivetest.Still(r.dir); err != nil {
+					t.Fatal(err)
+				}
+				r.tell("m2", "say 2")
+				r.isGiven("m2")
+			}
+			r.loses()
+			if !is.given {
+				r.until("that it has ended", func(e Event) bool { return e.Kind == Noted && strings.HasPrefix(e.ID, "ended:") })
+				r.tell("m2", "say 2")
+			}
+			select {
+			case why := <-unfit:
+				if !errors.Is(why, ErrOpensNone) || !strings.Contains(why.Error(), "no space left") {
+					t.Errorf("why: %v", why)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatalf("nobody hears of it: %+v\n%s", r.acp.Now(r.id), show(r.all()))
+			}
+			r.term.end() // as whoever starts it in its terminal does
+			<-r.acp.Done(r.id)
+			if n := len(only(r.all(), Failed)); n != 2 {
+				t.Errorf("it was tried %d times\n%s", n, show(r.all()))
+			}
+			back, cut, err := r.acp.TakeBack(t.Context(), r.id)
+			if err != nil || len(back) != 1 || back[0].ID != "m2" {
+				t.Errorf("what it never got: %+v, %v", back, err)
+			}
+			if want := is.works && !is.stopped; cut != want {
+				t.Errorf("it was cut off in its work: %v, and not %v", cut, want)
+			}
+			if got := r.ended("m1"); got != reason {
+				t.Errorf("m1 ended with %q", got)
+			}
+			if to, err := r.acp.HeardTo(t.Context(), r.id); err != nil || to != r.all()[len(r.all())-1].N {
+				t.Errorf("the next start does once more what follows after %d of %d: %v", to, len(r.all()), err)
+			}
+			if all := only(r.all(), TakenBack); len(all) != 1 || all[0].About != "m2" || len(only(r.all(), NotTaken)) > 0 {
+				t.Errorf("the log says of the message\n%s", show(r.all()))
+			}
+			if back, cut, err = r.acp.TakeBack(t.Context(), r.id); len(back) > 0 || cut || err != nil {
+				t.Errorf("the second time: %+v, %v, %v", back, cut, err)
+			}
+			if len(unfit) > 0 {
+				t.Error("it is said twice")
+			}
+		})
 	}
 }
 
@@ -234,20 +300,30 @@ func TestItsOrderWasNotHeard(t *testing.T) {
 // lost then. So nothing says that it had the message, and it comes once more.
 func TestWhatItSaysByItselfIsNoAnswer(t *testing.T) {
 	for _, c := range []struct {
-		name          string
-		took, stirs   bool
-		busy, isGiven bool
+		name                  string
+		took, stirs, replayed bool
+		busy, isGiven         bool
 	}{
 		{name: "it was not given it", isGiven: true},
 		{name: "it can be a turn of its own", took: true, stirs: true, isGiven: true},
 		{name: "it did not take it", took: true, busy: true, isGiven: true},
+		{name: "it said again what was before", took: true, replayed: true, isGiven: true},
 		{name: "it works on it", took: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := &talk{tolds: map[string]*sent{}}
-			w.st.Stage, w.st.Run, w.st.Stirs = stageOpen, "run2", c.stirs
+			w.st.Stage, w.st.Run = stageOpen, "run2"
 			w.st.Owes = []owed{{Message: Message{ID: "m1", Text: "do it"}, Stands: began}}
-			w.st.Turn = &turn{ID: "m1", Shown: true, Took: c.took, Busy: c.busy}
+			w.st.Turn = &turn{ID: "m1", Took: c.took}
+			if c.stirs {
+				w.helps(json.RawMessage(`{"childSessionId":"h1","type":"status","status":"running"}`))
+				w.helps(json.RawMessage(`{"childSessionId":"h1","type":"status","status":"completed"}`))
+			}
+			if c.replayed {
+				w.replay = &replay{have: map[string]int64{}, calls: map[string]int{}, open: map[string]opencl{}}
+			}
+			w.begins()
+			w.st.Turn.Busy, w.replay, w.sends = c.busy, nil, nil
 			reason := w.begunBefore(nil)
 			if (reason == "") != c.isGiven || reason != "" && reason != Cut {
 				t.Errorf("it ended with %q", reason)

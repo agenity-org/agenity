@@ -394,3 +394,6 @@ func forLog(argv []string) []string {
 	}
 	return out
 }
+
+// AgentsBeside says whether the agents run beside the daemon as its own user, so that they can read its files.
+func (r *Runtime) AgentsBeside() bool { return r.sharedHome() }

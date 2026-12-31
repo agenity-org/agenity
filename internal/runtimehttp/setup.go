@@ -33,6 +33,13 @@ func (s *Server) setupRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/repositories", s.newRepository)
 	mux.HandleFunc("POST /api/v1/git-accounts/sign-in", s.beginGitSignIn)
 	mux.HandleFunc("GET "+gitSignInBack, s.endGitSignIn)
+	mux.HandleFunc("GET /api/v1/git-apps", s.theGitApps)
+	mux.HandleFunc("POST /api/v1/git-apps", s.beginGitApp)
+	mux.HandleFunc("PATCH /api/v1/git-apps", s.changeGitApp)
+	mux.HandleFunc("POST /api/v1/git-apps/look", s.lookAtGitApps)
+	mux.HandleFunc("GET /api/v1/people/{id}/git", s.gitOfPerson)
+	mux.HandleFunc("GET "+gitAppMade, s.madeGitApp)
+	mux.HandleFunc("GET "+gitAppSeen, s.seenGitApp)
 }
 
 // brought says of an entry that the installation brings it. The page marks it.
@@ -58,6 +65,7 @@ type setupGit struct {
 	SignIn  bool   `json:"sign_in,omitempty"` // a person can sign in at this server, or did
 	Ended   bool   `json:"ended,omitempty"`   // the account needs a new sign-in
 	Trouble string `json:"trouble,omitempty"` // why the server does not run, which only the built-in one says
+	App     bool   `json:"app,omitempty"`     // it is a GitHub App: GET /api/v1/git-apps says more
 }
 
 type setupPlace struct {
@@ -90,6 +98,8 @@ type setupView struct {
 		Accounts []setupGit `json:"accounts"`
 		Servers  []setupGit `json:"servers"` // of the installation, without an account yet
 		Default  string     `json:"default"`
+		// Beside: agents have no container of their own, so they can read the files of Agenity, the keys too.
+		Beside bool `json:"beside,omitempty"`
 	} `json:"git"`
 	Places struct {
 		Done bool         `json:"done"`
@@ -112,6 +122,7 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 	can := choices.ForAgents()
 	v.Finished, v.Missing, v.Together, v.AskFirst, v.About = chosen.Finished, []string{}, chosen.MostTogether(), chosen.AskFirst, chosen.About
 	v.Installation, v.Tools = s.rt.EnvironmentOf()
+	v.Git.Beside = s.rt.AgentsBeside()
 
 	v.Subscriptions.Accounts = []setupModels{}
 	ended := map[string]bool{}
@@ -141,13 +152,13 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 			Name: "The built-in Git server", Trouble: runtime.BuiltInGitTrouble(s.rt.StateDir(), s.rt.BuiltInGit())})
 	}
 	for _, p := range accounts {
-		if p.Token != "" && p.Kind != runtime.GitProviderEmbedded {
-			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended, ""})
+		if p.Connected() && p.Kind != runtime.GitProviderEmbedded {
+			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended, "", p.Short != nil})
 		}
 	}
 	for _, g := range register.Current().Git {
 		if g.KeyFile == "" {
-			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false, ""})
+			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false, "", false})
 		}
 	}
 	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin)
@@ -264,11 +275,15 @@ func (s *Server) makeRepository(ctx context.Context, account, name string, priva
 	if err != nil {
 		return nil, http.StatusInternalServerError, errors.New(plain(err))
 	}
-	i := slices.IndexFunc(accounts, func(p *runtime.GitProvider) bool { return p.ID == account && p.Token != "" })
+	i := slices.IndexFunc(accounts, func(p *runtime.GitProvider) bool { return p.ID == account && p.Connected() })
 	if i < 0 {
 		return nil, http.StatusUnprocessableEntity, errors.New("This Git account is not connected any more. Connect it again.")
 	}
 	p := accounts[i]
+	if p.Short != nil { // it may make none: see docs/adr/0053
+		return nil, http.StatusUnprocessableEntity, errors.New("A new project at " + p.Name() + " is made there: " + discovery.Home(discovery.KindGitHub, p.RepoURL) + "/new?name=" + url.QueryEscape(name) +
+			". Then Agenity is let in there, under More, Accounts, and the project is chosen in the list.")
+	}
 	if err := p.Fresh(s.rt.StateDir()); err != nil {
 		return nil, http.StatusUnprocessableEntity, err
 	}

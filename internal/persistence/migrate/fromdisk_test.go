@@ -214,6 +214,9 @@ func (s *minimalStore) Memory() persistence.MemoryRepository { return nil }
 func (s *minimalStore) Conversations() persistence.ConversationRepository {
 	return nil
 }
+func (s *minimalStore) Automations() persistence.AutomationRepository {
+	return nil
+}
 func (s *minimalStore) Close() error                                { return nil }
 
 type stubDesiredAgents struct{}

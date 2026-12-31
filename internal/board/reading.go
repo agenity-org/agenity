@@ -127,6 +127,9 @@ func (r *reading) shown(issues []Issue) {
 			by = ledger.By{Agent: name}
 		}
 		r.add(ledger.Event{Ticket: i.Number, At: i.Created, By: by, Kind: ledger.TicketCreated}, ledger.ServerID(r.project, "issue", i.Number, "created"))
+		if OfAutomation(i.Text) { // the same event as that of Runtime.PutThere, when it was made here
+			r.add(ledger.Event{Ticket: i.Number, At: i.Created, Kind: ledger.TicketOwn, Data: ledger.Data{How: ledger.Automated}}, ledger.ServerID(r.project, ledger.TicketOwn, i.Number))
+		}
 	}
 }
 
@@ -210,7 +213,7 @@ func (r *reading) left(ctx context.Context) (news []ledger.Event, err error) {
 	has, moved := map[string]bool{}, map[int]bool{}
 	for _, e := range log[r.seen:] {
 		has[e.ID] = true
-		moved[e.Ticket] = moved[e.Ticket] || e.Kind != ledger.TokensUsed
+		moved[e.Ticket] = moved[e.Ticket] || e.Kind != ledger.TokensUsed && e.Kind != ledger.BoxUsed
 	}
 	for n, e := range r.news {
 		if !has[e.ID] && (n < r.guessed || !moved[e.Ticket]) {
@@ -256,7 +259,6 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ledger: the pull requests of %s could not be read: %v\n", project, err)
 	} else {
-		s.Librarian.hear(project, b, nil, works, false, nil)
 		r.offered(works)
 	}
 	if !r.begun { // what is closed from now on is built, and proven when somebody has seen it work
@@ -274,6 +276,10 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 	news, err := r.writes(ctx)
 	if err != nil {
 		return shown, err
+	}
+	// It comes after the log: whoever hears of a pull request here finds there for which ticket it is, and of whom.
+	if len(works) > 0 {
+		s.Librarian.hear(project, b, nil, works, false, nil)
 	}
 	k.marks = marks
 	if whole {

@@ -170,8 +170,9 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 }
 
 // GitAccess sets how the tokens for git are looked up, at every start of an agent
-// with SpawnSpec.GitAccess. provider is its GitProvider.
-func (r *Runtime) GitAccess(lookUp func(provider string) []string) {
+// with SpawnSpec.GitAccess: that of the account of its project, and what else is kept for
+// all agents, but nothing for those kinds of Git servers. See tokenNow.
+func (r *Runtime) GitAccess(lookUp func(account string, noOther []GitProviderKind) []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.gitAccess = lookUp

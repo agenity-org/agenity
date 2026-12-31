@@ -70,6 +70,14 @@ func inContainer(verb string, args []string, in io.Reader, out, says io.Writer) 
 		n, err := breakAll(filepath.Join(box, "tree"), sources)
 		_, _ = fmt.Fprint(out, n)
 		return 0, err
+	case boxKeeps:
+		return 0, keeps(box, args, in)
+	case boxLay:
+		var files []laid
+		if err := json.NewDecoder(in).Decode(&files); err != nil {
+			return 0, err
+		}
+		return 0, layAll(filepath.Join(box, "tree"), files)
 	case boxWall:
 		if len(args) != 1 {
 			return 0, errors.New("wall <address>")

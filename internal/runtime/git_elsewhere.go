@@ -9,12 +9,15 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/discovery"
 )
 
 // Git for an agent on another computer. Its container has no account of anybody: it asks the
@@ -58,7 +61,7 @@ func (r *Runtime) serveRepository(w http.ResponseWriter, req *http.Request, run 
 		to.RawQuery = url.Values{"service": {service}}.Encode()
 	}
 	login, has := r.farLogin(run)
-	if err := login.fresh(r.stateDir); err != nil {
+	if err := login.fresh(r.stateDir, run.Repo); err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
@@ -110,21 +113,27 @@ func (r *Runtime) serveRepository(w http.ResponseWriter, req *http.Request, run 
 var gitWay = func() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.DisableCompression = true
-	return t
+	return discovery.Way(t)
 }()
 
-// farAccount is the account that an agent begins with elsewhere: the one that was picked, else
-// that of the project, else the one that counts for new work.
+// farAccount is the account that an agent begins with elsewhere: that of the project, for which a
+// person may have picked one of two (accountNow), else the one that counts for new work.
 func (r *Runtime) farAccount(spec SpawnSpec) boundAccount {
 	if spec.noAccount || spec.RepoURL == "" {
 		return boundAccount{}
 	}
 	logins, server := gitLogins(r.stateDir), GitServer(spec.RepoURL)
+	picked := boundAccount{}
 	if i := slices.IndexFunc(logins, func(l gitLogin) bool { return l.id == spec.GitProvider && GitServer(l.address) == server }); i >= 0 {
-		return boundAccount{server, logins[i].id, logins[i].login}
+		picked = boundAccount{server, logins[i].id, logins[i].login}
 	}
-	if _, its, err := accountsFor(r.stateDir, spec.RepoURL); err == nil && its != nil {
-		return *its
+	its, err := accountNow(r.stateDir, spec.RepoURL, picked)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "runtime: %s has no login elsewhere: %v\n", spec.Name, err)
+		return boundAccount{}
+	}
+	if its.Server != "" {
+		return its
 	}
 	if l, ok := chooseLogin(logins, spec.RepoURL, ""); ok {
 		return boundAccount{server, l.id, l.login}
@@ -132,12 +141,52 @@ func (r *Runtime) farAccount(spec SpawnSpec) boundAccount {
 	return boundAccount{}
 }
 
-// farLogin is the login that the daemon uses for the repository of a run: only that of the
-// account that it began with. When a person removed that one it has none, and one that began
-// without an account gets none later.
+// farAccounts is farAccount as a run keeps it. In the place of an App a version before gets the token that the
+// project had until then, or else one that it would take itself.
+func (r *Runtime) farAccounts(spec SpawnSpec) (account, app boundAccount) {
+	account = r.farAccount(spec)
+	if !isApp(account.ID) {
+		return account, app
+	}
+	app, account = account, boundAccount{}
+	tokens := slices.DeleteFunc(gitLogins(r.stateDir), func(l gitLogin) bool { return l.short != nil })
+	projects, err := readProjects(r.stateDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "runtime: with which token a version before goes on cannot be noted: %v\n", err)
+	}
+	for _, p := range projects {
+		if p.Before != nil && SameRepository(p.Address, spec.RepoURL) && slices.ContainsFunc(tokens, p.Before.is) {
+			return *p.Before, app
+		}
+	}
+	if l, has := chooseLogin(tokens, spec.RepoURL, ""); has {
+		account = boundAccount{GitServer(l.address), l.id, l.login}
+	}
+	return account, app
+}
+
+// gitAccount is the account at the git server with which it began.
+func (run *farRun) gitAccount() boundAccount {
+	if run.App.Server != "" {
+		return run.App
+	}
+	return run.Account
+}
+
+// farLogin is the login that the daemon uses for the repository of a run: that of the account that
+// its project has now, as for an agent here (accountNow). When a person removed that one it has none,
+// and one that began without an account gets none later.
 func (r *Runtime) farLogin(run *farRun) (gitLogin, bool) {
-	login, has := (&project{Accounts: []boundAccount{run.Account}}).loginOf(gitLogins(r.stateDir), run.Repo, "")
-	if !has || run.NoAccount || !run.Account.is(login) {
+	if run.NoAccount || run.gitAccount().Server == "" {
+		return gitLogin{}, false
+	}
+	its, err := accountNow(r.stateDir, run.Repo, run.gitAccount())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "runtime: an agent elsewhere has no login: %v\n", err)
+		return gitLogin{}, false
+	}
+	login, has := (&project{Accounts: []boundAccount{its}}).loginOf(gitLogins(r.stateDir), run.Repo, "")
+	if !has || !its.is(login) {
 		return gitLogin{}, false
 	}
 	return login, true
@@ -156,20 +205,21 @@ func (r *Runtime) Beside(name string) (cwd, repo, account string, err error) {
 		cwd = info.Cwd
 	}
 	r.mu.Unlock()
-	repo, account, _ = r.farRepositoryFor(name)
-	return cwd, repo, account, nil
+	repo, account, _, err = r.farRepositoryFor(name)
+	return cwd, repo, account, err
 }
 
 // farRepositoryFor is what an agent that the agent called name starts elsewhere works on: the
 // repository of name, with the same account. noAccount says that name itself has none for its
 // server. An agent can write any address into its clone, and must not get at another repository
-// that way.
-func (r *Runtime) farRepositoryFor(name string) (repo, account string, noAccount bool) {
+// that way: one at the built-in Git server that is not its own is none. The error says that nobody can
+// tell now which one is its own.
+func (r *Runtime) farRepositoryFor(name string) (repo, account string, noAccount bool, err error) {
 	r.mu.Lock()
-	info, err := r.agentLocked(name)
-	if err != nil {
+	info, gone := r.agentLocked(name)
+	if gone != nil {
 		r.mu.Unlock()
-		return "", "", true
+		return "", "", true, nil
 	}
 	repo, cwd, real := info.RepoURL, info.Cwd, info.folder.real
 	var far *farRun
@@ -179,31 +229,34 @@ func (r *Runtime) farRepositoryFor(name string) (repo, account string, noAccount
 	r.mu.Unlock()
 	if far != nil {
 		login, has := r.farLogin(far)
-		return far.Repo, login.id, !has
+		return far.Repo, login.id, !has, nil
 	}
 	if repo == "" {
 		repo = r.deriveRepoURL(cwd)
 	}
+	if its, err := r.itsRepository(real, repo); !its {
+		return "", "", true, err
+	}
 	all := r.sharedHome() // it works as the person, with all accounts of the person
 	clone, ok := r.cloneOf(real)
 	if !ok && all {
-		return repo, account, false
+		return repo, account, false, nil
 	}
 	if !ok {
-		return repo, "", true
+		return repo, "", true, nil
 	}
 	r.workspaceMu.Lock()
 	defer r.workspaceMu.Unlock()
-	servers, err := readCloneServers(r.stateDir)
-	if !all && (err != nil || !slices.Contains(servers[filepath.Base(clone)], GitServer(repo))) {
-		return repo, "", true
+	servers, no := readCloneServers(r.stateDir)
+	if !all && (no != nil || !slices.Contains(servers[filepath.Base(clone)], GitServer(repo))) {
+		return repo, "", true, nil
 	}
-	projects, err := readProjects(r.stateDir)
-	if err != nil {
-		return repo, "", true
+	projects, no := readProjects(r.stateDir)
+	if no != nil {
+		return repo, "", true, nil
 	}
 	login, has := projects[filepath.Base(clone)].loginOf(gitLogins(r.stateDir), repo, "")
-	return repo, login.id, !has
+	return repo, login.id, !has, nil
 }
 
 // publicRepository says whether everybody can read a repository. In doubt not.
@@ -224,14 +277,14 @@ func publicRepository(ctx context.Context, repo string) bool {
 }
 
 // farGitConfig makes git in the container ask the daemon for its repository, and names whose
-// commits these are, as in the clones of here.
-func (r *Runtime) farGitConfig(run *farRun) string {
+// commits these are that an agent makes for this person, as in the clones of here.
+func (r *Runtime) farGitConfig(run *farRun, person string) string {
 	id := nobody
 	if login, has := r.farLogin(run); has {
 		if providers, err := LoadGitProviders(r.stateDir); err == nil {
 			for _, p := range providers {
 				if p.CommitName != "" && p.login().variable == login.variable {
-					id = gitIdentity{p.CommitName, p.CommitEmail}
+					id = r.commitsFor(person, p)
 				}
 			}
 		}

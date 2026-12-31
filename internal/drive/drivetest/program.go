@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -177,6 +178,54 @@ func KeptBy(file string) (all []Kept) {
 		all = append(all, k)
 	}
 	return all
+}
+
+// Still lets the program in dir stand still. Then it is as one that is about to die: it is given what somebody says to it, and never reads that.
+// pid is 0 when none runs. A signal to stop returns before each of its threads has stopped, and one of them can still say or keep something.
+func Still(dir string) (pid int, err error) {
+	b, _ := os.ReadFile(filepath.Join(dir, "pid"))
+	pid, _ = strconv.Atoi(string(b))
+	env, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+	is := pid > 0 && (err != nil || strings.Contains(string(env), Dir+"="+dir)) // the number can be that of another one by now
+	if !is || syscall.Kill(pid, syscall.SIGSTOP) != nil {
+		return 0, nil
+	}
+	for until := time.Now().Add(10 * time.Second); !stands(pid); time.Sleep(time.Millisecond) {
+		if time.Now().After(until) {
+			return pid, fmt.Errorf("the program %d does not stand still", pid)
+		}
+	}
+	return pid, nil
+}
+
+// Forget takes away what the program in dir has kept, and ends the program when it runs. It stands still before that: else one more line
+// comes into a new file, and that is a conversation again.
+func Forget(dir string) error {
+	pid, err := Still(dir)
+	if pid > 0 {
+		defer func() { _ = syscall.Kill(pid, syscall.SIGKILL) }()
+	}
+	if err != nil {
+		return err
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.kept"))
+	for _, f := range files {
+		if err := os.Remove(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func stands(pid int) bool {
+	threads, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/stat", pid))
+	for _, f := range threads {
+		b, _ := os.ReadFile(f)
+		if i := bytes.LastIndexByte(b, ')'); i > 0 && i+2 < len(b) && !bytes.ContainsRune([]byte("TtZX"), rune(b[i+2])) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *made) hears(m message) {

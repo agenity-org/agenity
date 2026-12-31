@@ -19,7 +19,8 @@ import (
 // A seat is an agent that is asked something and can do nothing: how big a ticket is (docs/adr/0035).
 // It is held as Agenity itself is (itself_programs.go), and to no tool at all. It hears a text, and
 // its answer is what it says last in that turn. Nobody else sees it: it is in no list, nobody can write to it
-// or read its screen, nothing of it is stored, and it takes part in nothing that agents do.
+// or read its screen, nothing of it is stored, and it takes part in nothing that agents do. One that has a
+// task has a few tools, see one_task.go.
 
 // seatName is how the names of all of them begin. No other agent can have such a name.
 const seatName = "agenity-seat-"
@@ -51,6 +52,7 @@ type seated struct {
 	said     chan saidThere
 	mu       sync.Mutex
 	used     ledger.Tokens
+	task     *OneTask // nil for one that is only asked
 }
 
 type saidThere struct {
@@ -99,10 +101,13 @@ func (r *Runtime) orderedIn(repo string) (by Order, known bool) {
 	return by, known
 }
 
-func (r *Runtime) seatsFor(by Order, now time.Time) (all []Seat) {
+func (r *Runtime) seatsFor(by Order, now time.Time) []Seat { return r.seatsUpTo(by, now, roomy) }
+
+// seatsUpTo are those on subscriptions of which less than so many per cent are used.
+func (r *Runtime) seatsUpTo(by Order, now time.Time, most float64) (all []Seat) {
 	speakers := r.Choices(by).speakers()
 	for _, s := range forOrder(r.rooms(now), by) {
-		if !s.works || s.closed || s.barred || s.used >= roomy || !s.allows(false) || s.alone && !s.first {
+		if !s.works || s.closed || s.barred || s.used >= most || !s.allows(false) || s.alone && !s.first {
 			continue
 		}
 		on := r.ableAt(s.maker, false).helper
@@ -126,21 +131,25 @@ type Sitting struct {
 
 // SitDown starts one. briefing is all that it knows beside what it is asked.
 func (r *Runtime) SitDown(s Seat, briefing string) (*Sitting, error) {
+	return r.sitDown(seatName, s, &seated{briefing: briefing, by: s.by, said: make(chan saidThere, 1)}, 0)
+}
+
+// sitDown starts one whose name begins so. usd is what it may cost, 0 for one that nobody counts.
+func (r *Runtime) sitDown(named string, s Seat, one *seated, usd float64) (*Sitting, error) {
 	folder := filepath.Join(r.stateDir, "workspaces", seatFolder)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return nil, err
 	}
 	err := ErrBusy
 	for n := range 2 * mostSeats { // the last one can still be on its way out
-		one := &seated{briefing: briefing, by: s.by, said: make(chan saidThere, 1)}
-		name := fmt.Sprint(seatName, n+1)
+		name := fmt.Sprint(named, n+1)
 		if r.sits(name) {
 			continue
 		}
 		var info *SessionInfo
 		if info, _, err = r.Spawn(SpawnSpec{
 			Name: name, Team: name, AgentSlug: s.Program, Role: RoleWorker, Cwd: folder, itself: true, seat: one, DisableGraphify: true,
-			ClaudeTokenID: s.Account, StatSheet: AgentStatSheet{ModelTier: s.Model},
+			ClaudeTokenID: s.Account, StatSheet: AgentStatSheet{ModelTier: s.Model, TokenBudgetUSD: usd},
 		}); errors.Is(err, ErrBusy) {
 			continue
 		} else if err != nil {
@@ -211,8 +220,11 @@ func (s SpawnSpec) briefed(r *Runtime) string {
 
 // tools are those that one which is held can see.
 func (s SpawnSpec) tools() []string {
-	if s.seat != nil {
-		return nil
+	switch {
+	case s.seat == nil:
+		return itsTools
+	case s.seat.task != nil:
+		return taskTools
 	}
-	return itsTools
+	return nil
 }

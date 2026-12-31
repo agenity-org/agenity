@@ -4,6 +4,7 @@
 -->
 <script>
   import Face from '../components/chat/Face.svelte';
+  import Tries from '../components/Tries.svelte';
   import CalmInspector from '../components/calm/CalmInspector.svelte';
   import WsAgentWork from '../components/ws/WsAgentWork.svelte';
   import WsChanges from '../components/ws/WsChanges.svelte';
@@ -14,6 +15,7 @@
   import Empty from '../parts/Empty.svelte';
   import { doesNow, faceOf } from '../lib/agent.js';
   import { calledOf, chatOf } from '../lib/chats.svelte.js';
+  import { crewOf, followCrew } from '../lib/crew.svelte.js';
   import { go, here, stays, to } from '../lib/here.svelte.js';
   import { ITSELF, isItself, seenItself } from '../lib/itself.svelte.js';
   import { live, onAgents } from '../lib/live.svelte.js';
@@ -26,6 +28,7 @@
   import { beside, showTalk } from './leads.svelte.js';
 
   const f = w.frame;
+  $effect(followCrew);
   const name = $derived(here.under.what), part = $derived(here.under.part), its = $derived(isItself(name));
   const session = $derived(its ? seenItself() : live.shown.find((s) => s.name === name));
   $effect(() => { if (session) sees(name); });
@@ -71,6 +74,7 @@
     <Asked {name} />
   </div>
 {:else}
+  <div class="tries"><Tries tries={crewOf(name)?.tries} /></div>
   <div class="fills" data-testid="agent-screen">
     {#key name}{#if its}<WsItselfWork {node} refused={live.refused} />{:else}<WsAgentWork {name} {session} sessions={live.shown} {node} refused={live.refused} />{/if}{/key}
   </div>
@@ -83,6 +87,8 @@
   .who .needs { color: var(--red); font-weight: var(--w-strong); }
   .fills { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
   .fills > :global(*) { flex: 1; min-height: 0; }
+  .tries { flex: 0 0 auto; padding: 0 var(--side); }
+  .tries:has(:global(li)) { padding-bottom: var(--s2); }
   .about { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--side) var(--s6); }
   .known { max-width: 40rem; }
   .none { padding: var(--s5) var(--side); }

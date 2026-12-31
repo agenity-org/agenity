@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
 )
@@ -17,6 +18,18 @@ type crewMember struct {
 	Team   string      `json:"team"`
 	Roles  []string    `json:"roles"` // as a person reads them: "Frontend Developer"
 	Ticket *homeTicket `json:"ticket,omitempty"`
+	Tries  []crewTry   `json:"tries,omitempty"`
+}
+
+// crewTry is a command that an agent has run in a box, or that waits for one (docs/adr/0052).
+type crewTry struct {
+	Agent   string    `json:"agent"`
+	Command string    `json:"command"`
+	State   string    `json:"state"`           // waits or runs
+	Step    string    `json:"step,omitempty"`  // what comes before the command, or the command
+	Waits   string    `json:"waits,omitempty"` // for what
+	Since   time.Time `json:"since"`
+	Ticket  int       `json:"ticket,omitempty"`
 }
 
 // crew answers GET /api/v1/crew with the agents of all projects, also those that are quiet or stopped. The ticket is the one
@@ -41,13 +54,32 @@ func (s *Server) crew(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(list, func(a, b crewMember) int {
 		return cmp.Or(strings.Compare(a.Team, b.Team), strings.Compare(a.Name, b.Name))
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"agents": list})
+	is := map[string]any{"agents": list}
+	if s.Rounds != nil {
+		busy := s.Rounds.Busy()
+		for _, one := range busy.Tries {
+			if at := slices.IndexFunc(list, func(m crewMember) bool { return m.Name == one.Agent }); at >= 0 {
+				its := crewTry{Agent: one.Agent, Command: one.Command, State: one.State, Step: one.Step, Since: one.Asked, Ticket: one.Ticket}
+				if one.Began != nil {
+					its.Since = *one.Began
+				}
+				if one.Waiting != nil {
+					its.Waits = one.Waiting.Why
+				}
+				list[at].Tries = append(list[at].Tries, its)
+			}
+		}
+		if busy.Full != nil {
+			is["boxes"] = busy.Full
+		}
+	}
+	writeJSON(w, http.StatusOK, is)
 }
 
 func (s *Server) crewOf(ctx context.Context, team string, agents []anAgent, roles map[string][]string) (all []crewMember) {
 	var issues []board.Issue
 	var holds map[int]string
-	if repo := s.repoOfProject(agents, s.rt.Raci(team).Lead); repo != "" {
+	if repo, _ := s.repoOfProject(agents, s.rt.Raci(team).Lead); repo != "" {
 		known, _ := s.Scribe.Known(ctx, repo, false, s.rt.PersonsClock(s.who(ctx))) // a ticket that cannot be read now is not named
 		issues, holds = known.Issues, s.rt.TicketHolders(repo)
 	}
@@ -58,13 +90,21 @@ func (s *Server) crewOf(ctx context.Context, team string, agents []anAgent, role
 }
 
 // repoOfProject is the repository whose tickets a project works with: the lead has it first, else whoever does.
-func (s *Server) repoOfProject(agents []anAgent, lead string) (repo string) {
+// The error says why nobody can tell it now.
+func (s *Server) repoOfProject(agents []anAgent, lead string) (repo string, err error) {
 	for _, is := range agents {
-		if its := s.rt.TicketRepo(is.Standing); its != "" && (repo == "" || is.name == lead) {
-			repo = its
+		its, unknown := s.rt.WhichRepo(is.Standing)
+		if is.name == lead && (its != "" || unknown != nil) {
+			return its, unknown
+		}
+		if repo == "" {
+			repo, err = its, cmp.Or(err, unknown)
 		}
 	}
-	return repo
+	if repo != "" {
+		return repo, nil
+	}
+	return "", err
 }
 
 // ticketOf is the open ticket that an agent is on: of several the one that is in work.

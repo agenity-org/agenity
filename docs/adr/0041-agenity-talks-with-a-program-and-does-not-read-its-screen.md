@@ -46,6 +46,15 @@ it says into a file, and sends it on with a number. It throws a line away when t
 2.6.7: killed in the middle of an answer, it has 28 characters more in its own store than it had sent, and they come with the load under the same ID. A turn that was cut ends in the log
 with the reason `cut`, and the agent is told to go on, as after each restart ([goes_on.go](../../internal/runtime/goes_on.go)).
 
+**A program can have lost the conversation.** Its container is a new one, somebody has cleared its home, or an update does not know what the last version kept. Then `session/load` fails, and the driver opens a new conversation:
+
+- **That call has a name of its own** (`open:new`). Both were called `open`, and the carrier gives a program once what has one name (as in 9). So OpenCode never heard of the second, the messages waited, the page said "works", and
+  after three minutes Agenity took a healthy program for one that hangs. Seen in a real cluster, each time that an agent got a new Pod. A sentence that came at once was not the cause: it is the same three seconds later.
+- **The old conversation stays the one to go on with until the new one is there.** A start that is cut off in between tries the old one once more, and a disk that was away only for a moment has lost nothing.
+- **What the last model has read is only known from the turn itself,** because nothing is said again. Words in the turn prove that it had the message only when the carrier has handed that over, the program did not refuse it, and no
+  helper had ended: else they can be of a turn that the program began by itself. Where they prove nothing the message is given again, with the line of Agenity from 9.
+- What the new model does not know is the talk before. An agent whose turn was cut hears its last order and where its work stands, as after each restart. For Claude Code the conversation goes along into a new container (0033), for OpenCode not yet.
+
 **5. A message is given whole.** The agent does not have to fetch it with a tool, which some models forgot. It counts as read when the program has taken it. While a turn runs it goes into that turn, where the
 program can do that; else it is the next one. Nothing is typed, so no person at the same terminal is in the way.
 
@@ -58,6 +67,12 @@ what the model had said to its end before that is one too (14).
 
 **8. A program that hangs.** Each call but a turn has a time in which it has to be answered (60 seconds). A turn can take hours, so when nothing has come for two minutes the program is asked something that it does not know. Any
 answer means that it lives. Without one in 60 seconds it is ended and started again, as in 4.
+
+**A program that opens no conversation,** although it speaks ACP, is started again once: a full disk or a line that was away may be back. When the next one opens none either, the agent goes into its terminal. It gets there each
+message to which the program has said nothing. That the program was given one proves nothing: a program that is dying takes a message too, and nobody reads that. When it was in its work, the turn ends in the log
+as cut, and the agent is told in its terminal to go on. A person reads in its chat what the program said, that it was tried twice, and where to look. The next start speaks with it again, because the cause can be gone. One that hangs while it opens counts in the same
+way, and a conversation that opens lets both count anew. An Agenity that comes back sees in the log that the program had opened its conversation, so one that hangs then is started again, and does not lose its way for that. The
+order to start again is written down before the carrier hears it: an Agenity that ends in between left a program that nobody asked anything any more, so the next one gives that order once more.
 
 **9. A message is never lost, and is given again when nobody can know.** What goes into a turn is read by the next call of the model. The program says that it has taken the message, but not when that call
 begins. When the turn ends before it (somebody presses Esc, no answer comes, the program dies), nobody would ever answer. So a message counts as not read until something proves that it was, and what was not read when the turn ends gets
@@ -125,7 +140,7 @@ Nothing is owed at a move, because an agent moves only when it has read everythi
   Now the turn waits: OpenCode is asked as above, and gets the message when its own turn is over.
 - **A message that ends the program is given 3 times.** Then the log says `not.taken`, the page says it, and the next message has its turn.
 - **A question waits 10 seconds for Agenity** (`Alone`). While Agenity is away nobody can answer, so the carrier then allows it, for that one time, and writes that down first. The answer is known: all agents may do all in their own box.
-- **When an agent goes back into its terminal,** what its program never got or read is told there again, each message once, with a knock.
+- **When an agent goes back into its terminal,** each message to which its program has said nothing is told there again, once, with a knock (8).
 
 **12. Several people, and what one of them wants (0042).** Each message carries who wrote it, from the queue to the log, so what the agent answers in the chat belongs to them; when there are
 several, the message names them. What is typed in the terminal is the message of who typed it. Each message also carries who else reads it, and one that is
@@ -215,6 +230,9 @@ Its hook `Stop` hands over only the last words of a turn. An answer behind which
 - **To hold back what others write until an answer is said.** Then each has a turn of their own and no answer needs a name. But who writes "stop, not that file" would be heard after the file is written.
 - **To let the runtime say whom an answer is for,** from who wrote last and what was typed last. That were two truths beside the log, and each repair of the one was a fault in the other.
 - **To give the new conversation what the last one had read as well.** The agent could have done half of it, and nothing says which half.
+- **A new name for each giving of the call that opens,** or a carrier that gives a name again after an error. With the first, an Agenity that ends between the call and its answer opens two conversations. For the second the carrier
+  would have to know what an answer means, and it is right because it does not. The name says what is wanted, the old conversation or a new one, and one start of a program needs each of them once.
+- **To say sooner that a program hangs which opens its conversation.** It makes the wait shorter and leaves the agent without its conversation.
 - **For Claude Code the hook `MessageDisplay`** instead of the file. It is documented and comes at once. But it comes for each line and the terminal waits for it, it brings pieces that somebody has to put together, all of it is lost while Agenity is away, and
   its ID is not the one in the conversation, so nothing could be found again after a kill.
 - **To ask a model whether words are an answer.** It costs a call for each small sentence, and it guesses as well.
@@ -231,3 +249,4 @@ Its hook `Stop` hands over only the last words of a turn. An answer behind which
 - A provider that gives two calls of a tool the same ID, in a conversation that the program has made shorter, and a crash just then: the second call can be missing in the log.
 - A model that says words, calls a tool, and says more words in the same answer, while a call has ended and a message has come in between: the later words count as a new answer, and when the turn is stopped just then, that message stays unread. We know of no model that does it.
 - The power of the computer goes off: the file of the carrier is not forced to the disk with each line. What the program has stored comes with the load.
+- A provider that begins to count its calls of a tool anew in a new conversation, after the last one was lost: what a later load says again can take such a call for an older one with the same ID. No message is lost by that.

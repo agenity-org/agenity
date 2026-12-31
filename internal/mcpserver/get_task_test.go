@@ -122,6 +122,7 @@ func (e eveWasFirst) WhoIs(id string, at time.Time) string {
 func (twoPeople) Several() bool                           { return true }
 func (twoPeople) IsHere(string) bool                      { return true }
 func (twoPeople) WhoseSubscription(string) (string, bool) { return "", true }
+func (twoPeople) WhoseAccount(string) string              { return "" }
 func (twoPeople) NameOf(id string) string                 { return map[string]string{"": "Ada", "p-1": "Grace"}[id] }
 func (twoPeople) WhoIs(id string, _ time.Time) string     { return id }
 

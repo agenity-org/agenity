@@ -113,8 +113,8 @@ func TestAProjectKeepsItsAccount(t *testing.T) {
 	first("oauth2:b1")
 	put(t, config, its)
 
-	if accounts, err := r.Accounts(strings.TrimSuffix(address, ".git")); err != nil || len(accounts) != 2 || accounts[0].ID != bob.ID {
-		t.Errorf("the account that is asked first is %+v, %v", accounts, err)
+	if accounts, err := r.Accounts(strings.TrimSuffix(address, ".git")); err != nil || len(accounts) != 1 || accounts[0].ID != bob.ID {
+		t.Errorf("the account that is asked is %+v, %v", accounts, err)
 	}
 	if list, err := r.Projects(); err != nil || len(list) != 1 || list[0].Address != address || list[0].Account != bob.ID {
 		t.Errorf("the projects are %+v, %v", list, err)
@@ -209,7 +209,7 @@ func TestTheCommitsAreThoseOfTheAccountOfTheProject(t *testing.T) {
 	if err := r.CloneRepository(dir, address, "", "b1", true); err != nil {
 		t.Fatal(err)
 	}
-	r.prepareIdentity(dir, home)
+	r.prepareIdentity(dir, home, "")
 	if text := got(t, filepath.Join(dir, identityFile)); !strings.Contains(text, `name = "BOB"`) {
 		t.Errorf("the commits are made by\n%s", text)
 	}

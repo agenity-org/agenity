@@ -37,10 +37,20 @@ func (s *Server) ticketsOf(w who) (me runtime.Standing, repo string, no *rpcErr)
 	if !runs {
 		return me, "", &rpcErr{Code: -32000, Message: "these are the tickets of the repository that the calling agent works in, and the caller is no agent"}
 	}
-	if repo = s.rt.TicketRepo(me); repo == "" {
+	repo, err := s.rt.WhichRepo(me)
+	if err != nil {
+		return me, "", notTold(err)
+	}
+	if repo == "" {
 		return me, "", &rpcErr{Code: -32000, Message: "the folder that you work in has no repository at a Git server, or had none when a person started an agent there, so there are no tickets. Keep the state of the work in the file .agenity/state.md"}
 	}
 	return me, repo, nil
+}
+
+// notTold is the answer while nobody can tell in which repository an agent works. It has none, a caller
+// must not hear then.
+func notTold(err error) *rpcErr {
+	return &rpcErr{Code: -32000, Message: "nobody can tell now which repository this is about: " + err.Error() + " Nothing was done. Ask again then"}
 }
 
 // by is whose word a call is. What a person's own tools say is the word of the person, whatever name
@@ -156,7 +166,11 @@ func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, r
 	}
 	if !to.Person {
 		it, is := s.rt.Standing(by)
-		if !is || it.Off || s.rt.TicketRepo(it) != repo {
+		its, err := s.rt.WhichRepo(it)
+		if is && !it.Off && err != nil {
+			return nil, notTold(err)
+		}
+		if !is || it.Off || its != repo {
 			return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("there is no agent %q at work in %s, so it cannot look. Start one with agenity.spawn, or ask the person (by: \"operator\")", by, repo)}
 		}
 		to = s.rt.By(by)

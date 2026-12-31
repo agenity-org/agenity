@@ -130,6 +130,8 @@ func (m *maker) connects(w http.ResponseWriter, r *http.Request) {
 func (m *maker) says(program, person string, since []string, tools bool) (all []output, full bool) {
 	words := func(text string) output { return output{"type": "message", "role": "assistant", "text": text} }
 	switch {
+	case strings.HasPrefix(person, "Generate a concise, single-line task title"): // Codex, beside the task and without its tools
+		return []output{words(`{"title":"Look"}`)}, false
 	case m.plays != nil && strings.Contains(person, "in one JSON list"):
 		return []output{words(m.plays(program, person))}, false
 	case strings.Contains(person, "the plan is full") && program == m.full:

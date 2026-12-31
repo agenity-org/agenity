@@ -37,6 +37,7 @@ type did struct {
 	noBox                     string         // why its box did not start
 	refused                   []string       // hosts that it wanted and does not reach
 	found                     []safety.Finding
+	all, changes              []Change // to its judge, and those that nobody has said yes to
 }
 
 // workplace is where a round works. Only cache and tools stay for the next one of the same project,
@@ -60,7 +61,7 @@ const (
 )
 
 // runs runs a round to its end. at is told where it is.
-func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, at func(step string)) did {
+func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, at func(step string)) (out did) {
 	dir := r.folderOf(job.Repo)
 	own := filepath.Join(dir, atWork+job.ID)
 	inBox := where.Place == InBox
@@ -118,6 +119,20 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		_, _ = fmt.Fprintf(log, "== %s ==\n%s\n", stepMerge, fits)
 		return did{state: Red, step: stepMerge, words: "It does not fit onto " + main + " any more: " + fits, first: fits}
 	}
+	judge, unseen, err := r.compares(ctx, w.tree, job, p.Good)
+	if err != nil {
+		return broke(stepMerge, "What this change does to the tests could not be read.", helpLog, err)
+	}
+	defer func() {
+		if out.state == Green {
+			out.words = strings.TrimSpace(out.words + " " + unseen)
+		}
+		out = out.with(judge.changes, r.needs(job.Repo, job.Branch, judge.changes))
+	}()
+	tests, err := r.proves(ctx, w.tree, judge)
+	if err != nil {
+		return broke(stepMerge, "The new tests could not be read.", helpLog, err)
+	}
 	text, sources := r.lies(ctx, w.tree)
 	switch {
 	case !HasLine(text):
@@ -128,10 +143,10 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		return did{state: Red, step: stepCheck, words: words, first: words}
 	}
 
+	job.files, _ = r.git(ctx, w.tree, "rev-parse", "HEAD^{tree}")
+	job.files = strings.TrimSpace(job.files)
 	var look *safety.Job
 	if r.Safety != nil {
-		job.files, _ = r.git(ctx, w.tree, "rev-parse", "HEAD^{tree}")
-		job.files = strings.TrimSpace(job.files)
 		job.notes = r.counts(ctx, r.repoIn(w.tree), r.asksWhat(ctx, job, w, where).Base, "HEAD")
 		defer func() { <-job.notes.counted }() // it reads the files of the round
 		at(stepSafe)
@@ -228,6 +243,15 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		}
 	}
 
+	// Do the new tests notice anything? Whatever comes out, the round goes on: it names all at once.
+	if len(tests.all) > 0 {
+		at(stepTests)
+		found, words := tests.seenRed(whole, b, where.limit, run)
+		judge.changes = append(judge.changes, found...)
+		unseen = strings.TrimSpace(unseen + " " + words)
+		_, _ = b.net() // what these have not reached is not the fault of what comes next
+	}
+
 	// Does the check notice anything? Its source files are broken in the copy, which is thrown away
 	// after that, and it runs once more. One that says yes even then checks nothing.
 	at(stepCheck + ", with broken files")
@@ -283,22 +307,10 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 	if err != nil {
 		return nil, fmt.Errorf("the files of the commit could not be packed: %w", err)
 	}
-	r.mu.Lock()
-	hosts := slices.Concat(r.kept.Settings.Hosts, r.kept.Settings.HostsOf[job.Repo])
-	r.mu.Unlock()
-	var c *container
-	if err = r.sweeps(ctx, where.site); err == nil {
-		c, err = r.boxes.open(ctx, where.site, job.ID, where, hosts, log, func(what waitsFor) { r.says(job.ID, what) })
-	}
-	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later {
-		if no.Code == places.NotReached { // it does not answer now
-			return nil, waitsFor{words: no.Message, help: where.site.reads().help}
-		}
-		return nil, waitsFor{words: no.Message, help: helpGoesOn} // it is full, and its words say what helps
-	} else if err != nil {
+	c, err := r.getsBox(ctx, job.ID, job.Repo, where, log, func(what waitsFor) { r.says(job.ID, what) })
+	if err != nil {
 		return nil, err
 	}
-	r.boxed(where.site)
 	ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit) // it can have waited for its box for longer than a round lasts
 	defer end()
 	c.locked = locked
@@ -316,6 +328,26 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 		c.close()
 		return nil, err
 	}
+	return c, nil
+}
+
+// getsBox starts an empty box for a round, or for something else of a project that has an ID of its own.
+func (r *Rounds) getsBox(ctx context.Context, id, repo string, where Where, log io.Writer, says func(waitsFor)) (c *container, err error) {
+	r.mu.Lock()
+	hosts := slices.Concat(r.kept.Settings.Hosts, r.kept.Settings.HostsOf[repo])
+	r.mu.Unlock()
+	if err = r.sweeps(ctx, where.site); err == nil {
+		c, err = r.boxes.open(ctx, where.site, id, where, hosts, log, says)
+	}
+	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later {
+		if no.Code == places.NotReached { // it does not answer now
+			return nil, waitsFor{words: no.Message, help: where.site.reads().help}
+		}
+		return nil, waitsFor{words: no.Message, help: helpGoesOn} // it is full, and its words say what helps
+	} else if err != nil {
+		return nil, err
+	}
+	r.boxed(where.site)
 	return c, nil
 }
 
@@ -470,8 +502,9 @@ func (s beside) run(ctx context.Context, step string, args ...string) (ending, s
 func (s beside) breaks(_ context.Context, sources []string) (int, error) {
 	return breakAll(s.w.tree, sources)
 }
-func (s beside) net() (refused, failed []string) { return nil, nil } // nobody looks there
-func (s beside) close()                          {}
+func (s beside) lays(_ context.Context, files []laid) error { return layAll(s.w.tree, files) }
+func (s beside) net() (refused, failed []string)            { return nil, nil } // nobody looks there
+func (s beside) close()                                     {}
 
 // ends keeps the beginning and the end of what a program writes, and hands it on. A program that
 // does not stop writing fills no disk.
@@ -639,13 +672,7 @@ func layout(err error) error {
 // what lies there now can be a link to somewhere else: each file is made anew, and never outside. It
 // can have shut its folders too. They belong to the same user, so they are opened again.
 func breakAll(tree string, sources []string) (broken int, err error) {
-	if is, err := os.Lstat(tree); err != nil || !is.IsDir() {
-		return 0, errors.Join(err, errors.New("the folder of the files is gone"))
-	}
-	if err := os.Chmod(tree, 0o700); err != nil {
-		return 0, err
-	}
-	root, err := os.OpenRoot(tree)
+	root, err := rootOf(tree)
 	if err != nil {
 		return 0, err
 	}
@@ -664,6 +691,17 @@ func breakAll(tree string, sources []string) (broken int, err error) {
 		}
 	}
 	return broken, nil
+}
+
+// rootOf opens the folder of the files after code of the round has run in it.
+func rootOf(tree string) (*os.Root, error) {
+	if is, err := os.Lstat(tree); err != nil || !is.IsDir() {
+		return nil, errors.Join(err, errors.New("the folder of the files is gone"))
+	}
+	if err := os.Chmod(tree, 0o700); err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(tree)
 }
 
 // opens gives each folder on the way back its rights, the outer ones first.
@@ -690,6 +728,68 @@ func breakOne(root *os.Root, name string) (bool, error) {
 	}
 	_, err = f.WriteString(cmp.Or(nonsenseIn[path.Ext(name)], nonsense))
 	return true, errors.Join(err, f.Close())
+}
+
+// laid is a file as it is laid into the tree of a round.
+type laid struct {
+	Name string `json:"name"`
+	Mode string `json:"mode,omitempty"` // as git has it, "" for one that goes away
+	Text []byte `json:"text,omitempty"`
+}
+
+// layAll lays files into the tree, with the same care as breakAll. What goes away goes first: a file can
+// lie where a folder was.
+func layAll(tree string, files []laid) error {
+	root, err := rootOf(tree)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, gone := range []bool{true, false} {
+		for _, f := range files {
+			if (f.Mode == "") != gone {
+				continue
+			}
+			err := layOne(root, f)
+			if errors.Is(err, fs.ErrPermission) {
+				opens(root, path.Dir(f.Name))
+				err = layOne(root, f)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func layOne(root *os.Root, f laid) error {
+	if _, err := root.Lstat(f.Name); err == nil {
+		if err := root.RemoveAll(f.Name); err != nil {
+			return err
+		}
+	} else if errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	if f.Mode == "" {
+		return nil
+	}
+	if err := root.MkdirAll(path.Dir(f.Name), 0o755); err != nil {
+		return err
+	}
+	if f.Mode == aLink {
+		return root.Symlink(string(f.Text), f.Name)
+	}
+	rights := fs.FileMode(0o644)
+	if f.Mode == aProgram {
+		rights = 0o755
+	}
+	to, err := root.OpenFile(f.Name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, rights)
+	if err != nil {
+		return err
+	}
+	_, err = to.Write(f.Text)
+	return errors.Join(err, to.Close())
 }
 
 // saysNothing is for a check like `true` or `echo ok`, which needs no try.
@@ -731,6 +831,7 @@ func (r *Rounds) gitTo(ctx context.Context, dir string, out io.Writer, args ...s
 	return r.gitFrom(ctx, dir, nil, out, args...)
 }
 
+// gitFrom is gitTo for a git that reads something.
 func (r *Rounds) gitFrom(ctx context.Context, dir string, in io.Reader, out io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=false",
 		"-c", "advice.detachedHead=false", "-c", "core.fsmonitor=false", "-c", "safe.directory=*", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"}, args...)...)

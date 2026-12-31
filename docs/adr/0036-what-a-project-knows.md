@@ -76,10 +76,11 @@ fails is named with its reason, and "Try again" asks it now (`POST .../memory/re
 The projects at the built-in Git server are private, and no account of a person is for them. So the memory reads
 every repository the way the daemon reads it for its rounds and tickets (`withAccount` in `internal/runtime`): with
 the account that the project has, with the other connected accounts of that server where it has none, and at the
-built-in server with the login that Agenity made there. That login goes to its own server alone. It is in no settings
-of the copy, and `RepositoryAccess`, whose account goes into a clone and so to agents, never gives it. Which
-repository an agent asks about is what a person started its folder with. What the agent writes into the settings of
-its clone counts only for a server whose login its clone has anyway.
+built-in server with the login of that one project ([0043](0043-each-project-has-a-login-of-its-own.md)). That login goes
+to its own server alone. It is in no settings of the copy, and `RepositoryAccess`, whose account goes into a clone, never
+gives it. Which repository an agent asks about is what a person started its folder with. What the agent writes into the
+settings of its clone counts only for a server whose login its clone has anyway, and at the built-in one only for the
+project that the clone is of.
 
 A project that comes while Agenity runs is read when somebody looks at it for the first time, the repository and the
 tickets. An answer belongs to what had been read when it was given, and it says when that was. So when a source was

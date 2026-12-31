@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -29,6 +30,7 @@ func (s *Server) forYouRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/for-you", s.forYou)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/answer", s.answersQuestion)
 	mux.HandleFunc("POST /api/v1/for-you/{id}/take-back", s.takesBack)
+	mux.HandleFunc("GET /api/v1/asks", s.askedOf)
 	s.lookRoutes(mux)
 	s.mineRoutes(mux)
 }
@@ -98,6 +100,9 @@ func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
 	if q.Plan != "" {
 		more = ". " + s.rt.NextOnPlan(q) + strings.TrimPrefix(more, ".")
 	}
+	if q.Ask != "" {
+		more = ". Agenity does what they say about it, so do nothing about it yourself" + more
+	}
 	return about("Answers your question", q.Text, more)
 }
 
@@ -123,6 +128,9 @@ func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words
 		if q.Proof && ids == nil && !verdict {
 			continue
 		}
+		if is, _, _ := checks.Verdict(words); q.Checks != "" && ids == nil && !is {
+			continue
+		}
 		q, first := s.rt.ForYou().End(q.ID, how, words, time.Now())
 		if !first {
 			continue
@@ -134,7 +142,7 @@ func (s *Server) answers(ctx context.Context, agent string, ids *[]string, words
 				continue
 			}
 		}
-		if err := s.saysToPlan(ctx, q, words); err != nil {
+		if s.saysToPlan(ctx, q, words) != nil || s.saysToChecks(q, words) != nil {
 			continue
 		}
 		ended = append(ended, q)
@@ -225,6 +233,10 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "Your answer does not count: " + err.Error() + "."})
 		return
 	}
+	if err := s.saysToChecks(is, a.Text); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		return
+	}
 	sent, err := s.toAgent(r.Context(), to, body(is, a.Text))
 	if err != nil {
 		s.belongs("", []foryou.Item{is}, err)
@@ -239,6 +251,7 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 // saysToPlan lets a plan hold, or takes it away, when that is what the person has answered to the question about it. Other
 // words the lead reads and notes. When it cannot be, the question waits again.
 func (s *Server) saysToPlan(ctx context.Context, q foryou.Item, words string) error {
+	s.saysToAsk(q, words)
 	is, yes := runtime.PlanWord(words)
 	if q.Plan == "" || !is {
 		return nil
@@ -291,6 +304,7 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 	s.rt.AsksAboutPlans()
 	round := time.NewTicker(looksEach)
 	defer round.Stop()
+	var asked <-chan time.Time // see asksSettle
 	for {
 		select {
 		case <-ctx.Done():
@@ -298,6 +312,13 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 		case <-s.moved:
 			// What is known here can be a moment behind, so it only says for which ones the Git server is asked.
 			s.endsAbout(ctx, func(q foryou.Item) bool { return q.Proof && s.Scribe.Looks(q.Repo, q.Ticket) != ledger.Person })
+		case <-s.rt.AsksNews():
+			if asked == nil {
+				asked = time.After(asksSettle)
+			}
+		case <-asked:
+			asked = nil
+			s.bringsAsks(ctx, time.Now())
 		case <-round.C:
 			s.endsWhatIsOver(ctx)
 		}
@@ -309,8 +330,10 @@ func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NoProject()
 	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
+	s.endsChecks()
 	s.endsAbout(ctx, func(foryou.Item) bool { return true })
 	s.asksInPlace(ctx, time.Now())
+	s.bringsAsks(ctx, time.Now())
 }
 
 // endsAbout asks the Git server about the tickets of these questions, and ends those that are over. Whoever asked hears

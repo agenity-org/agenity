@@ -1,11 +1,14 @@
 // What the board and the sheet of a ticket say. A sentence with a number or a name in it is a function (see
 // the folder's index).
 import state, { tokens } from './state.js';
+import waits from './waits.js';
 
 const { number: say, when } = state;
 const many = (n, one, more = `${one}s`) => `${say(n)} ${n === 1 ? one : more}`;
 const list = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
 const points = (n) => many(n, 'point');
+const lasts = (s) => (s < 90 ? many(Math.round(s), 'second') : s < 5400 ? many(Math.round(s / 60), 'minute') : many(Math.round(s / 360) / 10, 'hour'));
+const inBoxes = (n, seconds) => `${many(n, 'command')} in boxes, together ${lasts(seconds)}`;
 
 /** The log says of a person only that it was one, so with several people nobody reads "you" there. */
 const you = (several) => (several ? 'one of you' : 'you');
@@ -37,6 +40,7 @@ export default {
   setAside: 'Set it aside: it does not count until somebody takes it up',
   waitsForYou: 'Waits for you',
   waitsFor: (name) => `Waits for ${name}`,
+  waitsElsewhere: waits.ticketWaits, waitedElsewhere: waits.waited, whoWaits: waits.title,
   worksAt: (name) => `${name} works on it`,
   looksAt: (name) => `${name} looks whether it works`,
   handedIn: 'Handed in',
@@ -182,7 +186,7 @@ export default {
 
   work: 'Work',
   noHands: 'Nobody has begun.',
-  hand: (h, model, now) => [model, h.tokens ? `${tokens(h.tokens)} tokens` : h.person ? '' : 'nobody knows how many tokens', `${h.built ? 'begun' : 'looked at it'} ${when(new Date(h.since))}`, now ? 'at it now' : ''].filter(Boolean).join(', '),
+  hand: (h, model, now) => [model, h.tokens ? `${tokens(h.tokens)} tokens` : h.person ? '' : 'nobody knows how many tokens', h.tries ? inBoxes(h.tries, h.box_seconds) : '', `${h.built ? 'begun' : 'looked at it'} ${when(new Date(h.since))}`, now ? 'at it now' : ''].filter(Boolean).join(', '),
   uses: (all) => all.map((u) => `${{ build: 'building', rework: 'repairing', review: 'reading', proof: 'looking whether it works', poker: 'saying how big it is', planning: 'planning' }[u.activity] ?? u.activity}: ${tokens(u.in + u.out)}`).join(', '),
 
   pulls: 'What it changes',

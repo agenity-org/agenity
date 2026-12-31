@@ -81,6 +81,8 @@ type spoke struct {
 	halt    atomic.Pointer[Halt]
 	typing  sync.Mutex   // one person after the other presses a key
 	noted   atomic.Int64 // the newest event of which all that follows is done
+
+	followed chan struct{} // closed when its conversation is over, and all that follows is done
 }
 
 // overOf is the conversation of a session, nil when that is in its terminal.
@@ -151,7 +153,7 @@ func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program
 // talksWith opens the conversation of an agent whose carrier has just begun in the terminal t.
 // begins is closed when the carrier begins there, nil when it has.
 func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program, begins <-chan struct{}) (*session.Session, error) {
-	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, session: id, ready: make(chan struct{})}
+	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, conv: conv, session: id, ready: make(chan struct{}), followed: make(chan struct{})}
 	o.view = newView(t, o.typed, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
 	o.view.private = func(person string) bool { return r.whoReads(d.id, person) == a2a.AnAnswer }
 	o.view.name = r.NameOfPerson
@@ -180,6 +182,7 @@ func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program regis
 		shown, err = r.spoken.acp.Events(ctx, conv, max(from-lastShown, 0))
 	}
 	if err != nil {
+		close(o.followed)
 		o.over()
 		o.view.ends()
 		_ = t.Signal(syscall.SIGKILL)
@@ -192,6 +195,7 @@ func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program regis
 		o.view.ends()
 	}()
 	go func() {
+		defer close(o.followed)
 		for e := range effects {
 			follows := o.reacts(e)
 			o.noted.Store(e.N)
@@ -516,14 +520,20 @@ func (r *Runtime) hasNow(by Caller, session, message string) {
 }
 
 // cutOffOwn notes that the program of an agent died in its work. It is told to go on, see goes_on.go.
-func (r *Runtime) cutOffOwn(by Caller) {
+func (r *Runtime) cutOffOwn(by Caller) { r.cutOffIn(by, "", false) }
+
+// cutOffIn is the same for an agent that can be in its terminal by now. session is the one that ended: what its terminal has got since then was
+// not cut off with it. mid is that it was in a turn, whatever its screen says since.
+func (r *Runtime) cutOffIn(by Caller, session string, mid bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if d := r.desired[by.ID]; d != nil && !r.stopping {
 		own := d.work.Cut == nil // else Agenity itself had ended just before, and it hears of both as of one
 		c := d.work.cutOff(time.Now())
-		c.Own = c.Own || own
-		d.typed = typed{} // that was cut off with it, and its next program runs in the same session
+		c.Own, c.Mid = c.Own || own, c.Mid || mid
+		if session == "" || d.typed.session == session {
+			d.typed = typed{} // that was cut off with it, and its next program runs in the same session
+		}
 		d.turnOver = time.Now()
 		_ = r.saveLocked(d)
 	}
@@ -604,9 +614,6 @@ func (o *spoke) unfit(why error) {
 		log.Printf("[agenity-acp] %s does not start in its terminal: %v", name, err)
 	}
 	if errors.Is(why, drive.ErrOpensNone) {
-		r.spoken.mu.Lock()
-		delete(r.spoken.not, o.by.ID) // that can be otherwise at its next start: a disk is full only until somebody makes room
-		r.spoken.mu.Unlock()
 		text := fmt.Sprintf(opensNoneText, name, strings.TrimSuffix(strings.TrimPrefix(why.Error(), drive.ErrOpensNone.Error()+": "), "."))
 		if err != nil && !errors.Is(err, ErrBusy) {
 			text += fmt.Sprintf("It does not start in its terminal either: %v.", err)
@@ -617,9 +624,18 @@ func (o *spoke) unfit(why error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	waits, err := r.spoken.acp.TakeBack(ctx, o.conv)
+	select {
+	case <-o.followed: // what it did until then is noted. What its conversation ends with follows here
+	case <-ctx.Done():
+	}
+	waits, cut, err := r.spoken.acp.TakeBack(ctx, o.conv)
 	if err != nil {
 		log.Printf("[agenity-acp] what %s was told and never got cannot be read: %v", name, err)
+	}
+	if errors.Is(why, drive.ErrOpensNone) {
+		r.spoken.mu.Lock()
+		delete(r.spoken.not, o.by.ID) // that can be otherwise at its next start: a disk is full only until somebody makes room
+		r.spoken.mu.Unlock()
 	}
 	for _, m := range waits {
 		if m.From == "" && info != nil {
@@ -629,5 +645,8 @@ func (o *spoke) unfit(why error) {
 				log.Printf("[agenity-acp] %s did not get %s: %v", name, m.ID, err)
 			}
 		}
+	}
+	if cut { // after the messages, so that it hears of none of them twice
+		r.cutOffIn(o.by, o.session, true)
 	}
 }

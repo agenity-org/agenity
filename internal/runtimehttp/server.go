@@ -45,6 +45,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
+	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
@@ -76,8 +77,13 @@ type Server struct {
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
 	Scribe    *board.Scribe     // the log of what happens to the tickets, nil when nobody keeps one
 	Memory    *memory.Keeper    // what the projects know, nil when nobody reads them
-	AuthToken string            // bearer token required on /api/v1/* (#139) — empty disables enforcement
-	Profile   *profile.Profile  // optional: deployment profile, surfaced via /healthz (#129)
+
+	Automations       *automations.Engine // see automations.go, nil when they cannot be read
+	AutomationSecrets AutomationSecrets   // see automation_calls.go
+	automationKeys    sync.Mutex          // held while an automation changes together with one of its secrets
+	patience          time.Duration       // how long a stranger may take to send something, see forStrangers
+	AuthToken         string              // bearer token required on /api/v1/* (#139) — empty disables enforcement
+	Profile           *profile.Profile    // optional: deployment profile, surfaced via /healthz (#129)
 
 	// v0.9.2 (#208): A2A endpoints — GET /.well-known/agent-card.json and
 	// POST /jsonrpc. Wired by cmd/run.go before ServeOn; nil disables
@@ -248,6 +254,7 @@ type Server struct {
 	PublicURL    string
 	gitSignInsMu sync.Mutex
 	gitSignIns   map[string]gitSignIn
+	makingApps   singleflight.Group
 
 	// #504 Wave R1 — registry of chepherd-runner processes that have
 	// dialed in via /api/v1/runners/register. In-memory for R1; Wave
@@ -263,6 +270,8 @@ type Server struct {
 	moved       chan struct{}          // something is new in a project, see KeepsForYou
 	hand        inHand                 // the tickets that a person puts somewhere now
 	inVain      inVain                 // the tickets about which nobody could be asked
+	asksShown   int                    // see bringsAsks, which nobody else calls at the same time
+	asksLost    map[string]time.Time   // the projects without an agent, since when: see endsAsks
 	talks       talksAloud             // see speechBegins
 	read        readMarks              // of the first person, see chats.go
 	readMu      sync.Mutex             // for readOf
@@ -285,6 +294,7 @@ func New(rt *runtime.Runtime) *Server {
 		transcripts: newTranscriptBroadcaster(), // #660
 		courses:     newTranscriptBroadcaster(),
 		moved:       make(chan struct{}, 1),
+		patience:    20 * time.Second,
 
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
@@ -393,6 +403,20 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("PUT /api/v1/rounds/settings", s.setRounds)
 	mux.HandleFunc("POST /api/v1/rounds/{id}/again", s.roundAgain)
+	mux.HandleFunc("POST /api/v1/rounds/{id}/allow", s.roundAllow)
+	mux.HandleFunc("GET /api/v1/automations", s.automations)
+	mux.HandleFunc("POST /api/v1/automations", s.makeAutomation)
+	mux.HandleFunc("GET /api/v1/automations/{id}", s.oneAutomation)
+	mux.HandleFunc("PUT /api/v1/automations/{id}", s.changeAutomation)
+	mux.HandleFunc("DELETE /api/v1/automations/{id}", s.removeAutomation)
+	mux.HandleFunc("POST /api/v1/automations/{id}/on", s.automationOn)
+	mux.HandleFunc("POST /api/v1/automations/{id}/off", s.automationOff)
+	mux.HandleFunc("POST /api/v1/automations/{id}/run", s.runAutomation)
+	mux.HandleFunc("POST /api/v1/automations/{id}/runs/{run}/stop", s.stopAutomationRun)
+	mux.HandleFunc("POST /api/v1/automations/{id}/secret", s.newCallSecret)
+	mux.HandleFunc("POST /api/v1/automations/{id}/call", s.forStrangers(s.callAutomation))
+	mux.HandleFunc("GET /a2a/automations/{id}/.well-known/agent-card.json", s.forStrangers(s.automationCard))
+	mux.HandleFunc("POST /a2a/automations/{id}", s.forStrangers(s.automationA2A))
 	mux.HandleFunc("GET /api/v1/clusters", s.clusters)
 	mux.HandleFunc("POST /api/v1/clusters", s.addCluster)
 	mux.HandleFunc("POST /api/v1/clusters/{id}/again", s.clusterAgain)
@@ -725,7 +749,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 				RepoURL:      p.RepoURL,
 				DisplayName:  p.Name(),
 				RegisteredAt: p.RegisteredAt.UTC().Format(time.RFC3339),
-				HasToken:     p.Token != "",
+				HasToken:     p.Connected(),
 				CommitName:   p.CommitName,
 				Login:        p.Login,
 				Ended:        p.SignIn.Ended,
@@ -776,6 +800,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.discovery.Forget(p.ID) // what an earlier token saw
+		s.ownsGit(s.me(r.Context()), p.ID)
 		s.record(r.Context(), runtime.Event{
 			Kind: "git_provider_registered",
 			Body: fmt.Sprintf("registered git provider %q (%s)", p.Name(), req.Kind),
@@ -816,7 +841,11 @@ func (s *Server) gitProviderByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "This account comes with the installation, so it can only be removed there."})
 		return
 	}
-	if err := runtime.DeleteGitProvider(s.rt.StateDir(), id); err != nil {
+	if strings.HasPrefix(id, "app:") && !s.mayChangeGitApp(r.Context(), id) {
+		s.notTheirApp(w, id)
+		return
+	}
+	if err := s.disconnectGit(id); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
@@ -939,13 +968,14 @@ func profileNameOrAuto(n string) string {
 // collectVCSTokenEnv assembles the set of credential env vars to inject
 // into a freshly-spawned agent. Two sources are merged:
 //
-//  1. The git provider selected for this spawn (provider_id), if any —
+//  1. The account of its project, as it is at this start (runtime.GitAccess), if any —
 //     its token becomes GITHUB_TOKEN / GITLAB_TOKEN / GITEA_TOKEN /
 //     BITBUCKET_TOKEN based on the provider's kind. This is the "token
 //     used to clone the repo also lets the agent push back" case (R1).
 //  2. Every vault credential whose provider declares a DefaultEnv —
 //     anthropic-api → ANTHROPIC_API_KEY, github-pat → GITHUB_TOKEN, etc.
-//     Vault entries are the operator's "saved across all teams" tokens.
+//     Vault entries are the operator's "saved across all teams" tokens. One for a
+//     kind of Git server where its project has an account is not among them.
 //
 // The token of an account that a person signed in to is not among them: it ends soon, and
 // git asks the daemon for it (runtime.GitLoginFor).
@@ -955,13 +985,13 @@ func profileNameOrAuto(n string) string {
 // "KEY=VALUE" strings ready to feed into runtime.SpawnSpec.Env.
 //
 // R1 / #132.
-func (s *Server) collectVCSTokenEnv(providerID string) []string {
+func (s *Server) collectVCSTokenEnv(providerID string, noOther []runtime.GitProviderKind) []string {
 	providerID = runtime.WithoutUser(providerID) // it holds an address
 	env := map[string]string{}
 
 	// 2. Vault keys — set first so step 1 can overwrite if there's a conflict.
 	if s.Vault != nil {
-		if vEnv, err := s.Vault.EnvFor(nil); err == nil {
+		if vEnv, err := s.Vault.EnvWithout(func(kind, variable string) bool { return gitTokenOf(noOther, kind, variable) }); err == nil {
 			for k, v := range vEnv {
 				env[k] = v
 			}
@@ -998,14 +1028,24 @@ func (s *Server) collectVCSTokenEnv(providerID string) []string {
 	return out
 }
 
+// gitTokenOf says whether a key of the vault signs in at one of these kinds of Git servers: by the
+// kind that a person gave it, or by the variable that it goes into.
+func gitTokenOf(kinds []runtime.GitProviderKind, kind, variable string) bool {
+	return slices.ContainsFunc(kinds, func(k runtime.GitProviderKind) bool {
+		name := string(k)
+		return kind == name || strings.HasPrefix(kind, name+"-") || strings.HasPrefix(strings.ToUpper(variable), strings.ToUpper(name)+"_") ||
+			k == runtime.GitProviderGitHub && strings.HasPrefix(strings.ToUpper(variable), "GH_")
+	})
+}
+
 // gitAccess is what an agent gets that a person starts: the variables above, also
 // when it comes back. R1 (#132) — with them `gh`, `glab`, `git push` etc. work
 // inside the container without re-entering credentials.
 //
 // ANTHROPIC_API_KEY is never among them: claude-code refuses to start when it has
 // that and a sign-in ("Auth conflict: Both a token (claude.ai) and an API key set").
-func (s *Server) gitAccess(providerID string) []string {
-	return stripEnvKey(s.collectVCSTokenEnv(providerID), "ANTHROPIC_API_KEY")
+func (s *Server) gitAccess(account string, noOther []runtime.GitProviderKind) []string {
+	return stripEnvKey(s.collectVCSTokenEnv(account, noOther), "ANTHROPIC_API_KEY")
 }
 
 // resolveProviderCwd maps a provider_id to a working directory, "" when neither a repository
@@ -1094,7 +1134,13 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			effectiveCloneURL = p.RepoURL
 		}
 		address, user, password := runtime.CutUserPart(effectiveCloneURL)
-		keep := password != ""
+		if p, err = s.rt.WorksWith(address, p); err != nil {
+			return fallbackCwd, err
+		}
+		if p.Short != nil && runtime.GitServer(address) == runtime.GitServer(p.RepoURL) {
+			password = "" // what stood in the address is a token beside it
+		}
+		keep, signedIn := password != "", false
 		// Derive workspace dir from the effective URL so each repo gets
 		// its own directory (provider ID is non-unique across repos from
 		// the same provider token).
@@ -1111,11 +1157,17 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			server := runtime.GitServer(address)
 			if keep = server != "" && server == runtime.GitServer(p.RepoURL); keep {
 				user, password = cmp.Or(user, p.User), p.Token
-				dir = s.rt.ProjectDir(dir, p)
-				if p.SignedIn() {
-					return dir, s.cloneOnce(ctx, dir, func() error { return s.rt.CloneSignedIn(dir, address, p) })
+				if dir, err = s.rt.RepositoryDir(dir, address); err != nil {
+					return fallbackCwd, err
 				}
+				dir, signedIn = s.rt.ProjectDir(dir, p), p.AsksEachTime()
 			}
+		}
+		if dir, err = s.rt.RepositoryDir(dir, address); err != nil {
+			return fallbackCwd, err
+		}
+		if signedIn {
+			return dir, s.cloneOnce(ctx, dir, func() error { return s.rt.CloneSignedIn(dir, address, p) })
 		}
 		return dir, s.gitClone(ctx, dir, address, user, password, keep)
 	}
@@ -1148,8 +1200,12 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	if info.Made {
 		s.newProject(ctx, info.CloneURLForRepo(repoName))
 	}
-	dir := sandboxDir(s.rt.StateDir(), repoName)
-	return dir, s.gitClone(ctx, dir, info.CloneURLForRepo(repoName), info.AdminUser, info.AdminPass, true)
+	address := info.CloneURLForRepo(repoName)
+	dir, err := s.rt.RepositoryDir(sandboxDir(s.rt.StateDir(), repoName), address)
+	if err != nil {
+		return fallbackCwd, err
+	}
+	return dir, s.gitClone(ctx, dir, address, "", "", true)
 }
 
 // repositoryElsewhere is the address that an agent on another computer gets its code from. A

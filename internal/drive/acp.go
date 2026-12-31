@@ -86,22 +86,19 @@ func (a *ACP) Open(ctx context.Context, s Spec) (Conversation, error) {
 		s.ID = Conversation(id.String())
 	}
 	t := &talk{a: a, id: s.ID, spec: s, in: make(chan arrived, 64), do: make(chan command), done: make(chan struct{}), news: make(chan struct{})}
-	if known == nil {
+	isNew := known == nil
+	if isNew {
 		err = a.log.Begin(ctx, persistence.Conversation{ID: string(s.ID), Agent: s.Agent, Program: s.Program, Began: time.Now()})
-	} else {
-		if len(known.State) > 0 {
-			err = json.Unmarshal(known.State, &t.st)
-		}
-		t.last = known.Last
+		known = &persistence.Conversation{}
+	}
+	if err == nil {
+		err = t.recalls(ctx, known)
 	}
 	if err != nil {
 		return "", err
 	}
 	if t.st.Session == "" && s.Session != "" {
 		t.st.Session, t.st.Can.Resume = s.Session, true
-	}
-	if err := t.remember(ctx); err != nil {
-		return "", err
 	}
 	a.mu.Lock()
 	if old := a.talks[s.ID]; old != nil && !old.over() {
@@ -111,7 +108,7 @@ func (a *ACP) Open(ctx context.Context, s Spec) (Conversation, error) {
 	a.talks[s.ID] = t
 	a.mu.Unlock()
 	t.out = newOutbox(s.Line)
-	if known == nil {
+	if isNew {
 		if err := t.takesOver(ctx); err != nil {
 			return "", err
 		}
@@ -334,42 +331,33 @@ func (a *ACP) wrote(c Conversation, m Message) string {
 	return d.Says
 }
 
-// TakeBack takes the messages out of a conversation that its program never got or read, for somebody who
-// brings them another way. The conversation has to be over.
-func (a *ACP) TakeBack(ctx context.Context, c Conversation) (all []Message, err error) {
-	if t := a.talk(c); t != nil {
+// TakeBack gives up a conversation that is over, because its agent works on without this program. It returns the messages to which the
+// program has said nothing, for somebody who brings them another way, and whether the agent was cut off in its work, which it has to hear
+// then. Nothing else follows from what this writes into the log, so whoever does that notes nothing as heard after it any more.
+func (a *ACP) TakeBack(ctx context.Context, c Conversation) (all []Message, cut bool, err error) {
+	t := &talk{a: a, id: c, news: make(chan struct{})}
+	if last := a.talk(c); last != nil {
 		select {
-		case <-t.done:
+		case <-last.done:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
 		}
+		t.spec = last.spec
 	}
-	one, err := a.log.Get(ctx, string(c))
-	if err != nil || one == nil {
-		return nil, err
+	known, err := a.log.Get(ctx, string(c))
+	if err != nil || known == nil {
+		return nil, false, err
 	}
-	var st state
-	if err := json.Unmarshal(one.State, &st); err != nil {
-		return nil, err
+	t.spec.Agent, t.spec.Program = known.Agent, known.Program
+	if err := t.recalls(ctx, known); err != nil {
+		return nil, false, err
 	}
-	var events []persistence.ConversationEvent
-	all = st.takesBack()
-	for i, m := range all {
-		events = append(events, persistence.ConversationEvent{ID: "taken.back:" + m.ID, At: time.Now(), Kind: NotTaken, About: m.ID, Text: "It gets that in its terminal."})
-		if row, err := a.log.Find(ctx, string(c), "told:"+m.ID); err == nil && row != nil {
-			var d ToldData
-			_ = json.Unmarshal(row.Data, &d)
-			all[i].Says = d.Says
-		}
+	t.expect = t.st.Kept + 1
+	all, cut = t.givesUp()
+	if t.store(); t.gone {
+		return nil, false, ErrClosed
 	}
-	if len(all) == 0 {
-		return nil, nil
-	}
-	state, err := json.Marshal(st)
-	if err == nil {
-		_, err = a.log.Append(ctx, string(c), state, events)
-	}
-	return all, err
+	return all, cut, a.log.Heard(ctx, string(c), t.last)
 }
 
 // Heard notes that all that follows from the events up to n is done, and HeardTo is the last one.

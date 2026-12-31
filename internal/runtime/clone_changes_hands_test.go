@@ -145,8 +145,10 @@ func TestPushRightInACloneThatCannotBeRead(t *testing.T) {
 	if _, err := cloneServers(state, "listed", nil, "https://git.example.org"); err != nil {
 		t.Fatal(err)
 	}
+	const at = "credential.http://10.0.0.2:3000.helper" // git takes it from the environment where the settings do not say it
 	for name, want := range map[string][]string{
-		"embedded-demo":                {"AGENITY_GIT_BUILTIN=chepherd-admin:made-up"},
+		"embedded-demo": {"AGENITY_GIT_ASK_BUILTIN=" + r.agentsProgram(), "GIT_CONFIG_KEY_0=" + at, "GIT_CONFIG_VALUE_0=", "GIT_CONFIG_KEY_1=" + at,
+			`GIT_CONFIG_VALUE_1=!f() { test "$1" = get && "${AGENITY_GIT_ASK_BUILTIN:-agenity}" git-login; }; f`, "GIT_CONFIG_COUNT=2"},
 		"listed":                       {server.login().env()},
 		"https---git-example-org-o-r":  nil,
 		"https---git-example-org2-o-r": nil,

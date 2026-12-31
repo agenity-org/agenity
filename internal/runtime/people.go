@@ -21,6 +21,8 @@ type People interface {
 	WhoIs(id string, at time.Time) string
 	// WhoseSubscription is who has connected a subscription or stored a key. here is false when they were taken out.
 	WhoseSubscription(id string) (person string, here bool)
+	// WhoseAccount is who has connected a Git account.
+	WhoseAccount(id string) (person string)
 }
 
 // NoPerson has the conversation of Agenity itself with the agents, as soon as there are several people. It

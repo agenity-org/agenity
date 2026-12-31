@@ -65,3 +65,40 @@ func TestACodeGraphIsMadeInARepositoryOnly(t *testing.T) {
 		}
 	}
 }
+
+// What a repository leaves out stands beside its .gitignore too, and in a worktree that is in the
+// repository that it was made from.
+func TestACodeGraphKnowsItsRepository(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", filepath.Join(top, "home"))
+	at := func(path string) string { return filepath.Join(top, "work", path) }
+	write(t, filepath.Join(top, "state/x"), "")
+	write(t, at("repo/.git/HEAD"), "ref: refs/heads/main\n")
+	write(t, at("repo/.git/info/exclude"), "private/\n")
+	write(t, at("repo/.gitmodules"), "[submodule \"x\"]\n\tpath = lib/x\n")
+	write(t, at("repo/pkg/deep/x.go"), "")
+	write(t, at("repo/.git/worktrees/two/commondir"), "../..\n")
+	write(t, at("repo/.git/worktrees/two/gitdir"), at("two/.git")+"\n")
+	write(t, at("two/.git"), "gitdir: "+at("repo/.git/worktrees/two")+"\n")
+	r := &Runtime{stateDir: filepath.Join(top, "state")}
+	for dir, want := range map[string][3]string{
+		"repo/pkg/deep": {at("repo"), "private/\n", "path = lib/x"},
+		"repo":          {at("repo"), "private/\n", "path = lib/x"},
+		"two":           {at("two"), "private/\n", ""},
+	} {
+		f, err := r.OpenGraphFolder(at(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Path != at(dir) || f.Top != want[0] || f.Exclude != want[1] || !strings.Contains(f.Modules, want[2]) || want[2] == "" && f.Modules != "" {
+			t.Errorf("%s: %+v, want %q", dir, f, want)
+		}
+		if is, err := f.Files.Stat("."); err != nil || !is.IsDir() {
+			t.Errorf("%s is not open: %v", dir, err)
+		}
+		_ = f.Files.Close()
+	}
+}

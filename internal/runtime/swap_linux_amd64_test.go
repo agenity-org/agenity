@@ -66,17 +66,17 @@ func TestNoSwapLeadsAGraphOut(t *testing.T) {
 	stop := exchanged(t, dir, aside)
 	tries, own, out := 0, 0, 0
 	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); tries++ {
-		_, files, err := r.OpenGraphFolder(dir)
+		f, err := r.OpenGraphFolder(dir)
 		if err != nil {
 			continue
 		}
-		switch b, _ := files.ReadFile("f"); string(b) {
+		switch b, _ := f.Files.ReadFile("f"); string(b) {
 		case "own":
 			own++
 		case private:
 			out++
 		}
-		_ = files.Close()
+		_ = f.Files.Close()
 	}
 	if times := stop(); own == 0 || out > 0 {
 		t.Errorf("%d rounds, %d exchanges: %d times the repository, %d times the folder outside", tries, times, own, out)

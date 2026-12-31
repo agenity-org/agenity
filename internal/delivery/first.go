@@ -17,6 +17,9 @@ type Server interface {
 	Comment(ctx context.Context, repo string, ticket int, text string) error
 	// Say puts a status at a commit: "pending", "success", "failure" or "error", and one sentence.
 	Say(ctx context.Context, repo, commit, state, sentence string) error
+	// Guard closes the main branch for a merge that is not good, at the server that Agenity runs itself
+	// and nowhere else. green says that a check has said yes here once, so it can ask for that.
+	Guard(ctx context.Context, repo, main string, green bool) error
 }
 
 // LineTitle is the first ticket of a new project. The person has not asked for it, so it says what they

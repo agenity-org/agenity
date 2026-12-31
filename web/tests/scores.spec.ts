@@ -6,6 +6,7 @@ import { w } from '../src/words/index.js';
 import { paleTexts } from './contrast';
 import { REPO, scoredNow, scoredOf, scoresOf } from './courses';
 import { bar, show } from './page';
+import { middle, speedOf } from './speed';
 import { agent, standIn, type StandIn } from './stand-in';
 
 test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
@@ -421,16 +422,17 @@ test('without colours the shape and the way can still be seen', async ({ page },
 });
 
 test('in a project of 300 tickets the page of a score is there at once', async ({ page }) => {
-  // A fixed piece of work of this computer is the measure, not a time.
+  test.setTimeout(60_000);
+  const speed = await speedOf(page);
   await open(page, 'long');
   await expect(part(page)).toBeVisible();
-  const took = await page.evaluate(async () => {
-    const work = () => { const t = performance.now(); let n = 0; for (let i = 0; i < 2e7; i++) n = (n * 31 + i) | 0; return [performance.now() - t, n][0]; };
-    const unit = Math.min(work(), work(), work());
-    const go = async (hash: string, there: string) => { const t = performance.now(); location.hash = hash; while (!document.querySelector(there)) await new Promise((r) => requestAnimationFrame(r)); return performance.now() - t; };
-    const all = [];
-    for (let i = 0; i < 3; i++) { all.push(await go('#/score/plan', '[data-testid="part-plan.proof"]')); await go('#/state', '[data-testid="q-scores"]'); await new Promise((r) => setTimeout(r, 400)); }
-    return Math.min(...all) / unit;
-  });
-  expect(took).toBeLessThan(5);
+  const go = (hash: string, there: string) => page.evaluate(async ([hash, there]) => { location.hash = hash; while (!document.querySelector(there)) await (window as any).picture(); }, [hash, there]);
+  const all: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    all.push((await speed.weighs(() => go('#/score/plan', '[data-testid="part-plan.proof"]'))).pieces);
+    await go('#/state', '[data-testid="q-scores"]');
+    await page.waitForTimeout(400);
+  }
+  console.log(`MEASURED ${JSON.stringify({ score: all })}`);
+  expect(middle(all), 'the work until it stands').toBeLessThan(1.1); // up to 1.02; twice the page takes from 1.15 on, too near for more room at GitHub
 });

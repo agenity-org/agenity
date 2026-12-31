@@ -103,10 +103,57 @@ func ConnectGitProvider(ctx context.Context, stateDir string, p *GitProvider) er
 
 // project is what the daemon knows about a clone.
 type project struct {
-	// Address and Used are of the last time that a person began work in it.
 	Address  string         `json:"address,omitempty"`
-	Used     time.Time      `json:"used,omitzero"`
+	Used     time.Time      `json:"used,omitzero"` // when a person last began work in it; never in the clone of one agent alone
 	Accounts []boundAccount `json:"accounts"`
+
+	// Before is the account with a token that it had until an App took its place, see MovesToShort.
+	Before *boundAccount `json:"before,omitempty"`
+	// Number is that of its repository at GitHub, as an App knew it that is gone, see gitApp.Meant.
+	Number int64 `json:"number,omitzero"`
+}
+
+// savedProject is how it is written. A version before 0.37.0 knows no Apps and takes the account of a project
+// from accounts alone, so there stands what that one can work with: the token from before, or nothing, and then
+// it takes one that is connected. The App stands beside it. So the way back needs nothing to be done, and when
+// a version before has written the file, the App is not in it and takes the project again as at the first time.
+type savedProject struct {
+	plainProject
+	Apps []boundAccount `json:"apps,omitempty"`
+}
+
+type plainProject project // without the methods
+
+func (p project) MarshalJSON() ([]byte, error) {
+	s := savedProject{plainProject: plainProject(p)}
+	s.Accounts = []boundAccount{}
+	for _, b := range p.Accounts {
+		if !isApp(b.ID) {
+			s.Accounts = append(s.Accounts, b)
+			continue
+		}
+		s.Apps = append(s.Apps, b)
+		if p.Before != nil && p.Before.Server == b.Server {
+			s.Accounts = append(s.Accounts, *p.Before)
+		}
+	}
+	return json.Marshal(s)
+}
+
+func (p *project) UnmarshalJSON(b []byte) error {
+	var s savedProject
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	*p = project(s.plainProject)
+	for _, app := range s.Apps {
+		if its := p.at(app.Server); its != nil {
+			*its = app
+		} else {
+			p.Accounts = append(p.Accounts, app)
+		}
+	}
+	return nil
 }
 
 // boundAccount is the account that a project uses at a git server.
@@ -193,16 +240,19 @@ func (p *project) loginOf(logins []gitLogin, address, config string) (gitLogin, 
 			}
 		}
 	}
+	if p == nil || p.Address == "" { // nobody noted of which repository it is, so no login for one is given to it
+		logins = slices.DeleteFunc(slices.Clone(logins), func(l gitLogin) bool { return l.short != nil })
+	}
 	return chooseLogin(logins, address, config)
 }
 
-// signedInAt says whether the account of the project at a server is one that a person signed in to.
+// signedInAt says whether the account of the project at a server is one that gave no token of its own.
 func (p *project) signedInAt(logins []gitLogin, server string) bool {
 	if p == nil || !slices.ContainsFunc(p.Accounts, func(b boundAccount) bool { return b.Server == server }) {
 		return false
 	}
 	l, found := p.loginOf(logins, server, "")
-	return found && l.signedIn != nil
+	return found && (l.signedIn != nil || l.short != nil)
 }
 
 // bindProject keeps the accounts that a clone uses now.
@@ -245,37 +295,70 @@ func rememberLogin(stateDir string, gone *GitProvider) error {
 	})
 }
 
-// SameRepository compares two addresses of repositories.
-func SameRepository(a, b string) bool {
-	plain := func(s string) string {
-		return strings.ToLower(strings.TrimSuffix(strings.TrimRight(WithoutUser(s), "/"), ".git"))
-	}
-	return plain(a) == plain(b)
-}
-
-// Accounts are the stored accounts in the order in which they are asked for a
-// repository: that of the project first, then the one that the person takes for new work,
-// then the newest one.
+// Accounts are the stored accounts in the order in which they are asked for a repository: the one
+// that the person takes for new work, then the newest one. A project has its own, and as long as that
+// one is connected it is the only one: when it does not get at the repository, no other one takes its place.
 func (r *Runtime) Accounts(address string) ([]*GitProvider, error) {
-	accounts, _, err := accountsFor(r.stateDir, address)
+	accounts, its, err := accountsFor(r.stateDir, address)
+	if err == nil && its != nil {
+		if i := slices.IndexFunc(accounts, func(p *GitProvider) bool { return p.Connected() && its.is(p.login()) }); i >= 0 {
+			return accounts[i : i+1], nil
+		}
+	}
 	return accounts, err
 }
 
-// GitAccounts are the accounts that the daemon asks with about a repository, in the order
-// of Accounts, and that of the embedded Gitea. A project that has an account asks with no
-// other one at its server: nothing is written there in the name of somebody else.
+// GitAccounts are the accounts that the daemon asks with about a repository, for a person, for an
+// agent and for itself, in the order of Accounts. A project that has an account asks with no
+// other one at its server: nothing is written there in the name of somebody else. At the built-in
+// Git server it is the login of the project alone, which sees no other one: so whoever names an
+// address gets no further with the daemon than with that login.
 func GitAccounts(stateDir, address string) ([]*GitProvider, error) {
+	l := giteaLogin(stateDir)
+	if !l.builtIn || GitServer(address) != GitServer(l.address) {
+		accounts, err := connectedAccounts(stateDir, address)
+		if err != nil {
+			return nil, err
+		}
+		return withShortLogins(stateDir, address, accounts)
+	}
+	if err := l.fresh(stateDir, address); err != nil {
+		return nil, err
+	}
+	return []*GitProvider{{Kind: GitProviderGitea, RepoURL: l.address, User: l.user, Token: l.password}}, nil
+}
+
+// GitAccountsToWrite is the account with which Agenity itself writes in a project at the built-in Git
+// server: what a person does on the Board, and what it says at a commit. No agent gets it. It
+// administers this project and sees no other one, because what Agenity writes there is often in the
+// words of an agent, and the server does what they say, as "closes owner/name#1", with the rights of
+// who writes them. At another server that gives logins for one repository it is one for Agenity's own
+// work. Else it is nil, and GitAccounts does both.
+func GitAccountsToWrite(stateDir, address string) ([]*GitProvider, error) {
+	l := giteaLogin(stateDir)
+	if !l.builtIn || GitServer(address) != GitServer(l.address) {
+		p, err := shortAccount(stateDir, address, ByAgenity)
+		if err != nil || p == nil {
+			return nil, err
+		}
+		return []*GitProvider{p}, nil
+	}
+	user, token, err := giteaItselfAt(stateDir, address)
+	if err != nil {
+		return nil, err
+	}
+	return []*GitProvider{{Kind: GitProviderGitea, RepoURL: l.address, User: user, Token: token}}, nil
+}
+
+func connectedAccounts(stateDir, address string) ([]*GitProvider, error) {
 	accounts, its, err := accountsFor(stateDir, address)
 	if err != nil {
 		return nil, err
 	}
-	accounts = slices.DeleteFunc(accounts, func(p *GitProvider) bool {
-		return p.Token == "" || its != nil && GitServer(p.RepoURL) == its.Server && !its.is(p.login())
-	})
-	if l := giteaLogin(stateDir); l.password != "" {
-		accounts = append(accounts, &GitProvider{Kind: GitProviderGitea, RepoURL: l.address, User: l.user, Token: l.password})
-	}
-	return accounts, nil
+	return slices.DeleteFunc(accounts, func(p *GitProvider) bool {
+		return !p.Connected() || its != nil && GitServer(p.RepoURL) == its.Server && !its.is(p.login()) ||
+			p.Short != nil && (GitServer(p.RepoURL) != GitServer(address) || its == nil && !p.Short.Reaches(address))
+	}), nil
 }
 
 // accountsFor returns also the account that the project of the repository has.
@@ -323,6 +406,9 @@ func accountsFor(stateDir, address string) ([]*GitProvider, *boundAccount, error
 // that is there already is of another account if that one is still connected; then this
 // one gets a folder of its own beside it.
 func (r *Runtime) ProjectDir(dir string, account *GitProvider) string {
+	if account.Short != nil { // it takes the place of the token with which the project worked
+		return dir
+	}
 	its := account.login()
 	own := dir + "-" + SanitizeID(cmp.Or(account.Login, its.variable))
 	if _, err := os.Stat(filepath.Join(own, ".git")); err == nil {
@@ -364,7 +450,7 @@ func (r *Runtime) Projects() ([]Project, error) {
 	logins := gitLogins(r.stateDir)
 	list := []Project{}
 	for clone, p := range projects {
-		if p.Address == "" {
+		if p.Address == "" || p.Used.IsZero() {
 			continue
 		}
 		one, open := Project{Address: p.Address, Folder: clone, Used: p.Used}, true
@@ -390,15 +476,52 @@ func (r *Runtime) Projects() ([]Project, error) {
 
 // useProject remembers that a person began work in a clone.
 func (r *Runtime) useProject(dir, address string) {
-	err := changeProjects(r.stateDir, func(all map[string]*project) bool {
+	if err := r.noteProject(dir, address, time.Now().UTC()); err != nil {
+		fmt.Fprintf(os.Stderr, "runtime: the list of projects cannot be written: %v\n", err)
+	}
+}
+
+// noteProject writes down of which repository a clone is.
+func (r *Runtime) noteProject(dir, address string, used time.Time) error {
+	return changeProjects(r.stateDir, func(all map[string]*project) bool {
 		clone := filepath.Base(dir)
 		if all[clone] == nil {
 			all[clone] = &project{Accounts: []boundAccount{}}
 		}
-		all[clone].Address, all[clone].Used = WithoutUser(address), time.Now().UTC()
+		all[clone].Address, all[clone].Used = WithoutUser(address), used
 		return true
 	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "runtime: the list of projects cannot be written: %v\n", err)
+}
+
+// notOfAnother refuses an agent that would start one in the clone of another project of a Git server that has
+// a login for each: whoever works there has the login of that project. own is the folder of the agent, none when it
+// runs elsewhere. A shepherd is made by a person, for all projects.
+func (r *Runtime) notOfAnother(by string, own folder, is Standing, asked folder) error {
+	clone, inOne := r.cloneOf(asked.real)
+	if !inOne || is.Role == RoleShepherd {
+		return nil
 	}
+	mine, has := r.cloneOf(own.real)
+	if has && mine == clone {
+		return nil
+	}
+	its, err := r.loginRepository(clone)
+	if err != nil {
+		return fmt.Errorf("no agent is started in %s: %w", clone, err)
+	}
+	if its == "" {
+		return nil
+	}
+	repo := ""
+	if has {
+		if repo, err = r.loginRepository(mine); err != nil {
+			return fmt.Errorf("no agent is started in %s: %w", clone, err)
+		}
+	} else if repo, _, _, err = r.farRepositoryFor(by); err != nil {
+		return fmt.Errorf("no agent is started in %s: %w", clone, err)
+	}
+	if SameRepository(repo, its) {
+		return nil
+	}
+	return fmt.Errorf("no agent is started in %s: another project works there. Message its lead, or ask the person to start one there", clone)
 }

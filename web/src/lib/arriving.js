@@ -11,6 +11,7 @@ const FAST = 20; // no voice speaks more
 const SURE = 0.3; // seconds of voice after which its loudness is known well enough
 const SOON = 0.02; // the browser needs a moment to begin
 const EDGE = 0.005; // where a sound has to end in the middle it does so within this, or it clicks
+const SPARE = 0.01; // a part that was placed so long before its time is surely in it
 
 const glued = (a, b) => { const all = new Uint8Array(a.length + b.length); all.set(a); all.set(b, a.length); return all; };
 const joined = (parts) => { const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } return all; };
@@ -132,15 +133,17 @@ export function rateChange(from, to) {
  */
 export async function arriving(c, reader, bytes, head, { seconds, asked, patience, heard, out }) {
   const rate = c.sampleRate, change = rateChange(head.rate, rate), loud = c.createGain(), edge = c.createGain();
-  loud.connect(edge); edge.connect(out);
+  loud.connect(edge); edge.connect(out); edge.gain.value = 0;
   let half = new Uint8Array(0), open = head.size; // a sample can come in two halves; so many bytes of sound are still to come
   let came = 0, first = 0, burst = 0; // the seconds of sound that have come, when the first did, and how much came with it
   let waits = [], all = false, broken = false; // what is not planned yet, and whether that is the end
   let ends = 0, last = null, played = 0; // where the planned sound ends in samples of the context, its last part, and how many seconds it has
-  let gain = 0, since = 0; // how much louder it is played, and from when on
+  let wanted = 1, gain = 0, since = 0; // how much louder it should be by all that has come, how much louder it is played, and from when on
   let begun = false, over = false, late, ended, onSound, ready, fails;
   const enoughCame = new Promise((yes, no) => { ready = yes; fails = no; });
 
+  /** One more part to play. How loud it is, is learned here: at the moment when all of them are planned that would take too long. */
+  function add(part) { if (part.length) { waits.push(part); wanted = louder(part, heard); } }
   function take(some) {
     const b = glued(half, some.subarray(0, open)), n = b.length >> 1, v = new DataView(b.buffer), now = performance.now() / 1000;
     open -= Math.min(open, some.length);
@@ -148,7 +151,7 @@ export async function arriving(c, reader, bytes, head, { seconds, asked, patienc
     if (!n) return;
     first ||= now; came += n / head.rate;
     if (now - first < BURST) burst = came;
-    waits.push(change(Float32Array.from({ length: n }, (_, i) => v.getInt16(2 * i, true) / 32768)));
+    add(change(Float32Array.from({ length: n }, (_, i) => v.getInt16(2 * i, true) / 32768)));
     goOn();
   }
   /** Whether what is there lasts until the rest has come. A service that is busy at first is not taken for a faster one than it is. */
@@ -159,7 +162,7 @@ export async function arriving(c, reader, bytes, head, { seconds, asked, patienc
     return ahead >= 0 && ahead >= Math.max(0, seconds - came) * (1 / pace - 1);
   }
   function goOn() {
-    if (over || (last && ends / rate - c.currentTime < 2 * EDGE)) return; // too late for this part: it goes on when the last one has ended
+    if (over) return;
     if (last) return plan();
     if (!enough()) return;
     if (!begun) return ready();
@@ -168,14 +171,30 @@ export async function arriving(c, reader, bytes, head, { seconds, asked, patienc
     plan();
     onSound(true);
   }
-  /** Plans what waits, right after what is planned. */
+  /**
+   * Plans what waits, right after what is planned. The clock does not wait for the page, and a part that is placed when its time
+   * is over begins late: then it still sounds when the next one begins, and one hears a crackle. So the clock is read when the
+   * part is ready, and once more when it is placed. Until then the edge is shut there, and nobody hears one that was too late.
+   */
   function plan() {
-    const now = c.currentTime, part = joined(waits), start = last ? ends : Math.ceil((now + SOON) * rate), at = start / rate;
+    if (!waits.length) return;
+    const part = joined(waits), buffer = c.createBuffer(1, part.length, rate);
+    buffer.copyToChannel(part, 0);
+    let now, start, at, source;
+    for (let soon = SOON; ; soon *= 2) {
+      now = c.currentTime; start = last ? ends : Math.ceil((now + soon) * rate); at = start / rate;
+      source = c.createBufferSource();
+      source.buffer = buffer;
+      source.connect(loud);
+      source.start(at);
+      if (at - c.currentTime >= SPARE) break;
+      source.stop(); source.disconnect();
+      if (last) return; // it goes on when the last one has ended
+    }
     waits = [];
-    if (!part.length) return;
     // As loud as it seems by all that has come. Once that is known well it changes by at most 6 dB in a second, and before the
     // part begins. Only a moment that would be too loud for the speaker has to be met in time.
-    const from = Math.max(now, since), most = heard.n < SURE * rate ? 8 : 2 ** (at - from), wanted = louder(part, heard);
+    const from = Math.max(now, since), most = heard.n < SURE * rate ? 8 : 2 ** (at - from);
     if (gain) {
       loud.gain.setValueAtTime(gain, from);
       gain = Math.min(Math.max(1, 0.95 / heard.peak), Math.max(gain / most, Math.min(gain * most, wanted)));
@@ -184,12 +203,7 @@ export async function arriving(c, reader, bytes, head, { seconds, asked, patienc
     since = at;
     if (last) edge.gain.cancelScheduledValues(at - EDGE); // it does not end there any more
     else { edge.gain.setValueAtTime(0, at); edge.gain.linearRampToValueAtTime(1, at + EDGE); }
-    const source = c.createBufferSource();
-    source.buffer = c.createBuffer(1, part.length, rate);
-    source.buffer.copyToChannel(part, 0);
-    source.connect(loud);
     source.onended = () => { if (last === source && !over) { last = null; dry(); } };
-    source.start(at);
     last = source; ends = start + part.length; played += part.length / rate;
     edge.gain.setValueAtTime(1, ends / rate - EDGE); edge.gain.linearRampToValueAtTime(0, ends / rate);
   }
@@ -213,7 +227,7 @@ export async function arriving(c, reader, bytes, head, { seconds, asked, patienc
         take(value);
       }
       if (!came) throw new Error("no sound");
-      if (last || waits.length) waits.push(change());
+      if (last || waits.length) add(change());
     } catch (e) { broken = true; if (!begun) fails(e); throw e; } finally { all = true; goOn(); }
   })();
   whole.catch(() => {}); // enoughCame or ended says it too

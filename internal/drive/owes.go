@@ -11,7 +11,8 @@ import (
 
 // This file owns each message from the moment that somebody has written it until something proves that the program has read it.
 // state.Owes is the one list of them, in the order in which they came, and nothing outside of this file changes it. A message leaves
-// it only through settles, and then the log says why: the end of the turn that it began, read, or not.taken.
+// it only through settles, and then the log says why: the end of the turn that it began, read, or not.taken. When the whole conversation is
+// given up, givesUp takes all of them out.
 //
 //	stands   what happens                                      then
 //	waits    no turn runs                                      began
@@ -30,6 +31,7 @@ import (
 //	         the program dies, and has kept it                 the log has its end (cut)
 //	         the program dies, and has not                     began, and is given again; not.taken after the third time
 //	each     Agenity or the line dies                          the same: the list lies in the log, and the program is asked again
+//	         no program opens the conversation any more        the log has its end (cut) when words had come, else taken.back
 //
 // While an offer has no answer no turn begins. So what went in always went into the turn that runs, whatever dies in between.
 //
@@ -333,8 +335,7 @@ func (t *talk) begunBefore(was *replay) (reason string) {
 		return Cut // the program began it by itself
 	}
 	kept, _ := was.has(t.st.Owes[i].given())
-	answers := on.Shown && on.Took && !on.Busy && !t.st.Stirs // else what it has shown can be of a turn of its own
-	if kept || was == nil && answers {                        // it has the message, and it can have done half of it
+	if kept || was == nil && t.st.answers() { // it has the message, and it can have done half of it
 		if on.Off && !on.Busy { // it was to end, and nobody wants the agent to go on
 			return Cancelled
 		}
@@ -353,6 +354,13 @@ func (t *talk) begunBefore(was *replay) (reason string) {
 	on.Took, on.Busy, on.Over, on.Shown, on.Says, on.Off = false, false, false, false, false, false
 	t.prompts()
 	return ""
+}
+
+// answers is whether the program has said something to the message that began the turn. That it took it alone says nothing: a program that
+// is dying takes a message too, and nobody reads it. And while it is in a turn of its own, or can be, what it says can be of that one.
+func (st *state) answers() bool {
+	on := st.Turn
+	return on.Shown && on.Took && !on.Busy && !st.Stirs
 }
 
 // isFree is said by the program: no turn runs there.
@@ -396,20 +404,23 @@ func (t *talk) userSaid() {
 	}
 }
 
-// takesBack takes out what the program never got or read, for somebody who brings it another way.
-func (st *state) takesBack() (all []Message) {
-	on := st.Turn
-	works := on != nil && on.Took && !on.Busy
-	st.Owes = slices.DeleteFunc(st.Owes, func(o owed) bool {
-		if o.Stands == began && works {
-			return false
+// givesUp leaves nothing open in a conversation with which no program goes on: its agent works on another way. all are the messages to which
+// the program has said nothing, for somebody who brings them there. cut is whether it was working on something. That ends here, and the agent
+// has to hear that it was cut off.
+func (t *talk) givesUp() (all []Message, cut bool) {
+	t.losesHelpers()
+	if on := t.st.Turn; on != nil && (on.Own || t.st.answers()) {
+		if cut = !on.Off; cut {
+			t.endTurn(Cut)
+		} else {
+			t.endTurn(Cancelled) // nobody wants it to go on
 		}
-		o.Text = o.given()
-		all = append(all, o.Message)
-		return true
-	})
-	if on != nil && !on.Own && !works {
-		st.Turn = nil
 	}
-	return all
+	for _, o := range t.st.Owes {
+		t.add(TakenBack, TakenBack+":"+o.ID, o.ID, "It gets that in its terminal.", o.data())
+		o.Text, o.Says = o.given(), t.a.wrote(t.id, o.Message)
+		all = append(all, o.Message)
+	}
+	t.st.Turn, t.st.Owes, t.st.Left, t.st.Helped, t.changed = nil, nil, nil, nil, true // whoever waits gets the answer from there
+	return all, cut
 }

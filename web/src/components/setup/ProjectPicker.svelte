@@ -14,7 +14,8 @@
   import { untrack } from 'svelte';
   import RepoByAddress from './RepoByAddress.svelte';
   import SetupGit from './SetupGit.svelte';
-  import { EMBEDDED, repositoriesOf, sameProject } from '../../lib/git.js';
+  import { ask } from '../../lib/setup.js';
+  import { EMBEDDED, hostOf, repositoriesOf, sameProject } from '../../lib/git.js';
   import './setup.css';
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
@@ -49,6 +50,12 @@
   const last = $derived(recent.filter(fits));
   const others = $derived(found.filter((p) => fits(p) && !recent.some((r) => sameProject(r, p))).sort((a, b) => a.full_name.localeCompare(b.full_name)));
   const several = $derived(git.accounts.length > 1);
+  const madeThere = $derived(choice?.create && git.accounts.find((a) => a.app && a.id === choice.account)); // Agenity makes none there
+  async function lookThere() { // the person has just made it, and let Agenity in
+    looking = 1;
+    try { await ask('/git-apps/look', 'POST', { wanted: true }); } catch { /* the list says why */ }
+    look(git.accounts);
+  }
 
   let byAddress = $state(false);
   let typed = $state(null);
@@ -78,7 +85,11 @@
       {#if several}
         <Field label={w.account}><select bind:value={choice.account}>{#each git.accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></Field>
       {/if}
-      {#if choice.account !== EMBEDDED}
+      {#if madeThere}
+        <p>{words.git.app.makeWhy}</p>
+        <Button href="{madeThere.address}/new?name={encodeURIComponent(choice.name || suggested)}" target="_blank" rel="noopener noreferrer">{words.git.app.make(hostOf(madeThere.address))}</Button>
+        <Button quiet onclick={lookThere}>{words.git.app.look}</Button>
+      {:else if choice.account !== EMBEDDED}
         <label class="tick"><input type="checkbox" bind:checked={choice.private} /> {w.private}</label>
       {/if}
     </div>

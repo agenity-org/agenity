@@ -338,6 +338,17 @@ func (t *talk) waitsForNews() <-chan struct{} {
 	return t.news
 }
 
+// recalls takes a conversation up where it stands.
+func (t *talk) recalls(ctx context.Context, known *persistence.Conversation) error {
+	if len(known.State) > 0 {
+		if err := json.Unmarshal(known.State, &t.st); err != nil {
+			return err
+		}
+	}
+	t.last = known.Last
+	return t.remember(ctx)
+}
+
 // remember reads what of this conversation is in the log.
 func (t *talk) remember(ctx context.Context) error {
 	t.have, t.began, t.ended, t.calls, t.told = map[string]int64{}, map[string]bool{}, map[string]bool{}, map[string]int{}, map[string]bool{}
@@ -870,17 +881,22 @@ func (t *talk) isOpen(m message) {
 
 // afterCut looks at what the last program left open.
 func (t *talk) afterCut(was *replay) {
-	t.afterDeath(was)                              // first what went into the turn, and then the turn itself
-	if t.st.Turn == nil && len(t.st.Helpers) > 0 { // the work of the agent was with them
-		t.beginTurn(&turn{ID: "own:" + t.place(), Own: true}, ToldData{})
-	}
-	t.st.Helpers = nil // they ended with it
+	t.afterDeath(was) // first what went into the turn, and then the turn itself
+	t.losesHelpers()
 	if t.st.Turn != nil {
 		if reason := t.begunBefore(was); reason != "" {
 			t.endTurn(reason)
 		}
 	}
 	t.st.Stirs = false
+}
+
+// losesHelpers is after the end of the program: its helpers ended with it. When no turn ran, the work of the agent was with them.
+func (t *talk) losesHelpers() {
+	if t.st.Turn == nil && len(t.st.Helpers) > 0 {
+		t.beginTurn(&turn{ID: "own:" + t.place(), Own: true}, ToldData{})
+	}
+	t.st.Helpers = nil
 }
 
 // ─── turns ───────────────────────────────────────────────────────

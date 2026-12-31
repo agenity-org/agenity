@@ -18,21 +18,27 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import Words from '../chat/Words.svelte';
+  import Tries from '../Tries.svelte';
   import Poker from './Poker.svelte';
   import Proof from './Proof.svelte';
   import { askSheet, followSheet, nameOf, put, sheetAt, sheetOf, size, wayOf } from '../../lib/board.svelte.js';
   import { calledOf, page } from '../../lib/chats.svelte.js';
+  import { followCrew, triesAt } from '../../lib/crew.svelte.js';
+  import { to } from '../../lib/here.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { isHere } from '../../lib/work.svelte.js';
   import { draft } from '../../lib/written.svelte.js';
   import chat from '../../words/chat.js';
   import w from '../../words/board.js';
+  import { long } from '../../words/state.js';
 
   let { project, number, agent = '', title = '', onclose = () => {} } = $props();
 
   const path = $derived(sheetAt({ project, number, agent }));
   $effect(() => followSheet(path));
+  $effect(followCrew);
   const is = $derived(sheetOf(path)), sheet = $derived(is?.value), card = $derived(sheet?.card);
   const model = (id) => sheet.models?.[id] ?? id ?? '';
   const by = (b) => w.by({ ...b, agent: calledOf(b.agent) }, model(b.model), sheet.several);
@@ -131,6 +137,8 @@
     {:else if !sheet.error}<p><b>{w.notNamed}</b></p>{/if}
     <p class="soft">{w.rule(card.type, sheet.rule)}</p>
 
+    {#if card.elsewhere?.length}<p class="gap-top" data-testid="ticket-waits"><b>{w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))))}</b> <Button quiet href={to('waits')}>{w.whoWaits}</Button></p>{/if}
+    {#if sheet.waited >= 60}<p class="soft">{w.waitedElsewhere(long(sheet.waited * 1000))}</p>{/if}
     {#if mine}
       <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(calledOf(sheet.asked.by.agent))}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
     {:else if sheet.asked}<p class="gap-top">{w.asksOther(calledOf(card.waits_for || sheet.asked.to), calledOf(sheet.asked.by.agent))}</p>{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}{/if}
@@ -166,6 +174,7 @@
     {#if hands.length}
       <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you(sheet.several) : calledOf(h.agent)} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
     {:else}<p class="soft">{w.noHands}</p>{/if}
+    {#if !isPast()}<Tries tries={triesAt(project, number)} whose />{/if}
 
     {#if sheet.pulls.length || sheet.no_pulls}
       <h3>{w.pulls}</h3>

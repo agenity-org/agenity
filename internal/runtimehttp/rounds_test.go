@@ -18,6 +18,18 @@ import (
 
 type someRounds struct{ dir string }
 
+func (s someRounds) Busy() checks.Busy {
+	since := time.Date(2026, 12, 31, 8, 0, 0, 0, time.UTC)
+	return checks.Busy{Full: &checks.Full{Checks: 1, Runs: 2, Wait: 1, Why: "Another try runs."}, Tries: []checks.Try{
+		{ID: "t1", Agent: "bob", Command: "go test ./...", State: checks.Runs, Step: "command", Ticket: 2, Asked: since.Add(-time.Hour), Began: &since, Last: []string{"what it wrote"}},
+		{ID: "t2", Agent: "bob", Command: "make", State: checks.Waits, Asked: since, Waiting: &checks.Waiting{Why: "Another try runs."}},
+		{ID: "t3", Agent: "nobody", Command: "of an agent that this page does not show", State: checks.Runs, Asked: since, Began: &since}}}
+}
+
+func (someRounds) Open(string) bool { return false }
+
+func (someRounds) Says(string, string, bool, string) error { return nil }
+
 func (s someRounds) Show(repo string) checks.Shown {
 	return checks.Shown{Rounds: []checks.Round{{ID: "r1", Repo: repo, State: checks.Red}}, Own: checks.OnComputer, Clusters: []checks.Offered{{ID: "c-1", Name: "Cellar", Away: "It is away."}}}
 }
@@ -74,10 +86,10 @@ func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
 	}
 	dir := t.TempDir()
 	s.Rounds = someRounds{dir}
-	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"at":"c-1","memory_mib":4096,"at_once":2,"minutes":20,"hosts":["registry.example.org"],"hosts_of":{"https://git.example.org/ada/shop":["npm.example.org"]}}`); code != 200 || !strings.Contains(text, `"where":`) || !strings.Contains(text, `"own":"computer","clusters":[{"id":"c-1","name":"Cellar","away":"It is away."}]`) {
+	if code, text := ask("PUT", "/api/v1/rounds/settings", `{"at":"c-1","memory_mib":4096,"at_once":2,"tries":3,"cores":6,"minutes":20,"hosts":["registry.example.org"],"hosts_of":{"https://git.example.org/ada/shop":["npm.example.org"]}}`); code != 200 || !strings.Contains(text, `"where":`) || !strings.Contains(text, `"own":"computer","clusters":[{"id":"c-1","name":"Cellar","away":"It is away."}]`) {
 		t.Errorf("%d %s", code, text)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{c-1 {4096 0 2} 20 [registry.example.org] map[https://git.example.org/ada/shop:[npm.example.org]]}" {
+	if got, _ := os.ReadFile(filepath.Join(dir, "set")); string(got) != "{c-1 {4096 0 2 3} 6 20 [registry.example.org] map[https://git.example.org/ada/shop:[npm.example.org]]}" {
 		t.Errorf("%s", got)
 	}
 	for body, want := range map[string]string{`{"hosts":["x/y"]}`: "no name of a host", `{"memory":1}`: "unknown field", `[]`: "cannot be read"} {
@@ -116,7 +128,7 @@ func TestWhatIsNotSafeInAProjectHasItsFileAndLine(t *testing.T) {
 	}
 	h.person.Rounds = someRounds{t.TempDir()}
 	answer(t, h.person, "", "GET", "/api/v1/teams/shop/found", "", 200, &got)
-	repo, _ := h.person.repoOf("shop")
+	repo, _, _ := h.person.repoOf("shop")
 	if got.At == nil || len(got.Findings) != 2 || got.Findings[0].At() != "keys.ts:3" || got.Findings[0].Ticket != 7 || got.Findings[1].At() != "run.ts:9" || repo == "" || got.Findings[1].Words != "It asks "+repo+"." {
 		t.Errorf("it has %+v", got)
 	}

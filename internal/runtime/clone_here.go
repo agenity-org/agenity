@@ -6,15 +6,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 // A clone in this installation for one agent alone: for one that comes back from another computer,
 // and for one whose lead is on one and has no folder here to share. Nobody has worked in it when it
 // is made, so the daemon's own git may run in it.
 
-// ownClone is the name of a folder for it that is not taken.
+// ownClone is the name of a folder for it that is not taken. No repository is ever cloned into one
+// whose name begins so: else a project "shop-api" would be opened in the clone of "shop" for "api".
 func (r *Runtime) ownClone(repo, place string) string {
-	first := WorkspaceDir(r.stateDir, WithoutUser(repo)) + "-" + farWord(place)
+	first := WorkspaceDir(r.stateDir, "own-"+WithoutUser(repo)+"-"+farWord(place))
 	for n, dir := 2, first; ; n++ {
 		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 			return dir
@@ -33,7 +35,7 @@ func (r *Runtime) cloneFor(dir, repo, branch string, account boundAccount) (fold
 func (r *Runtime) cloneDeep(dir, repo, branch string, account boundAccount, depth string) (folder, error) {
 	repo = WithoutUser(repo)
 	login, has := r.farLogin(&farRun{Repo: repo, Account: account})
-	if err := login.fresh(r.stateDir); err != nil {
+	if err := login.fresh(r.stateDir, repo); err != nil {
 		return folder{}, err
 	}
 	user, password := "", ""
@@ -61,6 +63,9 @@ func (r *Runtime) cloneDeep(dir, repo, branch string, account boundAccount, dept
 	if _, err = cloneServers(r.stateDir, filepath.Base(dir), nil, GitServer(address)); err == nil && has {
 		_, err = prepareClone(r.stateDir, dir, login)
 	}
+	if err == nil {
+		err = r.noteProject(dir, repo, time.Time{}) // no person began work in it
+	}
 	if err != nil {
 		return folder{}, fmt.Errorf("the clone of %s is not ready: %w", repo, err)
 	}
@@ -84,5 +89,5 @@ func (r *Runtime) cloneForHelper(lead, name string) (folder, error) {
 	if far == nil || far.Repo == "" {
 		return folder{}, nil
 	}
-	return r.cloneFor(r.ownClone(far.Repo, name), far.Repo, "agenity/"+farWord(name), far.Account)
+	return r.cloneFor(r.ownClone(far.Repo, name), far.Repo, "agenity/"+farWord(name), far.gitAccount())
 }

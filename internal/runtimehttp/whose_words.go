@@ -18,7 +18,7 @@ import (
 const (
 	forEverybody = a2a.ForEverybody
 	anAnswer     = a2a.AnAnswer
-	ownWords     = "words"  // what they told Agenity itself stands in it: the others read only what Agenity made of it
+	ownWords     = "words" // what they told Agenity itself stands in it: the others read only what Agenity made of it
 )
 
 // isAnAnswer is the mark of what the person writes to an agent now. ids are the questions that it answers, as in answers, which

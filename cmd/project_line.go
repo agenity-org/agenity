@@ -14,9 +14,10 @@ import (
 
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-var atGitLab bool
+var atGitLab, alsoWorkflow bool
 
 // commandsCmd is for whoever sets a project up: an agent for its first ticket, or a person.
 var commandsCmd = &cobra.Command{
@@ -30,7 +31,7 @@ folder gets the smallest beginning of a web, Go or Python program with one test.
 Then 'agenity mise run check' runs the checks. Agenity runs the same ones after each push.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return writeLine(cmd.OutOrStdout(), ".", strings.Join(args, ""), atGitLab)
+		return writeLine(cmd.OutOrStdout(), ".", strings.Join(args, ""), atGitLab, alsoWorkflow)
 	},
 }
 
@@ -86,20 +87,26 @@ var roundBoxCmd = &cobra.Command{
 	Short:              "Run one step of a round apart from everything else (used by the daemon; not interactive)",
 	Hidden:             true,
 	DisableFlagParsing: true,
-	Run:                func(_ *cobra.Command, args []string) { os.Exit(delivery.ServeBox(args, os.Stdin, os.Stdout, os.Stderr)) },
+	Run: func(_ *cobra.Command, args []string) {
+		os.Exit(delivery.ServeBox(args, os.Stdin, os.Stdout, os.Stderr))
+	},
 }
 
 func init() {
 	commandsCmd.Flags().BoolVar(&atGitLab, "gitlab", false, "the repository lies at a GitLab (seen by itself when its address says so)")
+	commandsCmd.Flags().BoolVar(&alsoWorkflow, "workflow", false, "write the workflow file also where GitHub takes it from an agent only when the person allows it")
 	rootCmd.AddCommand(commandsCmd, miseCmd, roundBoxCmd)
 }
 
-func writeLine(out io.Writer, dir, stack string, gitlab bool) error {
+func writeLine(out io.Writer, dir, stack string, gitlab, workflow bool) error {
 	if !gitlab {
 		origin, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
 		gitlab = err == nil && strings.Contains(string(origin), "gitlab")
 	}
-	done, err := delivery.WriteLine(dir, delivery.Wanted{Stack: stack, GitLab: gitlab})
+	// The login of a GitHub App for an agent does not change workflows (docs/adr/0053).
+	settings, _ := exec.Command("git", "-C", dir, "config", "--local", "--list").Output()
+	byApp := strings.Contains(string(settings), runtime.AppVariable)
+	done, err := delivery.WriteLine(dir, delivery.Wanted{Stack: stack, GitLab: gitlab, NoWorkflow: byApp && !workflow})
 	if err != nil {
 		return err
 	}

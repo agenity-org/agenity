@@ -164,6 +164,14 @@ func newRig(t testing.TB, spec func(*Spec), env ...string) *rig {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	r := &rig{TB: t, dir: t.TempDir(), env: env, log: db.Conversations(), spec: spec}
+	t.Cleanup(func() { // the end of the terminal is an event too, and it has to be in the log before that closes and its folder goes
+		if r.acp != nil {
+			select {
+			case <-r.acp.Done(r.id):
+			case <-time.After(10 * time.Second):
+			}
+		}
+	})
 	r.term = startTerminal(t, r.dir, env...)
 	r.comes()
 	return r
@@ -486,9 +494,12 @@ func TestAHundredDeaths(t *testing.T) {
 		}
 	}
 	tells()
-	end := time.Now().Add(60 * time.Second)
+	end, came := time.Now(), -1
 	for {
 		all := r.all()
+		if len(all) != came { // a full computer is slow, and what still says something is not stuck
+			came, end = len(all), time.Now().Add(60*time.Second)
+		}
 		over := map[string]bool{}
 		for _, e := range all {
 			if e.Kind == TurnEnded || e.Kind == SteeredNow {

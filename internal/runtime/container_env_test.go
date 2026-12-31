@@ -16,6 +16,7 @@ import (
 
 	_ "github.com/agenity-org/agenity/internal/envalias" // the program has it
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
+	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
 
 // These tests start an agent the way the program does, in a process of its
@@ -383,18 +384,25 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 }
 
 // The administrator of the embedded Gitea must not have the password on a
-// command line either, and the program must find the password again.
+// command line either, and the program must find the password again. The
+// login of the project that it makes is on none either.
 func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.77:%d", giteaInternalPort))
 	if err != nil {
 		t.Skipf("the test needs 127.0.0.77:%d: %v", giteaInternalPort, err)
 	}
 	var signedIn []string
+	var host *giteatest.Host
+	var shown string // the folder with what the server shows
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if user, pass, ok := r.BasicAuth(); ok {
 			signedIn = append(signedIn, user+":"+pass)
-			w.WriteHeader(http.StatusCreated)
 		}
+		if name, ok := strings.CutPrefix(r.URL.Path, "/assets/"); ok {
+			http.ServeFile(w, r, filepath.Join(shown, filepath.Base(name)))
+			return
+		}
+		host.ServeHTTP(w, r)
 	})}
 	go srv.Serve(ln)
 	defer srv.Close()
@@ -418,6 +426,7 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 			giteaCached = nil
 			t.Cleanup(func() { giteaCached = nil })
 			dir := t.TempDir()
+			shown = dir
 			state := filepath.Join(dir, "state")
 			if err := os.MkdirAll(filepath.Join(state, "embedded-gitea"), 0o755); err != nil {
 				t.Fatal(err)
@@ -431,17 +440,18 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 			if err := os.WriteFile(answer, []byte(tc.answer+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\ncase \"$*\" in\n*'user create'*) cat '%s'; exit %d;;\n*inspect*) echo 127.0.0.77;;\nesac\n", calls, answer, tc.exit)
+			script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\ncase \"$*\" in\n*'user create'*) cat '%s'; exit %d;;\n*inspect*) echo 127.0.0.77;;\n*' /data/gitea/public/assets '*) while test $# -gt 1; do shift; done; cat > '%s'/\"$1\";;\nesac\n", calls, answer, tc.exit, shown)
 			if err := os.WriteFile(filepath.Join(dir, "podman"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-			signedIn = nil
+			signedIn, host = nil, giteatest.Open("", giteaAdminUser, tc.want)
 
 			info, err := EnsureEmbeddedGitea(state, "repo")
+			projects := must1(readGiteaProjects(state))(t)
 			b, _ := os.ReadFile(calls)
 			for _, line := range strings.Split(string(b), "\n") {
-				if strings.Contains(line, "marker") || strings.Contains(line, "--password ") {
+				if strings.Contains(line, "marker") || slices.ContainsFunc(projects, func(p giteaProject) bool { return strings.Contains(line, p.Token) }) || strings.Contains(line, "--password ") {
 					t.Errorf("the password is on the command line: podman %s", line)
 				}
 			}
@@ -460,8 +470,11 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 			if stored, err := loadGiteaCredsFromState(state); err != nil || stored.AdminPass != tc.want {
 				t.Errorf("stored = %+v (%v), want the password %q", stored, err, tc.want)
 			}
-			if len(signedIn) != 1 || signedIn[0] != giteaAdminUser+":"+tc.want {
+			if slices.Sort(signedIn); !slices.Equal(slices.Compact(signedIn), []string{giteaAdminUser + ":" + tc.want}) {
 				t.Errorf("signed in to Gitea as %q", signedIn)
+			}
+			if len(projects) != 1 || host.May(projects[0].User, projects[0].Token, giteaAdminUser+"/repo") != "write" {
+				t.Errorf("the project has no login: %d of them", len(projects))
 			}
 		})
 	}

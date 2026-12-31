@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
@@ -209,9 +210,11 @@ func (r *Runtime) cannotMove(name string) (cluster, why string) {
 	case r.StartsIn(cluster, &spec) != cluster:
 		return cluster, "Nobody has signed in to its account there yet. Settings, \"Where agents run\", asks for it."
 	}
-	there := r.specThere(spec, name, cluster)
+	there, err := r.specThere(spec, name, cluster)
 	login, has := r.loginFor(there)
-	if there.RepoURL == "" || there.noAccount || !has {
+	if err != nil {
+		return cluster, err.Error()
+	} else if there.RepoURL == "" || there.noAccount || !has {
 		return cluster, "It works in no repository that Agenity can send its work to, and what is not on a Git server is lost there when its computer breaks."
 	} else if why := login.hasEnded(r.stateDir); why != "" {
 		return cluster, why
@@ -224,16 +227,16 @@ func (l *gitLogin) hasEnded(stateDir string) string {
 	if l.signedIn == nil || !l.signedIn.SignIn.Ended {
 		return ""
 	}
-	if err := l.fresh(stateDir); err != nil { // of one that has ended it only says so
+	if err := l.fresh(stateDir, ""); err != nil { // of one that has ended it only says so
 		return err.Error()
 	}
 	return ""
 }
 
-// gitReady sees to it that the login is good now. A sign-in that has ended comes back by nothing but a person.
-func (r *Runtime) gitReady(login *gitLogin) error {
-	err := login.fresh(r.stateDir)
-	if err != nil && login.signedIn.SignIn.Ended {
+// gitReady sees to it that the login is good now for a repository. A sign-in that has ended comes back by nothing but a person.
+func (r *Runtime) gitReady(login *gitLogin, repository string) error {
+	err := login.fresh(r.stateDir, repository)
+	if err != nil && login.signedIn != nil && login.signedIn.SignIn.Ended {
 		return staysError{error: err}
 	} else if err != nil {
 		return notNowError{err}
@@ -241,14 +244,17 @@ func (r *Runtime) gitReady(login *gitLogin) error {
 	return nil
 }
 
-// specThere is what an agent of here is in the cluster.
-func (r *Runtime) specThere(spec SpawnSpec, name, cluster string) SpawnSpec {
+// specThere is what an agent of here is in the cluster. The error says that nobody can tell its repository now.
+func (r *Runtime) specThere(spec SpawnSpec, name, cluster string) (_ SpawnSpec, err error) {
 	spec.Where, spec.Cwd, spec.folder, spec.desired = cluster, "", folder{}, nil
-	spec.RepoURL, spec.GitProvider, spec.noAccount = r.farRepositoryFor(name)
+	spec.RepoURL, spec.GitProvider, spec.noAccount, err = r.farRepositoryFor(name)
 	if GitServer(spec.RepoURL) == "" {
 		spec.RepoURL = ""
 	}
-	return spec
+	if err != nil {
+		err = notNowError{err}
+	}
+	return spec, err
 }
 
 func (r *Runtime) loginFor(spec SpawnSpec) (gitLogin, bool) {
@@ -509,7 +515,8 @@ func (r *Runtime) saysThatGitEnded(d *desired, name, why string) {
 	if known {
 		return
 	}
-	if login, has := r.loginFor(r.specThere(spec, name, "")); !has || login.hasEnded(r.stateDir) != why {
+	there, _ := r.specThere(spec, name, "")
+	if login, has := r.loginFor(there); !has || login.hasEnded(r.stateDir) != why {
 		return
 	}
 	r.mu.Lock()
@@ -711,7 +718,10 @@ func (r *Runtime) ordersFor(ctx context.Context, d *desired, sh *shift, now time
 	r.mu.Lock()
 	spec, name, word := d.spec, d.spec.Name, cmp.Or(d.place, d.home, d.spec.Name)
 	r.mu.Unlock()
-	spec = r.specThere(spec, name, sh.To.Where)
+	spec, err := r.specThere(spec, name, sh.To.Where)
+	if err != nil {
+		return err
+	}
 	place, order, err := r.checkFar(ctx, &spec)
 	if err == nil {
 		err = r.signInThere(&spec, place)
@@ -720,11 +730,12 @@ func (r *Runtime) ordersFor(ctx context.Context, d *desired, sh *shift, now time
 		return laterOf(err)
 	}
 	if login, has := r.loginFor(spec); has { // else a computer is ordered, and a note written, for nothing
-		if err := r.gitReady(&login); err != nil {
+		if err := r.gitReady(&login, spec.RepoURL); err != nil {
 			return err
 		}
 	}
-	run := &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, Account: r.farAccount(spec), NoAccount: spec.noAccount, SignIn: spec.account, Moves: true}
+	run := &farRun{ID: "agent-" + uuid.NewString(), Repo: spec.RepoURL, NoAccount: spec.noAccount, SignIn: spec.account, Moves: true}
+	run.Account, run.App = r.farAccounts(spec)
 	run.place, run.agent, run.since = place, d, now
 	r.mu.Lock()
 	if d.shift != sh || r.desired[d.id] != d || r.stopping {
@@ -969,7 +980,9 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 
 	if c.to.Where != here {
 		repo := c.run.Repo
-		c.spec = r.specThere(was, name, c.to.Where)
+		if c.spec, err = r.specThere(was, name, c.to.Where); err != nil {
+			return c, err
+		}
 		if normalizeRepoURL(withoutPassword(c.spec.RepoURL)) != repo {
 			return c, notNowError{errors.New("its repository is another one now")}
 		}
@@ -978,7 +991,7 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		if !has {
 			return c, errors.New("the Git account of its repository is not connected any more")
 		}
-		if err := r.gitReady(&login); err != nil {
+		if err := r.gitReady(&login, repo); err != nil {
 			return c, err
 		}
 		user, password := login.pair()
@@ -1021,7 +1034,7 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 			if c.kept = p.kept; err != nil {
 				return c, err
 			}
-			repo, branch, account, c.mv.Left, c.mv.Made = far.Repo, saved.branch, far.Account, p.left, p.made
+			repo, branch, account, c.mv.Left, c.mv.Made = far.Repo, saved.branch, far.gitAccount(), p.left, p.made
 			if p.refs {
 				depth = "" // what they stand on can be old
 			}
@@ -1151,6 +1164,11 @@ func (r *Runtime) saves(info *SessionInfo, o saveOrder) (savedWork, error) {
 	for _, one := range append([]string{o.Address, o.User, o.Password}, o.Branches...) {
 		if strings.ContainsAny(one, "\n\r") {
 			return savedWork{}, errors.New("the address or the account of its repository cannot be used")
+		}
+	}
+	if o.Password != "" {
+		if err := discovery.Shows(context.Background(), o.Address); err != nil {
+			return savedWork{}, fmt.Errorf("its work could not be saved: %w", err)
 		}
 	}
 	order := strings.Join(append([]string{o.Address, o.User, o.Password, strconv.FormatBool(o.Own), strings.Join(o.Taken, " ")}, o.Branches...), "\n") + "\n"

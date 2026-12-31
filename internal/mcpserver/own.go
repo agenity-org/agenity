@@ -45,6 +45,9 @@ func (s *Server) rememberCall(args json.RawMessage, w who) (any, *rpcErr) {
 
 // personCall looks in what the person of an agent has here, for agenity.search and agenity.fetch.
 func (s *Server) personCall(tool, query, id string, limit int, w who) (any, *rpcErr) {
+	if me, _ := s.rt.StandingOf(w.Caller); me.Sits() { // what it says can go to others, and what it reads can come from anybody
+		return nil, &rpcErr{Code: -32004, Message: "what the person has said for themselves is not for an automation. Look in the memory of the project"}
+	}
 	who, err := s.rt.WorksFor(w.Caller)
 	if err != nil {
 		return nil, &rpcErr{Code: -32000, Message: err.Error()}

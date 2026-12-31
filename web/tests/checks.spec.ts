@@ -29,7 +29,9 @@ for (const theme of ['light', 'dark']) {
       const settings = await opened(page, theme);
       await expect(settings.getByTestId('checks-where')).toHaveText('Each check runs in a box of its own on this computer, because podman is here.');
       await expect(settings).toContainText('Now 1 check runs and 1 waits.');
-      await expect(settings).toContainText('Up to 4 processors, and:');
+      await expect(settings.getByLabel('Processors')).toHaveValue('4');
+      await expect(settings).toContainText('This computer has 8.');
+      await expect(settings.getByLabel('Commands of agents at once')).toHaveValue('4');
       await expect(settings.getByLabel('Minutes for a check')).toHaveValue('10');
       await expect(settings).toContainText('Only for ada/a-shop-with-a-long-name');
       await expect(settings.getByLabel('Memory, in GB')).toHaveValue('4');
@@ -62,6 +64,13 @@ test('a person sets how much a box may use, and Agenity chooses again', async ({
   await expect(settings.getByLabel('Minutes for a check')).toHaveValue('10');
   await expect(memory).toHaveValue('4');
   await expect(settings.getByLabel('Checks at once')).toHaveValue('2');
+  for (const [field, name, value, before] of [['Processors', 'cores', 6, '4'], ['Commands of agents at once', 'tries', 9, '4']] as const) {
+    await settings.getByLabel(field).fill(String(value));
+    await settings.getByLabel(field).press('Tab');
+    await expect.poll(() => api.rounds.settings[name]).toBe(value);
+    await settings.getByRole('button', { name: 'Let Agenity choose' }).click();
+    await expect(settings.getByLabel(field)).toHaveValue(before);
+  }
 });
 
 test('two changes one right after the other both hold, however late the first answer comes', async ({ page }) => {
@@ -97,11 +106,12 @@ test('a host comes in, a wrong one is refused in words, and one goes', async ({ 
 for (const theme of ['light', 'dark']) {
   test(`in a cluster the numbers are what the cluster gives (${theme})`, async ({ page }, info) => {
     const place = 'in the cluster, because Agenity itself runs there';
-    api.rounds.where = { place: 'box', kind: 'cluster', words: `Each check runs in a box of its own ${place}.`, cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 8192, most_disk_mib: 20480 };
+    api.rounds.where = { place: 'box', kind: 'cluster', words: `Each check runs in a box of its own ${place}.`, cores: 4, most_cores: 8, tries: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 8192, most_disk_mib: 20480 };
     api.rounds.open = ['how many processes a check starts'];
     const settings = await opened(page, theme);
     await expect(settings.getByTestId('checks-where')).toHaveText(`Each check runs in a box of its own ${place}.`);
     await expect(settings).toContainText('The cluster gives a box at most 8 GB. A check waits until a computer there has so much free.');
+    await expect(settings).toContainText('The cluster gives a box at most 8.');
     await expect(settings).toContainText('A check that writes more is ended. The cluster gives a box at most 20 GB.');
     await expect(settings).toContainText('Agenity cannot limit in a cluster how many processes a check starts. Whoever runs the cluster can (podPidsLimit).');
     await expect(settings).not.toContainText('This computer');

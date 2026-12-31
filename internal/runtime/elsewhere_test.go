@@ -1008,7 +1008,7 @@ func TestWhoseRepositoryGoesAlong(t *testing.T) {
 	a := newAfar(t)
 	r := a.daemon()
 	boss := a.start2(r, "boss", a.git)
-	if repo, _, none := r.farRepositoryFor("boss"); dotGit(repo) != a.git || !none {
+	if repo, _, none, _ := r.farRepositoryFor("boss"); dotGit(repo) != a.git || !none {
 		t.Errorf("from a folder that Agenity did not clone: %s, without an account %v", repo, none)
 	}
 	r.mu.Lock()
@@ -1016,16 +1016,16 @@ func TestWhoseRepositoryGoesAlong(t *testing.T) {
 	r.mu.Unlock()
 	b, _ := json.Marshal(map[string][]string{"demo": {GitServer(a.git)}})
 	write(t, cloneServersPath(a.state), string(b))
-	if repo, _, none := r.farRepositoryFor("boss"); dotGit(repo) != a.git || none {
+	if repo, _, none, _ := r.farRepositoryFor("boss"); dotGit(repo) != a.git || none {
 		t.Errorf("from a clone with the account: %s, without an account %v", repo, none)
 	}
 	r.mu.Lock()
 	r.info[boss.ID].RepoURL = "https://example.org/of/others"
 	r.mu.Unlock()
-	if _, _, none := r.farRepositoryFor("boss"); !none {
+	if _, _, none, _ := r.farRepositoryFor("boss"); !none {
 		t.Error("another server than that of its clone, and it gets the account")
 	}
-	if repo, _, none := r.farRepositoryFor("nobody"); repo != "" || !none {
+	if repo, _, none, _ := r.farRepositoryFor("nobody"); repo != "" || !none {
 		t.Error("nobody has a repository")
 	}
 }
@@ -1090,7 +1090,7 @@ func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 	r.mu.Lock()
 	r.desired[without.AgentID].far = before
 	r.mu.Unlock()
-	if _, account, none := r.farRepositoryFor("without"); account != "" || !none {
+	if _, account, none, _ := r.farRepositoryFor("without"); account != "" || !none {
 		t.Errorf("one that it starts gets %q, without an account %v", account, none)
 	}
 
@@ -1109,7 +1109,7 @@ func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 		r.mu.Lock()
 		r.info[boss.ID].folder.real = filepath.Join(a.state, "workspaces", "of-"+who.Login)
 		r.mu.Unlock()
-		if _, account, none := r.farRepositoryFor(boss.Name); account != who.ID || none {
+		if _, account, none, _ := r.farRepositoryFor(boss.Name); account != who.ID || none {
 			t.Errorf("from the project of %s: %s, without an account %v", who.Login, account, none)
 		}
 	}

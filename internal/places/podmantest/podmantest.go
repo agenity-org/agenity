@@ -128,6 +128,10 @@ func (e *Engine) Left() (names []string) {
 // Main is the stand-in. It returns the exit code.
 func Main(args []string) int {
 	dir := os.Getenv(stateVariable)
+	if dir == "" { // the test that made it is over, and what comes late may write nowhere else
+		fmt.Fprintln(os.Stderr, "Error: this stand-in has no folder any more")
+		return 125
+	}
 	if f, err := os.OpenFile(filepath.Join(dir, "calls"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 		_, _ = fmt.Fprintln(f, strings.Join(args, " "))
 		_ = f.Close()

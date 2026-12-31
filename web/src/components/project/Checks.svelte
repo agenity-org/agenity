@@ -26,6 +26,8 @@
   }
   /** It had its turn and still waits: a cluster has no computer for its box. */
   const held = (r) => r.state === 'runs' && r.waiting?.why;
+  /** All that is red about it is what it changes about the checks (docs/adr/0049). */
+  const weaker = (r) => r.step === 'tests' && !!r.changes?.length;
   const waited = (r) => (Date.now() - new Date(r.asked).getTime()) / 1000;
 
   let at = $state(''); // the round that is asked for again now
@@ -39,6 +41,11 @@
       await ask(`/rounds/${r.id}/again`, 'POST');
       await onchange();
     } catch (e) { trouble = { [r.id]: e?.message || String(e) }; }
+    at = '';
+  }
+  async function stay(r) {
+    at = r.id; trouble = {};
+    try { await ask(`/rounds/${r.id}/allow`, 'POST'); await onchange(); } catch (e) { trouble = { [r.id]: e?.message || String(e) }; }
     at = '';
   }
 </script>
@@ -59,10 +66,16 @@
         {:else if r.state === 'green'}
           <div class="hint">{r.words || t.passed(r.no_walk)}</div>
         {:else}
-          {#if r.state === 'red' && !(r.limit || r.refused?.length)}<div>{r.step}: <code>{r.first_error || r.words}</code></div>{:else}<div>{r.words}</div>{/if}
+          {#if weaker(r)}<div>{t.changes}</div>{:else if r.state === 'red' && !(r.limit || r.refused?.length)}<div>{r.step}: <code>{r.first_error || r.words}</code></div>{:else}<div>{r.words}</div>{/if}
           {#if r.help || r.next}<div class="hint">{[r.help, r.next && t.next((new Date(r.next).getTime() - Date.now()) / 1000)].filter(Boolean).join(' ')}</div>{/if}
+          {#if r.changes?.length}
+            {#if !weaker(r)}<div>{t.changesToo}</div>{/if}
+            <ul class="changes">{#each r.changes as c (c.print)}<li>{c.says}</li>{/each}</ul>
+            {#if r.ask?.why}<div class="hint">{t.why(r.ask.by, r.ask.why)}</div>{/if}
+          {/if}
           <div class="acts">
-            {#if r.refused?.length}<Button busy={at === r.id} onclick={() => again(r, r.refused)}>{t.allow(r.refused)}</Button>
+            {#if weaker(r)}<Button busy={at === r.id} onclick={() => stay(r)}>{t.stay}</Button>
+            {:else if r.refused?.length}<Button busy={at === r.id} onclick={() => again(r, r.refused)}>{t.allow(r.refused)}</Button>
             {:else if r.state === 'broke'}<Button busy={at === r.id} onclick={() => again(r)}>{t.again}</Button>{/if}
           </div>
           {#if trouble[r.id]}<p role="alert">{trouble[r.id]}</p>{/if}
@@ -82,6 +95,8 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { padding: var(--s2) 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
   li:first-child { border-top: 0; }
+  .changes { margin: var(--s1) 0; padding-left: var(--s4); list-style: disc; }
+  .changes li { padding: 0; border: 0; }
   b { display: inline-block; min-width: 3.2rem; }
   .red { color: var(--red); }
   .hint { margin: 0; color: var(--soft); font-size: var(--small); }

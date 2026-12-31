@@ -373,13 +373,27 @@ func (c *container) spec(run []string, write ...string) Spec {
 
 // does runs a Spec in the box, and says how it ended.
 func (c *container) does(ctx context.Context, spec Spec, out io.Writer) (ending, error) {
+	return c.doesUntil(ctx, nil, spec, out)
+}
+
+// doesUntil also ends the step when enough is closed, and then waits until nothing of it runs any more.
+func (c *container) doesUntil(ctx context.Context, enough <-chan struct{}, spec Spec, out io.Writer) (ending, error) {
 	text, err := json.Marshal(spec)
 	if err != nil {
 		return ending{Code: errNoBox}, err
 	}
 	in, stays := io.Pipe() // the step runs as long as this is open
 	defer stays.Close()
-	go func() { _, _ = stays.Write(append(text, '\n')) }()
+	over := make(chan struct{})
+	defer close(over)
+	go func() {
+		_, _ = stays.Write(append(text, '\n'))
+		select {
+		case <-enough:
+			_ = stays.Close()
+		case <-over:
+		}
+	}()
 	defer in.Close()
 	code, said, err := c.call(ctx, in, out, boxStep)
 	if errors.Is(err, errBoxGone) && c.at.lost(ctx) { // nobody there says anything

@@ -142,7 +142,7 @@ func TestWhatClaudeCodeSendsToAnotherServer(t *testing.T) {
 			var said bytes.Buffer
 			log.SetOutput(&said)
 			defer log.SetOutput(os.Stderr)
-			r.GitAccess(func(string) (env []string) {
+			r.GitAccess(func(string, []GitProviderKind) (env []string) {
 				for name, value := range c.stored {
 					env = append(env, name+"="+value)
 				}

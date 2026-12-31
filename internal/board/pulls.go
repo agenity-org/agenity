@@ -96,14 +96,23 @@ func (b *Board) Pull(ctx context.Context, number int) (Pull, error) {
 }
 
 // Merge takes the work of a pull request over, as it was at this commit. A pull request that
-// has another one by now is refused.
+// has another one by now is refused, and at the built-in Git server one that is not good.
 func (b *Board) Merge(ctx context.Context, number int, commit string) error {
-	err := b.pulls().merge(ctx, number, commit)
+	at := b
+	if no := b.noJudge(); no != "" {
+		return Refusal{http.StatusUnprocessableEntity, no}
+	} else if judge := b.judge(); judge != nil {
+		if err := judge.good(ctx, number, commit); err != nil {
+			return err
+		}
+		at = judge
+	}
+	err := at.pulls().merge(ctx, number, commit)
 	for n := 0; n < 15 && notYet(err); n++ {
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Second):
-			err = b.pulls().merge(ctx, number, commit)
+			err = at.pulls().merge(ctx, number, commit)
 		}
 	}
 	switch status(err) {
@@ -134,11 +143,11 @@ func (b *Board) explainPull(err error, do string) error {
 	}
 	fmt.Fprintf(os.Stderr, "board: %s: %v\n", b.at.api, err)
 	said := status(err)
-	if said != http.StatusForbidden && said != http.StatusNotFound && len(b.at.keys) > 0 {
+	if said != http.StatusForbidden && said != http.StatusNotFound && (len(b.at.keys) > 0 || b.at.lacks != "") {
 		return b.at.words(err, said, true)
 	}
 	if len(b.at.keys) == 0 {
-		return Refusal{http.StatusUnprocessableEntity, "For that, connect your account at " + b.at.name + " " + whereAccounts + "."}
+		return Refusal{http.StatusUnprocessableEntity, cmp.Or(b.at.lacks, "For that, connect your account at "+b.at.name+" "+whereAccounts+".")}
 	}
 	account := "The connected account at " + b.at.name
 	if name := b.at.keys[0].account; name != "" {
@@ -242,7 +251,7 @@ func (g gitlab) free(ctx context.Context, number int, is bool) error {
 // repo is the repository, as an account sees it. Only that one can say what it may do there.
 func (s *server) repo(ctx context.Context, out any) error {
 	if len(s.keys) == 0 {
-		return Refusal{http.StatusUnprocessableEntity, "To work on a ticket of this project, connect your account at " + s.name + " " + whereAccounts + "."}
+		return Refusal{http.StatusUnprocessableEntity, cmp.Or(s.lacks, "To work on a ticket of this project, connect your account at "+s.name+" "+whereAccounts+".")}
 	}
 	return s.ask(ctx, http.MethodGet, "", nil, out)
 }

@@ -34,7 +34,7 @@ export function restOf(a: any) {
 export type StandIn = Awaited<ReturnType<typeof standIn>>;
 
 /** Where the checks run, as the daemon says it (delivery.Where): on the computer of Agenity, or in a cluster that a person has chosen. */
-const onComputer = () => ({ place: 'box', kind: 'computer', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 });
+const onComputer = () => ({ place: 'box', kind: 'computer', words: 'Each check runs in a box of its own on this computer, because podman is here.', cores: 4, most_cores: 8, tries: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 16384 });
 export const inCluster = ({ name, away }: { name: string; away?: string }) => (away
   ? { place: 'box', kind: 'building', words: `The checks wait. ${away}`, help: 'Look whether the cluster runs and gets out to Agenity. It calls again by itself, and then the checks go on. Or choose another place for them.', at_once: 1, minutes: 10 }
   : { place: 'box', kind: 'building', words: `Each check runs in a box of its own in the cluster ${name}, because you chose it.`, cores: 4, memory_mib: 4096, disk_mib: 10240, at_once: 2, minutes: 10, most_mib: 8192, most_disk_mib: 20480 });
@@ -88,6 +88,13 @@ export async function standIn() {
     gitServers: [] as any[], // that it knows, without an account
     signInAs: 'ada', // who signs in at one of them, '' when that does not work there
     signInNo: '', // why nobody can begin to
+    gitOf: {} as Record<string, any[]> | null, // what a person has connected at Git servers, by their ID: GET /people/{id}/git
+    tookOut: null as any, // who was taken out last, and what stays of theirs
+    beside: false, // agents have no container of their own
+    apps: [] as any[], // the GitHub Apps, as GET /api/v1/git-apps says them; each has its account among the providers
+    appNext: null as any, // the one that is there once the person has been at GitHub
+    appSilent: false, // GitHub does not answer when they come back
+    appAsked: null as any, // what the page wanted to connect
     ownPlaces: [] as any[], // places that it brings
     ownModels: [] as any[], // sources of models that a person added by their address
     earlier: [] as any[], // of earlier work, the last one first
@@ -134,6 +141,7 @@ export async function standIn() {
     library: {} as Record<string, any>, // what it knows: library.json, which the program itself writes
     libraryTakes: 0, // milliseconds until it answers
     items: [] as any[], // what waits for the person and what was done for them, as the daemon keeps it (docs/adr/0031)
+    asks: { open: [], over: [], circles: [], offers: [], for: [], short: null } as any, asksOf: {} as Record<string, any>, // what projects want of each other; and of one of them
     home: {} as Record<string, any>, // what the first page says of a project beside that; '' for all of them
     homeThen: null as null | ((at: number) => any), // and what it says of a moment that is over
     visits: [] as any[], // the projects at whose first page somebody was
@@ -151,7 +159,9 @@ export async function standIn() {
     mineTakes: 0, // milliseconds until it answers
     roundLogs: {} as Record<string, string>, // of the checks after each push
     rounds: { rounds: [], where: onComputer(), own: 'computer', settings: {}, usual_hosts: ['github.com', 'registry.npmjs.org', 'proxy.golang.org'] } as any,
+    boxes: null as any, // how full they are, when somebody waits for one
     again: [] as string[], // the rounds that somebody asked for once more
+    allowed: [] as string[], // the rounds whose change of the checks may stay
     course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
     flows: [] as any[], // what somebody has said of the sprints
     flowNo: '', // why that is not taken
@@ -237,14 +247,14 @@ export async function standIn() {
     ];
     const accounts = [
       ...(s.builtin ? [{ id: 'embedded', kind: 'embedded', name: 'The built-in Git server', installation: true, trouble: s.builtinTrouble }] : []),
-      ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation, sign_in: p.sign_in, ended: p.ended })),
+      ...s.providers.filter((p) => p.kind !== 'embedded').map((p) => ({ id: p.id, kind: p.kind, name: p.display_name, login: p.login, address: p.repo_url, installation: p.installation, sign_in: p.sign_in, ended: p.ended, app: p.app })),
     ];
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
       done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
-      git: { done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
+      git: { ...(s.beside ? { beside: true } : {}), done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}), ...(s.moves ? { moves: s.moves } : {}) },
       voice: { listen: s.voice.listen, speak: s.voice.speak },
     };
@@ -275,6 +285,9 @@ export async function standIn() {
     }
     const [, browser] = path.match(/^\/api\/v1\/people\/browsers\/([^/]+)$/) ?? [];
     if (browser && method === 'DELETE') { s.people.browsers = s.people.browsers.filter((b: any) => b.id !== browser); return json({ ok: true }); }
+    const [, leaver, ofGit] = path.match(/^\/api\/v1\/people\/([^/]+)(\/git)?$/) ?? [];
+    if (ofGit) return s.gitOf ? json({ accounts: s.gitOf[leaver] ?? [] }) : json({ error: 'No answer about Grace.' }, 500);
+    if (leaver && leaver !== 'me' && method === 'DELETE') { s.tookOut = { id: leaver, ...body }; s.people.people = s.people.people.map((p: any) => (p.id === leaver ? { ...p, out: true } : p)); return json({ ok: true }); }
     if (path === '/api/v1/setup') {
       if (method === 'PUT') {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
@@ -296,11 +309,12 @@ export async function standIn() {
       const last = decodeURIComponent(path.split('/').pop()!);
       if (path.startsWith('/api/v1/setup/models/')) { s.ownModels = s.ownModels.filter((m) => m.id !== last); s.vault = s.vault.filter((v) => v.provider !== last); return json({ ok: true }); }
       if (path.startsWith('/api/v1/vault/')) { s.vault = s.vault.filter((v) => v.id !== last); return json({ ok: true }); }
-      if (path === '/api/v1/git-providers/') { const id = query.get('id'); s.providers = s.providers.filter((p) => p.id !== id); s.earlier = s.earlier.filter((p) => p.account !== id); return json({ ok: true }); }
+      if (path === '/api/v1/git-providers/') { const id = query.get('id'); s.apps = s.apps.filter((a) => a.id !== id); s.providers = s.providers.filter((p) => p.id !== id); s.earlier = s.earlier.filter((p) => p.account !== id); return json({ ok: true }); }
     }
     if (path === '/api/v1/repositories') {
       if (method !== 'POST') return json({ projects: s.earlier });
       const on = s.providers.find((p) => p.id === body.account), full = `${on.login}/${body.name}`;
+      if (on.app) return json({ error: `A new project at ${on.display_name} is made there: ${on.repo_url}/new?name=${body.name}. Then Agenity is let in there, under More, Accounts, and the project is chosen in the list.` }, 422);
       if (s.repos[on.id]?.includes(full)) return json({ error: `${on.display_name} has a project ${body.name} already. Choose it in the list, or take another name.` }, 409);
       (s.repos[on.id] ??= []).push(full);
       return json({ account: on.id, repo: { name: body.name, full_name: full, clone_url: `${on.repo_url}/${full}.git`, visibility: body.private ? 'private' : 'public' } }, 201);
@@ -462,6 +476,13 @@ export async function standIn() {
       s.providers = [...s.providers.filter((p) => p !== known), saved];
       return json({ ok: true, id: saved.id, login, name: saved.display_name });
     }
+    if (path === '/api/v1/git-apps' && method === 'POST') {
+      if (body.server.startsWith('http:')) return json({ error: 'This server has to be reached over https://, because GitHub sends a key over it.' }, 422);
+      s.appAsked = body;
+      return json({ action: `${s.url}/their-github?state=word`, manifest: '{"name":"agenity-x"}' });
+    }
+    if (path === '/api/v1/git-apps' && method === 'PATCH') s.apps = s.apps.map((a) => (a.id === body.id ? { ...a, workflows: body.workflows } : a));
+    if (path === '/api/v1/git-apps' || path === '/api/v1/git-apps/look') return json({ apps: s.apps });
     if (path === '/api/v1/git-accounts/sign-in') {
       return s.signInNo ? json({ error: s.signInNo }, 422) : json({ address: `${s.url}/their-git-server?server=${body.server}&to=${body.from === 'setup' ? 'setup=git' : 'settings=accounts'}` });
     }
@@ -496,6 +517,7 @@ export async function standIn() {
       s.news();
       return json({ ok: true });
     }
+    if (path === '/api/v1/asks') return tagged(s.asksOf[query.get('project') ?? ''] ?? s.asks);
     if (path === '/api/v1/kanban') return s.boardError ? json({ error: s.boardError }, 422) : tagged(tableOf(query.get('repo')!, s.board, query.has('all')));
     const [, ofTeam, number, proof] = path.match(/^\/api\/v1\/teams\/([^/]+)\/tickets\/(\d+)(?:\/pictures\/([^/]+))?$/) ?? [];
     if (ofTeam) {
@@ -634,7 +656,7 @@ export async function standIn() {
     }
     const [, of, what] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(raci|progress)$/) ?? [];
     if (of) return json((what === 'raci' ? called(s.raci[of]) : s.progress[of]) ?? { team: of, who: [{ name: 'person' }], rows: [], tickets: [], agents: [] });
-    if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })) });
+    if (path === '/api/v1/crew') return json({ agents: s.sessions.map((x) => ({ name: x.name, team: x.team, roles: x.name === leadOf(x.team) ? ['Tech Lead'] : [], ...x.crew })), ...(s.boxes && { boxes: s.boxes }) });
     if (path === '/api/v1/rounds') return json(s.rounds);
     if (path === '/api/v1/rounds/settings') { // as delivery.Set answers
       const bad = (body.hosts ?? []).find((h: string) => h.includes('/'));
@@ -644,11 +666,13 @@ export async function standIn() {
       if (at && !its) return json({ error: 'There is no such cluster (any more).' }, 400);
       if (at !== (s.rounds.settings.at ?? '')) s.rounds.where = its ? inCluster(its) : onComputer();
       s.rounds.settings = { ...body, ...(body.hosts_of && { hosts_of: Object.fromEntries(Object.entries(body.hosts_of as Record<string, string[]>).filter(([, its]) => its.length)) }) };
-      if (s.rounds.where.cores) Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, minutes: sizes.minutes || 10 });
+      if (s.rounds.where.cores) Object.assign(s.rounds.where, { memory_mib: sizes.memory_mib || 4096, disk_mib: sizes.disk_mib || 10240, at_once: sizes.at_once || 2, cores: sizes.cores || 4, tries: sizes.tries || 4, minutes: sizes.minutes || 10 });
       return json({ ...s.rounds, rounds: [] });
     }
     const [, once] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/again$/) ?? [];
     if (once) { s.again.push(once); return json({ ok: true }); }
+    const [, stays] = path.match(/^\/api\/v1\/rounds\/([^/]+)\/allow$/) ?? [];
+    if (stays) { s.allowed.push(stays); return json({ ok: true }); }
     const [, knows, part = ''] = path.match(/^\/api\/v1\/teams\/([^/]+)\/memory(?:\/(search|open|related|read))?$/) ?? [];
     if (knows) {
       const is = s.library[decodeURIComponent(knows)];
@@ -724,6 +748,20 @@ export async function standIn() {
     if (token) s.tokens.push(token);
     if (s.gate && atGate(req, res, path)) return;
     if (path === '/') { res.writeHead(302, { location: '/app/?token=word' }); return res.end(); } // as some installations do
+    if (path === '/their-github') { // the page that makes an App, and the one that installs it
+      const at = searchParams.get('at'), to = '/app/?' + (s.appAsked?.from === 'setup' ? 'setup=git' : 'settings=accounts') + '&git=';
+      const page = (h: string, a: string, href: string) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<h1>${h}</h1><a href="${href}">${a}</a>`); };
+      if (!at) return req.method === 'POST' ? page('Create GitHub App', 'Create', '/api/v1/git-apps/made?code=c&state=word') : page('Nothing was posted', 'Back', '/app/');
+      const { account, ...app } = s.appNext;
+      s.apps = [...s.apps.filter((a) => a.id !== app.id), app];
+      s.providers = [...s.providers.filter((p) => p.id !== app.id), account];
+      res.writeHead(303, { location: to + 'github' });
+      return res.end();
+    }
+    if (path === '/api/v1/git-apps/made') {
+      res.writeHead(303, { location: s.appSilent ? `/app/?${s.appAsked.from === 'setup' ? 'setup=git' : 'settings=accounts'}&git=silent` : '/their-github?at=install' });
+      return res.end();
+    }
     if (path === '/their-git-server') { // it asks the person, and sends them to Agenity, which sends them on
       const at = s.gitServers.find((g) => g.id === searchParams.get('server')), says = searchParams.get('says'), to = '/app/?' + searchParams.get('to');
       if (!says) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(`<h1>Authorize Agenity?</h1><a href="${req.url}&says=yes">Authorize</a> <a href="${req.url}&says=no">Cancel</a>`.replaceAll('&', '&amp;')); }

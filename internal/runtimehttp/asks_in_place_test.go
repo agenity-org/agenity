@@ -249,6 +249,23 @@ func TestTheOnlyTicketOfALeadThatNobodyIsAskedAbout(t *testing.T) {
 	}
 }
 
+// A question whether a change of the checks may stay is about the same ticket (docs/adr/0049), and the files that it names are nothing to look at.
+func TestWhatTheChecksAskNamesNothingToOpen(t *testing.T) {
+	h := waitsForProof(t)
+	for _, name := range []string{"index.html", "door.html"} {
+		h.write(filepath.Join(h.repos, "a", name), "<h1>Good Morning</h1>")
+	}
+	n := h.built("ann", "The page", "the page says good morning")
+	h.tells("ann", "finished", fmt.Sprintf("#%d is in: [the page](index.html)", n))
+	h.rt.AsksPerson("ann", foryou.Item{Text: "May ann change how its work is checked?\n\n- `door.html decides what is checked, and it is different`", Choices: []string{checks.MayStay, checks.MayNotStay},
+		Ticket: n, Repo: h.git.Repo(), Checks: "r1"})
+	h.round(11 * time.Minute)
+	all := slices.DeleteFunc(h.questions(), func(q foryou.Item) bool { return !q.Proof })
+	if len(all) != 1 || !slices.Equal(all[0].Opens, []string{"index.html"}) {
+		t.Errorf("they are asked %+v", all)
+	}
+}
+
 // Where somebody else is there who did not build it, that one is asked, and the person only when it lets that pass too or is gone.
 func TestAnotherAgentIsAskedFirst(t *testing.T) {
 	h := waitsForProof(t, "bob", "eve")
@@ -460,7 +477,7 @@ func TestAQuestionInPlaceOfTheLeadComesOnce(t *testing.T) {
 func TestWhenNobodyIsAskedWhetherItWorks(t *testing.T) {
 	h := waitsForProof(t)
 	own, red := h.built("ann", "Each change is tried out", "a push is green"), h.built("ann", "The door", "it opens")
-	h.rt.PutThere(h.git.Repo(), own)
+	h.rt.PutThere(h.git.Repo(), own, "")
 	h.red[red] = true
 	var chore struct{ Number int }
 	h.does("ann", "write_ticket", map[string]any{"title": "Newer parts", "text": "x", "proven_when": "all goes on", "type": "chore", "points": 1, "agent": "ann"}, &chore)

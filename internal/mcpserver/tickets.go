@@ -42,7 +42,7 @@ func ticketTools() []map[string]any {
 	text := map[string]any{"type": "string"}
 	column := map[string]any{"type": "string", "enum": columnIDs()}
 	return []map[string]any{
-		projectTool(), proveTool(), sprintTool(),
+		projectTool(), proveTool(), tryTool(), checksTool(), mergeTool(), sprintTool(), askTool(), proposeTool(),
 		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is, its state (wishes: it does not say when it is proven or how big it is; ready; work; review: handed in; built: it is in, and nobody has seen it work; proven; parked) and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description). " + fromOthers, "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -78,6 +78,7 @@ func inATeam(s *Server, me runtime.Standing, a asked) no {
 func mayWrite(s *Server, me runtime.Standing, a asked) no {
 	switch {
 	case me.Leads(), me.Answers("scrum-master", "product-owner"): // the backlog is their work
+		return no{}
 	case a.Number == 0:
 		return no{why: "it changes only a ticket that it was given. " + capital(names(leading)) + " makes new ones"}
 	case a.Agent != "" || a.Assignee != nil || a.Free != nil || a.Hours != 0:
@@ -86,7 +87,12 @@ func mayWrite(s *Server, me runtime.Standing, a asked) no {
 		return no{why: names(leading) + " says how many points a ticket has. Tell it when the ticket is bigger or smaller than that"}
 	case a.ProvenWhen != nil || a.Type != "" || a.Dropped != "":
 		return no{why: names(leading) + " says what a ticket is, when it is proven and whether anybody still wants it"}
-	case !slices.Contains(me.Tickets, runtime.Ticket{Repo: s.rt.TicketRepo(me), Number: a.Number}):
+	}
+	repo, err := s.rt.WhichRepo(me)
+	if err != nil {
+		return no{why: notTold(err).Message}
+	}
+	if !slices.Contains(me.Tickets, runtime.Ticket{Repo: repo, Number: a.Number}) {
 		return no{why: fmt.Sprintf("ticket #%d was not given to it. %s can do that", a.Number, capital(names(leading)))}
 	}
 	return no{}
@@ -132,7 +138,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	b, err := board.Open(s.rt.StateDir(), repo)
+	b, err := board.OpenForAgent(s.rt.StateDir(), repo)
 	if err != nil {
 		return nil, notNow(err)
 	}
@@ -166,7 +172,12 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 
 	ticket := runtime.Ticket{Repo: repo, Number: a.Number}
 	if a.Agent != "" { // before anything is changed
-		if to, is := s.rt.Standing(a.Agent); !is || s.rt.TicketRepo(to) != repo {
+		to, is := s.rt.Standing(a.Agent)
+		its, err := s.rt.WhichRepo(to)
+		if is && err != nil {
+			return nil, notTold(err)
+		}
+		if !is || its != repo {
 			return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("there is no agent %q that works in %s, so it cannot get a ticket there. Nothing was changed", a.Agent, repo)}
 		}
 	}
@@ -491,11 +502,12 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 		State     string   `json:"state,omitempty"` // see ledger.Ticket.Place
 		Closed    bool     `json:"closed,omitempty"`
 		Agent     string   `json:"agent,omitempty"`
+		WaitsFor  []string `json:"waits_for_project,omitempty"` // see ask.go
 		Assignees []string `json:"assignees,omitempty"`
 		Labels    []string `json:"labels,omitempty"`
 		Comments  int      `json:"comments,omitempty"`
 	}
-	holders, text, rows, match := s.holders(repo), strings.ToLower(text), []row{}, 0
+	holders, waits, text, rows, match := s.holders(repo), s.waiting(repo), strings.ToLower(text), []row{}, 0
 	for _, i := range issues {
 		if column != "" && i.Column != column || !strings.Contains(strings.ToLower(i.Title+"\n"+i.Text), text) {
 			continue
@@ -503,7 +515,7 @@ func (s *Server) ticketList(repo string, b *board.Board, issues []board.Issue, m
 		if match++; match > mostTickets {
 			continue
 		}
-		r := row{Number: i.Number, Title: i.Title, Column: i.Column, Type: i.Type, Points: i.Points, State: s.Scribe.Place(repo, i), Closed: i.Closed, Agent: holders[i.Number], Assignees: i.Assignees, Comments: i.Comments}
+		r := row{Number: i.Number, Title: i.Title, Column: i.Column, Type: i.Type, Points: i.Points, State: s.Scribe.Place(repo, i), Closed: i.Closed, Agent: holders[i.Number], WaitsFor: waits[i.Number], Assignees: i.Assignees, Comments: i.Comments}
 		for _, l := range i.Labels {
 			if !strings.HasPrefix(l.Name, "status/") && !strings.HasPrefix(l.Name, "points/") && !strings.HasPrefix(l.Name, "type/") {
 				r.Labels = append(r.Labels, l.Name)

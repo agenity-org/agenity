@@ -47,6 +47,8 @@ var whoMay = map[string]access{
 	a2a.AgentCardAliasPath:   anybody,
 	a2a.JWKSPath:             anybody, // public keys
 	"GET " + gitSignInBack:   anybody, // the Git server sends the browser, which shows the cookie of the one that began
+	"GET " + gitAppMade:      anybody, // so does GitHub
+	"GET " + gitAppSeen:      anybody, // it only leads to the page
 	"POST " + comeInAt:       anybody, // asks for the code of a link
 	"/webrtc/offer":          aPerson,
 	"/webrtc/ice":            aPerson,
@@ -64,6 +66,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/people/links":           aPerson, // for oneself; for others the first person
 	"DELETE /api/v1/people/links/{id}":    aPerson,
 	"DELETE /api/v1/people/{id}":          theFirst,
+	"GET /api/v1/people/{id}/git":         theFirst,
 	"POST /api/v1/people/{id}/back":       theFirst,
 
 	"/api/v1/sessions":                          aPerson,
@@ -112,6 +115,10 @@ var whoMay = map[string]access{
 	"GET /api/v1/repositories":           aPerson,
 	"POST /api/v1/repositories":          aPerson,
 	"POST /api/v1/git-accounts/sign-in":  aPerson,
+	"GET /api/v1/git-apps":               aPerson,
+	"POST /api/v1/git-apps":              aPerson,
+	"PATCH /api/v1/git-apps":             aPerson,
+	"POST /api/v1/git-apps/look":         aPerson,
 	"/api/v1/kanban":                     aPerson,
 	"/api/v1/kanban/move":                aPerson,
 	"POST /api/v1/kanban/size":           aPerson,
@@ -143,6 +150,7 @@ var whoMay = map[string]access{
 	"GET /api/v1/rounds":                 aPerson,
 	"GET /api/v1/rounds/{id}/log":        aPerson,
 	"POST /api/v1/rounds/{id}/again":     aPerson,
+	"POST /api/v1/rounds/{id}/allow":     aPerson,
 	"PUT /api/v1/rounds/settings":        aPerson,
 	"GET /api/v1/clusters":               aPerson,
 	"POST /api/v1/clusters":              theFirst, // the code of every project can go there
@@ -172,6 +180,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/home/visit":             aPerson,
 	"GET /api/v1/crew":                    aPerson,
 	"GET /api/v1/for-you":                 aPerson,
+	"GET /api/v1/asks":                    aPerson,
 	"POST /api/v1/for-you/{id}/answer":    aPerson,
 	"POST /api/v1/for-you/{id}/take-back": aPerson,
 	"POST /api/v1/for-you/{id}/keep":      aPerson,
@@ -202,6 +211,20 @@ var whoMay = map[string]access{
 	"POST /api/v1/projects/join":                 aPerson,
 	"POST /api/v1/projects/messages":             aPerson,
 	"POST /api/v1/projects/free":                 aPerson,
+
+	"GET /api/v1/automations":                               aPerson, // whose an automation is, is asked in internal/automations
+	"POST /api/v1/automations":                              aPerson,
+	"GET /api/v1/automations/{id}":                          aPerson,
+	"PUT /api/v1/automations/{id}":                          aPerson,
+	"DELETE /api/v1/automations/{id}":                       aPerson,
+	"POST /api/v1/automations/{id}/on":                      aPerson,
+	"POST /api/v1/automations/{id}/off":                     aPerson,
+	"POST /api/v1/automations/{id}/run":                     aPerson,
+	"POST /api/v1/automations/{id}/runs/{run}/stop":         aPerson,
+	"POST /api/v1/automations/{id}/secret":                  aPerson,
+	"POST /api/v1/automations/{id}/call":                    anybody, // asks for a signature with the secret of this automation
+	"GET /a2a/automations/{id}/.well-known/agent-card.json": anybody, // these two ask for that secret
+	"POST /a2a/automations/{id}":                            anybody,
 }
 
 // router is what a route is given to: the mux, or in Handler one that writes down which there are.

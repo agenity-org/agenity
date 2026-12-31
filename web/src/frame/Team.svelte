@@ -9,6 +9,7 @@
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Face from '../components/chat/Face.svelte';
+  import Tries from '../components/Tries.svelte';
   import Bar from '../parts/Bar.svelte';
   import Button from '../parts/Button.svelte';
   import Row from '../parts/Row.svelte';
@@ -16,7 +17,7 @@
   import { doesNow, faceOf, forWhat, isWhat, placeOf } from '../lib/agent.js';
   import { agentHalt, clock, restOf } from '../lib/agentHalt.js';
   import { calledOf } from '../lib/chats.svelte.js';
-  import { crewOf, followCrew } from '../lib/crew.svelte.js';
+  import { crewOf, followCrew, fullBoxes } from '../lib/crew.svelte.js';
   import { askOnto, canContinue } from '../lib/continue.svelte.js';
   import { stays, to } from '../lib/here.svelte.js';
   import { ITSELF, nowOf, onWhat, seenItself } from '../lib/itself.svelte.js';
@@ -70,13 +71,14 @@
   const saysOf = (a, q) => [a.ended || a.barred ? f.signInEnded : '', q?.reset ? `${q.of}, ${f.freshAgain(clock(q.reset))}` : q?.of, a.agents?.length ? f.atWork(a.agents.map((name) => calledOf(name, true)).join(', ')) : ''].filter(Boolean).join(' · ');
 </script>
 
-{#snippet card(name, face, what, does, needs, menu, onto, ticket, team)}
+{#snippet card(name, face, what, does, needs, menu, onto, ticket, team, tries = [])}
   <li class="agent" data-testid={name === ITSELF ? 'agent-itself' : 'agent'} data-agent={name}>
     <div class="who">
       <Face chat={face} size={44} />
       <div class="words">
         <p><a class="whole" href={to('agent', name)} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}>{calledOf(name)}</a> <span class="what">{what}</span></p>
         <p class="now"><span class:needs>{does}</span>{#if ticket}{' '}<a class="ticket" {...ticketLink(ticket, team, name)} title={ticket.title}>{w.home.ticket(ticket.number)} {ticket.title}</a>{/if}</p>
+        <Tries {tries} />
       </div>
       <button type="button" class="menu" aria-label={f.moreFor(calledOf(name, true))} title={f.moreFor(calledOf(name, true))} aria-haspopup="menu" onclick={(e) => menuAt(e, menu, name)}><Icon name="more" size={20} /></button>
     </div>
@@ -109,7 +111,7 @@
             <ul>
               {#each g.of as s (s.name)}
                 {@const now = doesNow(s, f)}
-                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, onOf(s, now), crewOf(s.name)?.ticket, g.team)}
+                {@render card(s.name, faceOf(s), [isWhat(s), placeOf(s)].filter(Boolean).join(' · '), now.says, now.needs, agentMenu, onOf(s, now), crewOf(s.name)?.ticket, g.team, crewOf(s.name)?.tries)}
               {:else}<li class="none">{f.nobody}</li>{/each}
             </ul>
           </section>
@@ -126,6 +128,13 @@
         {#if theirs.length}<Rows label={w.people.ofOthers}>{#each theirs as a (a.id)}<Row title={a.label} more={w.people.connectedBy(owners[a.id], lent[a.id])} />{/each}</Rows>{/if}
         <Button href={to('settings', 'accounts')}>{f.accounts}</Button>
       </section>
+      {#if fullBoxes()}
+        <section aria-labelledby="team-boxes" data-testid="team-boxes">
+          <h2 id="team-boxes">{w.checks.boxes}</h2>
+          <p>{[w.checks.full(fullBoxes()), fullBoxes().why, fullBoxes().help].filter(Boolean).join(' ')}</p>
+          <Button href={to('settings', 'checks')}>{w.checks.toBoxes}</Button>
+        </section>
+      {/if}
       {#if places.length}
         <section aria-labelledby="team-places">
           <h2 id="team-places">{f.whereItRuns}</h2>

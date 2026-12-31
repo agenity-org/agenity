@@ -3,7 +3,7 @@
   is there, and it has answers to tap. "You decide" is always one of them. It stands on Home, and in the chat
   under the words of the question where Home is not beside it (onHome). Whether a ticket works (q.proof) is asked with what they saw when it does not, and
   their answer is the proof. Of a plan that waits for a yes (q.plan) the first paragraph is the question, below it stands what
-  the lead wants to do, and all of it opens with a tap.
+  the lead wants to do, and all of it opens with a tap. So it is with a change of the checks (q.checks), and what it changes.
 
   Props:
     q       of GET /api/v1/home, or the item of a message in the chat
@@ -36,7 +36,7 @@
   const kept = $derived(answering(q.id)), own = draft(() => `question ${q.id}`);
   let wrong = $state(''), opens = $state(null), field = $state();
   const writes = $derived(opens ?? !!own.value); // what they began stands open
-  const parts = $derived(q.plan ? [q.text.split('\n\n', 1)[0], q.text.split('\n\n').slice(1).join('\n\n')] : [q.text]);
+  const parts = $derived(q.plan || q.checks ? [q.text.split('\n\n', 1)[0], q.text.split('\n\n').slice(1).join('\n\n')] : [q.text]);
   const which = $derived({ project: q.team || 'default', number: q.ticket, agent: q.team ? '' : q.from });
   // What there is to open: a file opens here, an address in a page of its own, and what this person cannot reach is only named above.
   const toOpen = $derived((q.opens || []).map((to) => ({ to, work: workAt(to, q.from) })).filter((o) => o.work || canOpen(o.to)));

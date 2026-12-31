@@ -36,6 +36,8 @@ type books struct {
 	began   time.Time
 	at      map[string]worksAt // by the ID of the agent
 	open    map[use]ledger.Tokens
+	boxes   map[boxUse]ledger.Data // Tries and Seconds, see UsedBox
+	waits   []unbooked
 	written time.Time
 
 	reading sync.Mutex           // held while conversations are read
@@ -47,6 +49,14 @@ type worksAt struct {
 	ticket int
 	again  bool
 }
+
+// unbooked is an event of an agent whose project nobody can tell yet, because the built-in Git server starts.
+type unbooked struct {
+	of *desired
+	is ledger.Event
+}
+
+const mostWaiting = 1000 // of a server that never stands
 
 // use is for what tokens were used.
 type use struct {
@@ -116,7 +126,10 @@ func (r *Runtime) logs(events ...ledger.Event) error {
 		return nil
 	}
 	for i := range events {
-		events[i].ID, events[i].At, events[i].From = cmp.Or(events[i].ID, ledger.NewID()), time.Now(), ledger.Own
+		events[i].ID, events[i].From = cmp.Or(events[i].ID, ledger.NewID()), ledger.Own
+		if events[i].At.IsZero() {
+			events[i].At = time.Now()
+		}
 	}
 	events = slices.DeleteFunc(events, func(e ledger.Event) bool { return e.Project == "" }) // it works in no repository
 	if len(events) == 0 {
@@ -129,6 +142,39 @@ func (r *Runtime) logs(events ...ledger.Event) error {
 		fmt.Fprintf(os.Stderr, "[ledger] not written: %v\n", err)
 	}
 	return err
+}
+
+// logsOf adds events of the project of an agent. While nobody can tell which one that is they wait, with the time
+// at which they happened.
+func (r *Runtime) logsOf(d *desired, events ...ledger.Event) {
+	repo, err := r.whichRepo(d)
+	if err != nil {
+		b := &r.books
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		for _, e := range events {
+			if e.At = cmp.Or(e.At, time.Now()); b.log != nil && len(b.waits) < mostWaiting {
+				b.waits = append(b.waits, unbooked{d, e})
+			}
+		}
+		return
+	}
+	for i := range events {
+		events[i].Project = repo
+	}
+	_ = r.logs(events...)
+}
+
+// logsWaiting is logsOf once more for those that wait.
+func (r *Runtime) logsWaiting() {
+	b := &r.books
+	b.mu.Lock()
+	all := b.waits
+	b.waits = nil
+	b.mu.Unlock()
+	for _, one := range all {
+		r.logsOf(one.of, one.is)
+	}
 }
 
 // By is an agent as the log names it.
@@ -166,7 +212,6 @@ func (r *Runtime) handsOver(was, now *desired, why string) {
 		return
 	}
 	r.hearsUse(was) // the one before it used these tokens
-	repo := r.repoOf(now)
 	r.mu.Lock()
 	by, to, numbers := byOf(was), byOf(now), []int{0}
 	if len(now.tickets) > 0 {
@@ -189,9 +234,9 @@ func (r *Runtime) handsOver(was, now *desired, why string) {
 	by.Agent = to.Agent // the last lead has another name by now
 	var events []ledger.Event
 	for _, n := range numbers {
-		events = append(events, ledger.Event{Project: repo, Ticket: n, By: by, Kind: ledger.WorkHandedOver, Data: ledger.Data{To: to.Agent, ToModel: to.Model, Why: why}})
+		events = append(events, ledger.Event{Ticket: n, By: by, Kind: ledger.WorkHandedOver, Data: ledger.Data{To: to.Agent, ToModel: to.Model, Why: why}})
 	}
-	_ = r.logs(events...)
+	r.logsOf(now, events...)
 }
 
 // worksWithout are the agents that work at a ticket which they do not have, as a lead does that has
@@ -252,9 +297,10 @@ func (r *Runtime) Checked(name, repo string, ticket int, step string) {
 	_ = r.logs(e)
 }
 
-// PutThere notes that Agenity itself has made a ticket, for which nobody asked. It can be said again: it stands there once.
-func (r *Runtime) PutThere(repo string, ticket int) {
-	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn})
+// PutThere notes that Agenity itself has made a ticket, for which nobody asked. how is "", or ledger.Automated. It can be
+// said again: it stands there once.
+func (r *Runtime) PutThere(repo string, ticket int, how string) {
+	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn, Data: ledger.Data{How: how}})
 }
 
 // Measured notes what was counted of a commit (docs/adr/0046). It can be said again: the same stands there once.
@@ -271,18 +317,16 @@ func (r *Runtime) limit(kind ledger.Kind, agents []*desired) {
 	if !r.keepsLog() {
 		return
 	}
-	var events []ledger.Event
 	for _, d := range agents {
-		e := ledger.Event{Project: r.repoOf(d), Kind: kind}
+		e := ledger.Event{Kind: kind}
 		r.mu.Lock()
 		e.By = byOf(d)
 		if kind == ledger.LimitReached && d.rests != nil {
 			e.Data.Until = d.rests.UTC()
 		}
 		r.mu.Unlock()
-		events = append(events, e)
+		r.logsOf(d, e)
 	}
-	_ = r.logs(events...)
 }
 
 // ─── tokens ──────────────────────────────────────────────────────
@@ -368,6 +412,7 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 
 // bookUse writes into the log what an agent has used, nil for all of them.
 func (r *Runtime) bookUse(of *desired) {
+	r.bookBoxes(of)
 	b := &r.books
 	b.mu.Lock()
 	open := map[use]ledger.Tokens{}
@@ -385,20 +430,25 @@ func (r *Runtime) bookUse(of *desired) {
 		return
 	}
 	var events []ledger.Event
+	left := map[use]ledger.Tokens{}
 	for u, t := range open {
-		repo := r.repoOf(u.agent)
+		repo, err := r.whichRepo(u.agent)
+		if err != nil {
+			left[u] = t
+			continue
+		}
 		r.mu.Lock()
 		name := u.agent.spec.Name
 		r.mu.Unlock()
 		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: ledger.By{Agent: name, ID: u.agent.id, Model: u.model}, Kind: ledger.TokensUsed,
 			Data: ledger.Data{Activity: u.activity, Calls: t.Calls, In: t.In, Cached: t.Cached, Out: t.Out}})
 	}
-	if r.logs(events...) == nil {
-		return
+	if r.logs(events...) != nil {
+		left = open
 	}
 	b.mu.Lock() // the next time
 	defer b.mu.Unlock()
-	for u, t := range open {
+	for u, t := range left {
 		sum := b.open[u]
 		b.open[u] = ledger.Tokens{Calls: sum.Calls + t.Calls, In: sum.In + t.In, Cached: sum.Cached + t.Cached, Out: sum.Out + t.Out}
 	}
@@ -413,6 +463,7 @@ func (r *Runtime) FollowUse(ctx context.Context) {
 		case <-time.After(time.Minute):
 		}
 		r.hearAll()
+		r.logsWaiting()
 		r.books.mu.Lock()
 		due := time.Since(r.books.written) >= useEach
 		r.books.mu.Unlock()
@@ -425,6 +476,7 @@ func (r *Runtime) FollowUse(ctx context.Context) {
 // BookUse writes all of it now, for the end of the daemon.
 func (r *Runtime) BookUse() {
 	r.hearAll()
+	r.logsWaiting()
 	r.bookUse(nil)
 }
 

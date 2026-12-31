@@ -290,7 +290,9 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 		t.Run(end, func(t *testing.T) {
 			p := newPlace(t)
 			first := p.daemon()
-			first.GitAccess(func(provider string) []string { return []string{"GITHUB_TOKEN=first-of-" + provider} })
+			first.GitAccess(func(provider string, _ []GitProviderKind) []string {
+				return []string{"GITHUB_TOKEN=first-of-" + provider}
+			})
 
 			other := t.TempDir()
 			if err := os.MkdirAll(filepath.Join(other, "sub"), 0o700); err != nil {
@@ -348,7 +350,9 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 			}
 
 			second := p.daemon()
-			second.GitAccess(func(provider string) []string { return []string{"GITHUB_TOKEN=second-of-" + provider} })
+			second.GitAccess(func(provider string, _ []GitProviderKind) []string {
+				return []string{"GITHUB_TOKEN=second-of-" + provider}
+			})
 			comeBack(t, second, 5)
 			if got, want := running(second), []string{"crashed", "plain", "renamed", "rich", "silent"}; !slices.Equal(got, want) {
 				t.Fatalf("%v are back, want %v", got, want)
@@ -1066,7 +1070,7 @@ func TestAStopWhileTheStartEnds(t *testing.T) {
 func TestNoTokenIsKept(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
-	r.GitAccess(func(string) []string { return []string{"GITHUB_TOKEN=SECRET-git"} })
+	r.GitAccess(func(string, []GitProviderKind) []string { return []string{"GITHUB_TOKEN=SECRET-git"} })
 	p.start(r, SpawnSpec{Name: "a", GitAccess: true, GitProvider: "gitea:https://me:SECRET-id@example.com", RepoURL: "https://me:SECRET-url@example.com/org/repo?token=SECRET-query", Env: []string{"X=SECRET-env"}})
 	p.start(r, SpawnSpec{Name: "b", AgentArgs: []string{"--effort", "high", "--api-key", "SECRET-arg"}})
 	db, err := sql.Open("sqlite", "file:"+p.db)
@@ -1145,7 +1149,7 @@ func TestAnAddressWithoutItsPassword(t *testing.T) {
 func TestARestartKeepsTheAgent(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
-	r.GitAccess(func(provider string) []string { return []string{"GITHUB_TOKEN=for-" + provider} })
+	r.GitAccess(func(provider string, _ []GitProviderKind) []string { return []string{"GITHUB_TOKEN=for-" + provider} })
 	was := p.start(r, SpawnSpec{Name: "a", SystemPrompt: "the briefing", StatSheet: AgentStatSheet{ModelTier: "claude-opus-4-7"}, GitAccess: true, GitProvider: "forge", AgentArgs: []string{"--effort", "high"}})
 	plain := p.start(r, SpawnSpec{Name: "plain"})
 	p.talked(was)

@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/ed25519"
@@ -146,6 +147,8 @@ type Limits struct {
 	MemoryMiB int `json:"memory_mib,omitempty"`
 	DiskMiB   int `json:"disk_mib,omitempty"`
 	AtOnce    int `json:"at_once,omitempty"`
+	// Tries are how many of what agents try run at once, beside the checks (try.go).
+	Tries int `json:"tries,omitempty"`
 }
 
 // Settings are those of the person.
@@ -153,6 +156,8 @@ type Settings struct {
 	// At is the ID of the cluster that is to run the checks. "" is the place that Agenity proposes, its own.
 	At string `json:"at,omitempty"`
 	Limits
+	// Cores are how many processors a box has, 0 for what Agenity chooses.
+	Cores int `json:"cores,omitempty"`
 	// Minutes are how long a round may take, 0 for the usual time.
 	Minutes int `json:"minutes,omitempty"`
 	// Hosts are those that each box reaches besides the usual ones, and HostsOf those that only the
@@ -182,6 +187,8 @@ type Where struct {
 	// disk, where somebody says it.
 	Most     int `json:"most_mib,omitempty"`
 	MostDisk int `json:"most_disk_mib,omitempty"`
+	// MostCores is the same for the processors.
+	MostCores int `json:"most_cores,omitempty"`
 
 	limit time.Duration // Minutes
 	site  Site          // where the boxes are, nothing beside Agenity
@@ -241,6 +248,7 @@ const (
 func (r *Rounds) where(ctx context.Context) Where {
 	r.mu.Lock()
 	limits, boxed, lasts := r.kept.Settings.Limits, r.kept.Boxed, time.Duration(r.kept.Settings.Minutes)*time.Minute
+	cores := r.kept.Settings.Cores
 	noBox := ""
 	if !boxed && time.Since(r.noBoxAt) < noBoxHolds {
 		noBox = r.noBox
@@ -285,6 +293,9 @@ func (r *Rounds) where(ctx context.Context) Where {
 		} else {
 			in := r.inBox(at, is, limits)
 			in.Minutes, in.limit = w.Minutes, w.limit
+			if cores > 0 { // what was set for another place can be more than there is here
+				in.Cores = min(cores, in.MostCores)
+			}
 			return in
 		}
 	}
@@ -320,6 +331,7 @@ var foreign = runtime.GOOS != "linux"
 
 func (r *Rounds) inBox(at Site, is places.Facts, limits Limits) Where {
 	memory, disk, cores := min(max(is.MemoryMiB/4, leastMemory), mostMemory), usualDisk, max(is.Cores/2, 1)
+	limits.Tries = cmp.Or(limits.Tries, mostAtOnce) // what has no room waits, see tryRoom
 	atOnce := func() int { return min(max(is.MemoryMiB/2/limits.MemoryMiB, 1), mostAtOnce) }
 	if is.Each { // it is what one box can have, and what all have together the cluster says at each
 		memory, cores, atOnce = inCluster, max(is.Cores, 1), func() int { return 2 }
@@ -339,7 +351,7 @@ func (r *Rounds) inBox(at Site, is places.Facts, limits Limits) Where {
 	}
 	limits.AtOnce = cmp.Or(limits.AtOnce, atOnce())
 	here := at.reads().here
-	w := Where{Place: InBox, Kind: at.Kind, site: at, Limits: limits, Cores: cores, Most: is.MemoryMiB, MostDisk: is.DiskMiB, wall: is.Wall,
+	w := Where{Place: InBox, Kind: at.Kind, site: at, Limits: limits, Cores: cores, MostCores: max(is.Cores, 1), Most: is.MemoryMiB, MostDisk: is.DiskMiB, wall: is.Wall,
 		Words: "Each check runs in a box of its own " + here + ".", Ran: "It ran in a box of its own " + here + "."}
 	if at.ID != "" { // it stands at the ticket too, where others read it
 		w.Ran = "It ran in a box of its own in the cluster " + at.Name + ", which was chosen for the checks."
@@ -381,8 +393,9 @@ var freeMemory = func() (mib int, known bool) {
 	return 0, false
 }
 
-// room says why no round can begin now beside so many that run, nothing when one can.
-func (w Where) room(running int) waitsFor {
+// room says why no round can begin now beside so many that run, nothing when one can. tries are the other
+// boxes in which something runs: they have their memory too.
+func (w Where) room(running int, tries ...int) waitsFor {
 	switch {
 	case w.waits.words != "":
 		return w.waits
@@ -392,6 +405,9 @@ func (w Where) room(running int) waitsFor {
 		return waitsFor{words: fmt.Sprintf("%d checks run, and no more run at once.", running)}
 	case w.Place == InBox && w.Kind == OnComputer: // a cluster knows itself what is free, see comes
 		// What runs may still take all that it is allowed to.
+		for _, n := range tries {
+			running += n
+		}
 		if free, known := freeMemory(); known && free-running*w.MemoryMiB < w.MemoryMiB {
 			beside, help := "", helpMemory
 			if running > 0 {
@@ -413,6 +429,8 @@ type box interface {
 	breaks(ctx context.Context, sources []string) (int, error)
 	// reads has the beginning of each of these files that is there, by its name below the files of the commit.
 	reads(ctx context.Context, names []string) (map[string][]byte, error)
+	// lays writes files into its tree, or takes them away, see layAll.
+	lays(ctx context.Context, files []laid) error
 	// net is what the steps wanted of the network since the last time, as far as somebody looks.
 	net() (refused, failed []string)
 	close()
@@ -435,9 +453,11 @@ const (
 	boxPack  = "pack"  // the same, out of this box
 	boxStep  = "step"  // a Spec
 	boxBreak = "break" // the source files, see breakAll
+	boxLay   = "lay"   // files, see layAll
 	boxFree  = "free"  // how much room the disk has
 	boxWall  = "wall"  // whether it reaches an address, see Site.Wall
 	boxKind  = "kind"  // for which kind of processor its programs are, see stock.go
+	boxKeeps = "keep"  // a file for a step of our own, see try_box.go
 )
 
 // boxes are those that have a container.
@@ -449,6 +469,8 @@ type boxes struct {
 	disk  map[string]int       // MB that each may still write, by the same
 	leaks map[string]time.Time // by the ID of the Site: when a box there reached Site.Wall
 	dial  dialers              // tests change it
+	// frees ends a box that only waits for its agent, and is false when there is none: whoever works needs its disk.
+	frees func() bool
 }
 
 // triesWall is after how long somebody looks again whether a cluster that a person has chosen keeps a box
@@ -837,20 +859,35 @@ func (c *container) holds(ctx context.Context) error {
 
 const wallHolds = "closed"
 
-// fill hands the commit in.
-func (c *container) fill(ctx context.Context, bundle, commit, main string) error {
+// free is how many MB the disk has free.
+func (c *container) free(ctx context.Context) (mib int, err error) {
+	free, err := c.asks(ctx, nil, boxFree)
+	if err != nil {
+		return 0, err
+	}
+	bytes, err := strconv.ParseInt(free, 10, 64)
+	return int(bytes >> 20), err
+}
+
+// settles looks whether this box may take files of a change at all: its network has a wall, and the disk has room.
+func (c *container) settles(ctx context.Context) error {
 	if err := c.holds(ctx); err != nil {
 		return err
 	}
-	free, err := c.asks(ctx, nil, boxFree)
-	if err != nil {
-		return err
+	for {
+		free, err := c.free(ctx)
+		if err != nil {
+			return err
+		}
+		if err = c.reserves(free); err == nil || c.of.frees == nil || !c.of.frees() {
+			return err
+		}
 	}
-	bytes, err := strconv.ParseInt(free, 10, 64)
-	if err != nil {
-		return err
-	}
-	if err := c.reserves(int(bytes >> 20)); err != nil {
+}
+
+// fill hands the commit in.
+func (c *container) fill(ctx context.Context, bundle, commit, main string) error {
+	if err := c.settles(ctx); err != nil {
 		return err
 	}
 	f, err := os.Open(bundle)
@@ -895,10 +932,25 @@ func (c *container) reserves(free int) error {
 	return nil
 }
 
+// promises notes how much this box may still write.
+func (c *container) promises(mib int) {
+	c.of.mu.Lock()
+	defer c.of.mu.Unlock()
+	c.of.disk[c.id] = mib
+}
+
 func (c *container) run(ctx context.Context, step string, args ...string) (ending, string, error) {
 	out := &ends{to: c.log}
+	spec := c.round(append([]string{"{mise}"}, args...), "{box}/tree", step == stepTools)
+	c.browser.goesInto(&spec, step)
+	e, err := c.endsIn(ctx, nil, spec, out)
+	return e, out.String(), err
+}
+
+// round is a step that runs code of the project, with the network of a box and in the folders of the project alone.
+func (c *container) round(run []string, dir string, tools bool) Spec {
 	spec := Spec{
-		Run: append([]string{"{mise}"}, args...), Dir: "{box}/tree",
+		Run: run, Dir: dir,
 		Env: boxEnv("{box}/home", "{box}/tmp", "{box}/cache", append(miseEnv("{box}/tree", "{box}/home", "{box}/cache", "{box}/tools", c.locked),
 			"HTTPS_PROXY=http://{proxy}", "HTTP_PROXY=http://{proxy}", "https_proxy=http://{proxy}", "http_proxy=http://{proxy}",
 			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "NODE_USE_ENV_PROXY=1")...),
@@ -906,25 +958,29 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 		Read:   []string{"{mise}"},
 		Folder: "{box}", Most: int64(c.where.DiskMiB) << 20, Left: int64(diskLeft) << 20, Memory: int64(c.where.MemoryMiB) << 20,
 	}
-	if step == stepTools { // only there: the checks do not change the tools
+	if tools { // only there: the checks do not change the tools
 		spec.Write = append(spec.Write, "{box}/tools")
 	} else {
 		spec.Read = append(spec.Read, "{box}/tools")
 	}
-	c.browser.goesInto(&spec, step)
-	e, err := c.does(ctx, spec, out)
+	return spec
+}
+
+// endsIn is doesUntil, and asks the place how a box ended that is gone.
+func (c *container) endsIn(ctx context.Context, enough <-chan struct{}, spec Spec, out io.Writer) (ending, error) {
+	e, err := c.doesUntil(ctx, enough, spec, out)
 	if errors.Is(err, errBoxGone) && !errors.Is(err, errNoLine) {
 		// Some places end the whole container over a limit, and with it our program, which else says it.
 		switch is := c.ended(ctx); {
 		case is.Memory:
-			return ending{Limit: limitMemory}, out.String(), nil
+			return ending{Limit: limitMemory}, nil
 		case is.Disk:
-			return ending{Limit: limitDisk}, out.String(), nil
+			return ending{Limit: limitDisk}, nil
 		case is.State == places.Gone: // a change that fills the disk of its computer can do that too
 			err = fmt.Errorf("%w: %s", errBoxGone, is.Reason)
 		}
 	}
-	return e, out.String(), err
+	return e, err
 }
 
 func (c *container) breaks(ctx context.Context, sources []string) (int, error) {
@@ -939,10 +995,19 @@ func (c *container) breaks(ctx context.Context, sources []string) (int, error) {
 	return strconv.Atoi(n)
 }
 
+func (c *container) lays(ctx context.Context, files []laid) error {
+	text, err := json.Marshal(files)
+	if err != nil {
+		return err
+	}
+	_, err = c.asks(ctx, bytes.NewReader(text), boxLay)
+	return err
+}
+
 func (c *container) net() (refused, failed []string) {
-	refused, failed, bytes := c.gate.seen()
-	if bytes > 1<<20 {
-		_, _ = fmt.Fprintf(c.log, "[%d MB came over the network]\n", bytes>>20)
+	refused, failed, came := c.gate.seen()
+	if came > 1<<20 {
+		_, _ = fmt.Fprintf(c.log, "[%d MB came over the network]\n", came>>20)
 	}
 	return refused, failed
 }
