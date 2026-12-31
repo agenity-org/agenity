@@ -63,7 +63,7 @@ func (s *Server) mergeCall(args json.RawMessage, w who) (any, *rpcErr) {
 	case a.Branch == from.Branch:
 		return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("%s is the main branch itself. Push your work to a branch of its own, and name that.", a.Branch)}
 	default:
-		pull, err = its.Offer(ctx, from, a.Branch, cmp.Or(a.Title, a.Branch), a.Text)
+		pull, err = its.Offer(ctx, from, a.Branch, cmp.Or(a.Title, a.Branch), signed(a.Text, w))
 	}
 	if err != nil {
 		return nil, &rpcErr{Code: -32000, Message: err.Error()}

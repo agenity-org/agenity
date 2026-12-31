@@ -177,6 +177,7 @@ type Run struct {
 	On     string  `json:"on,omitempty"`    // on what it runs, for a person
 	Tokens int64   `json:"tokens,omitempty"`
 	USD    float64 `json:"usd,omitempty"`
+	Using  Day     `json:"using,omitzero"` // what it has used until now while it works. It goes to Tokens, USD and the day at its end
 	Steps  []Step  `json:"steps,omitempty"`
 
 	Result *Result `json:"result,omitempty"`

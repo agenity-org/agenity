@@ -297,9 +297,10 @@ func (r *Runtime) Checked(name, repo string, ticket int, step string) {
 	_ = r.logs(e)
 }
 
-// PutThere notes that Agenity itself has made a ticket, for which nobody asked. It can be said again: it stands there once.
-func (r *Runtime) PutThere(repo string, ticket int) {
-	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn})
+// PutThere notes that Agenity itself has made a ticket, for which nobody asked. how is "", or ledger.Automated. It can be
+// said again: it stands there once.
+func (r *Runtime) PutThere(repo string, ticket int, how string) {
+	_ = r.logs(ledger.Event{ID: ledger.ServerID(repo, ledger.TicketOwn, ticket), Project: repo, Ticket: ticket, Kind: ledger.TicketOwn, Data: ledger.Data{How: how}})
 }
 
 // Measured notes what was counted of a commit (docs/adr/0046). It can be said again: the same stands there once.

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/automations"
+	"github.com/agenity-org/agenity/internal/keychain"
 )
 
 type inMemory struct {
@@ -34,7 +37,7 @@ func (m *inMemory) Get(key string) (string, error) {
 	if is, ok := m.all[key]; ok {
 		return is, nil
 	}
-	return "", errors.New("not there")
+	return "", keychain.ErrNotFound
 }
 func (m *inMemory) Delete(key string) error {
 	m.mu.Lock()
@@ -239,4 +242,145 @@ func TestTheKeyOfAnAgentOfOthers(t *testing.T) {
 	}
 	answer(t, h.person, h.grace(), "POST", at, wanted("https://a.example/x", `, "on_key": "vault-1"`), 400, nil)
 	answer(t, h.person, h.grace(), "POST", at+"/"+id+"/secret", "", 400, nil) // the clock starts it
+
+	// While the keychain takes nothing away, nothing changes, and the page hears why.
+	do("PUT", at+"/"+id, wanted("https://b.example/agents/x", `, "agent_key": "k-123"`))
+	for _, silent := range []*sealed{{inMemory: secrets, says: errors.New("the keychain does not answer")}, {inMemory: secrets}} {
+		h.person.AutomationSecrets = silent
+		for _, body := range []string{wanted("https://c.example/agents/x", ""), wanted("https://c.example/agents/x", `, "agent_key": "k-456"`), strings.Replace(wanted("", `, "agent_key": ""`), `{"agent": {"card": ""}}`, `{}`, 1), wanted("https://b.example/agents/x", `, "agent_key": ""`)} {
+			var no struct{ Error string }
+			if answer(t, h.person, h.grace(), "PUT", at+"/"+id, body, 503, &no); !strings.Contains(no.Error, "nothing was changed") {
+				t.Errorf("the page hears %q", no.Error)
+			}
+			if do("GET", at+"/"+id, ""); one.On.Agent == nil || one.On.Agent.Card != "https://b.example/agents/x" || !one.AgentKey || secrets.all[AgentKey(id)] != "k-123" {
+				t.Errorf("after %s it is %+v", body, one.On.Agent)
+			}
+		}
+	}
+	h.person.AutomationSecrets = secrets
+	answer(t, h.person, h.ada(), "PUT", at+"/"+id, wanted("https://c.example/agents/x", ""), 403, nil) // it is Grace's
+	if secrets.all[AgentKey(id)] != "k-123" {
+		t.Error("somebody else takes the key away")
+	}
+	if do("PUT", at+"/"+id, wanted("https://c.example/agents/x", `, "agent_key": "k-456"`)); secrets.all[AgentKey(id)] != "k-456" || !one.AgentKey {
+		t.Error("the key for the new address is not kept")
+	}
+	if do("PUT", at+"/"+id, wanted("https://c.example/agents/x", `, "agent_key": ""`)); len(secrets.all) != 0 || one.AgentKey {
+		t.Error("the key cannot be taken away")
+	}
+}
+
+// sealed is a keychain that takes nothing away, and says so or not.
+type sealed struct {
+	*inMemory
+	says error
+}
+
+func (s *sealed) Delete(string) error { return s.says }
+
+// Before a proposal is somebody's, everybody here can prepare it. The secret that one of them has made then does not start it
+// on what is another one's.
+func TestAYesEndsTheSecretsFromBefore(t *testing.T) {
+	h := theTwo(t, "link")
+	secrets := &inMemory{all: map[string]string{}}
+	h.person.AutomationSecrets = secrets
+	e, err := automations.New(t.Context(), automations.Options{Store: h.store.Automations(), Here: quick{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.person.Automations = e
+	v, err := e.Propose(t.Context(), automations.Automation{Name: "Looks", Project: "https://git.example.org/crew/shop", Does: "Look.", When: automations.When{Call: true}}, "mira")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "/api/v1/automations/" + v.ID
+	var made struct{ Secret string }
+	answer(t, h.person, h.grace(), "POST", at+"/secret", "", 200, &made)
+	answer(t, h.person, h.ada(), "POST", at+"/on", "", 400, nil)
+	answer(t, h.person, h.ada(), "POST", at+"/on", `{"seen": "another"}`, 400, nil)
+	yes := `{"seen": "` + v.Version + `"}`
+	h.person.AutomationSecrets = &sealed{inMemory: secrets}
+	answer(t, h.person, h.ada(), "POST", at+"/on", yes, 503, nil)
+	h.person.AutomationSecrets = secrets
+	var one seenAutomation
+	if answer(t, h.person, h.ada(), "GET", at, "", 200, &one); one.Active || one.Proposed == "" || one.Version != v.Version || !one.Call.Secret {
+		t.Fatalf("before the yes it is %+v", one)
+	}
+	one = seenAutomation{}
+	if answer(t, h.person, h.ada(), "POST", at+"/on", yes, 200, &one); !one.Active || one.OwnerName != "Ada" || one.Call.Secret {
+		t.Errorf("after it: %+v", one)
+	}
+	if code, body := h.outside("POST", at+"/call", "x", signsCall(t, made.Secret, "1", time.Now(), "x")); code != http.StatusUnauthorized {
+		t.Errorf("the secret of Grace starts what is Ada's: %d %s", code, body)
+	}
+	answer(t, h.person, h.grace(), "POST", at+"/secret", "", 403, nil)
+	answer(t, h.person, h.ada(), "POST", at+"/secret", "", 200, &made)
+	if code, body := h.outside("POST", at+"/call", "x", signsCall(t, made.Secret, "1", time.Now(), "x")); code != http.StatusAccepted {
+		t.Errorf("her own secret: %d %s", code, body)
+	}
+}
+
+// Whoever announces a call and does not send it holds no connection. One who has sent all of it gets its answer, however
+// long the run takes.
+func TestAStrangerHoldsNoConnection(t *testing.T) {
+	h := theTwo(t, "link")
+	h.person.AutomationSecrets = &inMemory{all: map[string]string{}}
+	h.person.patience = 400 * time.Millisecond
+	e, err := automations.New(t.Context(), automations.Options{Store: h.store.Automations(), Here: quick{}, Look: 5 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.person.Automations = e
+	var one seenAutomation
+	answer(t, h.person, h.grace(), "POST", "/api/v1/automations", `{"project": "https://git.example.org/crew/shop", "name": "Alarm", "does": "Look.", "when": {"call": true}, "active": true}`, 200, &one)
+	var made struct{ Secret string }
+	answer(t, h.person, h.grace(), "POST", "/api/v1/automations/"+one.ID+"/secret", "", 200, &made)
+	srv := httptest.NewServer(h.person.Handler())
+	defer srv.Close()
+	a2a := "/a2a/automations/" + one.ID
+	for _, head := range []string{"POST /api/v1/automations/nobody/call", "POST /api/v1/automations/" + one.ID + "/call", "POST /a2a/automations/nobody", "POST " + a2a, "GET " + a2a + "/.well-known/agent-card.json"} {
+		for _, length := range []string{"Content-Length: 60000", "Transfer-Encoding: chunked"} {
+			c, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = fmt.Fprintf(c, "%s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\n%s\r\n\r\n", head, made.Secret, length)
+			over := make(chan struct{})
+			go func() {
+				_, _ = io.Copy(io.Discard, c)
+				close(over)
+			}()
+			began, held := time.Now(), true
+			for held && time.Since(began) < 5*time.Second {
+				if _, err := io.WriteString(c, map[bool]string{true: "1\r\nx\r\n", false: "x"}[strings.HasPrefix(length, "T")]); err != nil {
+					break
+				}
+				select {
+				case <-over:
+					held = false
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
+			if time.Since(began) >= 5*time.Second {
+				t.Errorf("%s, %s: one letter at a time holds the connection", head, length)
+			}
+			_ = c.Close()
+		}
+	}
+
+	time.AfterFunc(3*h.person.patience, func() { e.Work(t.Context()) })
+	r, err := http.NewRequest("POST", srv.URL+a2a, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"text":"Look."}]}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Authorization", "Bearer "+made.Secret)
+	r.Header.Set("A2A-Version", "1.0")
+	got, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = got.Body.Close() }()
+	if body, err := io.ReadAll(got.Body); err != nil || !strings.Contains(string(body), "TASK_STATE_COMPLETED") {
+		t.Errorf("one who waits for a run gets %s, %v", body, err)
+	}
 }

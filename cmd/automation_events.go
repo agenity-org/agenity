@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -25,6 +26,20 @@ type projectEvents struct {
 	mu     sync.Mutex
 	first  map[string]time.Time // when it saw each of those for which nobody notes when Agenity came to know it
 	looked map[string]time.Time // when it looked at a project for tickets that wait
+	from   map[string]*origins
+}
+
+// origins is where the tickets and the pull requests of a project come from, as its log has it.
+type origins struct {
+	newest time.Time        // of what was read of it
+	own    map[int]bool     // tickets that Agenity itself has put there
+	made   map[int]bool     // of them those that an automation has made, of any Agenity
+	pulls  map[int]*pullFor // by their numbers
+}
+
+type pullFor struct {
+	tickets []int
+	agent   bool // that has one of these tickets here
 }
 
 func newProjectEvents(log ledger.Log, rounds *delivery.Rounds, librarian *board.Librarian) *projectEvents {
@@ -32,7 +47,7 @@ func newProjectEvents(log ledger.Log, rounds *delivery.Rounds, librarian *board.
 	if rounds != nil {
 		reds = func(repo string) []delivery.Round { return rounds.Show(repo).Rounds }
 	}
-	return &projectEvents{log: log, reds: reds, pulls: librarian.Opened, now: time.Now, first: map[string]time.Time{}, looked: map[string]time.Time{}}
+	return &projectEvents{log: log, reds: reds, pulls: librarian.Opened, now: time.Now, first: map[string]time.Time{}, looked: map[string]time.Time{}, from: map[string]*origins{}}
 }
 
 const (
@@ -47,12 +62,16 @@ func (p *projectEvents) Since(ctx context.Context, project string, wanted []auto
 	if err != nil {
 		return nil, err
 	}
+	from, err := p.origins(ctx, project) // after the news, so it has all of them
+	if err != nil {
+		return nil, err
+	}
 	add := func(h automations.Happened) {
 		if slices.Contains(wanted, h.Event) {
+			h.Made = slices.ContainsFunc(append([]int{h.Ticket}, h.From...), func(n int) bool { return from.made[n] })
 			all = append(all, h)
 		}
 	}
-	var issues []ledger.Event
 	for _, e := range news {
 		h := automations.Happened{Key: e.ID, At: e.At, Learned: e.Learned, Ticket: e.Ticket}
 		what := func(event automations.Event, words string) {
@@ -62,8 +81,9 @@ func (p *projectEvents) Since(ctx context.Context, project string, wanted []auto
 		}
 		switch {
 		case e.Kind == ledger.TicketCreated:
-			if what(automations.TicketMade, "was made"); e.By.Agent == "" {
-				issues = append(issues, e)
+			if what(automations.TicketMade, "was made"); e.By.Agent == "" && !from.own[e.Ticket] {
+				add(automations.Happened{Key: "issue " + e.ID, Event: automations.IssueOpened, At: e.At, Learned: e.Learned, Ticket: e.Ticket, Why: fmt.Sprintf("issue #%d was opened", e.Ticket),
+					What: fmt.Sprintf("Issue #%d was opened at the Git server.", e.Ticket), Look: readTicket})
 			}
 		case e.Kind == ledger.WorkBuilt && !e.Data.Back:
 			what(automations.TicketMerged, "was merged")
@@ -81,32 +101,23 @@ func (p *projectEvents) Since(ctx context.Context, project string, wanted []auto
 			add(h)
 		}
 	}
-	if slices.Contains(wanted, automations.IssueOpened) && len(issues) > 0 {
-		ours, err := p.ours(ctx, project, issues)
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range issues {
-			if !ours[e.Ticket] {
-				add(automations.Happened{Key: "issue " + e.ID, Event: automations.IssueOpened, At: e.At, Learned: e.Learned, Ticket: e.Ticket, Why: fmt.Sprintf("issue #%d was opened", e.Ticket),
-					What: fmt.Sprintf("Issue #%d was opened at the Git server.", e.Ticket), Look: readTicket})
-			}
-		}
-	}
 	if slices.Contains(wanted, automations.RoundRed) {
 		for _, r := range p.reds(project) {
 			if r.State != delivery.Red || r.Onto != "" || r.Over == nil || r.Over.Before(since) { // Onto: it is not of the main branch
 				continue
 			}
-			add(automations.Happened{Key: "round " + r.ID, Event: automations.RoundRed, At: *r.Over, Learned: *r.Over, Why: "the checks are red on the main branch",
+			add(automations.Happened{Key: "round " + r.ID, Event: automations.RoundRed, At: *r.Over, Learned: *r.Over, From: r.Tickets, Why: "the checks are red on the main branch",
 				What: fmt.Sprintf("The checks of the main branch are red at the commit %s, which %s has pushed. They ended in the step %q. Their first error:\n%s", r.Commit, r.Agent, r.Step, r.First)})
 		}
 	}
 	if slices.Contains(wanted, automations.PullOpened) {
 		for _, one := range p.pulls(project, p.now().Add(-rememberFirst/2)) {
-			key := fmt.Sprintf("pull %d", one.Number)
-			if at := p.firstSeen(project + " " + key); !at.Before(since) {
-				add(automations.Happened{Key: key, Event: automations.PullOpened, At: one.Opened, Learned: at, Why: fmt.Sprintf("pull request #%d was opened", one.Number),
+			key, is := fmt.Sprintf("pull %d", one.Number), from.pulls[one.Number]
+			if is == nil {
+				is = &pullFor{}
+			}
+			if at := p.firstSeen(project + " " + key); !at.Before(since) && !one.Agent && !is.agent {
+				add(automations.Happened{Key: key, Event: automations.PullOpened, At: one.Opened, Learned: at, From: is.tickets, Why: fmt.Sprintf("pull request #%d was opened", one.Number),
 					What: fmt.Sprintf("Pull request #%d was opened at the Git server.", one.Number), Look: fmt.Sprintf("Read it with agenity.fetch and the ID \"change:%d\".", one.Number)})
 			}
 		}
@@ -116,23 +127,41 @@ func (p *projectEvents) Since(ctx context.Context, project string, wanted []auto
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, waits...)
+		for _, h := range waits {
+			add(h)
+		}
 	}
 	return all, nil
 }
 
-// ours are the tickets among these that Agenity itself has put there. It notes that at once, before the Git server shows them.
-func (p *projectEvents) ours(ctx context.Context, project string, of []ledger.Event) (map[int]bool, error) {
-	from := of[0].At
-	for _, e := range of {
-		if e.At.Before(from) {
-			from = e.At
-		}
+// origins reads what is new in the log of a project, and says what is known now.
+func (p *projectEvents) origins(ctx context.Context, project string) (*origins, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	is := p.from[project]
+	if is == nil {
+		is = &origins{own: map[int]bool{}, made: map[int]bool{}, pulls: map[int]*pullFor{}}
+		p.from[project] = is
 	}
-	all, err := p.log.Read(ctx, project, from.Add(-time.Hour)) // the clock of a server can be wrong
-	is := map[int]bool{}
-	for _, e := range all {
-		is[e.Ticket] = is[e.Ticket] || e.Kind == ledger.TicketOwn
+	since := is.newest
+	if !since.IsZero() {
+		since = since.Add(-time.Minute) // somebody else can have added one a moment later
+	}
+	news, err := p.log.Read(ctx, project, since)
+	for _, e := range news {
+		switch {
+		case e.Kind == ledger.TicketOwn:
+			is.own[e.Ticket], is.made[e.Ticket] = true, is.made[e.Ticket] || e.Data.How == ledger.Automated
+		case e.Kind == ledger.WorkSubmitted && e.Data.Pull > 0:
+			pull := cmp.Or(is.pulls[e.Data.Pull], &pullFor{})
+			if is.pulls[e.Data.Pull] = pull; !slices.Contains(pull.tickets, e.Ticket) {
+				pull.tickets = append(pull.tickets, e.Ticket)
+			}
+			pull.agent = pull.agent || e.By.Agent != ""
+		}
+		if e.Learned.After(is.newest) {
+			is.newest = e.Learned
+		}
 	}
 	return is, err
 }

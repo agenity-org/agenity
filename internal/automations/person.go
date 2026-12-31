@@ -2,6 +2,9 @@ package automations
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -36,6 +39,15 @@ type View struct {
 	Today  Day       `json:"today"`
 	Last   *Run      `json:"last,omitempty"`
 	Runs   []Run     `json:"runs,omitempty"` // the newest first
+	// Version is that of a proposed one. Whoever says yes to it names the version that they have seen.
+	Version string `json:"version,omitempty"`
+}
+
+// version changes with everything that a person can change of it.
+func (a Automation) version() string {
+	body, _ := json.Marshal([]any{a.Name, a.When, a.Does, a.On, a.May, a.Limits})
+	is := sha256.Sum256(body)
+	return hex.EncodeToString(is[:])
 }
 
 func (e *Engine) view(ctx context.Context, a Automation, w Who, runs int) (View, error) {
@@ -43,6 +55,9 @@ func (e *Engine) view(ctx context.Context, a Automation, w Who, runs int) (View,
 	v := View{Automation: a, Starts: a.Starts(), Mine: a.of(w), Today: a.today(now)}
 	if a.Active && a.When.Clock != nil {
 		v.Next = a.When.Clock.next(now, a.zone())
+	}
+	if a.Proposed != "" {
+		v.Version = a.version()
 	}
 	rows, err := e.o.Store.Runs(ctx, persistence.AutomationRunQuery{Automation: a.ID, Limit: max(runs, 1)})
 	if err != nil {
@@ -117,7 +132,7 @@ func (e *Engine) Propose(ctx context.Context, a Automation, agent string) (View,
 	if len(waiting) >= mostProposed {
 		return View{}, no("%d automations of this project are proposed already. The person looks at those first.", mostProposed)
 	}
-	a.Tell = fmt.Sprintf("Your agent %s proposes an automation, “%s” (%s). It is off until you switch it on.", harmless(agent), harmless(a.Name), a.Starts())
+	a.Tell = fmt.Sprintf("Your agent %s proposes an automation, “%s” (%s). It is off until you switch it on.", agent, a.Name, a.Starts())
 	return e.makes(ctx, a, Who{})
 }
 
@@ -136,7 +151,15 @@ func (e *Engine) makes(ctx context.Context, a Automation, w Who) (View, error) {
 	if a.Active {
 		a = e.on(a)
 	}
-	err := e.saveLocked(ctx, &a)
+	var err error
+	if a.Proposed == "" { // noted first: what is nobody's never runs
+		err = e.o.Owners.Own(a.ID, w.Person)
+	}
+	if err == nil {
+		if err = e.saveLocked(ctx, &a); err != nil {
+			e.o.Owners.Disown(a.ID)
+		}
+	}
 	e.mu.Unlock()
 	if err != nil {
 		return View{}, err
@@ -163,7 +186,8 @@ func (e *Engine) does(ctx context.Context, id string, w Who, how func(a Automati
 		e.mu.Unlock()
 		return View{}, ErrNone
 	}
-	a, err := how(*is)
+	a, _ := e.ownedNow(*is)
+	a, err := how(a)
 	if err == nil {
 		err = e.saveLocked(ctx, &a)
 	}
@@ -178,15 +202,33 @@ func (e *Engine) does(ctx context.Context, id string, w Who, how func(a Automati
 	return e.One(ctx, id, w)
 }
 
+// changed is an automation with another name, task, start, place, way or limit, or why it cannot have them.
+func (a Automation) changed(to Automation, w Who) (Automation, error) {
+	if !a.of(w) {
+		return a, ErrNotTheirs
+	}
+	a.Name, a.When, a.Does, a.On, a.May, a.Limits = to.Name, to.When, to.Does, to.On, to.May, to.Limits
+	return checked(a)
+}
+
+// Moves says whether a change takes an automation away from its agent of others, and so from the key for it. It changes nothing.
+func (e *Engine) Moves(id string, to Automation, w Who) (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	is := e.all[id]
+	if is == nil {
+		return false, ErrNone
+	}
+	a, _ := e.ownedNow(*is)
+	a, err := a.changed(to, w)
+	return is.On.Agent != nil && (a.On.Agent == nil || a.On.Agent.Card != is.On.Agent.Card), err
+}
+
 // Change takes another name, task, start, place, way or limit for one of them.
 func (e *Engine) Change(ctx context.Context, id string, to Automation, w Who) (View, error) {
 	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
-		if !a.of(w) {
-			return a, ErrNotTheirs
-		}
 		started := a.When
-		a.Name, a.When, a.Does, a.On, a.May, a.Limits = to.Name, to.When, to.Does, to.On, to.May, to.Limits
-		a, err := checked(a)
+		a, err := a.changed(to, w)
 		if err == nil && a.Active && fmt.Sprint(started.words()) != fmt.Sprint(a.When.words()) {
 			fails := a.Fails
 			a = e.on(a) // what it waits for now counts from now on
@@ -203,7 +245,7 @@ func (w When) words() string {
 	return fmt.Sprint(w.Event, w.Call)
 }
 
-// Switch switches one on or off. Off is for everybody who is here. On makes a proposed one theirs.
+// Switch switches one on or off. Off is for everybody who is here. To a proposed one somebody says yes with Accept.
 func (e *Engine) Switch(ctx context.Context, id string, on bool, w Who) (View, error) {
 	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
 		switch {
@@ -215,10 +257,30 @@ func (e *Engine) Switch(ctx context.Context, id string, on bool, w Who) (View, e
 			return a, ErrNotTheirs
 		case a.Active:
 			return a, nil
+		case a.Proposed != "":
+			return a, errAnother
 		}
-		if a.Proposed != "" {
-			a.Owner, a.Proposed = w.Person, ""
+		return e.on(a), nil
+	})
+}
+
+var errAnother = no("This one is only proposed, and everybody here can change it. Look at it as it is now, and say yes to that.")
+
+// Accept makes a proposed one theirs and switches it on, when it is still the version that they have seen.
+func (e *Engine) Accept(ctx context.Context, id, seen string, w Who) (View, error) {
+	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
+		switch {
+		case !a.of(w):
+			return a, ErrNotTheirs
+		case a.Proposed == "": // they have said it twice
+			return a, nil
+		case a.version() != seen:
+			return a, errAnother
 		}
+		if err := e.o.Owners.Own(a.ID, w.Person); err != nil {
+			return a, err
+		}
+		a.Owner, a.Proposed = w.Person, ""
 		return e.on(a), nil
 	})
 }
@@ -228,12 +290,14 @@ func (e *Engine) Now(ctx context.Context, id string, w Who) (Run, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	is := e.all[id]
-	switch {
-	case is == nil:
+	if is == nil {
 		return Run{}, ErrNone
-	case is.Proposed != "":
+	}
+	a, _ := e.ownedNow(*is)
+	switch {
+	case a.Proposed != "":
 		return Run{}, no("It is only proposed. Switch it on first: then it is yours, and runs on what is yours.")
-	case !is.of(w):
+	case !a.of(w):
 		return Run{}, ErrNotTheirs
 	}
 	for _, r := range e.runs {
@@ -241,12 +305,12 @@ func (e *Engine) Now(ctx context.Context, id string, w Who) (Run, error) {
 			return Run{}, no("One run waits already. It begins as soon as it can.")
 		}
 	}
-	r, err := e.addLocked(ctx, *is, Run{Cause: thePerson, Why: "a person started it", What: "A person wants it now, outside of its plan."})
+	all, err := e.addLocked(ctx, a, Run{Cause: thePerson, Why: "a person started it", What: "A person wants it now, outside of its plan."})
 	if err != nil {
 		return Run{}, err
 	}
 	e.soon()
-	return *r, nil
+	return *all[0], nil
 }
 
 // Remove takes one away, with its log. Its owner does that, and whose Agenity it is.
@@ -257,12 +321,13 @@ func (e *Engine) Remove(ctx context.Context, id string, w Who) error {
 	if is == nil {
 		return ErrNone
 	}
-	if !is.of(w) && !w.First {
+	if a, _ := e.ownedNow(*is); !a.of(w) && !w.First {
 		return ErrNotTheirs
 	}
 	if err := e.o.Store.Change(ctx, persistence.AutomationChange{Remove: []string{id}}); err != nil {
 		return err
 	}
+	e.o.Owners.Disown(id)
 	e.stopsLocked(id, errOff)
 	delete(e.all, id)
 	for run, r := range e.runs {

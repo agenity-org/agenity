@@ -59,12 +59,11 @@ func (e *Engine) beginLocked(ctx context.Context, a Automation, r Run) error {
 	if !a.Active && r.Cause != byPerson(r.ID) {
 		return over(Dropped, "Dropped: the automation was switched off.")
 	}
-	if !e.o.IsHere(a.Owner) {
-		a.Active, a.Off = false, "Its owner is not here any more. Somebody else can make it anew, on what is theirs."
-		r.State, r.Says, r.Ended = Dropped, "Dropped: its owner is not here any more.", now.UTC()
-		return e.saveLocked(ctx, &a, &r)
+	a, here := e.ownedNow(a)
+	if !here {
+		return over(Dropped, "Dropped: its owner is not here any more.")
 	}
-	if now.Before(e.rest[r.ID]) {
+	if e.restsYet(r.ID, now) {
 		return nil
 	}
 	for _, w := range e.work {
@@ -152,7 +151,7 @@ func (e *Engine) works(ctx context.Context, w *working, a Automation, r Run) {
 		return
 	}
 	defer worker.End()
-	e.complain("a run of "+a.Name, e.change(ctx, r.ID, func(r *Run) { r.On = worker.On() }))
+	e.complain("a run of "+a.Name, e.change(ctx, r.ID, func(r *Run) { r.On = line(worker.On()) }))
 
 	watch, end := context.WithCancel(ctx)
 	defer end()
@@ -198,8 +197,13 @@ func isClosed(c <-chan struct{}) bool {
 
 // watches ends a run at its limits.
 func (e *Engine) watches(ctx context.Context, w *working, a Automation, began time.Time, worker Worker) {
+	var noted time.Time
 	for {
 		tokens, usd := worker.Used()
+		if now := e.o.Now(); (tokens > 0 || usd > 0) && now.Sub(noted) >= eachNote {
+			noted = now
+			e.complain("what a run of "+a.Name+" uses", e.notes(ctx, w, tokens, usd))
+		}
 		switch {
 		case e.o.Now().Sub(began) >= time.Duration(a.Limits.Minutes)*time.Minute:
 			w.cancel(errLimit{fmt.Sprintf("it was not done after %d minutes", a.Limits.Minutes)})
@@ -214,6 +218,19 @@ func (e *Engine) watches(ctx context.Context, w *working, a Automation, began ti
 		case <-time.After(e.o.Look):
 		}
 	}
+}
+
+// notes writes what a run has used until now, so that it counts also when Agenity is killed.
+func (e *Engine) notes(ctx context.Context, w *working, tokens int64, usd float64) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := *w.run
+	a := e.all[r.Automation]
+	if e.work[r.ID] != w || a == nil { // it has just ended, and all of it is counted
+		return nil
+	}
+	r.Using = Day{Date: a.today(e.o.Now()).Date, Tokens: tokens, USD: usd}
+	return e.saveLocked(ctx, nil, &r)
 }
 
 // change writes something new of a run that works.
@@ -234,7 +251,7 @@ func (e *Engine) did(id, what string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if is := e.runs[id]; is != nil && len(is.Steps) < mostSteps {
-		is.Steps = append(slices.Clone(is.Steps), Step{e.o.Now().UTC(), cut(inOneLine(what), mostLine)})
+		is.Steps = append(slices.Clone(is.Steps), Step{e.o.Now().UTC(), line(what)})
 	}
 }
 
@@ -308,7 +325,7 @@ func (e *Engine) ends(ctx context.Context, id string, tokens int64, usd float64,
 		return
 	}
 	a, now := *of, e.o.Now()
-	r.Tokens, r.USD = r.Tokens+tokens, r.USD+usd
+	r.Tokens, r.USD, r.Using = r.Tokens+tokens, r.USD+usd, Day{}
 	a.Day = a.today(now)
 	a.Day.Tokens, a.Day.USD = a.Day.Tokens+tokens, a.Day.USD+usd
 	var room ErrNoRoom
@@ -318,11 +335,11 @@ func (e *Engine) ends(ctx context.Context, id string, tokens int64, usd float64,
 	case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled): // Agenity ends
 		err = e.saveLocked(ctx, &a, &r) // the next Agenity begins it again
 	case errors.As(err, &room) && now.Sub(r.At) < waitsAtDay:
-		r.State, r.Tries, r.Says = Waits, r.Tries-1, cut(inOneLine("It waits: "+room.Words), mostLine)
+		r.State, r.Tries, r.Says = Waits, r.Tries-1, line("It waits: "+room.Words)
 		e.rest[id] = now.Add(againSoon)
 		err = e.saveLocked(ctx, &a, &r)
 	case errors.As(err, &room):
-		r.State, r.Says, r.Ended = Dropped, cut(inOneLine("Dropped after a day: "+room.Words), mostLine), now.UTC()
+		r.State, r.Says, r.Ended = Dropped, line("Dropped after a day: "+room.Words), now.UTC()
 		err = e.saveLocked(ctx, &a, &r)
 	case errors.Is(err, errStopped), errors.Is(err, errOff):
 		r.State, r.Says, r.Ended = Stopped, "Stopped: "+err.Error()+".", now.UTC()

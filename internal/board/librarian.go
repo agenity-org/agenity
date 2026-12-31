@@ -105,6 +105,7 @@ func (l *Librarian) hear(project string, b *Board, issues []Issue, works []work,
 type NewPull struct {
 	Number int
 	Opened time.Time
+	Agent  bool // an agent of an Agenity says in it that it has written it
 }
 
 const opened = 24 * time.Hour // how long Opened knows a pull request
@@ -117,7 +118,7 @@ func (l *Librarian) keepOpened(project string, works []work) {
 	maps.DeleteFunc(l.opened[project], func(_ int, p NewPull) bool { return time.Since(p.Opened) > opened })
 	for _, w := range works {
 		if time.Since(w.opened) < opened {
-			l.opened[project][w.number] = NewPull{w.number, w.opened}
+			l.opened[project][w.number] = NewPull{w.number, w.opened, WrittenBy(w.text) != ""}
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 
@@ -71,6 +72,8 @@ func noAutomation(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.As(err, new(automations.ErrNo)):
 		status = http.StatusBadRequest
+	case errors.Is(err, errKeyStays):
+		status = http.StatusServiceUnavailable
 	default: // of the disk or the database: the person cannot do anything with the words
 		fmt.Fprintf(os.Stderr, "[automations] %v\n", err)
 		err = errors.New("Agenity could not write or read it. Try again.")
@@ -154,7 +157,7 @@ func (s *Server) makeAutomation(w http.ResponseWriter, r *http.Request) {
 	if is, ok := s.readAutomation(w, r); ok {
 		v, err := e.Make(r.Context(), is.wanted(), s.whoAutomates(r))
 		if err == nil {
-			err = s.keepsAgentKey(v.ID, is.AgentKey, false)
+			err = s.keepsAgentKey(v.ID, is.AgentKey)
 		}
 		s.saysAutomation(w, v, err)
 	}
@@ -172,18 +175,24 @@ func (s *Server) changeAutomation(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		return
 	}
-	if is, ok := s.readAutomation(w, r); ok {
-		before, err := e.One(r.Context(), r.PathValue("id"), s.whoAutomates(r))
-		if err != nil {
-			noAutomation(w, err)
-			return
-		}
-		v, err := e.Change(r.Context(), r.PathValue("id"), is.wanted(), s.whoAutomates(r))
-		if err == nil {
-			err = s.keepsAgentKey(v.ID, is.AgentKey, before.On.Agent != nil && (v.On.Agent == nil || v.On.Agent.Card != before.On.Agent.Card))
-		}
-		s.saysAutomation(w, v, err)
+	is, ok := s.readAutomation(w, r)
+	if !ok {
+		return
 	}
+	s.automationKeys.Lock()
+	defer s.automationKeys.Unlock()
+	id, who, v := r.PathValue("id"), s.whoAutomates(r), automations.View{}
+	moves, err := e.Moves(id, is.wanted(), who)
+	if err == nil && (moves || is.AgentKey != nil && *is.AgentKey == "") {
+		err = s.forgets(AgentKey(id)) // first, so no run finds the key of the old agent at the address of the new one
+	}
+	if err == nil {
+		v, err = e.Change(r.Context(), id, is.wanted(), who)
+	}
+	if err == nil {
+		err = s.keepsAgentKey(id, is.AgentKey)
+	}
+	s.saysAutomation(w, v, err)
 }
 
 func (s *Server) removeAutomation(w http.ResponseWriter, r *http.Request) {
@@ -203,14 +212,43 @@ func (s *Server) removeAutomation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// switchAutomation answers POST /api/v1/automations/{id}/on and /off.
-func (s *Server) switchAutomation(on bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if e := s.automationsHere(w); e != nil {
-			v, err := e.Switch(r.Context(), r.PathValue("id"), on, s.whoAutomates(r))
-			s.saysAutomation(w, v, err)
+// automationOff answers POST /api/v1/automations/{id}/off.
+func (s *Server) automationOff(w http.ResponseWriter, r *http.Request) {
+	if e := s.automationsHere(w); e != nil {
+		v, err := e.Switch(r.Context(), r.PathValue("id"), false, s.whoAutomates(r))
+		s.saysAutomation(w, v, err)
+	}
+}
+
+// automationOn answers POST /api/v1/automations/{id}/on. For a proposed one the page sends as "seen" the version that the
+// person has looked at. The secret for its calls that somebody has made until then opens nothing any more.
+func (s *Server) automationOn(w http.ResponseWriter, r *http.Request) {
+	e := s.automationsHere(w)
+	if e == nil {
+		return
+	}
+	var yes struct{ Seen string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&yes); err != nil && !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "This cannot be read: " + err.Error()})
+		return
+	}
+	s.automationKeys.Lock()
+	defer s.automationKeys.Unlock()
+	id, who := r.PathValue("id"), s.whoAutomates(r)
+	v, err := e.One(r.Context(), id, who)
+	switch {
+	case err != nil:
+	case v.Proposed == "":
+		v, err = e.Switch(r.Context(), id, true, who)
+	default:
+		if v.Version == yes.Seen {
+			err = s.forgets(callSecret(id))
+		}
+		if err == nil {
+			v, err = e.Accept(r.Context(), id, yes.Seen, who)
 		}
 	}
+	s.saysAutomation(w, v, err)
 }
 
 func (s *Server) runAutomation(w http.ResponseWriter, r *http.Request) {

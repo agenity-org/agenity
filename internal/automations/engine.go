@@ -30,6 +30,9 @@ type Engine struct {
 	work map[string]*working // those of them whose agent is there, by the ID of the run
 	made map[string]*Run     // which run has made a ticket, by project and number
 	rest map[string]time.Time
+
+	asked time.Time            // when the projects were asked for. Only Once has this and the next one
+	empty map[string]time.Time // since when nobody is in a project
 }
 
 // Options are what the engine needs from the others.
@@ -42,13 +45,39 @@ type Options struct {
 	Post   Post
 	Events Source
 	// Tell says one line to the owner of an automation.
-	Tell func(a Automation, line string)
-	// IsHere says whether this person is still one of those who are here.
-	IsHere func(person string) bool
+	Tell   func(a Automation, line string)
+	Owners Owners // without them an automation is that of the ID in it
+	// Projects are the addresses of those in which there are agents. known is false when nobody can say it now.
+	Projects func() (here map[string]bool, known bool)
 
 	Now  func() time.Time
 	Look time.Duration // how often a run is looked at while it works
 	Step time.Duration // how often the clock and the events are looked at
+}
+
+// Owners know whose an automation is. It stays with the human who has made it, whoever is the first person later.
+type Owners interface {
+	Own(automation, person string) error
+	Disown(automation string)
+	// Whose is the ID that this human has now, "" for the first person. here is false when they were taken out, and when
+	// nobody knows whose it is: then the ID is that of nobody.
+	Whose(a Automation) (person string, here bool)
+}
+
+type asWritten struct{}
+
+func (asWritten) Own(string, string) error          { return nil }
+func (asWritten) Disown(string)                     {}
+func (asWritten) Whose(a Automation) (string, bool) { return a.Owner, true }
+
+// ownedNow is an automation with the ID that its owner has now, and whether they are here. A proposed one waits for its owner.
+func (e *Engine) ownedNow(a Automation) (Automation, bool) {
+	if a.Proposed != "" {
+		return a, true
+	}
+	here := false
+	a.Owner, here = e.o.Owners.Whose(a)
+	return a, here
 }
 
 // Runner starts the agent of a run.
@@ -107,6 +136,8 @@ type Happened struct {
 	At      time.Time // when it happened
 	Learned time.Time // when Agenity came to know it
 	Ticket  int
+	From    []int  // more tickets that it comes from
+	Made    bool   // an automation has made one of these tickets, of this Agenity or of another one
 	Why     string // for a person
 	What    string // for the agent. It can have words of somebody outside in it
 	Look    string // how an agent here reads more about it
@@ -131,6 +162,8 @@ const (
 	deliverFor  = 24 * time.Hour
 	longStep    = 2 * time.Minute // for one result on its way, and for the events of one project
 	chainKept   = 90 * 24 * time.Hour
+	leftFor     = 15 * time.Minute // so long a project has no agent before its automations rest: somebody can begin there anew with others
+	eachNote    = 30 * time.Second // of what a run has used
 )
 
 // New opens the automations in a store. What was at work when Agenity ended goes on from there.
@@ -141,8 +174,8 @@ func New(ctx context.Context, o Options) (*Engine, error) {
 	if o.Tell == nil {
 		o.Tell = func(Automation, string) {}
 	}
-	if o.IsHere == nil {
-		o.IsHere = func(string) bool { return true }
+	if o.Owners == nil {
+		o.Owners = asWritten{}
 	}
 	o.Look, o.Step = cmp.Or(o.Look, usualLook), cmp.Or(o.Step, usualStep)
 	e := &Engine{o: o, wake: make(chan struct{}, 1), all: map[string]*Automation{}, runs: map[string]*Run{}, work: map[string]*working{}, made: map[string]*Run{}, rest: map[string]time.Time{}}
@@ -172,8 +205,17 @@ func New(ctx context.Context, o Options) (*Engine, error) {
 		if slices.Contains(open, r.State) {
 			e.runs[r.ID] = r
 		}
-		if a := e.all[r.Automation]; a != nil && r.Result != nil && r.Result.Ticket > 0 {
+		a := e.all[r.Automation]
+		if a != nil && r.Result != nil && r.Result.Ticket > 0 {
 			e.made[ticketAt(a.Project, r.Result.Ticket)] = r
+		}
+		if a != nil && r.Using != (Day{}) { // Agenity was killed while it worked
+			of, now := *a, *r
+			if of.Day = a.today(o.Now()); of.Day.Date == now.Using.Date {
+				of.Day.Tokens, of.Day.USD = of.Day.Tokens+now.Using.Tokens, of.Day.USD+now.Using.USD
+			}
+			now.Tokens, now.USD, now.Using = now.Tokens+now.Using.Tokens, now.USD+now.Using.USD, Day{}
+			e.complain("what a run of "+a.Name+" has used", e.saveLocked(ctx, &of, &now))
 		}
 	}
 	return e, nil
@@ -221,6 +263,8 @@ func (e *Engine) soon() {
 // Once does all that is to do now. The results go first: what a run has made is known before the events
 // are read that come from it.
 func (e *Engine) Once(ctx context.Context) {
+	e.setsRight(ctx)
+	e.rests(ctx)
 	e.delivers(ctx)
 	e.tells(ctx)
 	e.hears(ctx)
@@ -293,22 +337,31 @@ func (e *Engine) saveLocked(ctx context.Context, a *Automation, runs ...*Run) er
 	return nil
 }
 
-// addLocked notes a cause that starts an automation, as a run that waits or as one that is dropped.
-func (e *Engine) addLocked(ctx context.Context, a Automation, r Run) (*Run, error) {
-	r.ID, r.Automation, r.At, r.State = uuid.Must(uuid.NewV7()).String(), a.ID, e.o.Now().UTC(), Waits
-	r.What = cut(r.What, mostWhat)
-	if r.Cause == thePerson {
-		r.Cause = byPerson(r.ID)
-	}
+// addLocked notes causes that start an automation, each as a run that waits or as one that is dropped. All of them are
+// written in one step, together with the place up to which the clock or the events were looked at.
+func (e *Engine) addLocked(ctx context.Context, a Automation, runs ...Run) ([]*Run, error) {
+	waits := false
 	for _, o := range e.runs {
-		if o.Automation == a.ID && o.State == Waits && r.Says == "" {
+		waits = waits || o.Automation == a.ID && o.State == Waits
+	}
+	var all []*Run
+	for _, r := range runs {
+		r.ID, r.Automation, r.At, r.State = uuid.Must(uuid.NewV7()).String(), a.ID, e.o.Now().UTC(), Waits
+		r.What = cut(r.What, mostWhat)
+		if r.Cause == thePerson {
+			r.Cause = byPerson(r.ID)
+		}
+		if waits && r.Says == "" {
 			r.Says = "Dropped: one run waited already."
 		}
+		if r.Says != "" {
+			r.State, r.Ended = Dropped, r.At
+		} else {
+			waits = true
+		}
+		all = append(all, &r)
 	}
-	if r.Says != "" {
-		r.State, r.Ended = Dropped, r.At
-	}
-	return &r, e.saveLocked(ctx, &a, &r)
+	return all, e.saveLocked(ctx, &a, all...)
 }
 
 // known says which of these causes an automation has had.
@@ -362,11 +415,89 @@ func (e *Engine) copies(is func(Automation) bool) (all []Automation) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, id := range slices.Sorted(maps.Keys(e.all)) {
-		if a := *e.all[id]; is(a) {
+		if a, _ := e.ownedNow(*e.all[id]); is(a) {
 			all = append(all, a)
 		}
 	}
 	return all
+}
+
+// setsRight takes back the times that were written while the clock of the computer was ahead. Else nothing starts until they
+// have come.
+func (e *Engine) setsRight(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.o.Now().UTC()
+	for _, id := range slices.Sorted(maps.Keys(e.all)) {
+		a := *e.all[id]
+		if !a.Since.After(now) && !a.Planned.After(now) && !a.Read.After(now) {
+			continue
+		}
+		if a.Since.After(now) {
+			a.Since = now
+		}
+		if a.Read.After(now) {
+			a.Read = now
+		}
+		if a.Planned.After(now) {
+			a.Planned = a.Since // what has started since then is known by its cause
+		}
+		e.complain("the times of "+a.Name, e.saveLocked(ctx, &a))
+	}
+}
+
+// restsYet says whether a run is left alone for a moment. A longer rest than that comes from a clock that was ahead.
+func (e *Engine) restsYet(run string, now time.Time) bool {
+	left := e.rest[run].Sub(now)
+	return left > 0 && left <= againSoon
+}
+
+// rests switches off what has nobody any more on whose things it could run, or no project.
+func (e *Engine) rests(ctx context.Context) {
+	left := e.leftNow()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, id := range slices.Sorted(maps.Keys(e.all)) {
+		a, here := e.ownedNow(*e.all[id])
+		if !a.Active {
+			continue
+		}
+		who := ""
+		switch {
+		case !here:
+			who, a.Off = "owner", "Its owner is not here any more. Somebody else can make it anew, on what is theirs."
+		case left[a.Project]:
+			who, a.Off = "project", "Its project is not here any more. When it is back, switch this on again."
+		default:
+			continue
+		}
+		a.Active, a.Tell = false, fmt.Sprintf("The automation “%s” rests now. %s", a.Name, a.Off)
+		err := e.saveLocked(ctx, &a)
+		if e.complain("the automation "+a.Name, err); err == nil {
+			e.stopsLocked(a.ID, errOff)
+			e.dropsLocked(ctx, a, "Dropped: its "+who+" is not here any more.")
+		}
+	}
+}
+
+// leftNow are the projects of automations in which nobody has been for a while. It asks at most once a minute.
+func (e *Engine) leftNow() map[string]bool {
+	now := e.o.Now()
+	if since := now.Sub(e.asked); e.o.Projects == nil || since >= 0 && since < againSoon {
+		return nil
+	}
+	e.asked = now
+	here, known := e.o.Projects()
+	since, left := map[string]time.Time{}, map[string]bool{}
+	for _, a := range e.copies(func(a Automation) bool { return a.Active && known && !here[a.Project] }) {
+		if since[a.Project] = e.empty[a.Project]; since[a.Project].IsZero() {
+			since[a.Project] = now
+		}
+		left[a.Project] = now.Sub(since[a.Project]) >= leftFor
+	}
+	maps.DeleteFunc(since, func(project string, _ time.Time) bool { return left[project] }) // switched on again it has as long again
+	e.empty = since
+	return left
 }
 
 func (e *Engine) looksAtTheClock(ctx context.Context) {
@@ -379,7 +510,14 @@ func (e *Engine) looksAtTheClock(ctx context.Context) {
 				a.Planned = at.UTC()
 				run := Run{Cause: "clock " + at.UTC().Format(time.RFC3339), Why: a.When.Clock.words(), Late: now.Sub(at) > lateAfter,
 					What: "Its planned time has come: " + at.In(a.zone()).Format("Monday, 2 January 2006, 15:04 (MST)") + "."}
-				_, err := e.addLocked(ctx, a, run)
+				had, err := e.known(ctx, a.ID, []string{run.Cause})
+				switch {
+				case err != nil:
+				case had[run.Cause]: // a clock that was ahead has started it
+					err = e.saveLocked(ctx, &a)
+				default:
+					_, err = e.addLocked(ctx, a, run)
+				}
 				e.complain("the clock of "+a.Name, err)
 			}
 		}
@@ -436,20 +574,36 @@ func (e *Engine) starts(ctx context.Context, id string, asked time.Time, all []H
 		return nil
 	}
 	a, read := *is, later(is.Read, is.Since).Add(-overlap)
+	var fresh, old []Happened
 	var causes []string
-	all = slices.DeleteFunc(slices.Clone(all), func(h Happened) bool {
-		old := h.At.Before(a.Since) || h.Learned.Before(read) || h.Learned.Sub(h.At) > tooOld
-		return h.Event != a.When.Event || old
-	})
 	for _, h := range all {
-		causes = append(causes, h.Key)
+		switch {
+		case h.Event != a.When.Event || h.At.Before(a.Since) || h.Learned.Before(read):
+		case h.Learned.Sub(h.At) <= tooOld:
+			fresh, causes = append(fresh, h), append(causes, h.Key)
+		case !h.Made:
+			old = append(old, h)
+		}
+	}
+	var late *Run // starts nothing, and says so once for all of them
+	if len(old) > 0 {
+		last := slices.MaxFunc(old, func(a, b Happened) int { return a.At.Compare(b.At) })
+		late = &Run{Cause: "late " + last.Key, Why: last.Why, Late: true, Says: "Dropped: Agenity heard of it more than a day later."}
+		if more := len(old) - 1; more > 0 {
+			late.Says = fmt.Sprintf("Dropped: Agenity heard of it more than a day later, and of %d more before it.", more)
+		}
+		causes = append(causes, late.Cause)
 	}
 	had, err := e.known(ctx, a.ID, causes)
 	if err != nil {
 		return err
 	}
 	a.Read = asked.UTC()
-	for _, h := range all {
+	var runs []Run
+	if late != nil && !had[late.Cause] {
+		runs = append(runs, *late)
+	}
+	for _, h := range fresh {
 		if had[h.Key] {
 			continue
 		}
@@ -460,16 +614,26 @@ func (e *Engine) starts(ctx context.Context, id string, asked time.Time, all []H
 		} else if h.Look != "" {
 			run.What += " " + h.Look
 		}
-		if by := e.made[ticketAt(a.Project, h.Ticket)]; h.Ticket > 0 && by != nil {
+		var by *Run // the one with the longest chain
+		for _, ticket := range append([]int{h.Ticket}, h.From...) {
+			if one := e.made[ticketAt(a.Project, ticket)]; ticket > 0 && one != nil && (by == nil || len(one.Chain) > len(by.Chain)) {
+				by = one
+			}
+		}
+		if by != nil {
 			run.Chain = append(slices.Clone(by.Chain), by.Automation)
 			run.Says = e.circleLocked(a, run.Chain)
+		} else if h.Made {
+			continue // it comes from an automation whose chain is not known here
 		}
-		if _, err := e.addLocked(ctx, a, run); err != nil {
-			return err
-		}
+		runs = append(runs, run)
 	}
-	is.Read = a.Read // it is stored with the next run. Until then the same events are read again after a restart, and start nothing twice
-	return nil
+	if len(runs) == 0 {
+		is.Read = a.Read // it is stored with the next run. Until then the same events are read again after a restart, and start nothing twice
+		return nil
+	}
+	_, err = e.addLocked(ctx, a, runs...)
+	return err
 }
 
 // circleLocked is why a run does not begin that comes from these automations, "" when it may.
@@ -524,12 +688,12 @@ func (e *Engine) Called(ctx context.Context, id string, c Call) (Run, error) {
 		}
 		return *r, nil
 	}
-	r, err := e.addLocked(ctx, *is, Run{Cause: c.Key, Why: "a call to its address", What: c.What, Talk: c.Talk, Chain: c.Chain, Says: e.circleLocked(*is, c.Chain)})
+	all, err := e.addLocked(ctx, *is, Run{Cause: c.Key, Why: "a call to its address", What: c.What, Talk: c.Talk, Chain: c.Chain, Says: e.circleLocked(*is, c.Chain)})
 	if err != nil {
 		return Run{}, err
 	}
 	e.soon()
-	return *r, nil
+	return *all[0], nil
 }
 
 // Calls says whether an automation is started by a call, and whether it is on.
@@ -573,7 +737,7 @@ func (e *Engine) delivers(ctx context.Context) {
 	var due []Run
 	now := e.o.Now()
 	for _, r := range e.runs {
-		if r.State == Said && !now.Before(e.rest[r.ID]) {
+		if r.State == Said && !e.restsYet(r.ID, now) {
 			due = append(due, *r)
 		}
 	}
@@ -586,7 +750,7 @@ func (e *Engine) delivers(ctx context.Context) {
 			e.mu.Unlock()
 			continue
 		}
-		a := *is
+		a, _ := e.ownedNow(*is)
 		e.mu.Unlock()
 		result, err := *r.Result, error(nil)
 		if result.Kind != Nothing {
@@ -616,7 +780,7 @@ func (e *Engine) deliveredLocked(ctx context.Context, id string, result Result, 
 	if err != nil {
 		if now.Sub(r.Ended) < deliverFor && !errors.As(err, new(ErrNo)) {
 			e.rest[id] = now.Add(againSoon)
-			r.Says = "Its result is not delivered yet: " + err.Error()
+			r.Says = line("Its result is not delivered yet: " + err.Error())
 			return e.saveLocked(ctx, nil, &r)
 		}
 		return e.failLocked(ctx, of, r, "Its result could not be delivered: "+err.Error())
@@ -640,7 +804,7 @@ func says(r Result) string {
 
 // failLocked ends a run that did not work, and switches its automation off after the third one.
 func (e *Engine) failLocked(ctx context.Context, a Automation, r Run, why string) error {
-	r.State, r.Says, r.Ended = Failed, cut(inOneLine(why), mostLine), e.o.Now().UTC()
+	r.State, r.Says, r.Ended = Failed, line(why), e.o.Now().UTC()
 	a.Fails++
 	if a.Fails >= mostFails && a.Active {
 		a.Active, a.Off = false, fmt.Sprintf("It failed %d times in a row. The last time: %s", a.Fails, r.Says)
@@ -651,10 +815,15 @@ func (e *Engine) failLocked(ctx context.Context, a Automation, r Run, why string
 	return err
 }
 
-// tells says to the owners what they have to hear. When Agenity ends right after it they hear it once more, and never not at all.
+// tells says to the owners what they have to hear, and to whoever is first when an owner is not here. When Agenity ends right
+// after it they hear it once more, and never not at all.
 func (e *Engine) tells(ctx context.Context) {
 	for _, a := range e.copies(func(a Automation) bool { return a.Tell != "" }) {
-		e.o.Tell(a, a.Tell)
+		to, here := e.ownedNow(a)
+		if !here {
+			to.Owner = ""
+		}
+		e.o.Tell(to, harmless(a.Tell)) // Agenity says it itself, with a name and a reason that others have written
 		e.mu.Lock()
 		if is := e.all[a.ID]; is != nil && is.Tell == a.Tell {
 			now := *is

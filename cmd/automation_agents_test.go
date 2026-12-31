@@ -91,7 +91,7 @@ func TestARunOnAnAgentOfKagent(t *testing.T) {
 	if len(all) != 1 || all[0].Sent != 2 || !strings.Contains(all[0].Text, "The search is broken") || strings.Contains(all[0].Text, "agenity.") {
 		t.Errorf("kagent has %+v", all)
 	}
-	if len(post.got) != 1 || r.Result.Kind != automations.Ticket || r.Result.Title != "Repair the search" || !strings.HasPrefix(r.Result.Text, "It finds nothing.") || strings.Contains(r.Result.Text, "![") || r.On != "reader over A2A" {
+	if len(post.got) != 1 || r.Result.Kind != automations.Ticket || r.Result.Title != "Repair the search" || !strings.HasPrefix(r.Result.Text, "It finds nothing.") || strings.Contains(r.Result.Text, "](") || r.On != "reader over A2A" {
 		t.Errorf("the run is %+v, %+v", r, r.Result)
 	}
 
@@ -150,7 +150,7 @@ func TestWhereAnAgentOfOthersMayBe(t *testing.T) {
 	if _, err := colleague.Find(t.Context(), colleague.Client(), k.URL, "a-key"); err == nil || !strings.Contains(err.Error(), "evil.example") {
 		t.Errorf("a card sends the key elsewhere: %v", err)
 	}
-	for _, at := range []string{"http://169.254.169.254/latest", "http://[fe80::1]/x", "http://0.0.0.0/x"} {
+	for _, at := range []string{"http://169.254.169.254/latest", "http://[fe80::1]/x", "http://0.0.0.0/x", "http://[fd00:ec2::254]/x", "http://[fd20:ce::254]/x", "http://100.100.100.200/x", "http://[::ffff:100.100.100.200]/x"} {
 		if _, err := colleague.Find(t.Context(), colleague.Client(), at, ""); err == nil || !strings.Contains(err.Error(), "belongs to the machine itself") {
 			t.Errorf("%s is asked: %v", at, err)
 		}
