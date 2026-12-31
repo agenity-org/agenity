@@ -19,7 +19,7 @@ test('Mine stands beside what the project knows: what they said and where it hol
   await expect(page.getByRole('tablist', { name: 'Project' }), 'it is about no project').toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'In all your projects' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Only in bookshop' })).toBeVisible();
-  await expect(row(page, 'Write prices without cents.')).toContainText('Said to the lead of bookshop, 30 minutes ago');
+  await expect(row(page, 'Write prices without cents.')).toContainText('Said to ada, 30 minutes ago');
   await expect(row(page, 'Ask me before')).toContainText(/Said to kim, .* · Changed by you/);
   await expect(row(page, 'The drawing of the order page.')).toContainText(/Shown by kim, .* · 1 file/);
   await expect(page.getByText(t.shared('garden-sensors', 1))).toBeVisible();
@@ -105,6 +105,7 @@ test('from a sentence one gets to the message in which it was said', async ({ ap
   await app('/library?whose=mine');
   await row(page, 'Write prices without cents.').click();
   await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
+  await expect(page).toHaveURL(/\/chat\/ada\?at=m4$/);
   await expect(page.getByText('Good. Keep the pages light, please.')).toBeInViewport();
   await expect(sheet(page)).toHaveCount(0);
 });
@@ -120,7 +121,7 @@ test('with many of them one looks for one in one\'s own words', async ({ app, ag
   const found = (label: string) => page.getByRole('list', { name: label }).getByTestId('mine-row');
   await ask('prices');
   await expect(found(t.found)).toHaveCount(2);
-  await expect(found(t.found).first()).toContainText(`${t.everywhere} · Said to the lead of bookshop`);
+  await expect(found(t.found).first()).toContainText(`${t.everywhere} · Said to ada`);
   await expect(page.getByRole('list', { name: t.found }), 'the passage of what they kept').toContainText('The total price');
   await ask('the weather');
   await expect(page.getByRole('heading', { name: t.nothing })).toBeVisible();

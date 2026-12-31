@@ -131,6 +131,17 @@ things are the phone's own:
   neither destroy all of it nor carry it away.
 - A sentence is written on a page of its own, because the keyboard covers half of a sheet.
 
+**18. What they say to Agenity says from where** ([0019](0019-agenity-itself.md)). The app sends the same as the page (`place` of a message), out of its own path
+(`mobile/app/src/where.ts`): the place, its project, the open ticket, and the moment when it is over. A conversation fills the screen, so it is what they came
+from. Three things are the phone's own:
+
+- A ticket covers the bar, so whoever wants to speak about it has to close it first. It still counts for a minute, unless they go to another place before:
+  else "stop that" would name the whole Board.
+- The chat with an agent counts in the same way, and it leads to Agenity with one tap: then "stop him" has a meaning. In that chat itself it is the place before.
+- A message can wait for the line. It keeps the place where they began to say it, not the one at which the line came back.
+
+Who opens the app in a conversation came from nowhere, and then nothing is sent. An Agenity from before that does not read the field.
+
 ## What we decided against
 
 | Instead | Why not |

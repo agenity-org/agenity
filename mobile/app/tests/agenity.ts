@@ -43,6 +43,7 @@ export function usual() {
     pictures: true, // whether the ones that somebody has shown are still there
     mine: [] as any[], // what the person has said and kept (docs/adr/0042), the newest first
     mineIs: { place: 'folder', off: false, shared: [] as string[], several: false }, mineFinds: {} as Record<string, any>, mineSent: [] as [string, string, any][],
+    sent: [] as { to: string; body: string; place?: object }[], // what the person has written, and where they were (docs/adr/0019)
     answered: [] as { id: string; what: string; text?: string; zone?: number; for?: string }[], // what the person has done on Home
     asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
@@ -143,6 +144,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
         if (what === 'chats' && q.method === 'POST') {
           if (state.refuses) return json(r, 409, { error: state.refuses });
           const m = { id: `p${++count}`, by_person: true, body: given.body, at: new Date().toISOString() };
+          state.sent.push({ to: name, body: given.body, place: given.place });
           (state.said[name] ??= []).push(m); news();
           return json(r, 201, m);
         }

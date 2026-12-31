@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { Follows } from '../parts/Follows';
 import { Cover, Locked } from '../parts/Locked';
 import { SHEET } from '../parts/Sheet';
 import { listen } from '../coming';
@@ -51,6 +52,7 @@ export default function Root() {
     <KeyboardProvider>
      <ThemeProvider value={theme}>
       <StatusBar style="auto" />
+      <Follows />
       <View style={{ flex: 1, backgroundColor: c.ground }}>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.ground } }}>
           <Stack.Screen name="index" options={{ animation: 'none' }} />
