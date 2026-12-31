@@ -500,11 +500,13 @@ func TestAgenityAsksAndTheLeadHasSaidNothing(t *testing.T) {
 	h.letsItPass(n)
 	h.says(http.MethodPost, "/ann/messages", map[string]any{"body": "What did it cost?"}, 201, nil)
 	_, is := h.rt.Get("ann")
-	h.rt.AnswersTo(runtime.Caller{ID: is.AgentID, Name: "ann"}, "msg-1", "")
-	before := h.rt.OwesPerson("ann")
+	h.rt.HeardPerson(runtime.Caller{ID: is.AgentID, Name: "ann"})
+	if !h.rt.OwesPerson("ann") {
+		t.Fatal("it has read what they asked, and owes them nothing")
+	}
 	h.round(0)
 	h.wants("after that", fmt.Sprint("#", n))
-	if before != h.rt.OwesPerson("ann") {
+	if !h.rt.OwesPerson("ann") {
 		t.Error("the question of Agenity counts as an answer of the lead")
 	}
 }
