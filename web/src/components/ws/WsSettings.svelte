@@ -5,6 +5,9 @@
     section   the one that the address names, '' for none
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
+  import Switch from '../../parts/Switch.svelte';
   import SetupModels from '../setup/SetupModels.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import SetupPlaces from '../setup/SetupPlaces.svelte';
@@ -132,26 +135,23 @@
       <h2>Appearance</h2>
       <p class="lede">It holds in this browser only.</p>
       <div class="field">
-        <div class="field-label">Theme</div>
-        <div class="theme-toggle">
-          <button class="theme-opt {theme === 'light' ? 'on' : ''}" onclick={() => applyTheme('light')}><span class="swatch light"></span> Light</button>
-          <button class="theme-opt {theme === 'dark' ? 'on' : ''}" onclick={() => applyTheme('dark')}><span class="swatch dark"></span> Dark</button>
-        </div>
+        <div class="field-label">{f.look}</div>
+        <Switch label={f.look} value={appearance.chosen} options={[{ id: '', label: f.asDevice }, { id: 'light', label: f.light }, { id: 'dark', label: f.dark }]} onchange={applyTheme} />
       </div>
       <div class="field">
         <div class="field-label" id="letters">{f.letters} <span class="fs-val">{appearance.letters}%</span></div>
         <div class="font-row">
-          <button class="fbtn" onclick={() => applyLetters(appearance.letters - 10)} aria-label={f.smaller}>A−</button>
+          <Button label={f.smaller} onclick={() => applyLetters(appearance.letters - 10)}>A−</Button>
           <input type="range" min="80" max="160" step="10" aria-labelledby="letters" value={appearance.letters} oninput={(e) => applyLetters(Number(e.currentTarget.value))} />
-          <button class="fbtn" onclick={() => applyLetters(appearance.letters + 10)} aria-label={f.larger}>A+</button>
+          <Button label={f.larger} onclick={() => applyLetters(appearance.letters + 10)}>A+</Button>
         </div>
       </div>
       <div class="field">
         <div class="field-label" id="terminals">{f.lettersOfTerminals} <span class="fs-val">{appearance.size}px</span></div>
         <div class="font-row">
-          <button class="fbtn" onclick={() => applyFont(-1)} aria-label={f.smallerTerminals}>A−</button>
+          <Button label={f.smallerTerminals} onclick={() => applyFont(-1)}>A−</Button>
           <input type="range" min="9" max="22" aria-labelledby="terminals" value={appearance.size} oninput={(e) => applyFont(Number(e.currentTarget.value) - appearance.size)} />
-          <button class="fbtn" onclick={() => applyFont(1)} aria-label={f.largerTerminals}>A+</button>
+          <Button label={f.largerTerminals} onclick={() => applyFont(1)}>A+</Button>
         </div>
       </div>
 
@@ -180,11 +180,10 @@
     {:else if section === 'runtime'}
       <h2>All agents</h2>
       <p class="lede">What holds for every agent, whatever its model is.</p>
-      {#if runtimeErr}<p class="says" role="alert">{runtimeErr}</p>{/if}
+      {#if runtimeErr}<p class="bad" role="alert">{runtimeErr}</p>{/if}
       {#if together !== null}
         <div class="field">
-          <label class="field-label" for="together">Helpers of one lead at the same time, at most</label>
-          <input id="together" type="number" min="1" max="50" step="1" value={together} onchange={saveTogether} />
+          <Field label="Helpers of one lead at the same time, at most"><input type="number" min="1" max="50" step="1" value={together} onchange={saveTogether} /></Field>
           <p class="says" role="status">{togetherSays || 'A lead never goes over this number, also not after your yes to its plan.'}</p>
         </div>
         <div class="field">
@@ -194,8 +193,7 @@
       {/if}
       {#if house}
         <div class="field">
-          <label class="field-label" for="about-here">What every agent has to know about this place</label>
-          <textarea id="about-here" rows="5" value={house.about ?? ''} onchange={saveAbout} placeholder="For example: the test server is staging.example.org. Never write to the production database."></textarea>
+          <Field label="What every agent has to know about this place"><textarea rows="5" value={house.about ?? ''} onchange={saveAbout} placeholder="For example: the test server is staging.example.org. Never write to the production database."></textarea></Field>
           <p class="says" role="status">{aboutSays || 'Every agent reads it, whatever its model is. Never write a password here.'}</p>
         </div>
         {#if house.installation || house.tools?.length}
@@ -254,41 +252,26 @@
   .settings-body { position: relative; flex: 1; min-width: 0; overflow: auto; padding: var(--s4) var(--side) var(--s6); }
   .up { display: none; }
 
-  .settings-body :global(h2) { margin: 0 0 0.25rem; font-size: var(--title); }
-  .settings-body :global(.lede) { max-width: 40rem; margin: 0 0 1.4rem; color: var(--calm-fg-muted); font-size: 0.92rem; line-height: 1.5; }
-  .setup-part { margin: 0 0 1.8rem; }
-  h3 { margin: 0 0 0.6rem; font-size: 1rem; }
-  .field { max-width: 40rem; margin-bottom: 1.7rem; }
-  .field-label { display: flex; gap: 0.5rem; align-items: baseline; margin-bottom: 0.55rem; font-size: 0.9rem; font-weight: 600; }
-  .fs-val { font-weight: 400; font-size: 0.84rem; color: var(--calm-fg-muted); }
+  .settings-body :global(h2) { margin: 0 0 var(--s1); font-size: var(--title); }
+  .settings-body :global(.lede) { max-width: 40rem; margin-bottom: var(--s4); color: var(--soft); }
+  .setup-part { max-width: 44rem; margin-bottom: var(--s6); }
+  h3 { margin-bottom: var(--s2); font-size: 1.0625rem; }
+  .field { max-width: 40rem; margin-bottom: var(--s5); }
+  .field-label { display: flex; gap: var(--s2); align-items: baseline; margin-bottom: var(--s2); font-weight: var(--w-strong); }
+  .fs-val { font-weight: var(--w-text); color: var(--soft); }
+  .font-row { display: flex; align-items: center; gap: var(--s3); }
+  .font-row input { flex: 1; min-width: 0; accent-color: var(--ink); }
+  .field :global(input[type='number']) { width: 7rem; }
+  .says { margin-top: var(--s1); color: var(--soft); font-size: var(--small); }
+  .bad { margin-bottom: var(--s4); color: var(--red); font-weight: var(--w-strong); }
+  .tick { display: flex; align-items: center; gap: var(--s3); min-height: var(--size-tap); font-weight: var(--w-strong); cursor: pointer; }
+  .tick input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+  .codeblock { max-height: 18rem; margin: 0; padding: var(--s3); overflow: auto; background: var(--tint); color: var(--soft); font: inherit; font-size: var(--small); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-  .theme-toggle { display: flex; gap: 0.7rem; }
-  .theme-opt { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0 1.1rem; border: 1px solid var(--calm-border-strong); border-radius: 12px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.92rem; font-weight: 500; cursor: pointer; }
-  .theme-opt:hover { background: var(--calm-chip-hover); }
-  .theme-opt.on { border-color: var(--calm-accent); box-shadow: 0 0 0 1px var(--calm-accent); font-weight: 600; }
-  .swatch { width: 18px; height: 18px; border-radius: 6px; border: 1px solid var(--calm-border-strong); }
-  .swatch.light { background: #fff; }
-  .swatch.dark { background: #14181f; }
-
-  .font-row { display: flex; align-items: center; gap: 0.8rem; }
-  .font-row input[type='range'] { flex: 1; min-width: 0; accent-color: var(--calm-primary); }
-  .fbtn { width: 44px; height: 38px; padding: 0; border: 1px solid var(--calm-border-strong); border-radius: 10px; background: var(--calm-surface); color: var(--calm-fg); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
-  .fbtn:hover { background: var(--calm-chip-hover); }
-  .aaa, .says { margin: 0.45rem 0 0; color: var(--calm-fg-muted); font-size: 0.86rem; }
-
-  #together, #about-here { box-sizing: border-box; padding: 0.6rem 0.8rem; border: 1px solid var(--calm-border-strong); border-radius: 10px; background: var(--calm-input); color: var(--calm-fg); font: inherit; font-size: 0.92rem; }
-  #together { width: 5.5rem; }
-  .tick { display: flex; align-items: center; gap: 0.6rem; font-size: 0.92rem; font-weight: 600; }
-  #about-here { display: block; width: 100%; resize: vertical; line-height: 1.5; }
-  :is(#together, #about-here):focus-visible { outline: 3px solid var(--calm-accent); outline-offset: 2px; }
-  #about-here::placeholder { color: var(--calm-fg-muted); opacity: 1; }
-  .codeblock { max-height: 18rem; margin: 0; padding: 0.8rem 0.9rem; overflow: auto; border-radius: 10px; background: var(--calm-surface-2); color: var(--calm-fg-muted); font: inherit; font-size: 0.84rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-
-  dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.7rem 2rem; margin: 0 0 1.8rem; font-size: 0.92rem; }
-  dt { color: var(--calm-fg-muted); }
+  dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s3) var(--s5); margin: 0 0 var(--s5); }
+  dt { color: var(--soft); }
   dd { margin: 0; overflow-wrap: anywhere; }
-  dd a { color: var(--calm-accent-text); }
-  kbd { display: inline-block; min-width: 1.2em; padding: 0.1rem 0.45rem; border: 1px solid var(--calm-border-strong); border-radius: 6px; background: var(--calm-surface-2); color: var(--calm-fg); font: inherit; font-size: 0.82rem; text-align: center; }
+  kbd { display: inline-block; min-width: 1.2em; padding: 1px 7px; border: 1px solid var(--edge); background: var(--tint); font: inherit; font-size: var(--small); text-align: center; }
 
   @container settings (max-width: 640px) {
     .list { width: 100%; border: 0; }
@@ -296,7 +279,6 @@
     .nav-item, .nav-item.active { min-height: 50px; background: none; color: var(--ink); font-weight: var(--w-text); }
     .go-in { display: inline; color: var(--soft); }
     .up { display: inline-flex; align-items: center; gap: 2px; min-height: var(--size-tap); margin: 0 0 var(--s2) -6px; padding-inline-end: var(--s3); color: var(--ink); font-weight: var(--w-strong); text-decoration: none; }
-    #together, #about-here { font-size: max(16px, 1rem); }
     dl { grid-template-columns: 1fr; gap: 0.1rem; }
     dd { margin-bottom: 0.7rem; }
   }

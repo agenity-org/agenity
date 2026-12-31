@@ -469,17 +469,17 @@ test('a role takes and gives up a skill, and a refusal is said', async ({ page }
   await page.route('**/api/v1/roles/qa', (r) => { if (refuse) return r.fulfill({ status: 409, json: { error: 'The role is in use.' } }); saved.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
   await open(page);
   await openSettings(page, 'Roles');
-  const role = settings(page).locator('details');
+  const role = settings(page).locator('.fold'), head = role.getByRole('heading').getByRole('button');
   await expect(role).toContainText('Tests first');
-  await role.locator('summary').click();
+  await head.click();
   await role.getByLabel('Review').check();
-  await expect(role.locator('summary')).toContainText('Tests first, Review');
+  await expect(head).toContainText('Tests first, Review');
   await role.getByLabel('Tests first').uncheck();
   await expect.poll(() => saved).toEqual([{ default_skills: ['tests', 'review'] }, { default_skills: ['review'] }]);
   refuse = true;
   await role.getByLabel('Tests first').click();
   await expect(settings(page).getByRole('alert')).toContainText('The role is in use.');
-  await expect(role.locator('summary')).not.toContainText('Tests first');
+  await expect(head).not.toContainText('Tests first');
 });
 
 test('the rules of a project are read, changed and saved', async ({ page }) => {
@@ -510,6 +510,34 @@ for (const theme of ['light', 'dark']) test(`every place and every section can b
   }
   await openSettings(page);
   for (const part of await settings(page).locator('a.nav-item').all()) { await part.click(); await page.waitForTimeout(250); expect(await paleTexts(page, '.settings'), await part.innerText()).toEqual([]); }
+});
+
+for (const [theme, phone] of [['light', true], ['dark', true], ['light', false], ['dark', false]] as const) test(`the settings with something in them: read, tapped and nothing beside the page, ${theme}, ${phone ? 'phone' : 'computer'}`, async ({ page }, info) => {
+  test.slow();
+  const skills = [{ id: 'tests', name: 'Tests first', description: 'x', sort_order: 1 }, { id: 'review', name: 'Review', description: 'y', sort_order: 2 }];
+  await page.route('**/api/v1/skills', (r) => r.fulfill({ json: skills }));
+  await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'lead', name: 'Tech Lead', category: 'leadership', description: 'Leads the team.', default_skills: [], sort_order: 1 }, { id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: ['tests', 'review'], sort_order: 2 }] }));
+  api.claude = [{ id: 'a', label: 'Work', email: 'ada@example.org', plan: 'max', agents: ['ann'], five_hours: { used: 93, reset: '2030-01-01T10:00:00Z' }, week: { used: 41, reset: '2030-01-03T10:00:00Z' } }, { id: 'b', label: 'Home', next: true }];
+  api.providers = [{ id: 'g', kind: 'github', repo_url: 'https://github.com', login: 'ada', display_name: 'ada at github.com' }];
+  api.phones = [{ id: 'p1', name: 'A phone with a name that goes on and on, as people like to give them', here: true, seen: new Date().toISOString() }, { id: 'p2', name: 'Old phone', here: false, seen: '2025-12-01T10:00:00Z' }];
+  api.economy = { hands_over_by_itself: true, subscriptions: [{ id: 'a', name: 'Work', agents: ['ann'], five_hours: { used_per_cent: 93, fresh_again: '2030-01-01T10:00:00Z', lasts_minutes: 25 }, week: { used_per_cent: 41, fresh_again: '2030-01-03T10:00:00Z' } }, { id: 'b', name: 'Home', takes_over_next: true }], agents: [{ name: 'ann', roles: ['orchestrator'], program: 'Claude Code', model: 'claude-opus-5-6', worth_usd: 12.5 }] };
+  api.skillFit = { checks: true, skills: [{ id: 'review', name: 'Review of a change', asks: 'Each finding names the file and the line.', light: 'Run the code in your head.', full: 'Read the ticket first.', everybody: false, measurable: true }, { id: 'thrift', name: 'Token economy', what: 'Reach the goal with little money.', full: 'Look before you spend.', everybody: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { review: { level: 'light', by: 'person', on: '2026-03-09' } } }] };
+  await open(page, { theme, phone, to: '#/more' });
+  const names = await settings(page).locator('a.nav-item[href*="settings"]').allInnerTexts();
+  expect(names).toHaveLength(11);
+  for (const name of names) {
+    if (phone) await page.evaluate(() => { location.hash = '#/more'; });
+    await settings(page).getByRole('link', { name: name.trim(), exact: true }).click();
+    await page.mouse.move(1, 1);
+    const body = page.locator('.settings-body');
+    await expect(body.locator('h2').first()).toBeVisible();
+    await page.waitForTimeout(400);
+    await body.locator('.fold h4 button, details:not([open]) > summary').evaluateAll((all) => all.forEach((e) => (e as HTMLElement).click()));
+    await page.screenshot({ path: info.outputPath(`settings-${name.trim().toLowerCase().replaceAll(' ', '-')}-${phone ? 390 : 1360}-${theme}.png`), fullPage: false });
+    expect(await paleTexts(page, '.settings-body'), name).toEqual([]);
+    expect(await body.evaluate((e) => e.scrollWidth - e.clientWidth), `${name}: beside the page`).toBeLessThanOrEqual(0);
+    if (phone) expect(await body.locator('button:visible, select:visible, summary:visible, label:has(input[type="checkbox"]):visible, label:has(input[type="radio"]):visible').evaluateAll((all) => all.map((e) => [e.textContent!.trim().slice(0, 40), Math.round(e.getBoundingClientRect().height)] as const).filter(([, h]) => h < 44)), `${name}: too small for a finger`).toEqual([]);
+  }
 });
 
 test('a pane has one menu, and the last one of a view cannot be closed', async ({ page }) => {

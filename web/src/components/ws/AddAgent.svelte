@@ -98,7 +98,7 @@
         </div>
       </fieldset>
       <Field label={b.name} trouble={fault}>
-        <input type="text" value={typed ?? usual} oninput={(e) => (typed = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) start(); }} aria-invalid={!!fault} spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" />
+        <input type="text" value={typed ?? usual} oninput={(e) => (typed = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) start(); }} spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" />
       </Field>
       <div class="runs-on"><RunsOn who={b.who} says={b.is} what={b.what} {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} /></div>
       {#if error}

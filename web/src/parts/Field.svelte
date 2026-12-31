@@ -9,12 +9,22 @@
 -->
 <script>
   let { label, why = '', trouble = '', code = false, children } = $props();
+  const id = $props.id();
+  // For who listens: only the name is its name, not what can be chosen in it, and what stands below it is read after it.
+  const says = (label) => {
+    const one = label.querySelector('input, select, textarea');
+    if (!one) return;
+    if (!one.hasAttribute('aria-label')) one.setAttribute('aria-labelledby', `${id}-name`);
+    const below = [trouble && `${id}-trouble`, why && `${id}-why`].filter(Boolean).join(' ');
+    if (below) one.setAttribute('aria-describedby', below); else one.removeAttribute('aria-describedby');
+    if (trouble) one.setAttribute('aria-invalid', 'true'); else one.removeAttribute('aria-invalid');
+  };
 </script>
 
 <div class="field" class:code class:wrong={trouble}>
-  <label><span>{label}</span>{@render children()}</label>
-  {#if trouble}<p class="trouble" role="alert">{trouble}</p>{/if}
-  {#if why}<p>{why}</p>{/if}
+  <label {@attach says}><span id="{id}-name">{label}</span>{@render children()}</label>
+  {#if trouble}<p class="trouble" id="{id}-trouble" role="alert">{trouble}</p>{/if}
+  {#if why}<p id="{id}-why">{why}</p>{/if}
 </div>
 
 <style>

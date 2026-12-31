@@ -10,9 +10,13 @@
 -->
 <script>
   import ClaudeAccountConnect from '../setup/ClaudeAccountConnect.svelte';
+  import Button from '../../parts/Button.svelte';
+  import Notice from '../../parts/Notice.svelte';
+  import { w } from '../../words/index.js';
   import { agentHalt } from '../../lib/agentHalt.js';
   import { kindOf, makerOf } from '../../lib/signIn.js';
 
+  const p = w.plan;
   let { silent = false, sessions = [], memoryLow = '', onchanged } = $props();
 
   let ended = $derived(sessions.find((s) => agentHalt(s) && s.halt.kind === 'sign_in'));
@@ -20,32 +24,14 @@
   let kind = $state('');
 </script>
 
-{#if silent}
-  <div class="top-line" role="status">The workspace does not answer, trying again</div>
-{/if}
+{#if silent}<Notice>{p.silent}</Notice>{/if}
 {#if ended && !silent}
-  <div class="top-line" role="status">
-    <span>The {makerOf(ended)} sign-in has ended.</span>
-    <button onclick={() => { kind = kindOf(ended); open = ended.claude_account; }}>Sign in again</button>
-  </div>
+  <Notice needs>
+    {p.ended(makerOf(ended))}
+    {#snippet actions()}<Button onclick={() => { kind = kindOf(ended); open = ended.claude_account; }}>{p.signIn}</Button>{/snippet}
+  </Notice>
 {/if}
-{#if memoryLow && !silent}
-  <div class="top-line" role="status"><span>{memoryLow}</span></div>
-{/if}
+{#if memoryLow && !silent}<Notice>{memoryLow}</Notice>{/if}
 {#if open}
   <ClaudeAccountConnect {kind} account={open} oncomplete={() => { open = ''; onchanged?.(); }} oncancel={() => (open = '')} />
 {/if}
-
-<style>
-  .top-line {
-    flex: 0 0 auto;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem 0.8rem;
-    padding: 0.4rem 0.8rem; font-size: 0.84rem; font-weight: 600;
-    color: var(--calm-warn-text); background: var(--sun-wash);
-    border-bottom: 1px solid var(--calm-border);
-  }
-  button {
-    font: inherit; font-size: 0.8rem; cursor: pointer; padding: 0.2rem 0.7rem; border-radius: 6px;
-    color: var(--calm-fg); background: var(--calm-surface); border: 1px solid var(--calm-border-strong);
-  }
-</style>

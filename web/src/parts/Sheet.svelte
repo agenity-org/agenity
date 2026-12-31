@@ -20,12 +20,14 @@
 
   let { title, kicker = '', small = false, fixed = false, label = undefined, onclose = () => {}, children, actions, ...rest } = $props();
   const id = $props.id();
-  let dialog = $state();
+  let dialog = $state(), heading = $state();
   let gone = false; // it closes because whoever showed it takes it away
   let beside = false; // the press began beside it: a drag that only ends there closes nothing
 
   // The keyboard of a phone comes: what one writes in stays in sight.
   $effect(() => { if (size.fit || size.keyboard) tick().then(() => { const at = document.activeElement; if (dialog?.contains(at) && at.matches('input, textarea')) at.scrollIntoView({ block: 'center' }); }); });
+  // It shows another step, and what was pressed is gone: whoever listens hears where they are now.
+  $effect(() => { if (title) tick().then(() => { if (overThePage.isTop(dialog) && !dialog.contains(document.activeElement)) heading.focus(); }); });
   onMount(() => { const away = over(dialog); return () => { gone = true; away(); }; });
 </script>
 
@@ -43,7 +45,7 @@
       <div>
         {#if kicker}<p class="kicker">{kicker}</p>{/if}
         <!-- svelte-ignore a11y_autofocus -->
-        <h2 id="{id}-title" tabindex="-1" autofocus>{title}</h2>
+        <h2 bind:this={heading} id="{id}-title" tabindex="-1" autofocus>{title}</h2>
       </div>
       <Button sign="close" label={w.parts.close} onclick={onclose} />
     </header>

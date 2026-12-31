@@ -24,11 +24,11 @@
   <svelte:element this={`h${level}`} class="head">
     <button bind:this={head} type="button" id="{id}-head" aria-expanded={open} aria-current={step && open ? 'step' : undefined} aria-controls="{id}-in" onclick={() => onopen(!open)}>
       {#if mark}<span class="mark" aria-hidden="true">{mark}</span>{/if}
-      <span class="words"><b>{title}</b> {#if says}<span class="says" class:one={!open}>{says}</span>{/if}</span>
+      <span class="words"><b id="{id}-title">{title}</b> {#if says}<span class="says" class:one={!open}>{says}</span>{/if}</span>
       <Icon name="down" size={20} />
     </button>
   </svelte:element>
-  <div class="in" id="{id}-in" role="region" aria-labelledby="{id}-head" hidden={!open}>{#if was}{@render children?.()}{/if}</div>
+  <div class="in" id="{id}-in" role="region" aria-labelledby="{id}-title" hidden={!open}>{#if was}{@render children?.()}{/if}</div>
 </section>
 
 <style>
