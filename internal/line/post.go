@@ -21,6 +21,25 @@ const (
 	carried = "carry@agenity.org"  // the program opens it, for the line of a container beside it
 )
 
+// Beside begins the address of a door that a program beside the container passes on (Post). What
+// follows is the name of the door, for example "beside:line". Only that program knows its own address.
+const Beside = "beside:"
+
+// Through is the setting of a container (Variable) with the address at which it reaches the program that
+// passes its line on, for example ws://10.0.0.7:9092. A setting with another door stays as it is.
+func Through(setting, at string) string {
+	var d Door
+	if json.Unmarshal([]byte(setting), &d) != nil {
+		return setting
+	}
+	name, is := strings.CutPrefix(d.To, Beside)
+	if !is {
+		return setting
+	}
+	d.To = strings.TrimRight(at, "/") + "/" + name
+	return d.String()
+}
+
 // carry is what the program says of a line that it passes on.
 type carry struct {
 	To string `json:"to"` // which door of Agenity the container has knocked at

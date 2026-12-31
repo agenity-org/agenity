@@ -106,6 +106,7 @@ type Where struct {
 
 	waits string   // why no round can begin now
 	open  []string // what the code of a round reaches here, for a person
+	wall  string   // Site.Wall, where the place says it
 }
 
 // size says what a round may use, for the log.
@@ -166,7 +167,7 @@ func (r *Rounds) inBox(is places.Facts, limits Limits) Where {
 	limits.MemoryMiB, limits.DiskMiB = cmp.Or(limits.MemoryMiB, memory), cmp.Or(limits.DiskMiB, disk)
 	limits.AtOnce = cmp.Or(limits.AtOnce, atOnce())
 	here := ofKind[r.Site.Kind].here
-	w := Where{Place: InBox, Kind: r.Site.Kind, Limits: limits, Cores: cores, Minutes: int(r.Limit / time.Minute), Most: is.MemoryMiB, MostDisk: is.DiskMiB,
+	w := Where{Place: InBox, Kind: r.Site.Kind, Limits: limits, Cores: cores, Minutes: int(r.Limit / time.Minute), Most: is.MemoryMiB, MostDisk: is.DiskMiB, wall: is.Wall,
 		Words: "Each check runs in a box of its own " + here + ".", Ran: "It ran in a box of its own " + here + "."}
 	for _, what := range is.NotLimited {
 		w.open = append(w.open, map[string]string{"cpu": "how much of the processor a check uses", "memory": "how much memory a check uses", "pids": "how many processes a check starts"}[what])
@@ -311,7 +312,7 @@ type container struct {
 // open starts a container and waits until its first process calls. says is told what it waits for.
 func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []string, log io.Writer, says func(string)) (*container, error) {
 	id := job + "-" + strings.ToLower(rand.Text()[:8]) // the same job can come again
-	c := &container{of: b, at: at, id: id, where: w, log: log, wall: at.Wall, gate: &gate{own: hosts, dialer: b.dial}, over: make(chan struct{})}
+	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, dialer: b.dial}, over: make(chan struct{})}
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()

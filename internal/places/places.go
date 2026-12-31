@@ -90,7 +90,10 @@ type Facts struct {
 	Each bool `json:"each,omitempty"`
 	// NotLimited are the limits that it cannot set: cpu, memory, pids.
 	NotLimited []string `json:"not_limited,omitempty"`
-	image      string   // by its content
+	// Wall is an address there that no job may reach, and that answers whoever can. A place that is not
+	// beside Agenity says it, because nobody else knows it.
+	Wall  string `json:"wall,omitempty"`
+	image string // by its content
 }
 
 // SignInAt is where a program finds the folder of Order.SignIn.

@@ -36,6 +36,9 @@ import (
 // Command is the first argument with which a test program becomes a container: its TestMain calls Main then.
 const Command = "pod-stand-in"
 
+// Secret is the one that the program may read and write.
+const Secret = "agenity-pods-line"
+
 // The namespace, and the account of Agenity in it.
 const (
 	Namespace = "agents"
@@ -62,6 +65,10 @@ type Cluster struct {
 	hold    object // what a new Pod says instead of running, nil when it runs
 	made    []object
 	atWork  sync.WaitGroup
+	secret  map[string]any // what is in Secret
+	version int            // of it
+	// OnSecret is called with each new content, before it is kept. An error is what the cluster says.
+	OnSecret func(data map[string]any) error
 }
 
 type pod struct {
@@ -231,6 +238,10 @@ func (c *Cluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		no(http.StatusUnauthorized, "Unauthorized")
 		return
 	}
+	if r.URL.Path == "/api/v1/namespaces/"+Namespace+"/secrets/"+Secret {
+		c.keeps(r, answer, no)
+		return
+	}
 	at, isPods := strings.CutPrefix(r.URL.Path, "/api/v1/namespaces/"+Namespace+"/pods")
 	name := strings.TrimPrefix(at, "/")
 	switch {
@@ -272,6 +283,38 @@ func (c *Cluster) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		no(http.StatusMethodNotAllowed, r.Method)
 	}
+}
+
+// keeps reads and writes the Secret, as the API server does it: a version that is old is refused.
+func (c *Cluster) keeps(r *http.Request, answer func(int, any), no func(int, string)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r.Method == http.MethodPut {
+		var is struct {
+			Metadata struct {
+				ResourceVersion string `json:"resourceVersion"`
+			} `json:"metadata"`
+			Data map[string]any `json:"data"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&is); err != nil {
+			no(http.StatusBadRequest, err.Error())
+			return
+		}
+		if is.Metadata.ResourceVersion != strconv.Itoa(c.version) {
+			no(http.StatusConflict, "the object has been modified")
+			return
+		}
+		if c.OnSecret != nil {
+			if err := c.OnSecret(is.Data); err != nil {
+				no(http.StatusForbidden, err.Error())
+				return
+			}
+		}
+		c.secret = is.Data
+		c.version++
+	}
+	answer(200, object{"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "data": c.secret,
+		"metadata": object{"name": Secret, "namespace": Namespace, "resourceVersion": strconv.Itoa(c.version)}})
 }
 
 func (c *Cluster) deleteLocked(name string, p *pod) {

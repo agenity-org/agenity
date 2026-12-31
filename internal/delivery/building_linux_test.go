@@ -71,9 +71,10 @@ func (b *bench) inBuilding() *building {
 		}
 		return func(c net.Conn) { b.rounds.Serve(c) }
 	}
+	orders := &pods.Handler{Pods: p, Wall: "127.0.0.1:1"} // Agenity knows neither address, only the program there does
 	at.post = &line.Post{
 		Door: line.Door{To: "agenity", As: "cellar", Token: host.Invite("cellar", time.Hour), Key: host.Fingerprint()},
-		Key:  ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)), Orders: (&pods.Handler{Pods: p}).OverLine(), Say: b.t.Logf,
+		Key:  ed25519.NewKeyFromSeed(bytes.Repeat([]byte{4}, 32)), Orders: orders.OverLine(), Say: b.t.Logf,
 		Dial: func(context.Context) (net.Conn, error) {
 			at.mu.Lock()
 			defer at.mu.Unlock()
@@ -95,7 +96,8 @@ func (b *bench) inBuilding() *building {
 	b.t.Cleanup(func() { cancel(); over.Wait() })
 	door := httptest.NewServer(at.post.ServePost("box")) // in the building, for its boxes
 	b.t.Cleanup(door.Close)
-	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute, Wall: "127.0.0.1:1", Door: "ws" + strings.TrimPrefix(door.URL, "http") + DoorPath,
+	orders.Door = "ws" + strings.TrimPrefix(door.URL, "http")
+	b.site = Site{Kind: InCluster, Patience: 5 * time.Minute, Door: line.Beside + "box",
 		Boxes: places.Called("cellar", func(ctx context.Context) (net.Conn, error) { return host.Orders(ctx, "cellar") })}
 	if _, err := host.Await(b.t.Context(), "cellar"); err != nil {
 		b.t.Fatal(err)

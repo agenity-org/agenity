@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 )
 
@@ -21,6 +22,11 @@ type Handler struct {
 	Pods *Pods
 	// From is the account of Agenity: system:serviceaccount:<namespace>:<name>.
 	From string
+	// Door is where the Pods of this cluster reach this program, for example ws://10.0.0.7:9092, when it
+	// passes their lines on (line.Post).
+	Door string
+	// Wall is an address of this program that answers every Pod but those of a round, see places.Facts.
+	Wall string
 }
 
 const longest = 4 * time.Minute // that a question about a state waits for a change
@@ -62,7 +68,9 @@ func (h *Handler) OverLine() http.Handler { return http.HandlerFunc(h.take) }
 
 func (h *Handler) take(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/most" && r.Method == http.MethodGet {
-		h.answer(w, h.Pods.most(), nil)
+		is := h.Pods.most()
+		is.Wall = h.Wall
+		h.answer(w, is, nil)
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/pods")
@@ -77,6 +85,9 @@ func (h *Handler) take(w http.ResponseWriter, r *http.Request) {
 		if in.Decode(&o) != nil { // not why: it can have a value of the order in it
 			refuse(w, &places.Refusal{Code: places.BadOrder, Message: "This is no order."})
 			return
+		}
+		if pass := o.Settings[line.Variable]; pass != "" && h.Door != "" {
+			o.Settings[line.Variable] = line.Through(pass, h.Door)
 		}
 		s, err := h.Pods.Start(r.Context(), o)
 		h.answer(w, s, err)

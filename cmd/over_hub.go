@@ -26,24 +26,32 @@ const overHub = "hub+"
 // guestOf is the end of the line in a container, with the way to its Agenity.
 func guestOf(door line.Door, ice []webrtc.ICEServer) (*line.Guest, error) {
 	g := &line.Guest{Door: door, Say: log.Printf}
-	hub, ok := strings.CutPrefix(door.To, overHub)
-	if !ok {
+	if !strings.HasPrefix(door.To, overHub) {
 		return g, nil
 	}
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
+	g.Key, g.Dial = key, dialOver(door, key, ice)
+	return g, nil
+}
+
+// dialOver opens the way to an Agenity over the hub that is in its door. It is nil when the door is an
+// address: the line opens a WebSocket there itself. The hub knows whoever comes by the key of the line.
+func dialOver(door line.Door, key ed25519.PrivateKey, ice []webrtc.ICEServer) func(context.Context) (net.Conn, error) {
+	hub, ok := strings.CutPrefix(door.To, overHub)
+	if !ok {
+		return nil
+	}
 	room := rooms.Room{Hub: hub, Name: rooms.Of(door.Key), Key: key, ICE: ice}
-	g.Key = key
-	g.Dial = func(ctx context.Context) (net.Conn, error) {
+	return func(ctx context.Context) (net.Conn, error) {
 		c, err := room.DialWith(ctx, door.Token)
 		if errors.Is(err, rooms.ErrFarewell) { // only that Agenity can say this, not the hub
 			return nil, fmt.Errorf("%w (%w)", line.ErrRefused, err)
 		}
 		return c, err
 	}
-	return g, nil
 }
 
 // mostGone is how many of those that were dropped the hub still tells so. It takes no more.
