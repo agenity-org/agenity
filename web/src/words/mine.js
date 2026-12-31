@@ -68,6 +68,8 @@ export default {
   offHere: 'You speak off the record: no agent notes what you say.',
   offEnds: 'Let agents note again',
 
+  lost: (at) => `What you had noted and kept for yourself before ${at} cannot be opened any more. Its key lay in the container of Agenity, and that is new after each update. From now on the key stays. What you kept for a project is all there.`,
+
   where: 'Where this lies',
   lies: {
     '': 'It will lie on the computer where Agenity runs, encrypted under a key of your own.',

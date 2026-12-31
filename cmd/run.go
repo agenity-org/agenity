@@ -466,7 +466,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
 	rt.KeepLog(scribe.Log()) // before anybody works
 	mcpSrv.Scribe = scribe
-	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"))) // docs/adr/0042
+	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"), func(folder string) bool { return runtime.EndsWithContainer(folder, stateDir) })) // docs/adr/0042
 	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
 		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
 	}

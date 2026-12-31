@@ -280,7 +280,7 @@ func TestMyOwnMemoryIsShut(t *testing.T) {
 	if moved != 1 {
 		t.Fatalf("%d secrets in %v %v", moved, secrets, more)
 	}
-	h.rt.KeepOwn(own.Open(h.state, own.Places(h.state, "")))
+	h.rt.KeepOwn(own.Open(h.state, own.Places(h.state, "", func(string) bool { return false })))
 	for _, path := range []string{"", "/search?q=red", "/open?id=own:x", "/along"} {
 		if said := h.mine(page, http.MethodGet, path, nil, 503, nil); !strings.Contains(said, "all still there") || !strings.Contains(said, `"closed":"folder"`) {
 			t.Errorf("%s: %s", path, said)
@@ -300,7 +300,7 @@ func TestMyOwnMemoryIsShut(t *testing.T) {
 	if err := errors.Join(renameAll(append(secrets, more...))...); err != nil {
 		t.Fatal(err)
 	}
-	h.rt.KeepOwn(own.Open(h.state, own.Places(h.state, "")))
+	h.rt.KeepOwn(own.Open(h.state, own.Places(h.state, "", func(string) bool { return false })))
 	var is myThings
 	if h.mine(page, http.MethodGet, "", nil, 200, &is); len(is.Things) != 1 {
 		t.Errorf("with the secret again: %+v", is)

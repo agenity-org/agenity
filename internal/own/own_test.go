@@ -656,8 +656,9 @@ func TestWhereTheSecretLies(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 	keychain.Install(nil)
+	ends := false
 	places := func(state, mounted string) (all []Place) {
-		for _, s := range Places(state, mounted) {
+		for _, s := range Places(state, mounted, func(string) bool { return ends }) {
 			all = append(all, s.Place())
 		}
 		return all
@@ -665,6 +666,11 @@ func TestWhereTheSecretLies(t *testing.T) {
 	if is := places(filepath.Join(home, ".local/state/agenity"), ""); !slices.Equal(is, []Place{Folder, Beside}) {
 		t.Errorf("on a computer: %v", is)
 	}
+	ends = true
+	if is := places(filepath.Join(home, ".local/state/agenity"), ""); !slices.Equal(is, []Place{Beside, Folder}) {
+		t.Errorf("in a container whose home is gone with it: %v", is)
+	}
+	ends = false
 	if is := places(home, ""); !slices.Equal(is, []Place{Beside}) { // the only disk of a Pod is the state
 		t.Errorf("when the settings lie in the state: %v", is)
 	}
@@ -680,6 +686,80 @@ func TestWhereTheSecretLies(t *testing.T) {
 	defer keychain.Install(nil)
 	if is := places(home, ""); !slices.Equal(is, []Place{Bao, Beside}) {
 		t.Errorf("with OpenBao: %v", is)
+	}
+}
+
+// A version before put the key into the home of a container. While it is still there it moves beside the state. Once
+// it is gone the old things cannot be opened again, so the person can note anew, reads when that was, and nothing is deleted.
+func TestAKeyThatWentWithTheContainer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	keychain.Install(nil)
+	before := func(state string) *Own { return Open(state, Places(state, "", func(string) bool { return false })) }
+	now := func(state string) *Own { return Open(state, Places(state, "", func(string) bool { return true })) }
+	say := func(o *Own, text string) {
+		t.Helper()
+		must[Thing](t)(o.Note("", Thing{Text: text, At: time.Now()}))
+	}
+	texts := func(o *Own) (all []string) {
+		t.Helper()
+		for _, x := range must[[]Thing](t)(o.All("")) {
+			all = append(all, x.Text)
+		}
+		return all
+	}
+
+	// The program starts anew in the same container: the key is there, and moves.
+	state := t.TempDir()
+	say(before(state), "No cents.")
+	o := now(state)
+	if is := texts(o); !slices.Equal(is, []string{"No cents."}) {
+		t.Fatalf("with the key still there: %v", is)
+	}
+	if err := os.RemoveAll(filepath.Join(home, ".config")); err != nil { // a new container
+		t.Fatal(err)
+	}
+	o = now(state)
+	if is := texts(o); !slices.Equal(is, []string{"No cents."}) || !o.Lost("").IsZero() {
+		t.Fatalf("after a new container: %v, lost %v", is, o.Lost(""))
+	}
+
+	// The container was gone before this version came.
+	state = t.TempDir()
+	say(before(state), "No cents.")
+	was := files(t, state)
+	if err := os.RemoveAll(filepath.Join(home, ".config")); err != nil {
+		t.Fatal(err)
+	}
+	o = now(state)
+	if is := texts(o); len(is) != 0 {
+		t.Fatalf("without its key: %v", is)
+	}
+	if at := o.Lost(""); time.Since(at) > time.Minute || !o.Lost("somebody else").IsZero() {
+		t.Errorf("lost at %v", at)
+	}
+	have := map[string]bool{}
+	for _, b := range files(t, state) {
+		have[string(b)] = true
+	}
+	for path, b := range was {
+		if !have[string(b)] {
+			t.Errorf("%s is gone", path)
+		}
+	}
+	say(o, "Prices with tax.")
+	for range 2 { // and it holds at each new container
+		if is := texts(now(state)); !slices.Equal(is, []string{"Prices with tax."}) {
+			t.Fatalf("what is noted from now on: %v", is)
+		}
+	}
+	if _, err := now(state).ForgetAll(""); err != nil {
+		t.Fatal(err)
+	}
+	if left := must[[]os.DirEntry](t)(os.ReadDir(filepath.Join(state, "own"))); len(left) != 0 {
+		t.Errorf("after forgetting all: %v", left)
 	}
 }
 

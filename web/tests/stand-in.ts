@@ -142,6 +142,7 @@ export async function standIn() {
     kept: [] as any[], // for the person themselves
     mine: [] as any[], // what they have said (docs/adr/0042), the newest first
     minePlace: 'folder', // where the key of it lies
+    mineLost: undefined as undefined | string, // when the key of what was there before was found to be gone
     mineOff: false, // they speak off the record
     mineShared: [] as string[], // the projects in which others take part
     mineSeveral: false, // more than one person uses this Agenity
@@ -570,7 +571,7 @@ export async function standIn() {
       if (which === 'search') return json(s.mineFinds[query.get('q')!] ?? { results: [], near: [] });
       if (which === 'along') { res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="agenity-mine-2027-01-06.zip"' }); return res.end('PK'); }
       if (which === 'off-the-record') { s.mineOff = body.off; s.news(); return json({ off: s.mineOff }); }
-      if (!which && method === 'GET') return json({ things: all, place: all.length ? s.minePlace : '', off: s.mineOff, shared: s.mineShared, several: s.mineSeveral });
+      if (!which && method === 'GET') return json({ things: all, place: all.length ? s.minePlace : '', lost: s.mineLost, off: s.mineOff, shared: s.mineShared, several: s.mineSeveral });
       if (body?.team && !repo) return json(nowhere, 422);
       if (!which && method === 'POST') { s.mine.unshift({ id: `own-${s.mine.length + 1}`, kind: 'said', text: body.text, ...holds, at: new Date().toISOString(), noted: new Date().toISOString() }); return json(s.mine[0], 201); }
       if (!which) { const r = receipt(all, 'sealed'); s.mine = []; s.kept = []; s.news(); return json(r); }

@@ -78,6 +78,25 @@ func endsWithContainer(home, state string, mounts []mountedAt, marked bool) bool
 	return root.at != "" && ofContainer && mountOf(mounts, home).at == "/" && mountOf(mounts, state).at != "/"
 }
 
+// EndsWithContainer says whether a folder, also one that is not there yet, is gone with this container
+// while the state is kept.
+func EndsWithContainer(folder, state string) bool {
+	mounts, inContainer := mountsNow()
+	return endsWithContainer(withoutLinks(folder), withoutLinks(state), mounts, inContainer)
+}
+
+// withoutLinks is where a path leads, as far as it is there.
+func withoutLinks(p string) string {
+	for at, rest := filepath.Clean(p), ""; ; at, rest = filepath.Dir(at), filepath.Join(filepath.Base(at), rest) {
+		if real, err := filepath.EvalSymlinks(at); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if at == filepath.Dir(at) {
+			return p
+		}
+	}
+}
+
 // mountsNow are the ones of this process, none where the system has no such file. Tests change it.
 var mountsNow = func() (all []mountedAt, inContainer bool) {
 	info, _ := os.ReadFile("/proc/self/mountinfo")

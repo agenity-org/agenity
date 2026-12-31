@@ -83,7 +83,7 @@ func (h *household) startDaemon() {
 	if err := tools.AddHTTPListener("127.0.0.1:0"); err != nil {
 		h.t.Fatal(err)
 	}
-	rt.KeepOwn(own.Open(h.state, own.Places(h.state, "")))
+	rt.KeepOwn(own.Open(h.state, own.Places(h.state, "", func(string) bool { return false })))
 	h.rt, h.person, h.tools = rt, New(rt), "http://"+tools.ExtraListenerAddrs()[0]+"/mcp?token=person"
 	h.t.Cleanup(func() {
 		tools.Stop()

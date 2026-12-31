@@ -56,7 +56,7 @@ func TestWhatThePersonWantsGoesToAnotherMaker(t *testing.T) {
 	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mine := own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret))
+	mine := own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret, func(string) bool { return false }))
 	h.r.KeepOwn(mine)
 	h.r.OnOwn(OwnHooks{Said: func(agent string) []SaidByPerson {
 		if agent != "lead" {
@@ -189,7 +189,7 @@ func TestWhatTheOneBeforeSaidIsNotForTheNextFirstPerson(t *testing.T) {
 	if err := os.WriteFile(secret, []byte(strings.Repeat("k", 40)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	mine := own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret))
+	mine := own.Open(h.r.StateDir(), own.Places(h.r.StateDir(), secret, func(string) bool { return false }))
 	if _, err := mine.Note("", own.Thing{Text: "Call me Leyla."}); err != nil {
 		t.Fatal(err)
 	}
