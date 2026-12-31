@@ -241,7 +241,7 @@
     <textarea bind:this={field} rows="4" aria-labelledby="ws-start-title" bind:value={wish.value} oninput={() => (held = false)} {onkeydown} disabled={busy || waits} placeholder={b.example}></textarea>
     {#if canSpeak}<MicButton label={ear ? b.stopListening : b.speak} pressed={!!ear} onclick={speak} disabled={busy} />{/if}
   </div>
-  {#if canSpeak}<p class="heard" role="status">{deafWhy} {#if ear}{hearing === 'hears' ? b.hears : hearing === 'writes' ? b.writes : b.listens} {listenerSays(listener)}{/if}</p>{/if}
+  {#if canSpeak}<p class="tells" role="status">{deafWhy} {#if ear}{hearing === 'hears' ? b.hears : hearing === 'writes' ? b.writes : b.listens} {listenerSays(listener)}{/if}</p>{/if}
 
   {#if gitError}
     <p class="bad" role="alert">{b.gitUnknown(gitError)} <Button quiet onclick={readGit}>{w.parts.tryAgain}</Button></p>
@@ -283,7 +283,7 @@
   {/if}
 
   {#if held || (waits && line.cut)}
-    <p class="heard" role="status" data-testid="held">{b.held} <Button quiet onclick={() => (held = waits = false)}>{b.notYet}</Button></p>
+    <p class="tells" role="status" data-testid="held">{b.held} <Button quiet onclick={() => (held = waits = false)}>{b.notYet}</Button></p>
   {/if}
   {#if error}
     <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway: true })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
@@ -311,7 +311,7 @@
   .say > :global(.mic) { position: absolute; inset-block-end: 5px; inset-inline-end: 5px; }
   textarea::placeholder { color: var(--soft); opacity: 1; }
   textarea:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 0; }
-  .heard { min-height: 1.45em; margin: var(--s1) 0 0; color: var(--soft); font-size: var(--small); }
+  .tells { min-height: 1.45em; margin: var(--s1) 0 0; color: var(--soft); font-size: var(--small); }
   .project, .goes { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 52px; margin-top: var(--s2); }
   .project span, .goes span { min-width: 0; overflow-wrap: anywhere; }
   .project > :global(.button), .goes > :global(.button) { flex: 0 0 auto; margin: 0; }

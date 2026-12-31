@@ -64,6 +64,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     await expect(says(page, 'Not with sesame')).toContainText(WAITS);
     await expect(says(page, 'And rolls')).not.toContainText(WAITS);
     await expect(box(page)).toHaveValue('');
+    await expect(page.getByTestId('no-line')).toBeVisible();
     await page.screenshot({ path: info.outputPath('waits.png') });
     expect(await paleTexts(page, '[data-testid="conversation"]')).toEqual([]);
     await turnsTo(page, 'ann');
@@ -106,6 +107,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     ({ sheet, field } = await newWork(page));
     await expect(field, 'after a reload').toHaveValue('Bread for the weekend');
     await expect(sheet.locator('.project')).toContainText('Project ada/bakery');
+    await page.waitForTimeout(400); // the sheet has come
     await page.screenshot({ path: info.outputPath('began.png') });
     expect(bodies(), 'what is half written goes to nobody').toEqual([]);
 
@@ -198,6 +200,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     await expect(field).toHaveValue('Bread for the weekend');
     await page.waitForTimeout(1500);
     await expect(sheet.getByTestId('held'), 'as long as nobody answers').toContainText('goes out by itself');
+    expect((await sheet.getByTestId('held').boundingBox())!.width, 'it can be seen, and not only heard').toBeGreaterThan(200);
     await page.screenshot({ path: info.outputPath('held.png') });
     expect(await paleTexts(page, width > 960 ? 'dialog' : '[data-testid="ws-start"]')).toEqual([]);
     expect(api.launched).toEqual([]);
@@ -311,6 +314,7 @@ test.describe('one browser', () => {
     await more(page, 'Sign out');
     const sure = page.getByRole('dialog', { name: 'Sign out here?' });
     await expect(sure).toContainText('A message that you wrote has not been sent yet. It is deleted when you sign out.');
+    await page.waitForTimeout(400); // the sheet has come
     await page.screenshot({ path: info.outputPath('sign-out.png') });
     await sure.getByRole('button', { name: 'Cancel' }).click();
     expect((await kept(page)).length).toBe(2);
@@ -389,18 +393,21 @@ test.describe('with the program', () => {
     await expect(box(page)).toHaveValue('Half a tho');
 
     // Only the answer is lost, and then the program is another one: it still knows the message.
-    const ids: string[] = [];
+    const ids: string[] = [], later: string[] = [];
+    let took = 0, again = false;
     await page.route('**/api/v1/chats/ann/messages', async (r) => {
       if (r.request().method() !== 'POST') return r.fallback();
-      ids.push(r.request().postDataJSON().id);
-      if (ids.length === 1) await r.fetch();
-      if (ids.length < 2) return r.abort();
-      return r.fallback();
+      (again ? later : ids).push(r.request().postDataJSON().id);
+      if (again) return r.fallback();
+      if (ids.length === 1) took = (await r.fetch()).status();
+      return r.abort();
     });
     await write(page, 'The fourth');
-    await expect.poll(() => ids.length, soon).toBeGreaterThan(0);
+    await expect.poll(() => took, soon).toBe(201);
     await a.restart('SIGTERM');
-    await expect.poll(() => ids.length, soon).toBeGreaterThan(1);
+    again = true;
+    await expect.poll(() => later.length, soon).toBeGreaterThan(0);
+    expect(new Set([...ids, ...later]).size, 'it is the same message each time').toBe(1);
     await expect(says(page, 'The fourth')).not.toContainText(WAITS, soon);
     expect(await heard()).toEqual(['The first', 'The second', 'The third', 'The fourth']);
     expect(await kept(page)).toEqual([]);
