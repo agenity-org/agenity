@@ -75,6 +75,7 @@ type Cluster struct {
 type pod struct {
 	object object
 	run    *exec.Cmd
+	over   bool   // its program has ended
 	says   object // the status instead of the one of its end
 }
 
@@ -320,7 +321,7 @@ func (c *Cluster) keeps(r *http.Request, answer func(int, any), no func(int, str
 
 func (c *Cluster) deleteLocked(name string, p *pod) {
 	p.object["metadata"].(object)["deletionTimestamp"] = "2026-12-31T00:00:00Z"
-	if p.run != nil && p.run.ProcessState == nil {
+	if p.run != nil && !p.over {
 		c.tellLocked("MODIFIED", p.object)
 		_ = p.run.Process.Signal(syscall.SIGTERM) // and startLocked takes it away
 		return
@@ -459,6 +460,7 @@ func (c *Cluster) startLocked(name string, p *pod) {
 		_ = run.Wait()
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		p.over = true
 		code, phase := run.ProcessState.ExitCode(), "Succeeded"
 		if code != 0 {
 			phase = "Failed"

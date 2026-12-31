@@ -60,7 +60,7 @@ test('one command connects a cluster, and the page says so by itself', async ({ 
   await command.getByRole('button', { name: 'Copy the command' }).click();
   await expect(it.getByRole('status')).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^helm upgrade --install agenity-c-9 https:\/\/agenity\.example\.org\/building\/agenity-[\d.]+\.tgz --namespace agenity --create-namespace --reset-then-reuse-values --set-string home\.line=[\w-]+$/);
-  await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until \d\d:\d\d\./);
+  await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until (\w+ \d+ \w+, )?\d\d:\d\d\./); // with the day when that is tomorrow
   Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0), awaited: false });
   await expect(it.getByRole('status')).toHaveText('Cellar is connected.');
   await expect(it.getByRole('link', { name: 'Choose where the checks run' })).toHaveCount(1);

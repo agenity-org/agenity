@@ -401,10 +401,12 @@ metadata: {name: git}
 spec: {selector: {is: git}, ports: [{port: 3000}]}
 END
 from=$SECONDS
+# Two agents run beside Agenity for a while (point 3). The values of the chart say that its Pod needs more then.
 helm install agenity deploy/chart --namespace "$ns" --wait --timeout 4m \
   --set "image.repository=$image/agenity,image.tag=here" \
   --set "elsewhere.kubernetes.enabled=true,elsewhere.kubernetes.signIns.enabled=true" \
   --set "elsewhere.kubernetes.image.repository=$image/agents,elsewhere.kubernetes.image.tag=here" \
+  --set "resources.limits.memory=2Gi" \
   --set "nodeSelector.kubernetes\.io/hostname=$house" | grep STATUS
 say "the chart is installed and ready: $((SECONDS - from)) s"
 k get pods --watch --output-watch-events -o json > "$work/pods" 2> /dev/null &

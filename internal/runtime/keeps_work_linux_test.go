@@ -433,9 +433,13 @@ func TestWhatIsLostIsOnlyWhatCannotBeSaved(t *testing.T) {
 			until(m.t, "its container waits for a person", func() bool { return m.chat("does not run any more, and its container stays") == 1 })
 			_, err := m.r.StartNow(person, "ada", true, false)
 			tooLong(m, err, "start it anyway")
-			if _, err := m.r.StartNow(person, "ada", true, true); err != nil {
-				m.t.Error(err)
-			}
+			until(m.t, "it starts anyway", func() bool { // Agenity itself can be at it in this moment
+				_, err := m.r.StartNow(person, "ada", true, true)
+				if err != nil && !errors.Is(err, ErrBusy) {
+					m.t.Fatal(err)
+				}
+				return err == nil
+			})
 		}},
 		{"its subscription is taken back, and its conversation is too long", halfIs, func(m *movers) {
 			m.container("ada", tooLongTalk)
