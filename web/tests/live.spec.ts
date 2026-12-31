@@ -121,7 +121,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await read(page), "nothing is read twice").toHaveLength(3);
     await wave(page).click();
     await expect(state(page)).toHaveText("");
-    await expect(box(page)).toHaveAttribute("placeholder", "Message Agenity");
+    await expect(box(page)).toHaveAttribute("placeholder", "Write a message");
     expect(await listening(page)).toBe(0);
   });
 }
@@ -976,7 +976,7 @@ test("who looks at another chat reads with whom they speak, and can go on there"
   await expect(state(page)).toHaveText(LISTENS);
   await page.getByTestId("chat-row").filter({ hasText: "Tech Lead" }).click();
   await expect(page.getByTestId("conversation")).toContainText("You are speaking with Agenity.");
-  await expect(box(page)).toHaveAttribute("placeholder", "Message your Tech Lead");
+  await expect(box(page)).toHaveAttribute("placeholder", "Write a message");
   await speaksWith(page, "Agenity");
   await page.getByRole("button", { name: "Speak here instead" }).click();
   await speaksWith(page, "lead");
