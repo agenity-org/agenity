@@ -561,6 +561,37 @@ test.describe('a lead decides', () => {
     expect(api.launched.at(-1)).toMatchObject({ name: 'lead-2', team: 'shop', agent: 'opencode', claude_token_id: 'k1', cwd: '/home/chepherd/repos/shop', stat_sheet: { model_tier: 'deepseek/deepseek-v4-pro' } });
   });
 
+  test('the model that the person took stays while they look for the project and its name', async ({ page }) => {
+    api.vault = [{ id: 'k0', label: 'another key', provider: 'deepseek-api' }, { id: 'k1', label: 'my key', provider: 'deepseek-api' }];
+    api.git = 'http://127.0.0.1:3000';
+    api.sessions = [agent('lead', { team: 'shop', repo_url: 'http://127.0.0.1:3000/agenity/shop', plan: { goal: 'x' } })];
+    api.repos = { embedded: ['agenity/shop', 'agenity/login'] };
+    api.chosen.git_account = 'embedded';
+    await open(page);
+    await newWork(page);
+    const start = page.getByRole('dialog', { name: 'New work' }), is = start.locator('.runs');
+    await start.getByRole('textbox').first().fill('Repair the login');
+    if (await start.getByRole('button', { name: 'Change the project' }).count()) await start.getByRole('button', { name: 'Change the project' }).click();
+    await start.getByRole('radio', { name: 'A new project' }).check();
+    await start.getByRole('button', { name: 'Change the lead' }).click();
+    await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');
+    await start.getByLabel('Account for lead').selectOption('k1');
+    await start.getByRole('button', { name: 'Done with the lead' }).click();
+    await expect(is).toContainText('with DeepSeek V4 Pro');
+    await start.getByRole('radio', { name: 'agenity/shop' }).check();
+    await expect(is, 'the project has a lead, and what it runs on is no question').toHaveCount(0);
+    await start.getByRole('radio', { name: 'A new project' }).check();
+    await expect(is).toContainText('with DeepSeek V4 Pro');
+    await start.getByRole('textbox', { name: 'Name', exact: true }).fill('login');
+    await start.getByRole('button', { name: 'Send' }).click();
+    await expect(start.getByRole('alert')).toContainText('There is a project login already.');
+    await expect(is).toContainText('with DeepSeek V4 Pro');
+    await start.getByRole('textbox', { name: 'Name', exact: true }).fill('login-2');
+    await start.getByRole('button', { name: 'Send' }).click();
+    await expect(start).toHaveCount(0);
+    expect(api.launched.at(-1)).toMatchObject({ agent: 'opencode', claude_token_id: 'k1', stat_sheet: { model_tier: 'deepseek/deepseek-v4-pro' } });
+  });
+
   for (const width of [1280, 390]) {
     test(`the person reads the plan and answers in the conversation, ${width} wide`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 800 });
