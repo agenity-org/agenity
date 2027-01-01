@@ -516,14 +516,16 @@ func (r *Runtime) BookUse() {
 	r.logsWaiting()
 	r.bookUse(nil)
 	r.keepsAllPasts()
+	r.bookUse(nil) // what the records elsewhere still had
 }
 
 // hearsTurn counts what the turn has used that ends now.
 func (r *Runtime) hearsTurn(by Caller) {
 	r.mu.Lock()
 	d := r.desired[by.ID]
+	far := d != nil && d.far != nil // FollowSteps reads it in a moment, and its hook does not wait for that
 	r.mu.Unlock()
-	if d != nil {
+	if d != nil && !far {
 		r.hearsUse(d)
 	}
 }
@@ -542,6 +544,7 @@ func (r *Runtime) hearsLast(name string) {
 func (r *Runtime) hearAll() {
 	r.mu.Lock()
 	all := slices.Collect(maps.Values(r.desired))
+	all = slices.DeleteFunc(all, func(d *desired) bool { return d.far != nil }) // those FollowSteps reads
 	r.mu.Unlock()
 	for _, d := range all {
 		r.hearsUse(d)
@@ -563,7 +566,8 @@ type talkRead struct {
 const mostOfUse = 8 << 20
 
 // hearsUse counts what a claude-code has used since the last time. The agents that it starts
-// inside of itself have files of their own beside its conversation. Of one whose conversation nobody
+// inside of itself have files of their own beside its conversation. What one elsewhere has used stands in the record that its
+// steps come from, see usesThere: those of the agents inside of it are not among them. Of one whose conversation nobody
 // can tell from others in its folder, nobody knows it.
 func (r *Runtime) hearsUse(d *desired) {
 	if !r.keepsLog() {
@@ -572,6 +576,11 @@ func (r *Runtime) hearsUse(d *desired) {
 	b := &r.books
 	r.mu.Lock()
 	info := r.info[r.byName[d.spec.Name]]
+	if d.far != nil {
+		r.mu.Unlock()
+		r.lastSteps(d)
+		return
+	}
 	if info == nil || info.AgentID != d.id || !register.IsClaude(info.AgentSlug) || info.Where != "" || info.ClaudeUUID == "" || d.spec.itself && d.spec.seat == nil {
 		r.mu.Unlock()
 		return
@@ -636,33 +645,81 @@ func (r *Runtime) readUse(in, name string) map[string]ledger.Tokens {
 			return used
 		}
 		talk.at += int64(len(line))
-		if !bytes.Contains(line, []byte(`"usage"`)) {
-			continue
+		talk.hears(line, r.books.began, used)
+	}
+}
+
+// hears adds to used what a line says, by the model. What was before since somebody else has counted.
+func (talk *talkRead) hears(line []byte, since time.Time, used map[string]ledger.Tokens) {
+	if !bytes.Contains(line, []byte(`"usage"`)) {
+		return
+	}
+	var says struct {
+		Timestamp time.Time `json:"timestamp"`
+		Message   struct {
+			ID    string `json:"id"`
+			Model string `json:"model"`
+			Usage *struct {
+				In      int64 `json:"input_tokens"`
+				Written int64 `json:"cache_creation_input_tokens"`
+				Cached  int64 `json:"cache_read_input_tokens"`
+				Out     int64 `json:"output_tokens"`
+			} `json:"usage"`
+		} `json:"message"`
+	}
+	m := &says.Message
+	if json.Unmarshal(line, &says) != nil || m.Usage == nil || m.Model == "" || m.Model == "<synthetic>" || says.Timestamp.Before(since) {
+		return
+	}
+	if m.ID == "" || m.ID != talk.answer {
+		talk.answer, talk.had = m.ID, ledger.Tokens{}
+	}
+	now := ledger.Tokens{Calls: 1, In: m.Usage.In + m.Usage.Written + m.Usage.Cached, Cached: m.Usage.Cached, Out: m.Usage.Out}
+	sum := used[m.Model]
+	used[m.Model] = ledger.Tokens{Calls: sum.Calls + max(0, now.Calls-talk.had.Calls), In: sum.In + max(0, now.In-talk.had.In),
+		Cached: sum.Cached + max(0, now.Cached-talk.had.Cached), Out: sum.Out + max(0, now.Out-talk.had.Out)}
+	talk.had = ledger.Tokens{Calls: 1, In: max(now.In, talk.had.In), Cached: max(now.Cached, talk.had.Cached), Out: max(now.Out, talk.had.Out)}
+}
+
+// usesThere counts what the new lines in the record of a Claude Code elsewhere say. Each of them counts once, by its place in the
+// conversation, however often a part is read. What is older than its program there was counted where that was before.
+func (r *Runtime) usesThere(d *desired, far *farRun, path string, part aPart) {
+	b := &r.books
+	if !r.keepsLog() {
+		return
+	}
+	r.mu.Lock()
+	since := far.began
+	r.mu.Unlock()
+	if since.Before(b.began) {
+		since = b.began
+	}
+	b.reading.Lock()
+	defer b.reading.Unlock()
+	name := filepath.Base(path) // as readUse calls it, so a conversation that has moved goes on where it was
+	talk := b.talks[name]
+	if talk == nil {
+		talk = &talkRead{}
+		b.talks[name] = talk
+	}
+	if part.from+int64(len(part.bytes)) < talk.at { // as readUse: it is another file than the one that was read
+		talk.at = 0
+	}
+	used := map[string]ledger.Tokens{}
+	for at, rest := part.from, part.bytes; ; {
+		end := bytes.IndexByte(rest, '\n') + 1
+		if end == 0 {
+			break
 		}
-		var says struct {
-			Timestamp time.Time `json:"timestamp"`
-			Message   struct {
-				ID    string `json:"id"`
-				Model string `json:"model"`
-				Usage *struct {
-					In      int64 `json:"input_tokens"`
-					Written int64 `json:"cache_creation_input_tokens"`
-					Cached  int64 `json:"cache_read_input_tokens"`
-					Out     int64 `json:"output_tokens"`
-				} `json:"usage"`
-			} `json:"message"`
+		if at >= talk.at {
+			talk.at = at + int64(end)
+			talk.hears(rest[:end], since.Add(part.ahead), used)
 		}
-		m := &says.Message
-		if json.Unmarshal(line, &says) != nil || m.Usage == nil || m.Model == "" || m.Model == "<synthetic>" || says.Timestamp.Before(r.books.began) {
-			continue
-		}
-		if m.ID == "" || m.ID != talk.answer {
-			talk.answer, talk.had = m.ID, ledger.Tokens{}
-		}
-		now := ledger.Tokens{Calls: 1, In: m.Usage.In + m.Usage.Written + m.Usage.Cached, Cached: m.Usage.Cached, Out: m.Usage.Out}
-		sum := used[m.Model]
-		used[m.Model] = ledger.Tokens{Calls: sum.Calls + max(0, now.Calls-talk.had.Calls), In: sum.In + max(0, now.In-talk.had.In),
-			Cached: sum.Cached + max(0, now.Cached-talk.had.Cached), Out: sum.Out + max(0, now.Out-talk.had.Out)}
-		talk.had = ledger.Tokens{Calls: 1, In: max(now.In, talk.had.In), Cached: max(now.Cached, talk.had.Cached), Out: max(now.Out, talk.had.Out)}
+		at, rest = at+int64(end), rest[end:]
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for model, more := range used {
+		r.usesLocked(d, model, more)
 	}
 }
