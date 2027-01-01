@@ -722,6 +722,8 @@ and nobody proves a ticket by them.
   says which tickets have used three and five times what is usual, and `internal/board/costly.go` asks it when tokens are counted and notes in the log who has heard it.
 - An agent begins a new conversation for every ticket ([adr/0071](adr/0071-a-ticket-begins-a-new-conversation.md)). `internal/runtime/anew.go` says when, changes the row of the agent in one step, and holds the messages that
   come after the page; the loop of the shifts drives it. `internal/mcpserver/page.go` writes the page. The old conversation is the way back until the new one works.
+- The test of a story or a bug is written before its code, by somebody else ([adr/0072](adr/0072-the-test-comes-before-the-code.md)). `internal/delivery/test_first.go` keeps how far it is in the state of the rounds, sees it red
+  and lets the builder begin; `internal/runtime/test_first.go` says who can write it, and lets a ticket wait for it.
 - Whoever gave an agent work hears how it ends, and a look at it meanwhile waits for something new ([adr/0073](adr/0073-nobody-pays-for-waiting.md)). `internal/runtime/nobody_waits.go` keeps in the row of each agent who hears
   of it and what it is to hear itself, and the loop that tells agents to go on brings it. `internal/mcpserver/looks.go` counts the looks at others, for each turn in memory, and ends a turn that only looks.
 - What an agent did is a row of steps, one form for every program ([adr/0069](adr/0069-what-an-agent-did-stays.md)). `internal/history` makes them from the file of Claude Code, from the conversations that Agenity keeps of the
