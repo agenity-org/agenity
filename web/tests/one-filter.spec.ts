@@ -38,8 +38,8 @@ test.beforeEach(async ({ page }) => {
   api.of.history.past = [gone('p1', { name: 'dora', team: 'bakery', tickets: [{ number: 1, title: 'Order bread' }] }), gone('p2', { name: 'harp-maker', team: 'zither', says: 'The harp is in tune.', tickets: [{ number: 21, title: 'Tune the harp' }] })];
   api.of.history.records = [act(1, { team: 'bakery', does: 'has started the agent ann' }), act(2, { team: 'zither', does: 'has started the agent harpist' })];
   api.of.history.comes();
-  const [clock, event, ...rest] = api.of.history.automations;
-  api.of.history.automations = [{ ...clock, team: 'bakery' }, { ...event, team: 'bakery' }, { ...clock, id: 'z1', team: 'zither', name: 'Tunes the harp' }, { ...event, id: 'z2', team: 'zither', name: 'Hears the zither' }, ...rest.map((a: any) => ({ ...a, team: 'bakery' }))];
+  const [clock, event, ...rest] = api.of.history.automations, own = (a: any) => ({ ...a, runs: (a.runs ?? []).map((r: any) => ({ ...r, id: `z-${r.id}` })) }); // each run is there once
+  api.of.history.automations = [{ ...clock, team: 'bakery' }, { ...event, team: 'bakery' }, { ...own(clock), id: 'z1', team: 'zither', name: 'Tunes the harp' }, { ...own(event), id: 'z2', team: 'zither', name: 'Hears the zither' }, ...rest.map((a: any) => ({ ...a, team: 'bakery' }))];
   api.of.artifacts.has = [['bakery', 'The prices'], ['zither', 'A picture of the harp']].map(([team, title], i) => made(`a${i}`, title, 'document', [version(1, [{ name: 'a.md', content: title }], { at: new Date().toISOString() })], { team }));
   api.library = { bakery: BAKERY, zither: { ...structuredClone(BAKERY), library: { ...structuredClone(BAKERY.library), newest: [{ id: 'file:harp.md', title: 'How a harp is tuned', kind: 'document', when: '2026-03-01T08:00:00Z' }] } } };
   const person = (id: string, name: string, more: object = {}) => ({ id, name, shown: name, first: false, me: false, out: false, seen: new Date().toISOString(), ...more }), ada = person('p-1', 'Ada', { first: true, me: true }), ben = person('p-2', 'Harper');
@@ -47,6 +47,7 @@ test.beforeEach(async ({ page }) => {
   const can = ['project.see', 'history.read', 'project.comment', 'work.order', 'project.change', 'people.change'], mine = { name: 'Ada', may: 'owns', you: true };
   api.rights = { bakery: { may: 'owns', can, people: [mine] }, zither: { may: 'owns', can, people: [mine, { name: 'Harper', may: 'orders' }] } };
   api.inProject.bakery = { may: 'owns', can, how: 'choose', asked: [], others: [], looks: [], changes: [], people: [{ ...ada, may: 'owns', since: '2026-12-01T00:00:00Z', by: '', you: true }] };
+  api.skillFit = { checks: true, skills: [{ id: 'tdd', name: 'Tests first', asks: 'A test for each thing.', full: 'Write the test.', measurable: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { tdd: { level: 'light', by: 'person' } } }] };
   await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: [], sort_order: 1 }] }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
@@ -76,7 +77,7 @@ test('on every page what it is for begins right below its name', async ({ page }
       const all = [...document.querySelectorAll<HTMLElement>(things)].filter((e) => e.closest('#content, dialog[open]') && !e.closest('nav, fieldset, [role="radiogroup"], [role="search"], [role="toolbar"]'));
       return Math.round(Math.min(...all.map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0 && r.bottom > top).map((r) => r.top)) - top);
     }, THINGS);
-    await expect.poll(begins, { message: `${hash}: there is something` }).toBeLessThan(5000);
+    await expect.configure({ soft: true }).poll(begins, { message: `${hash}: there is something` }).toBeLessThan(5000);
     far[hash] = await begins();
   }
   console.log(`LOOK begins: ${JSON.stringify(far)}`);
