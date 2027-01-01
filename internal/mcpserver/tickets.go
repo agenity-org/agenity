@@ -96,7 +96,11 @@ func mayWrite(s *Server, me runtime.Standing, a asked) no {
 	if err != nil {
 		return no{why: notTold(err).Message}
 	}
-	if !slices.Contains(me.Tickets, runtime.Ticket{Repo: repo, Number: a.Number}) {
+	its := runtime.Ticket{Repo: repo, Number: a.Number}
+	if says, _ := a.Comment.(string); byEye.MatchString(says) && s.writesTest(a.by, its) {
+		return no{}
+	}
+	if !slices.Contains(me.Tickets, its) {
 		return no{why: fmt.Sprintf("ticket #%d was not given to it. %s can do that", a.Number, capital(names(leading)))}
 	}
 	return no{}
@@ -184,7 +188,13 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	}
 
 	ticket := runtime.Ticket{Repo: repo, Number: a.Number}
+	if done, no := s.saysByEye(ctx, b, ticket, a.Comment, w); done != nil || no != nil {
+		return done, no
+	}
 	if a.Agent != "" { // before anything is changed
+		if err := s.mayBuild(a.Agent, ticket); err != nil {
+			return nil, &rpcErr{Code: -32000, Message: err.Error()}
+		}
 		to, is := s.rt.Standing(a.Agent)
 		its, err := s.rt.WhichRepo(to)
 		if is && err != nil {
@@ -304,8 +314,16 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		works = s.rt.By(holder)
 	}
 	begins := a.Column == board.Columns[1].ID
+	tests := "" // who writes its test first
 	give := func() error {
-		err := s.giveTicket(a.Agent, ticket)
+		proven := issue.Proven
+		if a.Number == 0 || change.Text != nil {
+			proven = board.ProvenWhen(written)
+		}
+		test, waits, err := s.giveTicket(a.Agent, ticket, s.needsTest(ticket, cmp.Or(a.Type, issue.Type, "story"), proven, issue))
+		if waits {
+			tests = whoTests(test, w.Name)
+		}
 		if err == nil {
 			s.rt.GaveWork(w.Caller, a.Agent)
 		}
@@ -464,7 +482,7 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		notes = append(notes, "It is handed in, and not done yet: when it is in, somebody who did not build it has to see it work. Whoever leads asks them with agenity.prove (number, by).")
 	}
 	if a.Agent != "" {
-		notes = append(notes, s.afterGiving(a.Agent, ticket))
+		notes = append(notes, tests+s.afterGiving(a.Agent, ticket, tests != ""))
 	}
 	if next := s.rt.NextOf(w.Name); w.agent && next > 0 {
 		notes = append(notes, fmt.Sprintf("Ticket #%d is your next one. End your turn now: you begin a new conversation for it by yourself.", next))
@@ -475,11 +493,13 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	return answer, nil
 }
 
-// afterGiving says to whoever gave somebody a ticket what becomes of it (docs/adr/0071).
-func (s *Server) afterGiving(agent string, t runtime.Ticket) string {
+// afterGiving says to whoever gave somebody a ticket what becomes of it (docs/adr/0071). tested: its test is written first.
+func (s *Server) afterGiving(agent string, t runtime.Ticket, tested bool) string {
 	switch is := s.rt.GivenTo(agent, t); {
 	case is.After > 0:
 		return fmt.Sprintf("%s still works at #%d, so #%d waits until that one is handed in. Then it begins a new conversation for it by itself, and no message is needed.", agent, is.After, t.Number)
+	case tested:
+		return fmt.Sprintf("%s begins with #%d by itself when Agenity has seen that one red, in 20 minutes at the latest. No message is needed.", agent, t.Number)
 	case is.Anew:
 		return fmt.Sprintf("%s begins a new conversation for #%d by itself as soon as its turn is over, with the ticket on its first page. No message is needed.", agent, t.Number)
 	}

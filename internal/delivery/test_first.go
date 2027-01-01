@@ -85,12 +85,11 @@ func testBranch(ticket int) string { return fmt.Sprintf("test-%d", ticket) }
 // ─── the ticket is given ─────────────────────────────────────────
 
 // TestFirst gives a ticket to its builder. Where somebody else can write its test first, give gets the time at which the builder begins at the
-// latest, and says whether that one waits. What comes back is that test, nothing when nobody waits for one.
-func (r *Rounds) TestFirst(repo string, ticket int, builder string, give func(until time.Time) (waits bool, err error)) (Test, error) {
+// latest, and says whether that one waits. What comes back is who writes the test for which it still waits.
+func (r *Rounds) TestFirst(repo string, ticket int, builder string, give func(until time.Time) (waits bool, err error)) (test Test, waits bool, err error) {
 	until := r.testUntil(repo, ticket, builder)
-	waits, err := give(until)
-	if err != nil {
-		return Test{}, err
+	if waits, err = give(until); err != nil {
+		return test, false, err
 	}
 	r.mu.Lock()
 	p := r.projectLocked(repo)
@@ -102,15 +101,12 @@ func (r *Rounds) TestFirst(repo string, ticket int, builder string, give func(un
 	}
 	_ = r.keepLocked()
 	r.mu.Unlock()
-	if !waits {
-		return Test{}, nil
+	if waits {
+		r.testGoesOn(repo, ticket)
+		test, waits = r.Test(repo, ticket)
+		waits = waits && test.Written()
 	}
-	r.testGoesOn(repo, ticket)
-	now, _ := r.Test(repo, ticket)
-	if now.State != "" {
-		return Test{}, nil
-	}
-	return now, nil
+	return test, waits, nil
 }
 
 func (p *project) remembersTest(ticket int, one *testFirst) {

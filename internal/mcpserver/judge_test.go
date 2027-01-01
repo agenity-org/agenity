@@ -14,6 +14,7 @@ import (
 
 // waiting is one check that needs a yes. All else of it is internal/delivery.
 type waiting struct {
+	Rounds
 	delivery.Round
 	pushed  []delivery.Pushed
 	answers []string

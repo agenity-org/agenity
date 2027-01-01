@@ -27,6 +27,7 @@ const (
 // that it names, the rules of the project, and what others have learned about such work. back is why it came back. It is "" when nobody can read the
 // ticket now.
 func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back string) string {
+	writes := s.writesTest(name, t) // and somebody else builds it (docs/adr/0072)
 	issue, now := board.Issue{}, false
 	if b, err := board.OpenForAgent(s.rt.StateDir(), t.Repo); err == nil {
 		if issue, err = b.Read(ctx, t.Number); err != nil {
@@ -36,7 +37,7 @@ func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back s
 	}
 	if !now {
 		known := false
-		if issue, known = s.Scribe.TicketOf(t.Repo, t.Number); !known {
+		if issue, known = s.Scribe.TicketOf(t.Repo, t.Number); !known && !writes {
 			return ""
 		}
 	}
@@ -50,7 +51,9 @@ func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back s
 	if back != "" {
 		fmt.Fprintf(&rest, "\n## It came back twice, and this was said\n%s\nFind the cause before you change anything: what was tried until now has not repaired it.\n", back)
 	}
-	part("What it needs", s.needs(ctx, t.Repo, issue.Text))
+	if !writes {
+		part("What it needs", s.needs(ctx, t.Repo, issue.Text))
+	}
 	if s.Memory != nil {
 		who := memory.Reader{Project: project}
 		part("Files of this project that it names", s.Memory.FilesIn(who, all, mostFiles))
@@ -58,7 +61,7 @@ func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back s
 			part("The rules of this project", []string{"They stand in " + strings.Join(rules, " and ") + ". Read what your program has not shown you of them."})
 		}
 	}
-	if s.Lessons != nil {
+	if s.Lessons != nil && !writes {
 		learned, err := s.Lessons.For(ctx, project, lessons.By{By: s.rt.By(name), Ticket: t.Number}, t.Number, all)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "mcp: the page about ticket #%d: which lessons fit cannot be read: %v\n", t.Number, err)
@@ -74,6 +77,12 @@ func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back s
 		head += "\n**Proven when:** " + issue.Proven + "\n"
 	}
 	head += "\n" + runtime.HandIn(t.Number) + "\n"
+	if test, _ := s.testOf(t); test.Red() {
+		head += "\n" + test.ForBuilder(t.Number) + "\n"
+	}
+	if writes {
+		head = s.testPage(t, issue)
+	}
 	text := strings.TrimSpace(board.Signature.ReplaceAllString(board.WithProvenWhen(issue.Text, ""), ""))
 	after := ""
 	if !now {

@@ -39,7 +39,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	r, err := delivery.New(delivery.Options{
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
-		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Desk: brakeDesk{rt, tell}, Safety: searchIn(filepath.Join(stateDir, "safety")),
+		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Desk: brakeDesk{rt, tell}, Testers: roundTesters{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
 		Browsers: &browsers.Kept{Dir: filepath.Join(stateDir, "browsers")},
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
@@ -156,6 +156,25 @@ func (a roundAgents) AllContained() bool            { return a.rt.AgentsAreConta
 // Person is a quiet line in the talk with the team: Agenity itself says it, and no agent.
 func (a roundAgents) Person(agent, text string) {
 	a.rt.HumanInbox(cmp.Or(a.rt.LeadOf(agent), agent), "[shift] "+text)
+}
+
+// roundTesters are the agents that write the test of a ticket before somebody else builds it (docs/adr/0072).
+type roundTesters struct{ rt *runtime.Runtime }
+
+func (a roundTesters) WhoTests(builder, repo string, ticket int, not []string) (string, bool) {
+	return a.rt.WhoTests(builder, runtime.Ticket{Repo: repo, Number: ticket}, not)
+}
+func (a roundTesters) WritesTest(name, repo string, ticket int) bool {
+	return a.rt.WritesTest(name, runtime.Ticket{Repo: repo, Number: ticket})
+}
+func (a roundTesters) HowTest(name, repo string, ticket int) (works, over bool) {
+	return a.rt.HowTest(name, runtime.Ticket{Repo: repo, Number: ticket})
+}
+func (a roundTesters) EndsTest(name, repo string, ticket int) {
+	a.rt.EndsTest(name, runtime.Ticket{Repo: repo, Number: ticket})
+}
+func (a roundTesters) TestIsThere(name, repo string, ticket int) bool {
+	return a.rt.TestIsThere(name, runtime.Ticket{Repo: repo, Number: ticket})
 }
 
 // roundHands brings what an agent has in its folder, for a try (docs/adr/0052).

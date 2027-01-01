@@ -90,7 +90,7 @@ func testers(b *bench) *bench {
 // gives gives a ticket to ben, and says how long that one waits and who writes the test.
 func (b *bench) gives(ticket int, builder string) (waits time.Duration, by string) {
 	b.t.Helper()
-	is, err := b.rounds.TestFirst(b.repo, ticket, builder, func(until time.Time) (bool, error) {
+	is, _, err := b.rounds.TestFirst(b.repo, ticket, builder, func(until time.Time) (bool, error) {
 		if !until.IsZero() {
 			waits = time.Until(until)
 		}
