@@ -490,6 +490,30 @@ func TestNobodyIsToldAgainAndAgain(t *testing.T) {
 	}
 }
 
+// A restart in which nobody was in the middle of something costs nobody a turn, also not the lead whose project has an open ticket.
+func TestALeadHearsNothingWhereAllIsAsItWas(t *testing.T) {
+	h := newWorkHouse(t)
+	h.helper("ann", SpawnSpec{})
+	h.says("lead", "ann", "Measure the page.", true)
+	h.ends("ann")
+	h.says("ann", "lead", "It is the pictures.", true)
+	h.ends("lead")
+	h.again("told to stop")
+	h.settled()
+	if lead, ann := h.hears("lead"), h.hears("ann"); len(lead)+len(ann) != 0 {
+		t.Fatalf("the lead hears %q, and ann %q", lead, ann)
+	}
+	h.says("lead", "ann", "Make them smaller.", true)
+	h.ends("lead")
+	h.again("told to stop") // now she is in the middle of it
+	h.settled()
+	lead, ann := h.hears("lead"), h.hears("ann")
+	if len(lead) != 1 || len(ann) != 1 {
+		t.Fatalf("the lead hears it %d times, and ann %d times", len(lead), len(ann))
+	}
+	has(t, "the lead", lead[0], "ann", "came back with its conversation. Agenity has told it to go on")
+}
+
 // Agenity ends right after it has written down that an agent is told, and before it tells it.
 func TestATellingThatIsCutOffIsNotLost(t *testing.T) {
 	h := newWorkHouse(t)

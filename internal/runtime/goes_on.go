@@ -19,8 +19,9 @@ import (
 // The row of an agent says whether its turn runs and which messages it has not read. When Agenity
 // ends, that is what was cut off. The next one brings the agents back (come_back.go), and then it
 // tells each what happened and what it had to do: one after the other, and once. Who had nothing
-// open hears nothing. A lead whose project has an open ticket always hears how its agents came
-// back, and it hears that last.
+// open hears nothing. A lead whose project has an open ticket hears how its agents came back, and
+// it hears that last. Where all of it is as it was, it hears nothing either: to read its whole
+// conversation again for that is what the person pays for.
 //
 // The row says that an agent was told before the message goes out, and that its turn runs. So no
 // restart is told twice. When Agenity ends between the two, the next one finds a turn that was cut
@@ -628,8 +629,9 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 		}
 		o.board = board
 		r.mu.Lock()
+		news := sees && (!o.knows || o.folderIs == folderNew || slices.ContainsFunc(r.agentsOfLocked(d), r.isOtherLocked))
 		for _, t := range board {
-			tell = tell || t.Open && (sees || slices.ContainsFunc(o.tickets, func(m Ticket) bool { return m.Number == t.Number }))
+			tell = tell || t.Open && (news || slices.ContainsFunc(o.tickets, func(m Ticket) bool { return m.Number == t.Number }))
 		}
 		if sees {
 			o.agents = r.agentsNowLocked(d, talked, several)
@@ -769,6 +771,17 @@ func newest[T any](all []T, n int) []T { return all[max(len(all)-n, 0):] }
 func (r *Runtime) toldNowLocked(d *desired) bool {
 	n := len(d.work.Told)
 	return n > 0 && !d.work.Told[n-1].Before(r.loaded)
+}
+
+// isOtherLocked is whether the last restart has changed something of d that its lead has to know: it has not come back as it was, or it goes on with
+// something. One that was stopped before is as it was.
+func (r *Runtime) isOtherLocked(d *desired) bool {
+	if d.stopped && d.lastError == "" {
+		return false
+	}
+	info := r.info[r.byName[d.spec.Name]]
+	return d.state != stateRuns || info == nil || info.Exited || !info.Resumed || d.folderIs() == folderNew || slices.Contains(r.saidFolder, d) ||
+		d.work.Cut != nil || d.older || r.toldNowLocked(d)
 }
 
 // agentsNowLocked says of each agent of a lead how it came back and whether it goes on. several is whether there are several
