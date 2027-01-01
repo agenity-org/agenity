@@ -114,9 +114,7 @@ func TestWhoWritesATest(t *testing.T) {
 	twelve := Ticket{thePage, 12}
 	h.waits(ann, 12, time.Hour)
 	h.r.GaveWork(h.as("lead"), ann)
-	if by, _ := h.r.WhoTests(ann, twelve, nil); by != bob {
-		t.Fatalf("%q writes it", by)
-	}
+	until(t, "bob has started, and can write it", func() bool { by, _ := h.r.WhoTests(ann, twelve, nil); return by == bob })
 	if by, busy := h.r.WhoTests(ann, twelve, []string{bob}); by != "" || busy {
 		t.Errorf("%q writes it, %v", by, busy)
 	}
