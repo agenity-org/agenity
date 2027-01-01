@@ -1,6 +1,6 @@
 <!--
-  ProjectPage: the state of one project: how far it is, the answers to what a person asks of it, who does what, and
-  what is left of the subscriptions, one below the other. A project is a team of agents with its repository.
+  ProjectPage: the state of one project: how far it is, the answers to what a person asks of it, who leads it, and
+  what is left of the subscriptions, one below the other. A project is a team of agents with its repository. Who does what stands on the page Rules.
 
   Props:
     team              the project
@@ -11,7 +11,7 @@
 -->
 <script>
   import Faces from './Faces.svelte';
-  import Raci from './Raci.svelte';
+
   import Checks from './Checks.svelte';
   import Hero from '../state/Hero.svelte';
   import Questions from '../state/Questions.svelte';
@@ -81,11 +81,11 @@
     {#if isPast() || !all}<!-- what the agents do has no past -->
     {:else if who}
       <section data-testid="who">
-        <div class="line"><h3>{p.who}</h3>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>{words.state.show(calledOf(who.lead))}</Button>{/if}</div>
+        <div class="line"><h3>{p.who}</h3><div class="leads"><Button href={to('rules', '', '', { project: team })}>{p.rules}</Button>{#if who.lead}<Button onclick={() => onpickagent(who.lead)}>{words.state.show(calledOf(who.lead))}</Button>{/if}</div></div>
         {#if who.goal}<p class="goal">{who.goal}</p>{/if}
         {#if several() && plan?.state === 'approved' && plan.yes}<p class="hint yes" data-testid="whose-yes">{words.people.saidYes(calledBy(plan.by), plan.at)}</p>{/if}
         <p>{words.state.atWork(busy, who.who.length - 1)}</p>
-        {#if who.rows.length}<Raci matrix={who} />{:else}<p class="hint">{p.noRoles}</p>{/if}
+
       </section>
     {:else if !error}<section><Waiting what={words.state.whoWhat} /></section>{/if}
     {#if !isPast() && (!part || part === 'cost')}<section aria-label={p.costs}><WsCosts only={who ? who.who.map((w) => w.name) : []} /></section>{/if}
@@ -99,6 +99,7 @@
   p { margin: 0 0 var(--s3); max-width: 64ch; }
   .goal { margin: 0 0 var(--s1); overflow-wrap: anywhere; }
   .line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); margin: 0 0 var(--s2); }
+  .leads { display: flex; flex-wrap: wrap; gap: var(--s2); }
   h3 { margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
   h3 span { font-weight: var(--w-text); font-size: var(--small); color: var(--soft); }
   .undone { font-weight: var(--w-strong); }

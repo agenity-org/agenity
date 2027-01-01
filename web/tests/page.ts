@@ -16,7 +16,7 @@ export const withTalk = (page: Page) => page.addInitScript(() => { if (self.orig
 /** The field at the bottom of a page: with whom one speaks, and what one says. */
 export const field = (page: Page) => page.getByTestId('field');
 
-const MORE = ['Library', 'People', 'Connectors', 'Places', 'Records', 'Projects', 'Team room', 'Side by side'];
+const MORE = ['Library', 'People', 'Connectors', 'Places', 'Rules', 'Records', 'Projects', 'Team room', 'Side by side'];
 /** Goes to a page of the menu. On a phone some of them stand behind More, and the first tap on Chat leads into the conversation where one was. */
 export async function go(page: Page, name: string) {
   if (wide(page) || !MORE.includes(name)) { await place(page, name).click(); if (name === 'Team') await expect(page.locator('[data-place="team"], [data-place="watch"]')).toBeVisible(); return; }

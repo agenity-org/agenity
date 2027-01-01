@@ -15,6 +15,7 @@ export default {
   people: 'People',
   connectors: 'Connectors',
   places: 'Places',
+  rules: 'Rules',
   records: 'Records',
   me: 'Your own pages',
   organization: 'Your organization',
