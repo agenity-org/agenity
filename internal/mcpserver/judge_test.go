@@ -20,6 +20,7 @@ type waiting struct {
 	answers []string
 }
 
+func (w *waiting) Test(string, int) (delivery.Test, bool)       { return delivery.Test{}, false }
 func (w *waiting) MayClose(context.Context, string, int) string { return "" }
 func (w *waiting) GoesOn(context.Context, string, string, string, bool, string, string) error {
 	return delivery.ErrGoes
