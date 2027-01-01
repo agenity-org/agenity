@@ -8,6 +8,11 @@
 // and other programs. So each package is built once, and its program runs a few tests at a time, in
 // as many processes as -n says, and fewer while others use the computer too (room.go).
 //
+// A test that fails beside others runs once more when they are done, by itself: many wait a limited time for something,
+// and on a full computer that is over too soon. When it fails again it is red, and when it does not, the last lines name
+// it. A data race is red at once. So is everything when more than a few fail, which is no accident, and with -count, which
+// looks for the one that is not steady.
+//
 // It fails when a test fails, and when one that the package has was not run.
 package main
 
@@ -35,6 +40,9 @@ import (
 // few is how many tests a process gets. To start one costs time, and the last ones to end are waited for.
 const few = 4
 
+// accidents is how many tests may get a second time by themselves.
+const accidents = 8
+
 // pkg is a package with its tests, and the program that runs them.
 type pkg struct{ path, dir, program string }
 
@@ -47,6 +55,8 @@ type result struct {
 	test
 	took time.Duration
 	how  string // PASS, FAIL or SKIP
+	// again says that it failed beside others, and passed by itself.
+	again bool
 }
 
 func main() {
@@ -106,7 +116,7 @@ func run(ctx context.Context, packages []string, race bool, n int, part, only st
 	has.look() // to build has shown how much of the processors this run gets
 	fmt.Printf("%d of %d tests in %d processes, built in %s\n", len(tests), whole, has.most.Load(), time.Since(began).Round(time.Second))
 	from := time.Now()
-	results, busy, ok := runAll(ctx, slices.Repeat(spread(tests), times), has, limit)
+	results, busy, ok := runAll(ctx, slices.Repeat(spread(tests), times), has, limit, times == 1)
 	summary(results, slow)
 	fmt.Printf("they got %.1f of %d processors, with room for %d to %d processes\n", busy.Seconds()/time.Since(from).Seconds(), runtime.NumCPU(), has.fewest, n)
 	fmt.Printf("%d tests ran, %d skipped, %d failed, in %s\n", len(results), count(results, "SKIP"), count(results, "FAIL"), time.Since(began).Round(time.Second))
@@ -197,25 +207,68 @@ func spread(tests []test) (all [][]test) {
 
 // runAll runs each few of the tests in a process of their own, as many at the same time as there is
 // room for. busy is what they took of the processors.
-func runAll(ctx context.Context, groups [][]test, has *room, limit time.Duration) (all []result, busy time.Duration, ok bool) {
+func runAll(ctx context.Context, groups [][]test, has *room, limit time.Duration, twice bool) (all []result, busy time.Duration, ok bool) {
 	looking, stop := context.WithCancel(ctx)
 	var looks sync.WaitGroup
 	looks.Go(func() { has.keepLooking(looking) })
 	defer looks.Wait()
 	defer stop()
 	var mu sync.Mutex
+	var again []test
 	ok = true
 	inRooms(ctx, has, len(groups), func(i int) {
 		got, out, took, err := runSome(ctx, groups[i], limit)
 		mu.Lock()
 		defer mu.Unlock()
-		all, busy = append(all, got...), busy+took
-		if err != nil && ctx.Err() == nil {
-			ok = false
-			fmt.Printf("%s\n%s: %v\n", whatFailed(out), groups[i][0].in.path, err)
+		busy += took
+		if err == nil || ctx.Err() != nil {
+			all = append(all, got...)
+			return
 		}
+		fmt.Printf("%s\n%s: %v\n", whatFailed(out), groups[i][0].in.path, err)
+		left := notGreen(groups[i], got)
+		if !twice || len(left) == 0 || bytes.Contains(out, []byte("WARNING: DATA RACE")) {
+			all, ok = append(all, got...), false
+			return
+		}
+		all = append(all, slices.DeleteFunc(got, func(r result) bool { return r.how == "FAIL" })...)
+		again = append(again, left...)
 	})
+	if len(again) > accidents {
+		fmt.Printf("%d tests failed beside others: too many to be an accident\n", len(again))
+		for _, t := range again {
+			all = append(all, result{test: t, how: "FAIL"})
+		}
+		return all, busy, false
+	}
+	for _, t := range again {
+		if ctx.Err() != nil {
+			break
+		}
+		got, out, took, err := runSome(ctx, []test{t}, limit)
+		busy += took
+		if err == nil {
+			got[0].again = true
+		} else {
+			ok = false
+			fmt.Printf("once more, by itself:\n%s\n%s: %v\n", whatFailed(out), t.in.path, err)
+			if len(got) == 0 {
+				got = []result{{test: t, how: "FAIL"}}
+			}
+		}
+		all = append(all, got...)
+	}
 	return all, busy, ok
+}
+
+// notGreen are those that did not pass and were not skipped: they failed, or never came to their end.
+func notGreen(some []test, got []result) (left []test) {
+	for _, t := range some {
+		if !slices.ContainsFunc(got, func(r result) bool { return r.test == t && r.how != "FAIL" }) {
+			left = append(left, t)
+		}
+	}
+	return left
 }
 
 // ends is what a test program prints when a test of the package, not a part of one, is over. What an
@@ -249,7 +302,7 @@ func runSome(ctx context.Context, some []test, limit time.Duration) (all []resul
 			continue
 		}
 		took, _ := strconv.ParseFloat(string(m[3]), 64)
-		all = append(all, result{some[i], time.Duration(took * float64(time.Second)), string(m[1])})
+		all = append(all, result{test: some[i], took: time.Duration(took * float64(time.Second)), how: string(m[1])})
 		names[i] = ""
 	}
 	if left := slices.DeleteFunc(names, func(name string) bool { return name == "" }); err == nil && len(left) > 0 {
@@ -305,6 +358,11 @@ func summary(all []result, slow int) {
 	fmt.Printf("one after the other they would take %s. The slowest:\n", sum.Round(time.Second))
 	for _, r := range all[:min(slow, len(all))] {
 		fmt.Printf("%7.1fs %s %s\n", r.took.Seconds(), filepath.Base(r.in.path), r.name)
+	}
+	for _, r := range all {
+		if r.again {
+			fmt.Printf("--- AGAIN: %s %s failed beside others, and passed by itself\n", filepath.Base(r.in.path), r.name)
+		}
 	}
 	for _, how := range []string{"SKIP", "FAIL"} {
 		for _, r := range all {

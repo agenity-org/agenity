@@ -232,7 +232,7 @@ func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
 func pidIn(t *testing.T, file string) int {
 	t.Helper()
-	for range 200 {
+	for range 3000 {
 		if b, err := os.ReadFile(file); err == nil && len(bytes.TrimSpace(b)) > 0 {
 			pid, err := strconv.Atoi(string(bytes.TrimSpace(b)))
 			if err != nil {

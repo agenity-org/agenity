@@ -237,7 +237,7 @@ Good for demos and internal use. Known limits:
 | `deploy/chart/` | A Helm chart |
 | `docs/` | [Architecture](docs/ARCHITECTURE.md) and the [design of June 2026](docs/V0.9.2-ARCHITECTURE.md), [protocol](docs/PROTOCOL.md), [look of the page](docs/adr/0034-one-look-and-one-frame.md), [code graph](docs/GRAPHIFY-PLUGIN.md) |
 
-Run the tests with `go run ./scripts/side-by-side ./...`: it starts many processes beside each other, as most tests wait. `go test -count=1 -timeout 30m ./...` does the same and takes much longer. The end-to-end tests also need podman and the agent image.
+Run the tests with `go run ./scripts/side-by-side ./...`: it starts many processes beside each other, as most tests wait. What fails there runs once more by itself, and the last lines name it. `go test -count=1 -timeout 30m ./...` does the same and takes much longer. The end-to-end tests also need podman and the agent image.
 
 ## License
 

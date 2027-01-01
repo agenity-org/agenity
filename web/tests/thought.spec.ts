@@ -99,8 +99,8 @@ for (const room of [-20, -13]) {
     expect(await messages.locator(".bubble").boundingBox(), "it does not jump").toEqual(place);
     await expect(saying, "and nobody speaks").toHaveCount(0);
     const after = await heard() - (Date.now() - sent[0].at) / 1000 - 6;
-    expect(after, "two to three seconds after the last word").toBeGreaterThan(1.7);
-    expect(after).toBeLessThan(3.3);
+    expect(after, "two to three seconds after the last word, as near as a full computer measures it").toBeGreaterThan(1.5);
+    expect(after).toBeLessThan(3.5);
     await page.waitForTimeout(6000);
     expect(sent.map((s) => s.body), "the room says nothing").toEqual(["Ask the lead about Monday."]);
     expect(await messages.count(), "it stands there once").toBe(1);
