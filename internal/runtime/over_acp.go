@@ -108,12 +108,15 @@ func (r *Runtime) goesOver(d *desired, spec SpawnSpec, program register.Program)
 func (r *Runtime) overACP(d *desired, spec SpawnSpec, program register.Program, argv []string) (conv drive.Conversation, goes bool, order []string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if conv = r.talkGoesOn(d); spec.goesOn && conv != "" {
+	if conv = cmp.Or(r.talkGoesOn(d), r.oldTalkOf(d)); spec.goesOn && conv != "" {
 		goes = true
 	} else if spec.goesOn {
 		if conv, goes, err = r.spoken.acp.Last(ctx, d.id, program.ID); err != nil {
 			return "", false, nil, fmt.Errorf("its conversation: %w", err)
 		}
+		r.mu.Lock()
+		goes = goes && !d.hasLeftTalk(conv)
+		r.mu.Unlock()
 	}
 	if !goes {
 		conv = drive.Conversation(uuid.NewString())

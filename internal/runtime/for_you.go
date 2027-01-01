@@ -233,6 +233,7 @@ func passesKind(kind foryou.Kind, owed bool) bool {
 // TicketClosed ends the questions about a ticket: nobody needs their answer any more. It returns those that it has
 // ended: whoever asked waits for the answer, so whoever calls this lets them hear that none comes.
 func (r *Runtime) TicketClosed(repo string, number int) []foryou.Item {
+	r.nobodyWaitsFor(Ticket{Repo: repo, Number: number})
 	return r.endsAll(foryou.Closed, closedNow(number), func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo })
 }
 

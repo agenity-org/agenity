@@ -41,6 +41,8 @@ type workHouse struct {
 	before    func()            // brings something back or talks with it
 	freezes   func() func()     // halts what else is there and keeps it as it is. What it gives back ends it, see killed
 	gone      map[*Runtime]bool // those that were killed: nobody hears what they say
+	page      func(name string, t Ticket, back string) string
+	onWay     func(r *Runtime, name string, goes func() error) error // stands between a page and its agent
 }
 
 func newWorkHouse(t *testing.T) *workHouse {
@@ -131,6 +133,25 @@ func (h *workHouse) next() {
 			h.typed[name]++
 			h.mu.Unlock()
 			return d.TellToGoOn(name, text)
+		},
+		Once: func(name, id, text string) error {
+			h.mu.Lock()
+			onWay := h.onWay
+			h.mu.Unlock()
+			if goes := func() error { return d.TellOnce(name, id, text) }; onWay == nil {
+				return goes()
+			} else {
+				return onWay(r, name, goes)
+			}
+		},
+		Page: func(_ context.Context, name string, t Ticket, back string) string {
+			h.mu.Lock()
+			page := h.page
+			h.mu.Unlock()
+			if page == nil {
+				return ""
+			}
+			return page(name, t, back)
 		},
 	})
 	if h.r, h.d = r, d; h.before != nil {

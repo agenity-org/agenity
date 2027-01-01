@@ -124,6 +124,7 @@ type took struct {
 	// back to that one and gets to no other one of the same maker, also not over a third maker.
 	Stays map[string]string `json:"stays,omitempty"`
 	Moved *moved            `json:"moved,omitempty"` // it is the same agent in another place, see moves.go
+	Anew  *anew             `json:"anew,omitempty"`  // it is the same agent in a new conversation, see anew.go
 }
 
 // mayGoOn says whether the work of an agent with this past may go on at to by itself.
@@ -219,6 +220,7 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 	r.goOnWithMoney(halted)
 	r.sayWhoHasNoModel(halted)
 	r.movesByItself(now)
+	r.beginsAll(now)
 
 	r.mu.Lock()
 	if r.stopping {
@@ -644,6 +646,10 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 			r.remove(d)
 		}
 		return
+	case d.took != nil && d.took.Anew != nil && !d.took.Worked && d.shift == nil:
+		r.mu.Unlock()
+		r.worksAnew(d, now)
+		return
 	case d.took != nil && d.took.Back != nil && d.shift == nil:
 		r.mu.Unlock()
 		r.worksOrGoesBack(d, now, h)
@@ -933,7 +939,7 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 	n := &desired{
 		id: uuid.NewString(), spec: d.spec, created: d.created, named: d.named, moved: d.moved, repo: d.repo, tickets: d.tickets, icon: d.icon,
 		rounds: d.rounds, paused: d.paused, leadGone: d.leadGone, out: d.out, chosen: d.chosen, spent: d.spent, below: d.below, state: stateQueued,
-		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves, only: d.only,
+		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves, only: d.only, about: d.about,
 		before: append([]earlier{{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}}, d.before...),
 		took:   &took{Name: d.spec.Name, On: nameIn(all, d.spec.ClaudeAccount), Note: d.shift.Note, At: now, Since: d.shift.Asked, Begin: d.shift.Begin},
 	}

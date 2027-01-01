@@ -77,9 +77,9 @@ func (t *talk) surely(o *owed) bool {
 	return (t.expect == 0 || t.expect-1 > t.older) && t.time().Sub(o.Went) > overtakes
 }
 
-// maybeKnown stands before a message that the program is given once more. Its model has all in its conversation, so it can
+// MaybeKnown stands before a message that the program is given once more. Its model has all in its conversation, so it can
 // tell what Agenity cannot.
-const maybeKnown = "[agenity: You may have had this message before. It came while you worked on something that then ended. If you have done already what it says, say that in one line, and do nothing twice.]\n"
+const MaybeKnown = "[agenity: You may have had this message before. It came while you worked on something that then ended. If you have done already what it says, say that in one line, and do nothing twice.]\n"
 
 // given is a message as the program gets it. Each time has words of its own, because after a death the program says its messages
 // again without a name of ours, and then nothing else tells one time from the other.
@@ -88,9 +88,9 @@ func (o owed) given() string {
 	case o.Again == 0:
 		return o.Text
 	case o.Again == 1:
-		return maybeKnown + o.Text
+		return MaybeKnown + o.Text
 	}
-	return strings.Replace(maybeKnown, "[agenity:", fmt.Sprintf("[agenity, time %d:", o.Again+1), 1) + o.Text
+	return strings.Replace(MaybeKnown, "[agenity:", fmt.Sprintf("[agenity, time %d:", o.Again+1), 1) + o.Text
 }
 
 // offer names this time that the message is put into a turn. The carrier gives on once what has one name, and

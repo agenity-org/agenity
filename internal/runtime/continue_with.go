@@ -126,7 +126,7 @@ func (d *desired) runsOnto() Onto {
 }
 
 func (r *Runtime) continuesLocked(d *desired) *Continues {
-	if d.took != nil && d.took.Back != nil && d.shift == nil && (d.state == stateQueued || d.state == stateStarting || d.state == stateWaiting) {
+	if d.took != nil && d.took.Back != nil && d.took.Anew == nil && d.shift == nil && (d.state == stateQueued || d.state == stateStarting || d.state == stateWaiting) {
 		c := &Continues{Step: stepStarts, With: d.runsOnto().shown()}
 		if d.took.Back.Moved {
 			c.Place = cmp.Or(d.spec.Where, here)
@@ -391,6 +391,8 @@ func (r *Runtime) ContinueWith(name string, to Onto, asRole bool, said ...Lets) 
 		return nil
 	case d.shift != nil && d.shift.Next != "":
 		err = SetupRefusal("Another lead is about to take over, and reads. Choose again when it leads.")
+	case d.took != nil && d.took.Back != nil && d.took.Anew != nil:
+		err = SetupRefusal("It has just begun a new conversation. Choose again in a minute.")
 	case d.took != nil && d.took.Back != nil:
 		err = SetupRefusal(fmt.Sprintf("It has just begun on %s. Choose again in a minute.", d.runsOnto().shown()))
 	case o.Now:
@@ -557,7 +559,7 @@ func (r *Runtime) begun(on Onto, was string, note, asRole bool) string {
 func (r *Runtime) RefusedModel(agent string, status int) bool {
 	r.mu.Lock()
 	d := r.desired[agent]
-	if d == nil || d.took == nil || d.took.Worked || d.answered || d.took.Back == nil && !r.chosenNextLocked(d) {
+	if d == nil || d.took == nil || d.took.Worked || d.answered || (d.took.Back == nil || d.took.Anew != nil) && !r.chosenNextLocked(d) {
 		r.mu.Unlock()
 		return false
 	}

@@ -71,9 +71,13 @@ const (
 func (r *Runtime) tellToBegin(d *desired, info *SessionInfo) {
 	r.saying.Lock()
 	r.mu.Lock()
-	if d.took == nil || d.took.Worked {
+	if d.took == nil || d.took.Worked || d.took.Anew != nil {
+		anew := d.took != nil && !d.took.Worked
 		r.mu.Unlock()
 		r.saying.Unlock()
+		if anew {
+			r.tellsPage(d, info)
+		}
 		return
 	}
 	t, on, asRole := *d.took, d.runsOnto(), d.chosen == nil

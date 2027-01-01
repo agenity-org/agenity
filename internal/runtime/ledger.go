@@ -275,6 +275,9 @@ func (r *Runtime) givenLocked(t Ticket, was []*desired, now *desired, beside []*
 	b := &r.books
 	b.mu.Lock()
 	for _, d := range append(slices.Clone(was), now) {
+		if d == now && d.about.waitsFor(t) { // it goes on with the one that it has, see anew.go
+			continue
+		}
 		if at := b.at[d.id]; at.ticket == t.Number || d == now && (at.again || at.ticket == 0) { // it begins with this one
 			delete(b.at, d.id)
 		}
@@ -345,8 +348,16 @@ func (r *Runtime) limit(kind ledger.Kind, agents []*desired) {
 
 // ─── tokens ──────────────────────────────────────────────────────
 
-// WorksAt notes that an agent works at a ticket from now on. again: it was handed in before.
+// WorksAt notes that an agent works at a ticket from now on. again: it was handed in before. One for which it begins a new
+// conversation it does not work at before that.
 func (r *Runtime) WorksAt(name string, ticket int, again bool) {
+	r.mu.Lock()
+	d := r.wantedLocked(name)
+	waits := d != nil && slices.ContainsFunc(d.about.Next, func(b nextOne) bool { return b.Ticket.Number == ticket })
+	r.mu.Unlock()
+	if waits {
+		return
+	}
 	r.goesTo(name, func(worksAt, bool) (worksAt, bool) { return worksAt{ticket, again}, true })
 }
 
@@ -364,6 +375,13 @@ func (r *Runtime) HandedIn(name string, ticket int, over bool) {
 	})
 	if d != nil {
 		r.bookUse(d)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if d := r.wantedLocked(name); d != nil {
+		if t, has := d.numbered(ticket); has {
+			r.isInLocked(d, t)
+		}
 	}
 }
 
@@ -403,9 +421,10 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 	if b.log == nil || d.spec.itself {
 		return
 	}
+	d.about.Used = d.about.Used.Plus(more)
 	at, known := b.at[d.id]
 	if !known && len(d.tickets) > 0 {
-		at.ticket = d.tickets[len(d.tickets)-1].Number
+		at.ticket = cmp.Or(d.about.Ticket.Number, d.tickets[len(d.tickets)-1].Number)
 	}
 	what := ledger.Build
 	only := func(role string) bool { return len(is.Carries) == 1 && is.Carries[0] == role }

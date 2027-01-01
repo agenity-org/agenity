@@ -71,11 +71,13 @@ const (
 
 // WorkHooks is what only others know or can do.
 type WorkHooks struct {
-	Talked  func() []SentMessage                                           // the newest messages to and from agents, the oldest first
-	Message func(id string) (SentMessage, error)                           // one of them, however old it is
-	Told    func(agentID, team string) []SentMessage                       // what an agent told the person last, the same
-	Tickets func(ctx context.Context, address string) ([]TicketNow, error) // of a repository
-	Tell    func(name, text string) error                                  // gives an agent a message that stands in no chat
+	Talked  func() []SentMessage                                                 // the newest messages to and from agents, the oldest first
+	Message func(id string) (SentMessage, error)                                 // one of them, however old it is
+	Told    func(agentID, team string) []SentMessage                             // what an agent told the person last, the same
+	Tickets func(ctx context.Context, address string) ([]TicketNow, error)       // of a repository
+	Tell    func(name, text string) error                                        // gives an agent a message that stands in no chat
+	Once    func(name, id, text string) error                                    // the same under this ID: no conversation gets it twice
+	Page    func(ctx context.Context, name string, t Ticket, back string) string // with which an agent begins a conversation about a ticket; back is why it came back
 }
 
 // TicketNow is a ticket as it stands now.
@@ -83,6 +85,7 @@ type TicketNow struct {
 	Number  int
 	Title   string
 	Open    bool // it is to be done: neither closed nor set aside
+	In      bool // whoever built it says that it is ready to be looked at, or it is in
 	Updated time.Time
 	Closed  time.Time // zero while it is not
 }
@@ -168,7 +171,9 @@ func (r *Runtime) getsMessage(id, from, message string) {
 	d := r.desired[info.AgentID]
 	if IsPerson(from) && !slices.Contains(d.work.Waits, message) { // in its own name Agenity itself passes on only what other agents say, and
 		r.goesOnForPersonLocked(d) // what the last Agenity had in its hands the person did not write just now
+		d.about.Person = time.Now()
 	}
+	d.about.Waits = without(d.about.Waits, message)
 	if d.far != nil {
 		d.far.Worked = true
 	}
@@ -263,6 +268,7 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 	tookLocked(d)
 	if !runs {
 		r.castsLocked(d, d.work.Turn)
+		d.about.Turns++
 	}
 	d.work.Turn = time.Time{}
 	if runs {
@@ -371,7 +377,7 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		id := r.byName[d.spec.Name]
 		info, sess := r.info[id], r.sessions[id]
 		if d.work.Cut == nil || d.state != stateRuns || info == nil || info.Exited || sess == nil || now.Before(d.tellAt) ||
-			r.quietLockedWhy(d) != "" || r.waitsLocked(d, now) > 0 || r.awaitsItsAgentsLocked(d, now) {
+			r.quietLockedWhy(d) != "" || r.waitsLocked(d, now) > 0 || r.awaitsItsAgentsLocked(d, now) || r.isDueLocked(d, now) { // see anew.go
 			continue
 		}
 		if _, starting := answering.Load(sess); starting {
@@ -595,6 +601,9 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	if o.cut.Unread = slices.Clone(d.work.Cut.Unread); d.typed.session == info.ID {
 		o.has = slices.Clone(d.typed.messages)
 	}
+	// What comes with its next conversation is none of its orders in this one.
+	o.tickets = slices.DeleteFunc(o.tickets, func(t Ticket) bool { return t != d.about.Ticket && d.about.waitsFor(t) })
+	talked = slices.DeleteFunc(talked, func(m SentMessage) bool { return slices.Contains(d.about.Waits, m.ID) })
 	r.readsTalkLocked(&o, d, talked, told)
 	r.mu.Unlock()
 	o.cut.Mid = o.cut.Mid || halt != nil // what it was asked last was refused, and now it would not be
@@ -781,6 +790,8 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage, several b
 		default:
 			one.is = "came back and knows nothing of what it did before"
 			switch {
+			case !info.Resumed && d.took != nil && d.took.Anew != nil:
+				one.is = fmt.Sprintf("began a new conversation for ticket %d", d.took.Anew.Ticket.Number)
 			case info.Resumed && info.Far != nil:
 				one.is = "runs on another computer and was there all the time"
 			case info.Resumed:
@@ -798,6 +809,8 @@ func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage, several b
 
 func (r *Runtime) goesOnLocked(d *desired, info *SessionInfo) string {
 	switch why := cmp.Or(r.quietLockedWhy(d), d.quiet); {
+	case r.isDueLocked(d, time.Now()):
+		return fmt.Sprintf("It begins a new conversation for ticket %d as soon as it has nothing to do", d.about.Next[0].Ticket.Number)
 	case d.work.Cut != nil && d.work.Stands:
 		return "It stays quiet: " + strings.TrimSuffix(why, ".")
 	case r.toldNowLocked(d) && info.Resumed:
