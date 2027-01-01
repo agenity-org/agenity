@@ -78,7 +78,7 @@ test('a service is connected on the page, lets people in with the role of their 
     await signs(page).getByRole('radio', { name: 'Everybody there' }).check();
     await signs(page).getByRole('button', { name: 'Use it' }).click();
     await expect(signs(page)).toContainText('People sign in here with Our company.', soon);
-    await expect(signs(page), 'what "Everybody there" means where agents run beside Agenity').toContainText('So whoever comes in begins nothing here before somebody gives them a role.');
+    await expect(signs(page), 'what "Everybody there" means where agents run beside Agenity').toContainText('So whoever comes in begins and changes nothing here before somebody gives them a role.');
     await shot(page, 'walk-2-used');
   });
 

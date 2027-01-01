@@ -174,6 +174,7 @@ func TestAPhoneGoesOnWithALink(t *testing.T) {
 	b := withAService(t)
 	b.connects(true)
 	_, token, id := b.browser().signsIn("u-ada")
+	b.letsIn(id) // before that nobody makes one
 	asks := b.hasAPhone(token)
 	b.browser().says("DELETE", "", "", 200, nil)
 	if got, _ := asks(); got != 403 {

@@ -77,8 +77,8 @@ func TestASignInComesFromItsFile(t *testing.T) {
 // The services whose address has a certain form. What people copy of it is what they have.
 func TestWhatComesWithAgenityHasASignIn(t *testing.T) {
 	alone(t)
-	s := &Shelf{}
-	for id, c := range map[string]struct {
+	s, are := &Shelf{}, 0
+	all := map[string]struct {
 		values map[string]string
 		want   string
 	}{
@@ -88,11 +88,19 @@ func TestWhatComesWithAgenityHasASignIn(t *testing.T) {
 		"google-sign-in":     {map[string]string{"client": "x"}, "https://accounts.google.com"},
 		"okta":               {map[string]string{"domain": "https://example.okta.com/", "client": "x"}, "https://example.okta.com"},
 		"openova":            {map[string]string{"sign_in": "https://sign-in.example.com/realms/ours", "client": "x"}, "https://sign-in.example.com/realms/ours"},
-	} {
-		it, _ := s.Get(id)
+	}
+	for id, c := range all {
+		it, there := s.Get(id)
+		if !there {
+			continue
+		}
+		are++
 		if is, err := it.SignsIn(c.values); err != nil || is.Address != c.want || is.Client != "x" || is.Name == "" {
 			t.Errorf("%s: %+v, %v", id, is, err)
 		}
+	}
+	if are != len(all) && are != 0 { // none: scripts/without-providers.sh takes their folders away
+		t.Errorf("%d of %d come with Agenity", are, len(all))
 	}
 }
 

@@ -81,6 +81,7 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 	text, _ := r.lies(ctx, w.tree)
 	opens, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 	defer end()
+	where.called = "the tools for the checks"
 	b, err := r.open(opens, job, w, where, main, false, io.Discard) // from nothing: else it grows for ever
 	if err != nil {
 		return "", err

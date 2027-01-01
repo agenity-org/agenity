@@ -389,9 +389,19 @@ func TestARoundWaitsForASlowImage(t *testing.T) {
 	})
 	time.Sleep(soonTired + time.Second)
 	c.Hold(nil)
-	if one := b.ends(commit, Green); one.Tries != 1 || len(c.Made()) != 1 {
-		t.Errorf("%d Pods for %+v", len(c.Made()), one)
+	if one := b.ends(commit, Green); one.Tries != 1 || forRounds(c) != 1 {
+		t.Errorf("%d Pods for %+v", forRounds(c), one)
 	}
+}
+
+// forRounds is how many Pods the cluster took for a round of checks. One that keeps the tools of the main branch comes by itself after a round.
+func forRounds(c *podstest.Cluster) (n int) {
+	for _, pod := range c.Made() {
+		if text, _ := json.Marshal(pod); strings.Contains(string(text), `"a round of checks"`) {
+			n++
+		}
+	}
+	return n
 }
 
 // A network that keeps no rule: then no code of a change comes into a Pod, and the page says why.

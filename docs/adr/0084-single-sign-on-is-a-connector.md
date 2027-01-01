@@ -73,7 +73,9 @@ one key for it, of which only the sum is kept. It is shown once, and a new one e
 **12. Where agents run on the computer of Agenity, somebody new only reads** (`internal/rights/let_in.go`). Without containers an agent is the same user as Agenity, and whoever gives it work can read what Agenity
 can. So where agents run like that, work is for those whom somebody here has let in: added, given a link, or given a role, to them or to a group of theirs. Whoever is here only because the service knows them begins
 no project, and gives no work to an agent or a shell, by no way, on the page, on the phone and through an agent. That holds wherever the agent would run: another place for agents changes nothing. Nor do they change
-anything, whatever role has come to them: a text or a rule is what an agent goes by, and whoever may change users could make one who counts as let in. So they read what they were given to read, and that is all. They
+anything, whatever role has come to them: a text or a rule is what an agent goes by, and whoever may change users could make one who counts as let in. So they read what they were given to read, and that is all. Two
+places hold that: what somebody may is worked out without more than reading for them, and in front of all routes stands a short list of what they can write (`strangersMay` in
+`internal/runtimehttp/whose_project.go`), so a route that asks for no right, as the one for the voice of everybody, is closed to them too, and a new one until somebody has thought about it. They
 read why, and who can change it. What they give each other lets nobody in.
 
 It is asked at every use. So when the last role of somebody is taken away, their agents hear nothing more of them from that moment, also in a terminal that is open. What runs goes on with what it has to do until

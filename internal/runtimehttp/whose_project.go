@@ -197,7 +197,7 @@ var namesNone = map[string]string{
 	"POST /api/v1/speech/begin":           "it is made ready",
 	"GET /api/v1/speech/files/{sum}":      "a voice, by its sum",
 	"GET /api/v1/voice":                   "the voice that who asks has chosen",
-	"PUT /api/v1/voice":                   "the voice that who asks has chosen",
+	"PUT /api/v1/voice":                   "the voice for everybody here: whoever is let in chooses it (docs/adr/0029, 6)",
 	"POST /api/v1/voice/connect":          "who asks speaks with Agenity, see seesAgent for what that tells them",
 	"/api/v1/vault":                       "the keys of who asks",
 	"/api/v1/vault/":                      "a key of who asks",
@@ -1135,6 +1135,29 @@ func noSuch(name string) *no {
 	return &no{http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is nothing with the name %q in a project that you are in.", name)}}
 }
 
+// strangersMay are the calls with which a stranger writes something all the same while they only read here (internal/rights/let_in.go): what
+// they have read, where they are, their own way to sign in. No other sees any of it, and no agent. Every other call that changes something is
+// refused in front of its route, whatever the route asks for itself, so a new one is closed to them until it stands here. What takes something
+// away is asked as it is for everybody: their own things they can always take with them.
+var strangersMay = map[string]bool{
+	"PUT /api/v1/me":                 true,
+	"PUT /api/v1/phone":              true,
+	"POST /api/v1/here":              true,
+	"POST /api/v1/home/visit":        true,
+	"POST /api/v1/chats/{name}/read": true,
+	"POST /api/v1/inbox/{id}/read":   true,
+	"POST /api/v1/inbox/{id}/later":  true,
+	"POST /api/v1/people/sign-out":   true,
+}
+
+// onlyReads says why a stranger may not call this, or nil.
+func (s *Server) onlyReads(route string, c *aCall) *no {
+	if c.reads() || c.Method == http.MethodDelete || strangersMay[route] || s.rt == nil || !s.startsNothing(c.Context()) {
+		return nil
+	}
+	return &no{http.StatusForbidden, map[string]any{"error": rights.ErrNotLetIn.Error()}}
+}
+
 // inProject lets a route answer when whoever asks has the right that it needs, and ends what is still open when they lose it: a
 // stream, a terminal.
 func (s *Server) inProject(route string, do http.Handler) http.Handler {
@@ -1142,11 +1165,15 @@ func (s *Server) inProject(route string, do http.Handler) http.Handler {
 		return do
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := &aCall{Request: r, s: s}
+		if why := s.onlyReads(route, c); why != nil {
+			why.write(w)
+			return
+		}
 		if _, none := namesNone[route]; none || s.rt == nil {
 			do.ServeHTTP(w, r)
 			return
 		}
-		c := &aCall{Request: r, s: s}
 		var all []aim
 		if reads := inWhich[route]; reads != nil {
 			all = reads(c)

@@ -279,7 +279,7 @@ func TestABuildingKeepsNoPodOfOurs(t *testing.T) {
 		at.cut(false)
 		at.Hold(nil)
 		b.ends(commit, Green)
-		if n := len(at.Made()); n != 1 {
+		if n := forRounds(at.Cluster); n != 1 {
 			t.Errorf("%d Pods for one round: what waits for an image would begin anew at each breath of the line", n)
 		}
 	})

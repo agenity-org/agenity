@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,10 +15,12 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/agenity-org/agenity/internal/auth/signintest"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/signin"
+	"github.com/agenity-org/agenity/internal/vault"
 )
 
 // saysNotLetIn is how a page shows that somebody starts nothing before they are let in.
@@ -187,6 +190,57 @@ func (h *apartment) runsNow() (all []string) {
 // changesSomething says whether a call does more there than read.
 func changesSomething(one aim) bool {
 	return one.what == begins || one.what != eachOwn && one.needs&^rights.Reading != 0
+}
+
+// What a stranger may write is a list, and everything else is refused before its route sees it: the voice with which Agenity hears everybody,
+// a key, an account, a phone. So this sends nothing that makes sense, and the answer is the sentence all the same.
+func TestAStrangerWritesOnlyWhatStandsInTheList(t *testing.T) {
+	b := withAService(t)
+	b.connects(true)
+	_, id := b.comesNew("u-ada")
+	asks := func(to *routes, c sentCall) *httptest.ResponseRecorder { // not by her session: to sign out is one of the calls
+		w, r := httptest.NewRecorder(), httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		to.ServeMux.ServeHTTP(w, r.WithContext(b.s.inNameOf(r.Context(), id)))
+		return w
+	}
+	called, listed := 0, map[string]bool{}
+	for what, to := range map[string]*routes{"page": b.s.routes(), "phone": b.s.whatAPhoneAsks()} {
+		for _, route := range to.all {
+			if whoMay[route] == anybody || whoMay[route] == theFirst || route == "/" {
+				continue
+			}
+			method, path, named := strings.Cut(route, " ")
+			methods := []string{method}
+			if !named {
+				methods, path = []string{"POST", "PUT", "PATCH"}, route
+			}
+			path = strings.NewReplacer("{$}", "", "{name}", "x", "{id}", "x", "{what}", "x", "{run}", "x", "{place}", "x", "{number}", "1", "{who}", "x", "{mail}", "x").Replace(path)
+			for _, method := range methods {
+				if method == "GET" || method == "DELETE" {
+					continue
+				}
+				c := sentCall{method, path, `{}`}
+				w := asks(to, c)
+				called++
+				if refused := w.Code == 403 && saysNotLetIn(w.Body.String()); refused == strangersMay[route] {
+					t.Errorf("%s (%s): %d %.200s", c, what, w.Code, w.Body)
+				}
+				listed[route] = strangersMay[route]
+			}
+		}
+	}
+	if called < 130 {
+		t.Errorf("only %d calls", called)
+	}
+	for route := range strangersMay {
+		if !listed[route] {
+			t.Errorf("there is no %s", route)
+		}
+	}
+	b.letsIn(id)
+	if w := asks(b.s.routes(), sentCall{"PUT", "/api/v1/voice", `{}`}); saysNotLetIn(w.Body.String()) {
+		t.Errorf("she is let in, and may not: %s", w.Body)
+	}
 }
 
 // This walks over all routes, those of a phone too. Grace has a project with an agent in it, and a role with all that one can give, and nobody
@@ -428,4 +482,32 @@ func TestWhatSomebodyGaveWhoIsNotInAnyMoreLetsNobodyIn(t *testing.T) {
 	b.refuses(token, "/api/v1/sessions/kim/restart", "")
 	b.letsIn(id)
 	b.opens(token, "kim").obeys()
+}
+
+// A place where computers are rented has one key for everybody, the newest. One that somebody stored who is not let in any more is not it.
+func TestTheKeyForEverybodyIsNoneOfAStranger(t *testing.T) {
+	b := withAService(t)
+	b.connects(true)
+	if b.s.Vault == nil {
+		v, err := vault.Open(filepath.Join(t.TempDir(), "vault.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.s.Vault = v
+	}
+	b.s.rt.SetVault(keysOf{b.s.Vault})
+	now := func(want string) {
+		t.Helper()
+		if is := b.s.rt.KeyOf("mill-api", connectors.InHand()); is != want {
+			t.Errorf("the key for everybody is %q, want %q", is, want)
+		}
+	}
+	answer(t, b.s, firstToken, "POST", "/api/v1/vault", `{"provider":"mill-api","label":"ours","value":"of-the-first"}`, 200, nil)
+	now("of-the-first")
+	token, id := b.comesNew("u-ada")
+	takesBack := b.letsIn(id)
+	answer(t, b.s, token, "POST", "/api/v1/vault", `{"provider":"mill-api","label":"hers","value":"of-ada"}`, 200, nil)
+	now("of-ada")
+	takesBack()
+	now("of-the-first")
 }
