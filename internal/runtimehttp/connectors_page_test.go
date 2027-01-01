@@ -19,6 +19,12 @@ func TestThePagesConnectors(t *testing.T) {
 	h, _ := connecting(t)
 	var is map[string]any
 	answer(t, h.person, h.ada(), "GET", "/api/v1/connectors", "", 200, &is)
+	for _, c := range is["connectors"].([]any) {
+		if one := c.(map[string]any); one["stands"] == "" {
+			t.Errorf("%s does not say how it stands", one["id"])
+		}
+		delete(c.(map[string]any), "stands") // it is another one with every word of a file
+	}
 	path := filepath.Join("..", "..", "web", "tests", "connectors.json")
 	if *writesPage {
 		b, err := json.MarshalIndent(is, "", " ")

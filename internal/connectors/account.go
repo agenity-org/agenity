@@ -2,6 +2,9 @@ package connectors
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"maps"
 	"net/url"
 	"regexp"
@@ -186,18 +189,35 @@ func (it Item) Typed(account string, values map[string]string) (all []string) {
 	return all
 }
 
-// GivenWith is for which addresses an account is given by who types these values with it: who types an address knows it, and
-// does not mean the one that stood there until then.
+// Stands is another one as soon as its file, its program or a value that somebody has typed is another one. A page shows a
+// person where an account goes and sends this back with it, so that their yes holds for what they have read and for nothing
+// that came later.
+func (it Item) Stands() string {
+	b, _ := json.Marshal([]any{it.sum, it.Values}) // the keys of a map come in their order
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:12])
+}
+
+// GivenWith is for which addresses an account is given by who types these values with it, when the page has shown these. Who
+// types an address knows it, and means none that it takes the place of: neither the one that stands there now nor the one that
+// stood there when the page was opened. So nothing stays of what was shown but where the account goes with these values.
 func (it Item) GivenWith(account string, to []string, values map[string]string) []string {
 	all := map[string]string{}
 	maps.Copy(all, it.Values)
+	typed := map[string]bool{}
 	for id, is := range values {
 		if strings.TrimSpace(is) != "" { // an empty field stays as it was
-			all[id] = is
+			all[id], typed["{"+id+"}"] = is, true
 		}
 	}
-	before, now := it.Typed(account, it.Values), append(it.Typed(account, all), it.Fixed(account)...)
-	to = slices.DeleteFunc(slices.Clone(to), func(at string) bool { return slices.Contains(before, at) && !slices.Contains(now, at) })
+	if !slices.ContainsFunc(it.addresses(), func(at calledAt) bool {
+		return at.typed() && (at.account == account || at.account == anyAccount) &&
+			slices.ContainsFunc(inBraces.FindAllString(untilPath.FindString(at.address), -1), func(in string) bool { return typed[in] })
+	}) {
+		return to
+	}
+	goes := append(it.Typed(account, all), it.Fixed(account)...)
+	to = slices.DeleteFunc(slices.Clone(to), func(at string) bool { return !slices.Contains(goes, at) })
 	return append(to, it.Typed(account, values)...)
 }
 

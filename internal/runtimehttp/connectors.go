@@ -76,6 +76,7 @@ type shownConnector struct {
 	Does     []string          `json:"does"`
 	Values   map[string]string `json:"values,omitempty"`
 	Accounts []shownAccount    `json:"accounts"`
+	Stands   string            `json:"stands"` // comes back with an account, see connectors.Item.Stands
 	Trouble  string            `json:"trouble,omitempty"`
 }
 
@@ -166,7 +167,7 @@ func (s *Server) shownItem(ctx context.Context, it connectors.Item) shownConnect
 	sign, _ := it.Sign()
 	c := shownConnector{
 		ID: it.ID, Name: it.Name, About: it.About, Page: it.Page, Release: it.Release, Sign: len(sign) > 0, Origin: it.Origin, Ready: it.Ready, From: it.From,
-		Talks: append([]string{}, it.Calls()...), Adapter: it.Adapter != "", Does: it.Told(), Values: it.Values, Trouble: connectors.Here.Trouble(it.ID), Accounts: []shownAccount{},
+		Talks: append([]string{}, it.Calls()...), Adapter: it.Adapter != "", Does: it.Told(), Values: it.Values, Trouble: connectors.Here.Trouble(it.ID), Accounts: []shownAccount{}, Stands: it.Stands(),
 	}
 	if it.Origin == connectors.Own && !it.At.IsZero() {
 		at := it.At
@@ -530,6 +531,7 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		Ask, Name, Account string
 		Values             map[string]string
 		To                 []string // where the page said that it goes, nil: it said nothing
+		Stands             string   // how the connector stood when the page said so, see connectors.Item.Stands
 	}
 	if !ok || !readsInto(w, r, &a, 64<<10) {
 		return
@@ -540,6 +542,10 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ask := it.Asks[i]
+	if a.Account == "" && (a.Stands != "" && a.Stands != it.Stands() || asksForNo(ask, a.Values)) {
+		refuses(w, http.StatusConflict, it.Name+" has changed since this page was opened. Look at it once more, then connect the account.")
+		return
+	}
 	if s.Vault == nil {
 		refuses(w, http.StatusServiceUnavailable, "The account cannot be kept: the store for keys is closed.")
 		return
@@ -633,6 +639,17 @@ func (s *Server) theirNewest(ctx context.Context, kind string) (id string) {
 		}
 	}
 	return id
+}
+
+// asksForNo says whether something is typed into a field that there is not. To leave it out would be to send the account
+// somewhere else than its person has typed.
+func asksForNo(ask connectors.Ask, all map[string]string) bool {
+	for id, is := range all {
+		if strings.TrimSpace(is) != "" && !slices.ContainsFunc(ask.Fields, func(f connectors.Field) bool { return f.ID == id }) {
+			return true
+		}
+	}
+	return false
 }
 
 // typed tells the one secret of an account from what is none.

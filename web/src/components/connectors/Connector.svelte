@@ -116,7 +116,7 @@
     <SetupGit only={{ kinds: forms, others }} within={{ use: one ? '' : called('code'), rows: accounts.length ? rows : null, label: `${id}-accounts`, oncancel: form ? back : null }} bind:adding={() => git, (is) => { form = is ? { ask: GIT } : null; }} onchange={changed} />
   {:else if accounts.length}<ul class="entries setup" aria-labelledby="{id}-accounts">{@render rows()}</ul>{/if}
   {#if !keeps && open.length}<p class="soft">{t.nobodyKeeps}</p>{/if}
-  {#if shows?.ask && !git}{#key shows}<AccountForm {c} ask={asks.find((one) => one.id === shows.ask.id) ?? shows.ask} account={shows.account} {may} {onread} onconnected={connected} oncancel={form ? back : null} />{/key}
+  {#if shows?.ask && !git}{#key `${shows.ask.id} ${shows.account ?? ""}`}<AccountForm {c} ask={asks.find((one) => one.id === shows.ask.id) ?? shows.ask} account={shows.account} {may} {onread} onconnected={connected} oncancel={form ? back : null} />{/key}
   {:else if shows && !git}
     <div class="choose" role="group" aria-label={t.which}>{#each ways as ask (ask.id)}<Button sign="plus" onclick={() => { form = { ask }; }}>{wayOf(ask)}</Button>{/each}{#if form}<Button quiet onclick={back}>{w.parts.cancel}</Button>{/if}</div>
   {:else if ways.length && !git}<Button bind:element={adder} sign="plus" onclick={() => { form = ways.length > 1 ? {} : { ask: ways[0] }; }}>{c.accounts.length ? t.another : t.connect}</Button>{/if}

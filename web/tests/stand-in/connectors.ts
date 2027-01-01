@@ -73,6 +73,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   is.told.push(what ? { [what]: id, ...body } : method === 'DELETE' ? { removed: id } : { id, ...body });
   if (what === 'account') {
     const ask = one.asks.find((a: any) => a.id === body.ask);
+    if (!body.account && body.stands !== one.stands) return [{ error: `${one.name} has changed since this page was opened. Look at it once more, then connect the account.` }, 409];
     if (ask.with === 'browser') { ask.waiting = { url: `https://${id}.example.com/yes`, code: 'ABCD-1234' }; return [ask.waiting]; }
     if (body.account) { delete s.vault.find((v: any) => v.id === body.account).rests; return [{ ok: true }]; }
     if (body.values.key === 'wrong') return [{ error: 'the key was refused' }, 400];

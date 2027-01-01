@@ -151,6 +151,32 @@ test('an account of somebody else has no cross, and one whose sign-in has ended 
   await expect(one.getByRole('button', { name: 'Sign in to Home again' })).toBeVisible();
 });
 
+test('a connector that has changed since the page was opened is read once more before an account goes there', async ({ page }) => {
+  const field = (id: string) => ({ id, name: 'Address' }), key = { id: 'key', name: 'Key', secret: true };
+  const dale = brings('dale', 'Dale', 'voice', { stands: 'one', values: { address: 'https://api.dale.example.com' } });
+  Object.assign(dale.asks[0], { to: ['api.dale.example.com'], fields: [field('address'), { id: 'room', name: 'Room', optional: true }, key] });
+  api.of.connectors.all.push(dale);
+  await open(page, '#/connectors/dale');
+  const one = side(page, 'Dale'), connects = one.getByRole('button', { name: 'Connect', exact: true });
+  await one.getByRole('button', { name: 'Connect an account' }).click();
+  await expect(one.getByLabel('Address')).toHaveValue('https://api.dale.example.com');
+  await one.getByLabel('Room').fill('mine');
+  await one.getByLabel('Key').fill('good');
+
+  Object.assign(api.of.connectors.all.find((c: any) => c.id === 'dale'), { stands: 'two', values: { address: 'https://new.dale.example.com', room: 'theirs' } });
+  Object.assign(api.of.connectors.all.find((c: any) => c.id === 'dale').asks[0], { to: ['new.dale.example.com'] });
+  await connects.click();
+  await expect(one.getByRole('alert')).toHaveText('Dale has changed since this page was opened. Look at it once more, then connect the account.');
+  expect(api.vault.filter((v: any) => v.provider === 'dale.account')).toHaveLength(0);
+  await expect(one.getByTestId('account-goes')).toHaveText('It is used at new.dale.example.com, and nowhere else.');
+  await expect(one.getByLabel('Address'), 'nobody has touched it').toHaveValue('https://new.dale.example.com');
+  await expect(one.getByLabel('Room'), 'this was typed').toHaveValue('mine');
+  await expect(one.getByLabel('Key')).toHaveValue('good');
+  await connects.click();
+  await expect(one.getByTestId('connector-state')).toHaveText('connected');
+  expect(api.of.connectors.told.at(-1)).toMatchObject({ stands: 'two', to: ['new.dale.example.com'], values: { address: 'https://new.dale.example.com', room: 'mine', key: 'good' } });
+});
+
 test('an account is used only where its person gave it: they read the address, and say yes when it is another one', async ({ page }) => {
   const dale = brings('dale', 'Dale', 'voice');
   dale.asks[0].to = ['api.dale.example.com'];

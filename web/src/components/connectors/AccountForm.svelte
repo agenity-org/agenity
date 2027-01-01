@@ -11,6 +11,7 @@
     oncancel      without it there is no way back
 -->
 <script>
+  import { untrack } from 'svelte';
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
   import ClaudeAccountConnect from '../setup/ClaudeAccountConnect.svelte';
@@ -23,20 +24,25 @@
   const t = w.connectors, a = t.account;
   const many = $derived(c.accounts.filter((one) => one.ask === ask.id).length), fields = $derived(ask.fields ?? []), secret = $derived(fields.some((f) => f.secret));
   let typed = $state({}), name = $state(''), busy = $state(false), no = $state(''), missing = $state(''), opens = $state(false), began = $state(false);
-  // What is no secret is known already, and can be changed.
-  $effect(() => { for (const f of fields) typed[f.id] ??= (!f.secret && c.values?.[f.id]) || ''; });
+  // What is no secret is known already, and can be changed. What nobody has touched goes on being what is known.
+  let was = {};
+  $effect(() => {
+    const now = fields.map((f) => [f.id, (!f.secret && c.values?.[f.id]) || '']);
+    untrack(() => { for (const [id, is] of now) { if ((typed[id] ?? '') === (was[id] ?? '')) typed[id] = is; was[id] = is; } });
+  });
 
   async function saves(e) {
     e.preventDefault();
     const empty = fields.find((f) => !f.optional && !typed[f.id]?.trim());
     missing = empty?.id ?? '';
     if (empty || busy) return;
-    await does(async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: ask.id, values: typed, name, to: ask.to }); typed = {}; onconnected(t.connected(name.trim() || c.name)); });
+    const values = Object.fromEntries(fields.map((f) => [f.id, typed[f.id] ?? '']));
+    await does(async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: ask.id, values, name, to: ask.to, stands: c.stands }); typed = {}; was = {}; onconnected(t.connected(name.trim() || c.name)); });
   }
-  const begins = () => does(async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: ask.id, to: ask.to }); began = true; await onread(); });
+  const begins = () => does(async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: ask.id, to: ask.to, stands: c.stands }); began = true; await onread(); });
   async function does(it) {
     busy = true; no = '';
-    try { await it(); } catch (why) { no = why.message; }
+    try { await it(); } catch (why) { no = why.message; await onread(); } // it may be another one than the page shows
     busy = false;
   }
   // The person says yes on its page. Here one sees it as soon as the daemon has the account.

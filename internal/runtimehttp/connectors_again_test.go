@@ -90,18 +90,28 @@ func graceRunsIt(t *testing.T, h *twoPeople) {
 }
 
 // Who types an address in the place of another one gives the account that comes with it for the new one. When the first one
-// comes back, the account rests.
+// comes back, the account rests, also when the page was opened before somebody else had moved it.
 func TestAnAddressThatWasReplacedGetsNothing(t *testing.T) {
-	for what, page := range map[string]bool{"the page sends what it has shown": true, "the request names no address but the new one": false} {
+	for _, what := range []string{"the page sends what it has shown", "the request names no address but the new one", "the page is older", "the same address stands there already"} {
 		t.Run(what, func(t *testing.T) {
 			h, v := connecting(t)
 			graceRunsIt(t, h)
 			ada, adaHeard := hearsCalls(t)
 			grace, graceHeard := hearsCalls(t)
+			moves := func(at string) {
+				t.Helper()
+				answer(t, h.person, h.ada(), "PUT", "/api/v1/connectors/dale", `{"values":{"address":"`+at+`/v1"}}`, 200, nil)
+			}
 			addsConnector(t, h, h.ada(), listensAt("{address}", "account", typesAddress), `{"dale.account":{"address":"`+ada+`/v1"}}`)
-			to := ""
-			if page {
-				to = `,"to":["` + ada + `"]`
+			to := `,"to":["` + ada + `"]`
+			switch what {
+			case "the request names no address but the new one":
+				to = ""
+			case "the page is older":
+				between, _ := hearsCalls(t)
+				moves(between)
+			case "the same address stands there already":
+				moves(grace)
 			}
 			answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/dale/account", `{"ask":"dale.account","values":{"address":"`+grace+`/v1","key":"a-key-of-grace"}`+to+`}`, 200, nil)
 			id := v.ListByProvider("dale.account")[0].ID
@@ -109,13 +119,64 @@ func TestAnAddressThatWasReplacedGetsNothing(t *testing.T) {
 			if !strings.Contains(graceHeard(), "a-key-of-grace") {
 				t.Error("the address that she has typed has not heard her key")
 			}
-			answer(t, h.person, h.ada(), "PUT", "/api/v1/connectors/dale", `{"values":{"address":"`+ada+`/v1"}}`, 200, nil)
+			moves(ada)
 			if is := restsFor(t, h, h.grace(), id); !slices.Equal(is, []string{ada}) {
 				t.Errorf("the first address is there again, and her account rests for %v", is)
 			}
 			saysAWord(t, h)
 			if is := adaHeard(); strings.Contains(is, "a-key-of-grace") {
 				t.Errorf("the first address is there again and has heard her key: %q", is)
+			}
+		})
+	}
+}
+
+// A page that was opened before the connector changed gives no account to it, whatever has changed. The page reads it once
+// more, and what is typed there holds.
+func TestAnAccountIsGivenForWhatStandsThere(t *testing.T) {
+	const key = "{id: key, name: Key, secret: true}]"
+	type version struct{ file, values string }
+	for what, next := range map[string]func(ada string) version{
+		"the field has another name": func(ada string) version {
+			return version{listensAt("{place}", "account", ", fields: [{id: place, name: Address}, "+key), `{"dale.account":{"place":"` + ada + `/v1"}}`}
+		},
+		"the address is fixed": func(ada string) version { return version{listensAt(ada+"/v1", "account", ""), ""} },
+		"the field is the path": func(ada string) version {
+			return version{listensAt(ada+"/{address}", "account", typesAddress), `{"dale.account":{"address":"v1"}}`}
+		},
+		"the address is another one": func(string) version {
+			return version{listensAt("{address}", "account", typesAddress), `{"dale.account":{"address":"https://third.dale.example/v1"}}`}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			h, v := connecting(t)
+			graceRunsIt(t, h)
+			ada, adaHeard := hearsCalls(t)
+			grace, _ := hearsCalls(t)
+			addsConnector(t, h, h.ada(), listensAt("{address}", "account", typesAddress), `{"dale.account":{"address":"`+ada+`/v1"}}`)
+			open := shown(t, h, h.grace())
+			connects := func(stands string, code int) string {
+				t.Helper()
+				return answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/dale/account",
+					`{"ask":"dale.account","values":{"address":"`+grace+`/v1","key":"a-key-of-grace"},"to":`+inJSON(t, open.Asks[0].To)+`,"stands":"`+stands+`"}`, code, nil).Body.String()
+			}
+			if again := shown(t, h, h.grace()); again.Stands != open.Stands || open.Stands == "" {
+				t.Fatalf("nothing has changed, and it stands as %q and %q", open.Stands, again.Stands)
+			}
+			is := next(ada)
+			addsConnector(t, h, h.ada(), is.file, is.values)
+			if why := connects(open.Stands, 409); !strings.Contains(why, "Dale has changed since this page was opened.") {
+				t.Errorf("she reads %s", why)
+			}
+			if what == "the field has another name" || what == "the address is fixed" {
+				connects("", 409) // whoever does not say what was shown has still typed into a field that there is not
+			}
+			if all := v.ListByProvider("dale.account"); len(all) > 0 {
+				t.Errorf("there is an account: %v", all)
+			}
+			saysAWord(t, h)
+			if heard := adaHeard(); strings.Contains(heard, "a-key-of-grace") {
+				t.Errorf("the first address has heard her key: %q", heard)
 			}
 		})
 	}
