@@ -65,6 +65,17 @@ func TestATicketSaysWhatItNeeds(t *testing.T) {
 			t.Errorf("%q says what it needs: %v", text, got)
 		}
 	}
+	for text, want := range map[string][]int{
+		"After #3 somebody paints it.":        nil,
+		"Needs: nothing. It was made with #4": {4},
+		"Needs: #3":                           {3},
+		"Now it is shut.\r\n- **Needs:** #7, #3 (the key), #7\r\n#9": {7, 3},
+		"Needs: shop/web#3 and #12.\n\nProven when: #5 is over":      {12},
+	} {
+		if got := Needed(text); !slices.Equal(got, want) {
+			t.Errorf("%q needs %v, and not %v", text, got, want)
+		}
+	}
 }
 
 func TestTheTypeOfATicket(t *testing.T) {

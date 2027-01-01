@@ -481,7 +481,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.OnAnswer(runtimehttp.KeepAnswers(rt, store.Channels()))
 	rt.OnSent(daemonDeliverer.SentSince)
 	rt.OnStartedAgain(daemonDeliverer.SendMissed)
-	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Message: daemonDeliverer.Message, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn})
+	var mcpSrv *mcpserver.Server
+	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Message: daemonDeliverer.Message, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn,
+		Once: daemonDeliverer.TellOnce, Page: func(ctx context.Context, name string, t runtime.Ticket, back string) string {
+			return mcpSrv.Page(ctx, name, t, back)
+		}})
 	rt.TalkOverACP(runtime.Spoken{
 		Log:   store.Conversations(),
 		Again: daemonDeliverer.Again,
@@ -490,7 +494,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			return err
 		},
 	})
-	mcpSrv := mcpserver.NewWithDeliverer(rt, daemonDeliverer)
+	mcpSrv = mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
 	mcpSrv.Graphs, mcpSrv.DrawMap = gfx, drawMap
 	callers, endCallers := context.WithCancel(context.Background())

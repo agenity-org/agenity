@@ -221,6 +221,16 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 		stands = fmt.Sprintf("Ticket #%d “%s” does not work yet: %s", number, put.Issue.Title, seen)
 		fact = fmt.Sprintf("Ticket #%d “%s” does not work yet. What was seen stands in the ticket.", number, put.Issue.Title)
 	}
+	anew := false // whoever repairs it reads in a new conversation what was seen each time
+	if put.Failed {
+		if repairs = s.rt.Repairs(put.Builders, put.Holder.Agent, ""); repairs != "" {
+			what, at := "The person looked, and it does not work: "+seen, runtime.Ticket{Repo: repo, Number: number}
+			if _, info := s.rt.Get(repairs); info != nil && s.mayTell(ctx, info.Team, repairs) != nil {
+				what = fact
+			}
+			anew = s.rt.SentBack(repairs, at, what, true, false)
+		}
+	}
 	hears := func(team, to string) bool {
 		if s.mayTell(ctx, team, to) != nil {
 			return s.fromItself(ctx, to, fact, forEverybody) == nil
@@ -269,11 +279,8 @@ func (s *Server) tellsOf(ctx context.Context, repo string, number int, put board
 	if s.transcripts != nil {
 		s.transcripts.notify(allTeams)
 	}
-	if !put.Failed {
-		return ""
-	}
-	if repairs = s.rt.Repairs(put.Builders, put.Holder.Agent, ""); repairs == "" {
-		return ""
+	if repairs == "" || anew {
+		return repairs
 	}
 	s.rt.WorksAt(repairs, number, true)
 	if slices.Contains(heard, repairs) {

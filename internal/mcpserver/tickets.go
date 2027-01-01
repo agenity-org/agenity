@@ -55,7 +55,7 @@ func ticketTools() []map[string]any {
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one; the line “Needs: #3, #7” or “Needs: nothing” in it says what has to be there before the work can begin), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident, security or debt), epic (the name of the epic that it belongs to, '' for none; agenity.epics has them), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is, in story points. Leave them out: when a ticket says when it is proven, two others who do not see each other say it within minutes, and a comment has their reasons. Yours are taken only when nobody else can say it, or with why), why (with points: that the person has said so, or what is asked for now that was not before; it becomes a comment. That it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name; send it a message with the number too), go_on (a ticket stands still after three red checks in a row, and nothing that is pushed for it is checked: what is different now, in one sentence. It gives two more, and after them the person decides. Another agent for it does the same), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one; the line “Needs: #3, #7” or “Needs: nothing” in it says what has to be there before the work can begin), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident, security or debt), epic (the name of the epic that it belongs to, '' for none; agenity.epics has them), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is, in story points. Leave them out: when a ticket says when it is proven, two others who do not see each other say it within minutes, and a comment has their reasons. Yours are taken only when nobody else can say it, or with why), why (with points: that the person has said so, or what is asked for now that was not before; it becomes a comment. That it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name. The answer says whether it begins with it by itself, in a new conversation that has the ticket on its first page, or needs a message with the number), go_on (a ticket stands still after three red checks in a row, and nothing that is pushed for it is checked: what is different now, in one sentence. It gives two more, and after them the person decides. Another agent for it does the same), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "why": text, "column": column,
@@ -322,6 +322,9 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		case err != nil:
 		case handedIn(a.Column):
 			s.rt.HandedIn(works.Agent, ticket.Number, false)
+		case begins && works.Agent == w.Name && w.agent: // whatever it was to do first
+			s.rt.TakesUp(works.Agent, ticket.Number)
+			fallthrough
 		case begins:
 			s.rt.WorksAt(works.Agent, ticket.Number, issue.Closed || handedIn(issue.Column))
 		}
@@ -457,10 +460,27 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	if a.Column == board.Columns[2].ID && s.Scribe != nil {
 		notes = append(notes, "It is handed in, and not done yet: when it is in, somebody who did not build it has to see it work. Whoever leads asks them with agenity.prove (number, by).")
 	}
+	if a.Agent != "" {
+		notes = append(notes, s.afterGiving(a.Agent, ticket))
+	}
+	if next := s.rt.NextOf(w.Name); w.agent && next > 0 {
+		notes = append(notes, fmt.Sprintf("Ticket #%d is your next one. End your turn now: you begin a new conversation for it by yourself.", next))
+	}
 	if len(notes) > 0 {
 		answer["note"] = strings.Join(notes, " ")
 	}
 	return answer, nil
+}
+
+// afterGiving says to whoever gave somebody a ticket what becomes of it (docs/adr/0071).
+func (s *Server) afterGiving(agent string, t runtime.Ticket) string {
+	switch is := s.rt.GivenTo(agent, t); {
+	case is.After > 0:
+		return fmt.Sprintf("%s still works at #%d, so #%d waits until that one is handed in. Then it begins a new conversation for it by itself, and no message is needed.", agent, is.After, t.Number)
+	case is.Anew:
+		return fmt.Sprintf("%s begins a new conversation for #%d by itself as soon as its turn is over, with the ticket on its first page. No message is needed.", agent, t.Number)
+	}
+	return fmt.Sprintf("Send %s a message with the number, so that it begins.", agent)
 }
 
 // othersSay is why the points that an agent gives a ticket are not taken: others say how big it is, who

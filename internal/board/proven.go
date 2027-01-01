@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/ledger"
@@ -19,6 +21,8 @@ var (
 	provenLine = regexp.MustCompile(`(?im)^[ \t]*(?:[>*+-][ \t]+)?(?:#{1,6}[ \t]*)?[*_]{0,3}proven when\b[*_ \t]*(?::[*_]{0,3}|\n)[ \t]*\n?(.*(?:\n[ \t]*\S.*)*)`)
 	manySpaces = regexp.MustCompile(`\s+`)
 	needsLine  = regexp.MustCompile(`(?im)^[ \t]*(?:[>*+-][ \t]+)?(?:#{1,6}[ \t]*)?[*_]{0,3}needs[*_ \t]*:[*_ \t]*[^\s*_]`)
+
+	ticketNamed = regexp.MustCompile(`(?:^|[\s,;(*_])#(\d{1,9})\b`) // and none of another repository: "shop/web#3"
 )
 
 // ProvenWhen is what the text of a ticket says about its proof, "" when it says nothing.
@@ -34,6 +38,22 @@ func ProvenWhen(text string) string {
 // SaysNeeds is whether the text of a ticket names what has to be there before the work can begin: "Needs: #3, #7", or
 // "Needs: nothing" (docs/adr/0047, point 8).
 func SaysNeeds(text string) bool { return needsLine.MatchString(lineEnds.Replace(text)) }
+
+// Needed are the tickets of the same repository that it names there, in their order.
+func Needed(text string) (all []int) {
+	text = lineEnds.Replace(text)
+	at := needsLine.FindStringIndex(text)
+	if at == nil {
+		return nil
+	}
+	line, _, _ := strings.Cut(text[at[1]-1:], "\n")
+	for _, m := range ticketNamed.FindAllStringSubmatch(line, -1) {
+		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 && !slices.Contains(all, n) {
+			all = append(all, n)
+		}
+	}
+	return all
+}
 
 func inOneLine(words string) string {
 	words = strings.TrimSpace(manySpaces.ReplaceAllString(words, " "))

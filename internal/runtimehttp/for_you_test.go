@@ -617,6 +617,41 @@ func TestTheAnswerIsTheProof(t *testing.T) {
 		says(mux, "/api/v1/for-you/"+q.ID+"/answer", map[string]any{"text": words}, 201)
 	}
 	stands(n, ledger.Proven, "0 0")
+
+	// An agent of the lead to which it comes back for the second time begins a new conversation, and reads there what was said each time.
+	given := make(chan string, 9)
+	h.rt.KeepWork(runtime.WorkHooks{Once: func(name, _, text string) error {
+		given <- name + ": " + text
+		return nil
+	}})
+	go h.rt.FollowShifts(t.Context())
+	_, ann := h.rt.Get("ann")
+	if _, _, err := h.rt.SpawnFor(runtime.Caller{Name: "ann", ID: ann.AgentID}, runtime.SpawnSpec{Name: "cleo", AgentSlug: "sovereign-shell", Team: "shop"}); err != nil {
+		t.Fatal(err)
+	}
+	h.container()
+	n, _ = asks()
+	if err := h.rt.GiveTicket("cleo", runtime.Ticket{Repo: git.Repo(), Number: n}); err != nil {
+		t.Fatal(err)
+	}
+	if h.rt.SentBack("cleo", runtime.Ticket{Repo: git.Repo(), Number: n}, "The blue is too dark.", true, false) { // as its lead says it
+		t.Error("it begins anew for the first repair")
+	}
+	git.Edit(n, func(is *boardtest.Issue) { is.Labels = []string{"status/completed", "points/3"} })
+	reads()
+	q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: "Does it work now, with the other blue?", Ticket: n, Repo: git.Repo(), Proof: true})
+	says(mux, "/api/v1/for-you/"+q.ID+"/answer", map[string]any{"text": "It does not work: The blue is too light."}, 201)
+	if heard("cleo", "too light") || !heard("ann", "too light") {
+		t.Errorf("the page has it, and the lead hears it: %q", h.talk("shop"))
+	}
+	select {
+	case page := <-given:
+		if !strings.HasPrefix(page, fmt.Sprintf("cleo: Your ticket is #%d", n)) || !strings.Contains(page, "The blue is too dark.") || !strings.Contains(page, "The blue is too light.") {
+			t.Errorf("it begins with %q", page)
+		}
+	case <-time.After(time.Minute):
+		t.Error("it has not begun anew")
+	}
 }
 
 // broughtTo keeps what Agenity itself brings to its agents.
