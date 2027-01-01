@@ -37,8 +37,8 @@ it. Then nobody is told, or only when that is over.
 **4. What ends in another way is told too.** It has not begun within ten minutes, its program does not come back, a person or another agent has stopped it, or it
 waits for an answer of the person. Who has stopped it itself hears nothing.
 
-**5. The first looks are free, waiting is not.** Two looks at the same agent in one turn are answered as they are. From the third within ten minutes on, a look waits up to 25
-seconds for something new: a turn of that agent began or ended, its tickets moved, or it wrote to whoever looks. Then the whole answer comes. Else it is two sentences:
+**5. The first looks are free, waiting is not.** Two looks at the same agent in one turn are answered as they are, and the first one with each tool. From the third within ten
+minutes on, a look waits up to 25 seconds for something new: a turn of that agent began or ended, its tickets moved, or it wrote to whoever looks. Then the whole answer comes. Else it is two sentences:
 "Nothing new. End your turn now: you hear it when ben is done or asks." No lock is held, and the wait ends with the turn of whoever looks.
 
 **6. The sixth such look ends the turn**, as "Interrupt" on the page does, and only when whoever looks hears by itself how the work ends. The next message says why. It never

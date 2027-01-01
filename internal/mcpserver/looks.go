@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,11 +35,12 @@ type looker struct {
 type look struct {
 	mark string
 	many int
+	with []string // these tools, each of which shows something else
 	last time.Time
 }
 
 const (
-	looksFree   = 2 // at the same agent in one turn, when nothing about that one is new
+	looksFree   = 2 // at the same agent in one turn, when nothing about that one is new, and one with each tool
 	looksHeld   = 3 // then so many in this turn wait, and the next one ends it
 	lookForgets = 10 * time.Minute
 
@@ -50,7 +52,7 @@ const (
 )
 
 // counts notes a look. wait is whether it is one too many, and ends whether it is the one at which the turn ends.
-func (l *looks) counts(by, at string, is runtime.Look, now time.Time) (wait, ends bool) {
+func (l *looks) counts(by, at, tool string, is runtime.Look, now time.Time) (wait, ends bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.by == nil {
@@ -65,8 +67,11 @@ func (l *looks) counts(by, at string, is runtime.Look, now time.Time) (wait, end
 	if was.mark != is.Mark || now.Sub(was.last) > lookForgets {
 		was = look{mark: is.Mark}
 	}
-	was.many, was.last = was.many+1, now
-	if o.at[at] = was; was.many <= looksFree {
+	first := !slices.Contains(was.with, tool)
+	if was.many, was.last = was.many+1, now; first {
+		was.with = append(was.with, tool)
+	}
+	if o.at[at] = was; first || was.many <= looksFree {
 		return false, false
 	}
 	o.held++
@@ -75,11 +80,11 @@ func (l *looks) counts(by, at string, is runtime.Look, now time.Time) (wait, end
 }
 
 // sees notes that something was new while a look waited, and so its answer is the first one of that.
-func (l *looks) sees(by, at string, is runtime.Look, now time.Time) {
+func (l *looks) sees(by, at, tool string, is runtime.Look, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if o := l.by[by]; o != nil && o.turn == is.Turn {
-		o.at[at] = look{mark: is.Mark, many: 1, last: now}
+		o.at[at] = look{mark: is.Mark, many: 1, with: []string{tool}, last: now}
 	}
 }
 
@@ -118,7 +123,7 @@ func (s *Server) looksAgain(tool string, args json.RawMessage, w who) string {
 		return ""
 	}
 	l := &s.looks
-	wait, ends := l.counts(w.ID, at, is, time.Now())
+	wait, ends := l.counts(w.ID, at, tool, is, time.Now())
 	if !wait {
 		return ""
 	}
@@ -143,7 +148,7 @@ func (s *Server) looksAgain(tool string, args json.RawMessage, w who) string {
 			break
 		}
 		if now.Mark != is.Mark {
-			l.sees(w.ID, at, now, time.Now())
+			l.sees(w.ID, at, tool, now, time.Now())
 			return ""
 		}
 	}

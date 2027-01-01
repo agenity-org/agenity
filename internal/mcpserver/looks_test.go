@@ -26,6 +26,7 @@ func TestHowOftenAnAgentLooks(t *testing.T) {
 		"ten minutes later":          {same(""), same(""), {"bob", "1", "a", 11 * time.Minute, ""}, same(""), same("waits")},
 		"something is new each time": {same(""), same(""), {"bob", "1", "b", 0, ""}, {"bob", "1", "c", 0, ""}, {"bob", "1", "d", 0, ""}},
 		"once in each turn":          {same(""), {"bob", "2", "a", 0, ""}, {"bob", "3", "a", 0, ""}, {"bob", "4", "a", 0, ""}},
+		"once with each tool":        {same(""), same(""), {"bob read_pane", "1", "a", 0, ""}, {"bob get_peer_card", "1", "a", 0, ""}, same("waits"), {"bob read_pane", "1", "a", 0, "waits"}},
 		"two in turn":                {{"a", "1", "", 0, ""}, {"b", "1", "", 0, ""}, {"a", "1", "", 0, ""}, {"b", "1", "", 0, ""}, {"a", "1", "", 0, "waits"}, {"b", "1", "", 0, "waits"}, {"a", "1", "", 0, "waits"}, {"b", "1", "", 0, "ends"}},
 	} {
 		t.Run(what, func(t *testing.T) {
@@ -33,7 +34,8 @@ func TestHowOftenAnAgentLooks(t *testing.T) {
 			for n, one := range all {
 				now = now.Add(one.after)
 				got := ""
-				if wait, ends := l.counts("lead", one.who, runtime.Look{Turn: one.turn, Mark: one.mark}, now); ends {
+				who, with, _ := strings.Cut(one.who, " ")
+				if wait, ends := l.counts("lead", who, with, runtime.Look{Turn: one.turn, Mark: one.mark}, now); ends {
 					got = "ends"
 				} else if wait {
 					got = "waits"
