@@ -115,7 +115,7 @@
   {/each}
   <button type="button" class="by" aria-haspopup="dialog" aria-expanded={open === 'all'} onclick={(e) => show(e, 'all')} data-testid="filter-by">
     {#if !chosen.length}<b>{several || !project.now ? t.every : projectName(project.now)}</b>{/if}
-    {#if chosen.length > inBar.length}<b>+{chosen.length - inBar.length}</b>{/if}
+    {#if chosen.length > inBar.length}<b class="rest">+{chosen.length - inBar.length}</b>{/if}
     <span class:unseen={phone}>{chosen.length ? t.more : t.by(kinds.map((is) => is.label))}</span>
     <Icon name="down" size={16} />
   </button>
@@ -191,6 +191,8 @@
   .phone .by { min-width: var(--size-tap); justify-content: flex-end; }
   .phone .by > b { margin-inline-end: auto; }
   .by b { flex: 0 1 auto; font-weight: var(--w-strong); }
+  .by:has(.rest) { flex: 1 0 auto; }
+  .by .rest { flex: none; }
   .by > span { flex: 0 10 auto; color: var(--soft); }
   .by > :global(.icon) { margin-inline-start: auto; }
   .phone .by > :global(.icon) { margin-inline-start: 0; }

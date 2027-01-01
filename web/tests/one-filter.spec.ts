@@ -126,3 +126,11 @@ test('what is chosen stays while one goes through the pages, and the address say
   await expect(filter(page).getByRole('button', { name: /^Take .* out of the filter$/ })).toHaveCount(0);
   await expect((await opensFilter(page, 'Project')).getByRole('link', { name: 'zither' })).toBeVisible();
 });
+
+test('on a phone the filter says in full how many more things are chosen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await opens(page, '#/library', 'bakery&of=organization');
+  const rest = page.getByTestId('filter-by').getByText('+1');
+  await expect(rest).toBeVisible();
+  expect(await rest.evaluate((b) => b.scrollWidth - b.clientWidth), 'pixels cut off').toBeLessThanOrEqual(0);
+});
