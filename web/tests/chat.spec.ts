@@ -46,8 +46,8 @@ for (const theme of ['light', 'dark']) {
   test(`Talk shows with whom one speaks, and one look tells who said what, ${theme}`, async ({ page }, info) => {
     await page.addInitScript((t) => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); localStorage.setItem('chepherd-theme', t); localStorage.setItem('ws-theme', t); }, theme);
     await open(page);
-    await expect(place(page, 'Chat')).toHaveAttribute('aria-current', 'page');
-    await expect(place(page, 'Chat')).toHaveAccessibleName('Chat Something new'); // from two others, and the open one is read. The number is that of the Inbox
+    await expect(place(page, 'Agents')).toHaveAttribute('aria-current', 'page');
+    await expect(place(page, 'Agents')).toHaveAccessibleName('Agents Something new'); // from two others, and the open one is read. The number is that of the Inbox
     await expect(page.getByRole('heading', { name: 'Tech Lead' })).toBeVisible();
     // Only what the person and this agent wrote each other.
     await expect(messages(page)).toHaveCount(5);

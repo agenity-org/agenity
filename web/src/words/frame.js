@@ -170,7 +170,7 @@ export default {
   withOthers: 'Projects with others',
   openWithOthers: 'Open',
   withOthersWhy: 'Work on one project with other people, each with an Agenity of their own.',
-  agents: (n) => (n === 1 ? '1 agent' : `${n} agents`),
+  manyAgents: (n) => (n === 1 ? '1 agent' : `${n} agents`),
   allProjects: 'All projects',
 
   // More

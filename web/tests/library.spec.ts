@@ -243,7 +243,7 @@ test('where the conversation has no room beside the page, the way back from the 
   await expect(sheet(page)).toHaveCount(0);
   await expect(answer(page).locator('.name').first()).toContainText('The order page');
   // Whoever goes to that conversation later is not led to the message again.
-  await place(page, 'Chat').click();
+  await place(page, 'Agents').click();
   await expect(page.locator('.sought')).toHaveCount(0);
 });
 

@@ -236,7 +236,7 @@ test('without any other agent its terminal is one click away too, and so is the 
   await expect(content(page).getByRole('button', { name: 'New work' })).toBeVisible();
   await card(page).getByRole('link').first().click();
   await expect(work(page)).toContainText('I am Agenity');
-  await page.locator('#content').getByRole('link', { name: 'Team', exact: true }).click();
+  await page.locator('#content').getByRole('link', { name: 'Agents', exact: true }).click();
   await expect(work(page)).toHaveCount(0);
   await expect(content(page).getByRole('heading', { name: 'There is no project yet' })).toBeVisible();
   // When it is not here any more, nobody looks for it.

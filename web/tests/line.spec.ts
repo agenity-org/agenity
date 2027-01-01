@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { expect, test, type Page } from '@playwright/test';
-import { bar, go, newWork, signsOut, tab, tells } from './page';
+import { bar, go, newWork, show, signsOut, tab, tells } from './page';
 import { endAll, notBuilt, program, soon } from './program';
 import { courseOf, nowOf } from './courses';
 import { agent, standIn, type StandIn } from './stand-in';
@@ -228,7 +228,7 @@ test.describe('with the program', () => {
     await expect(team.getByText('ann').first()).toBeVisible(soon);
     await go(page, 'Home');
     await page.waitForTimeout(1000);
-    await go(page, 'Team');
+    await show(page, 'Terminals');
     let reloads = 0;
     page.on('load', () => reloads++);
 
@@ -238,7 +238,7 @@ test.describe('with the program', () => {
       await go(page, 'Home');
       await page.waitForTimeout(600);
       expect(await troubles(page)).toEqual([expect.stringMatching(ONCE)]);
-      await go(page, 'Team');
+      await show(page, 'Terminals');
       await expect(team.getByText('ann').first()).toBeVisible();
     });
     await expect(line(page)).toHaveCount(0, soon);

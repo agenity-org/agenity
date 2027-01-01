@@ -39,7 +39,7 @@ test('what lies over a page says over which one, and each name that is lit is on
 });
 
 test('an address that names no place is none', () => {
-  for (const wrong of ['', '#board', '#/nothing', '#/agents/', '#/watch', '#/ticket', '#/board/7', '#/agents/ann', '#/agents/chat/ann/more', '#/chat', '#/team', '#/room', '#/agent/ann', '#/constructor', '#/toString/x', '#/places/all/x', '#/connectors/x', '#/me/x']) expect(read(wrong), wrong).toBeNull();
+  for (const wrong of ['', '#board', '#/nothing', '#/watch', '#/ticket', '#/board/7', '#/agents/ann', '#/agents/chat/ann/more', '#/chat', '#/team', '#/room', '#/agent/ann', '#/constructor', '#/toString/x', '#/places/all/x', '#/connectors/x', '#/me/x']) expect(read(wrong), wrong).toBeNull();
   expect(read('#/agents/chat/%E0%A4%A')).toEqual(is('agents', 'chat', '%E0%A4%A')); // cut off in the middle of a letter
 });
 
