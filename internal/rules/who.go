@@ -149,18 +149,32 @@ func settles(row map[string]string, order []string, here func(string) bool, befo
 // ofRoles are the parts of the roles in a work, up to one layer: "" is the organization, and with a project that one over it. as
 // is whose own rules in the project do not count.
 func (b *Book) ofRoles(w Work, layers []string, as string) map[string]string {
-	row := maps.Clone(w.shipped)
+	row, heirs := map[string]string{}, b.heirs()
+	for id, part := range w.shipped {
+		if heir, gone := heirs[id]; gone {
+			id = heir
+		}
+		if id != "" {
+			row[id] = mix([]string{row[id], part})
+		}
+	}
 	last := settles(row, slices.Sorted(maps.Keys(row)), func(string) bool { return false }, Person)
 	for _, project := range layers {
-		own := b.ofWork(project, w.ID)
+		own, here := b.ofWork(project, w.ID), map[string]bool{}
 		for id, one := range own {
 			if id == as && project != "" || strings.HasPrefix(id, "@") {
-				delete(own, id)
 				continue
 			}
-			row[id] = one.Value
+			part := one.Value
+			if heir, gone := heirs[id]; gone { // who took over has it, unless a person has said what that one does
+				if _, said := own[heir]; said || heir == "" {
+					continue
+				}
+				id, part = heir, mix([]string{row[heir], part})
+			}
+			row[id], here[id] = part, here[id] || hasLast(one.Value)
 		}
-		last = settles(row, slices.Sorted(maps.Keys(row)), func(id string) bool { return hasLast(own[id].Value) }, last)
+		last = settles(row, slices.Sorted(maps.Keys(row)), func(id string) bool { return here[id] }, last)
 	}
 	return row
 }
@@ -413,10 +427,15 @@ func (b *Book) Back(ctx context.Context, project string, crew Crew, work, id str
 	return b.write(ctx, WhoDoesWhat, project, nil, gone)
 }
 
-// Set is how many cells were set for a project, or with "" for the organization. Those of an agent that is gone do not count.
+// Set is how many cells were set for a project, or with "" for the organization. Those of an agent or a role that is gone do not
+// count.
 func (b *Book) Set(project string, crew Crew) (n int) {
+	heirs := b.heirs()
 	for key := range b.own(WhoDoesWhat, project) {
 		_, id, _ := strings.Cut(key, "/")
+		if _, removed := heirs[id]; removed {
+			continue
+		}
 		if gone, agent := strings.CutPrefix(id, "@"); !agent || slices.ContainsFunc(crew, func(c Column) bool { return c.ID == gone }) {
 			n++
 		}

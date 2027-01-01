@@ -8,6 +8,7 @@ package rules
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -89,12 +90,24 @@ func (b *Book) Projects() []string {
 
 // write sets some rules of one kind and takes others out, all or none. The caller holds turn.
 func (b *Book) write(ctx context.Context, area, project string, set map[string]Rule, gone []string) error {
-	var rows, out []persistence.RuleRow
+	in, out := map[place]Rule{}, []place{}
 	for key, one := range set {
-		rows = append(rows, persistence.RuleRow{Area: area, Project: project, Key: key, Value: one.Value, Was: one.Was, Shipped: one.Shipped, By: one.By, At: one.At})
+		in[place{area, project, key}] = one
 	}
 	for _, key := range gone {
-		out = append(out, persistence.RuleRow{Area: area, Project: project, Key: key})
+		out = append(out, place{area, project, key})
+	}
+	return b.writes(ctx, project, in, out)
+}
+
+// writes is the same for rules of several kinds, all of them of one project or of the organization.
+func (b *Book) writes(ctx context.Context, project string, set map[place]Rule, gone []place) error {
+	var rows, out []persistence.RuleRow
+	for at, one := range set {
+		rows = append(rows, persistence.RuleRow{Area: at.area, Project: at.project, Key: at.key, Value: one.Value, Was: one.Was, Shipped: one.Shipped, By: one.By, At: one.At})
+	}
+	for _, at := range gone {
+		out = append(out, persistence.RuleRow{Area: at.area, Project: at.project, Key: at.key})
 	}
 	if len(rows)+len(out) == 0 {
 		return nil
@@ -103,12 +116,10 @@ func (b *Book) write(ctx context.Context, area, project string, set map[string]R
 		return err
 	}
 	b.mu.Lock()
-	for _, key := range gone {
-		delete(b.all, place{area, project, key})
+	for _, at := range gone {
+		delete(b.all, at)
 	}
-	for key, one := range set {
-		b.all[place{area, project, key}] = one
-	}
+	maps.Copy(b.all, set)
 	b.mu.Unlock()
 	for _, hears := range b.hear {
 		hears(project)

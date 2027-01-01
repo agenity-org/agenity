@@ -183,6 +183,37 @@ func TestWhatTheRulesSayIsWhatTheAgentsHearAndMay(t *testing.T) {
 	}
 }
 
+// What a person changes in a role is what the agents with it read. When it is removed they are who took over.
+func TestTheAgentsHearTheRolesAsTheyAre(t *testing.T) {
+	r := planHouse(t)
+	lead := someLead(t, r)
+	book, err := rules.Open(t.Context(), noRows{})
+	ok(t, err)
+	r.KeepRules(book)
+	if _, _, err := r.SpawnFor(lead, SpawnSpec{Name: "eyes", Team: "x", AgentSlug: "coder", Carries: []string{"code-reviewer"}, StatSheet: AgentStatSheet{ModelTier: "house/small"}}); err != nil {
+		t.Fatal(err)
+	}
+	reads := func(texts ...string) {
+		t.Helper()
+		says(t, renderAgentClaudeMD(r.asItIs(SpawnSpec{Name: "eyes", AgentSlug: "coder"}), nil), texts...)
+	}
+	text, name, what := "You read for the sea.", "Diver", "Dives"
+	ok(t, book.ChangeRole(t.Context(), "", "x", "code-reviewer", rules.ARole{Text: &text}))
+	reads("**Code Reviewer**", text)
+	id, err := book.NewRole(t.Context(), "", "code-reviewer", rules.ARole{Name: &name, What: &what, Text: &name})
+	ok(t, err)
+	if got := r.Carriers("x")["code-reviewer"]; !slices.Equal(got, []string{"eyes"}) || len(r.Carriers("y")) != 0 {
+		t.Errorf("who has it: %v", got)
+	}
+	ok(t, book.RemoveRole(t.Context(), "", "code-reviewer", id, true))
+	reads("**Diver**")
+	if _, _, err := r.SpawnFor(lead, SpawnSpec{Name: "late", Team: "x", AgentSlug: "coder", Carries: []string{"code-reviewer"}, StatSheet: AgentStatSheet{ModelTier: "house/small"}}); err == nil {
+		t.Error("an agent was given a role that there is no more")
+	}
+	ok(t, book.RoleBack(t.Context(), "", "", "code-reviewer", rules.Removed))
+	reads("**Code Reviewer**", text)
+}
+
 // noRows keeps rules for a test.
 type noRows struct{}
 

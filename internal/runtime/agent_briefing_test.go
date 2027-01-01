@@ -58,10 +58,7 @@ func TestABriefingSaysWhatNoModelKnows(t *testing.T) {
 
 // Whoever carries roles reads them, and only they do.
 func TestABriefingHasTheRolesOfTheAgent(t *testing.T) {
-	store, err := roles.NewStore(t.TempDir())
-	ok(t, err)
-	all, err := store.List()
-	ok(t, err)
+	all := roles.Shipped()
 	spec := SpawnSpec{Name: "a", Role: "worker", Team: "t", AgentSlug: "claude-code"}
 	if text := briefingOf(t, spec); strings.Contains(text, "What you answer for") {
 		t.Error("an agent without a role reads about roles")

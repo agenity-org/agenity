@@ -1,29 +1,22 @@
 package roles
 
 import (
-	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestBuiltinSetCount(t *testing.T) {
-	s, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	all, _ := s.List()
-	if len(all) != 11 {
-		t.Fatalf("expected 11 builtin Roles, got %d", len(all))
-	}
-}
-
 func TestBuiltinSetIDs(t *testing.T) {
-	s, _ := NewStore(t.TempDir())
-	all, _ := s.List()
 	want := []string{
 		"product-owner", "architect", "tech-lead", "scrum-master", "finance-manager",
 		"frontend-developer", "backend-developer", "devops-sre",
 		"qa-engineer", "security-engineer", "code-reviewer",
+	}
+	all := Shipped()
+	if len(all) != len(want) {
+		t.Fatalf("expected %d builtin Roles, got %d", len(want), len(all))
 	}
 	for i, w := range want {
 		if all[i].ID != w {
@@ -42,13 +35,11 @@ func TestBuiltinSetIDs(t *testing.T) {
 }
 
 func TestNoBannedVocab(t *testing.T) {
-	s, _ := NewStore(t.TempDir())
-	all, _ := s.List()
 	banned := []string{
 		"stack trio", "stack-trio", "stack_trio",
 		" raci ", "raci ", " raci",
 	}
-	for _, r := range all {
+	for _, r := range Shipped() {
 		body := strings.ToLower(strings.Join([]string{
 			r.ID, r.Name, r.Description, r.PrimaryPrompt,
 			strings.Join(r.DefaultSkills, " "), r.Icon, r.Category,
@@ -64,10 +55,8 @@ func TestNoBannedVocab(t *testing.T) {
 // An agent reads the texts of all roles that it carries, so each is short, and says what it
 // answers for before anything else.
 func TestTheTextsFitBesideEachOther(t *testing.T) {
-	s, _ := NewStore(t.TempDir())
-	all, _ := s.List()
 	sum := 0
-	for _, r := range all {
+	for _, r := range Shipped() {
 		sum += len(r.PrimaryPrompt)
 		if !strings.HasPrefix(r.PrimaryPrompt, "You answer for ") || len(r.PrimaryPrompt) > 700 {
 			t.Errorf("%s (%d characters): %s", r.ID, len(r.PrimaryPrompt), r.PrimaryPrompt)
@@ -81,51 +70,6 @@ func TestTheTextsFitBesideEachOther(t *testing.T) {
 	}
 }
 
-func TestBuiltinsRejectMutation(t *testing.T) {
-	s, _ := NewStore(t.TempDir())
-	if _, err := s.Update("architect", Role{Name: "hacked"}); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("Update builtin should be ErrReadOnly, got %v", err)
-	}
-	if err := s.Delete("scrum-master"); !errors.Is(err, ErrReadOnly) {
-		t.Fatalf("Delete builtin should be ErrReadOnly, got %v", err)
-	}
-}
-
-func TestUserCreateUpdateDelete(t *testing.T) {
-	s, _ := NewStore(t.TempDir())
-	r, err := s.Create(Role{
-		Name:          "Cost Analyst",
-		Description:   "Watches unit economics.",
-		PrimaryPrompt: "You are a Cost Analyst...",
-	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if !strings.HasPrefix(r.ID, "user-") {
-		t.Fatalf("user role ID should start with user-: %s", r.ID)
-	}
-	if r.ReadOnly {
-		t.Fatal("user-created should not be ReadOnly")
-	}
-	upd, err := s.Update(r.ID, Role{Name: "Cost Analyst v2"})
-	if err != nil || upd.Name != "Cost Analyst v2" {
-		t.Fatalf("Update: %v / %+v", err, upd)
-	}
-	if err := s.Delete(r.ID); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := s.Get(r.ID); got != nil {
-		t.Fatal("Delete didn't remove")
-	}
-}
-
-func TestCreateRequiresPrompt(t *testing.T) {
-	s, _ := NewStore(t.TempDir())
-	if _, err := s.Create(Role{Name: "X"}); err == nil {
-		t.Fatal("Create without PrimaryPrompt should fail")
-	}
-}
-
 func TestDefaultSkillsResolveToKnownIDs(t *testing.T) {
 	// Lock the contract: every role's DefaultSkills entry must be a
 	// valid skill ID. This is the cross-package
@@ -136,14 +80,49 @@ func TestDefaultSkillsResolveToKnownIDs(t *testing.T) {
 		"api-design": true, "e2e-testing": true,
 		"token-economy": true,
 	}
-	s, _ := NewStore(t.TempDir())
-	all, _ := s.List()
-	for _, r := range all {
+	for _, r := range Shipped() {
 		for _, sk := range r.DefaultSkills {
 			if !leanSkillIDs[sk] {
 				t.Errorf("role %s references unknown skill %q ",
 					r.ID, sk)
 			}
 		}
+	}
+}
+
+// What persons had set in the folder is read once.
+func TestTheFolderFromBefore(t *testing.T) {
+	dir := t.TempDir()
+	if own, skills, err := Before(dir); err != nil || len(own)+len(skills) != 0 {
+		t.Fatalf("without a folder: %v, %v, %v", own, skills, err)
+	}
+	if err := Taken(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(before(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"user-1.json":                   `{"id":"user-1","name":"Cook","primary_prompt":"You cook.","default_skills":["tdd"]}`,
+		"architect.default_skills.json": `{"default_skills":["planning"]}`,
+		"broken.json":                   `{`,
+		"note.txt":                      `x`,
+	} {
+		if err := os.WriteFile(filepath.Join(before(dir), name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own, skills, err := Before(dir)
+	if err != nil || len(own) != 1 || own[0].Name != "Cook" || len(skills) != 1 || !slices.Equal(skills["architect"], []string{"planning"}) {
+		t.Errorf("there are %+v and %v, %v", own, skills, err)
+	}
+	if err := Taken(dir); err != nil {
+		t.Fatal(err)
+	}
+	if own, skills, err = Before(dir); err != nil || len(own)+len(skills) != 0 {
+		t.Errorf("it is read a second time: %+v and %v, %v", own, skills, err)
+	}
+	if _, err := os.Stat(filepath.Join(before(dir)+".taken", "broken.json")); err != nil {
+		t.Errorf("the files are gone: %v", err)
 	}
 }

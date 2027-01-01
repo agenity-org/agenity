@@ -62,7 +62,6 @@ import (
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
-	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/skills"
@@ -249,9 +248,6 @@ type Server struct {
 	// #194 — Skill Library (10 LEAN builtins + user-defined CRUD).
 	skills *skills.Store
 
-	// #194 — Role catalog (12 builtins + user-defined CRUD).
-	roles *roles.Store
-
 	// #198 — Operator Canon (Layer 1 of the 3-layer agent context).
 	canon *canon.Store
 
@@ -331,10 +327,6 @@ func New(rt *runtime.Runtime) *Server {
 		// #194 — Skill Library.
 		if sk, err := skills.NewStore(rt.StateDir()); err == nil {
 			s.skills = sk
-		}
-		// #194 — Role catalog.
-		if r, err := roles.NewStore(rt.StateDir()); err == nil {
-			s.roles = r
 		}
 		// #198 — Operator Canon.
 		if c, err := canon.NewStore(rt.StateDir()); err == nil {
@@ -492,12 +484,12 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/skills", s.skillsRoot)
 	mux.HandleFunc("/api/v1/skills/", s.skillByID)
 	// #194 — Role catalog
-	mux.HandleFunc("/api/v1/roles", s.rolesRoot)
+	mux.HandleFunc("GET /api/v1/roles", s.listRoles)
 	mux.HandleFunc("GET /api/v1/economy", func(w http.ResponseWriter, r *http.Request) {
 		who := s.who(r.Context())
 		writeJSON(w, http.StatusOK, s.rt.Economy(s.rt.ReachOfPerson(who), &runtime.Order{Person: who}))
 	})
-	mux.HandleFunc("/api/v1/roles/", s.roleByID)
+	mux.HandleFunc("GET /api/v1/roles/{id}", s.oneRole)
 	// #198 — Operator Canon (Layer 1 of 3-layer agent context)
 	mux.HandleFunc("/api/v1/canon", s.canonRoot)
 	// v0.9.3 #225 row C1 — federated peer registry view (read-only cache

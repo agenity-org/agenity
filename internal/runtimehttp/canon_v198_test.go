@@ -5,15 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/canon"
-	"github.com/agenity-org/agenity/internal/roles"
 )
 
-// newTestServerWithCanon builds a minimal Server with just canon +
-// roles wired (no runtime, no vault) so the HTTP routes can be
+// newTestServerWithCanon builds a minimal Server with just canon
+// wired (no runtime, no vault) so the HTTP routes can be
 // exercised in isolation without a full chepherd boot.
 func newTestServerWithCanon(t *testing.T) *Server {
 	t.Helper()
@@ -22,11 +20,7 @@ func newTestServerWithCanon(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := roles.NewStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &Server{canon: c, roles: r}
+	return &Server{canon: c}
 }
 
 func TestCanonRoot_GetReturnsBlankBeforeFirstPut(t *testing.T) {
@@ -125,66 +119,5 @@ func TestCanonRoot_RejectsBadJSON(t *testing.T) {
 	s.canonRoot(rr, req)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("bad json: status %d, want 400", rr.Code)
-	}
-}
-
-func TestRolesRoot_ListReturnsTheBuiltins(t *testing.T) {
-	s := newTestServerWithCanon(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/roles", nil)
-	rr := httptest.NewRecorder()
-	s.rolesRoot(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status %d", rr.Code)
-	}
-	var got []roles.Role
-	_ = json.Unmarshal(rr.Body.Bytes(), &got)
-	if len(got) != 11 {
-		t.Fatalf("expected 11 builtin roles, got %d", len(got))
-	}
-}
-
-func TestRoleByID_BuiltinUpdateRejected(t *testing.T) {
-	s := newTestServerWithCanon(t)
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/roles/architect",
-		bytes.NewBufferString(`{"name":"hacked"}`))
-	rr := httptest.NewRecorder()
-	s.roleByID(rr, req)
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("PUT on builtin: status %d, want 405", rr.Code)
-	}
-}
-
-func TestRoleByID_GetBuiltin(t *testing.T) {
-	s := newTestServerWithCanon(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/roles/code-reviewer", nil)
-	rr := httptest.NewRecorder()
-	s.roleByID(rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("GET builtin: status %d", rr.Code)
-	}
-	var got roles.Role
-	_ = json.Unmarshal(rr.Body.Bytes(), &got)
-	if got.ID != "code-reviewer" {
-		t.Fatalf("id = %q, want code-reviewer", got.ID)
-	}
-	if !strings.HasPrefix(got.PrimaryPrompt, "You answer for") {
-		t.Errorf("its text: %q", got.PrimaryPrompt)
-	}
-}
-
-func TestRolesRoot_CreateUserRole(t *testing.T) {
-	s := newTestServerWithCanon(t)
-	body := `{"name":"Cost Analyst","primary_prompt":"You watch unit economics."}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/roles",
-		bytes.NewBufferString(body))
-	rr := httptest.NewRecorder()
-	s.rolesRoot(rr, req)
-	if rr.Code != http.StatusCreated {
-		t.Fatalf("POST user role: status %d body=%s", rr.Code, rr.Body.String())
-	}
-	var got roles.Role
-	_ = json.Unmarshal(rr.Body.Bytes(), &got)
-	if !strings.HasPrefix(got.ID, "user-") {
-		t.Fatalf("user role ID should start with user-: %q", got.ID)
 	}
 }

@@ -6,20 +6,32 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/agenity-org/agenity/internal/roles"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/rules"
 )
 
 // A person gives an agent its roles. What it may do follows from them: only a person makes one
 // that leads others.
 func TestWhatAnAgentMayDoFollowsFromItsRoles(t *testing.T) {
 	h := newHousehold(t)
+	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "agenity.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	book, err := rules.Open(t.Context(), store.Rules())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.rt.KeepRules(book)
 	made := func(name string) string {
 		t.Helper()
-		role, err := h.person.roles.Create(roles.Role{Name: name, PrimaryPrompt: "x"})
+		x := "x"
+		id, err := book.NewRole(t.Context(), "", "", rules.ARole{Name: &name, What: &x, Text: &x})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return role.ID
+		return id
 	}
 	path := made("UI/UX") // that is no name for a file or a role in a team
 	starts := func(name, role string, ids []string) int {

@@ -23,6 +23,7 @@ import (
 const whoDoesWhatAt = "/api/v1/rules/who-does-what"
 
 func (s *Server) rulesRoutes(mux router) {
+	s.rolesRoutes(mux)
 	mux.HandleFunc("GET "+whoDoesWhatAt, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.whoDoesWhat(r.Context(), r.URL.Query().Get("project")))
 	})
@@ -43,7 +44,12 @@ type aboutWho struct{ Project, Work, Who, Part, Last string }
 
 func (s *Server) changesRules(w http.ResponseWriter, r *http.Request, do func(context.Context, *rules.Book, aboutWho) error) {
 	var a aboutWho
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&a); err != nil {
+	s.changesRule(w, r, &a, &a.Project, func(ctx context.Context, book *rules.Book) error { return do(ctx, book, a) }, func() any { return s.whoDoesWhat(r.Context(), a.Project) })
+}
+
+// changesRule reads into a what a person wants, does it, and answers with how it is then. project is the one in a, "" for all.
+func (s *Server) changesRule(w http.ResponseWriter, r *http.Request, a any, project *string, do func(context.Context, *rules.Book) error, says func() any) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(a); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "This cannot be read."})
 		return
 	}
@@ -52,7 +58,7 @@ func (s *Server) changesRules(w http.ResponseWriter, r *http.Request, do func(co
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "This Agenity keeps no rules."})
 		return
 	}
-	if a.Project != "" && !s.rt.Exists(a.Project) { // else its rules would wait for the next one of this name
+	if *project != "" && !s.rt.Exists(*project) { // else its rules would wait for the next one of this name
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no such project."})
 		return
 	}
@@ -60,15 +66,39 @@ func (s *Server) changesRules(w http.ResponseWriter, r *http.Request, do func(co
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
 	defer cancel()
 	var no rules.Refusal
-	switch err := do(ctx, book, a); {
+	switch err := do(ctx, book); {
 	case errors.As(err, &no):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": no.Error()})
 	case err != nil:
-		fmt.Fprintf(os.Stderr, "http: who does what: %v\n", err)
+		fmt.Fprintf(os.Stderr, "http: a rule: %v\n", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("This could not be written down.", err)})
 	default:
-		writeJSON(w, http.StatusOK, s.whoDoesWhat(r.Context(), a.Project))
+		writeJSON(w, http.StatusOK, says())
 	}
+}
+
+// mayRule says whether the person may change the rules of a project, or with "" those for all.
+func (s *Server) mayRule(ctx context.Context, project string) bool {
+	if s.rt.Rules() == nil {
+		return false
+	}
+	if project == "" {
+		return s.rightHere(ctx).Has(rights.ChangeInstallation)
+	}
+	return s.right(ctx, project).Has(rights.ChangeProject)
+}
+
+// ruleFile is how the copy of a rule stands in the repository of a project. Without a project there is none.
+func (s *Server) ruleFile(project, path string) *ruleFile {
+	if project == "" || s.RuleFiles == nil {
+		return nil
+	}
+	is := s.RuleFiles.Of(project, path)
+	file := &ruleFile{Path: is.Path, Waits: is.Waits, Why: is.Why}
+	if !is.At.IsZero() {
+		file.At = &is.At
+	}
+	return file
 }
 
 type ruleColumn struct {
@@ -145,18 +175,7 @@ func (s *Server) whoDoesWhat(ctx context.Context, project string) whoDoesWhat {
 		}
 		all.Rows = append(all.Rows, row)
 	}
-	all.May = s.rightHere(ctx).Has(rights.ChangeInstallation)
-	if project != "" {
-		all.May = s.right(ctx, project).Has(rights.ChangeProject)
-		if s.RuleFiles != nil {
-			is := s.RuleFiles.Of(project)
-			all.File = &ruleFile{Path: is.Path, Waits: is.Waits, Why: is.Why}
-			if !is.At.IsZero() {
-				all.File.At = &is.At
-			}
-		}
-	}
-	all.May = all.May && book != nil
+	all.May, all.File = s.mayRule(ctx, project), s.ruleFile(project, rules.WhoFile)
 	return all
 }
 

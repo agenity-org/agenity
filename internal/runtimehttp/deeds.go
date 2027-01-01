@@ -133,9 +133,10 @@ var deeds = map[string]deed{
 	"PUT /api/v1/runtime/global-md":               {kind: history.OfSettings, says: "has changed what all agents are told"},
 	"PUT /api/v1/canon":                           {kind: history.OfSettings, says: "has changed what all agents are told"},
 	"POST /api/v1/canon/rollback":                 {kind: history.OfSettings, says: "has set back what all agents are told"},
-	"POST /api/v1/roles":                          {kind: history.OfSettings, says: "has made the role {name}", other: "has made a role"},
-	"PUT /api/v1/roles/{it}":                      {kind: history.OfSettings, says: "has changed the role {it}"},
-	"DELETE /api/v1/roles/{it}":                   {kind: history.OfSettings, says: "has removed the role {it}"},
+	"POST " + rolesAt:                             {kind: history.OfSettings, says: "has made the role {it}", named: newRoleSays},
+	"PUT " + rolesAt:                              {kind: history.OfSettings, says: "has changed the role {it}", named: roleSaysChange, first: true},
+	"POST " + rolesAt + "/back":                   {kind: history.OfSettings, says: "{it}", named: roleSaysBack, first: true},
+	"POST " + rolesAt + "/remove":                 {kind: history.OfSettings, says: "has removed the role {it}", named: roleSaysGone, first: true},
 	"POST /api/v1/skills":                         {kind: history.OfSettings, says: "has added the skill {name}", other: "has added a skill"},
 	"POST /api/v1/skills/import":                  {kind: history.OfSettings, says: "has taken skills in"},
 	"PATCH /api/v1/skills/{it}":                   {kind: history.OfSettings, says: "has changed the skill {it}"},
@@ -414,6 +415,8 @@ func (s *Server) valuesOf(route string, r *http.Request, body bool) func(string)
 				switch v.(type) {
 				case string, float64, bool:
 					values[strings.ToLower(name)] = fmt.Sprint(v)
+				case []any: // also when there is none in it, it was said
+					values[strings.ToLower(name)] = fmt.Sprintln(v.([]any)...)
 				}
 			}
 		}
