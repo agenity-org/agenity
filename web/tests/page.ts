@@ -24,7 +24,7 @@ export async function go(page: Page, name: string) {
   await page.getByTestId('more').getByRole('link', { name: new RegExp(`^${name}\\b`) }).click();
 }
 /** Whose things a page of the library shows: 'Mine', 'Projects', 'Organization'. */
-export const whose = (page: Page, name: string) => page.getByRole('group', { name: 'Whose it is' }).getByRole('link', { name, exact: true });
+export const whose = (page: Page, name: string) => chooses(page, 'Whose', name);
 /** A tab of the page. */
 export const tab = (page: Page, name: string) => page.locator('#content').getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}( \\d+)?$`) });
 

@@ -20,7 +20,8 @@ where none was used yet, the ones with a star.
 
 **2. A page hands in its kinds, and nothing else.** `offers(() => [kind, ...])` in `web/src/lib/filter.svelte.js`: a name, its options with how many there are of
 each, and what it says where nothing is chosen. The order of a list and words to look for are kinds too. The filter draws them, writes what is chosen into the
-address, and takes them away with the page. No page has a field, a list or chips of its own for this.
+address, and takes them away with the page. No page has a field, a list or chips of its own for this. Whose a thing of the Library is, "Mine", "Projects" or
+"Organization", is a kind too, for all of its parts.
 
 **3. The address holds it.** `?project=shop&kind=bug#/board/backlog` shows the same to whoever opens it. The project stays when the page changes. The kinds of a page
 belong to it, and are there again when one comes back to it with the same project.

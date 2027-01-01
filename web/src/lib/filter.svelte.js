@@ -10,7 +10,7 @@ let given = $state.raw([]), single = $state.raw([]);
  * What a page has to choose from, as long as it is there: offers(() => [kind, ...]). A kind:
  *   id         its name in the address
  *   label      "Kind"
- *   options    [{ id, label, count }]; count is how many there are of it
+ *   options    [{ id, label, count, title }]; count is how many there are of it, title what it means
  *   every      what it says where nothing is chosen: "Every kind"
  *   usual      the option that holds where nothing is chosen, '' without one
  *   value      what is chosen, where the address alone does not say it
@@ -18,6 +18,8 @@ let given = $state.raw([]), single = $state.raw([]);
  *   ofProject  its options are those of one project, so what is chosen goes with that project
  *   order      it says in which order things stand, and not which ones
  *   word       one writes it: it has no options, and its label says where the words are looked for
+ *   first      it stands before the others: it is of the whole page, and they are of the part that is open
+ *   linked     the links of the page carry it, so it does not come back by itself
  */
 export function offers(kinds) {
   $effect(() => {
@@ -25,7 +27,7 @@ export function offers(kinds) {
     untrack(() => { given = [...given, mine]; });
     return () => { given = given.filter((one) => one !== mine); };
   });
-  $effect(() => comesBack(kinds().map((kind) => kind.id)));
+  $effect(() => comesBack(kinds().filter((kind) => !kind.linked).map((kind) => kind.id)));
 }
 
 /** The page that is open is about one project, also while none is chosen: aboutOne(() => tab === 'code'). Then the filter says which one. */
@@ -47,7 +49,7 @@ function whole(kind) {
     take: (id) => (kind.onchange ? kind.onchange(id) : sift({ [kind.id]: id === usual ? '' : id })),
   };
 }
-const all = $derived(given.flatMap((one) => one.kinds).map(whole));
+const all = $derived(given.flatMap((one) => one.kinds).map(whole).sort((a, b) => !!b.first - !!a.first));
 
 export const filter = {
   /** The kinds of the page that is open. */

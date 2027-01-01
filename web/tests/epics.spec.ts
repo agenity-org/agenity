@@ -322,6 +322,7 @@ test('the sprint: what it has kept of its promise, what the last ones brought, a
   await past.first().getByRole('button').click();
   await expect(sheet(page)).toContainText('The sprint from 08:00 to 12:00');
   await page.keyboard.press('Escape');
+  expect((await now.getByRole('button', { name: 'How long' }).boundingBox())!.height, 'as high as what points at it').toBe((page.viewportSize()!.width < 720) ? 44 : 34);
   await now.getByRole('button', { name: 'How long' }).click();
   await expect(sheet(page)).toContainText('How long is a sprint?');
 });

@@ -80,18 +80,22 @@ test('one looks for it by its name, its kind and its program, and the address ho
 test('mine, of the projects, of the organization: each has its own, and the chosen project is asked for', async ({ page }) => {
   is.has.push(made('art-blog', 'The first words of the blog', 'document', [version(1, [{ name: 'words.md', content: 'Hello.' }], { at: '2026-03-01T09:00:00Z' })], { team: 'blog' }));
   await begins(page);
-  await expect(whose(page, 'Projects')).toHaveAttribute('title', 'Everybody in the project sees it, and its agents read it.');
+  await expect(chosen(page, 'of'), 'it is of the projects, and that needs no word').toHaveCount(0);
   await expect(tiles(page)).toHaveCount(7);
   await expect(tile(page, 'The first words of the blog')).toContainText('blog');
-  await whose(page, 'Mine').click();
-  await expect(whose(page, 'Mine')).toHaveAttribute('title', 'Only you see it.');
+  const all = await opensFilter(page, 'Whose'), level = (name: string) => all.getByRole('button', { name, exact: true });
+  await expect(level('Projects')).toHaveAttribute('title', 'Everybody in the project sees it, and its agents read it.');
+  await expect(level('Projects')).toHaveAttribute('aria-pressed', 'true');
+  await expect(level('Mine')).toHaveAttribute('title', 'Only you see it.');
+  await level('Mine').click();
+  await expect(chosen(page, 'of')).toContainText('Mine');
   await expect(tiles(page).locator('b')).toHaveText(['What I say at the opening']);
   await expect(page.locator('#content').getByRole('navigation', { name: 'Library' }).getByRole('link')).toHaveText(['Artifacts', 'Memory']);
-  await whose(page, 'Organization').click();
+  await whose(page, 'Organization');
   await expect(page).toHaveURL(/\?of=organization#\/library/);
   await expect(tiles(page).locator('b')).toHaveText(['How an order goes through the shop']);
   await page.reload();
-  await expect(whose(page, 'Organization')).toHaveAttribute('aria-current', /page|true/);
+  await expect(chosen(page, 'of')).toContainText('Organization');
   await page.goto(api.url + '/app/?project=blog#/library');
   await expect(tiles(page).locator('b')).toHaveText(['The first words of the blog']);
   expect(is.asked.at(-1)).toContain('team=blog');

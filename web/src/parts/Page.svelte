@@ -44,7 +44,6 @@
   .says { color: var(--soft); font-size: var(--small); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-inline-start: auto; }
   .line { flex: 1 1 100%; order: 1; min-width: 0; } /* the tabs are as wide as their words, on a line of their own */
-  .actions:has(> :global(.tabs)) { flex: 1 1 11rem; flex-wrap: nowrap; min-width: 0; } /* a choice that slides stays beside the title */
   .body { min-width: 0; min-height: 0; }
   @media (pointer: fine) and (min-width: 720px) { header { --size-tab: calc(var(--size-mouse) - 6px); } }
   @container page (min-width: 760px) {
@@ -52,7 +51,7 @@
     h1:has(~ .line) { flex: none; max-width: 24rem; }
     .says { flex: none; }
     .line { flex: 0 1 auto; order: 0; }
-    .actions, .actions:has(> :global(.tabs)) { flex: none; flex-wrap: nowrap; }
+    .actions { flex: none; flex-wrap: nowrap; }
   }
   @media (min-width: 1100px) {
     .body:has(> :global(.side)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--size-beside)); align-items: start; gap: var(--s5); }

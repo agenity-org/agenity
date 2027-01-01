@@ -100,7 +100,7 @@
   </li>
 {/snippet}
 {#snippet option(of, o)}
-  <li><button type="button" aria-pressed={o.id === of.value} onclick={() => takes({ of, o })}><span>{o.label}</span>{#if o.count !== undefined}<small>{say(o.count)}</small>{/if}{#if o.id === of.value}<Icon name="check" size={18} />{/if}</button></li>
+  <li><button type="button" title={o.title} aria-pressed={o.id === of.value} onclick={() => takes({ of, o })}><span>{o.label}</span>{#if o.count !== undefined}<small>{say(o.count)}</small>{/if}{#if o.id === of.value}<Icon name="check" size={18} />{/if}</button></li>
 {/snippet}
 
 <div class="filter" class:phone role="group" aria-label={t.name} bind:clientWidth={room} data-testid="filter">

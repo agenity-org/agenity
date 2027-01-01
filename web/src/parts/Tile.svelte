@@ -34,7 +34,7 @@
   .mark { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--round-s); background: var(--tint); }
   .words { min-width: 0; display: grid; gap: 2px; }
   .top:has(> .act) { align-items: center; }
-  .act { flex: none; margin: -10px 0 -10px auto; }
+  .act { --size-tap: var(--size-hand); flex: none; margin-block: calc((24px - var(--size-hand)) / 2); margin-inline-start: auto; } /* the title keeps its height */
   .more { color: var(--soft); font-size: var(--small); }
   .state { display: inline-flex; align-items: center; gap: var(--s1); color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); }
   .good { color: var(--good); }

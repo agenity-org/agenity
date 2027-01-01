@@ -1,16 +1,15 @@
 <!--
-  LibraryPage: what agents make, and what is known (docs/adr/0068). At the right one says whose it is: one's own, that of the projects, or the
-  organization's. Below stand the parts that this level has. What was asked, what stands in the middle of the map and which source lies open are in the
+  LibraryPage: what agents make, and what is known (docs/adr/0068). Whose it is, one's own, that of the projects or the organization's, is a kind of
+  the filter at the top (docs/adr/0074). Beside the title stand the parts that this level has. What was asked, what stands in the middle of the map and which source lies open are in the
   address (`map`, `document`, `own`), so an answer can be sent and gone back to.
 -->
 <script>
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Page from '../../parts/Page.svelte';
-  import Tabs from '../../parts/Tabs.svelte';
   import { LEVELS, PARTS, usual } from '../../lib/artifacts.svelte.js';
-  import { aboutOne } from '../../lib/filter.svelte.js';
-  import { away, go, here, open, to } from '../../lib/here.svelte.js';
+  import { aboutOne, offers } from '../../lib/filter.svelte.js';
+  import { away, go, here, open, sift, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { project as now } from '../../lib/project.svelte.js';
   import { w } from '../../words/index.js';
@@ -31,7 +30,10 @@
   /** An address says whose it is only where that is not what everybody expects. */
   const at = (l, p) => to('library', p, '', { of: l === usual(p) ? '' : l });
   const parts = $derived(PARTS[level].map((p) => ({ id: p, label: t.tabs[p], href: at(level, p) })));
-  const levels = $derived(Object.keys(LEVELS).map((l) => ({ id: l, label: t.level[l], title: t.sees[l], href: at(l, PARTS[l].includes(is) ? is : 'artifacts') })));
+  const levels = Object.keys(LEVELS).map((l) => ({ id: l, label: t.level[l], title: t.sees[l] }));
+  /** Where that level has the same part one stays on it, with all else that is chosen. */
+  const choose = (l) => (here.place === 'library' && PARTS[l].includes(is) ? sift({ of: l === usual(is) ? '' : l }) : go(at(l, PARTS[l].includes(is) ? is : 'artifacts')));
+  offers(() => (is === 'artifacts' && id ? [] : [{ id: 'of', label: t.levels, usual: 'project', value: level, options: levels, onchange: choose, first: true, linked: true }]));
   const own = $derived(here.place === 'own' ? here.what : '');
   const ofOne = $derived(level === 'project' && is !== 'artifacts'); // it is about one repository, also when all projects are chosen
   aboutOne(() => ofOne);
@@ -39,7 +41,6 @@
 </script>
 
 {#snippet actions()}
-  <Tabs label={t.levels} tabs={levels} value={level} choice />
   {#if is === 'artifacts'}<Button quiet sign="question" label={t.comes} onclick={() => (comes = true)} />{/if}
 {/snippet}
 
