@@ -99,9 +99,9 @@
 {@render bad(no)}
 {#if !one}{@render bad(trouble)}{/if}
 <div>
-  <div class="life" role="group" aria-label={s.life} data-testid="life">
+  <div class="life" class:short={one} role="group" aria-label={s.life} data-testid="life">
     {#each lives as { state, n } (state)}
-      {#if state === 'use'}<span class="step">{s.steps.more[0]} {@render number('more')} {s.steps.more[1]}</span>{:else if s.steps[state]}<span class="step why">{s.steps[state]}</span>{/if}
+      {#if state === 'use'}<span class="step"><span class="only">{s.states.use}: </span>{s.steps.more[0]} {@render number('more')} {s.steps.more[1]}</span>{:else if s.steps[state]}<span class="step why">{s.steps[state]}</span>{/if}
       <span class="chip {state}">{#if n !== null}<b>{n}</b>{' '}{/if}{s.states[state]}</span>
     {/each}
   </div>
@@ -200,8 +200,11 @@
   small .use, .chip.use { color: var(--good); }
   small .tried, .chip.tried { color: var(--warn); }
   small b { font-weight: var(--w-strong); }
-  .step { color: var(--soft); font-size: var(--small); }
-  .n { width: 3.75rem; height: auto; min-height: var(--size-tap); padding: 0 var(--s1); border: 0; border-block-end: 2px solid var(--soft); background: none; color: var(--ink); font: inherit; font-size: 1rem; font-weight: var(--w-strong); text-align: center; }
+  .step { color: var(--soft); font-size: var(--small); white-space: nowrap; }
+  .short .why, .only { display: none; }
+  .n { box-sizing: border-box; width: 3rem; height: 2.125rem; margin: 0; padding: 0; border: 1px solid var(--soft); border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 1rem; font-weight: var(--w-strong); text-align: center; appearance: textfield; }
+  .n::-webkit-inner-spin-button, .n::-webkit-outer-spin-button { margin: 0; appearance: none; }
+  @media (max-width: 719px), (pointer: coarse) { .n { height: var(--size-tap); } }
   .n.set { border-color: var(--warn); }
   .one { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   .one table { border-collapse: collapse; }
@@ -211,10 +214,11 @@
   h3 { margin: 0; font-size: 1.0625rem; }
   pre { margin: 0; padding: var(--s3); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tint); }
   @media (max-width: 959px) { .wide, .beside { --first: 9.5rem; } .wide thead th:not(:first-child) { min-width: 4.25rem; } }
+  @media (max-width: 1199px) { .why { display: none; } }
   @media (max-width: 719px) {
+    .only { display: inline; }
     .life { flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s1); }
     .chip { padding-inline: var(--s2); font-size: var(--small); }
     .step { order: 1; flex: 1 0 100%; }
-    .step.why { display: none; }
   }
 </style>
