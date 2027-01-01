@@ -424,7 +424,7 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 	d.about.Used = d.about.Used.Plus(more)
 	at, known := b.at[d.id]
 	if !known && len(d.tickets) > 0 {
-		at.ticket = cmp.Or(d.about.Ticket.Number, d.tickets[len(d.tickets)-1].Number)
+		at.ticket = d.worksNowAt().Number
 	}
 	what := ledger.Build
 	only := func(role string) bool { return len(is.Carries) == 1 && is.Carries[0] == role }

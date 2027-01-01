@@ -96,6 +96,20 @@ func (d *desired) numbered(number int) (t Ticket, has bool) {
 	return d.tickets[i], true
 }
 
+// worksNowAt is the ticket that the use of an agent is for when nobody has said at what it works: the one of its conversation as long as it has
+// that, or the newest one that does not wait for a conversation of its own.
+func (d *desired) worksNowAt() (t Ticket) {
+	for _, one := range d.tickets {
+		if one == d.about.Ticket {
+			return one
+		}
+		if !d.about.waitsFor(one) {
+			t = one
+		}
+	}
+	return t
+}
+
 // ─── which ticket, and when ──────────────────────────────────────
 
 // beginsLocked is whether an agent gets new conversations at all. Agenity itself, one that answers others and whoever has agents below it know

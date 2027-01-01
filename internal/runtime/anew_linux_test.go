@@ -671,6 +671,28 @@ func TestAnUpdateInTheMiddleOfATicket(t *testing.T) {
 	}
 }
 
+// For which ticket the use of an agent counts when nobody has said at what it works.
+func TestForWhichTicketItsUseIs(t *testing.T) {
+	one := func(n int) Ticket { return Ticket{thePage, n} }
+	for what, c := range map[string]struct {
+		has   []Ticket
+		about about
+		want  int
+	}{
+		"none":                             {nil, about{}, 0},
+		"nobody knows its conversation":    {[]Ticket{one(8), one(9)}, about{}, 9},
+		"that of its conversation":         {[]Ticket{one(8), one(9)}, about{Ticket: one(8)}, 8},
+		"somebody else has that one":       {[]Ticket{one(8), one(9)}, about{Ticket: one(5)}, 9},
+		"the newest waits":                 {[]Ticket{one(8), one(9)}, about{Ticket: one(8), Next: []nextOne{{Ticket: one(9)}}}, 8},
+		"it talked, and its first waits":   {[]Ticket{one(9)}, about{Next: []nextOne{{Ticket: one(9)}}}, 0},
+		"it begins anew for the same once": {[]Ticket{one(8)}, about{Ticket: one(8), Next: []nextOne{{Ticket: one(8)}}}, 8},
+	} {
+		if got := (&desired{tickets: c.has, about: c.about}).worksNowAt().Number; got != c.want {
+			t.Errorf("%s: it is for #%d and not for #%d", what, got, c.want)
+		}
+	}
+}
+
 // What an agent uses stands at the ticket for which it was used, and once: until its old conversation has ended at that one, and then at the next.
 func TestTheTokensOfTwoConversations(t *testing.T) {
 	h := newAnewHouse(t)
