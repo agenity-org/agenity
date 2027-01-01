@@ -722,6 +722,8 @@ and nobody proves a ticket by them.
   says which tickets have used three and five times what is usual, and `internal/board/costly.go` asks it when tokens are counted and notes in the log who has heard it.
 - An agent begins a new conversation for every ticket ([adr/0071](adr/0071-a-ticket-begins-a-new-conversation.md)). `internal/runtime/anew.go` says when, changes the row of the agent in one step, and holds the messages that
   come after the page; the loop of the shifts drives it. `internal/mcpserver/page.go` writes the page. The old conversation is the way back until the new one works.
+- Whoever gave an agent work hears how it ends, and a look at it meanwhile waits for something new ([adr/0073](adr/0073-nobody-pays-for-waiting.md)). `internal/runtime/nobody_waits.go` keeps in the row of each agent who hears
+  of it and what it is to hear itself, and the loop that tells agents to go on brings it. `internal/mcpserver/looks.go` counts the looks at others, for each turn in memory, and ends a turn that only looks.
 - What an agent did is a row of steps, one form for every program ([adr/0069](adr/0069-what-an-agent-did-stays.md)). `internal/history` makes them from the file of Claude Code, from the conversations that Agenity keeps of the
   others, from the runs of automations and from the messages of kagent; it knows no route and no page. `internal/runtime/steps.go` reads what is new, each second while somebody looks and each minute else, and once more before an
   agent goes. `GET /api/v1/history` finds the finished ones, `/history/{id}` is one of them or one at work, `/steps/stream` says each new step. `GET /api/v1/records` puts together who did what: tickets from the ledger, and what
