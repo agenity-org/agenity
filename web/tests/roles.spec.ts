@@ -91,7 +91,7 @@ test('a role that came with Agenity is changed, and goes back to what it was', a
   await button(page, 'Save').click();
   await expect(page.getByRole('button', { name: '2 changed' })).toBeVisible();
   await button(page, 'Back to what it was: What its agents are told').click();
-  await expect(one(page).getByLabel('What its agents are told')).toHaveValue('Write the failing test first, then try to break it.');
+  await expect(one(page).getByRole('textbox', { name: 'What its agents are told' })).toHaveValue('Write the failing test first, then try to break it.');
   await page.getByRole('button', { name: '1 changed' }).click();
   const list = page.getByRole('dialog', { name: 'What was changed here' });
   await expect(list.getByRole('listitem')).toHaveText([/QA Engineer: Test first.*Does not come with it.*Without the change: Comes with it.*Ada/s]);
@@ -156,8 +156,9 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const the
   api.of.roles.gone = { architect: 'tech-lead' };
   const check = async (name: string) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}: the page itself does not slide`).toBeLessThanOrEqual(width);
-    expect(await paleTexts(page, (await page.locator('dialog[open]').count()) ? 'dialog[open]' : '[data-testid="rules"]'), name).toEqual([]);
-    if (width < 720) expect(await tooSmall(page.locator((await page.locator('dialog[open]').count()) ? 'dialog[open]' : '[data-testid="rules"]')), name).toEqual([]);
+    const over = await page.locator('dialog[open]').count();
+    expect(await paleTexts(page, over ? 'dialog[open]' : '[data-testid="rules"]'), name).toEqual([]);
+    if (width < 720) expect(await tooSmall(page.locator(over ? 'dialog[open]' : '[data-testid="rules"]').last()), name).toEqual([]);
     await page.screenshot({ path: info.outputPath(`${name}-${width}-${theme}.png`), animations: 'disabled' });
   };
   await open(page, '#/rules/roles', { width, height, theme });

@@ -25,8 +25,8 @@ setInterval(async () => {
 console.log('ready');
 `;
 
-test('who merges is who the person says, for the real agents and after a new start', async ({ page }) => {
-  test.setTimeout(150_000);
+/** The real program with one kind of agent, the one above. */
+function begins() {
   const register = join(dir, 'register');
   mkdirSync(register);
   writeFileSync(join(dir, 'coder'), CODER(dir));
@@ -34,7 +34,12 @@ test('who merges is who the person says, for the real agents and after a new sta
   writeFileSync(join(dir, 'key'), 'made-up\n');
   writeFileSync(join(register, 'coder.yaml'), `version: agenity.org/v1\nkind: program\nid: coder\nname: Coder\nspeaks: [openai-chat]\nany_source: true\ncommand: {binary: ${join(dir, 'coder')}}\n`);
   writeFileSync(join(register, 'house.yaml'), `version: agenity.org/v1\nkind: provider\nid: house\nname: Our models\naccount: house\nkey_file: ${join(dir, 'key')}\noffers: {openai-chat: "http://127.0.0.1:9/v1"}\nmodels: [{id: big, name: Big, price: {in: 1, out: 2}}]\n`);
-  const a = await program('none', { AGENITY_REGISTER_DIR: register });
+  return program('none', { AGENITY_REGISTER_DIR: register });
+}
+
+test('who merges is who the person says, for the real agents and after a new start', async ({ page }) => {
+  test.setTimeout(150_000);
+  const a = await begins();
   for (const more of [{ name: 'lead', goal: 'A shop for our bread' }, { name: 'eyes', roles: ['code-reviewer'] }]) {
     const r = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ team: 'shop', agent: 'coder', cwd: a.work, stat_sheet: { model_tier: 'house/big' }, ...more }) });
     expect(r.status, await r.text()).toBe(201);
@@ -71,4 +76,39 @@ test('who merges is who the person says, for the real agents and after a new sta
   await page.reload();
   await expect(cell('eyes')).toHaveAccessibleName('Merge it, eyes: Does it and has the last word, changed', soon);
   await expect(cell('Tech Lead')).toHaveAccessibleName('Merge it, Tech Lead: Is asked before, changed');
+});
+
+test('a role that a person makes is there for the real agents, and after a new start', async ({ page }) => {
+  test.setTimeout(150_000);
+  const a = await begins();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+  await page.goto(`http://localhost:${a.port}/app/#/rules/roles`);
+  const row = (name: string) => page.getByTestId('roles').getByRole('row', { name: new RegExp(`^${name}`) }), role = page.getByTestId('role');
+  await row('QA Engineer').getByRole('link').click({ timeout: 30_000 });
+  await role.getByRole('button', { name: 'Copy', exact: true }).click();
+  const makes = page.getByRole('dialog', { name: 'New role' });
+  await makes.getByLabel('Name').fill('Tester of the till');
+  await makes.getByRole('button', { name: 'Make it' }).click();
+  await expect(row('Tester of the till')).toBeVisible(soon);
+  await role.getByLabel('Answers for').fill('That the till counts right');
+  await role.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(row('Tester of the till')).toContainText('That the till counts right', soon);
+  const id = decodeURIComponent(new URL(page.url()).hash.split('/').pop()!);
+
+  const r = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ team: 'shop', agent: 'coder', cwd: a.work, stat_sheet: { model_tier: 'house/big' }, name: 'eyes', roles: [id] }) });
+  expect(r.status, await r.text()).toBe(201);
+  await a.restart('SIGTERM');
+  await page.goto(`http://localhost:${a.port}/app/?project=shop#/rules/roles`);
+  await expect(row('Tester of the till')).toContainText('eyes', soon);
+
+  // An agent has it, so somebody takes over.
+  await page.goto(`http://localhost:${a.port}/app/#/rules/roles/${encodeURIComponent(id)}`);
+  await role.getByRole('button', { name: 'Remove', exact: true }).click({ timeout: 30_000 });
+  const asks = page.getByRole('dialog', { name: 'Who takes over?' });
+  await asks.getByLabel('Takes over').selectOption('QA Engineer');
+  await asks.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(row('Tester of the till')).toHaveCount(0, soon);
+  await page.goto(`http://localhost:${a.port}/app/?project=shop#/rules/roles`);
+  await expect(row('QA Engineer')).toContainText('eyes', soon);
 });
