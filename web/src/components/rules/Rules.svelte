@@ -60,10 +60,10 @@
     const mine = ++turn, from = at;
     try { const got = await ask(from); if (mine === turn) { has = { at: from, is: got }; trouble = ''; } } catch (why) { if (mine === turn) trouble = why.message; }
   }
-  // Again when an agent of the project comes, goes or gets another role.
+  // Again on another tab, and when an agent of the project comes, goes or gets another role.
   const signs = $derived(project ? live.sessions.filter((s) => s.team === project).map((s) => [s.name, s.exited, ...(s.carries || [])].join()).join('|') : '');
   $effect(() => {
-    void signs;
+    void signs; void shows;
     const now = at;
     untrack(() => {
       if (now !== shown) { trouble = no = said = ''; lists = making = null; shown = now; }

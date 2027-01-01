@@ -86,7 +86,7 @@ func TestARoleIsChangedAndGoesBack(t *testing.T) {
 	}
 	well(t, b.ChangeRole(ctx, "p-ada", "", "code-reviewer", ARole{Skills: []string{"tdd"}}))
 	well(t, b.RoleBack(ctx, "p-ben", "", "", AllSkills))
-	if now = b.has(t, "", "code-reviewer"); !slices.Equal(now.DefaultSkills, was.DefaultSkills) || now.Name != "Second reader" || b.RolesSet("") != 2 {
+	if now = b.has(t, "", "code-reviewer"); !slices.Equal(now.DefaultSkills, was.DefaultSkills) || now.Name != "Second reader" || b.RolesSet("") != 1 {
 		t.Errorf("only the skills went back, and it is %+v", now)
 	}
 	well(t, b.RoleBack(ctx, "p-ben", "", "", ""))

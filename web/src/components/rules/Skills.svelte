@@ -77,7 +77,7 @@
 {@render bad(no)}
 {#if !one}{@render bad(trouble)}{/if}
 <div>
-  <div class="wide">
+  <div class="wide" class:beside={one}>
     <table aria-label={t.tabs.skills} aria-busy={busy} bind:this={grid} data-testid="skills">
       <thead>
         <tr>
@@ -146,6 +146,7 @@
   .soft, small { color: var(--soft); font-size: var(--small); }
   small { display: block; font-weight: var(--w-text); }
   .wide { position: relative; width: fit-content; max-width: 100%; overflow-x: auto; scroll-padding-inline-start: var(--first); --first: 17rem; }
+  .beside { --first: 14rem; }
   .wide table { border-collapse: separate; border-spacing: 0; }
   .wide th, .wide td { padding: 0; border-block-end: 1px solid var(--line); text-align: center; }
   .wide th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; box-sizing: border-box; width: var(--first); min-width: var(--first); padding-inline-end: var(--s3); background: var(--ground); text-align: start; }
@@ -168,5 +169,5 @@
   .one :is(th, td):not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; }
   h3 { margin: 0; font-size: 1.0625rem; }
   pre { margin: 0; padding: var(--s3); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tint); }
-  @media (max-width: 959px) { .wide { --first: 9.5rem; } .wide thead th:not(:first-child) { min-width: 4.25rem; } }
+  @media (max-width: 959px) { .wide, .beside { --first: 9.5rem; } .wide thead th:not(:first-child) { min-width: 4.25rem; } }
 </style>
