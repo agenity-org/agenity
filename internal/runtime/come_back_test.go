@@ -60,6 +60,7 @@ var quickPace = pace{
 	steady: time.Minute, quiet: 40 * time.Millisecond, settle: 4 * time.Second,
 	pauses: []time.Duration{20 * time.Millisecond}, memory: 20 * time.Millisecond, grows: 20 * time.Millisecond, grace: 20 * time.Millisecond,
 	apart: 10 * time.Millisecond, team: 20 * time.Second, again: time.Minute,
+	calm: time.Hour, late: time.Hour, // what an agent hears of others is in nobody_waits_linux_test.go
 }
 
 func newPlace(t *testing.T) *place {

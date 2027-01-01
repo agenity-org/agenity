@@ -41,6 +41,7 @@ import (
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/buildings"
+	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/history"
@@ -482,10 +483,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.OnSent(daemonDeliverer.SentSince)
 	rt.OnStartedAgain(daemonDeliverer.SendMissed)
 	var mcpSrv *mcpserver.Server
+	var rounds *delivery.Rounds
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Message: daemonDeliverer.Message, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn,
 		Once: daemonDeliverer.TellOnce, Page: func(ctx context.Context, name string, t runtime.Ticket, back string) string {
 			return mcpSrv.Page(ctx, name, t, back)
-		}})
+		}, Tries: func(name string) bool { return rounds != nil && rounds.TriesNow(name) }})
 	rt.TalkOverACP(runtime.Spoken{
 		Log:   store.Conversations(),
 		Again: daemonDeliverer.Again,
@@ -504,7 +506,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("the clusters that call this Agenity: %w", err)
 	}
 	clusters.Takes(buildings.ForAgents, func(c net.Conn) { _ = far.Serve(c) })
-	rounds := openRounds(rt, daemonDeliverer.TellToGoOn, clusters.Buildings, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
+	rounds = openRounds(rt, daemonDeliverer.TellToGoOn, clusters.Buildings, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
 	if rounds != nil {
 		mcpSrv.Rounds, mcpSrv.Tries = rounds, rounds
 		clusters.Takes(buildings.ForBoxes, rounds.Serve)

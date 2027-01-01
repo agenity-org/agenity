@@ -66,7 +66,8 @@ func (h *anewHouse) tells() {
 		about, _ := json.Marshal(d.about)
 		work, _ := json.Marshal(d.work)
 		took, _ := json.Marshal(d.took)
-		h.t.Logf("%s is %q, %q, %q, about %s, work %s, took %s", d.spec.Name, d.state, d.lastError, d.quiet, about, work, took)
+		promise, _ := json.Marshal(d.promise)
+		h.t.Logf("%s is %q, %q, %q, about %s, work %s, promise %s, took %s", d.spec.Name, d.state, d.lastError, d.quiet, about, work, promise, took)
 	}
 }
 

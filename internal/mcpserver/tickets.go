@@ -306,6 +306,9 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	begins := a.Column == board.Columns[1].ID
 	give := func() error {
 		err := s.giveTicket(a.Agent, ticket)
+		if err == nil {
+			s.rt.GaveWork(w.Caller, a.Agent)
+		}
 		if err == nil && begins {
 			works = s.rt.By(a.Agent)
 		}

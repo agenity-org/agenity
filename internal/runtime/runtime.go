@@ -2916,6 +2916,7 @@ func (r *Runtime) RemoveNow(by Doer, name string, anyway bool) error {
 	}
 	if d != nil && err == nil && notSaved == nil {
 		r.did(by, "agent_removed", fmt.Sprintf("agent %q was removed and does not come back", name), map[string]any{"name": name, "team": was.Team})
+		r.isEnded(d, by, "has taken it away")
 	}
 	if notSaved != nil {
 		notSaved = fmt.Errorf("it comes back at the next start, because %w. Remove it once more when Agenity can write again", notSaved)

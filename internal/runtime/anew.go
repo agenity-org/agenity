@@ -128,8 +128,10 @@ func (r *Runtime) beginsLocked(d *desired) (does, only bool) {
 // talksWithPersonLocked is whether a person talks with an agent now.
 func (r *Runtime) talksWithPersonLocked(d *desired, now time.Time) bool {
 	last := d.about.Person
-	if s := r.sessions[r.byName[d.spec.Name]]; s != nil && s.LastOperatorWrite().After(last) {
-		last = s.LastOperatorWrite()
+	if s := r.sessions[r.byName[d.spec.Name]]; s != nil {
+		if at := s.LastOperatorWrite(); at.After(last) && !at.Equal(d.pressed) {
+			last = at
+		}
 	}
 	return d.wish.Owes || !last.IsZero() && now.Sub(last) < talksFor
 }
@@ -269,6 +271,9 @@ func (r *Runtime) nobodyWaitsFor(t Ticket) {
 // isInLocked notes that an agent has handed a ticket in.
 func (r *Runtime) isInLocked(d *desired, t Ticket) {
 	a := &d.about
+	if d.promise.Asked == t {
+		d.promise.Asked, d.promise.Times = Ticket{}, 0
+	}
 	switch {
 	case a.Ticket == t && !a.In:
 		a.In = true
@@ -367,6 +372,7 @@ func (r *Runtime) keepsForNew(to, from, message string) bool {
 	}
 	if d.waitsOn = waits; !waits {
 		d.about.Waits = newest(append(slices.Clone(d.about.Waits), message), mostUnread)
+		r.wroteLocked(from, d)
 		_ = r.saveLocked(d)
 	}
 	return true
@@ -581,7 +587,7 @@ func (r *Runtime) anewLocked(d *desired, b nextOne, old, page string, now time.T
 	d.before = d.before[:min(len(d.before), mostBefore)]
 	d.forgetsTalkLocked()
 	d.conversation, d.start, d.took, d.work = "", "", t, work{}
-	d.about = about{Ticket: b.Ticket, Next: slices.Clone(a.Next[1:]), Waits: newest(waits, mostUnread)}
+	d.about, d.promise = about{Ticket: b.Ticket, Next: slices.Clone(a.Next[1:]), Waits: newest(waits, mostUnread)}, d.promise.anew(now)
 	d.startsOverLocked()
 	r.books.mu.Lock()
 	if delete(r.books.at, d.id); b.Said != "" {

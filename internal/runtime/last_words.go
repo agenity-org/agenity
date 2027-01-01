@@ -162,6 +162,10 @@ func (r *Runtime) endsTurn(by Caller, last saidLast) bool {
 	d := r.desired[by.ID]
 	if d != nil && !last.goesOn {
 		d.over = time.Now()
+		if words != "" && (d.promise.Gave != "" || len(d.promise.Hear) > 0) {
+			d.promise.Words = cutTo(words, lastOfTurn)
+			_ = r.saveLocked(d)
+		}
 	}
 	// For the person there is one lead: neither the one before it nor the next one speaks to them.
 	if d == nil || !d.spec.itself && (d.led != "" || d.took != nil && r.desired[d.took.From] != nil) {

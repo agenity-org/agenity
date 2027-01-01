@@ -73,7 +73,7 @@ func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back s
 	if issue.Proven != "" {
 		head += "\n**Proven when:** " + issue.Proven + "\n"
 	}
-	head += fmt.Sprintf("\nWhen it is done, commit it, push your branch and hand the ticket in: `agenity.write_ticket` with number %d and column uat. Until then nobody looks at it, and no other ticket comes to you.\n", t.Number)
+	head += "\n" + runtime.HandIn(t.Number) + "\n"
 	text := strings.TrimSpace(board.Signature.ReplaceAllString(board.WithProvenWhen(issue.Text, ""), ""))
 	after := ""
 	if !now {
