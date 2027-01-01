@@ -52,6 +52,10 @@ func (s *Server) changesRules(w http.ResponseWriter, r *http.Request, do func(co
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "This Agenity keeps no rules."})
 		return
 	}
+	if a.Project != "" && !s.rt.Exists(a.Project) { // else its rules would wait for the next one of this name
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no such project."})
+		return
+	}
 	// It is not cut off when the page goes away: then the page and the agents would know different rules.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
 	defer cancel()
@@ -178,6 +182,9 @@ func theCell(s *Server, _ *http.Request, of func(string) string) string {
 		return "all of who does what" + where + " to what it was"
 	}
 	row := s.rt.Rules().Of(project, crew, work)
+	if row.Work.ID == "" {
+		return ""
+	}
 	called := func(id string) string {
 		if id == rules.Person {
 			return "the person"

@@ -247,9 +247,12 @@ func (b *Book) Rows(project string, crew Crew) (all []Row) {
 	return all
 }
 
-// Of is one of them.
+// Of is one of them. One that there is not has no cells.
 func (b *Book) Of(project string, crew Crew, work string) Row {
-	w, _ := workOf(work)
+	w, is := workOf(work)
+	if !is {
+		return Row{}
+	}
 	return b.row(project, crew, w)
 }
 
