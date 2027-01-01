@@ -720,6 +720,8 @@ and nobody proves a ticket by them.
 - After three red rounds in a row a ticket stands still until somebody decides how it goes on ([adr/0070](adr/0070-a-ticket-does-not-go-round-in-circles.md)). `internal/delivery/circle.go` counts them for each ticket, in the state
   of the rounds, and `GoesOn` there is the only way out but a green round: `agenity.write_ticket` (`go_on`, or another agent), a move of the person on the Board, their answer in the Inbox (`cmd/brake.go`). `internal/ledger/costly.go`
   says which tickets have used three and five times what is usual, and `internal/board/costly.go` asks it when tokens are counted and notes in the log who has heard it.
+- An agent begins a new conversation for every ticket ([adr/0071](adr/0071-a-ticket-begins-a-new-conversation.md)). `internal/runtime/anew.go` says when, changes the row of the agent in one step, and holds the messages that
+  come after the page; the loop of the shifts drives it. `internal/mcpserver/page.go` writes the page. The old conversation is the way back until the new one works.
 - What an agent did is a row of steps, one form for every program ([adr/0069](adr/0069-what-an-agent-did-stays.md)). `internal/history` makes them from the file of Claude Code, from the conversations that Agenity keeps of the
   others, from the runs of automations and from the messages of kagent; it knows no route and no page. `internal/runtime/steps.go` reads what is new, each second while somebody looks and each minute else, and once more before an
   agent goes. `GET /api/v1/history` finds the finished ones, `/history/{id}` is one of them or one at work, `/steps/stream` says each new step. `GET /api/v1/records` puts together who did what: tickets from the ledger, and what

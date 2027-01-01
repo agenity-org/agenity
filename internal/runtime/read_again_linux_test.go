@@ -12,7 +12,7 @@ import (
 )
 
 // How much an agent has read when it begins with its second and its fifth ticket: its program gives its model all of its conversation at each step.
-// At each ticket it says 4000 words, about 40,000 characters, and each page here is as long as one may be.
+// At each ticket it says 4000 words, about 35,000 characters, and each page here is as long as one may be. docs/adr/0071 has the numbers.
 func TestWhatANextTicketReadsAgain(t *testing.T) {
 	h := newSpokenHouse(t)
 	h.page = func(string, Ticket, string) string { return strings.Repeat("A page. ", 2000) }
