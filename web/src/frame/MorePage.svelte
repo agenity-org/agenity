@@ -1,5 +1,5 @@
-<!-- MorePage: on a phone all that has no name in the bar, in one list: the Library, the projects, the organization, and the person's own pages.
-     The terminals are one tap away in Team, and not here too. -->
+<!-- MorePage: on a phone all that has no name in the bar, in one list: the projects, the organization, and the person's own pages.
+     The agents are one tap away in the bar, and not here too. -->
 <script>
   import Icon from '../components/Icon.svelte';
   import Page from '../parts/Page.svelte';
@@ -10,7 +10,7 @@
   import { newWork } from './does.svelte.js';
   import OwnPages from './OwnPages.svelte';
   const f = w.frame;
-  const WORK = $derived([['library', 'library', f.library], ['projects', 'project', f.projects], ...(project.all.length > 1 ? [['waits', 'reload', f.waits]] : []), ['room', 'room', f.room]]);
+  const WORK = $derived([['projects', 'project', f.projects], ...(project.all.length > 1 ? [['waits', 'reload', f.waits]] : [])]);
   const ORGANIZATION = [['people', 'person', f.people], ['connectors', 'plug', f.connectors], ['places', 'cluster', f.places], ['rules', 'settings', f.rules], ['records', 'records', f.records]];
 </script>
 

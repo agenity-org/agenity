@@ -17,10 +17,10 @@
 
 <aside aria-label={w.frame.conversation}>
   {#if chat}
-    {#key chat.name}<Conversation {chat} session={live.shown.find((s) => s.name === chat.name)} helpers={helpersOf(chat, chats(), live.shown)} back={many} elsewhere={chats().some((c) => c.unread && c !== chat)} corner={close} begins={false} onback={() => go(to('chat'))} onwork={showAgent} />{/key}
+    {#key chat.name}<Conversation {chat} session={live.shown.find((s) => s.name === chat.name)} helpers={helpersOf(chat, chats(), live.shown)} back={many} elsewhere={chats().some((c) => c.unread && c !== chat)} corner={close} begins={false} onback={() => go(to('agents'))} onwork={showAgent} />{/key}
   {:else}
     {@render close()}
-    {#if chats()}<p>{w.frame.nobodyToTalk}</p>{#if chats().length}<p><Button quiet href={to('chat', '', '', { project: '' })}>{w.frame.allTalks}</Button></p>{/if}
+    {#if chats()}<p>{w.frame.nobodyToTalk}</p>{#if chats().length}<p><Button quiet href={to('agents', '', '', { project: '' })}>{w.frame.allTalks}</Button></p>{/if}
     {:else}<div class="pad"><Waiting what={w.frame.the.conversation} /></div>{/if}
   {/if}
 </aside>

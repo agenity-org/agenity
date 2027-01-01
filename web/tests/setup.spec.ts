@@ -64,13 +64,13 @@ for (const [width, height] of [[390, 480], [1280, 480]]) {
     let n = 0; // another address each time, so that the page begins anew
     isNew();
     await open(page);
-    for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
+    for (const at of ['#/', '#/team', '#/watch/mine', '#/talk']) {
       await page.goto(`${api.url}/app/?load=${++n}${at}`);
       await reaches(setup(page).getByRole('button', { name: /^Voice/ }), `the first steps at ${at}`);
     }
     api.isNew = false;
     api.providers = [ada];
-    for (const at of ['#/', '#/team', '#/watch', '#/talk']) {
+    for (const at of ['#/', '#/team', '#/watch/mine', '#/talk']) {
       await page.goto(`${api.url}/app/?load=${++n}${at}`);
       await reaches(lead(page).getByRole('button', { name: 'Send' }), `new work at ${at}`);
     }

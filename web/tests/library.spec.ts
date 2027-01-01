@@ -233,7 +233,7 @@ test('where the conversation has no room beside the page, the way back from the 
   const asked = page.url();
   await answer(page).locator('.text').first().click();
   await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
-  await expect(page).toHaveURL(/#\/chat\/lead$/);
+  await expect(page).toHaveURL(/#\/agents\/chat\/lead$/);
   await expect(sheet(page)).toHaveCount(0);
   await expect(library(page)).toHaveCount(0);
   await expect(inChat(page)).toBeInViewport();
@@ -243,7 +243,7 @@ test('where the conversation has no room beside the page, the way back from the 
   await expect(sheet(page)).toHaveCount(0);
   await expect(answer(page).locator('.name').first()).toContainText('The order page');
   // Whoever goes to that conversation later is not led to the message again.
-  await place(page, 'Chat').click();
+  await place(page, 'Agents').click();
   await expect(page.locator('.sought')).toHaveCount(0);
 });
 

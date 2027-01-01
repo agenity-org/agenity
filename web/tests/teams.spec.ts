@@ -3,7 +3,7 @@
 // one asked it for, and every agent can be seen.
 import { test, expect, type Page } from '@playwright/test';
 import { addAgent, sheet } from './start';
-import { show } from './page';
+import { ofProject, show } from './page';
 import { agenity, endAll, notBuilt, soon, type Agenity } from './program';
 
 test.skip(notBuilt, 'the program is not built');
@@ -19,33 +19,34 @@ async function opens(page: Page, a: Agenity) {
   await page.goto(at(a) + '/app/#agents');
   await expect(page.locator('.xterm-rows').first()).toBeVisible(soon);
 }
-const chosen = (page: Page) => page.getByTestId('team-picker');
-const teamsInTalk = (page: Page) => chosen(page).locator('option').evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value));
+/** The Team room, which says of which project it is. */
+const room = (page: Page) => page.getByTestId('team-transcript');
 const picks = (page: Page, label: string) => page.getByRole('menuitem', { name: label, exact: true }).click();
 
-test('Talk stays on the team that the person chose last', async ({ page }) => {
+test('the Team room stays with the project that the person chose last', async ({ page }) => {
   const a = await agenity('none');
   await call(a, 'POST', 'teams', { name: 'empty', topology: 'hub' });
   await joins(a, 'ann', 'solo');
+  await joins(a, 'tim', 'trio');
   await opens(page, a);
   await show(page, 'Team room');
-  await expect(chosen(page), 'a project comes before the agents without one').toHaveValue('solo');
-  for (const team of ['default', 'solo']) {
-    await chosen(page).selectOption(team);
+  await expect(room(page), 'a project comes before the agents without one').toHaveAttribute('data-team', 'solo');
+  for (const team of ['trio', 'solo']) {
+    await ofProject(page, team);
     await show(page, 'Agents');
-    await expect(chosen(page)).toHaveCount(0);
+    await expect(room(page)).toHaveCount(0);
     await show(page, 'Team room');
-    await expect(chosen(page)).toHaveValue(team);
+    await expect(room(page)).toHaveAttribute('data-team', team);
     await page.reload();
     await show(page, 'Team room');
-    await expect(chosen(page)).toHaveValue(team);
+    await expect(room(page)).toHaveAttribute('data-team', team);
   }
   // It is gone: the first team that has agents, and not the empty one.
   await call(a, 'DELETE', 'sessions/ann');
   await call(a, 'DELETE', 'teams/solo');
   await page.reload();
   await show(page, 'Team room');
-  await expect(chosen(page)).toHaveValue('default');
+  await expect(room(page)).toHaveAttribute('data-team', 'trio');
 });
 
 test('a team is deleted with its agents, after one question that says so', async ({ page }) => {
@@ -75,7 +76,7 @@ test('a team is deleted with its agents, after one question that says so', async
   await expect(row('solo')).toHaveCount(0);
   expect(await a.names()).toEqual(['mine']);
   await show(page, 'Team room');
-  await expect.poll(() => teamsInTalk(page)).toEqual(['default']);
+  await expect(room(page)).toHaveAttribute('data-team', 'default');
 });
 
 test('an agent is added to the team one asked it for', async ({ page }) => {
@@ -127,8 +128,8 @@ test('Talk says who gets the message before it is sent', async ({ page }) => {
   await joins(a, 'ann', 'solo');
   await joins(a, 'bob', 'solo');
   await opens(page, a);
+  await ofProject(page, 'solo');
   await show(page, 'Team room');
-  await chosen(page).selectOption('solo');
   const compose = page.getByTestId('transcript-compose'), to = page.getByTestId('goes-to');
   await compose.fill('@everyone hello');
   await expect(to).toHaveText('→ @ann, @bob');

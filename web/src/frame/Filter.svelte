@@ -32,9 +32,9 @@
   const inWords = (name) => (waitsIn(name) ? f.waitsIn(projectName(name), waitsIn(name)) : undefined);
   /** The same page for another project, and what else is chosen stays. Where a page is about one project only, all of them are at Home. */
   function leadsTo(name) {
-    const { place, what } = here.under;
+    const { place, what, part } = here.under;
     if (!name && one) return to('home', '', '', { project: '' });
-    if (place === 'agent') return to('team', '', '', { project: name });
+    if (place === 'agents' && part && !['room', 'list'].includes(what)) return to('agents', what === 'terminal' ? what : '', '', { ...filter.stays, project: name }); // another project has other agents
     return to(place, page.tabs ? what : '', '', { ...filter.stays, project: name });
   }
   const projects = $derived({ id: PROJECT, label: f.project, value: now, usual: '', chosen: !!now, says: now && projectName(now), options: project.all.map((id) => ({ id, label: projectName(id) })), take: (name) => go(leadsTo(name)) });

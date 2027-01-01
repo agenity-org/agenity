@@ -37,7 +37,7 @@ export const closeAsking = () => { asking = null; };
 export function showMenu(label, x, y, items) { menu = { label, x, y, items }; }
 
 /** The screen of an agent. */
-export const showAgent = (name) => go(to('agent', name));
+export const showAgent = (name) => go(to('agents', 'terminal', name));
 export const newWork = () => open(to('new'));
 /** A ticket: its sheet lies over where one is. It says only what is now, so at an earlier moment the board of that moment shows the card. */
 export function showTicket(project, number, { title = '', agent = '' } = {}) {
@@ -103,7 +103,7 @@ export function agentMenu(name, x, y) {
     else lifecycleOf(name, kind);
   };
   showMenu(name, x, y, [
-    ...(here.under.place === 'team' ? [{ label: w.frame.watch, onpick: () => showAgent(name) }] : []), // elsewhere its terminal is in front already
+    ...(here.under.place === 'watch' || (here.tab === 'terminal' && here.under.part === name) ? [] : [{ label: w.frame.watch, onpick: () => showAgent(name) }]), // there its terminal is in front already
     { label: a.goOnWith, disabled: !canContinue(s), onpick: () => askOnto(name) },
     ...lifecycle(s).map((it) => ({ ...it, onpick: () => pick(it.kind) })),
     { label: a.settings, onpick: () => agentSettings(name) },

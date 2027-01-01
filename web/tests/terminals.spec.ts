@@ -33,22 +33,21 @@ test('the terminals are those of the project that is chosen, and the program has
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
   await page.setViewportSize({ width: 2400, height: 1400 }); // room for three
   const shows = (...names: string[]) => expect.poll(() => page.locator('.term-pane').evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.agent).sort())).toEqual(names);
-  await page.goto(`${api.url}/app/#/watch`);
+  await page.goto(`${api.url}/app/#/watch/mine`);
   await shows('ann', 'ben', 'rita');
-  await page.goto(`${api.url}/app/?project=reader#/watch`);
+  await page.goto(`${api.url}/app/?project=reader#/watch/mine`);
   await shows('rita');
-  await page.goto(`${api.url}/app/?project=shop#/watch`);
+  await page.goto(`${api.url}/app/?project=shop#/watch/mine`);
   await shows('ann', 'ben');
   // On a phone "Terminals" is a terminal, not one more list of the agents. The list is a tap away.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${api.url}/app/?project=shop#/team/agents`);
-  await page.goto(`${api.url}/app/?project=shop#/watch`);
+  await page.goto(`${api.url}/app/?project=shop#/watch/mine`);
   await expect(page.locator('.term-pane')).toHaveCount(1);
   await page.getByRole('tab', { name: 'Agents' }).click();
   await expect(page.locator('.term-pane')).toHaveCount(0);
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto(`${api.url}/app/#/agent/ann`);
-  await page.locator('#content').getByRole('link', { name: 'About' }).or(page.locator('#content').getByRole('tab', { name: 'About' })).or(page.locator('#content').getByRole('button', { name: 'About' })).first().click();
+  await page.goto(`${api.url}/app/#/agents/record/ann`);
   await expect(page.locator('.inspector .fact').filter({ hasText: 'Program' })).toHaveText(/Program\s*Claude Code/);
   await api.close();
 });

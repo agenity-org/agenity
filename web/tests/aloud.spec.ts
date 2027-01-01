@@ -148,7 +148,7 @@ test("the conversation goes on while the person looks at another tab, and at ano
   await ends(page);
   await show(page, 'Chat');
   await expect(state(page)).toHaveText(/^Listening/);
-  await page.getByTestId("chat-row").filter({ hasText: "No messages yet" }).click();
+  await page.locator('[data-testid="chat-row"][data-agent="mia"]').click();
   await expect(button(page), "it can go on with the other one").toHaveAccessibleName("Speak with your lead");
   await expect(page.getByTestId("conversation")).toContainText("You are speaking with the lead of shop.");
   expect(await listening(page)).toBe(1);

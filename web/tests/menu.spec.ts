@@ -30,9 +30,9 @@ const lit = (page: Page) => bar(page).locator('[aria-current="page"]');
 const head = (page: Page) => content(page).getByRole('heading', { level: 1 });
 /** What stands over a page. Home says what it answers, and of one project its name. */
 const titled = (name: string, project = '') => (name === 'Home' ? project || 'How the work stands' : name);
-const PAGES = ['Home', 'Inbox', 'Chat', 'Board', 'Team', 'Library'], ORGANIZATION = ['People', 'Connectors', 'Places', 'Rules', 'Records'];
+const PAGES = ['Home', 'Inbox', 'Agents', 'Board', 'Library'], ORGANIZATION = ['People', 'Connectors', 'Places', 'Rules', 'Records'];
 
-test('the menu has six pages and the five of the organization, and each opens with one tap and says what it is for', async ({ page }) => {
+test('the menu has five pages and the five of the organization, and each opens with one tap and says what it is for', async ({ page }) => {
   await open(page);
   await expect(bar(page).getByRole('link')).toHaveText(['Agenity', ...PAGES, ...ORGANIZATION]);
   await expect(bar(page).getByRole('group', { name: 'Your organization' }).getByRole('link')).toHaveText(ORGANIZATION);
@@ -40,7 +40,6 @@ test('the menu has six pages and the five of the organization, and each opens wi
     await go(page, name);
     await expect(lit(page)).toHaveText(name);
     await expect(page).toHaveTitle(new RegExp(`${name}.* · Agenity$`));
-    if (name === 'Chat') continue; // its list and its conversation have heads of their own
     await expect(head(page), name).toHaveText(titled(name));
     await expect(content(page).getByRole('heading', { level: 1 }), 'one page has one head').toHaveCount(1);
   }
@@ -52,7 +51,7 @@ test('the way back and a reload lead where one was, and the keys go through the 
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('board-page')).toBeVisible();
   await page.keyboard.press('Tab');
-  await expect(place(page, 'Team')).toBeFocused();
+  await expect(place(page, 'Library')).toBeFocused();
   await page.reload();
   await expect(page.getByTestId('board-page')).toBeVisible();
   await page.goBack();
@@ -67,10 +66,10 @@ test('Home has its tabs, and no page has a menu inside of it', async ({ page }) 
     await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
     expect(new URL(page.url()).hash).toBe(address);
   }
-  for (const to of ['#/', '#/people', '#/connectors', '#/places', '#/rules', '#/records', '#/me', '#/me/appearance', '#/board?', '#/team', '#/library']) {
+  for (const to of ['#/', '#/people', '#/connectors', '#/places', '#/rules', '#/records', '#/me', '#/me/appearance', '#/board?', '#/agents', '#/agents/terminal', '#/library']) {
     await page.goto(`${api.url}/app/${to}`);
     await expect(head(page)).toBeVisible();
-    expect(await content(page).getByRole('navigation').count(), `rows of tabs at ${to}`).toBeLessThanOrEqual(to === '#/library' ? 2 : 1); // there one also says whose it is
+    expect(await content(page).getByRole('navigation').count(), `rows of tabs at ${to}`).toBeLessThanOrEqual(['#/library', '#/agents'].includes(to) ? 2 : 1); // there one also says whose it is, and who the agents are
   }
 });
 
@@ -121,7 +120,7 @@ test('the projects with a star stand first in the filter, and a star is seen at 
 test('a project stays chosen from page to page, and All leads to all of them', async ({ page }) => {
   await open(page);
   await ofProject(page, 'shop');
-  for (const name of ['Board', 'Team', 'Library', 'People', 'Connectors', 'Places', 'Records', 'Home']) {
+  for (const name of ['Board', 'Agents', 'Library', 'People', 'Connectors', 'Places', 'Records', 'Home']) {
     await go(page, name);
     expect(new URL(page.url()).searchParams.get('project'), name).toBe('shop');
     await expect(chosen(page), name).toHaveText('shop');
@@ -187,12 +186,12 @@ test('the field at the bottom says with whom one speaks, and what one sends goes
   expect(await at(page), 'the page stays').toBe('board');
   await expect(field(page), 'the conversation has a field of its own').toHaveCount(0);
   await expect.poll(() => api.sent.map((m) => m.body).join()).toContain('How far is the shop?');
-  await go(page, 'Team');
+  await go(page, 'Library');
   await expect(beside(page), 'it goes along from page to page').toBeVisible();
   await beside(page).getByRole('button', { name: 'Close the conversation' }).click();
   await expect(beside(page)).toHaveCount(0);
   await expect(field(page)).toBeVisible();
-  for (const name of ['Chat', 'Inbox']) { await go(page, name); await expect(field(page), name).toHaveCount(0); }
+  for (const name of ['Agents', 'Inbox']) { await go(page, name); await expect(field(page), name).toHaveCount(0); }
 });
 
 test('the field says of which project the Tech Lead is, unless it is the one at the top', async ({ page }) => {
@@ -220,7 +219,7 @@ test('the Team room says the day and the time as a chat does', async ({ page }) 
   const said = (body: string, days: number) => ({ id: `m${days}`, author: 'shop-lead', delivered: ['ben'], body, created_at: new Date(new Date().setHours(9, 5, 0, 0) - days * 86_400_000).toISOString(), team: 'shop' });
   api.messages = [said('Please try the page', 1), said('It works on a phone too', 0)];
   await open(page, '?project=shop#/room');
-  const room = page.locator('.room');
+  const room = page.getByTestId('team-transcript');
   await expect(room).toContainText('It works on a phone too');
   await expect(room.getByText('Today', { exact: true })).toBeVisible();
   await expect(room.getByText('Yesterday', { exact: true })).toBeVisible();
@@ -231,32 +230,31 @@ test('the Team room says the day and the time as a chat does', async ({ page }) 
 test('what is begun in the field is still there when the conversation opens', async ({ page }) => {
   await open(page);
   await field(page).getByRole('textbox').fill('Half a sentence');
-  await go(page, 'Chat');
+  await go(page, 'Agents');
   await expect(content(page).getByRole('textbox', { name: /^Message to/ })).toHaveValue('Half a sentence');
 });
 
 test('on a phone five pages and More are below, and everything else is one tap behind More', async ({ page }) => {
   await open(page, '#/', { width: 390, height: 780 });
-  await expect(bar(page).getByRole('link')).toHaveText(['Home', 'Inbox', 'Chat', 'Board', 'Team', 'More']);
-  for (const name of ['Inbox', 'Board', 'Team', 'Home']) { await go(page, name); await expect(lit(page)).toHaveText(name); await expect(head(page)).toHaveText(titled(name, 'shop')); }
-  for (const name of ['Library', ...ORGANIZATION]) {
+  await expect(bar(page).getByRole('link')).toHaveText(['Home', 'Inbox', 'Agents', 'Board', 'Library', 'More']);
+  for (const name of ['Inbox', 'Board', 'Library', 'Home']) { await go(page, name); await expect(lit(page)).toHaveText(name); await expect(head(page)).toHaveText(titled(name, 'shop')); }
+  for (const name of ORGANIZATION) {
     await go(page, name);
     await expect(head(page)).toHaveText(name);
     await expect(lit(page)).toHaveText('More');
     await place(page, 'More').click();
   }
-  // The terminals are a switch of the page Team, and stand there alone.
-  await expect(page.getByTestId('more').getByRole('link', { name: /^(Projects|Library|Team room)/ })).toHaveCount(3);
-  await expect(page.getByTestId('more').getByRole('link', { name: /^(Side by side|Terminals)/ })).toHaveCount(0);
+  await expect(page.getByTestId('more').getByRole('link', { name: /^Projects/ })).toHaveCount(1);
+  await expect(page.getByTestId('more').getByRole('link', { name: /^(Library|Agents|Team room|Side by side)/ }), 'what has its place already').toHaveCount(0);
   await own(page, 'Appearance');
   await expect(head(page)).toHaveText('Appearance');
   await field(page).getByRole('textbox').fill('Good morning');
   await field(page).getByRole('button', { name: 'Send' }).click();
-  await expect(lit(page), 'on a phone it leads into the conversation').toHaveText('Chat');
+  await expect(lit(page), 'on a phone it leads into the conversation').toHaveText('Agents');
   await expect(content(page).getByText('Good morning')).toBeVisible();
 });
 
-const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/team', '#/library', '#/people', '#/people/roles', '#/connectors', '#/places', '#/places/agents', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
+const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/agents', '#/agents/terminal', '#/agents/list', '#/library', '#/people', '#/people/roles', '#/connectors', '#/places', '#/places/agents', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
 for (const [width, height] of [[390, 780], [720, 1000], [1440, 900]]) for (const theme of ['light', 'dark']) test(`each page can be read and tapped, ${width} wide, ${theme}`, async ({ page }) => {
   test.slow();
   api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop', 'A new one'] });
@@ -298,7 +296,7 @@ for (const [width, height] of [[390, 780], [1440, 900]]) test(`a daemon that tak
   const held: (() => void)[] = [];
   let holds = true;
   await page.route('**/api/v1/**', async (route) => { if (holds) await new Promise<void>((go) => held.push(go)); await route.continue().catch(() => {}); });
-  for (const [name, to] of [['Home', ''], ['Team', '#/team'], ['Connectors', '#/connectors'], ['Places', '#/places'], ['Records', '#/records']]) {
+  for (const [name, to] of [['Home', ''], ['Agents', '#/agents/terminal'], ['Connectors', '#/connectors'], ['Places', '#/places'], ['Records', '#/records']]) {
     holds = true;
     await page.goto(`${api.url}/app/${to}`);
     const began = Date.now();
@@ -340,7 +338,7 @@ test('names of any length and many projects break nothing, on a phone, a tablet 
   await open(page);
   for (const [width, height] of [[390, 780], [720, 1000], [1000, 800], [1440, 900]]) {
     await page.setViewportSize({ width, height });
-    for (const to of ['#/', '#/inbox', '#/board', '#/team']) {
+    for (const to of ['#/', '#/inbox', '#/board', '#/agents', '#/agents/terminal', '#/agents/list']) {
       await page.goto(`${api.url}/app/?project=${long}${to}`);
       await expect(head(page)).toBeVisible();
       await expect(page.getByTestId('filter-by')).toBeInViewport({ ratio: 1 });

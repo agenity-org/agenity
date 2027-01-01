@@ -24,7 +24,7 @@
       <Rows label={f.projects}>
         {#each project.all as name (name)}
           {#snippet faces()}<Faces people={inIt(name)} size={28} />{/snippet}
-          <Row title={projectName(name)} more={f.agents(many(name))} current={name === here.project} onclick={() => opens(name)} tail={inIt(name).length > 1 ? faces : undefined} />
+          <Row title={projectName(name)} more={f.manyAgents(many(name))} current={name === here.project} onclick={() => opens(name)} tail={inIt(name).length > 1 ? faces : undefined} />
         {/each}
       </Rows>
     {:else if live.known}<Empty title={f.noWork}>{f.noWorkWhy}</Empty>{/if}

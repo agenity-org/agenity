@@ -5,7 +5,7 @@ import { live } from '../lib/live.svelte.js';
 const FROM = {
   begin: () => import('../components/setup/Begin.svelte'), // first: new work can be written down also when the line is cut a moment later
   watch: () => import('../components/team/Watch.svelte'),
-  agent: () => import('./Agent.svelte'),
+  work: () => import('../components/agents/Work.svelte'),
   people: () => import('../components/people/People.svelte'),
   connectors: () => import('../components/connectors/Connectors.svelte'),
   places: () => import('../components/places/Places.svelte'),

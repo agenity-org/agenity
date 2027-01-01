@@ -39,7 +39,7 @@ const home = (page: Page) => page.getByTestId('home-page');
 /** At Home: how much waits, and the way to it. */
 const strip = (page: Page) => page.getByTestId('waits-for-you');
 /** Something new to read: a dot at Chat, and where the conversation stands beside the page at the way to all of them. */
-const dot = (page: Page) => place(page, 'Chat').getByLabel('Something new').or(page.getByRole('button', { name: 'All conversations, something new' }));
+const dot = (page: Page) => place(page, 'Agents').getByLabel('Something new').or(page.getByRole('button', { name: 'All conversations, something new' }));
 /** It has come: there is something to read. */
 const comes = (page: Page) => expect(dot(page)).toBeVisible();
 /** In the Inbox: its lines, and what is open of it. */

@@ -76,7 +76,7 @@ for (const [screen, size] of Object.entries(SCREENS)) for (const theme of ['ligh
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    await go(page, 'Team'); await tab(page, 'Agents').click();
+    await show(page, 'All agents');
     await expect(row(page, 'shop-lead').locator('.now')).toContainText(THE_DAY);
     await expect(row(page, 'shop-lead')).not.toContainText('Works now');
     await expect(row(page, 'shop-lead').getByRole('button', { name: 'Continue with …' })).toBeVisible();
@@ -118,7 +118,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     expect(api.sent, 'the message went out once, before all this').toEqual([]);
 
     rest();
-    await go(page, 'Team'); await tab(page, 'Agents').click();
+    await show(page, 'All agents');
     await expect(row(page, 'shop-lead')).toContainText('daily limit', SOON);
     goesOn();
     await expect(row(page, 'shop-lead')).toContainText('Works now', SOON);
@@ -176,7 +176,7 @@ for (const [name, one] of Object.entries(REASONS)) test(`${name}: the same every
   await rests(page, 'home-page').getByRole('button', { name: one.does ?? CONTINUE }).click();
   if (one.does) await expect(page.getByTestId('money-line').getByRole('spinbutton'), 'the sum is asked over the page').toBeFocused();
   else { await expect(page.getByRole('dialog')).toBeVisible(); await page.keyboard.press('Escape'); }
-  await go(page, 'Team'); await tab(page, 'Agents').click();
+  await show(page, 'All agents');
   await expect(row(page, 'shop-lead').locator('.now')).toContainText(one.says);
   await expect(row(page, 'shop-lead').getByRole('button', { name: one.does ?? CONTINUE })).toBeVisible();
   await show(page, 'State');

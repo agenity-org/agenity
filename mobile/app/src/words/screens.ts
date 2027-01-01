@@ -6,7 +6,7 @@ const agents = (n: number) => `${n} ${n === 1 ? 'agent' : 'agents'}`;
 /** The way to Agenity. */
 export const line = { looks: 'Looking for your Agenity …' };
 
-export const tabs = { home: frame.home, board: frame.board, talk: frame.talk, team: frame.team, library: frame.library };
+export const tabs = { home: frame.home, board: frame.board, talk: frame.talk, team: 'Team', library: frame.library };
 
 /** The five places, where the page does not say it already (web/src/words). */
 export const places = {

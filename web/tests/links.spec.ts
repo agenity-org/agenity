@@ -2,7 +2,7 @@
 // the page opens the same thing itself: the file under "Changes", the ticket on the Board.
 import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, show } from './page';
+import { agentsList, bar, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { ticket } from './tickets';
 
@@ -56,7 +56,7 @@ for (const [how, address] of [
     await expect(words(page)).not.toContainText(['127.0.0.1']);
     if (how.startsWith('its')) await page.screenshot({ path: info.outputPath('chat.png') });
     await link(page, 'index.html').click();
-    await expect(page).toHaveURL(/#\/agent\/lead\/files$/);
+    await expect(page).toHaveURL(/#\/agents\/results\/lead$/);
     await expect(shown(page)).toHaveText('Good morning');
     expect(page.context().pages()).toHaveLength(1);
     // The same again, from a view that was open meanwhile.
@@ -111,7 +111,7 @@ test('Agenity itself passes a link on, and it opens the folder of the lead', asy
   await open(page);
   await expect(link(page, 'alone')).toHaveCount(0);
   await link(page, 'index.html').click();
-  await expect(page.getByRole('heading', { name: 'Files of Tech Lead' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/agents\/results\/lead$/);
   await expect(shown(page)).toHaveText('Good morning');
 });
 
@@ -121,12 +121,14 @@ test('a file that lies in the copy of a helper is found there', async ({ page },
   await link(page, 'prices.html').click();
   await expect(page.locator('.changes').getByRole('alert')).toHaveText('“prices.html” does not lie in the folder of Tech Lead. It can still lie with somebody else of this project.');
   await expect(page.locator('.changes')).toContainText('What others of this project make lies in a copy of their own until they hand it over: helper');
+  const box = (await page.locator('.changes').boundingBox())!, page_ = (await page.getByTestId('agents').boundingBox())!;
+  expect(box.width, 'as wide as what stands above it').toBeGreaterThan(page_.width * 0.5);
   await page.screenshot({ path: info.outputPath('helper.png') });
   expect(await paleTexts(page, '.changes')).toEqual([]);
   await page.locator('.changes').getByRole('button', { name: 'helper', exact: true }).click();
   await expect(shown(page)).toHaveText('Prices');
   await expect(page.locator('.changes').getByRole('alert')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Files of helper' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/agents\/results\/helper$/);
 });
 
 test('on a phone, and where the person has deleted the view', async ({ page }) => {
@@ -134,7 +136,7 @@ test('on a phone, and where the person has deleted the view', async ({ page }) =
   says(`It is finished: ${SHOP}/src/branch/main/index.html, see #4.`);
   await page.goto(api.url + '/app/#/talk');
   await bar(page).waitFor();
-  await page.getByTestId('chat-row').filter({ hasText: 'lead' }).first().click();
+  await (await agentsList(page)).locator('[data-agent="lead"]').click();
   await link(page, 'index.html').click();
   await expect(shown(page)).toHaveText('Good morning');
   await page.evaluate(() => localStorage.setItem('ws-workspaces-v6', JSON.stringify([{ id: 'mine', name: 'Mine', layout: { kind: 'leaf', id: 'a', widget: 'sessions', config: {} } }])));

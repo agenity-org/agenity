@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, numbered, silence, voice, withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
-import { newWork, show, tab, tells } from './page';
+import { agentsList, newWork, show, tab, tells } from './page';
 import { louder } from "../src/lib/arriving.js";
 import { sentences, wav } from "../src/lib/speech.js";
 import { breaths } from "../src/lib/spoken.js";
@@ -55,8 +55,8 @@ const LISTENS = "Listening", THINKS = "Agenity is thinking", OFF = "Your microph
 async function opens(page: Page, can = { hears: true, speaks: true }, chat = "Tech Lead") {
   await withVoice(page, can);
   await page.goto(api.url + "/app/#chat");
-  await page.getByTestId("chat-row").filter({ hasText: chat }).click();
-  await expect(page.getByRole("heading", { name: chat })).toBeVisible();
+  if (api.sessions.length) await (await agentsList(page)).getByTestId("chat-row").filter({ hasText: chat }).click(); // Agenity itself alone is there at once
+  await expect(page.getByTestId("conversation").getByRole("heading", { name: chat })).toBeVisible();
 }
 /** The microphone of the page hears nobody. */
 const nobodySpeaks = (page: Page) => page.addInitScript(() => {
@@ -70,7 +70,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await opens(page);
     await expect(page.getByRole("button", { name: "Speak with your lead" }), "the microphone is for this one").toBeVisible();
     await wave(page).click();
-    await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
+    await expect(page.getByTestId("conversation").getByRole("heading", { name: "Agenity" })).toBeVisible();
     await expect(wave(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("talk-aloud"), "with Agenity one button is enough").toHaveCount(0);
     await speaksWith(page, "Agenity");
@@ -104,7 +104,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     await speaksWith(page, "Agenity");
     await ends(page);
     await speaksWith(page, "lead");
-    await expect(page.getByRole("heading", { name: "Tech Lead" })).toBeVisible();
+    await expect(page.getByTestId("conversation").getByRole("heading", { name: "Tech Lead" })).toBeVisible();
     await expect(box(page), "its box has the same buttons").toHaveAttribute("placeholder", LISTENS);
     await expect(mute(page)).toBeVisible();
     await expect(wave(page)).toHaveAttribute("aria-pressed", "true");
@@ -115,10 +115,9 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await page.evaluate(() => (window as any).pitch), "one hears who speaks").toEqual([1, 1, 0.8]);
     await ends(page);
 
-    if (size.width < 640) await page.getByRole("button", { name: "All conversations" }).click();
-    await page.getByTestId("chat-row").filter({ hasText: "Agenity" }).first().click();
+    await (await agentsList(page)).getByTestId("chat-row").filter({ hasText: "Agenity" }).first().click();
     await speaksWith(page, "Agenity");
-    await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
+    await expect(page.getByTestId("conversation").getByRole("heading", { name: "Agenity" })).toBeVisible();
     expect(await read(page), "nothing is read twice").toHaveLength(3);
     await wave(page).click();
     await expect(state(page)).toHaveText("");
@@ -276,26 +275,27 @@ test("a chat that closes while it scrolls is no error", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.getByTestId("chat-row").filter({ hasText: "Agenity" }).click(); // another chat is another conversation
-  await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
+  await expect(page.getByTestId("conversation").getByRole("heading", { name: "Agenity" })).toBeVisible();
   await page.evaluate(() => (window as any).late());
   await page.waitForTimeout(100);
   expect(errors).toEqual([]);
 });
 
-test("the page says on what Agenity runs, in its chat and among the agents", async ({ page }, info) => {
+test("the page says on what Agenity runs, in its record and among the agents", async ({ page }, info) => {
   api.itself = { program: "Claude Code", model: "Sonnet 5.6", account: "my plan" };
   api.sessions = [];
   await opens(page, undefined, "Agenity");
   const runs = "Claude Code · Sonnet 5.6 · on my plan";
-  await expect(page.getByTestId("conversation")).toContainText(runs);
-  await show(page, 'Team'); await tab(page, 'Agents').click();
+  await tab(page, 'Record').click();
+  await expect(page.getByTestId("itself-details")).toContainText(runs);
+  await page.goto(api.url + "/app/#/agents/list");
   const card = page.getByTestId("agent-itself");
   await expect(card).toContainText(runs);
   await expect(card).toContainText("Ready");
   await page.screenshot({ path: info.outputPath("agents.png") });
   await page.getByRole("button", { name: "More for Agenity", exact: true }).click();
   await page.getByRole("menuitem", { name: "Open the chat" }).click();
-  await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
+  await expect(page.getByTestId("conversation").getByRole("heading", { name: "Agenity" })).toBeVisible();
   // With other agents it stands above them.
   api.sessions = [agent("lead", { team: "shop", role: "orchestrator" })];
   api.itself = { program: "Claude Code", state: "off", why: "its sign-in has ended" };
@@ -752,8 +752,9 @@ test("what the lead writes during the last words of Agenity is read when it goes
   api.opensChat("lead");
   comes(from("Agenity", "Here is the lead of shop."));
   await expect.poll(() => read(page)).toHaveLength(1);
+  const heard = page.waitForResponse((r) => r.url().includes("/api/v1/chats"));
   comes(from("lead", "It is blue already."));
-  await expect(page.getByTestId("chat-row").filter({ hasText: "It is blue already." })).toBeVisible();
+  await heard;
   await ends(page);
   await speaksWith(page, "lead");
   await expect.poll(() => read(page)).toEqual(["Here is the lead of shop.", "It is blue already."]);
@@ -769,8 +770,9 @@ test("the first words of a lead who has just begun are read, and nothing of an e
   api.opensChat("blog-lead"); // before the page has heard of them
   comes(from("Agenity", "Here is the lead of blog."));
   await expect.poll(() => read(page)).toHaveLength(1);
+  const heard = page.waitForResponse((r) => r.url().includes("/api/v1/chats"));
   comes(from("blog-lead", "What is it about?"));
-  await expect(page.getByTestId("chat-row").filter({ hasText: "What is it about?" })).toBeVisible();
+  await heard;
   await ends(page);
   await speaksWith(page, "blog-lead");
   await expect.poll(() => read(page)).toEqual(["Here is the lead of blog.", "What is it about?"]);
@@ -984,7 +986,7 @@ for (const size of [{ width: 1200, height: 900 }, { width: 390, height: 800 }]) 
     await ends(page);
     await speaksWith(page, "lead");
     await show(page, 'Chat');
-    await expect(page.getByRole("heading", { name: "Tech Lead" })).toBeVisible();
+    await expect(page.getByTestId("conversation").getByRole("heading", { name: "Tech Lead" })).toBeVisible();
     await expect(pair).toHaveCount(0);
     await show(page, 'Board');
     await wave(page).click();

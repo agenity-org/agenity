@@ -1,5 +1,5 @@
 <!--
-  Watch: who works as terminals, side by side with other panes: one of the three ways of Team to see them (docs/adr/0069). An arrangement is a named tree of panes that the person can split, resize, collapse, close and
+  Watch: terminals side by side with other panes, as a person has arranged them (docs/adr/0069, 0078). It has an address and no name in the menu. An arrangement is a named tree of panes that the person can split, resize, collapse, close and
   save. Which there are and their order stay in this browser (components/ws/desks.svelte.js); the one that is open stands in the address.
   Ctrl+` goes to the next one, Ctrl+Alt with an arrow to the pane beside, Escape makes a pane small again.
 -->
@@ -28,10 +28,6 @@
   import { agentMenu, menuAt, showMenu, teamMenu } from '../../frame/does.svelte.js';
   import { lastAgent, sees } from '../../frame/last.svelte.js';
   import Later from '../../frame/Later.svelte';
-  import Switch from '../../parts/Switch.svelte';
-  import Tabs from '../../parts/Tabs.svelte';
-  import { hows, tabsOf } from './tabs.js';
-  import { followAutomations, shows, whoRuns } from './team.svelte.js';
 
   let { nobody = false, asks = $bindable(false), onstarted = () => {} } = $props();
   const d = theDesks(), f = w.frame, now = $derived(d.active);
@@ -46,8 +42,6 @@
   function onlyThis(name) { if (name) selectAgent(name); d.setMaxLeaf((name && paneOf(name)) || ''); }
   offers(() => (nobody || d.roster.length < 2 ? [] : [{ id: 'agent', label: w.filter.agent, every: w.filter.everyAgent, value: d.roster.includes(alone) ? alone : '', options: d.roster.map((name) => ({ id: name, label: calledOf(name, true) })), onchange: onlyThis }]));
   untrack(() => d.looked(lastAgent()));
-  $effect(() => followAutomations(here.project)); // how many come by themselves stands in the tabs
-  const chooses = (how) => { shows.how = how; if (how !== 'terminals') go(to('team')); };
   $effect(() => sees(d.selected));
   // How many panes are in sight goes by the room. The keyboard of a tablet takes some of it for a moment, and changes nothing about them.
   let wide = $state(0), high = $state(0);
@@ -117,14 +111,9 @@
 <svelte:window {onkeydown} />
 
 <header class="head of-place">
-  {#if size.tight}<Button sign="back" label={w.team.toSteps} onclick={() => chooses('steps')} />{/if}
-  <h1>{f.team}</h1>
-  {#if !size.tight}
-    <div class="tabs-of"><Tabs label={f.team} tabs={tabsOf(whoRuns(here.project))} value="now" /></div>
-    <div class="how"><Switch quiet label={w.team.shown} options={hows} value="terminals" onchange={chooses} data-testid="team-shows" /></div>
-  {/if}
+  <Button sign="back" label={w.agents.tiles} href={to('agents', 'terminal')} />
+  <h1>{f.sideBySide}</h1>
   <div class="actions">
-    {#if size.beside && !nobody}<Button quiet sign="chat" label={f.room} href={to('room')} />{/if}
     {#if now && !nobody}
       <button class="which" type="button" aria-haspopup="menu" aria-label={f.chooseArrangement(now.name)} onclick={choose}><Icon name={T.kindOf(now)} size={20} /><span>{now.name}</span><Icon name="down" size={18} /></button>
       <Button sign="more" label={f.moreFor(now.name)} aria-haspopup="menu" onclick={change} />

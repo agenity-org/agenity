@@ -13,7 +13,7 @@
   import { ITSELF, askModel, nowOf, onWhat, readItself, seenItself } from '../../lib/itself.svelte.js';
   import { answeredAt, draft, idAt, writer } from '../../lib/written.svelte.js';
 
-  let { node, refused = '' } = $props();
+  let { node, refused = '', begins, ends } = $props();
   const is = $derived(seenItself()), a = w.agent;
 
   // ---- without a program ----
@@ -62,8 +62,8 @@
 </script>
 
 <div class="work" data-testid="itself-work">
-  {#if is}<AboveTerminal what={onWhat(is)} now={nowOf(is)} off={is.state === 'off'} change={a.changeModel} onchange={() => askModel()} />
-  {:else}<AboveTerminal now={a.notHere} />{/if}
+  {#if is}<AboveTerminal what={onWhat(is)} now={nowOf(is)} off={is.state === 'off'} change={a.changeModel} onchange={() => askModel()} {begins} {ends} />
+  {:else}<AboveTerminal now={a.notHere} {begins} {ends} />{/if}
   {#if is?.paid}
     <div class="steps" bind:this={paper} role="log" aria-label={a.steps}>
       <p class="note">{a.noTerminal}</p>

@@ -16,10 +16,10 @@ export const withTalk = (page: Page) => page.addInitScript(() => { if (self.orig
 /** The field at the bottom of a page: with whom one speaks, and what one says. */
 export const field = (page: Page) => page.getByTestId('field');
 
-const MORE = ['Library', 'People', 'Connectors', 'Places', 'Rules', 'Records', 'Projects', 'Team room', 'Side by side'];
-/** Goes to a page of the menu. On a phone some of them stand behind More, and the first tap on Chat leads into the conversation where one was. */
+const MORE = ['People', 'Connectors', 'Places', 'Rules', 'Records', 'Projects'];
+/** Goes to a page of the menu. On a phone some of them stand behind More. */
 export async function go(page: Page, name: string) {
-  if (wide(page) || !MORE.includes(name)) { await place(page, name).click(); if (name === 'Team') await expect(page.locator('[data-place="team"], [data-place="watch"]')).toBeVisible(); return; }
+  if (wide(page) || !MORE.includes(name)) { await place(page, name).click(); return; }
   if (await at(page) !== 'more') await place(page, 'More').click();
   await page.getByTestId('more').getByRole('link', { name: new RegExp(`^${name}\\b`) }).click();
 }
@@ -113,13 +113,23 @@ export async function unfolds(page: Page) {
   if ((await fold.count()) && (await fold.getAttribute('aria-expanded')) === 'false') await fold.click();
 }
 
-/** Goes to a view as a person does it. Arrangements of panes stand under Team, as terminals. */
+/** The list of the page Agents (docs/adr/0078): at the right, on a phone behind the name in the head. */
+export async function agentsList(page: Page) {
+  const list = page.getByTestId('agents-list'), head = page.getByRole('button', { name: /Choose somebody else$/ });
+  await list.or(head).first().waitFor();
+  if (!(await list.count())) await head.click();
+  return list;
+}
+/** Goes to a view as a person does it. 'Chat', 'Terminals', 'Team room' and 'All agents' are views of the page Agents. An arrangement of panes has an address and no name in the menu. */
 export async function show(page: Page, name: string) {
-  if (name === 'Team room') { await go(page, wide(page) ? 'Team' : 'Team room'); if (wide(page)) await page.locator('#content').getByRole('link', { name: 'Team room' }).click(); return; }
   if (name === 'State') { await go(page, 'Home'); await unfolds(page); return; }
-  if (['Home', 'Inbox', 'Chat', 'Board', 'Team', 'Library', 'People', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
-  await go(page, 'Team');
-  if (wide(page) || !page.url().includes('#/watch')) await page.getByTestId('team-shows').getByRole('radio', { name: 'Terminals' }).click(); // a phone that has chosen them once is there already, and there they take its whole screen
+  if (name === 'Chat') { await go(page, 'Agents'); return; }
+  if (name === 'Terminals') { await go(page, 'Agents'); await tab(page, 'Terminal').click(); return; }
+  if (name === 'Team room') { await go(page, 'Agents'); await (await agentsList(page)).getByTestId('room-row').click(); return; }
+  if (name === 'All agents') { await go(page, 'Agents'); await (await agentsList(page)).getByRole('link', { name: /^All of them in full/ }).click(); return; }
+  if (['Home', 'Inbox', 'Board', 'Library', 'People', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
+  await page.locator('.frame').waitFor();
+  await page.evaluate(() => { if (!location.hash.startsWith('#/watch/')) location.hash = '#/watch/mine'; });
   await arrange(page, name);
 }
 /** The arrangement that is shown, and all of them. */

@@ -1,4 +1,4 @@
-// Team: who works, on what and whether it goes on; what comes by itself; and what each one did, called and made (docs/adr/0069).
+// Who works, on what and whether it goes on; what comes by itself; and what each one did, called and made (docs/adr/0069).
 const times = (n) => (n > 1 ? `${n} times` : '');
 const files = (n) => (n > 1 ? `${n} files` : '');
 const lines = (s) => [s.added ? `+${s.added}` : '', s.removed ? `-${s.removed}` : ''].filter(Boolean).join(' ');
@@ -34,27 +34,15 @@ const step = {
 };
 
 export default {
-  title: 'Team',
-  tabs: { now: 'At work', agents: 'Agents', scheduled: 'Scheduled', events: 'Event-driven', kagent: 'kagent', finished: 'Finished' },
-  shown: 'How they are shown',
-  hows: { steps: 'Steps', terminals: 'Terminals', list: 'List' },
-  works: (n) => (n === 1 ? '1 works at this moment' : `${n} work at this moment`),
-  nobodyRuns: 'Nobody works now',
-  nobodyRunsWhy: (n) => (n === 1 ? '1 agent is stopped. Start it under Agents.' : `${n} agents are stopped. Start them under Agents.`),
-  toAgents: 'To the agents',
   heads: ['Agent', 'What it does, or when it comes', 'Runs on', 'State'],
   ordered: (by) => `Ordered by ${by || 'you'}`, orderedOn: (by, whose) => `Ordered by ${by || 'you'}, on ${whose ? `the subscription of ${whose}` : 'your subscription'}`,
-  new: 'New agent',
-  newShort: 'New',
 
   // One step
   step,
   steps: 'What it does',
-  toSteps: 'Back to the tiles of everybody at work',
   noStep: 'Nothing yet',
   noStepsWhy: 'What it does stands here as soon as it does something.',
   thought: 'Thought',
-  waitsForYou: 'It waits for your word',
 
   // One agent, while it works and after its end
   one: {
@@ -62,13 +50,12 @@ export default {
     not: 'What it did cannot be read now',
     gone: 'There is no such agent',
     goneWhy: 'It was deleted together with its project, or you may not see it.',
-    shows: 'What of it',
-    did: 'Steps', made: (n) => `Made ${n}`, called: (n) => `Called ${n}`, raw: 'Raw',
-    terminal: 'Terminal', change: 'Change', interrupt: 'Interrupt', message: 'Message',
+    made: (n) => `Made ${n}`, raw: 'Raw',
+    change: 'Change', interrupt: 'Interrupt',
     interrupted: 'It was told to stop what it does. It waits for your word now.',
     changeOf: (name) => `Change the program or model of ${name}`,
     by: 'Ordered by', program: 'Program', on: 'Subscription', where: 'Runs in', worked: 'Works for', took: 'Took', tokens: 'Tokens', tickets: 'Tickets', ended: 'Ended', from: 'Took over from', before: 'The one before', next: 'Handed over to', after: 'The one after', of: 'Comes from',
-    you: 'You', yours: 'Yours', ofAnother: (name) => `That of ${name}`, noPlan: 'None',
+    you: 'You', yours: 'Yours', ofAnother: (name) => `That of ${name}`,
     told: 'What it was told', alone: 'By itself', earlier: (n) => (n === 1 ? '1 step before' : `${n} steps before`), parts: (n) => (n === 1 ? 'Show 1 part before' : `Show ${n} parts before`),
     left: (n) => `${n} steps in the middle are not here any more. The raw record has them.`,
     silent: 'Its program tells nothing about its steps. What it writes stands in its terminal.',
@@ -104,12 +91,12 @@ export default {
     the: 'what comes by itself',
     not: 'What comes by itself cannot be read now',
     elsewhere: (starts, place) => `${starts}, time of ${place}`,
-    list: { scheduled: 'By the clock', events: 'When something happens', kagent: 'Agents of others' },
-    none: { scheduled: 'Nothing comes by the clock', events: 'Nothing comes with an event', kagent: 'No agent of others works for you' },
+    list: { scheduled: 'By the clock', events: 'When something happens', elsewhere: 'Agents of others' },
+    none: { scheduled: 'Nothing comes by the clock', events: 'Nothing comes with an event', elsewhere: 'No agent of others works for you' },
     noneWhy: {
       scheduled: 'An agent can come every morning, do one thing, and be gone.',
       events: 'An agent can come when a ticket is merged or a check is red, do one thing, and be gone.',
-      kagent: 'An agent that runs in kagent, or another one with a card, can do a task for you by the clock or with an event.',
+      elsewhere: 'An agent that runs elsewhere and has a card can do a task for you by the clock or with an event.',
     },
     ofProject: 'What it is for', at: 'When', does: 'What it does', on: 'Runs on', owner: 'Whose', next: 'Next', today: 'Today', lets: 'What may come of it',
     onlyLog: 'It stands in its record only',
@@ -133,7 +120,7 @@ export default {
       agent: ['Agent', 'Stays in the team and works on tickets'],
       scheduled: ['Scheduled', 'Comes by the clock, does one thing, is gone'],
       events: ['Event-driven', 'Comes when something happens'],
-      kagent: ['kagent', 'An agent of others does it'],
+      elsewhere: ['From elsewhere', 'An agent of others does it'],
     },
     noProject: 'It needs a project', noProjectWhy: 'Begin a project first. What comes by itself works for one.',
     name: 'Name', nameLike: 'Morning look', project: 'Project',
@@ -145,7 +132,7 @@ export default {
     on: 'Runs on', onWhy: 'On your own subscription. A run works alone, reads and never changes the code.',
     may: 'What may come of it', mays: { ticket: 'A ticket', page: 'A page to look at', lead: 'A word to the lead', question: 'A question to you' }, mayWhy: 'Without one of these its answer stands in its record only.',
     limits: 'Limits', minutes: 'Minutes for one run', tokens: 'Tokens for one run', dayTokens: 'Tokens for one day',
-    card: 'Address of its card', cardWhy: 'kagent shows it with the agent. It ends in agent-card.json, or is the address of the agent.', key: 'Its key', keyWhy: 'Only where it asks for one. It is kept like a password and never shown again.', keyStays: 'One is kept. Leave it empty to keep that one.',
+    card: 'Address of its card', cardWhy: 'Where the agent runs, it stands with the agent. It ends in agent-card.json, or is the address of the agent.', key: 'Its key', keyWhy: 'Only where it asks for one. It is kept like a password and never shown again.', keyStays: 'One is kept. Leave it empty to keep that one.',
     cancel: 'Cancel', create: 'Create', save: 'Save', back: 'Back',
     needs: { Name: 'Give it a name.', Does: 'Say what it does.', card: 'It needs the address of the card.' },
   },

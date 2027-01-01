@@ -1,6 +1,7 @@
 // One agent has one name, on every page: a lead that nobody named is the Tech Lead, and what the others write to it stands under "About".
 // And the agents without a project are never in a project called "default".
 import { test, expect, type Page } from '@playwright/test';
+import { agentsList } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { courseOf, nowOf } from './courses';
 import { ticket } from './tickets';
@@ -39,7 +40,7 @@ test.afterEach(async () => {
 const read = (page: Page) => page.locator('body').innerText();
 const PLACES = {
   Home: '?project=shop#/', State: '?project=shop&more=1#/', Board: '?project=shop#/board', 'a ticket': '?project=shop#/ticket/9', Team: '?project=shop#/team/agents', 'who works now': '?project=shop#/team', 'its terminal': '#/agent/lead', 'its files': '#/agent/lead/files',
-  'side by side': '#/watch', 'the Team room': '?project=shop#/room', 'the conversation': '#/talk/lead',
+  'side by side': '#/watch/mine', 'the Team room': '?project=shop#/room', 'the conversation': '#/talk/lead',
 };
 
 for (const [size, width, height] of [['a phone', 390, 844], ['a computer', 1360, 900]] as const) {
@@ -59,7 +60,7 @@ for (const [size, width, height] of [['a phone', 390, 844], ['a computer', 1360,
     await expect(page.getByText('The others write to it as')).toBeVisible();
     await expect(page.getByText('@lead', { exact: true })).toBeVisible();
     await page.goto(`${api.url}/app/#/agent/ada/about`);
-    await expect(page.getByRole('heading', { level: 1, name: 'ada' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'ada' }).first()).toBeVisible();
     await expect(page.getByText('The others write to it as'), 'it has one name').toHaveCount(0);
   });
 
@@ -82,6 +83,7 @@ for (const [size, width, height] of [['a phone', 390, 844], ['a computer', 1360,
     for (const where of ['#/', '#/team', '#/team/agents', '#/projects', '#/talk', '#/agent/max/about', '?project=default#/', '?project=default#/state', '?project=default#/board']) {
       await page.goto('about:blank');
       await page.goto(`${api.url}/app/${where}`);
+      if (where === '#/talk') await agentsList(page); // there the list says of which project each one is
       await expect(page.getByText('Without a project').first(), where).toBeAttached();
       await expect(async () => {
         expect(await read(page), where).not.toMatch(/\bdefault\b/);

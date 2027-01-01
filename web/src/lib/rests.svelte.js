@@ -8,6 +8,6 @@ import { w } from '../words/index.js';
 /** The one way on for those who rest for one reason: { says, does } or { says, href }, null where there is none. */
 export function wayOn(all) {
   if (all[0].halt === 'money') return { says: w.frame.giveMore, does: () => toMoney(all[0].of) };
-  if (all.length > 1) return { says: w.frame.otherModels, href: to('team', 'agents') };
+  if (all.length > 1) return { says: w.frame.otherModels, href: to('agents', 'list') };
   return canContinue(live.sessions.find((s) => s.name === all[0].who)) ? { says: w.frame.continueWith, does: () => askOnto(all[0].who) } : null;
 }

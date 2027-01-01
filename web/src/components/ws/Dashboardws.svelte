@@ -3,7 +3,7 @@
   person, the page that the address names (frame/Page), the field at its bottom, and the conversation beside it once one is begun. The address is the only thing that knows where one is
   (lib/here.svelte.js). What the daemon says comes from lib/live.svelte.js.
 
-  Ctrl+1 to 6 goes to a page, Escape closes what lies over the page, the topmost first.
+  Ctrl+1 to 5 goes to a page, Escape closes what lies over the page, the topmost first.
 -->
 <script>
   import { onMount, tick } from 'svelte';
@@ -32,7 +32,7 @@
   import { fetchAll } from '../../frame/pieces.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { appear } from '../../lib/appearance.svelte.js';
-  import { calledOf, forYou, goesWith, itself, oneNeedsYou, unread } from '../../lib/chats.svelte.js';
+  import { calledOf, chatOf, forYou, goesWith, itself, oneNeedsYou, unread } from '../../lib/chats.svelte.js';
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import Sheet from '../../parts/Sheet.svelte';
   import { overThePage } from '../../parts/over.svelte.js';
@@ -54,17 +54,20 @@
   // What was said aloud and did not go out waits in the conversation too.
   const fresh = $derived(unread() + (aloud.boxes.length ? 0 : aloud.lines.filter((l) => l.close).length + aloud.said.filter((s) => s.unsent).length) > 0);
 
-  // What Team shows in red.
+  // What Agents shows in red.
   const calls = $derived(oneNeedsYou());
 
-  const ofProject = $derived(!!PLACES[here.under.place].one);
+  const atRoom = $derived(here.under.place === 'agents' && here.tab === 'room');
+  const ofProject = $derived(!!PLACES[here.under.place].one || atRoom);
   // A project that the address does not name is written into it where the place is about one, so that it can be sent.
   // The room of a team in which nobody is any more can still be read.
-  const isRoom = $derived(here.under.place === 'room' && live.teams.some((t) => (t.name || t) === here.project));
+  const isRoom = $derived(atRoom && live.teams.some((t) => (t.name || t) === here.project));
   $effect(() => { if (live.known && project.now && here.project !== project.now && ofProject && !isRoom && !ticket.now) choose(project.now, { replace: true }); });
   // Before the conversation is drawn: one that is drawn has been read.
-  const about = $derived(isRoom ? here.project : ofProject ? project.now : here.under.place === 'agent' ? live.sessions.find((s) => s.name === here.under.what)?.team || '' : here.project);
-  $effect.pre(() => { if (beside() || hasField()) goesWith(about); });
+  const whose = $derived(here.under.place === 'agents' && !atRoom ? here.under.part : ''); // the one that the page is about
+  const about = $derived(isRoom ? here.project : ofProject ? project.now : whose ? live.sessions.find((s) => s.name === whose)?.team || '' : here.project);
+  const talks = $derived(here.under.place === 'agents' && here.tab === 'chat' && !whose);
+  $effect.pre(() => { if (beside() || hasField() || talks) goesWith(about); });
   $effect(() => { if (here.project) keeps(here.project); });
   // A reload in the middle of the setup goes on there, also over the agents that there are.
   $effect(() => { if (live.sessions.length && stepOfAddress() && here.place !== 'new') newWork(); });
@@ -75,14 +78,14 @@
   $effect(() => {
     if (!nowhere || !live.known || setsUp) return;
     if (live.sessions.length || here.place !== 'home') nowhere = false;
-    else if (itself()) { nowhere = false; go(to('chat', itself().name), { replace: true }); }
+    else if (itself()) { nowhere = false; go(to('agents', 'chat', itself().name), { replace: true }); }
   });
 
   // On a phone these have a line of their own at the top, with the way back in it.
-  const ownHead = $derived(['agent', 'watch', 'room'].includes(here.under.place) || (here.under.place === 'chat' && !!here.under.what));
+  const ownHead = $derived(here.under.place === 'watch' || (!!whose && here.tab === 'terminal'));
 
   // The name of the page says where one is, and whoever does not see it hears it.
-  const where = $derived(here.under.place === 'agent' ? calledOf(here.under.what, true) : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
+  const where = $derived(atRoom ? f.room : chatOf(whose) ? calledOf(whose, true) : here.under.place === 'watch' ? f.sideBySide : f[here.under.place]);
   $effect(() => { document.title = (forYou() ? `(${forYou()}) ` : '') + [where, (ofProject ? project.now : here.project) && projectName(ofProject ? project.now : here.project), f.agenity].filter(Boolean).join(' · '); });
   // The icon of an installed page has the number too: how many questions wait for this person.
   $effect(() => { (forYou() ? navigator.setAppBadge?.(forYou()) : navigator.clearAppBadge?.())?.catch(() => {}); });
@@ -93,7 +96,7 @@
 
   function onKey(e) {
     const inTerminal = !!e.target?.closest?.('.xterm'); // there it is a key of the program
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !inTerminal && e.key >= '1' && e.key <= '6') { e.preventDefault(); go(to(['home', 'inbox', 'chat', 'board', 'team', 'library'][e.key - 1])); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !inTerminal && e.key >= '1' && e.key <= '5') { e.preventDefault(); go(to(['home', 'inbox', 'agents', 'board', 'library'][e.key - 1])); return; }
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     if (does.addTo) { added(); return; }
     if (does.agent || does.team) { closeAll(); return; }
@@ -117,7 +120,7 @@
   let token = $state('');
   async function enter() { if (await signIn(token.trim())) token = ''; }
 
-  // The conversation with the lead goes on beside the page, or in Chat.
+  // The conversation with the lead goes on beside the page, or in Agents.
   async function onLeadStarted(name, team) {
     await refresh();
     choose(team, { replace: true });
@@ -158,7 +161,7 @@
       <PastBar />
       <WsTopLine silent={live.silent} since={live.since} sessions={live.sessions} memoryLow={live.memoryLow} onchanged={refresh} />
       <NotSent />
-      <WsPlan sessions={live.sessions} about={about || (here.under.place === 'chat' && live.sessions.find((s) => s.name === here.under.what)?.team) || ''} onchanged={refresh} />
+      <WsPlan sessions={live.sessions} {about} onchanged={refresh} />
       <WsProjects sessions={live.sessions} teams={live.teams} bind:open={() => does.others, withOthers} onstarted={onLeadStarted} />
       <main id="content" tabindex="-1" bind:this={main} data-place={here.under.place}>
         <Page {nobody} bind:asks={setsUp} onstarted={onLeadStarted} />
@@ -200,7 +203,7 @@
   .skip { position: absolute; z-index: 5; inset-block-start: -80px; inset-inline-start: var(--s2); padding: var(--s3) var(--s4); background: var(--ink); color: var(--ground); }
   .skip:focus { inset-block-start: max(var(--s2), var(--in-top)); }
   /* While one writes on a phone, what is left above the keyboard belongs to the conversation or the terminal. */
-  .writing :global(:is(nav.bar, header.top, .leaf-head, .of-place, nav.strip, .offers)) { display: none; }
+  .writing :global(:is(nav.bar, header.top, .leaf-head, .of-place, .page.flush > .in > header, .offers)) { display: none; }
   .frame:not(.rail) :global(.xterm-helper-textarea) { font-size: 16px; }
 
   .toast { position: fixed; z-index: 1400; bottom: calc(76px + var(--in-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s3); width: max-content; max-width: calc(100vw - 2rem); box-sizing: border-box; padding: var(--s3) var(--s4); border-radius: var(--round); background: var(--ink); color: var(--ground); font-size: var(--small); font-weight: var(--w-strong); }

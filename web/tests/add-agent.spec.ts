@@ -395,7 +395,7 @@ test.describe('on a phone', () => {
       await sees(640);
       await start(page).tap();
       await expect(sheet(page)).toHaveCount(0);
-      await expect(page.getByTestId('agents-strip').getByRole('link', { name: 'tester' })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('button', { name: /^tester\b.*Choose somebody else$/ }), 'it stands in the head').toBeVisible();
       await expect(page.locator('.xterm')).toBeVisible();
     });
   }

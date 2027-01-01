@@ -4,6 +4,7 @@
   on stands in sight: to continue with another model.
 
     project   '' for all of them
+    state     '' for all, 'now' who works, 'stopped' who is stopped
     onwork    begins new work
 -->
 <script>
@@ -25,6 +26,7 @@
   import { offers } from '../../lib/filter.svelte.js';
   import { here, to } from '../../lib/here.svelte.js';
   import { ITSELF, nowOf, onWhat, seenItself } from '../../lib/itself.svelte.js';
+  import { isStopped } from '../../lib/lifecycle.js';
   import { live } from '../../lib/live.svelte.js';
   import { byProject, projectName } from '../../lib/project.svelte.js';
   import { wayOn } from '../../lib/rests.svelte.js';
@@ -33,13 +35,15 @@
   import { w } from '../../words/index.js';
   import { agentMenu, addAgent, menuAt, teamMenu, ticketLink } from '../../frame/does.svelte.js';
 
-  let { project = '', onwork = () => {} } = $props();
+  let { project = '', state: of = '', onwork = () => {} } = $props();
   const f = w.frame;
 
   offers(() => [{ id: 'q', label: f.filter, word: true }]);
   const itself = $derived(seenItself());
   const asked = $derived(here.asks.q.trim().toLowerCase());
-  const fits = (s) => !asked || [s.name, calledOf(s.name), forWhat(s), s.team, crewOf(s.name)?.ticket?.title].some((t) => (t || '').toLowerCase().includes(asked));
+  const isOff = (s) => !!(s.exited || isStopped(s));
+  const fits = (s) => (of === 'now' ? !isOff(s) : of !== 'stopped' || isOff(s)) && inWords(s);
+  const inWords = (s) => !asked || [s.name, calledOf(s.name), forWhat(s), s.team, crewOf(s.name)?.ticket?.title].some((t) => (t || '').toLowerCase().includes(asked));
   const groups = $derived.by(() => {
     const by = new Map(live.teams.map((t) => [t.name || t, []]));
     for (const s of live.sessions) { const team = s.team || ''; if (!by.has(team)) by.set(team, []); if (fits(s)) by.get(team).push(s); }
@@ -76,7 +80,7 @@
     <div class="who">
       <Face chat={face} size={44} />
       <div class="words">
-        <p><a class="whole" href={to('agent', name)} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}>{calledOf(name)}</a> <span class="what">{what}</span></p>
+        <p><a class="whole" href={to('agents', 'terminal', name, {})} title={f.watch} oncontextmenu={(e) => menuAt(e, menu, name)}>{calledOf(name)}</a> <span class="what">{what}</span></p>
         <p class="now"><span class:needs>{does}</span>{#if ticket}{' '}<a class="ticket" {...ticketLink(ticket, team, name)} title={ticket.title}>{w.home.ticket(ticket.number)} {ticket.title}</a>{/if}</p>
         <Tries {tries} />
       </div>

@@ -9,10 +9,10 @@
 <script>
   import { untrack } from 'svelte';
   import Button from '../../parts/Button.svelte';
+  import Empty from '../../parts/Empty.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import Sheet from '../../parts/Sheet.svelte';
-  import Side from '../../parts/Side.svelte';
   import { to } from '../../lib/here.svelte.js';
   import { say, w } from '../../words/index.js';
   import { isAtWork, readAutomations, tells } from './team.svelte.js';
@@ -41,14 +41,14 @@
   ].filter(([, value]) => value));
   const stateOf = (r) => a.states[r.state] ?? r.state, nameOf = (r) => r.result?.title || r.says || stateOf(r);
   const cameOf = (r) => [nameOf(r) === stateOf(r) ? '' : stateOf(r), clockOf(r.ended ?? r.began ?? r.at), r.why, r.tokens ? t.past.tokens(shortly(r.tokens)) : ''].filter(Boolean).join(' · ');
-  const page = (r) => (isAtWork(r) || r.began ? to('team', isAtWork(r) ? 'now' : 'finished', `run-${r.id}`) : undefined); // one that never began did nothing to look at
+  const page = (r) => (isAtWork(r) || r.began ? to('agents', 'steps', `run-${r.id}`) : undefined); // one that never began did nothing to look at
   const whole = (path) => new URL(path, location.origin).href;
   async function copy(text) { try { await navigator.clipboard.writeText(text); said = a.copied; } catch { /* it stands there to be marked */ } }
 </script>
 
-<Side open title={of?.name ?? t.one.gone} kicker={of?.project?.split('/').pop() ?? ''} {onclose}>
   {#if of}
     <div class="one" data-testid="one-automation" data-automation={of.id}>
+      <header><h2>{of.name}</h2>{#if of.project}<p class="soft">{of.project.split('/').pop()}</p>{/if}</header>
       {#if !of.active}<p class="state">{of.proposed ? a.proposed(of.proposed) : a.isOff(of.off)}</p>{/if}
       {#if of.mine || of.proposed}
         <div class="acts">
@@ -73,8 +73,7 @@
         <Rows label={a.runs}>{#each of.runs.slice(0, 10) as r (r.id)}<Row title={nameOf(r)} more={cameOf(r)} href={page(r)} data-run={r.id} />{/each}</Rows>
       {:else}<p class="soft">{a.noRuns}</p>{/if}
     </div>
-  {:else}<p>{t.one.goneWhy}</p>{/if}
-</Side>
+  {:else}<Empty title={t.one.gone}>{t.one.goneWhy}</Empty>{/if}
 {#if asks && of}
   {@const q = a.deletes(of.name)}
   <Sheet title={q.title} small onclose={() => (asks = false)}>
@@ -85,6 +84,7 @@
 
 <style>
   .one { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  h2 { margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
   .acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
   p { margin: 0; }
   .soft { color: var(--soft); font-size: var(--small); }

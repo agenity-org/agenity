@@ -11,6 +11,7 @@
     elsewhere there is something new in another one
     corner    a snippet in the corner of the head, where there is no list to go back to
     begins    the person came here to write: the box has the keyboard at once
+    bare      the page says with whom it is, and a head of its own would say it twice
     onback, onwork   the person goes there
 -->
 <script>
@@ -45,7 +46,7 @@
   import Icon from '../Icon.svelte';
   import Words from './Words.svelte';
 
-  let { chat, session, helpers = [], back = false, elsewhere = false, corner = null, begins = true, onback = () => {}, onwork = () => {} } = $props();
+  let { chat, session, helpers = [], back = false, elsewhere = false, corner = null, begins = true, bare = false, onback = () => {}, onwork = () => {} } = $props();
   const name = untrack(() => chat.name); // another agent is another Conversation
   const t = w.chat;
   const title = $derived(titleOf(chat)), whole = $derived(wholeTitle(chat));
@@ -65,8 +66,10 @@
   let fresh = $state(false); // something came while it was not
   let unnoted = $state(false); // the person speaks off the record, here and everywhere
 
+  let left = false; // the person is elsewhere: what still comes is not in front of them
   async function load() {
     const all = await ask(OF).catch(() => null), got = all?.messages;
+    if (left) return;
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
     unnoted = !!all.off;
@@ -87,7 +90,7 @@
     aloud.boxes = [...aloud.boxes, here];
     if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
     const leaves = hereWith(name, () => aloud.agent === name);
-    return () => { leaves(); aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
+    return () => { left = true; leaves(); aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
   async function notes() {
@@ -228,7 +231,7 @@
 </script>
 
 <section class="conversation" class:live data-on={live ? 'night' : undefined} aria-label={t.with(chat.itself ? 'Agenity' : name, title !== name && chat.team)} data-testid="conversation">
-  <header class:cornered={!!corner}>
+  {#if bare}<h2 class="heard">{whole}</h2>{:else}<header class:cornered={!!corner}>
     {#if back}<button class="back" type="button" aria-label={elsewhere ? w.frame.allTalksNew : w.frame.allTalks} onclick={onback}><Icon name="back" size={22} />{#if elsewhere}<i></i>{/if}</button>{/if}
     <Face {chat} />
     <div class="who">
@@ -237,7 +240,7 @@
     </div>
     {#if !chat.itself || seenItself()}<Button quiet onclick={() => onwork(name)}>{t.seeWork}</Button>{/if}
     {@render corner?.()}
-  </header>
+  </header>{/if}
 
   <div class="paper" bind:this={paper} {onscroll} role="log" aria-label={t.messages}>
     <div class="column">

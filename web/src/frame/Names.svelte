@@ -1,11 +1,11 @@
 <!--
-  Names: where one can go (docs/adr/0064). At the left on a wide page: six pages of the work, and below them the four of the organization. On a
+  Names: where one can go (docs/adr/0064). At the left on a wide page: five pages of the work, and below them the four of the organization. On a
   phone it is the bar below, and its last name, More, leads to all that has no name there. Each is a link, so it can be opened beside.
 
     phone     it is the bar
     forYou    how many things wait for this person; only the Inbox says it
     fresh     there is something to read in a conversation
-    calls     an agent goes on only when this person does something, such as sign in again: Team says it in red
+    calls     an agent goes on only when this person does something, such as sign in again: Agents says it in red
     bare      Agenity is being set up: there is no work to go to yet, but the organization is there
 -->
 <script>
@@ -13,20 +13,17 @@
   import Badge from '../parts/Badge.svelte';
   import { here, to } from '../lib/here.svelte.js';
   import { w } from '../words/index.js';
-  import { lastTalk } from './leads.svelte.js';
 
   let { phone = false, forYou = 0, fresh = false, calls = false, bare = false } = $props();
   const f = w.frame;
 
-  // The bar of a phone leads to the conversation where one was, and a second tap to all of them.
-  const talk = $derived(phone && here.lit !== 'chat' && lastTalk() ? to('chat', lastTalk()) : to('chat'));
   const work = $derived([
     { id: 'home', icon: 'home', to: to('home') },
     { id: 'inbox', icon: 'inbox', to: to('inbox') },
-    { id: 'chat', icon: 'chat', to: talk },
+    { id: 'agents', icon: 'agents', to: to('agents') },
     { id: 'board', icon: 'board', to: to('board') },
-    { id: 'team', icon: 'agents', to: to('team') },
-    phone ? { id: 'more', icon: 'menu', to: to('more') } : { id: 'library', icon: 'library', to: to('library') },
+    { id: 'library', icon: 'library', to: to('library') },
+    ...(phone ? [{ id: 'more', icon: 'menu', to: to('more') }] : []),
   ]);
   const ORGANIZATION = [{ id: 'people', icon: 'person', to: to('people') }, { id: 'connectors', icon: 'plug', to: to('connectors') }, { id: 'places', icon: 'cluster', to: to('places') }, { id: 'rules', icon: 'settings', to: to('rules') }, { id: 'records', icon: 'records', to: to('records') }];
   const lit = $derived(phone && !work.some((p) => p.id === here.lit) ? 'more' : here.lit);
@@ -37,8 +34,7 @@
     <i class="sign"><Icon name={p.icon} size={phone ? 24 : 22} /></i>
     <span>{f[p.id]}</span>
     {#if p.id === 'inbox'}<span class="count"><Badge count={forYou} /></span>{/if}
-    {#if p.id === 'chat' && fresh}<b class="fresh" role="img" aria-label={f.fresh}></b>{/if}
-    {#if p.id === 'team' && calls}<b class="fresh calls" role="img" aria-label={f.calls}></b>{/if}
+    {#if p.id === 'agents' && (calls || fresh)}<b class="fresh" class:calls role="img" aria-label={calls ? f.calls : f.fresh}></b>{/if}
   </a>
 {/snippet}
 

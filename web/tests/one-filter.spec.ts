@@ -67,8 +67,8 @@ async function opens(page: Page, hash: string, project = 'bakery') {
 
 // What a page is for is one of these. Its name, tabs, choices, fields to search in and sentences about it are not.
 const THINGS = ['li', 'tr', 'article', 'canvas', 'textarea', '.xterm', '[role="img"]', '[role="listitem"]', '[role="row"]', '.empty', '.tile', '.row', 'dt', 'h2', 'h3', 'summary'].join(', ');
-// Two still begin lower, and must not go lower: the terminals, below their arrangement, and the skills, below the model that they are for.
-const LOWER: Record<string, number> = { '#/watch': 190, '#/places/skills': 200 };
+// One still begins lower, and must not go lower: the skills, below the model that they are for.
+const LOWER: Record<string, number> = { '#/places/skills': 200 };
 test('on every page what it is for begins right below its name', async ({ page }) => {
   test.slow();
   const far: Record<string, number> = {};
@@ -90,9 +90,7 @@ test('on every page what it is for begins right below its name', async ({ page }
 const BETWEEN = ['#/projects', '#/waits'];
 test('with a project chosen no page has a name or a ticket of another one', async ({ page }) => {
   test.slow();
-  // The Team room has a choice of its own until it is a part of the page Agents; what else stands there is of the one project.
   const reads = () => page.evaluate(() => {
-    for (const own of document.querySelectorAll<HTMLElement>('[data-testid=team-picker]')) own.style.display = 'none';
     const all = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => e.checkVisibility());
     return [document.body.innerText, ...all.flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('title'), e instanceof HTMLSelectElement ? e.innerText : ''])].filter(Boolean).join('\n');
   });
@@ -105,7 +103,7 @@ test('with a project chosen no page has a name or a ticket of another one', asyn
   }
   expect(found, 'of the zither, where the bakery is chosen').toEqual({});
   // And there is something of it where none is chosen: else the test above says nothing.
-  for (const hash of ['#/', '#/inbox', '#/team', '#/team/agents', '#/team/scheduled', '#/team/finished', '#/watch', '#/library', '#/people', '#/records']) {
+  for (const hash of ['#/', '#/inbox', '#/agents', '#/agents/terminal', '#/agents/list', '#/team/scheduled', '#/team/finished', '#/library', '#/people', '#/records']) {
     await opens(page, hash, '');
     if (!OTHER.test(await reads())) without.push(hash);
   }
@@ -115,7 +113,7 @@ test('with a project chosen no page has a name or a ticket of another one', asyn
 test('what is chosen stays while one goes through the pages, and the address says it', async ({ page }) => {
   await opens(page, '#/', '');
   await ofProject(page, 'bakery');
-  for (const name of ['Inbox', 'Board', 'Team', 'Library', 'People', 'Records']) {
+  for (const name of ['Inbox', 'Agents', 'Board', 'Library', 'People', 'Records']) {
     await bar(page).getByRole('link', { name: new RegExp(`^${name}`) }).first().click();
     await expect(chosen(page), name).toHaveAccessibleName(/bakery/);
     await expect(page, name).toHaveURL(/[?&]project=bakery/);
