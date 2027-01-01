@@ -89,6 +89,83 @@ func graceRunsIt(t *testing.T, h *twoPeople) {
 	}
 }
 
+// Who types an address in the place of another one gives the account that comes with it for the new one. When the first one
+// comes back, the account rests.
+func TestAnAddressThatWasReplacedGetsNothing(t *testing.T) {
+	for what, page := range map[string]bool{"the page sends what it has shown": true, "the request names no address but the new one": false} {
+		t.Run(what, func(t *testing.T) {
+			h, v := connecting(t)
+			graceRunsIt(t, h)
+			ada, adaHeard := hearsCalls(t)
+			grace, graceHeard := hearsCalls(t)
+			addsConnector(t, h, h.ada(), listensAt("{address}", "account", typesAddress), `{"dale.account":{"address":"`+ada+`/v1"}}`)
+			to := ""
+			if page {
+				to = `,"to":["` + ada + `"]`
+			}
+			answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/dale/account", `{"ask":"dale.account","values":{"address":"`+grace+`/v1","key":"a-key-of-grace"}`+to+`}`, 200, nil)
+			id := v.ListByProvider("dale.account")[0].ID
+			saysAWord(t, h)
+			if !strings.Contains(graceHeard(), "a-key-of-grace") {
+				t.Error("the address that she has typed has not heard her key")
+			}
+			answer(t, h.person, h.ada(), "PUT", "/api/v1/connectors/dale", `{"values":{"address":"`+ada+`/v1"}}`, 200, nil)
+			if is := restsFor(t, h, h.grace(), id); !slices.Equal(is, []string{ada}) {
+				t.Errorf("the first address is there again, and her account rests for %v", is)
+			}
+			saysAWord(t, h)
+			if is := adaHeard(); strings.Contains(is, "a-key-of-grace") {
+				t.Errorf("the first address is there again and has heard her key: %q", is)
+			}
+		})
+	}
+}
+
+// The program of a connector has the files that count as its own and no others: it finds neither connector.yaml nor the
+// picture beside it, which can change without anybody's yes.
+func TestAProgramFindsOnlyWhatCountsAsItsOwn(t *testing.T) {
+	h, v := connecting(t)
+	graceRunsIt(t, h)
+	connectors.Here.Boxes(beside{t})
+	file := aConnector + "id: dale\nname: Dale\nadapter: run\npicture: sign.svg\nreaches: [api.dale.example]\ngives: [{kind: place, form: places, trust: stranger, for: [programs]}]\nasks: [{id: account, name: Dale account}]\n"
+	var is whatIsRead
+	answer(t, h.person, h.ada(), "POST", "/api/v1/connectors/read", folder(map[string]string{
+		"connector.yaml": file, "sign.svg": "<svg/>", "words.txt": "hello", "run": "#!/bin/bash\necho \"beside it: $(ls | tr '\\n' ' ')\" >&2; exit 1\n",
+	}), 200, &is)
+	answer(t, h.person, h.ada(), "POST", "/api/v1/connectors", `{"sum":"`+is.Sum+`","accounts":{}}`, 200, nil)
+	graceConnects(t, h, v)
+	w := answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/dale/try", "", 200, nil)
+	if !strings.Contains(w.Body.String(), "beside it: run words.txt") {
+		t.Errorf("the program says: %s", w.Body)
+	}
+}
+
+// An address that nobody has typed is none to which the adapter goes, so an account is not kept back for it.
+func TestAnAddressThatNobodyHasTyped(t *testing.T) {
+	h, v := connecting(t)
+	graceRunsIt(t, h)
+	connectors.Here.Boxes(beside{t})
+	file := aConnector + "id: dale\nname: Dale\nadapter: run\nreaches: [api.dale.example, \"{mirror}\"]\ngives: [{kind: place, form: places, trust: stranger, for: [programs]}]\nasks: [{id: account, name: Dale account, fields: [{id: mirror, name: A second address, optional: true}, {id: key, name: Key, secret: true}]}]\n"
+	var is whatIsRead
+	answer(t, h.person, h.ada(), "POST", "/api/v1/connectors/read", folder(map[string]string{"connector.yaml": file, "run": "#!/bin/bash\n" + `if [ -n "$AGENITY_ACCOUNT" ]; then printf 'Content-Type: application/json\n\n{"programs":[]}'; else echo "it has no account" >&2; exit 1; fi`}), 200, &is)
+	answer(t, h.person, h.ada(), "POST", "/api/v1/connectors", `{"sum":"`+is.Sum+`","accounts":{}}`, 200, nil)
+	id := graceConnects(t, h, v)
+	tries := func(came string) {
+		t.Helper()
+		if w := answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/dale/try", "", 200, nil); !strings.Contains(w.Body.String(), `"came":"`+came+`"`) {
+			t.Errorf("want %q: %s", came, w.Body)
+		}
+	}
+	if rests := restsFor(t, h, h.grace(), id); len(rests) > 0 {
+		t.Fatalf("it rests for %v", rests)
+	}
+	tries("works")
+	for _, mirror := range []string{"https://two.dale.example", "https://tw\u0130.dale.example"} { // the second one is no plain name
+		answer(t, h.person, h.ada(), "PUT", "/api/v1/connectors/dale", `{"values":{"mirror":"`+mirror+`"}}`, 0, nil)
+		tries("untried")
+	}
+}
+
 // The program of a connector gets the accounts of those who have said yes to it. Another program at the same addresses is
 // another one, and who tries a connector does it with their own account.
 func TestAnotherProgramGetsNoAccountOfSomebodyElse(t *testing.T) {

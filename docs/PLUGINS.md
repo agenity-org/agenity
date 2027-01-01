@@ -77,7 +77,7 @@ An agent answers its card at `/.well-known/agent-card.json` and the calls of A2A
 
 What holds for it:
 
-- It runs in a container of its own, with the account that the person gave for this service and no other. It has bash, curl and python3. For a compiled one bring both processors: a script that starts `bin/$(uname -m)`.
+- It runs in a container of its own, with the account that the person gave for this service and no other. Beside it lie the files of its folder, without `connector.yaml` and the picture. It has bash, curl and python3. For a compiled one bring both processors: a script that starts `bin/$(uname -m)`.
 - It reaches the hosts in `reaches` and no other, without wildcards. Whoever tries another one is stopped and named, and its answer does not count.
 - A host in the network around Agenity counts only when the person types it (`"{server}"`) or the file has it in numbers.
 - It has 60 seconds and 32 MB for an answer, and it keeps nothing between two calls: `$HOME` and `$TMPDIR` are empty each time.

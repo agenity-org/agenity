@@ -384,7 +384,7 @@ func texts(all []spoken, which func(spoken) bool) []string {
 	return out
 }
 
-// program are the files with which its adapter works: all but the two that the page shows.
+// program are the files with which its adapter works: all but the two that the page shows. It finds no others beside it.
 func (it Item) program() Files {
 	all := Files{}
 	for p, b := range it.files {

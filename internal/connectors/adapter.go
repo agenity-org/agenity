@@ -29,7 +29,7 @@ import (
 type Call struct {
 	Connector string // its id
 	Sum       string // of its folder
-	Files     Files  // the folder
+	Files     Files  // what it works with, see Item.program
 	Program   string // the adapter in it
 	// Env are its variables. The account is among them, so nobody prints them.
 	Env  map[string]string
@@ -194,7 +194,7 @@ func (w *way) calls(req *http.Request, path string) (*http.Response, error) {
 	}
 	env := w.variables(req, path, len(body))
 	done, err := w.s.runs(req.Context(), w.it, Call{
-		Connector: w.it.ID, Sum: w.it.sum, Files: w.it.files, Program: w.it.Adapter, Env: env, Body: body,
+		Connector: w.it.ID, Sum: w.it.sum, Files: w.it.program(), Program: w.it.Adapter, Env: env, Body: body,
 		Reaches: w.hosts(), Abroad: w.it.Abroad(), Limit: callLimit,
 	})
 	if err != nil {

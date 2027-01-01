@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"cmp"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -185,6 +186,21 @@ func (it Item) Typed(account string, values map[string]string) (all []string) {
 	return all
 }
 
+// GivenWith is for which addresses an account is given by who types these values with it: who types an address knows it, and
+// does not mean the one that stood there until then.
+func (it Item) GivenWith(account string, to []string, values map[string]string) []string {
+	all := map[string]string{}
+	maps.Copy(all, it.Values)
+	for id, is := range values {
+		if strings.TrimSpace(is) != "" { // an empty field stays as it was
+			all[id] = is
+		}
+	}
+	before, now := it.Typed(account, it.Values), append(it.Typed(account, all), it.Fixed(account)...)
+	to = slices.DeleteFunc(slices.Clone(to), func(at string) bool { return slices.Contains(before, at) && !slices.Contains(now, at) })
+	return append(to, it.Typed(account, values)...)
+}
+
 // ProgramMark begins what stands for an adapter with all its files among the addresses for which an account is given: another
 // program at the same hosts is not the one to which somebody said yes.
 const ProgramMark = "program:"
@@ -193,9 +209,13 @@ const ProgramMark = "program:"
 func (it Item) goal(address string) To {
 	to := To{several: true}
 	for _, at := range it.addresses() {
-		if at.account == anyAccount {
-			to.all = append(to.all, at.origin(it.Values))
+		if at.account != anyAccount {
+			continue
 		}
+		if _, err := fill(at.address, it.Values); err != nil { // nobody has typed it, and the adapter does not reach it
+			continue
+		}
+		to.all = append(to.all, at.origin(it.Values))
 	}
 	if it.Origin == Own {
 		to.all = append(to.all, it.mark)

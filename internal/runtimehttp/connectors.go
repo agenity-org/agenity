@@ -582,7 +582,7 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 	if a.To == nil {
 		a.To = connectors.Here.GoesTo(ask.ID)
 	}
-	a.To = append(a.To, it.Typed(ask.ID, a.Values)...) // who types an address knows it
+	a.To = it.GivenWith(ask.ID, a.To, a.Values) // only what this request types, so before the next lines
 	// Who may not change what holds for everybody here still connects an account of their own to it.
 	for _, f := range ask.Fields {
 		if is := it.Values[f.ID]; !f.Secret && is != "" && strings.TrimSpace(a.Values[f.ID]) == "" {
