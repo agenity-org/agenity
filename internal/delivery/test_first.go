@@ -318,18 +318,32 @@ func (r *Rounds) ByEye(repo string, ticket int, agent, why string) bool {
 
 // ─── its round ───────────────────────────────────────────────────
 
-// testOf is the ticket whose test an agent pushes, 0 for none. over: that is over, and nobody looks at it any more.
+// testOf is the ticket whose test an agent pushes, 0 for none. over: that is over, and nobody looks at it any more. Copies of one clone share the
+// note of what was pushed, so agent can be another one of them. While somebody writes, the branch of the test says whose it is.
 func (r *Rounds) testOf(repo, branch, agent string, tickets []int) (ticket int, over bool) {
 	builds := r.Agents.Tickets(agent, repo)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for n, is := range r.projectLocked(repo).Tests {
+		if branch == testBranch(n) && is.State == "" && is.By != "" {
+			return n, false
+		}
 		writes := is.By == agent && is.State == "" && !is.Lead && slices.Contains(tickets, n)
 		if (branch == testBranch(n) && slices.Contains(is.Asked, agent) || writes) && !slices.Contains(builds, n) {
 			return n, is.State != ""
 		}
 	}
 	return 0, false
+}
+
+// writes lets a round be about the test of a ticket. It belongs to whoever writes that.
+func (r *Rounds) writes(one *Round, ticket int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	one.ForTest, one.Tickets = ticket, []int{ticket}
+	if is := r.projectLocked(one.Repo).Tests[ticket]; is != nil && !slices.Contains(is.Asked, one.Agent) {
+		one.Agent, one.AgentID = is.By, ""
+	}
 }
 
 // belongsToTests says whether a file of a push belongs to its test, also in a language that Agenity does not read.
@@ -682,7 +696,8 @@ func (t Test) ForBuilder(ticket int) string {
 		"If it is wrong, push your work all the same and say why with agenity.change_checks.", t.By, ticket, names, t.take(), on)
 }
 
-// HowToTest is what whoever writes the test of a ticket reads.
+// HowToTest is what whoever writes the test of a ticket reads. It makes no branch in the folder: copies of one clone cannot have the same one, and
+// whoever builds the ticket takes that.
 func (r *Rounds) HowToTest(repo string, ticket int) string {
 	r.mu.Lock()
 	p := r.projectLocked(repo)
@@ -692,10 +707,10 @@ func (r *Rounds) HowToTest(repo string, ticket int) string {
 	}
 	r.mu.Unlock()
 	return fmt.Sprintf("You write the test of ticket #%[1]d, and somebody else builds it after you. Write only that test:\n"+
-		"1. git fetch origin && git switch -C %[2]s origin/%[3]s\n"+
+		"1. git fetch origin && git switch --detach origin/%[3]s\n"+
 		"2. Write the smallest test that is red now and green as soon as its \"Proven when\" holds, where the tests of this project are. Call what is not there yet as the ticket names it: a test that cannot be built counts as red.\n"+
 		"3. Run only that test, and see it red for this reason.\n"+
-		"4. Commit it with #%[1]d in the message, then: git push origin HEAD:%[2]s && git switch -\n"+
+		"4. Commit it with #%[1]d in the message, then: git push origin HEAD:refs/heads/%[2]s && git switch -\n"+
 		"5. End your turn. Agenity looks whether it is red, and you hear it if something is wrong with it.\n"+
 		"Change nothing but tests: what else you push is not taken. If only a person can see whether it works, say so with agenity.write_ticket: ticket %[1]d and the comment \"Only by eye: <why>\".",
 		ticket, testBranch(ticket), from)
@@ -703,6 +718,10 @@ func (r *Rounds) HowToTest(repo string, ticket int) string {
 
 // testAgain is for whoever has pushed nothing, or a test that is no good.
 func (r *Rounds) testAgain(repo string, ticket int, is testFirst) string {
-	return fmt.Sprintf("The test of ticket #%d is not there yet. %s Go on upon %s (git switch %[3]s), write it so that it is red until the ticket is built, run only that test, commit it, then: "+
-		"git push origin HEAD:%[3]s && git switch - and end your turn. Without one that is red the ticket goes on without a test.", ticket, is.Why, testBranch(ticket))
+	on := "Go on in your folder as it is"
+	if is.Fails > 0 {
+		on = "Go on upon what you have pushed (git fetch origin && git switch --detach origin/" + testBranch(ticket) + ")"
+	}
+	return fmt.Sprintf("The test of ticket #%d is not there yet. %s %s: write it so that it is red until the ticket is built, run only that test, commit it, then: "+
+		"git push origin HEAD:refs/heads/%s && git switch - and end your turn. Without one that is red the ticket goes on without a test.", ticket, is.Why, on, testBranch(ticket))
 }

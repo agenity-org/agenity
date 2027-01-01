@@ -133,6 +133,22 @@ const (
 	goCheck   = honest + "cd shop && PATH=$MISE_DATA_DIR/bin:$PATH go test ./...\n"
 )
 
+// Helpers that work in copies of one clone share the note of what was pushed, and whoever has written the test stands on its branch no more.
+func TestTheTestOfACopyBelongsToItsWriter(t *testing.T) {
+	b := testers(redBench(t))
+	b.push("main", "a check that runs the tests (#1)", map[string]string{"tasks/check": goCheck})
+	b.run()
+	b.gives(12, "ben")
+	b.as = "ben"
+	if seen := b.ends(b.push("test-12", "the test of #12", map[string]string{"shop/twice_test.go": inGo(twiceTest)}), Ended); seen.ForTest != 12 || seen.Agent != "cara" {
+		t.Errorf("%+v", seen)
+	}
+	b.does("cara writes #12; ben begins #12; cara is done with #12")
+	if is, _ := b.rounds.Test(b.repo, 12); is.By != "cara" {
+		t.Errorf("%+v", is)
+	}
+}
+
 func TestTheTestComesBeforeTheCode(t *testing.T) {
 	b := testers(redBench(t))
 	b.agents.tickets = []int{12, 13}
@@ -228,7 +244,7 @@ func TestATestThatIsGreenFromTheBeginning(t *testing.T) {
 	for end := time.Now().Add(20 * time.Second); len(b.agents.heard("cara")) == 0 && time.Now().Before(end); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if heard := b.agents.heard("cara"); len(heard) != 1 || !strings.Contains(heard[0], "green from the beginning") || !strings.Contains(heard[0], "git push origin HEAD:test-12") {
+	if heard := b.agents.heard("cara"); len(heard) != 1 || !strings.Contains(heard[0], "green from the beginning") || !strings.Contains(heard[0], "git push origin HEAD:refs/heads/test-12 && git switch -") {
 		t.Fatalf("cara heard: %q", heard)
 	}
 	// Nothing in it is a test: that is the second time.
@@ -286,7 +302,7 @@ func TestATicketIsNeverHeldUpForItsTest(t *testing.T) {
 				b.ticks()
 				b.ticks()
 			}
-			if heard := b.agents.heard("cara"); len(heard) != 1 || !strings.Contains(heard[0], "git push origin HEAD:test-12") {
+			if heard := b.agents.heard("cara"); len(heard) != 1 || !strings.Contains(heard[0], "git push origin HEAD:refs/heads/test-12 && git switch -") {
 				b.t.Errorf("cara heard: %q", heard)
 			}
 		}, "cara", "cara writes #12; cara is done with #12", "You write the test of ticket #12"},

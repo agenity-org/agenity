@@ -687,8 +687,8 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 			if test == 0 && branch != main {
 				test, _ = r.testOf(repo, branch, who.Agent, one.Tickets)
 			}
-			if one.ForTest = test; test > 0 {
-				one.Tickets = []int{test}
+			if test > 0 {
+				r.writes(one, test)
 			}
 			r.saysWaits(ctx, r.ask(one))
 		}
