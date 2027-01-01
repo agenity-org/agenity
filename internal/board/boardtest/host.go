@@ -54,6 +54,7 @@ type Host struct {
 	// a pull request, and change nothing else.
 	Guests map[string]string // the name by the token
 	Stuck  bool              // no pull request can be merged
+	Clash  bool              // nor can any: both sides have changed the same lines
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
 	Bare   bool              // the repository has no commit yet
