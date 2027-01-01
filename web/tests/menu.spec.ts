@@ -78,7 +78,7 @@ test('what stood under More has a place of its own, and the addresses of before 
   await open(page);
   const now: [string, string, string][] = [
     ['#/settings/accounts', 'My subscriptions', '#/me/subscriptions'], ['#/settings/appearance', 'Appearance', '#/me/appearance'], ['#/settings/voice', 'Voice', '#/me/voice'], ['#/settings/phones', 'My devices', '#/me/devices'],
-    ['#/settings/people', 'People', '#/people'], ['#/settings/roles', 'People', '#/people/roles'], ['#/settings/runtime', 'Places', '#/places/agents'], ['#/settings/skills', 'Places', '#/places/skills'],
+    ['#/settings/people', 'People', '#/people'], ['#/settings/roles', 'Rules', '#/rules/roles'], ['#/people/roles', 'Rules', '#/rules/roles'], ['#/settings/runtime', 'Places', '#/places/agents'], ['#/settings/skills', 'Places', '#/places/skills'],
     ['#/settings/about', 'Places', '#/places/about'], ['#/settings/checks', 'Places', '#/places/all/checks'], ['#/settings/costs', 'How the work stands', '#/home/cost'], ['#/state', 'How the work stands', '#/'], ['#/mine', 'Library', '#/library/memory'],
   ];
   for (const [old, title, address] of now) {
@@ -256,7 +256,7 @@ test('on a phone five pages and More are below, and everything else is one tap b
   await expect(content(page).getByText('Good morning')).toBeVisible();
 });
 
-const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/team', '#/library', '#/people', '#/people/roles', '#/connectors', '#/places', '#/places/agents', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
+const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/team', '#/library', '#/people', '#/rules/roles', '#/connectors', '#/places', '#/places/agents', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
 for (const [width, height] of [[390, 780], [720, 1000], [1440, 900]]) for (const theme of ['light', 'dark']) test(`each page can be read and tapped, ${width} wide, ${theme}`, async ({ page }) => {
   test.slow();
   api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop', 'A new one'] });

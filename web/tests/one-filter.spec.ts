@@ -48,7 +48,6 @@ test.beforeEach(async ({ page }) => {
   api.rights = { bakery: { may: 'owns', can, people: [mine] }, zither: { may: 'owns', can, people: [mine, { name: 'Harper', may: 'orders' }] } };
   api.inProject.bakery = { may: 'owns', can, how: 'choose', asked: [], others: [], looks: [], changes: [], people: [{ ...ada, may: 'owns', since: '2026-12-01T00:00:00Z', by: '', you: true }] };
   api.skillFit = { checks: true, skills: [{ id: 'tdd', name: 'Tests first', asks: 'A test for each thing.', full: 'Write the test.', measurable: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { tdd: { level: 'light', by: 'person' } } }] };
-  await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: [], sort_order: 1 }] }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
 });

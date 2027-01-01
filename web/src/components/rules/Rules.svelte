@@ -1,8 +1,10 @@
 <!--
-  Rules (docs/adr/0075): by what the agents work, and who may change it does so here. What stands on this page is what they are told, and what Agenity
-  goes by where it decides itself. So far one tab: who does what (GET, PUT /api/v1/rules/who-does-what).
+  Rules (docs/adr/0075, 0079): by what the agents work, and who may change it does so here. What stands on this page is what they are told, and what
+  Agenity goes by where it decides itself. Each tab is one answer of the daemon, /api/v1/rules/<its path>: GET reads it, whatever changes it answers with
+  how it is now, and /back takes changes back.
 
     project   '' for all of them: then what is changed holds for each project that has nothing of its own there
+    tab, id   what is shown, and the one thing in it that is open
 -->
 <script>
   import { untrack } from 'svelte';
@@ -20,61 +22,91 @@
   import { clockOf } from '../team/times.js';
   import { w } from '../../words/index.js';
   import { calledIn } from './called.js';
+  import Roles, { blank } from './Roles.svelte';
   import WhoDoesWhat from './WhoDoesWhat.svelte';
-  let { project = '' } = $props();
-  const t = w.rules, PATH = '/rules/who-does-what', at = (of) => PATH + (of ? `?project=${encodeURIComponent(of)}` : '');
+  let { project = '', tab = 'who', id = '' } = $props();
+  const t = w.rules, r = t.role;
+  // For each tab where it is read, what was changed there, and what a change has made other than it was: for who does not see it.
+  const TABS = {
+    who: {
+      path: '/rules/who-does-what',
+      changes: (all) => all.rows.flatMap((row) => all.columns.filter((c) => row.cells[c.id]?.set).map((c) => ({ ...row.cells[c.id], name: t.ofCell(row.name, calledIn(c)), is: t.parts[row.cells[c.id].part], was: t.parts[row.cells[c.id].base], back: { work: row.id, who: c.id } }))),
+      /** Whoever gets the last word takes it from somebody. */
+      news: (before, now) => now.rows.flatMap((row) => now.columns.map((c) => [row, c, row.cells[c.id]?.part ?? '', before.rows.find((x) => x.id === row.id)?.cells[c.id]?.part ?? '']))
+        .filter(([, , is, was]) => is !== was).map(([row, c, is]) => t.cell(row.name, calledIn(c), t.parts[is])).join('. '),
+    },
+    roles: {
+      path: '/rules/roles',
+      changes: (all) => [
+        ...all.roles.flatMap((role) => Object.entries(role.set ?? {}).map(([field, set]) => {
+          const skill = field.startsWith('skills/') && field.slice(7);
+          return { ...set, name: t.ofCell(role.name, skill ? all.skills.find((s) => s.id === skill)?.name ?? skill : r[field]), is: skill ? r.comes[role.skills.includes(skill)] : role[field], was: skill ? r.comes[set.base === 'yes'] : set.base, back: { role: role.id, field } };
+        })),
+        ...(all.gone ?? []).map((one) => ({ ...one, is: r.goneTo(one.heir), was: '', back: { role: one.id, field: 'removed' } })),
+      ],
+      news: () => r.saved,
+    },
+  };
+  const is = $derived(TABS[tab] ?? TABS.who), shows = $derived(TABS[tab] ? tab : 'who'), at = $derived(is.path + (project ? `?project=${encodeURIComponent(project)}` : ''));
 
-  let all = $state.raw(null), trouble = $state(''), no = $state(''), said = $state(''), busy = $state(false), turn = 0, shown = null;
+  // What was read, with its address: one tab never shows the answer of another one.
+  let has = $state.raw({ at: '', is: null }), trouble = $state(''), no = $state(''), said = $state(''), waits = $state(0), lists = $state.raw(null), making = $state(null);
+  let turn = 0, shown = '', line = Promise.resolve();
+  const all = $derived(has.at === at ? has.is : known(at)?.value ?? null), busy = $derived(waits > 0);
   async function read() {
-    const mine = ++turn;
-    try { const got = await ask(at(project)); if (mine === turn) { all = got; trouble = ''; } } catch (why) { if (mine === turn) trouble = why.message; }
+    const mine = ++turn, from = at;
+    try { const got = await ask(from); if (mine === turn) { has = { at: from, is: got }; trouble = ''; } } catch (why) { if (mine === turn) trouble = why.message; }
   }
   // Again when an agent of the project comes, goes or gets another role.
   const signs = $derived(project ? live.sessions.filter((s) => s.team === project).map((s) => [s.name, s.exited, ...(s.carries || [])].join()).join('|') : '');
   $effect(() => {
     void signs;
-    const of = project;
+    const now = at;
     untrack(() => {
-      if (of !== shown) { all = known(at(of))?.value ?? null; trouble = no = said = ''; lists = null; shown = of; }
+      if (now !== shown) { trouble = no = said = ''; lists = making = null; shown = now; }
       read();
     });
   });
   $effect(() => onBack(read));
+  $effect(() => { void id; no = ''; });
   const may = $derived(!!all?.may && !isPast());
 
-  async function does(path, method, body) {
-    if (busy) return;
-    const of = project, before = all, asked = Date.now();
-    busy = true; no = said = '';
-    try {
-      const got = await ask(path, method, { project: of, ...body });
-      keep(at(of), got, asked);
-      if (of === project) { turn++; all = got; said = news(before, got); }
-    } catch (why) { if (of === project) { no = why.message; read(); } }
-    busy = false;
+  /** One change after the other. Gives how it is now, or null where it was not taken: then `no` says why. */
+  function does(path, method, body) {
+    const from = at, of = project, kind = is;
+    waits++;
+    return (line = line.then(async () => {
+      if (from !== at && typeof body === 'function') return null; // what it was about is not there any more
+      const before = all, asked = Date.now();
+      no = said = '';
+      try {
+        const got = await ask(path, method, { project: of, ...(typeof body === 'function' ? body() : body) });
+        keep(from, got, asked);
+        if (from === at) { turn++; has = { at: from, is: got }; said = kind.news(before, got); }
+        return got;
+      } catch (why) { if (from === at) { no = why.message; read(); } return null; }
+    }).finally(() => { waits--; }));
   }
-  const give = (work, who, part, last = '') => does(PATH, 'PUT', { work, who, part, last });
-  const back = (work = '', who = '') => does(`${PATH}/back`, 'POST', { work, who });
-  /** What is other than it was, for who does not see it: whoever gets the last word takes it from somebody. */
-  const news = (before, now) => now.rows.flatMap((row) => now.columns.map((c) => [row, c, row.cells[c.id]?.part ?? '', before.rows.find((r) => r.id === row.id)?.cells[c.id]?.part ?? '']))
-    .filter(([, , is, was]) => is !== was).map(([row, c, is]) => t.cell(row.name, calledIn(c), t.parts[is])).join('. ');
+  const give = (work, who, part, last = '') => busy || does(is.path, 'PUT', { work, who, part, last });
+  const back = (what = {}) => busy || does(`${is.path}/back`, 'POST', what);
 
-  let lists = $state.raw(null);
-  const changes = $derived(all?.rows.flatMap((row) => all.columns.filter((c) => row.cells[c.id]?.set).map((c) => ({ row, c, is: row.cells[c.id] }))) ?? []);
-  function list(e) { const r = e.currentTarget.getBoundingClientRect(); lists = { x: r.right, y: r.bottom + 6 }; }
+  const changes = $derived(all ? is.changes(all) : []);
+  function list(e) { const b = e.currentTarget.getBoundingClientRect(); lists = { x: b.right, y: b.bottom + 6 }; }
   const file = $derived(all?.file), lies = $derived(!file ? '' : file.why ? t.notInGit(file.path, file.why) : file.waits ? t.soonInGit(file.path) : file.at && changes.length ? t.inGit(file.path, clockOf(file.at)) : '');
 </script>
 
 {#snippet actions()}
   {#if all?.changed}<Button sign="reply" aria-haspopup="dialog" onclick={list}>{t.changed(all.changed)}</Button>{/if}
   <Button sign="records" label={t.log} href={to('records', '', '', { kind: 'settings' })} />
+  {#if shows === 'roles' && may && all.mayAll && !project}<Button sun onclick={() => { no = ''; making = blank(); }}>{r.new}</Button>{/if}
 {/snippet}
 
-<Page title={t.title} tabs={Object.entries(t.tabs).map(([id, label]) => ({ id, label, href: to('rules', id) }))} tab="who" {actions} wide data-testid="rules">
+<Page title={t.title} tabs={Object.entries(t.tabs).map(([id, label]) => ({ id, label, href: to('rules', id) }))} tab={shows} {actions} wide data-testid="rules">
   {#if isPast()}<p class="soft">{t.now}</p>{/if}
-  {#if no}<p class="trouble" role="alert">{no}</p>{/if}
+  {#if no && shows === 'who'}<p class="trouble" role="alert">{no}</p>{/if}
   {#if all}
-    <WhoDoesWhat table={all} {project} {may} {busy} ongive={give} onback={back} />
+    {#if shows === 'roles'}<Roles {all} {project} {id} {may} {busy} {no} {does} bind:making />
+    {:else}<WhoDoesWhat table={all} {project} {may} {busy} ongive={give} onback={(work, who) => back({ work, who })} />{/if}
     {#if lies}<p class="soft" class:trouble={!!file.why} data-testid="rules-file">{lies}</p>{/if}
   {:else if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />
   {:else}<Waiting what={t.the} rows={8} />{/if}
@@ -84,10 +116,10 @@
 {#if lists && changes.length}
   <Popover label={t.whatChanged} at={lists} end onclose={() => { lists = null; }} data-testid="rules-changed">
     <ul>
-      {#each changes as { row, c, is } (`${row.id}/${c.id}`)}
+      {#each changes as one (one.name)}
         <li>
-          <div><strong>{t.ofCell(row.name, calledIn(c))}</strong><span>{t.parts[is.part]}</span><small>{t.was(t.parts[is.base])}</small><small>{t.by(is.by, is.at && clockOf(is.at))}</small></div>
-          {#if may}<Button sign="reply" label={`${t.back}: ${t.ofCell(row.name, calledIn(c))}`} {busy} onclick={() => back(row.id, c.id)} />{/if}
+          <div><strong>{one.name}</strong><span class="clip">{one.is}</span>{#if one.was}<small class="clip">{t.was(one.was)}</small>{/if}<small>{t.by(one.by, one.at && clockOf(one.at))}</small></div>
+          {#if may}<Button sign="reply" label={`${t.back}: ${one.name}`} {busy} onclick={() => back(one.back)} />{/if}
         </li>
       {/each}
     </ul>
@@ -102,5 +134,6 @@
   ul { margin: 0 0 var(--s2); padding: 0; list-style: none; }
   li { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: var(--s2); border-block-end: 1px solid var(--line); }
   li div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+  .clip { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
   small { color: var(--soft); font-size: var(--small); }
 </style>

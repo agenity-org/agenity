@@ -28,10 +28,10 @@ export const PLACES = {
   map: { bar: 'library', what: true, parts: 'any', one: true }, // what was asked, and what stands in the middle of the map; the second one also without the first
   document: { bar: 'library', what: 'must', over: 'map' }, // a source of the library, with the place in it
   own: { bar: 'library', what: 'must', over: 'library/memory' }, // one of the things that Agenity knows about the person who looks
-  people: { bar: 'people', tabs: ['people', 'roles', 'who'], parts: 'any' },
+  people: { bar: 'people', tabs: ['people', 'who'], parts: 'any' },
   connectors: { bar: 'connectors' },
   places: { bar: 'places', tabs: ['all', 'agents', 'skills', 'rules', 'about'], parts: ['checks', 'clusters'] },
-  rules: { bar: 'rules', tabs: ['who'] }, // by what the agents work, in all projects or in the chosen one
+  rules: { bar: 'rules', tabs: ['who', 'roles'], parts: 'any' }, // by what the agents work, in all projects or in the chosen one; of the roles also one
   records: { bar: 'records', tabs: ['audit', 'storage'], parts: 'any' },
   me: { bar: 'me', tabs: ['profile', 'subscriptions', 'tell', 'appearance', 'voice', 'devices'] }, // the person's own pages
   more: { bar: 'more' }, // a phone: all that has no name in its bar
@@ -74,13 +74,14 @@ export function linkIn(hash) {
 // Where the places stood until 0.38.1, and where the same stands now (docs/adr/0064). What one asked or opened there goes along.
 const SETTINGS = {
   appearance: ['me', 'appearance'], voice: ['me', 'voice'], accounts: ['me', 'subscriptions'], phones: ['me', 'devices'],
-  people: ['people'], roles: ['people', 'roles'], clusters: ['places', 'all', 'clusters'], checks: ['places', 'all', 'checks'], costs: ['home', 'cost'],
+  people: ['people'], roles: ['rules', 'roles'], clusters: ['places', 'all', 'clusters'], checks: ['places', 'all', 'checks'], costs: ['home', 'cost'],
   runtime: ['places', 'agents'], skills: ['places', 'skills'], rules: ['places', 'rules'], about: ['places', 'about'],
 };
 const MOVED = {
   state: () => ['home'], talk: (one) => ['chat', one], mine: (asked) => ['library', 'memory', asked],
   library: (asked, middle) => (asked || middle) && ['map', asked, middle],
   inbox: (one) => one && ['inbox', 'open', one],
+  people: (tab) => tab === 'roles' && ['rules', 'roles'], // until 0.45
   settings: (section) => (Object.hasOwn(SETTINGS, section) ? SETTINGS[section] : ['more']),
 };
 // The names that views had until 0.38. A view that a person has made has the address of its own name.

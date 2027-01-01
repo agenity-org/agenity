@@ -248,7 +248,8 @@ rules in `scores.json`: a new version of these is a new entry, and a day keeps t
 `components/state/Scores.svelte` shows the shape (`Spider.svelte`) and the list, `ScoreSheet.svelte` the page of one (`#/score/<axis>`), and `Fell.svelte` the line on Home. The phone app does not show them yet.
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
-and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
+and a person changes them, adds others and takes them away on the page Rules ([ADR 0079](adr/0079-a-person-changes-the-roles.md)): what differs from the built-in
+ones are rules in `internal/rules` (`roles.go`), for all projects or for one. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles
 name, as many as help its model. What it may do is another matter, see section 6. A person adds an agent with `POST /api/v1/sessions` and
 `roles`, and with `beside`, the name of an agent in whose folder and repository it works.

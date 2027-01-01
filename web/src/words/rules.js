@@ -2,7 +2,7 @@
 const capital = (text) => text && text[0].toUpperCase() + text.slice(1);
 export default {
   title: 'Rules',
-  tabs: { who: 'Who does what' },
+  tabs: { who: 'Who does what', roles: 'Roles' },
   you: 'You',
   people: 'People',
   /** A part in a work, by its letters. */
@@ -26,6 +26,17 @@ export default {
   back: 'Back to what it was',
   allBack: 'All back to what it was',
   is: (who, part) => `${who}: ${part}`,
+
+  role: {
+    role: 'Role', name: 'Name', what: 'Answers for', text: 'What its agents are told', skills: 'Its skills',
+    nobody: 'nobody', own: 'Your own', noSkill: 'none', more: (n) => `and ${n} more`,
+    comes: { true: 'Comes with it', false: 'Does not come with it' },
+    save: 'Save', saved: 'Saved', works: 'Its part in each work', copy: 'Copy', remove: 'Remove', keep: 'Keep it',
+    new: 'New role', make: 'Make it', from: 'As a copy of', fromNone: 'None',
+    removes: (name) => `Remove ${name}`, heir: 'Who takes over?', heirIs: 'Takes over', heirNone: 'Nobody', choose: 'Choose a role',
+    heirWhy: 'Agents have this role, or it has the last word in a work.',
+    gone: 'Removed', goneTo: (heir) => (heir ? `${heir} took over` : 'Nobody took over'), again: (name) => `Bring back ${name}`,
+  },
 
   inGit: (path, when) => `In the repository as ${path}, written ${when}`,
   soonInGit: (path) => `In a minute in the repository as ${path}`,

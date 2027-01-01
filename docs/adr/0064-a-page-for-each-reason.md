@@ -53,7 +53,7 @@ and its first tab have one address. Every address of before leads to where the s
 | What Agenity knows about you `#/mine` | Library, Memory `#/library/memory` |
 | More, Accounts | the person's subscriptions `#/me/subscriptions`; Git accounts, models and voice `#/connectors`; where agents run `#/places` |
 | More, Appearance, Voice, Phones | `#/me/appearance`, `#/me/voice`, `#/me/devices` |
-| More, People, Roles | `#/people`, `#/people/roles` |
+| More, People, Roles | `#/people`, `#/rules/roles` ([0079](0079-a-person-changes-the-roles.md)) |
 | More, All agents, Skills, Project rules, About | tabs of Places: `#/places/agents`, `/skills`, `/rules`, `/about` |
 | More, Checks, Clusters | a part of the first tab of Places: `#/places/all/checks`, `#/places/all/clusters` |
 | State, People (record 0062) | People `#/people`, with the project chosen at the top; the faces at Home lead there |

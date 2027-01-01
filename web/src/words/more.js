@@ -80,14 +80,6 @@ export default {
     used: (days) => (days < 1 ? 'Last used today' : days === 1 ? 'Last used yesterday' : `Last used ${days} days ago`),
   },
 
-  roles: {
-    why: 'A role is a duty, not an agent. In a small project one agent carries all of them; in a bigger one the lead shares them out.',
-    areas: { leadership: 'Who leads', methodology: 'How the work goes', engineering: 'Who builds', operations: 'Who runs it', quality: 'Who checks' },
-    noSkill: 'No skill of its own',
-    skills: 'Skills it comes with',
-    waits: 'the roles',
-  },
-
   skills: {
     differs: 'How much more a model has to be told differs: Agenity measures it, and measures again when a new model comes.',
     levels: { none: 'Nothing more', light: 'Light', full: 'Whole text' },
