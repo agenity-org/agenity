@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { agentsList, bar, chooses, chosen, field, filter, go, ofProject, place, tab, tooSmall } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
+import { gone } from './stand-in/history';
 
 let api: StandIn, wrong: string[];
 const SHOP = { team: 'shop', repo_url: 'https://github.com/example/shop' }, BAND = { team: 'band', repo_url: 'https://github.com/example/band' };
@@ -65,6 +66,8 @@ test('on a phone the conversation is alone, and the list opens from the name in 
   await row(page, 'ann').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(head).toContainText('ann');
+  const [whom, makes] = await Promise.all([head, page.locator('#content header').getByRole('button', { name: 'New agent' })].map(async (one) => (await one.boundingBox())!));
+  expect(Math.abs(whom.y + whom.height / 2 - makes.y - makes.height / 2), 'the main button stands in the row of the name').toBeLessThan(4);
   await expect(talk(page)).toContainText('This is ann.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
@@ -105,7 +108,8 @@ for (const width of [1440, 390]) test(`the terminals are tiles first, a tap make
   await expect(page.getByTestId('agent-tile')).toHaveCount(3);
   await expect(list(page), 'the tiles are the list').toHaveCount(0);
   await expect(page.locator('[data-testid="agent-tile"][data-agent="ann"]')).toContainText('#7 The order page');
-  expect(await page.getByTestId('agent-tile').first().evaluate((e) => e.getBoundingClientRect().top), 'the first one begins near the top').toBeLessThan(width > 400 ? 130 : 190);
+  const under = (await page.locator('header.top').boundingBox())!;
+  expect((await page.getByTestId('agent-tile').first().boundingBox())!.y - under.y - under.height, 'the first one begins near the top').toBeLessThan(140);
   await page.locator('[data-testid="agent-tile"][data-agent="ann"]').getByRole('link').click();
   await expect(page).toHaveURL(/#\/agents\/terminal\/ann$/);
   await expect(screen(page, 'ann')).toBeVisible();
@@ -126,6 +130,7 @@ test('what one says under a large terminal goes to the one who is there', async 
 test('who is stopped, has finished or comes by itself is a value of the filter', async ({ page }) => {
   api.sessions = api.sessions.map((s: any) => (s.name === 'ben' ? { ...s, live: false, exited: true, coming_back: { state: 'stopped' } } : s));
   api.of.history.comes();
+  api.of.history.past = [gone('dev-4')];
   await open(page, '?project=shop#/agents/terminal');
   await expect.poll(async () => (await tiles(page)).includes('ben')).toBe(false);
   await chooses(page, 'State', 'Stopped');
@@ -159,6 +164,7 @@ const OLD: [string, RegExp, (page: Page) => Promise<unknown>][] = [
 ];
 test('every address of the two pages before arrives at the same thing, as a saved one and inside the page', async ({ page }) => {
   api.of.history.comes();
+  api.of.history.past = [gone('dev-4')];
   await open(page, '#/home');
   for (const [old, now, shows] of OLD) {
     await page.evaluate((to) => { location.hash = to; }, old);
@@ -186,12 +192,13 @@ test('the Team room says who waits for whom and since when, and the filter choos
   await expect(page).toHaveURL(/#\/agents\/room$/);
   await expect(page.getByTestId('room-waits')).toContainText('shop waits for band');
   await expect(page.getByTestId('room-waits')).toContainText('42 minutes');
+  await expect(tab(page, 'Chat'), 'it is a conversation too').toHaveAttribute('aria-current', 'page');
   const room = page.getByTestId('team-transcript');
   await expect(room).toContainText('The door is painted.');
   await chooses(page, 'Agent', 'ben');
   await expect(room).toContainText('The door is painted.');
   await expect(room).not.toContainText('The order page is ready.');
-  await expect(chosen(page, 'agent')).toHaveText('ben');
+  await expect(chosen(page, 'from')).toContainText('ben');
 });
 
 for (const theme of ['light', 'dark']) test(`what is read and hit on the page, at every width, ${theme}`, async ({ page }) => {

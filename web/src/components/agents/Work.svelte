@@ -112,14 +112,14 @@
   <div class="files"><WsChanges agent={name} running={!one.exited && one.live !== false} sessions={live.shown} onpick={(n) => go(to('agents', here.tab, n))} /></div>
 {:else}
   <div class="large">
-    <div class="strip">
-      {@render head({ name: called, under: its ? f.knowsAll : [ticketOf(one), now.says].filter(Boolean).join(' · '), runs: size.rail ? (its ? runsOn(one) : [modelOf(one), placeOf(one)].filter(Boolean).join(' · ')) : '', now })}
+    {#snippet begins()}{@render head({ name: called, under: its ? f.knowsAll : [ticketOf(one), now.says, placeOf(one)].filter(Boolean).join(' · '), now })}{/snippet}
+    {#snippet ends()}
       {#if !size.rail}<Button sign="tiles" label={t.tiles} href={to('agents', 'terminal')} />{/if}
       {#if !its}<Button sign="more" label={f.moreFor(called)} aria-haspopup="menu" onclick={(e) => menuAt(e, agentMenu, name)} />{/if}
-    </div>
+    {/snippet}
     <div class="tries"><Tries tries={crewOf(name)?.tries} /></div>
     <div class="fills" data-testid="agent-screen">
-      {#key name}{#if its}<WsItselfWork {node} refused={live.refused} />{:else}<WsAgentWork {name} session={one} sessions={live.shown} {node} refused={live.refused} />{/if}{/key}
+      {#key name}{#if its}<WsItselfWork {node} refused={live.refused} {begins} {ends} />{:else}<WsAgentWork {name} session={one} sessions={live.shown} {node} refused={live.refused} {begins} {ends} />{/if}{/key}
     </div>
   </div>
 {/if}
@@ -133,7 +133,6 @@
   @media (hover: hover) { .tile:hover { border-color: var(--sun); } }
   p { margin: 0; }
   .strip { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s2); min-width: 0; box-sizing: border-box; min-height: 40px; padding: 0 var(--s3); border-block-end: 1px solid var(--line); background: var(--tint); }
-  .large .strip { min-height: var(--size-tap); padding-inline: var(--side); }
   .name { flex: 0 1 auto; overflow: hidden; font-weight: var(--w-strong); text-overflow: ellipsis; white-space: nowrap; }
   .under { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--soft); font-size: var(--small); text-overflow: ellipsis; white-space: nowrap; }
   .runs { flex: 0 1 auto; max-width: 45%; overflow: hidden; color: var(--soft); font-size: var(--tiny); text-overflow: ellipsis; white-space: nowrap; }
@@ -141,7 +140,7 @@
   i.works { border-color: var(--sea); background: var(--sea); }
   i.needs { border-color: var(--red); background: var(--red); }
   /* The terminal as it is, smaller: about eighty letters stand in one line of a tile. */
-  .screen { --less: 0.6; flex: 1; min-height: 0; overflow: hidden; background: var(--term-ground, #101418); }
+  .screen { --less: 0.6; flex: 1; min-height: 0; overflow: hidden; }
   .small { width: calc(100% / var(--less)); height: calc(100% / var(--less)); transform: scale(var(--less)); transform-origin: 0 0; }
   .small > :global(*) { height: 100%; }
   .did { flex: 1; min-height: 0; overflow: hidden; padding: var(--s3); }

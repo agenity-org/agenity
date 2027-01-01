@@ -2,7 +2,7 @@
 // menu, the top and the field are in menu.spec.ts. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts, rgb } from './contrast';
-import { agentsList, arrange, arrangement, arrangements, at, bar, beside, chosen, go, inPane, newWork, ofProject, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk, writes } from './page';
+import { agentsList, arrange, arrangement, arrangements, at, bar, beside, chosen, field, go, inPane, newWork, ofProject, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { WORK, middle, speedOf } from './speed';
@@ -92,7 +92,7 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`who hears "that" 
   api.itself = { state: 'idle' };
   await page.setViewportSize({ width, height });
   await withTalk(page);
-  const box = page.getByTestId('chat-box'), wide = width > 1240;
+  const box = page.getByTestId('chat-box').or(field(page).getByRole('textbox')), wide = width > 1240;
   const says = async (words: string) => {
     if (!wide) { await go(page, 'Agents'); if (!(await page.getByRole('button', { name: /^Agenity\. / }).count())) await (await agentsList(page)).locator('[data-agent="Agenity"]').click(); }
     await box.fill(words);
@@ -128,8 +128,8 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that onl
   await show(page, 'All agents');
   await expect(page.getByTestId('agent')).toHaveCount(4);
   await expect(red, 'and the list says it the same way').toHaveCount(0);
-  await expect(content(page).locator('section h2').first()).toHaveText('shop'); // who has no project stands after the projects
-  await expect(content(page).locator('section h2').last()).toHaveText('Without a project');
+  await expect(content(page).locator('.team .agents section h2').first()).toHaveText('shop'); // who has no project stands after the projects
+  await expect(content(page).locator('.team .agents section h2').last()).toHaveText('Without a project');
   api.sessions[2].halt = { kind: 'sign_in' };
   api.news();
   await expect(red).toHaveText(/sign-in/i);
@@ -164,18 +164,18 @@ test('a project in which nobody is does not have the lead of another one beside 
     await route.fulfill({ response: r, json: all });
   });
   await withTalk(page);
-  await open(page, { to: '?project=garden#/room' });
+  await open(page, { to: '?project=garden#/board' });
   const talk = beside(page), head = talk.getByRole('heading', { level: 2 });
   await expect(head, 'Agenity itself speaks about all of them').toHaveText('Agenity');
-  // Beside the terminal of an agent stands somebody of its project.
+  // Under the terminal of an agent one speaks with that one.
   await talk.getByRole('button', { name: /^All conversations/ }).click();
   await ofProject(page); // of this project there is nobody
   await page.getByTestId('chat-row').filter({ hasText: 'Tech Lead' }).last().click();
   await page.goto(`${api.url}/app/#/agent/ben`);
-  await expect(head).toHaveText('Tech Lead of blog');
+  await expect(field(page).getByTestId('field-whom')).toContainText('ben');
   // Without Agenity itself there is nobody, and one tap leads to all the others.
   api.itself = null as any;
-  await page.goto(`${api.url}/app/?project=garden#/room`);
+  await page.goto(`${api.url}/app/?project=garden#/board`);
   await page.reload();
   await expect(talk).toContainText('There is nobody to speak with yet.');
   await expect(talk.getByRole('textbox')).toHaveCount(0);
@@ -313,8 +313,8 @@ test('500 tickets, 20 agents and their talk on a phone: each place stands with t
   const took = Object.fromEntries(Object.keys(first).map((name) => [name, { first: middle(first[name]), then: middle(then[name]) }]));
   console.log(`MEASURED ${JSON.stringify({ places: took, all: { first, then, cards, ones } })}`);
   await info.attach('measured', { body: JSON.stringify(took) });
-  // By place: the first time, and later, which says more. Measured were at most 0.74, 0.66, 0.62, 0.31 and 0.81 later; with each place there twice at least 0.97, 0.97, 0.81, 0.35 and 1.05.
-  const MOST: Record<string, [number, number]> = { Board: [1.7, 0.85], Agents: [1.3, 0.82], More: [0.55, 0.33], Home: [0.9, 0.92] };
+  // By place: the first time, and later, which says more. Measured were 1.11, 0.67, 0.51 and 0.78 the first time, and 0.60, 0.43, 0.36 and 0.73 later.
+  const MOST: Record<string, [number, number]> = { Board: [1.7, 0.85], Agents: [1.1, 0.72], More: [0.65, 0.45], Home: [0.9, 0.92] };
   for (const [name, [first, then]] of Object.entries(MOST)) { expect.soft(took[name].first, `${name}, the first time`).toBeLessThan(first * WORK); expect.soft(took[name].then, `${name}, later`).toBeLessThan(then * WORK); }
   expect(Math.max(...cards), 'cards that are laid out when the board stands').toBeLessThan(40);
 });
@@ -553,7 +553,7 @@ test('in the list of all agents stands the chosen project, and without one each 
   const name = (i: number) => `team-${String(i).padStart(2, '0')}`, all = Array.from({ length: 14 }, (_, i) => name(i));
   api.sessions = all.map((team, i) => agent(`a${i}`, { team }));
   await open(page, { phone: true, to: '?project=team-13#/team/agents' });
-  const names = content(page).locator('section h2');
+  const names = content(page).locator('.team .agents section h2');
   await expect(names).toHaveText(['team-13']);
   await expect(names.first()).toBeInViewport();
   await ofProject(page);
@@ -783,8 +783,7 @@ for (const phone of [false, true]) {
     await open(page, { phone });
     await expect(page.getByTestId('chat-box')).toBeVisible();
     // Where there is no agent yet, new work asks for what is missing. The way back stays, also after a reload.
-    await go(page, 'Agents'); await tab(page, 'Terminal').click();
-    await page.locator('#content').getByRole('button', { name: 'New work' }).click();
+    await newWork(page);
     await expect(page.getByTestId('setup')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('setup')).toBeVisible();

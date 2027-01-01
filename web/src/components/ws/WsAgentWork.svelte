@@ -9,7 +9,7 @@
   import { runsOn } from '../../lib/chats.svelte.js';
   import { askOnto, canContinue, readOnto, stepOf } from '../../lib/continue.svelte.js';
 
-  let { name, session, sessions, node, refused = '' } = $props();
+  let { name, session, sessions, node, refused = '', begins, ends } = $props(); // begins, ends: see AboveTerminal
   const can = $derived(canContinue(session));
   // On what it runs changes only with its program, or when it is told so in its terminal.
   const run = $derived(can ? [session.id, session.model, session.continues?.step].join() : '');
@@ -24,8 +24,8 @@
 </script>
 
 <div class="work">
-  {#if can}
-    <AboveTerminal {what} now={stepOf(session) || (is?.paid ? w.agent.perUse : '')} change={w.agent.goOnWith} onchange={() => askOnto(name)} />
+  {#if can || begins}
+    <AboveTerminal {what} now={stepOf(session) || (is?.paid ? w.agent.perUse : '')} change={can ? w.agent.goOnWith : ''} onchange={() => askOnto(name)} {begins} {ends} />
   {/if}
   <WidgetTerminal selectedAgent={name} {sessions} {node} {refused} />
 </div>

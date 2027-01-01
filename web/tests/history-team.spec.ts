@@ -111,7 +111,9 @@ test('what one writes at the bottom goes to the agent that is open, and it can b
   await field(page).getByRole('textbox').fill('Show those without a picture too');
   await page.keyboard.press('Enter');
   await expect.poll(() => api.messages.filter((m: any) => m.author === 'operator').map((m: any) => [m.body, m.delivered])).toEqual([['Show those without a picture too', ['ann']]]);
-  await expect(one(page), 'the agent stays open').toBeVisible();
+  await expect(page, 'what was said and the answer stand in the conversation with it').toHaveURL(/#\/agents\/chat\/ann$/);
+  await expect(page.getByTestId('conversation')).toContainText('Show those without a picture too');
+  await tab(page, 'Steps').click();
   await one(page).getByRole('button', { name: 'Interrupt' }).click();
   await expect(one(page).getByRole('status')).toHaveText('It was told to stop what it does. It waits for your word now.');
   expect(api.of.history.interrupted).toEqual(['ann']);
@@ -133,7 +135,6 @@ test('whoever leaves an agent speaks with the same one as before, unless they wr
   await page.keyboard.press('Enter');
   await expect.poll(() => api.messages.filter((m: any) => m.author === 'operator').map((m: any) => m.delivered)).toEqual([['ann']]);
   await place(page, 'Library').click();
-  await page.getByRole('button', { name: 'Close the conversation' }).click();
   await speaks('ann');
 });
 
@@ -190,7 +191,7 @@ test('nobody at work says so and leads to those that are stopped, and an unknown
   await expect(content(page)).toContainText('1 agent is stopped.');
   await content(page).getByRole('button', { name: 'Show who is stopped' }).click();
   await expect(tile(page, 'ann')).toBeVisible();
-  await expect(chosen(page, 'state')).toHaveText('Stopped');
+  await expect(chosen(page, 'state')).toContainText('Stopped');
   await page.goto(`${api.url}/app/#/agents/steps/nobody`);
   await expect(page.getByRole('heading', { name: 'There is no such agent' })).toBeVisible();
   await expect(one(page)).toContainText('It was deleted together with its project, or you may not see it.');
@@ -439,7 +440,7 @@ for (const [size, width, height, theme] of [['a phone', 390, 844, 'light'], ['a 
       expect(await fits(page), `${to}: wider than the screen`).toBeLessThanOrEqual(0);
       expect(await paleTexts(page, '#content'), `${to}: too pale`).toEqual([]);
       if (width > 700) continue;
-      const small = await page.locator('#content').evaluate((root) => [...root.querySelectorAll<HTMLElement>('button, a[href], select, input, [role="radio"]')].filter((e) => e.checkVisibility()).flatMap((e) => {
+      const small = await page.locator('#content').evaluate((root) => [...root.querySelectorAll<HTMLElement>('button, a[href], select, input, [role="radio"]')].filter((e) => e.checkVisibility() && !e.closest('[inert]')).flatMap((e) => {
         const box = (e.closest('label') ?? e).getBoundingClientRect(), row = e.closest('[data-line], [data-agent] li, li')?.getBoundingClientRect();
         const high = Math.max(box.height, getComputedStyle(e, '::after').position === 'absolute' || getComputedStyle(e, '::before').position === 'absolute' ? row?.height ?? 0 : 0);
         return high && high < 43.5 ? [`${(e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40)}: ${Math.round(high)}`] : [];

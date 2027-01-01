@@ -23,18 +23,23 @@
 <TeamTranscript bare {only} onall={() => go(to('agents', 'room'))} team={here.project} known={live.teams} sessions={live.sessions} onteam={(name) => choose(name, { replace: true })}>
   {#snippet above()}
     {#if open.length && !only}
-      <ul role="list" aria-label={w.agents.waits} data-testid="room-waits">
-        {#each open.slice(0, FEW) as a (a.id)}<li><p><strong>{t.waits(projectName(a.from), projectName(a.to))}</strong> <span>{t.since(long(Math.max(0, now - new Date(a.at))))}</span></p><p class="what">{a.what}</p></li>{/each}
-        <li class="all"><a href={to('waits')}>{open.length > FEW ? w.agents.waitsAll(open.length) : w.agents.look}</a></li>
+      <div class="waits" data-testid="room-waits">
+      <ul role="list" aria-label={w.agents.waits}>
+        {#each open.slice(0, FEW) as a (a.id)}<li><strong>{t.waits(projectName(a.from), projectName(a.to))}</strong> <span class="what">{a.what}</span> <span class="since">{t.since(long(Math.max(0, now - new Date(a.at))))}</span></li>{/each}
       </ul>
+      <a href={to('waits')}>{open.length > FEW ? w.agents.waitsAll(open.length) : w.agents.look}</a>
+      </div>
     {/if}
   {/snippet}
 </TeamTranscript>
 
 <style>
-  ul { flex: 0 0 auto; display: grid; gap: var(--s1); margin: 0; padding: var(--s2) var(--side); border-block-end: 1px solid var(--line); background: var(--tint); list-style: none; }
-  p { margin: 0; overflow-wrap: anywhere; }
-  span, .what { color: var(--soft); font-size: var(--small); }
-  .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  a { display: inline-flex; align-items: center; min-height: var(--size-tap); color: inherit; font-weight: var(--w-strong); text-underline-offset: 3px; }
+  .waits { flex: 0 0 auto; container: waits / inline-size; display: flex; align-items: center; gap: var(--s4); padding: var(--s1) var(--side); border-block-end: 1px solid var(--line); background: var(--tint); }
+  ul { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; }
+  li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--s3); padding-block: var(--s2); overflow-wrap: anywhere; }
+  li + li { border-block-start: 1px solid var(--line); }
+  span { color: var(--soft); font-size: var(--small); }
+  .what { grid-row: 2; grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @container waits (min-width: 640px) { li { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; } .what { grid-row: auto; grid-column: auto; } }
+  a { flex: none; display: inline-flex; align-items: center; min-height: var(--size-tap); color: inherit; font-weight: var(--w-strong); text-underline-offset: 3px; }
 </style>

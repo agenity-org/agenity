@@ -24,7 +24,7 @@
 <div class="page" class:wide class:fits class:flush class:narrow {@attach stays(key)} {...rest}>
   <div class="in">
     <header>
-      <h1>{#if name}{@render name()}{:else}{title}{/if}</h1>
+      <h1 class:named={name}>{#if name}{@render name()}{:else}{title}{/if}</h1>
       {#if says}<p class="says">{says}</p>{/if}
       {#if tabs.length > 1}<div class="line"><Tabs label={title} {tabs} value={tab} /></div>{/if}
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
@@ -46,6 +46,7 @@
   .flush > .in > .body { grid-row: 2; }
   header { --size-tap: var(--size-hand); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--size-hand); }
   h1 { display: grid; align-content: center; min-width: 0; min-height: var(--size-hand); font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
+  .named { flex: 1 1 0; } /* a long one is cut short, the main button stays beside it */
   .says { color: var(--soft); font-size: var(--small); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-inline-start: auto; }
   .line { flex: 1 1 100%; order: 1; min-width: 0; } /* the tabs are as wide as their words, on a line of their own */

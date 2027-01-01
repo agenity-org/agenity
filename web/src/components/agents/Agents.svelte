@@ -49,7 +49,7 @@
   const who = $derived(tab === 'room' || tab === 'list' ? null : whoIs(talk?.name ?? id));
   // One that ends while somebody looks at it stays there: what it did stands under its ID.
   const ids = new Map();
-  const whose = $derived.by(() => { if (who?.id) ids.set(id, who.id); return who?.id || ids.get(id) || id; });
+  const whose = $derived.by(() => { if (who?.session) ids.set(id, who.id); return ids.get(id) || who?.id || id; });
   const key = $derived(who ? who.name || who.id : ''), called = $derived(!who ? '' : who.of?.name ?? (who.name ? calledOf(who.name, true) : ''));
   $effect(() => { if (here.place === 'agents' && tab === 'chat' && id) choose(id); });
   // Its name changes when a person gives it another one, or a lead hands over: the address goes with it.
@@ -66,7 +66,7 @@
   $effect(() => { if (here.place === 'agents' && tab !== 'list' && !id && OVER.includes(state)) untrack(() => chooses(state)); });
 
   // ---- the head ----
-  const link = (view) => to('agents', view, view === 'terminal' ? '' : key, OVER.includes(state) ? {} : undefined); // the terminals begin as all of them
+  const link = (view) => to('agents', tab === 'room' && view === 'chat' ? 'room' : view, view === 'terminal' ? '' : key, OVER.includes(state) ? {} : undefined); // the terminals begin as all of them
   const tabs = $derived(viewsOf(who).map((view) => ({ id: view, label: t.tabs[view], href: link(view) })));
   let makes = $state(null); // { kind, of }
   function made(is) { makes = null; const it = is && automations.one(is); if (it) go(to('agents', 'steps', it.id, {})); }
@@ -86,7 +86,7 @@
 {#snippet files()}<Later is="work" view="files" name={who.name} session={who.session} />{/snippet}
 {#snippet about()}<Later is="work" view="about" name={who.name} session={who.session} />{/snippet}
 
-<Page title={f.agents} name={size.rail ? undefined : name} {tabs} {tab} {actions} fits wide flush data-testid="agents">
+<Page title={f.agents} name={size.rail ? undefined : name} {tabs} tab={tab === 'room' ? 'chat' : tab} {actions} fits wide flush data-testid="agents">
   <div class="agents" class:aside class:folded>
     <div class="middle" data-testid={tab === 'chat' ? 'chat' : undefined}>
       {#if tab === 'room'}<Room only={Number(id) || 0} />
