@@ -423,7 +423,9 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 	}
 	d.about.Used = d.about.Used.Plus(more)
 	at, known := b.at[d.id]
-	if !known && len(d.tickets) > 0 {
+	if test := d.about.Test; !known && test {
+		at.ticket = d.about.Ticket.Number
+	} else if !known && len(d.tickets) > 0 {
 		at.ticket = d.worksNowAt().Number
 	}
 	what := ledger.Build
@@ -431,7 +433,7 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 	switch {
 	case !known && (is.Is(RoleMemberReviewer) || only("code-reviewer")):
 		what = ledger.Review
-	case !known && (is.Is(RoleMemberTester) || only("qa-engineer")):
+	case !known && (d.about.Test || is.Is(RoleMemberTester) || only("qa-engineer")):
 		what = ledger.Proving
 	case at.ticket == 0:
 		what = ledger.Planning

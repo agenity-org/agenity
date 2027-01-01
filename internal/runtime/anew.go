@@ -37,6 +37,7 @@ type about struct {
 	Waits  []string      `json:"waits,omitempty"` // the messages that come after the page
 	Person time.Time     `json:"person,omitzero"` // a person wrote to it last then
 	Used   ledger.Tokens `json:"used,omitzero"`   // by its model
+	Test   bool          `json:"test,omitempty"`  // it writes the test of that ticket, which somebody else builds, see test_first.go
 
 	// Goes is the conversation that it goes on with although a newer one was begun, of a program that is spoken with.
 	Goes drive.Conversation `json:"goes,omitempty"`
@@ -44,8 +45,10 @@ type about struct {
 
 // nextOne is a ticket for which an agent begins anew. Said is why it came back, when it did.
 type nextOne struct {
-	Ticket Ticket `json:"ticket"`
-	Said   string `json:"said,omitempty"`
+	Ticket Ticket    `json:"ticket"`
+	Said   string    `json:"said,omitempty"`
+	Until  time.Time `json:"until,omitzero"` // its test is written first, until then at the latest
+	Test   bool      `json:"test,omitempty"` // as in about
 }
 
 // anew is the beginning of a new conversation, until that works.
@@ -76,7 +79,7 @@ func (a *about) waitsFor(t Ticket) bool {
 
 // takes makes a ticket the one that this conversation is about.
 func (a *about) takes(t Ticket) {
-	a.Ticket, a.In, a.Back, a.Said = t, false, 0, nil
+	a.Ticket, a.In, a.Back, a.Said, a.Test = t, false, 0, nil, false
 	a.drops(t)
 }
 
@@ -136,24 +139,32 @@ func (r *Runtime) talksWithPersonLocked(d *desired, now time.Time) bool {
 	return d.wish.Owes || !last.IsZero() && now.Sub(last) < talksFor
 }
 
-// getsTicketLocked notes that an agent was given a ticket: it goes on with its conversation, or begins anew for it. The caller saves the row.
-func (r *Runtime) getsTicketLocked(d *desired, t Ticket, now time.Time) {
+// getsTicketLocked notes that an agent was given a ticket: it goes on with its conversation, or begins anew for it. Until then, unless that is
+// over, somebody writes its test. The caller saves the row.
+func (r *Runtime) getsTicketLocked(d *desired, t Ticket, until, now time.Time) {
 	a := &d.about
 	if a.Ticket == t {
-		a.In = false
+		a.In, a.Test = false, false
 		return
 	}
+	a.Next = slices.DeleteFunc(slices.Clone(a.Next), func(b nextOne) bool { return b.Test && b.Ticket == t })
 	if a.waitsFor(t) {
 		return
 	}
 	none := a.Ticket == Ticket{}
 	first := none && (a.Turns == 0 || a.Turns <= shortTalk && a.Used.Calls <= shortCalls)
 	does, only := r.beginsLocked(d)
-	if !does || first || only && none || (none || a.In) && r.talksWithPersonLocked(d, now) {
+	if until.After(now) && (!none || d.work.Turn.IsZero() && len(d.work.Unread) == 0) { // else it works at something, and that is this ticket
+		first = false
+	} else {
+		until = time.Time{}
+	}
+	if first = first && len(a.Next) == 0; !does || first || only && none || (none || a.In) && r.talksWithPersonLocked(d, now) {
 		a.takes(t)
 		return
 	}
-	a.Next = append(slices.Clone(a.Next), nextOne{Ticket: t})
+	a.Next = append(a.Next, nextOne{Ticket: t, Until: until})
+	a.sorts(now)
 }
 
 // losesTicketLocked notes that somebody else has the ticket now.
@@ -170,6 +181,11 @@ func (d *desired) losesTicketLocked(t Ticket) {
 // isDueLocked is whether an agent begins anew as soon as it has nothing to do. Until then it gets no message: that would come into the
 // conversation that ends.
 func (r *Runtime) isDueLocked(d *desired, now time.Time) bool {
+	return r.comesNextLocked(d, now) && !d.about.Next[0].held(now)
+}
+
+// comesNextLocked is the same for one whose next ticket may still wait for its test.
+func (r *Runtime) comesNextLocked(d *desired, now time.Time) bool {
 	a := &d.about
 	if len(a.Next) == 0 || !a.In && a.Ticket != (Ticket{}) && a.Next[0].Ticket != a.Ticket {
 		return false
@@ -222,7 +238,7 @@ func (r *Runtime) GivenTo(name string, t Ticket) (g Given) {
 		return g
 	}
 	g.Anew = true
-	if a := &d.about; !a.In && a.Ticket != t {
+	if a := &d.about; !a.In && !a.Test && a.Ticket != t {
 		g.After = a.Ticket.Number
 	}
 	return g
@@ -323,7 +339,7 @@ func (r *Runtime) SentBack(name string, t Ticket, said string, looked, second bo
 		a.Next, anew = slices.Clone(a.Next), true
 		a.Next[i].Said = a.comesBack()
 	} else if anew = second && does && !only && !r.talksWithPersonLocked(d, time.Now()); anew {
-		a.Next = append([]nextOne{{t, a.comesBack()}}, a.Next...)
+		a.Next = append([]nextOne{{Ticket: t, Said: a.comesBack()}}, a.Next...)
 		r.wakeShifts()
 	}
 	_ = r.saveLocked(d)
@@ -336,7 +352,7 @@ func (r *Runtime) SentBack(name string, t Ticket, said string, looked, second bo
 const anewText = "The message is accepted and waits: the agent begins a new conversation for its next ticket, and gets the message there by itself. Do not send it again."
 
 // beginsForLocked is whether a message from somebody to an agent, by its name or the ID of its session, comes after the page of a new
-// conversation. What a person writes while it still works it reads there.
+// conversation. What a person writes while it still works it reads there, and also while its ticket waits for a test.
 func (r *Runtime) beginsForLocked(to, from string) (d *desired, begins bool) {
 	if info := r.info[to]; info != nil {
 		to = info.Name
@@ -344,7 +360,8 @@ func (r *Runtime) beginsForLocked(to, from string) (d *desired, begins bool) {
 	if d = r.wantedLocked(to); d == nil || r.spoken.Again == nil { // nobody would bring it
 		return nil, false
 	}
-	return d, d.begunLocked() || r.isDueLocked(d, time.Now()) && (!IsPerson(from) || d.work.Turn.IsZero())
+	now := time.Now()
+	return d, d.begunLocked() || r.comesNextLocked(d, now) && (!IsPerson(from) || d.work.Turn.IsZero() && !d.about.Next[0].held(now))
 }
 
 // willBegin is for a message that is not stored yet, see keepsForNew: the name of its agent, when it may have to wait.
@@ -435,6 +452,7 @@ func (r *Runtime) beginsAll(now time.Time) {
 			if r.hasNothingToDoLocked(d, now) {
 				due = append(due, d)
 			}
+		case r.comesNextLocked(d, now): // its test is written, and what it is told comes after the page
 		case len(a.Waits) > 0 && (len(a.Next) == 0 || !d.hearsFirst()):
 			give = append(give, d)
 		case len(a.Next) > 0 && !a.In && now.Sub(d.askedBoard) > time.Minute && r.hasNothingToDoLocked(d, now):
@@ -587,7 +605,10 @@ func (r *Runtime) anewLocked(d *desired, b nextOne, old, page string, now time.T
 	d.before = d.before[:min(len(d.before), mostBefore)]
 	d.forgetsTalkLocked()
 	d.conversation, d.start, d.took, d.work = "", "", t, work{}
-	d.about, d.promise = about{Ticket: b.Ticket, Next: slices.Clone(a.Next[1:]), Waits: newest(waits, mostUnread)}, d.promise.anew(now)
+	d.about, d.promise = about{Ticket: b.Ticket, Next: slices.Clone(a.Next[1:]), Waits: newest(waits, mostUnread), Test: b.Test}, d.promise.anew(now)
+	if b.Test { // Agenity has asked for it, and looks at it itself
+		d.promise.Gave = ""
+	}
 	d.startsOverLocked()
 	r.books.mu.Lock()
 	if delete(r.books.at, d.id); b.Said != "" {

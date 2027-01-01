@@ -119,14 +119,21 @@ func (r *Runtime) noteRepo(d *desired, spec SpawnSpec) {
 // GiveTicket gives a ticket to an agent, which may write there from then on. Nobody else
 // has it then. The agent has to work in the repository of the ticket.
 func (r *Runtime) GiveTicket(name string, t Ticket) error {
+	_, err := r.GiveTicketAfter(name, t, time.Time{})
+	return err
+}
+
+// GiveTicketAfter is GiveTicket for a ticket whose test somebody else writes first, until then at the latest. The agent waits for that, unless it
+// has begun already, goes on in the same conversation for it, or a person talks with it.
+func (r *Runtime) GiveTicketAfter(name string, t Ticket, until time.Time) (waits bool, err error) {
 	is, known := r.Standing(name)
 	if !known {
-		return fmt.Errorf("there is no agent %q", name)
+		return false, fmt.Errorf("there is no agent %q", name)
 	}
 	if repo, err := r.WhichRepo(is); err != nil {
-		return fmt.Errorf("%q cannot get a ticket now: %w", name, err)
+		return false, fmt.Errorf("%q cannot get a ticket now: %w", name, err)
 	} else if repo != t.Repo {
-		return fmt.Errorf("%q does not work in %s, so it cannot get a ticket of it", name, t.Repo)
+		return false, fmt.Errorf("%q does not work in %s, so it cannot get a ticket of it", name, t.Repo)
 	}
 	beside := r.worksWithout(t)
 	r.mu.Lock()
@@ -138,14 +145,14 @@ func (r *Runtime) GiveTicket(name string, t Ticket) error {
 	for _, d := range beside {
 		r.hearsUse(d) // until now it worked at what it worked at
 	}
-	events, err := r.gives(is.id, name, t, beside)
+	events, err := r.gives(is.id, name, t, beside, until)
 	_ = r.logs(events...)
 	r.wakeShifts() // it may begin anew for it
-	return err
+	return err == nil && r.waitsForTest(name, t), err
 }
 
 // gives does it, and returns what the log gets of it.
-func (r *Runtime) gives(id, name string, t Ticket, beside []*desired) ([]ledger.Event, error) {
+func (r *Runtime) gives(id, name string, t Ticket, beside []*desired, until time.Time) ([]ledger.Event, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.desired[id]
@@ -154,7 +161,7 @@ func (r *Runtime) gives(id, name string, t Ticket, beside []*desired) ([]ledger.
 	}
 	var c changed
 	var had []*desired
-	r.getsTicketLocked(d, t, time.Now())
+	r.getsTicketLocked(d, t, until, time.Now())
 	if slices.Contains(d.tickets, t) { // nobody else has it
 		return nil, r.saveLocked(d)
 	}
