@@ -15,6 +15,7 @@ import { runsOn } from '../names';
 import { itself, loadProgress, loadRaci, titleOf, useApp, useCalled, type Chat, type Raci } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { does, w } from '../words';
+import { tabs } from '../words/screens';
 import { Face } from './Face';
 import { Group } from './Group';
 import { Row, Rows } from './Row';
@@ -34,8 +35,8 @@ export function Team({ team, titled }: { team: string; titled?: boolean }) {
   return (
     <>
       {raci?.goal ? <Text style={s.goal}>{raci.goal}</Text> : null}
-      <Group title={titled ? frame.team : undefined}>
-        <Rows label={frame.team}>
+      <Group title={titled ? tabs.team : undefined}>
+        <Rows label={tabs.team}>
           {agents.map((c) => <Agent key={c.name} c={c} raci={raci} works={on(c.name)} />)}
           <Row title={frame.room} more={frame.roomWhy} onPress={() => router.push({ pathname: '/room/[name]', params: { name: team } })} />
         </Rows>
