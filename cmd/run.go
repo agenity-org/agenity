@@ -939,6 +939,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	if runFlagComeBack {
 		go rt.BringBack(shepCtx)
+	} else {
+		go rt.TellsWhoWaits(shepCtx)
 	}
 	if loadErr == nil { // else nobody knows whose they are
 		rt.TidyPlaces()

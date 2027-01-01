@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"log"
 	"slices"
@@ -206,6 +207,17 @@ func (r *Runtime) saysOfLocked(d *desired, wait []string, says string, wrote []s
 }
 
 // ─── how it ended ────────────────────────────────────────────────
+
+// TellsWhoWaits is for an Agenity that brings no agents back, until ctx ends. Else the loop that tells them to go on does it.
+func (r *Runtime) TellsWhoWaits(ctx context.Context) {
+	for ctx.Err() == nil {
+		r.tellsWhoWaits(time.Now())
+		select {
+		case <-ctx.Done():
+		case <-time.After(r.pace.apart):
+		}
+	}
+}
 
 // tellsWhoWaits is one look at all: who ended its turn, or does not begin, and who hears that.
 func (r *Runtime) tellsWhoWaits(now time.Time) {
