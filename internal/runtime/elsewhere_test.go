@@ -576,6 +576,19 @@ func TestGitOfAnAgentOnAnotherComputer(t *testing.T) {
 	}
 }
 
+// The image says which version of a program it is. One that looks for a newer version of itself finds
+// that it may not write there, and says so in red in the terminal of every agent.
+func TestNoProgramRenewsItselfInItsContainer(t *testing.T) {
+	a := newAfar(t)
+	run, _ := a.begin(a.daemon(), SpawnSpec{})
+	has := a.in(run, `cat "$HOME/env-of-the-agent"`)
+	for _, want := range []string{"DISABLE_AUTOUPDATER=1", "COPILOT_AUTO_UPDATE=false"} {
+		if !strings.Contains(has, want) {
+			t.Errorf("the agent starts without %s: %s", want, has)
+		}
+	}
+}
+
 // Nothing in the container opens anything: no password of the git server, no key and sign-in of
 // a person, no credential for the tools, and no token of its line that still works.
 func TestNoSecretTravels(t *testing.T) {

@@ -112,15 +112,6 @@ func (s *Server) projectTicket(args json.RawMessage, w who) (any, *rpcErr) {
 	return result, nil
 }
 
-// giveTicket gives a ticket to an agent here, unless somebody of another Agenity has it.
-func (s *Server) giveTicket(agent string, t runtime.Ticket) error {
-	give := func() error { return s.rt.GiveTicket(agent, t) }
-	if s.projects == nil {
-		return give()
-	}
-	return s.projects.Keep(t.Repo, t.Number, give)
-}
-
 // holders are all who have tickets of a repository: agents here, and members of a project.
 func (s *Server) holders(repo string) map[int]string {
 	who := s.rt.TicketHolders(repo)

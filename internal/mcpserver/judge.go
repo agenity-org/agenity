@@ -27,6 +27,12 @@ type Rounds interface {
 	Says(id, by string, yes bool, words string) error
 	// GoesOn lets a ticket that stands still go on (docs/adr/0070).
 	GoesOn(ctx context.Context, repo, of, by string, person bool, why, to string) error
+	// TestFirst gives a ticket to its builder, which waits where somebody else writes its test first (docs/adr/0072). Test is how far that
+	// one is, HowToTest what its writer reads, and ByEye its word that there can be none.
+	TestFirst(repo string, ticket int, builder string, give func(until time.Time) (waits bool, err error)) (test delivery.Test, waits bool, err error)
+	Test(repo string, ticket int) (delivery.Test, bool)
+	HowToTest(repo string, ticket int) string
+	ByEye(repo string, ticket int, agent, why string) bool
 }
 
 func checksTool() map[string]any {

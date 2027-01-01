@@ -14,11 +14,13 @@ import (
 
 // waiting is one check that needs a yes. All else of it is internal/delivery.
 type waiting struct {
+	Rounds
 	delivery.Round
 	pushed  []delivery.Pushed
 	answers []string
 }
 
+func (w *waiting) Test(string, int) (delivery.Test, bool)       { return delivery.Test{}, false }
 func (w *waiting) MayClose(context.Context, string, int) string { return "" }
 func (w *waiting) GoesOn(context.Context, string, string, string, bool, string, string) error {
 	return delivery.ErrGoes

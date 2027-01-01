@@ -16,7 +16,7 @@
   let { got, sum, span, spans, onspan } = $props();
   const w = words.home.numbers;
   const moved = $derived(sum?.moved?.[span]);
-  const names = $derived(got.past ? w.spansThen : w.spans), when = $derived(got.since[span] ? whenWas(got.since[span], Date.parse(got.now), true) : '');
+  const names = $derived(got.past ? w.spansThen : got.first_visit ? { ...w.spans, visit: w.spans.first } : w.spans), when = $derived(got.since[span] ? whenWas(got.since[span], Date.parse(got.now), true) : '');
   const since = $derived(got.past ? w.fromThen[span] : span === 'visit' && got.first_visit ? w.from.first(when) : w.from[span](when));
   const also = $derived(moved ? w.also(moved, sum.unit) : '');
 

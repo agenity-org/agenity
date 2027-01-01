@@ -47,10 +47,13 @@ type Card struct {
 	Held      *Held       `json:"held,omitempty"`
 }
 
-// Held is why nothing is checked for a ticket now (docs/adr/0070): so many red rounds in a row, until somebody says how it goes on.
+// Held is why nothing is checked for a ticket now (docs/adr/0070): so many red rounds in a row, until somebody says how it goes on. Before its
+// code there is its test (docs/adr/0072).
 type Held struct {
-	Reds int    `json:"reds"`
-	By   string `json:"by,omitempty"` // the agent that says it, "" for the person
+	Reds   int    `json:"reds"`
+	By     string `json:"by,omitempty"`      // the agent that says it, "" for the person
+	Test   string `json:"test,omitempty"`    // the agent that writes its test now
+	NoTest bool   `json:"no_test,omitempty"` // it is built without one
 }
 
 // Table is the board of a project.

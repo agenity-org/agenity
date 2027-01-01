@@ -48,6 +48,9 @@ happens to an agent with which a person talks, nor to Agenity itself. When the p
 
 The log of the daemon says with each held look how many were held and how many turns were ended since it runs.
 
+**After a new start of Agenity a lead hears how its agents came back only where that is news:** one of them goes on with something, did not come back as it was, or has a new
+folder, or the lead itself has lost its conversation or its folder (`isOtherLocked` in `goes_on.go`). Where nobody was in the middle of anything nobody has a turn.
+
 ## An Agenity that ends in between
 
 The row of the agent says that its turn has ended and nobody was told. One change takes that out and puts the message into the rows of those who wait. From there it goes to

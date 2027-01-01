@@ -101,7 +101,7 @@ func (b browser) goesInto(spec *Spec, step string) {
 	}
 	spec.Env = append(spec.Env, b.env()...)
 	spec.Read = append(spec.Read, b.folder)
-	spec.Screen = step == stepCheck || step == stepWalk || step == stepTests
+	spec.Screen = step == stepCheck || step == stepWalk || step == stepTests || step == stepIts
 }
 
 // env tells Playwright where its browsers are, and that it need not fetch them once more.

@@ -102,6 +102,13 @@ test('it is a table for who hears it, also where it does not look like one', asy
   await expect(table.getByRole('img', { name: /^From \d+ points on .* to 288$/ })).toHaveCount(1);
 });
 
+test('whoever is here for the first time is not told of a last visit', async ({ page }) => {
+  api.of.plan.top = { first_visit: true };
+  await open(page, ONE);
+  await expect(band(page)).toContainText('Last day');
+  await expect(band(page)).not.toContainText('Last visit');
+});
+
 test('whoever chooses since when they look sees other numbers, another part of the picture and another list', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 });
   await open(page, ONE);

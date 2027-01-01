@@ -19,8 +19,9 @@ import (
 // The row of an agent says whether its turn runs and which messages it has not read. When Agenity
 // ends, that is what was cut off. The next one brings the agents back (come_back.go), and then it
 // tells each what happened and what it had to do: one after the other, and once. Who had nothing
-// open hears nothing. A lead whose project has an open ticket always hears how its agents came
-// back, and it hears that last.
+// open hears nothing. A lead whose project has an open ticket hears how its agents came back, and
+// it hears that last. Where all of it is as it was, it hears nothing either: to read its whole
+// conversation again for that is what the person pays for.
 //
 // The row says that an agent was told before the message goes out, and that its turn runs. So no
 // restart is told twice. When Agenity ends between the two, the next one finds a turn that was cut
@@ -384,7 +385,7 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		id := r.byName[d.spec.Name]
 		info, sess := r.info[id], r.sessions[id]
 		if d.work.Cut == nil || d.state != stateRuns || info == nil || info.Exited || sess == nil || now.Before(d.tellAt) ||
-			r.quietLockedWhy(d) != "" || r.waitsLocked(d, now) > 0 || r.awaitsItsAgentsLocked(d, now) || r.isDueLocked(d, now) { // see anew.go
+			r.quietLockedWhy(d) != "" || r.waitsLocked(d, now) > 0 || r.awaitsItsAgentsLocked(d, now) || r.comesNextLocked(d, now) { // see anew.go
 			continue
 		}
 		if _, starting := answering.Load(sess); starting {
@@ -628,8 +629,9 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 		}
 		o.board = board
 		r.mu.Lock()
+		news := sees && (!o.knows || o.folderIs == folderNew || slices.ContainsFunc(r.agentsOfLocked(d), r.isOtherLocked))
 		for _, t := range board {
-			tell = tell || t.Open && (sees || slices.ContainsFunc(o.tickets, func(m Ticket) bool { return m.Number == t.Number }))
+			tell = tell || t.Open && (news || slices.ContainsFunc(o.tickets, func(m Ticket) bool { return m.Number == t.Number }))
 		}
 		if sees {
 			o.agents = r.agentsNowLocked(d, talked, several)
@@ -771,6 +773,17 @@ func (r *Runtime) toldNowLocked(d *desired) bool {
 	return n > 0 && !d.work.Told[n-1].Before(r.loaded)
 }
 
+// isOtherLocked is whether the last restart has changed something of d that its lead has to know: it has not come back as it was, or it goes on with
+// something. One that was stopped before is as it was.
+func (r *Runtime) isOtherLocked(d *desired) bool {
+	if d.stopped && d.lastError == "" {
+		return false
+	}
+	info := r.info[r.byName[d.spec.Name]]
+	return d.state != stateRuns || info == nil || info.Exited || !info.Resumed || d.folderIs() == folderNew || slices.Contains(r.saidFolder, d) ||
+		d.work.Cut != nil || d.older || r.toldNowLocked(d)
+}
+
 // agentsNowLocked says of each agent of a lead how it came back and whether it goes on. several is whether there are several
 // people: then an answer that one of them gave to an agent is not for its lead.
 func (r *Runtime) agentsNowLocked(lead *desired, talked []SentMessage, several bool) (all []agentNow) {
@@ -818,6 +831,8 @@ func (r *Runtime) goesOnLocked(d *desired, info *SessionInfo) string {
 	switch why := cmp.Or(r.quietLockedWhy(d), d.quiet); {
 	case r.isDueLocked(d, time.Now()):
 		return fmt.Sprintf("It begins a new conversation for ticket %d as soon as it has nothing to do", d.about.Next[0].Ticket.Number)
+	case r.comesNextLocked(d, time.Now()):
+		return fmt.Sprintf("It begins a new conversation for ticket %d as soon as the test of that is there", d.about.Next[0].Ticket.Number)
 	case d.work.Cut != nil && d.work.Stands:
 		return "It stays quiet: " + strings.TrimSuffix(why, ".")
 	case r.toldNowLocked(d) && info.Resumed:

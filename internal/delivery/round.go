@@ -38,6 +38,7 @@ type did struct {
 	refused                   []string       // hosts that it wanted and does not reach
 	found                     []safety.Finding
 	all, changes              []Change // to its judge, and those that nobody has said yes to
+	saw                       *sawTest // of a test that is written before the code
 }
 
 // workplace is where a round works. Only cache and tools stay for the next one of the same project,
@@ -71,6 +72,10 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), words, err)
 		return did{state: Broke, step: step, words: words, help: help}
 	}
+	saw := &sawTest{}
+	if job.ForTest > 0 {
+		defer func() { out = saw.ends(out, job.ForTest) }()
+	}
 	sweep(own)
 	defer sweep(own)
 	for _, d := range []string{w.home, w.tmp, w.cache, w.tools, filepath.Dir(w.log)} {
@@ -99,7 +104,9 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	if _, err := r.git(ctx, w.mirror, "cat-file", "-e", job.Commit+"^{commit}"); err != nil {
 		return did{state: Ended, step: stepMerge, words: "The branch has another commit by now."}
 	}
-	job.Tickets = r.ticketsOf(ctx, w.mirror, job, main)
+	if job.ForTest == 0 {
+		job.Tickets = r.ticketsOf(ctx, w.mirror, job, main)
+	}
 	job.Onto = ""
 	if d := r.fitsHere(ctx, w.mirror, job.Commit, where); d != nil {
 		return *d
@@ -123,15 +130,29 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	if err != nil {
 		return broke(stepMerge, "What this change does to the tests could not be read.", helpLog, err)
 	}
-	defer func() {
-		if out.state == Green {
-			out.words = strings.TrimSpace(out.words + " " + unseen)
-		}
-		out = out.with(judge.changes, r.needs(job.Repo, job.Branch, judge.changes))
-	}()
 	tests, err := r.proves(ctx, w.tree, judge)
 	if err != nil {
 		return broke(stepMerge, "The new tests could not be read.", helpLog, err)
+	}
+	var beside []laid
+	var its itsTests
+	itsWords := ""
+	if job.ForTest > 0 {
+		if saw.files, beside, err = r.apart(ctx, w.tree, judge); err != nil {
+			return broke(stepMerge, "The files of the test could not be read.", helpLog, err)
+		} else if len(saw.files) == 0 {
+			return did{state: Red, step: stepTests, words: "No file of this push belongs to a test."}
+		}
+	} else {
+		its = r.itsTests(job, &judge, tests)
+		defer func() {
+			if out.state == Green {
+				out.words = strings.TrimSpace(strings.TrimSpace(itsWords+" "+out.words) + " " + unseen)
+			}
+			if out = out.with(judge.changes, r.needs(job.Repo, job.Branch, judge.changes)); out.state == Red && out.step == stepTests && its.take != "" {
+				out.help = "The test that was written before the code is there with: " + its.take
+			}
+		}()
 	}
 	text, sources := r.lies(ctx, w.tree)
 	switch {
@@ -146,7 +167,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	job.files, _ = r.git(ctx, w.tree, "rev-parse", "HEAD^{tree}")
 	job.files = strings.TrimSpace(job.files)
 	var look *safety.Job
-	if r.Safety != nil {
+	if r.Safety != nil && job.ForTest == 0 { // a test is looked through with the code for it
 		job.notes = r.counts(ctx, r.repoIn(w.tree), r.asksWhat(ctx, job, w, where).Base, "HEAD")
 		defer func() { <-job.notes.counted }() // it reads the files of the round
 		at(stepSafe)
@@ -211,6 +232,9 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		_, _ = fmt.Fprintf(log, "[%s took %s]\n", step, inWords(time.Since(began)))
 		return e, said, err
 	}
+	if err := b.lays(tools, beside); err != nil {
+		return broke(stepTools, "What was pushed beside the test could not be laid back.", helpLog, err)
+	}
 	e, said, err := run(tools, stepTools, stepTools, "install")
 	if d := r.came(ctx, job, where, b, stepTools, e, said, err); d != nil {
 		return *d
@@ -220,6 +244,16 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	defer end()
 	d := did{state: Green, noWalk: true, within: where.within()}
 	for _, step := range []string{stepSetup, stepCheck, stepWalk} {
+		if step == stepCheck && job.ForTest > 0 {
+			return r.seesTest(whole, job, where, b, beside, tests, run, at, saw)
+		}
+		if step == stepCheck && len(its.here) > 0 {
+			at(stepIts)
+			var d *did
+			if d, itsWords = its.asked(whole, b, where.limit, tests, run); d != nil {
+				return *d
+			}
+		}
 		if step != stepCheck && !hasTask(text, step) {
 			continue
 		}
@@ -244,7 +278,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	}
 
 	// Do the new tests notice anything? Whatever comes out, the round goes on: it names all at once.
-	if len(tests.all) > 0 {
+	if tests = its.left(tests); len(tests.all) > 0 {
 		at(stepTests)
 		found, words := tests.seenRed(whole, b, where.limit, run)
 		judge.changes = append(judge.changes, found...)

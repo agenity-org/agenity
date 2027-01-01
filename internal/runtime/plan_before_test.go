@@ -303,6 +303,7 @@ func TestAPlanOfAStoppedLeadIsLeftAlone(t *testing.T) {
 // Who wants to be asked first is asked, also over the update.
 func TestWhoIsAskedFirstIsAskedOverTheUpdate(t *testing.T) {
 	h := newWorkHouse(t)
+	h.helper("ann", SpawnSpec{}) // what the version before kept of it says nothing of its work, so its lead hears how it came back
 	waitsForAYes(t, h.r)
 	h.change("lead", func(d *desired) {
 		p := *d.plan

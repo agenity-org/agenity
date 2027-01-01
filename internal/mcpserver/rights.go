@@ -95,6 +95,9 @@ type asked struct {
 	Epic                    *string
 	FromTeam                string `json:"from_team"`
 	ToTeam                  string `json:"to_team"`
+	Comment                 any
+
+	by string // the one that asks
 }
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a
@@ -124,6 +127,7 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	if err := json.Unmarshal(args, &a); err != nil && len(args) > 0 && !free {
 		return &rpcErr{Code: -32602, Message: "invalid args: " + err.Error()}
 	}
+	a.by = w.Name
 	me, runs := s.rt.StandingOf(w.Caller)
 	if why := notItsTool(tool, w, me); why != "" {
 		return &rpcErr{Code: -32004, Message: why}

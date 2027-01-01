@@ -283,6 +283,13 @@ test('what is over is there page by page, with what one has kept', async ({ page
   await expect(page.getByRole('button', { name: 'Kept for you' })).toBeVisible();
 });
 
+test('what one has chosen and what one wrote to it are two sentences', async ({ page }) => {
+  its().list = [thing('question', 'Does it work?', { ended: ago(5), how: 'answered', said: 'It does not work\nIt says Done, and the list is empty.', acts: true, unread: false })];
+  await open(page, { to: '#/inbox/done' });
+  await row(page, 'Does it work?').click();
+  await expect(page.getByTestId('in-said')).toContainText('You said: It does not work. It says Done, and the list is empty.');
+});
+
 // ─── when it does not go as it should ───
 
 test('an empty Inbox says what will stand there', async ({ page }, info) => {

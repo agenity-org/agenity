@@ -98,7 +98,8 @@ export default {
   sends: 'Your answer is on its way …',
   noLine: 'It waits for the line and goes out by itself.',
   notSent: 'Do not send it',
-  youSaid: (what) => `You said: ${what}`,
+  // What they chose stands on the first line, and what they wrote to it below: on one line these are two sentences.
+  youSaid: (what) => `You said: ${what.trim().replace(/([^\s.:,;!?…])\s*\n\s*/g, '$1. ')}`,
   told: (who) => `${who} has your answer and goes on.`,
   toldLater: (who) => `${who} does not run now, and reads your answer as soon as it does.`,
   isDone: 'It is done.',

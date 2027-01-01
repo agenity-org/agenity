@@ -50,6 +50,8 @@ type bench struct {
 	stop    func()
 	hands   *hand // see newTries
 	desk    *desk // see circle_linux_test.go
+	testers *writers
+	as      string // the agent that pushes, ben when it is ""
 }
 
 type crew struct {
@@ -59,15 +61,16 @@ type crew struct {
 	gone      bool     // the agent that pushed has ended
 	foreign   []string // the commits that nobody of ours has pushed
 	contained bool
-	beside    bool     // one of them is not, all the same
-	tickets   []int    // that ben was given
-	silent    int      // so often nobody can say who pushed
-	person    []string // what the person was told
-	noted     bool     // that somebody had heard of a round stood on the disk before the person heard it
-	lead      string   // that leads ben: "lead", when it is "none" nobody
-	deaf      bool     // that one has ended
-	back      []string // what came back to an agent
-	anew      bool     // it begins a new conversation for the second time
+	beside    bool              // one of them is not, all the same
+	tickets   []int             // that ben was given
+	silent    int               // so often nobody can say who pushed
+	person    []string          // what the person was told
+	noted     bool              // that somebody had heard of a round stood on the disk before the person heard it
+	lead      string            // that leads ben: "lead", when it is "none" nobody
+	deaf      bool              // that one has ended
+	back      []string          // what came back to an agent
+	anew      bool              // it begins a new conversation for the second time
+	by        map[string]string // the commits that somebody else than ben has pushed
 }
 
 func (c *crew) Repos() []string { return []string{c.b.repo} }
@@ -80,9 +83,14 @@ func (c *crew) Pushed(_ context.Context, _, _, commit string) (Pusher, bool, err
 	}
 	cmd := exec.Command("git", "-C", c.b.origin, "show", commit+":"+CommandsFile)
 	line, _ := cmd.Output()
-	return Pusher{Agent: "ben", Line: string(line)}, !slices.Contains(c.foreign, commit), nil
+	return Pusher{Agent: cmp.Or(c.by[commit], "ben"), Line: string(line)}, !slices.Contains(c.foreign, commit), nil
 }
-func (c *crew) Tickets(string, string) []int { return c.tickets }
+func (c *crew) Tickets(agent, _ string) []int {
+	if c.b.testers != nil && agent == "cara" {
+		return nil
+	}
+	return c.tickets
+}
 func (c *crew) Person(_, text string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -239,6 +247,13 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 		b.agents.mu.Lock()
 		b.agents.foreign = append(b.agents.foreign, commit)
 		b.agents.mu.Unlock()
+	} else if b.as != "" {
+		b.agents.mu.Lock()
+		if b.agents.by == nil {
+			b.agents.by = map[string]string{}
+		}
+		b.agents.by[commit] = b.as
+		b.agents.mu.Unlock()
 	}
 	gitIn(b.t, b.clone, "push", "-q", "--force", "origin", branch)
 	return commit
@@ -256,6 +271,9 @@ func (b *bench) open() *Rounds {
 	}
 	if b.desk != nil {
 		r.Desk = b.desk
+	}
+	if b.testers != nil {
+		r.Testers = b.testers
 	}
 	if b.noWalls {
 		r.walls = func() Walls { return Walls{} }

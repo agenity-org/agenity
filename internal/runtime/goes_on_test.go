@@ -490,6 +490,30 @@ func TestNobodyIsToldAgainAndAgain(t *testing.T) {
 	}
 }
 
+// A restart in which nobody was in the middle of something costs nobody a turn, also not the lead whose project has an open ticket.
+func TestALeadHearsNothingWhereAllIsAsItWas(t *testing.T) {
+	h := newWorkHouse(t)
+	h.helper("ann", SpawnSpec{})
+	h.says("lead", "ann", "Measure the page.", true)
+	h.ends("ann")
+	h.says("ann", "lead", "It is the pictures.", true)
+	h.ends("lead")
+	h.again("told to stop")
+	h.settled()
+	if lead, ann := h.hears("lead"), h.hears("ann"); len(lead)+len(ann) != 0 {
+		t.Fatalf("the lead hears %q, and ann %q", lead, ann)
+	}
+	h.says("lead", "ann", "Make them smaller.", true)
+	h.ends("lead")
+	h.again("told to stop") // now she is in the middle of it
+	h.settled()
+	lead, ann := h.hears("lead"), h.hears("ann")
+	if len(lead) != 1 || len(ann) != 1 {
+		t.Fatalf("the lead hears it %d times, and ann %d times", len(lead), len(ann))
+	}
+	has(t, "the lead", lead[0], "ann", "came back with its conversation. Agenity has told it to go on")
+}
+
 // Agenity ends right after it has written down that an agent is told, and before it tells it.
 func TestATellingThatIsCutOffIsNotLost(t *testing.T) {
 	h := newWorkHouse(t)
@@ -582,12 +606,21 @@ func TestWhatWasNotReadIsNamed(t *testing.T) {
 	h.mu.Lock()
 	h.tickets[0].Open = true
 	h.mu.Unlock()
-	h.again("told to stop") // a lead with an open ticket hears it all the same
+	h.again("told to stop") // also with an open ticket: all of it is as it was
 	h.settled()
-	if got := h.names(); !slices.Equal(got, []string{"lead"}) {
-		t.Fatalf("told are %v, want the lead", got)
+	if got := h.names(); len(got) != 0 {
+		t.Fatalf("told are %v, and nothing is other than before", got)
 	}
-	has(t, "the lead", h.hears("lead")[1], "You were in the middle of nothing, but the work of your project is not done", "- `ann` came back with its conversation. It was in the middle of nothing and waits.")
+
+	// Now one of its agents goes on with something, so a lead with an open ticket hears how they came back.
+	h.helper("ben", SpawnSpec{})
+	h.says("lead", "ann", "And the colours.", false)
+	h.again("told to stop")
+	h.settled()
+	if got := h.names(); !slices.Equal(got, []string{"ann", "lead"}) {
+		t.Fatalf("told are %v, want the one that goes on and the lead", got)
+	}
+	has(t, "the lead", h.hears("lead")[1], "You were in the middle of nothing, but the work of your project is not done", "- `ann` came back with its conversation.", "- `ben` came back with its conversation. It was in the middle of nothing and waits.")
 }
 
 // Who writes to an agent that has just come back, before it is told to go on, has given it an order
