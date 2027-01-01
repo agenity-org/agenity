@@ -13,8 +13,8 @@ was red, says from the beginning when the work is done.
 
 ## The decision
 
-**1. When.** A story or a bug with "Proven when", in a project whose checks have passed once, given to an agent that has a lead. Other kinds, and a lead that works
-alone, go on without this step. Agenity begins it with the giving of the ticket, and no model is asked for it. The answer of `agenity.write_ticket` says it in one sentence.
+**1. When.** A story or a bug with "Proven when", in a project whose checks have passed once, given to a helper that its lead has started. Other kinds, a lead that
+works alone, and a helper that a person has started go on without this step: the last one begins no new conversation for a ticket (0071). Agenity begins it with the giving of the ticket, and no model is asked for it. The answer of `agenity.write_ticket` says it in one sentence.
 
 **2. Who.** A helper of the same lead that is idle and can begin a new conversation. If all work, one of them as soon as it is idle, for at most five minutes. Then the lead.
 Nobody new is started for it, and it is never whoever builds the ticket.
