@@ -439,6 +439,9 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 		what = ledger.Rework
 	}
 	u := use{d, at.ticket, what, model, d.spec.storedAccount()}
+	if !ledger.IsAccount(u.account) { // the tokens count all the same, and all others that are written with them
+		u.account = ""
+	}
 	sum := b.open[u]
 	b.open[u] = ledger.Tokens{Calls: sum.Calls + more.Calls, In: sum.In + more.In, Cached: sum.Cached + more.Cached, Out: sum.Out + more.Out}
 	r.pasts.uses(d.id, more.In+more.Out)

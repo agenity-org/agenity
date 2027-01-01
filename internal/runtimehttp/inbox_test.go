@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -178,6 +179,27 @@ func TestAQuestionInTheInbox(t *testing.T) {
 	h.turn("ann", "I take the second one.")
 	if all, last := h.inTheTalk("ann"); len(all) != 0 || last != "" {
 		t.Errorf("it came by itself, and the conversation shows %q, last %q", all, last)
+	}
+}
+
+// Whoever is asked whether a ticket works has to go and look at it. So these questions stand in the Inbox also while they talk with the
+// agent, each once, and the conversation goes on without them.
+func TestWhetherATicketWorksStandsInTheInbox(t *testing.T) {
+	h := aTeam(t)
+	h.here("ann")
+	for n := 1; n <= 3; n++ {
+		if q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: fmt.Sprintf("Ticket %d, Doors: does it work?", n), Choices: []string{board.Works, board.WorksNot}, Ticket: n, Proof: true}); q.InChat {
+			t.Errorf("ticket %d stands in the conversation", n)
+		}
+	}
+	if q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: "May ann change how its work is checked?", Choices: []string{"Yes", "No"}, Checks: "c-1"}); q.InChat {
+		t.Error("a check that changes stands in the conversation")
+	}
+	if q, _ := h.rt.AsksPerson("ann", foryou.Item{Text: "Which red do you like?"}); !q.InChat {
+		t.Error("what they can answer at once stands in the conversation")
+	}
+	if open := h.shows("four to look at", "", "time question May ann change how its work is checked? *", "time question Ticket 3, Doors: does it work? *", "time question Ticket 2, Doors: does it work? *", "time question Ticket 1, Doors: does it work? *").Counts.Open; open != 4 {
+		t.Errorf("%d wait", open)
 	}
 }
 

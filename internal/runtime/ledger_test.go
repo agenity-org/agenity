@@ -156,6 +156,14 @@ func TestWhatATicketUses(t *testing.T) {
 	calls(ada.id)
 	r.BookUse()
 	expect(t, "a ticket that was given", log.has(), "#9 tokens by ada on big: build 1 100 40 5", "#9 tokens by ada on big: review 1 100 40 5", "#9 tokens by ada on big: review 1 100 40 5 with one-of-two")
+	for account, said := range map[string]string{ofInstallation("open-models"): " with installation:open-models", "ada@example.org": ""} {
+		r.mu.Lock()
+		ada.spec.ClaudeAccount = account
+		r.mu.Unlock()
+		calls(ada.id)
+		r.BookUse()
+		expect(t, "on "+account, log.has(), "#9 tokens by ada on big: review 1 100 40 5"+said)
+	}
 	r.mu.Lock()
 	ada.spec.ClaudeAccount = ""
 	r.mu.Unlock()

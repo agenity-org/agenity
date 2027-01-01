@@ -33,7 +33,8 @@
   let options = $state(false);
 
   // The program and the model: the best there is until the person takes another one. Each program begins with its first model.
-  let chose = $state(false);
+  // What was chosen here before, and this went away in between for a project that has a lead, is still their choice.
+  let chose = $state(untrack(() => register.programs.some((p) => p.id === program)));
   const best = $derived(leadOn(register));
   $effect(() => { if (best && !chose) { program = best.program; model = best.model; } });
   const runs = $derived(register.programs.find((p) => p.id === program));
@@ -43,7 +44,7 @@
   // The accounts that work for them, looked up again for another program and for a model of another source.
   let there = $state([]); // { id, label, provider, provider_label, used }
   let ended = $state([]); // the ids of those whose sign-in has ended
-  let picked = $state(); // '' is a choice too: the sign-in of the computer
+  let picked = $state(untrack(() => account || undefined)); // '' is a choice too: the sign-in of the computer
   const kinds = $derived(accountKinds(register, program, model).join(' '));
   const fit = $derived([...there, ...ofInstallation(register)].filter((a) => kinds.split(' ').includes(a.provider))); // one that a person added goes before
   const login = $derived(loginOf(register, program));

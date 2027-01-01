@@ -40,7 +40,8 @@ put off. Inside a group the newest is first.
 **3. Chat or Inbox is one function.** `foryou.Goes` gets what the daemon knows and says where it stands. The rule in one sentence: *if you are
 talking with it right now, it stays in the chat; else, if it needs you or you asked for it, it stands in the Inbox; if neither, it is no message.*
 Two things stand in the Inbox also while one talks, because a yes that goes by in a conversation is a yes that nobody has read: an approval, and a
-task. The test of the function is the table of eleven examples that the page shows under "Chat or Inbox?", in the same words.
+task. So do the questions that a person answers somewhere else than in the conversation, because they have to go and look first: whether a ticket
+works (0057), and whether a check may change (0049). The test of the function is the table of eleven examples that the page shows under "Chat or Inbox?", in the same words.
 
 **4. An agent names the kind, and a model forgets it.** So the daemon looks at what it knows for certain: somebody waits for an answer from this
 agent (then it is one), the words end with a question (then it is one), it is a file. No model is asked. Words without a kind that nobody has asked

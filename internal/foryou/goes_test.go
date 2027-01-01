@@ -28,6 +28,7 @@ func TestWhereSomethingStands(t *testing.T) {
 		{"an answer without a kind that asks back", Happens{Owed: true, Asks: true}, InInbox, Answer},
 		{"a question without a kind", Happens{Asks: true}, InInbox, Question},
 		{"words without a kind that nobody waits for", Happens{}, OnBoard, ""},
+		{"whether a ticket works, also while they talk", Happens{Kind: Question, Asks: true, Here: true, Looks: true}, InInbox, Question},
 		{"a problem that they solve themselves", Happens{Kind: Problem, Here: true}, OnBoard, Problem},
 		{"a decision that they can take back", Happens{Kind: Decision}, OnBoard, Decision},
 		{"what you have ordered is finished, and you are not there", Happens{Kind: Finished, Owed: true}, InInbox, Answer},
