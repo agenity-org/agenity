@@ -284,7 +284,7 @@ func (r *Runtime) howItIsLocked(d *desired, now time.Time) string {
 		}
 		return ""
 	}
-	if p.Over.IsZero() || now.Sub(p.Over) < r.pace.calm || p.News != nil || d.looked || d.work.Cut != nil ||
+	if p.Over.IsZero() || now.Sub(p.Over) < r.pace.calm || p.News != nil || d.looked || r.toGoOnLocked(d) ||
 		!r.hasNothingToDoLocked(d, now) || r.talksWithPersonLocked(d, now) {
 		return ""
 	}
@@ -296,12 +296,15 @@ func (r *Runtime) howItIsLocked(d *desired, now time.Time) string {
 	return hasEnded
 }
 
+// toGoOnLocked is whether an agent is still told to go on after an end of Agenity. Where nobody comes back nobody tells it, see goesOn.
+func (r *Runtime) toGoOnLocked(d *desired) bool { return d.work.Cut != nil && r.comeBack }
+
 // atWorkLocked is whether an agent does something, or begins, or whoever waits for it is about to hear of it.
 func (r *Runtime) atWorkLocked(d *desired, now time.Time) bool {
 	if d.stopped || d.state == stateFailed {
 		return false
 	}
-	return !d.work.Turn.IsZero() || !d.promise.Since.IsZero() || d.work.Cut != nil || len(d.work.Unread) > 0 || d.promise.News != nil ||
+	return !d.work.Turn.IsZero() || !d.promise.Since.IsZero() || r.toGoOnLocked(d) || len(d.work.Unread) > 0 || d.promise.News != nil ||
 		now.Sub(d.promise.Over) < waitsLate*r.pace.calm || d.begunLocked() || r.isDueLocked(d, now)
 }
 
@@ -466,7 +469,7 @@ func (r *Runtime) newsGoes(now time.Time, hooks WorkHooks) {
 		n, id := d.promise.News, r.byName[d.spec.Name]
 		info, sess := r.info[id], r.sessions[id]
 		if n == nil || hooks.Once == nil || r.stopping || now.Sub(n.At) < r.pace.calm || d.state != stateRuns || info == nil || info.Exited || sess == nil ||
-			d.work.Cut != nil || r.quietLockedWhy(d) != "" || d.begunLocked() || r.isDueLocked(d, now) {
+			r.toGoOnLocked(d) || r.quietLockedWhy(d) != "" || d.begunLocked() || r.isDueLocked(d, now) {
 			continue
 		}
 		if _, starting := answering.Load(sess); starting {

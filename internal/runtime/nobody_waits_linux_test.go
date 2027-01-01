@@ -354,6 +354,22 @@ func TestAgenityEndsBeforeItIsTold(t *testing.T) {
 	}
 }
 
+// With `--agents-come-back=false` the person starts them, and who gave work hears the same.
+func TestWhoGaveWorkHearsWhereNobodyComesBack(t *testing.T) {
+	h := newHeardHouse(t)
+	h.one(bothKinds[0])
+	h.stay = true
+	h.again("stopped")
+	for _, name := range []string{"lead", "ann"} {
+		if _, err := h.r.Start(name); err != nil {
+			t.Fatal(err)
+		}
+		h.listens(name)
+	}
+	h.turn("lead", "ann", "Look around.")
+	h.hear("lead", 1, "- ann: It has ended its turn and wrote you nothing.", "I have looked around.")
+}
+
 // What the lead is to hear waits while that one cannot go on. When another one has its place by then, that one hears it.
 func TestTheNewsWaitsForTheLead(t *testing.T) {
 	h := newHeardHouse(t)
