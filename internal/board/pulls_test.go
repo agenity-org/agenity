@@ -121,6 +121,29 @@ func TestAPullRequestThatCannotBeMerged(t *testing.T) {
 	})
 }
 
+// Whoever wants to merge what clashes with the newest state hears that, and what to do.
+func TestAPullRequestThatClashes(t *testing.T) {
+	each(t, func(t *testing.T, h *boardtest.Host) {
+		h.Guests, h.Clash = map[string]string{"a-token-of-ben": "ben"}, true
+		ben := openAs(t, h, "a-token-of-ben", "Ben")
+		from, err := ben.Fork(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		commit := h.Push("ben", "x")
+		p, err := ben.Offer(t.Context(), from, "x", "X", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lead := openAs(t, h, h.Token, "Ada")
+		refused(t, lead.Merge(t.Context(), p.Number, commit), http.StatusConflict, "have changed the same lines. Asking again changes nothing. Whoever built it brings the newest state in")
+		h.Clash = false
+		if err := lead.Merge(t.Context(), p.Number, commit); err != nil {
+			t.Errorf("when it is solved: %v", err)
+		}
+	})
+}
+
 func TestAPullRequestNeedsAnAccount(t *testing.T) {
 	h := boardtest.New(t, "github")
 	b := openAs(t, h, h.Reads, "Ada")
