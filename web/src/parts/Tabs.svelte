@@ -26,7 +26,7 @@
 
 <style>
   .tabs { display: flex; gap: 2px; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 3px; border-radius: var(--round); background: var(--tint); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-  a { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--size-tap); box-sizing: border-box; padding: 0 var(--s4); border-radius: calc(var(--round) - 3px); color: var(--soft); font-weight: var(--w-strong); text-decoration: none; white-space: nowrap; }
+  a { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--size-tap); box-sizing: border-box; padding: 0 clamp(var(--s2), 5vw - 9px, var(--s4)); border-radius: calc(var(--round) - 3px); color: var(--soft); font-weight: var(--w-strong); text-decoration: none; white-space: nowrap; }
   @media (hover: hover) { a:hover { color: var(--ink); } }
   [aria-current] { background: var(--ground); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
   a:focus-visible { outline-offset: -3px; }

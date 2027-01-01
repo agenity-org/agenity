@@ -41,7 +41,7 @@
         {#if named && i.project}<span class="project"><ProjectMark name={i.project} />{projectName(i.project)}</span>{/if}
         <span>{asked ? t.to(calledOf(i.to)) : i.from === 'you' ? '' : calledOf(i.from)}</span>
         {#if i.ticket}<span>{t.ticket(i.ticket)}</span>{/if}
-        {#if i.says && !asked}<span class="answer">{i.kind === 'answer' ? inOneLine(i.says, 160) : t.youSaid(inOneLine(i.says, 160))}</span>{/if}
+        {#if i.says && !asked}<span class="answer">{i.kind === 'answer' ? inOneLine(i.says, 160) : inOneLine(t.youSaid(i.says), 170)}</span>{/if}
         {#if asked && !i.answer}<span>{stands}</span>{/if}
         {#if asked && i.answer}<span class:fresh={i.answer.unread}>{i.answer.unread ? t.notRead : t.wasRead}</span>{/if}
       </span>

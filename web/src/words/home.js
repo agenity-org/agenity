@@ -23,7 +23,7 @@ const numbers = {
 
   // Since when a person looks.
   since: 'Since when',
-  spans: { visit: 'Last visit', today: 'Today', week: '7 days' },
+  spans: { visit: 'Last visit', first: 'Last day', today: 'Today', week: '7 days' }, // first: they have not been here before
   spansThen: { today: 'That day', week: '7 days' },
   done: (n, unit) => [say(n), `${n === 1 ? unit.slice(0, -1) : unit} done`],
   came: (n) => [say(n), 'came in'],
