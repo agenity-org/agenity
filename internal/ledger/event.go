@@ -215,8 +215,11 @@ const MostPoints = 100
 
 var (
 	aWord     = regexp.MustCompile(`^[a-z_]{0,30}$`)
-	anAccount = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
+	anAccount = regexp.MustCompile(`^([a-z]{1,20}:)?[A-Za-z0-9_-]{0,64}$`) // "installation:" stands before one that the installation brings
 )
+
+// IsAccount says whether the log takes this as the ID of a subscription.
+func IsAccount(id string) bool { return anAccount.MatchString(id) }
 
 // Check says in a sentence why the log does not take an event, nil when it does.
 func Check(e Event) error {
@@ -241,7 +244,7 @@ func Check(e Event) error {
 		return fmt.Errorf("a ticket comes from %s, %s, %s or %s, and not from %q", Plan, Found, Wish, Split, d.Cause)
 	case !aWord.MatchString(d.How), !aWord.MatchString(d.Why), !aWord.MatchString(d.WasType), !aWord.MatchString(d.Shown):
 		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
-	case !anAccount.MatchString(d.Account):
+	case !IsAccount(d.Account):
 		return errors.New("a subscription is named by the ID that it has in Agenity, never by an address")
 	case e.Kind == EpicDone && (d.Nr < 1 || len(d.Tickets) == 0):
 		return errors.New("an epic that is done has a number and tickets")
