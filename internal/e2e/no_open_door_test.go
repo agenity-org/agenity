@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/safety/standin"
 	"github.com/agenity-org/agenity/internal/vault"
 )
 
@@ -49,7 +50,10 @@ var built struct {
 	err      error
 }
 
-func TestMain(m *testing.M) { os.Exit(withProgram(m)) }
+func TestMain(m *testing.M) {
+	standin.Main()
+	os.Exit(withProgram(m))
+}
 
 func withProgram(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "agenity-e2e-")
