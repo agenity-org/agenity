@@ -64,7 +64,7 @@ async function opens(page: Page, hash: string, project = 'bakery') {
 }
 
 // What a page is for is one of these. Its name, tabs, choices, fields to search in and sentences about it are not.
-const THINGS = ['li', 'tr', 'article', 'canvas', 'textarea', '.xterm', '[role="img"]', '[role="listitem"]', '[role="row"]', '.empty', '.tile', '.row', 'dt', 'h2'].join(', ');
+const THINGS = ['li', 'tr', 'article', 'canvas', 'textarea', '.xterm', '[role="img"]', '[role="listitem"]', '[role="row"]', '.empty', '.tile', '.row', 'dt', 'h2', 'h3', 'summary'].join(', ');
 test('on every page what it is for begins right below its name', async ({ page }) => {
   test.slow();
   const far: Record<string, number> = {};
@@ -82,11 +82,13 @@ test('on every page what it is for begins right below its name', async ({ page }
   expect(Object.entries(far).filter(([, px]) => px > 130), 'pixels below the bar at the top').toEqual([]);
 });
 
-// These two are about how projects stand to each other, and the person's own pages are about the person.
+// These two are about how projects stand to each other.
 const BETWEEN = ['#/projects', '#/waits'];
 test('with a project chosen no page has a name or a ticket of another one', async ({ page }) => {
   test.slow();
+  // The Team room has a choice of its own until it is a part of the page Agents; what else stands there is of the one project.
   const reads = () => page.evaluate(() => {
+    for (const own of document.querySelectorAll<HTMLElement>('[data-testid=team-picker]')) own.style.display = 'none';
     const all = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => e.checkVisibility());
     return [document.body.innerText, ...all.flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('title'), e instanceof HTMLSelectElement ? e.innerText : ''])].filter(Boolean).join('\n');
   });

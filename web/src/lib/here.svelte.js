@@ -75,8 +75,7 @@ function turns(is, says) {
   const url = new URL(location.href), next = pageOf(is, url.searchParams.get('project') ?? ''), before = pageOf(under, project);
   if (next === before) return;
   left[before] = Object.entries(query).filter(([name]) => FILTERS.has(name));
-  if (!says && is.place === under.place) return;
-  if (!says) for (const name of Object.keys(sorted(url.searchParams))) if (!COMING.includes(name)) url.searchParams.delete(name);
+  if (!says && is.place !== under.place) for (const name of Object.keys(sorted(url.searchParams))) if (!COMING.includes(name)) url.searchParams.delete(name);
   if (!Object.keys(sorted(url.searchParams)).some((name) => FILTERS.has(name))) for (const [name, value] of left[next] ?? []) url.searchParams.set(name, value);
   if (url.href !== location.href) history.replaceState(history.state, '', url);
 }

@@ -64,7 +64,7 @@
   }
   const shows = (which) => { open = which; looks = ''; };
   const close = () => { open = ''; looks = ''; };
-  $effect(() => { void [here.place, here.what, here.part, here.project]; untrack(close); });
+  $effect(() => { void here.place; untrack(close); }); // a link in the list closes it by itself
 
   /** How well a name fits: where a word of it begins like this, better than somewhere in it. */
   const fitsTo = (text, asked) => { const i = text.toLowerCase().indexOf(asked); return i < 0 ? 0 : !i || /[\s\-./#]/.test(text[i - 1]) ? 2 : 1; };

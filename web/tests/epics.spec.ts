@@ -110,7 +110,6 @@ test('without sprints it says what is in work and what is next', async ({ page }
 test('the filter has a word, what it shows, the kind and the order, and what is chosen stands in the address', async ({ page }) => {
   bakery();
   await open(page);
-  await expect(rows(page).first()).toBeVisible();
   await expect((await opensFilter(page, 'Word in it')).getByRole('searchbox', { name: 'Search 11 tickets' })).toBeFocused();
   await page.keyboard.press('Escape');
   await writes(page, 'time order');

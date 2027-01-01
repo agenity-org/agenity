@@ -54,6 +54,7 @@ export default {
   allTalks: 'All conversations',
   allTalksNew: 'All conversations, something new',
   newWork: 'New work',
+  newShort: 'New', // on a phone, where its name is still "New work"
   project: 'Project',
   the: { place: 'this part of the page', conversation: 'the conversation', team: 'who works for you' },
   notLoaded: 'This part of the page did not load',

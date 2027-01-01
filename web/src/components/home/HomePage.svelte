@@ -27,6 +27,7 @@
   import { SPANS, followNumbers, numbersAt } from '../../lib/numbers.svelte.js';
   import { choose, project as projects, projectName } from '../../lib/project.svelte.js';
   import { inIt, looksIn } from '../../lib/rights.svelte.js';
+  import { size } from '../../lib/size.svelte.js';
   import { long } from '../../words/state.js';
   import { w } from '../../words/index.js';
   import Strip from '../inbox/Strip.svelte';
@@ -72,7 +73,7 @@
 {#snippet ofNow(it)}{#if !isPast() || moves()}<div class="now" class:hides={isPast()} inert={isPast()}>{@render it()}</div>{/if}{/snippet}
 {#snippet strips()}<Strip {project} />{/snippet}
 {#snippet strip()}{#if !pane}{@render ofNow(strips)}{/if}{#if room}<div class:hides={!wrong}>{@render leads()}</div>{/if}{/snippet}
-{#snippet begins()}<Button sun sign="plus" onclick={onwork}>{f.newWork}</Button>{/snippet}
+{#snippet begins()}<Button sun sign="plus" label={f.newWork} onclick={onwork}>{size.tight ? f.newShort : f.newWork}</Button>{/snippet}
 {#snippet actions()}
   {#if p && inIt(one).length}<Faces people={inIt(one)} onclick={isPast() ? undefined : () => go(to('people', '', '', { project: one }))} />{/if}
   {#if shows || (!got && projects.all.length)}{@render ofNow(begins)}{/if}

@@ -43,6 +43,7 @@ export const chosen = (page: Page, kind = 'project') => filter(page).locator(`[d
 const starts = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( [\\d.,]+)?$`);
 /** Opens what there is to choose, or all of one kind: 'Project', 'Kind'. */
 export async function opensFilter(page: Page, kind?: string) {
+  await page.locator('.frame').waitFor();
   if (!(await filter(page).isVisible())) await go(page, 'Home'); // a conversation and a terminal fill a phone
   await page.getByTestId('filter-by').click();
   const list = page.getByTestId('filter-list');
