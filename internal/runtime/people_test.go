@@ -27,7 +27,6 @@ func (p theyAre) WhoIs(id string, _ time.Time) string { return id }
 
 // WhoseSubscription is the first person's here. Whoever tests the others takes ownersAre.
 func (p theyAre) WhoseSubscription(string) (string, bool) { return "", true }
-func (p theyAre) WhoseAccount(string) string              { return "" }
 
 // ownersAre are people with their subscriptions: "account": "person".
 type ownersAre struct {
@@ -181,10 +180,16 @@ func TestAModelWithoutAProgramAnswersEachPersonAlone(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("asked is\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
-	hers := map[string][]string{}
-	for _, e := range r.Inbox() {
-		if !strings.HasPrefix(e.Body, "[note]") {
-			hers[e.Team] = append(hers[e.Team], e.Body)
+	var hers map[string][]string
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) { // the next turn does not wait until an answer is written down
+		hers = map[string][]string{}
+		for _, e := range r.Inbox() {
+			if !strings.HasPrefix(e.Body, "[note]") {
+				hers[e.Team] = append(hers[e.Team], e.Body)
+			}
+		}
+		if len(hers[Itself])+len(hers[ItselfTeam("p-1")]) > 2 || time.Now().After(limit) {
+			break
 		}
 	}
 	if !slices.Equal(hers[Itself], []string{"Hello", "Hello"}) || !slices.Equal(hers[ItselfTeam("p-1")], []string{"Hello p-1"}) || len(hers) != 2 {
@@ -204,6 +209,9 @@ func (p wasFirst) WhoIs(id string, at time.Time) string {
 	}
 	return id
 }
+
+// WhoseSubscription: she takes along what she has connected.
+func (p wasFirst) WhoseSubscription(string) (string, bool) { return "p-eve", true }
 
 // The setting names somebody else as the first person. What agents have open with the one before stays with that one: whom
 // they answer, what they have asked, and who has said yes to a plan. What is from before stays with the first person.
@@ -248,6 +256,9 @@ func TestSomebodyElseIsTheFirstPerson(t *testing.T) {
 	got := is()
 	if got.wish.With != "p-eve" || !slices.Equal(got.through, []string{"p-eve", "p-1"}) {
 		t.Errorf("it owes %q an answer, and answers %q through Agenity", got.wish.With, got.through)
+	}
+	if got.spec.For != "p-eve" {
+		t.Errorf("it goes on for %q", got.spec.For)
 	}
 	if got.plan.By != "p-eve" || !slices.Equal(got.plan.Voices, []string{"p-eve"}) || plan.By != "" {
 		t.Errorf("the plan has the yes of %q, and %q have written about it", got.plan.By, got.plan.Voices)

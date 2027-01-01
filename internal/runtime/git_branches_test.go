@@ -47,7 +47,7 @@ func TestALeadSeesTheBranchOfItsHelper(t *testing.T) {
 	r, state := bareRuntime(t)
 	early := pushed("agenity/early")
 	fresh := filepath.Join(state, "workspaces", "ada-shop")
-	if err := r.CloneRepository(fresh, address, "", "", false); err != nil {
+	if err := r.CloneRepository("", fresh, address, "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := gitAs(t, fresh, "branch", "--show-current"); got != "trunk" {

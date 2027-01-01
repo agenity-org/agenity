@@ -1,6 +1,6 @@
 // TakeBack: a decision that was made for the person, and that they take back (docs/adr/0031).
 import { useState } from 'react';
-import t from '../../../../web/src/words/home.js';
+import t from '../words/home.js';
 import { takeBack } from '../home';
 import { Button } from './Button';
 import { Text } from './Text';

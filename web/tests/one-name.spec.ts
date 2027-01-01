@@ -38,7 +38,7 @@ test.afterEach(async () => {
 
 const read = (page: Page) => page.locator('body').innerText();
 const PLACES = {
-  Home: '?project=shop#/', State: '?project=shop#/state', Board: '?project=shop#/board', 'a ticket': '?project=shop#/ticket/9', Team: '?project=shop#/team', 'its terminal': '#/agent/lead', 'its files': '#/agent/lead/files',
+  Home: '?project=shop#/', State: '?project=shop&more=1#/', Board: '?project=shop#/board', 'a ticket': '?project=shop#/ticket/9', Team: '?project=shop#/team/agents', 'who works now': '?project=shop#/team', 'its terminal': '#/agent/lead', 'its files': '#/agent/lead/files',
   'side by side': '#/watch', 'the Team room': '?project=shop#/room', 'the conversation': '#/talk/lead',
 };
 
@@ -79,7 +79,7 @@ for (const [size, width, height] of [['a phone', 390, 844], ['a computer', 1360,
 
   test(`no project is called "default" on ${size}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    for (const where of ['#/', '#/team', '#/projects', '#/talk', '#/agent/max/about', '?project=default#/', '?project=default#/state', '?project=default#/board']) {
+    for (const where of ['#/', '#/team', '#/team/agents', '#/projects', '#/talk', '#/agent/max/about', '?project=default#/', '?project=default#/state', '?project=default#/board']) {
       await page.goto('about:blank');
       await page.goto(`${api.url}/app/${where}`);
       await expect(page.getByText('Without a project').first(), where).toBeAttached();

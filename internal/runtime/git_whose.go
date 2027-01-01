@@ -5,22 +5,14 @@ import (
 	"slices"
 )
 
-// A Git account belongs to the person who connected it (people.GitAccount). Everybody here works with it, and it stays
-// when they leave only on the word of the first person. What their agents commit carries the name of the person
-// whose work it is, also with the App of somebody else.
+// A Git account belongs to the person who connected it (GitProvider.Person, docs/adr/0062). It stays when they leave
+// only on the word of the first person. What their agents commit carries the name of the person whose work it is, also
+// with the App of somebody else.
 
 func (r *Runtime) people() People {
 	r.itself.mu.Lock()
 	defer r.itself.mu.Unlock()
 	return r.itself.people
-}
-
-// whoseAccount is who has connected a Git account, "" for the first person.
-func (r *Runtime) whoseAccount(id string) string {
-	if p := r.people(); p != nil {
-		return p.WhoseAccount(WithoutUser(id))
-	}
-	return ""
 }
 
 // GitAccountUse is what goes with an account, for whoever decides about it.
@@ -33,8 +25,8 @@ type GitAccountUse struct {
 	Projects     []string `json:"projects"`              // that work with it
 }
 
-// UseOfGitAccounts says of those of these accounts that are still connected what goes with them.
-func UseOfGitAccounts(stateDir string, ids []string) ([]GitAccountUse, error) {
+// UseOfGitAccounts says of the accounts of a person what goes with them.
+func UseOfGitAccounts(stateDir, person string) ([]GitAccountUse, error) {
 	accounts, err := LoadGitProviders(stateDir)
 	if err != nil {
 		return nil, err
@@ -45,7 +37,7 @@ func UseOfGitAccounts(stateDir string, ids []string) ([]GitAccountUse, error) {
 	}
 	all := []GitAccountUse{}
 	for _, p := range accounts {
-		if !slices.Contains(ids, WithoutUser(p.ID)) || p.OfInstallation() {
+		if p.Person != person || p.login().ofInstallation() {
 			continue
 		}
 		use := GitAccountUse{ID: p.ID, Name: p.Name(), Projects: []string{}}
@@ -64,15 +56,15 @@ func UseOfGitAccounts(stateDir string, ids []string) ([]GitAccountUse, error) {
 	return all, nil
 }
 
-// DisconnectGit takes an account out. The Apps at its server keep as whom its person commits: with the token goes the
-// only place where that stood.
-func (r *Runtime) DisconnectGit(id string) error {
+// DisconnectGit takes an account of this person out, and one of somebody else is not there for them. The Apps at its
+// server keep as whom its person commits: with the token goes the only place where that stood.
+func (r *Runtime) DisconnectGit(id, person string) error {
 	accounts, err := LoadGitProviders(r.stateDir)
 	if err != nil {
 		return err
 	}
-	if i := slices.IndexFunc(accounts, func(p *GitProvider) bool { return p.ID == id }); i >= 0 && accounts[i].commits() {
-		p, whose := accounts[i], r.whoseAccount(id)
+	if i := slices.IndexFunc(accounts, func(p *GitProvider) bool { return p.ID == id && p.Person == person }); i >= 0 && accounts[i].commits() {
+		p := accounts[i]
 		if err := changeGitApps(r.stateDir, func(all []*gitApp) ([]*gitApp, bool) {
 			changed := false
 			for _, a := range all {
@@ -82,14 +74,14 @@ func (r *Runtime) DisconnectGit(id string) error {
 				if a.Commits == nil {
 					a.Commits = map[string]commitName{}
 				}
-				a.Commits[whose], changed = commitName{p.CommitName, p.CommitEmail}, true
+				a.Commits[person], changed = commitName{p.CommitName, p.CommitEmail}, true
 			}
 			return all, changed
 		}); err != nil {
 			return err
 		}
 	}
-	return DeleteGitProvider(r.stateDir, id)
+	return DeleteGitProvider(r.stateDir, id, person)
 }
 
 // ForgetCommitName drops as whom somebody commits who was taken out.
@@ -128,7 +120,7 @@ func (r *Runtime) commitsFor(person string, account *GitProvider) gitIdentity {
 	if accounts, err := LoadGitProviders(r.stateDir); err == nil {
 		slices.SortStableFunc(accounts, func(p, q *GitProvider) int { return q.RegisteredAt.Compare(p.RegisteredAt) })
 		for _, p := range accounts {
-			if p.commits() && GitServer(p.RepoURL) == GitServer(account.RepoURL) && r.whoseAccount(p.ID) == person {
+			if p.commits() && GitServer(p.RepoURL) == GitServer(account.RepoURL) && p.Person == person && !p.login().ofInstallation() {
 				return gitIdentity{p.CommitName, p.CommitEmail}
 			}
 		}
@@ -136,7 +128,7 @@ func (r *Runtime) commitsFor(person string, account *GitProvider) gitIdentity {
 	if id, has := l.app.Commits[person]; has {
 		return gitIdentity{id.Name, id.Email}
 	}
-	if l.app.Name != "" && r.whoseAccount(account.ID) == person {
+	if l.app.Name != "" && account.Person == person {
 		return gitIdentity{l.app.Name, l.app.Email}
 	}
 	return gitIdentity{cmp.Or(plainName(r.NameOfPerson(person)), nobody.name), nobody.email}

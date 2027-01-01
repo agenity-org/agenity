@@ -1,4 +1,4 @@
-<!-- State: how far one project is, and the answers to what a person asks of it, one below the other. -->
+<!-- State: how far one project is, and the answers to what a person asks of it, one below the other, as a pane of Side by side (Watch). The page Home has them in its tabs. -->
 <script>
   import Button from '../parts/Button.svelte';
   import Empty from '../parts/Empty.svelte';

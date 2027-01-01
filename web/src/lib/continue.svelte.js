@@ -8,9 +8,10 @@ const at = (name) => `/api/v1/sessions/${encodeURIComponent(name)}/continue`;
 
 /** What there is to go on with: { got: { now, options, role? } } or { trouble }. */
 export const readOnto = (name) => asks('GET', at(name));
-/** Lets the agent go on with this one, or with what its role says. '' when it begins, else why not. */
-export async function continueWith(name, { program, model, account, asRole, place }) {
-  return (await asks('POST', at(name), place ? { place } : asRole ? { as_role: true } : { program, model, account })).trouble || '';
+/** Lets the agent go on with this one, or with what its role says: { trouble, anyway }. trouble is '' when it begins, and with anyway in the next try it begins all the same. */
+export async function continueWith(name, { program, model, account, asRole, place }, anyway = false) {
+  const { trouble = '', anyway: again = false } = await asks('POST', at(name), { ...(place ? { place } : asRole ? { as_role: true } : { program, model, account }), ...(anyway && { anyway }) });
+  return { trouble, anyway: again };
 }
 
 /** Whether a person can move this agent: not one from elsewhere, not a shell, and none of the two that change places. */

@@ -129,7 +129,7 @@ func (o *Own) Along(person string, to io.Writer) error {
 	}
 	text.WriteString("\n## What I have kept\n\n")
 	for _, t := range all {
-		if t.Kind != Kept {
+		if t.Kind != Kept || t.Only == Nobody { // a draft is nothing that they have kept
 			continue
 		}
 		fmt.Fprintf(&text, "- %s (%s, %s)\n", strings.Join(strings.Fields(t.Text), " "), t.From, said(t))

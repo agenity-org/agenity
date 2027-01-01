@@ -32,7 +32,7 @@ case "$*" in
 *' ps '*) test ! -e running || echo chepherd-gitea ;;
 *'.Config.Labels'*) cat label ;;
 *'.RestartCount'*) if test -e falls; then echo 'true 3'; else echo 'true 0'; fi ;;
-*' inspect '*) echo 127.0.0.78 ;;
+*' inspect '*) echo %[3]s ;;
 *' stop '*) rm running ;;
 *' restart '*) touch anew ;;
 *' rm '*) rm -f there running label lost ;;
@@ -49,6 +49,25 @@ case "$*" in
 esac
 `
 
+// containerAddress is an address of this computer that is only for this test until it ends, as a
+// container has one of its own. Tests of other processes stand beside this one, and some of them let
+// somebody else listen at the port of Gitea for a while. So another port says whose it is.
+func containerAddress(t *testing.T) string {
+	t.Helper()
+	var err error
+	for i := 78; i < 255; i++ {
+		ip := fmt.Sprintf("127.0.0.%d", i)
+		ln, no := net.Listen("tcp", fmt.Sprintf("%s:%d", ip, giteaInternalPort+1))
+		if no == nil {
+			t.Cleanup(func() { ln.Close() })
+			return ip
+		}
+		err = no
+	}
+	t.Skipf("this computer has no second address of its own: %v", err) // macOS
+	return ""
+}
+
 // withOldGitea is a runtime in the container of scripts/start.sh, whose built-in Git server is
 // still that of an earlier Agenity, and the folder of its podman.
 func withOldGitea(t *testing.T) (r *Runtime, podman string, h *giteatest.Host) {
@@ -61,6 +80,8 @@ func withOldGitea(t *testing.T) (r *Runtime, podman string, h *giteatest.Host) {
 func withOldGiteaAndSomebody(t *testing.T) (r *Runtime, podman string, h *giteatest.Host, away func(func())) {
 	t.Helper()
 	podman, h = t.TempDir(), giteatest.Open("", giteaAdminUser, "markerStored")
+	ip := containerAddress(t)
+	h.URL = fmt.Sprintf("http://%s:%d", ip, giteaInternalPort)
 	h.Make(giteaAdminUser+"/shop", false)
 	answers := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if isThere(filepath.Join(podman, "falls")) || isThere(filepath.Join(podman, "lost")) || !isThere(filepath.Join(podman, "running")) {
@@ -78,9 +99,9 @@ func withOldGiteaAndSomebody(t *testing.T) (r *Runtime, podman string, h *giteat
 	})
 	listens := func() *http.Server {
 		t.Helper()
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.78:%d", giteaInternalPort))
+		ln, err := net.Listen("tcp", strings.TrimPrefix(h.URL, "http://"))
 		if err != nil {
-			t.Skipf("the test needs 127.0.0.78:%d: %v", giteaInternalPort, err)
+			t.Skipf("the test needs %s: %v", h.URL, err)
 		}
 		srv := &http.Server{Handler: answers}
 		go srv.Serve(ln)
@@ -98,7 +119,7 @@ func withOldGiteaAndSomebody(t *testing.T) (r *Runtime, podman string, h *giteat
 	inTheContainer(t)
 	r = &Runtime{stateDir: t.TempDir(), containerRuntime: &PodmanRuntime{}}
 	dir := filepath.Join(r.stateDir, "embedded-gitea")
-	put(t, filepath.Join(podman, "podman"), fmt.Sprintf(standInPodman, podman, dir))
+	put(t, filepath.Join(podman, "podman"), fmt.Sprintf(standInPodman, podman, dir, ip))
 	if err := os.Chmod(filepath.Join(podman, "podman"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +150,7 @@ func TestTheBuiltInGitMovesToTheNewVersion(t *testing.T) {
 	r.StartBuiltInGit(false)
 	select {
 	case <-r.gitServerEnded:
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatalf("the new version does not run. podman was asked:\n%s", content(filepath.Join(podman, "calls")))
 	}
 	info := must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
@@ -168,10 +189,9 @@ func TestTheBuiltInGitMovesToTheNewVersion(t *testing.T) {
 	if got := content(filepath.Join(dir, "data", "gitea", "gitea.db")); got != "of 1.21\nchanged\n" {
 		t.Errorf("the new version has %q", got)
 	}
-	if info.CloneURLBase != "http://127.0.0.78:3000" {
+	if info.CloneURLBase != h.URL {
 		t.Errorf("it has another address: %s", info.CloneURLBase)
 	}
-	h.URL = info.CloneURLBase
 	settled(t, r, h, "shop")
 	if h.May(giteaAdminUser, "markerStored", its("shop")) != "" {
 		t.Error("the password of before goes on")
@@ -219,7 +239,7 @@ func TestTheContainerIsMadeAnewForItsSettings(t *testing.T) {
 
 // scripts/stop.sh removes the container with that of Agenity, so mostly only the folder is left.
 func TestTheBuiltInGitDoesNotStart(t *testing.T) {
-	r, podman, _ := withOldGitea(t)
+	r, podman, h := withOldGitea(t)
 	dir := filepath.Join(r.stateDir, "embedded-gitea")
 	for _, name := range []string{"there", "running"} {
 		if err := os.Remove(filepath.Join(podman, name)); err != nil {
@@ -257,7 +277,7 @@ func TestTheBuiltInGitDoesNotStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
-	if got := BuiltInGitTrouble(r.stateDir, "http://127.0.0.78:3000"); got != "" {
+	if got := BuiltInGitTrouble(r.stateDir, h.URL); got != "" {
 		t.Errorf("it runs, and the page says %q", got)
 	}
 }
@@ -265,7 +285,7 @@ func TestTheBuiltInGitDoesNotStart(t *testing.T) {
 // The agents are in the same network as the container. One that listens where the server should be gets
 // no login, and when it has gone the server is back.
 func TestSomebodyElseIsWhereTheContainerShouldBe(t *testing.T) {
-	r, podman, _, away := withOldGiteaAndSomebody(t)
+	r, podman, h, away := withOldGiteaAndSomebody(t)
 	withGrace(t, 0)
 	was := giteaStarts
 	giteaStarts = time.Second
@@ -288,7 +308,7 @@ func TestSomebodyElseIsWhereTheContainerShouldBe(t *testing.T) {
 			put(t, file(name), "")
 		}
 		away(func() {
-			other := somebodyAt(t, fmt.Sprintf("http://127.0.0.78:%d", giteaInternalPort), http.StatusOK)
+			other := somebodyAt(t, h.URL, http.StatusOK)
 			for _, project := range []string{"shop", ""} { // with "" it is only started
 				if _, err := EnsureEmbeddedGitea(r.stateDir, project); err == nil || !strings.Contains(err.Error(), tc.says) {
 					t.Errorf("%s: a person reads %v", tc.name, err)

@@ -26,7 +26,7 @@ func TestTheSameQuestionIsThereOnce(t *testing.T) {
 		{"Which colour should the header not have?", false},
 		{"When should the header have the colour?", false},
 	} {
-		l := In(t.TempDir())
+		l := In(t.TempDir(), nil)
 		l.Ask(asks("1", "shop", first, noon))
 		got, was := l.Ask(asks("2", "shop", one.text, noon.Add(time.Minute)))
 		if (was == Same) != one.same || one.same && (got.ID != "1" || got.Times != 2) || len(l.Waiting(Question)) != map[bool]int{true: 1, false: 2}[one.same] {
@@ -42,7 +42,7 @@ func TestAnAnswerCountsForTheSameQuestion(t *testing.T) {
 	const text = "Shall it go online now?"
 	ask := func(l *List, id string, at time.Time) (Item, Was) { return l.Ask(asks(id, "shop", text, at)) }
 
-	l := In(t.TempDir())
+	l := In(t.TempDir(), nil)
 	ask(l, "1", noon)
 	if _, first := l.End("1", Answered, "Yes", noon.Add(time.Minute)); !first {
 		t.Error("the first answer does not count")
@@ -59,7 +59,7 @@ func TestAnAnswerCountsForTheSameQuestion(t *testing.T) {
 
 	// What they wrote in the chat was about something else. Then the question has waited all the time, and
 	// calls them once more.
-	l = In(t.TempDir())
+	l = In(t.TempDir(), nil)
 	ask(l, "1", noon)
 	l.End("1", InTheChat, "And the prices?", noon.Add(time.Minute))
 	again := noon.Add(5 * time.Minute)
@@ -79,14 +79,15 @@ func TestAnAnswerCountsForTheSameQuestion(t *testing.T) {
 
 func TestItIsKept(t *testing.T) {
 	dir := t.TempDir()
-	l := In(dir)
+	book := aBook(t)
+	l := In(dir, book)
 	l.Ask(asks("1", "shop", "Which bank?", noon))
 	l.Add(Item{ID: "2", Kind: Decision, Team: "shop", Text: "Prices with tax", At: noon})
 	l.Belongs("3", "1")
-	l.Went("a", "Draws the page", noon)
+	l.Went("a", Step{Text: "Draws the page", At: noon})
 	l.Visits("", "shop", noon)
 	l.Renamed("shop", "bakery")
-	l = In(dir) // after a restart
+	l = In(dir, book) // after a restart
 	if open := l.Waiting(Question); len(open) != 1 || open[0].Text != "Which bank?" || open[0].Team != "bakery" || l.To("3") != "1" || l.LastStep("a").Text != "Draws the page" {
 		t.Errorf("after a restart: %+v, %q, %+v", open, l.To("3"), l.LastStep("a"))
 	}
@@ -108,7 +109,7 @@ func TestItIsKept(t *testing.T) {
 }
 
 func TestWhatIsNewStaysSoDuringAVisit(t *testing.T) {
-	l := In(t.TempDir())
+	l := In(t.TempDir(), nil)
 	if before := l.Visits("", "shop", noon); !before.IsZero() {
 		t.Errorf("the first visit: %s", before)
 	}
@@ -124,7 +125,7 @@ func TestWhatIsNewStaysSoDuringAVisit(t *testing.T) {
 }
 
 func TestHowLongThePersonWasNeeded(t *testing.T) {
-	l := In(t.TempDir())
+	l := In(t.TempDir(), nil)
 	l.Ask(asks("1", "shop", "Which bank?", noon.Add(-24*time.Hour))) // yesterday at noon
 	l.End("1", Answered, "Mine", noon.Add(-9*time.Hour))             // today at three
 	l.Ask(asks("2", "shop", "Until when?", noon.Add(-2*time.Hour)))
@@ -146,7 +147,7 @@ func TestHowLongThePersonWasNeeded(t *testing.T) {
 // Whatever is asked and answered when, no day has more hours than went by, and they are those in which something waited.
 func TestNoDayWaitsLongerThanItIs(t *testing.T) {
 	for seed := range uint64(40) {
-		l, r := In(t.TempDir()), rand.New(rand.NewPCG(seed, 1))
+		l, r := In(t.TempDir(), nil), rand.New(rand.NewPCG(seed, 1))
 		waited := map[string]map[int]bool{} // of each day the minutes, one by one
 		for n := range 12 {
 			from := noon.Add(-time.Duration(r.IntN(4*24*60)) * time.Minute)

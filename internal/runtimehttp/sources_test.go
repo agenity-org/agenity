@@ -1,0 +1,360 @@
+package runtimehttp
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/rights"
+	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/sources"
+	"github.com/agenity-org/agenity/internal/sources/microsoft"
+	"github.com/agenity-org/agenity/internal/sources/microsoft/standin"
+	"github.com/agenity-org/agenity/internal/vault"
+)
+
+const theProgram = "11111111-2222-3333-4444-555555555555"
+
+// connected is the Library with a stand-in of Microsoft.
+type connected struct {
+	*theLibrary
+	at    *standin.Service
+	rests atomic.Bool
+}
+
+func newConnected(t *testing.T) *connected {
+	h := &connected{theLibrary: newLibrary(t, ""), at: standin.New(theProgram)}
+	t.Cleanup(h.at.Close)
+	h.itsOwn("dora") // ann calls the tools without a credential: she gets no document, whatever others may open
+	h.at.Back = "http://localhost:9090" + sourcesBack
+	keys, err := vault.Open(filepath.Join(t.TempDir(), "vault.json"))
+	h.works("the vault", err)
+	service, err := microsoft.New(h.at.Login(), h.at.Graph(), "test")
+	h.works("the stand-in", err)
+	h.person.Vault = keys
+	h.person.Sources = sources.New(sources.Options{Store: h.store.Sources(), Vault: keys, Memory: h.person.Memory, Kinds: map[string]sources.Kind{microsoft.Name: service},
+		Owners: SourceOwners(h.person.People), Rests: h.rests.Load})
+	h.person.Memory.Behind(h.person.Sources)
+	go h.person.Sources.Follow(t.Context())
+	return h
+}
+
+// does sends a request from a browser at localhost.
+func (h *connected) does(token, method, path, body string, into any, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	h.t.Helper()
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Host = "localhost:9090"
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	w := httptest.NewRecorder()
+	h.person.Handler().ServeHTTP(w, r)
+	if into != nil {
+		if err := json.Unmarshal(w.Body.Bytes(), into); err != nil {
+			h.t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+	}
+	return w
+}
+
+// comes is the browser that Microsoft sends back: from another page, and without a sign-in here.
+func (h *connected) comes(address string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("GET", address, nil)
+	r.Host = "localhost:9090"
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	r.Header.Set("Sec-Fetch-Mode", "navigate")
+	r.Header.Set("Sec-Fetch-Dest", "document")
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	w := httptest.NewRecorder()
+	h.person.Handler().ServeHTTP(w, r)
+	return w
+}
+
+type hers struct {
+	Connections  []sources.View
+	Registration struct {
+		Client, Back          string
+		Carried, Browser, May bool
+	}
+}
+
+func (h *connected) has(token string) (is hers) {
+	h.t.Helper()
+	h.does(token, "GET", "/api/v1/sources?team=shop", "", &is)
+	return is
+}
+
+// signsIn goes the whole way in the browser, and says where it ends.
+func (h *connected) signsIn(token, as, body string) string {
+	h.t.Helper()
+	var go_ struct{ Address string }
+	w := h.does(token, "POST", "/api/v1/sources/sign-in", body, &go_)
+	at, err := h.at.Signs(go_.Address, as)
+	h.works("the page of Microsoft", err)
+	u, _ := url.Parse(at)
+	end := h.comes(u.RequestURI(), w.Result().Cookies()...)
+	if text := end.Header().Get("Location"); end.Code != http.StatusSeeOther || strings.Contains(text, "code=") || strings.Contains(text, "state=") {
+		h.t.Errorf("the browser goes on to %d %s", end.Code, text)
+	}
+	return end.Header().Get("Location")
+}
+
+func (h *connected) chooses(token, body string) {
+	h.t.Helper()
+	id := h.has(token).Connections[0].ID
+	if w := h.does(token, "POST", "/api/v1/sources/"+id+"/places", body, nil); w.Code != http.StatusOK {
+		h.t.Fatal(w.Code, w.Body)
+	}
+	h.isRead(token, id)
+}
+
+// isRead waits until a round has read all that lies in the last folder of a connection.
+func (h *connected) isRead(token, id string) {
+	h.t.Helper()
+	eventually(h.t, "the folder is read", func() bool {
+		all := h.has(token).Connections
+		p := all[slices.IndexFunc(all, func(c sources.View) bool { return c.ID == id })].Places
+		return len(p) > 0 && !p[len(p)-1].New && p[len(p)-1].Unread == 0
+	})
+}
+
+func TestTheDocumentsOfOnePersonAreTheirs(t *testing.T) {
+	h := newConnected(t)
+	h.at.Drive("d", "OneDrive", "ada", "")
+	h.at.Put("d", "work", "", "Work/", "")
+	h.at.Put("d", "1", "work", "flour.md", "# Flour\n\nThe heliotrope flour costs 41.")
+	h.at.Drive("s", "Contracts", "", "/sites/legal")
+	h.at.Put("s", "2", "", "awning.md", "# The awning\n\nThe tuberose awning is rented until May.")
+	h.at.Allow("/sites/legal")
+
+	// The registration of the house: the first person writes it down.
+	if is := h.has(h.ada()); is.Registration.Client != "" || is.Registration.Browser != true || !is.Registration.May || len(is.Connections) != 0 {
+		t.Errorf("at first: %+v", is)
+	}
+	if w := h.does(h.ada(), "POST", "/api/v1/sources/sign-in", `{}`, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), sources.Registered) {
+		t.Errorf("without a registration: %d %s", w.Code, w.Body)
+	}
+	for body, code := range map[string]int{`{"client":"../common"}`: 422, `{"client":"` + theProgram + `","tenant":"a/b"}`: 422, `{"client":"` + theProgram + `","tenant":"bakery.example.com"}`: 200} {
+		if w := h.does(h.ada(), "PUT", "/api/v1/sources/registration", body, nil); w.Code != code {
+			t.Errorf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if w := h.does(h.grace(), "PUT", "/api/v1/sources/registration", `{}`, nil); w.Code != http.StatusForbidden {
+		t.Errorf("grace writes it down: %d", w.Code)
+	}
+
+	if to := h.signsIn(h.ada(), "nobody", `{"from":"?view=library&team=shop&source=old"}`); to != "/app/?source=refused&team=shop&view=library#/library/sources" {
+		t.Errorf("a no ends at %s", to)
+	}
+	if to := h.signsIn(h.ada(), "ada", `{"from":"https://elsewhere.example.com/?team=shop"}`); !strings.HasPrefix(to, "/app/?") || !strings.Contains(to, "source=connected") {
+		t.Errorf("it ends at %s", to)
+	}
+	h.chooses(h.ada(), `{"team":"shop","drive":"d","folder":"work","title":"Work"}`)
+	for _, way := range ways {
+		got := h.asks(way, "search", "q", "What does the heliotrope flour cost?")
+		if want := strings.HasPrefix(way, "Ada"); strings.Contains(got, "costs 41") != want || strings.Contains(got, "document:") != want {
+			t.Errorf("%s: %s", way, got) // dora works in the same project, and Grace may not open it
+		}
+		if got := h.asks(way, "open", "id", "document:microsoft/d/1"); strings.Contains(got, "costs 41") != strings.HasPrefix(way, "Ada") {
+			t.Errorf("%s opens it: %s", way, got)
+		}
+	}
+	id := h.has(h.ada()).Connections[0].ID
+	if is := h.has(h.grace()); len(is.Connections) != 0 {
+		t.Errorf("Grace sees %+v", is.Connections)
+	}
+	for _, c := range [][2]string{{"DELETE", ""}, {"POST", "/read"}, {"GET", "/folders?drive=d"}, {"GET", "/drives"}, {"POST", "/places"}} {
+		if w := h.does(h.grace(), c[0], "/api/v1/sources/"+id+c[1], `{"team":"shop","drive":"d","folder":"work"}`, nil); w.Code != http.StatusNotFound {
+			t.Errorf("Grace: %v %d %s", c, w.Code, w.Body)
+		}
+	}
+
+	// An agent finds what all may open who read along with it: the one for whom it works, and whoever takes part.
+	for token, as := range map[string]string{h.ada(): "ada", h.grace(): "grace"} {
+		h.signsIn(token, as, `{"sites":true}`)
+		is := h.has(token)
+		site := is.Connections[len(is.Connections)-1].ID
+		if w := h.does(token, "POST", "/api/v1/sources/"+site+"/places", `{"team":"shop","drive":"s","title":"Contracts"}`, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		h.isRead(token, site) // before it is closed for one of them
+	}
+	// Both are in the shop. In the bakery, which works on the same repository, Grace is alone at first.
+	h.works("the shop is Grace's too", h.rt.Rights().Let("shop", rights.Who{Person: h.graceID, May: rights.Owns}))
+	h.apart = true
+	h.starts(h.graceID, "bakery", "cat", map[string]any{"roles": []string{"tech-lead"}})
+	finds := func(agent string) bool {
+		got := h.asks(agent+", who works for Grace", "search", "q", "tuberose awning")
+		if there := strings.Contains(got, "rented until May"); there != strings.Contains(got, "name the document there and its place") {
+			t.Errorf("an agent hears for whom it is, and only then: %s", got)
+		}
+		return strings.Contains(got, "rented until May")
+	}
+	eventually(t, "dora finds what both have", func() bool { return finds("dora") })
+	h.at.Only("s", "2", "grace")
+	if finds("dora") {
+		t.Error("Ada is in the shop and reads what dora writes, and may not open it")
+	}
+	if !finds("cat") {
+		t.Error("Grace may open it, and nobody else reads what cat writes")
+	}
+	h.works("letting Ada look", h.rt.Rights().Let("bakery", rights.Who{May: rights.Looks}))
+	if finds("cat") {
+		t.Error("Ada may look into the bakery now, reads what cat writes, and may not open it")
+	}
+	if got := ReadersOf(h.rt, nil)(runtime.Caller{Name: "dora"}); got != "" {
+		t.Errorf("one that shows no credential asks for %q", got)
+	}
+	h.at.Only("s", "2")
+	if !finds("dora") || !finds("cat") {
+		t.Error("both may open it")
+	}
+
+	// No list and no other route has the key.
+	var keys []map[string]any
+	h.does(h.ada(), "GET", "/api/v1/vault", "", &keys)
+	if len(keys) != 0 {
+		t.Errorf("the list of keys has %v", keys)
+	}
+	for _, k := range h.person.Vault.List() {
+		if w := h.does(h.ada(), "DELETE", "/api/v1/vault/"+k.ID, "", nil); w.Code != http.StatusNotFound {
+			t.Errorf("another route takes it away: %d", w.Code)
+		}
+	}
+	if env := strings.Join(h.person.gitAccess("", nil), " "); strings.Contains(env, "renewal-") {
+		t.Error("an agent gets the key")
+	}
+
+	var receipt sources.Receipt
+	h.does(h.ada(), "DELETE", "/api/v1/sources/"+id, "", &receipt)
+	if receipt.Documents != 1 || !receipt.Key {
+		t.Errorf("the receipt: %+v", receipt)
+	}
+	if got := h.asks("Ada's page", "search", "q", "heliotrope"); strings.Contains(got, "document:") || !strings.Contains(got, `"unknown":["heliotrope"]`) {
+		t.Errorf("it is taken away, and there: %s", got)
+	}
+}
+
+// A browser has one cookie for a sign-in. Whatever else comes back, a tab from before or a link from anywhere, leaves the one that runs.
+func TestASignInRunsWhileAnotherTabComesBack(t *testing.T) {
+	h := newConnected(t)
+	h.at.Drive("d", "OneDrive", "ada", "")
+	h.works("the registration", h.person.Sources.Register(t.Context(), microsoft.Name, sources.Registration{Client: theProgram}))
+	begins := func() (jar *http.Cookie, at string) {
+		var to struct{ Address string }
+		w := h.does(h.ada(), "POST", "/api/v1/sources/sign-in", `{}`, &to)
+		end, err := h.at.Signs(to.Address, "ada")
+		h.works("the page of Microsoft", err)
+		u, _ := url.Parse(end)
+		return w.Result().Cookies()[0], u.RequestURI()
+	}
+	_, one := begins()
+	jar, two := begins()
+	for _, other := range []string{one, "/api/v1/sources/callback?state=x&code=y"} {
+		w := h.comes(other, jar)
+		if to := w.Header().Get("Location"); !strings.Contains(to, "source=late") || len(w.Result().Cookies()) != 0 {
+			t.Errorf("%s: %s, and the cookies %v", other, to, w.Result().Cookies())
+		}
+	}
+	w := h.comes(two, jar)
+	if to := w.Header().Get("Location"); !strings.Contains(to, "source=connected") {
+		t.Errorf("the one that runs ends at %s", to)
+	}
+	if c := w.Result().Cookies(); len(c) != 1 || c[0].MaxAge >= 0 {
+		t.Errorf("its cookie stays: %v", c)
+	}
+}
+
+// Where agents run as the same user as Agenity, what it keeps can be read by them. That is a question as soon as several persons are here.
+func TestASignInRestsBesideTheAgentsOfOthers(t *testing.T) {
+	h := newConnected(t)
+	h.works("the registration", h.person.Sources.Register(t.Context(), microsoft.Name, sources.Registration{Client: theProgram}))
+	page := func() (is struct{ Rests, Contained bool }) {
+		h.does(h.ada(), "GET", "/api/v1/sources?team=shop", "", &is)
+		return is
+	}
+	if is := page(); is.Rests || is.Contained != h.rt.AgentsAreContained() {
+		t.Errorf("%+v", is)
+	}
+	if rests := SourcesRest(h.rt, h.person.People)(); rests == h.rt.AgentsAreContained() {
+		t.Errorf("two persons are here, and it rests: %v", rests)
+	}
+	alone, err := people.Open(t.TempDir(), "")
+	h.works("the people", err)
+	if SourcesRest(h.rt, alone)() {
+		t.Error("one person alone")
+	}
+	h.rests.Store(true)
+	if !page().Rests {
+		t.Error("the page does not hear it")
+	}
+	for _, path := range []string{"sign-in", "code"} {
+		if w := h.does(h.ada(), "POST", "/api/v1/sources/"+path, `{}`, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"state":"resting"`) {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+}
+
+func TestSigningInWhereNoBrowserComesBack(t *testing.T) {
+	h := newConnected(t)
+	h.at.Drive("d", "OneDrive", "ada", "")
+	h.works("the registration", h.person.Sources.Register(t.Context(), microsoft.Name, sources.Registration{Client: theProgram}))
+	r := httptest.NewRequest("POST", "/api/v1/sources/sign-in", strings.NewReader(`{}`))
+	r.Host = "agenity.example.com" // and nobody has said that this is the public address
+	r.Header.Set("Authorization", "Bearer "+h.ada())
+	w := httptest.NewRecorder()
+	if h.person.Handler().ServeHTTP(w, r); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("it goes to Microsoft and cannot come back: %d", w.Code)
+	}
+	var e sources.Entering
+	h.does(h.ada(), "POST", "/api/v1/sources/code", `{}`, &e)
+	if e.Code == "" || strings.Contains(e.At, e.Code) {
+		t.Fatalf("%+v", e)
+	}
+	if w := h.does(h.grace(), "GET", "/api/v1/sources/code?id="+e.ID, "", nil); w.Code != http.StatusNotFound {
+		t.Errorf("Grace looks at the code of Ada: %d", w.Code)
+	}
+	h.at.Entered(e.Code, "ada")
+	eventually(t, "it is connected", func() bool {
+		h.does(h.ada(), "GET", "/api/v1/sources/code?id="+e.ID, "", &e)
+		return e.How == sources.Connected && len(h.has(h.ada()).Connections) == 1
+	})
+}
+
+// Another website can make a browser send a GET. Where nobody shows a token, it could use up what Microsoft allows this person.
+func TestAForeignPageCannotUseUpWhatMicrosoftAllows(t *testing.T) {
+	h := newConnected(t)
+	h.person.AuthToken = ""
+	here := h.person.Handler() // one, because it counts
+	asks := func(path, page string) int {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Host = "localhost:9090"
+		if page != "" {
+			r.Header.Set("X-Agenity-Page", page)
+		}
+		w := httptest.NewRecorder()
+		here.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i := range 12 {
+		path := "/api/v1/sources/none/" + []string{"drives", "folders"}[i%2]
+		if code := asks(path, ""); (code == http.StatusTooManyRequests) != (i >= 10) {
+			t.Fatalf("request %d for %s: %d", i+1, path, code)
+		}
+	}
+	if code := asks("/api/v1/sources/none/drives", "1"); code == http.StatusTooManyRequests {
+		t.Fatal("the page itself is held up by what others have asked")
+	}
+}

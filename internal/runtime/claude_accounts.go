@@ -630,10 +630,14 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 	if spec.account != "" {
 		return nil
 	}
+	by := spec.order()
+	if !r.mayOrder(by) {
+		return r.noneFor(by, errNoClaudeAccount)
+	}
 	if err := r.onlyTheirs(spec); err != nil || !register.IsClaude(spec.AgentSlug) {
 		return err
 	}
-	by, want := spec.order(), spec.storedAccount()
+	want := spec.storedAccount()
 	if spec.itself && spec.seat == nil {
 		want = "" // no conversation goes on there, so each start takes the one with the most room
 	} else if want == "" && spec.desired != nil && spec.desired.spec.storedAccount() == "" && r.ownMachine() && r.MayRunOn(hostAccount, by) {
@@ -647,7 +651,7 @@ func (r *Runtime) chooseAccount(spec *SpawnSpec) error {
 		return nil
 	}
 	byPerson := spec.asked || spec.startedBy == "" && (want == "" || spec.desired == nil)
-	rooms := slices.DeleteFunc(forOrder(r.rooms(time.Now()), by), func(s room) bool { return s.maker != "" })
+	rooms := slices.DeleteFunc(r.forOrder(r.rooms(time.Now()), by), func(s room) bool { return s.maker != "" })
 	r.mu.Lock()
 	if r.ownMachine() && r.MayRunOn(hostAccount, by) && !slices.ContainsFunc(rooms, func(s room) bool { return s.id == hostAccount }) {
 		rooms = append(rooms, room{id: hostAccount, use: r.shifts.Use[hostAccount]}) // nobody asked yet whether somebody is signed in
@@ -717,7 +721,7 @@ const (
 )
 
 var (
-	errNoRoom       = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, under More, Accounts")
+	errNoRoom       = errors.New("no subscription that is signed in is meant for this work. The person decides what each one is for, under their picture, My subscriptions")
 	errItsOwnIsGone = errors.New("its subscription was only for what a person starts on it, and is not here any more. It gets no other one by itself. Start it to give it another one")
 	errGetsNoOther  = errors.New("it gets no other one by itself. Start it to give it another one")
 )

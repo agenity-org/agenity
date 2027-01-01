@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { byPlace, foundOf, whoOf } from '../src/lib/mine.js';
 import { paleTexts } from './contrast';
-import { bar, beside, go, place } from './page';
+import { bar, beside, go, place, tab, whose } from './page';
 import { endAll, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 
@@ -51,21 +51,22 @@ async function begins(page: Page, size: readonly [number, number] = WIDTHS[2], l
 }
 const said = (page: Page) => mine(page).getByRole('listitem');
 
-test('the library has two sides, and what is theirs is about no project', async ({ page }) => {
+test('what is theirs is about no project, and stands apart in the library', async ({ page }) => {
   fills();
   await begins(page, WIDTHS[2], 'light', '');
   await go(page, 'Library');
-  const sides = page.getByRole('radiogroup', { name: 'What the library shows' });
-  await expect(sides.getByRole('radio', { name: 'This project' })).toBeChecked();
-  await expect(page.getByRole('combobox', { name: 'Project' })).toBeVisible();
-  await sides.getByText('Mine').click();
-  await expect(page).toHaveURL(/#\/mine$/);
+  await tab(page, 'Files').click();
+  await expect(page.getByTestId('library')).toBeVisible();
+  await whose(page, 'Mine').click();
+  await tab(page, 'Memory').click();
+  await expect(page).toHaveURL(/#\/library\/memory$/);
   await expect(place(page, 'Library')).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveCount(0);
+  await expect(page.getByTestId('library')).toHaveCount(0);
   await expect(mine(page).getByRole('heading', { level: 2 })).toHaveText(['What you have said', 'In all your projects', 'Only in shop', 'Kept for you', 'Where this lies']);
   await expect(said(page)).toHaveText([/Call me Leyla.*Said to ann, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to ann/s, /The new order page for small phones\..*Shown by ann, 50 minutes ago · 2 files/s]);
   await page.goBack();
-  await expect(sides.getByRole('radio', { name: 'This project' })).toBeChecked();
+  await expect(whose(page, 'Mine')).toHaveAttribute('aria-current', 'true');
+  await expect(tab(page, 'Artifacts')).toHaveAttribute('aria-current', 'page');
 });
 
 test('a sentence is changed, holds everywhere or in one project, and leads to its message', async ({ page }) => {
@@ -194,13 +195,13 @@ test('they look for something of theirs, and what comes near is said to be only 
   const box = page.getByTestId('mine-box'), answer = page.getByTestId('mine-answer');
   await box.fill('which prices?');
   await box.press('Enter');
-  await expect(page).toHaveURL(/#\/mine\/which%20prices%3F$/);
+  await expect(page).toHaveURL(/#\/library\/memory\/which%20prices%3F$/);
   await expect(answer.getByRole('listitem')).toHaveText([/The new order page.*Kept for you.*All prices in lira\./s, /No cents, please\..*Only in shop/s]);
   await expect(answer.locator('mark')).toHaveText('prices');
   await answer.getByRole('button', { name: /No cents/ }).click();
   await expect(own(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL(/#\/mine\/which%20prices%3F$/); // back at what they looked for
+  await expect(page).toHaveURL(/#\/library\/memory\/which%20prices%3F$/); // back at what they looked for
   await box.fill('which bread?');
   await box.press('Enter');
   await expect(answer).toContainText('You have said nothing about this');
@@ -499,6 +500,7 @@ test.describe('with the real program', () => {
     await expect(own(page).getByRole('listitem')).toHaveCount(3, soon);
     await own(page).getByRole('button', { name: 'Good' }).click();
     await expect(mine(page)).toContainText('Nothing is noted yet');
+    await page.goto(`http://localhost:${a.port}/app/#/talk/tara`);
     await expect(noted).toHaveCount(0, soon);
     await write('What do you know about me now?');
     await expect(talk).toContainText('has read: The person has taken back all that you have read about them here.', soon);

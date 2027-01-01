@@ -28,6 +28,10 @@ type Event struct {
 	// this. An event "connect" is for this person alone, and for them "" is the first one.
 	Person string `json:"-"`
 	By     string `json:"by,omitempty"`
+	// Private says who reads the words of an agent in it, as in a2a.Message; "" is everybody.
+	Private string `json:"-"`
+	// Told is one that an agent has written itself, under a kind of its choice. It is no record of what was done (records.go).
+	Told bool `json:"-"`
 }
 
 // Doer is who does something to an agent: another agent by its name, "runtime", or "operator" and then which person.

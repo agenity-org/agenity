@@ -104,7 +104,7 @@ func (h *Host) remember(was []Issue) {
 				did("reopened", "")
 			}
 		}
-		if len(h.happened) > before || len(i.Comments) != len(old.Comments) || i.Title != old.Title || i.Text != old.Text {
+		if len(h.happened) > before || len(i.Comments) != len(old.Comments) || i.Title != old.Title || i.Text != old.Text || i.Milestone != old.Milestone {
 			i.Updated = at
 		}
 	}

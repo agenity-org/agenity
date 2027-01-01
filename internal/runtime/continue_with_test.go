@@ -186,6 +186,9 @@ func TestAPersonContinuesAHelperWithAnotherModel(t *testing.T) {
 			if got := h.shows("helper").ModelName; got != name {
 				t.Errorf("the list of the agents calls its model %q, not %q", got, name)
 			}
+			if is := h.shows("helper"); is.ProgramName != programName(is.AgentSlug) || is.ProgramName == is.AgentSlug {
+				t.Errorf("the list of the agents calls its program %q", is.ProgramName)
+			}
 			if all := h.r.Raci(h.shows("helper").Team).Who; !slices.ContainsFunc(all, func(a RaciAgent) bool { return a.Name == "helper" && a.ModelName == name }) {
 				t.Errorf("the matrix has %+v", all)
 			}

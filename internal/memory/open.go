@@ -279,8 +279,11 @@ type Opened struct {
 	Left  left      `json:"left,omitempty"`  // what the document has and this text does not
 	// Unread says why Agenity cannot read this file, "" when it can: password, broken, large, or what it is.
 	Unread string `json:"unread,omitempty"`
+	// Scans says how far its pages that are a picture are read, nil when it has none.
+	Scans *Scans `json:"scans,omitempty"`
 	// Changed are the documents that have changed this one, with the place where they say so.
 	Changed []Thing `json:"changed,omitempty"`
+	Doubt   string  `json:"doubt,omitempty"` // of a lesson: what speaks against it, see internal/lessons
 }
 
 // Shows says which message something comes from, and what was said there.
@@ -295,13 +298,14 @@ type Passage struct {
 	Text  string `json:"text"`
 	Asked bool   `json:"asked,omitempty"` // it lies in the place that was asked for
 	By    *Thing `json:"by,omitempty"`    // another document has changed this clause
+	Page  int    `json:"page,omitempty"`  // on which it begins, when the document has pages
 }
 
 const longestOpen = 60000 // letters
 
 // Open gives a source, or a part of it: "#L10-L40" are these lines, with some around them.
 func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, error) {
-	_, ids, err := k.sees(ctx, who)
+	k, _, ids, err := k.sees(ctx, who)
 	if err != nil {
 		return nil, err
 	}
@@ -342,6 +346,9 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 				o.Changed = append(o.Changed, c.Thing)
 			}
 		}
+	}
+	if a.Kind == Document {
+		return o, k.document(ctx, ids, *s, o, changed)
 	}
 	if a.Kind == File && dir != "" {
 		version := cmp.Or(a.Version, commit)
@@ -385,12 +392,20 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 			case len(text) > mostOf(a.Name):
 				err = errLarge
 			default:
-				r, err = format(text)
+				var pages scanned
+				if s != nil && slow(a.Name) && o.Newer == nil {
+					if pages, err = k.pagesOf(ctx, who.Project, s.Sum); err != nil {
+						return nil, err
+					}
+				}
+				r, err = apart(ctx, a.Name, text, pages)
 			}
 			if why != "" {
 				o.Unread = why
+			} else if its, is := whyNot(err); is {
+				o.Unread = its
 			} else if err != nil {
-				o.Unread = err.Error()
+				return nil, err
 			} else if len(r.pieces) == 0 {
 				o.Text = "There is nothing to read on this page."
 			} else {
@@ -403,8 +418,16 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 		default:
 			o.part(credential.Without(clean(string(text))))
 		}
+		if s != nil && slow(a.Name) && o.Newer == nil {
+			if o.Scans, err = k.scans(ctx, who.Project, s.Sum); err != nil {
+				return nil, err
+			}
+		}
 		if o.Unread != "" {
 			o.Text = "Agenity cannot read this file, so it knows only its name (" + o.Unread + ")."
+			if o.Unread == "scan" {
+				o.Text = "The pages of this file are pictures, and none of them is read yet. Agenity reads them behind everything else, so ask again later, or open the file itself."
+			}
 		}
 		return o, nil
 	}
@@ -503,7 +526,7 @@ func (o *Opened) paragraphs(pieces []piece) {
 			}
 		}
 		shown = append(shown, p)
-		o.Parts = append(o.Parts, Passage{Place: p.place, Text: p.body, Asked: asked})
+		o.Parts = append(o.Parts, Passage{Place: p.place, Text: p.body, Asked: asked, Page: p.page(0)})
 	}
 	o.Text = wholeOf(shown)
 }
@@ -546,6 +569,12 @@ func countedPlace(place string) bool { from, _ := countedOf(place); return from 
 
 // covers says whether the place of a paragraph lies in one that was asked for. Both can be a range.
 func covers(place, asked string) bool {
+	if strings.HasPrefix(asked, "L") && strings.HasPrefix(place, "L") { // lines of a plain text that lies elsewhere
+		if from, to := linesOf(asked); from > 0 {
+			first, last := linesOf(place)
+			return first > 0 && last >= from && first <= to
+		}
+	}
 	if from, to := countedOf(asked); from > 0 {
 		first, last := countedOf(place)
 		return first > 0 && last >= from && first <= to
@@ -644,7 +673,8 @@ type Line struct {
 	Quote string `json:"quote"`
 	Place string `json:"place,omitempty"` // where the sentence stands: an address
 	State string `json:"state"`
-	At    string `json:"at,omitempty"` // the clause that it means, in the document where it stands: an address
+	At    string `json:"at,omitempty"`   // the clause that it means, in the document where it stands: an address
+	Page  int    `json:"page,omitempty"` // of the sentence, when its document has pages
 }
 
 // Around is a thing with what it rests on and what hangs on it.
@@ -665,7 +695,7 @@ const mostLines = 200 // that are looked at, for one thing
 // Related gives the relations of a thing, one step in both directions. When a clause of a document is asked for, what
 // concerns that clause comes first, also from the document itself.
 func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []string, limit int) (*Around, error) {
-	sets, ids, err := k.sees(ctx, who)
+	k, sets, ids, err := k.sees(ctx, who)
 	if err != nil {
 		return nil, err
 	}
@@ -710,7 +740,7 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 	if s == nil && len(down) == 0 && (!out.Thing.There || a.Kind == Message) {
 		return nil, ErrNotHere
 	}
-	clause := formatOf(a.Name) != nil && a.Kind == File && a.Place != ""
+	clause := (a.Kind == Document || formatOf(a.Name) != nil && a.Kind == File) && a.Place != ""
 	concerns := func(r persistence.MemoryRelation) bool { // the clause that was asked for
 		return clause && (s != nil && r.Source == s.ID && covers(r.Place, a.Place) || slices.Contains(to, r.Target) && r.TargetPlace != "" && placeIn([]string{r.TargetPlace}, a.Place) != "")
 	}
@@ -732,43 +762,14 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 			return nil, err
 		}
 	}
-	// All that they name, in one question.
-	var addresses []string
-	for _, r := range slices.Concat(up, down) {
-		addresses = append(addresses, p.alias(r.Target)...)
-		addresses = append(addresses, r.From)
-		addresses = append(addresses, by[r.Target]...)
-	}
 	if s != nil {
-		addresses = append(addresses, s.Address)
+		for _, name := range to {
+			by[name] = []string{s.Address}
+		}
 	}
-	slices.Sort(addresses)
-	some, err := k.named(ctx, ids, slices.Compact(addresses))
+	shows, err := k.pen(ctx, ids, p, by, slices.Concat(up, down))
 	if err != nil {
 		return nil, err
-	}
-	here := map[string]persistence.MemorySource{}
-	for _, s := range some {
-		here[s.Address] = s
-	}
-	thing := func(address string, r persistence.MemoryRelation) (Thing, time.Time) {
-		names := p.alias(address)
-		if is := by[address]; len(is) == 1 {
-			names = is
-		} else if s != nil && address == r.Target && slices.Contains(to, address) {
-			names = []string{s.Address}
-		}
-		for _, name := range names {
-			if s, is := here[name]; is {
-				return k.thing(p, s), s.Changed
-			}
-		}
-		t := k.missing(p, address)
-		if t.Kind == Name || t.Kind == Term {
-			t.Title = cmp.Or(labelOf(t.Title, r.Quote), t.Title)
-			t.There = t.There || r.Kind == Names || r.Kind == Called || len(by[address]) > 1
-		}
-		return t, time.Time{}
 	}
 	limit = cmp.Or(max(limit, 0), 8)
 	draw := func(all []persistence.MemoryRelation, other func(persistence.MemoryRelation) string) []Line {
@@ -779,21 +780,10 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 		}
 		var lines []dated
 		for _, r := range all {
-			from, _ := thing(r.From, r)
-			to, _ := thing(r.Target, r)
-			_, when := thing(other(r), r)
-			says, is := here[r.From]
-			if !is {
-				continue
+			if line, is := shows.line(r); is {
+				_, when := shows.thing(other(r), r)
+				lines = append(lines, dated{line, when, concerns(r)})
 			}
-			at := addressOf(says)
-			at.Place = r.Place
-			line := Line{Kind: r.Kind, From: from, To: to, Quote: r.Quote, Place: at.String(), State: r.State}
-			if means, _ := ParseAddress(to.ID); means.Kind == File && r.TargetPlace != "" && to.There {
-				means.Place = r.TargetPlace
-				line.At = means.String()
-			}
-			lines = append(lines, dated{line, when, concerns(r)})
 		}
 		rank := func(d dated) int {
 			n := weight[d.Kind] * 2
@@ -816,12 +806,12 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 	out.Up = draw(up, func(r persistence.MemoryRelation) string { return r.Target })
 	out.Down = draw(down, func(r persistence.MemoryRelation) string { return r.From })
 	if s == nil && a.Kind == Name && len(down) > 0 {
-		out.Thing, _ = thing(a.Now(), down[0])
+		out.Thing, _ = shows.thing(a.Now(), down[0])
 		out.Thing.There = true // it is a name, and here are those who use it
 	}
-	if s != nil && a.Kind == File && len(kinds) == 0 && !strings.HasPrefix(s.Kind, Unread) {
-		linked := map[string]bool{}
-		for address := range here {
+	if s != nil && (a.Kind == File || a.Kind == Document) && len(kinds) == 0 && !strings.HasPrefix(s.Kind, Unread) {
+		linked := map[string]bool{s.Address: true}
+		for address := range shows.here {
 			linked[address] = true
 		}
 		out.Alike, err = k.alike(ctx, sets, p, *s, linked)
@@ -830,6 +820,67 @@ func (k *Keeper) Related(ctx context.Context, who Reader, id string, kinds []str
 }
 
 const mostOwn = 400 // relations of one source: all of them
+
+// pen writes relations down as somebody reads them.
+type pen struct {
+	k    *Keeper
+	p    Project
+	here map[string]persistence.MemorySource
+	by   map[string][]string // the documents that have a name
+}
+
+// pen asks for all that these relations name, in one question.
+func (k *Keeper) pen(ctx context.Context, ids []int64, p Project, by map[string][]string, all []persistence.MemoryRelation) (pen, error) {
+	var addresses []string
+	for _, r := range all {
+		addresses = append(addresses, p.alias(r.Target)...)
+		addresses = append(addresses, r.From)
+		addresses = append(addresses, by[r.Target]...)
+	}
+	slices.Sort(addresses)
+	some, err := k.named(ctx, ids, slices.Compact(addresses))
+	here := map[string]persistence.MemorySource{}
+	for _, s := range some {
+		here[s.Address] = s
+	}
+	return pen{k, p, here, by}, err
+}
+
+// thing is what stands at an address that a relation names, and when it changed.
+func (w pen) thing(address string, r persistence.MemoryRelation) (Thing, time.Time) {
+	names := w.p.alias(address)
+	if is := w.by[address]; len(is) == 1 {
+		names = is
+	}
+	for _, name := range names {
+		if s, is := w.here[name]; is {
+			return w.k.thing(w.p, s), s.Changed
+		}
+	}
+	t := w.k.missing(w.p, address)
+	if t.Kind == Name || t.Kind == Term {
+		t.Title = cmp.Or(labelOf(t.Title, r.Quote), t.Title)
+		t.There = t.There || r.Kind == Names || r.Kind == Called || len(w.by[address]) > 1
+	}
+	return t, time.Time{}
+}
+
+func (w pen) line(r persistence.MemoryRelation) (line Line, is bool) {
+	says, is := w.here[r.From]
+	if !is {
+		return line, false
+	}
+	from, _ := w.thing(r.From, r)
+	to, _ := w.thing(r.Target, r)
+	at := addressOf(says)
+	at.Place = r.Place
+	line = Line{Kind: r.Kind, From: from, To: to, Quote: r.Quote, Place: at.String(), State: r.State, Page: r.Page}
+	if means, _ := ParseAddress(to.ID); (means.Kind == File || means.Kind == Document) && r.TargetPlace != "" && to.There {
+		means.Place = r.TargetPlace
+		line.At = means.String()
+	}
+	return line, true
+}
 
 func targets(all []persistence.MemoryRelation) (names []string) {
 	for _, r := range all {
@@ -898,6 +949,7 @@ type Library struct {
 	Sources []From  `json:"sources"`
 	Newest  []Thing `json:"newest"`           // decisions that hold, the newest first
 	Center  string  `json:"center,omitempty"` // the one of which others speak most
+	Scans   *Scans  `json:"scans,omitempty"`  // how far the pages that are a picture are read, nil when there are none
 }
 
 // From is a place where sources come from.
@@ -911,7 +963,8 @@ type From struct {
 
 // Library says what somebody can ask about here.
 func (k *Keeper) Library(ctx context.Context, who Reader) (*Library, error) {
-	_, ids, err := k.sees(ctx, who)
+	who.Person = "" // what lies elsewhere stands with the connection of the person, see internal/sources
+	k, _, ids, err := k.sees(ctx, who)
 	if err != nil {
 		return nil, err
 	}
@@ -921,6 +974,9 @@ func (k *Keeper) Library(ctx context.Context, who Reader) (*Library, error) {
 		return nil, err
 	}
 	k.wanted(who.Project, origins)
+	if out.Scans, err = k.scans(ctx, who.Project, ""); err != nil {
+		return nil, err
+	}
 	kinds := map[string]string{Ticket: Tickets, Change: Tickets}
 	for _, o := range origins {
 		_, version, _ := strings.Cut(o.Version, ":")

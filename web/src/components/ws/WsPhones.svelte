@@ -83,7 +83,6 @@
   }
 </script>
 
-<h2>{more.places.phones}</h2>
 <p class="lede">{w.why}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if trouble && !error}<p class="bad" role="alert">{w.trouble(trouble)}</p>{/if}

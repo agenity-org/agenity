@@ -48,8 +48,8 @@ type Here interface {
 	Lead(team string) (name string, runs bool)
 	// Tell gives an agent a message. A second one with the same id does nothing.
 	Tell(ctx context.Context, agent, id, from, text string) error
-	// Record writes down what happened, for the person.
-	Record(kind, actor, text string)
+	// Record writes down what happened in a team, for the people in it.
+	Record(team, kind, actor, text string)
 	// Holder is the agent here that has a ticket, "" for none.
 	Holder(repo string, number int) string
 }
@@ -337,8 +337,8 @@ func (p *Projects) goLocked(do func()) {
 	}
 }
 
-func (p *Projects) recordLocked(kind, actor, format string, args ...any) {
-	p.goLocked(func() { p.o.Here.Record(kind, actor, fmt.Sprintf(format, args...)) })
+func (p *Projects) recordLocked(team, kind, actor, format string, args ...any) {
+	p.goLocked(func() { p.o.Here.Record(team, kind, actor, fmt.Sprintf(format, args...)) })
 }
 
 // write puts the file of a project down, whole or not at all. It returns what stands there.

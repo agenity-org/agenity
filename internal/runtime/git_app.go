@@ -36,6 +36,7 @@ type gitApp struct {
 	Organization bool   `json:"organization,omitzero"`
 	KeyCipher    string `json:"key_cipher"`
 	key          string
+	Person       string `json:"person,omitempty"` // who has connected it, as GitProvider.Person
 
 	Made time.Time `json:"made"`
 	// Workflows says that the person lets agents change what GitHub runs by itself.
@@ -75,7 +76,7 @@ func (a *gitApp) app() githubapp.App {
 func (a *gitApp) account(stateDir string) *GitProvider {
 	return &GitProvider{
 		ID: a.id(), Kind: GitProviderGitHub, RepoURL: a.Server, User: githubapp.User, Login: a.Slug + "[bot]", DisplayName: a.Owner + " at " + a.host(),
-		CommitName: cmp.Or(a.Name, nobody.name), CommitEmail: cmp.Or(a.Email, nobody.email), RegisteredAt: a.Made, Short: appLogins{stateDir, a},
+		CommitName: cmp.Or(a.Name, nobody.name), CommitEmail: cmp.Or(a.Email, nobody.email), RegisteredAt: a.Made, Person: a.Person, Short: appLogins{stateDir, a},
 	}
 }
 
@@ -154,9 +155,14 @@ func oneGitApp(stateDir, id string) (*gitApp, error) {
 	}
 	i := slices.IndexFunc(all, func(a *gitApp) bool { return a.id() == id })
 	if i < 0 {
-		return nil, &GitRefusal{At: GitProviderGitHub, Words: "This GitHub account is not connected any more. The person connects it again, under More, Accounts."}
+		return nil, errNoGitApp()
 	}
 	return all[i], nil
+}
+
+// errNoGitApp is what is said about an App that is gone, and to whoever asks for one of somebody else.
+func errNoGitApp() error {
+	return &GitRefusal{At: GitProviderGitHub, Words: "This GitHub account is not connected any more. The person connects it again, under Connectors."}
 }
 
 // changeGitApp changes one of them.
@@ -179,9 +185,9 @@ func withGitApps(stateDir string, stored []*GitProvider) ([]*GitProvider, error)
 	return stored, nil
 }
 
-// ConnectGitApp changes the code that GitHub sent with the browser into the App, and keeps it. An
-// error with githubapp.WhyNot "silent" has not used the code up. note hears of the App before it is kept, and can refuse it.
-func ConnectGitApp(ctx context.Context, stateDir, server, code string, note func(id string) error) (id string, err error) {
+// ConnectGitApp changes the code that GitHub sent with the browser into the App of a person, and keeps it. An
+// error with githubapp.WhyNot "silent" has not used the code up. still is asked before it is kept, and can refuse it.
+func ConnectGitApp(ctx context.Context, stateDir, person, server, code string, still func() error) (id string, err error) {
 	// The list is written once before: GitHub gives the key once, and a full disk must not cost it.
 	if err := changeGitApps(stateDir, func(all []*gitApp) ([]*gitApp, bool) { return all, true }); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotSaved, err)
@@ -194,7 +200,7 @@ func ConnectGitApp(ctx context.Context, stateDir, server, code string, note func
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotSaved, err)
 	}
-	a := &gitApp{Server: made.Server, Number: made.ID, Slug: made.Slug, Page: made.Page, Owner: made.Owner, OwnerNumber: made.OwnerID, Organization: made.Organization, Made: time.Now().UTC()}
+	a := &gitApp{Server: made.Server, Number: made.ID, Slug: made.Slug, Page: made.Page, Owner: made.Owner, OwnerNumber: made.OwnerID, Organization: made.Organization, Person: person, Made: time.Now().UTC()}
 	if a.KeyCipher, err = aesEncrypt(seal, made.Key); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotSaved, err)
 	}
@@ -205,8 +211,8 @@ func ConnectGitApp(ctx context.Context, stateDir, server, code string, note func
 	if a.Meant, err = numbersOf(stateDir, a.Server); err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotSaved, err)
 	}
-	if note != nil {
-		if err := note(a.id()); err != nil {
+	if still != nil {
+		if err := still(); err != nil {
 			return "", err
 		}
 	}
@@ -216,15 +222,15 @@ func ConnectGitApp(ctx context.Context, stateDir, server, code string, note func
 	return a.id(), followsGitApp(ctx, stateDir, a)
 }
 
-// followsGitApp takes out the Apps of the same owner that GitHub does not know any more: the new one is there
-// instead of them, and the projects go to it when it is looked at.
+// followsGitApp takes out the Apps of the same owner and the same person that GitHub does not know any more: the new one
+// is there instead of them, and the projects go to it when it is looked at.
 func followsGitApp(ctx context.Context, stateDir string, a *gitApp) error {
 	all, err := readGitApps(stateDir)
 	if err != nil {
 		return err
 	}
 	for _, was := range all {
-		if was.id() == a.id() || was.Server != a.Server || was.OwnerNumber != a.OwnerNumber || githubapp.WhyNot(lookAtGitApp(ctx, stateDir, was.id(), true)) != githubapp.Gone {
+		if was.id() == a.id() || was.Server != a.Server || was.OwnerNumber != a.OwnerNumber || was.Person != a.Person || githubapp.WhyNot(lookAtGitApp(ctx, stateDir, was.id(), true)) != githubapp.Gone {
 			continue
 		}
 		if err := changeGitApp(stateDir, a.id(), func(a *gitApp) bool { a.follows(was); return true }); err != nil {
@@ -284,16 +290,20 @@ func heard(stateDir, id string, err error) {
 	}
 }
 
-// LookAtGitApps asks GitHub about all Apps, or the one with an id, and moves the projects that one of
+// LookAtGitApps asks GitHub about all Apps of a person, and moves the projects that one of
 // them reaches now. One that was looked at a moment ago is left out, unless the person wants it.
-func LookAtGitApps(ctx context.Context, stateDir, id string, wanted bool) error {
+func LookAtGitApps(ctx context.Context, stateDir, person string, wanted bool) error {
+	return looksAt(ctx, stateDir, func(a *gitApp) bool { return a.Person == person }, wanted)
+}
+
+func looksAt(ctx context.Context, stateDir string, which func(*gitApp) bool, wanted bool) error {
 	all, err := readGitApps(stateDir)
 	if err != nil {
 		return err
 	}
 	var each sync.WaitGroup
 	for _, a := range all {
-		if id == "" || a.id() == id {
+		if which(a) {
 			each.Go(func() {
 				if err := lookAtGitApp(ctx, stateDir, a.id(), wanted); err != nil {
 					fmt.Fprintf(os.Stderr, "runtime: the GitHub App %s: %v\n", a.Slug, err)
@@ -550,12 +560,12 @@ func (a *gitApp) refusal(address string, err error) error {
 	if !errors.As(err, &t) {
 		return &GitRefusal{At: GitProviderGitHub, Words: "Agenity could not get a login at " + a.host() + ". " + trouble.InTheLog}
 	}
-	where, its := " The person finds it under More, Accounts.", pathOfRepository(address)
+	where, its := " The person finds it under Connectors.", pathOfRepository(address)
 	words := map[githubapp.Why]string{
-		githubapp.Gone:       "GitHub does not know Agenity's App of " + a.Owner + " any more. The person connects " + a.Owner + " again, under More, Accounts.",
+		githubapp.Gone:       "GitHub does not know Agenity's App of " + a.Owner + " any more. The person connects " + a.Owner + " again, under Connectors.",
 		githubapp.Away:       "Agenity's App is not installed for " + a.Owner + " at " + a.host() + ", so there is no login for " + its + "." + where,
 		githubapp.Suspended:  "Agenity's App is suspended for " + a.Owner + " at " + a.host() + ", so there is no login for " + its + "." + where,
-		githubapp.NotReached: "Agenity does not reach " + its + " at " + a.host() + ". The person adds it under More, Accounts.",
+		githubapp.NotReached: "Agenity does not reach " + its + " at " + a.host() + ". The person adds it under Connectors.",
 		githubapp.Waits:      a.host() + " waits until the person agrees to what Agenity may do for " + a.Owner + "." + where,
 		githubapp.Silent:     a.host() + " does not answer, so there is no new login for " + its + ". Try again in a few minutes.",
 		githubapp.Clock:      "The clock of the computer that Agenity runs on is wrong, so it cannot speak with " + a.host() + ". Whoever runs it puts the clock right.",
@@ -603,9 +613,7 @@ type AppSeen struct {
 	Looked       time.Time       `json:"looked,omitzero"`
 	Trouble      []AppTrouble    `json:"trouble,omitempty"`
 	ClockOff     int             `json:"clock_off,omitzero"` // seconds that GitHub's clock is ahead of this one
-	Tokens       []AppToken      `json:"tokens,omitempty"`   // the tokens at the same server
-	Person       string          `json:"person,omitempty"`   // who connected it, where there are several people
-	Mine         bool            `json:"mine"`               // whether who asks may change it and take it out
+	Tokens       []AppToken      `json:"tokens,omitempty"`   // the person's own tokens at the same server
 }
 
 // AppToken is a token beside an App, which projects still work with it, and which agents have it in their
@@ -617,8 +625,8 @@ type AppToken struct {
 	Agents   []string `json:"agents,omitempty"`
 }
 
-// GitApps are the Apps as the page shows them, from what is known here: nobody is asked.
-func GitApps(stateDir string) ([]AppSeen, error) {
+// GitApps are the Apps of a person as the page shows them, from what is known here: nobody is asked.
+func GitApps(stateDir, person string) ([]AppSeen, error) {
 	all, err := readGitApps(stateDir)
 	if err != nil {
 		return nil, err
@@ -633,6 +641,9 @@ func GitApps(stateDir string) ([]AppSeen, error) {
 	}
 	seen := []AppSeen{}
 	for _, a := range all {
+		if a.Person != person {
+			continue
+		}
 		app := a.app()
 		s := AppSeen{ID: a.id(), Name: a.Slug + "[bot]", Owner: a.Owner, Server: a.host(), Organization: a.Organization, Repositories: []AppRepository{},
 			Choose: app.Install(), Settings: app.Settings(), Create: a.Server + "/new?owner=" + a.Owner, Workflows: a.Workflows, Looked: a.Looked, ClockOff: int(app.Off().Seconds())}
@@ -690,7 +701,7 @@ func GitApps(stateDir string) ([]AppSeen, error) {
 			s.Trouble = append([]AppTrouble{one}, s.Trouble...)
 		}
 		for _, p := range accounts {
-			if p.Short != nil || p.Token == "" || GitServer(p.RepoURL) != GitServer(a.Server) {
+			if p.Short != nil || p.Token == "" || GitServer(p.RepoURL) != GitServer(a.Server) || !p.ServesFor(person) {
 				continue
 			}
 			t := AppToken{ID: p.ID, Name: p.Name(), Projects: []string{}}
@@ -708,11 +719,14 @@ func GitApps(stateDir string) ([]AppSeen, error) {
 	return seen, nil
 }
 
-// LetAgentsChangeWorkflows is the word of the person. Taken back, the logins that may are ended.
-func LetAgentsChangeWorkflows(stateDir, id string, may bool) error {
+// LetAgentsChangeWorkflows is the word of the person whose App it is. Taken back, the logins that may are ended.
+func LetAgentsChangeWorkflows(stateDir, person, id string, may bool) error {
 	a, err := oneGitApp(stateDir, id)
 	if err != nil {
 		return err
+	}
+	if a.Person != person {
+		return errNoGitApp()
 	}
 	if err := changeGitApp(stateDir, id, func(a *gitApp) bool { was := a.Workflows; a.Workflows = may; return was != may }); err != nil {
 		return err
@@ -758,14 +772,17 @@ func removeGitApp(stateDir, id string) error {
 }
 
 // AppRepositories are what an App reaches, for the choice of a project.
-func AppRepositories(p *GitProvider) []githubapp.Repository {
-	l, is := p.Short.(appLogins)
-	if !is {
-		return nil
+func AppRepositories(ctx context.Context, stateDir, id string) ([]githubapp.Repository, error) {
+	if err := looksAt(ctx, stateDir, func(a *gitApp) bool { return a.id() == id }, false); err != nil {
+		return nil, err
+	}
+	a, err := oneGitApp(stateDir, id)
+	if err != nil {
+		return nil, err
 	}
 	var all []githubapp.Repository
-	for _, in := range l.app.Places {
+	for _, in := range a.Places {
 		all = append(all, in.Repositories...)
 	}
-	return all
+	return all, nil
 }

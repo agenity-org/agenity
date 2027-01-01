@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,10 +40,17 @@ func TestARunOnAnAgentOfKagent(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	key, post, title := "a-key", &kept{}, "The search is broken"
 	start := time.Now()
+	var things []colleague.Made
+	keeps := func(_ context.Context, j automations.Job, from string, made []colleague.Made) []string {
+		if things = append(things, made...); from != "reader" || j.Automation.Project == "" {
+			t.Errorf("it is from %q, for %q", from, j.Automation.Project)
+		}
+		return []string{"put “Load” into the Library"}
+	}
 	opens := func() (e *automations.Engine, ends func()) {
 		ctx, cancel := context.WithCancel(t.Context())
 		e, err := automations.New(ctx, automations.Options{Store: store.Automations(), Post: post, Events: oneIssue{start.Add(time.Second)}, Look: 5 * time.Millisecond,
-			Others: agentsOfOthers{http.DefaultClient, func(string) string { return key }, 5 * time.Millisecond},
+			Others: agentsOfOthers{http.DefaultClient, func(string) string { return key }, 5 * time.Millisecond, keeps},
 			Ticket: func(context.Context, string, int) (string, error) { return "Its title: " + title, nil }})
 		if err != nil {
 			t.Fatal(err)
@@ -52,7 +60,7 @@ func TestARunOnAnAgentOfKagent(t *testing.T) {
 		return e, func() { cancel(); <-over }
 	}
 	e, ends := opens()
-	who := automations.Who{First: true}
+	who := automations.Who{}
 	v, err := e.Make(t.Context(), automations.Automation{Name: "Sorts", Project: "https://git.example.org/crew/shop", Does: "Sort it.", When: automations.When{Event: automations.IssueOpened}, Active: true,
 		On: automations.On{Agent: &automations.Agent{Card: k.URL + "/.well-known/agent-card.json"}}, May: []automations.Kind{automations.Ticket}}, who)
 	if err != nil {
@@ -112,11 +120,19 @@ func TestARunOnAnAgentOfKagent(t *testing.T) {
 			t.Errorf("%q becomes %+v", words, r.Result)
 		}
 	}
+	k.Brings = []any{map[string]any{"artifactId": "b", "name": "Load", "parts": []any{map[string]any{"raw": "PGgxPg==", "filename": "load.html"}}}}
+	if r := runs("COMPLETED", ""); r.State != automations.Done || len(things) != 0 { // without words the stand-in brings nothing
+		t.Errorf("%+v, %+v", r, things)
+	}
+	if r := runs("COMPLETED", "nothing"); r.State != automations.Done || len(things) != 1 || things[0].Title != "Load" || string(things[0].Files[0].Content) != "<h1>" || !slices.ContainsFunc(r.Steps, func(s automations.Step) bool { return strings.Contains(s.What, "into the Library") }) {
+		t.Errorf("what it has made is %+v, and the run %+v", things, r)
+	}
+	k.Brings = nil
 	if r := runs("INPUT_REQUIRED", "May I restart the pod?"); r.State != automations.Failed || !strings.Contains(r.Says, "May I restart the pod?") {
 		t.Errorf("a question of it ends as %+v", r)
 	}
-	if last := k.Tasks()[4]; last.State != "CANCELED" {
-		t.Errorf("a task that waits for an answer is left there: %+v", last)
+	if all := k.Tasks(); all[len(all)-1].State != "CANCELED" {
+		t.Errorf("a task that waits for an answer is left there: %+v", all[len(all)-1])
 	}
 	key = "an old one"
 	if r := runs("COMPLETED", "nothing"); r.State != automations.Failed || !strings.Contains(r.Says, "it wants another key") {

@@ -232,6 +232,9 @@ func TestASearchThatBreaksIsNoPass(t *testing.T) {
 	inEach(t, func(t *testing.T, b *bench) {
 		b.run()
 		b.ends(b.push("feat/7-a", "a (#7)", map[string]string{"src/a.ts": "export const one = 1;\n"}), Green)
+		b.rounds.mu.Lock()
+		b.rounds.again = time.Hour // so that it is seen while it waits
+		b.rounds.mu.Unlock()
 		one := b.push("feat/8-b", "b (#8)", map[string]string{"src/b.ts": standin.Breaks + "\n"})
 		b.until(one, func(r Round) bool { return r.State == Waits && r.Tries == 1 })
 		b.rounds.mu.Lock()
@@ -240,6 +243,7 @@ func TestASearchThatBreaksIsNoPass(t *testing.T) {
 		if !strings.Contains(why, "did not come to its end, so nobody knows whether this change is safe") {
 			t.Errorf("it waits because %q", why)
 		}
+		b.goesOn()
 		b.ends(one, Broke)
 	})
 }
@@ -297,6 +301,7 @@ func TestWhatIsOldBecomesTickets(t *testing.T) {
 		if own != 10 {
 			t.Errorf("%d tickets count as Agenity's own", own)
 		}
+		b.waits(func() bool { is, _ := b.rounds.Found(b.repo); return len(is.Findings) > 0 && is.Findings[0].Ticket > 0 }) // the lead hears it first
 		if is, there := b.rounds.Found(b.repo); !there || is.Commit != head || len(is.Findings) != 16 || is.Findings[0].Ticket != 1 || is.Findings[0].Library != "lodash" {
 			t.Errorf("what was found: %v %+v", there, is)
 		}

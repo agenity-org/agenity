@@ -29,6 +29,9 @@ function sound(text: string) {
   return Buffer.concat([head, samples]);
 }
 
+/** What a list says of something that waits for a yes. */
+const short = (a: any) => ({ id: a.id, title: a.title, from: a.from, team: a.project, at: a.at });
+
 export type State = ReturnType<typeof usual>;
 export function usual() {
   return {
@@ -44,8 +47,9 @@ export function usual() {
     mine: [] as any[], // what the person has said and kept (docs/adr/0042), the newest first
     mineIs: { place: 'folder', off: false, shared: [] as string[], several: false }, mineFinds: {} as Record<string, any>, mineSent: [] as [string, string, any][],
     sent: [] as { to: string; body: string; place?: object }[], // what the person has written, and where they were (docs/adr/0019)
+    asks: [] as any[], steps: {} as Record<string, any>, gave: [] as any[], // what waits for a yes (GET /inbox/<id>), the runs of steps among it, and the answers
     answered: [] as { id: string; what: string; text?: string; zone?: number; for?: string }[], // what the person has done on Home
-    asked: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
+    asked: [] as string[], here: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
     chats: [
       { name: 'Agenity', team: 'Agenity', itself: true, unread: 0, last: { text: 'Bookshop is at 24 of 41 points. The lead asks you about the shipping cost.', at: ago(4) } },
       { name: 'ada', team: 'bookshop', lead: true, unread: 1, last: { text: 'Shall the shipping cost be shown before the sign-in?', at: ago(2) } },
@@ -129,6 +133,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
         const given = body.length ? JSON.parse(body.toString()) : {};
         if (path === '/api/v1/events/stream') { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write(': hello\n\n'); ears.add(r); r.on('close', () => ears.delete(r)); return; }
         if (what === 'phone' && q.method === 'PUT' && state.held) { const answer = () => { state.named = given.name; json(r, 200, { ok: true }); }; state.held.push(answer); return; }
+        if (what === 'here' && !state.old) { state.here.push(given.with); return json(r, 200, { ok: true }); }
         if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); if (given.name) state.named = given.name; if ('rings' in given) state.rings = given.rings; return json(r, 200, { ok: true, ...(state.old ? {} : { rings: given.rings }) }); } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0' }); }
         if (path === '/api/v1/speech') return json(r, 200, state.speech);
         if (path === '/api/v1/speech/say') {
@@ -139,7 +144,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           return r.end(sound(given.text));
         }
         if (path === '/api/v1/speech/begin' && !state.old) { state.talks++; news(); return json(r, 200, { since: state.talks }); }
-        if (what === 'chats' && !name) return json(r, 200, { chats: state.chats, ...(state.old ? {} : { talks: state.talks, for_you: state.homes.all.questions.length }) });
+        if (what === 'chats' && !name) return json(r, 200, { chats: state.chats, ...(state.old ? {} : { talks: state.talks, for_you: state.homes.all.questions.length, approvals: state.asks.map(short) }) });
         if (what === 'chats' && part === 'read') { state.read[name] = given.at; const c = state.chats.find((x) => x.name === name); if (c) c.unread = 0; return json(r, 200, { ok: true }); }
         if (what === 'chats' && q.method === 'POST') {
           if (state.refuses) return json(r, 409, { error: state.refuses });
@@ -153,8 +158,19 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           if (q.method === 'POST') return json(r, 200, { ok: true });
           const home = state.homes[url.searchParams.get('project') ?? 'all'];
           if (!home) return json(r, 404, { error: 'There is no such project any more.' });
+          home.approvals = url.searchParams.has('at') ? [] : state.asks.filter((a) => home.all || a.project === home.name).map(short);
           return json(r, 200, url.searchParams.has('at') ? { ...home, past: true, now: url.searchParams.get('at'), questions: home.questions.slice(0, 1), look: [], news: [], decided: [] } : home);
         }
+        const waits = what === 'inbox' && state.asks.find((a) => a.id === name);
+        if (waits && q.method === 'GET') return json(r, 200, waits);
+        if (waits && part === 'answer') {
+          state.gave.push({ id: name, ...given });
+          if (state.refuses) return json(r, 409, { error: state.refuses });
+          state.asks = state.asks.filter((a) => a !== waits); news();
+          return json(r, 201, { item: { ...waits, acts: false } });
+        }
+        const [, run] = url.pathname.match(/^\/api\/v1\/steps\/runs\/([^/]+)$/) ?? [];
+        if (run) return state.steps[run] ? json(r, 200, state.steps[run]) : json(r, 404, { error: 'There is no such run.' });
         if (what === 'for-you' && !state.old && q.method === 'POST') {
           if (state.refuses) return json(r, 409, { error: state.refuses });
           state.answered.push({ id: name, what: part, ...given });

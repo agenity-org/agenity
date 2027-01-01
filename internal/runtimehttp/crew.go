@@ -38,7 +38,7 @@ func (s *Server) crew(w http.ResponseWriter, r *http.Request) {
 	if !s.keepsChats(w) {
 		return
 	}
-	in, roles := s.whoIsWhere(), s.rt.NamesOfRoles()
+	in, roles := s.whoIsWhere(r.Context()), s.rt.NamesOfRoles()
 	list := []crewMember{}
 	var asks sync.WaitGroup
 	var mu sync.Mutex

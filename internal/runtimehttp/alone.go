@@ -158,7 +158,7 @@ func (s *Server) leftAlone(ctx context.Context, repo string, agents []string, is
 	holders := s.rt.TicketHolders(repo)
 	whoHas := func(w *ledger.Way) string { return cmp.Or(holders[w.Number], s.whoHad(w, is.Course)) }
 	var mine, theirs []foryou.Item
-	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
+	for _, q := range s.rt.ForYou().Asking() {
 		switch {
 		case q.Ticket == 0 || runtime.RepoAddress(q.Repo) != repo:
 		case s.isFor(ctx, q):

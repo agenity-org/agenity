@@ -99,4 +99,15 @@ func TestAnAgentProposesAnAutomation(t *testing.T) {
 		t.Errorf("it is %+v, %v", v, err)
 	}
 	fails(t, lead, "propose_automation", map[string]any{"name": "Two", "does": "x", "clock": map[string]any{"at": "08:00"}, "event": "ticket.made"}, "One thing starts it")
+
+	// It is for the person whose work the agent does, and that one hears of it.
+	rt.KnowPeople(twoPeople{})
+	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "hers", AgentSlug: "telling", Team: "crew", For: "p-1", Role: runtime.Role(runtime.RoleMemberOrchestrator), Cwd: dir, ByPerson: true}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Stop("hers") })
+	ok(t, overPOST(base+"/mcp", credentialIn(t, dir), ""), "propose_automation", map[string]any{"name": "Evening look", "does": "Look again.", "event": "ticket.made"}, &got)
+	if v, err := s.Automations.One(t.Context(), got.ID, automations.Who{Person: "p-1"}); err != nil || v.Owner != "p-1" || v.Proposed != "hers" || v.Active {
+		t.Errorf("it is %+v, %v", v, err)
+	}
 }

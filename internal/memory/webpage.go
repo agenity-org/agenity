@@ -35,6 +35,7 @@ type block struct {
 	depth int // of a heading, else 0
 	table bool
 	note  bool // a footnote: its number is not one of the document
+	page  int  // on which it begins, 0 where there are none
 }
 
 type pageReader struct {
@@ -379,13 +380,14 @@ func holds(n *html.Node, what ...atom.Atom) bool {
 // byLength puts the paragraphs together that stand under one heading, up to the size of a passage.
 func byLength(blocks []block) (all []piece) {
 	var heads, block []string
-	begin, size := 1, 0
+	var pages [][2]int
+	begin, size, line := 1, 0, 0
 	flush := func(next int) {
 		if len(block) > 0 {
 			head := strings.Join(slices.DeleteFunc(slices.Clone(heads), func(h string) bool { return h == "" }), " › ")
-			all = append(all, piece{place: counted(begin, next-1), head: short(head, mostHead), body: strings.Join(block, "\n\n")})
+			all = append(all, piece{place: counted(begin, next-1), head: short(head, mostHead), body: strings.Join(block, "\n\n"), pages: pages})
 		}
-		block, begin, size = nil, next, 0
+		block, pages, begin, size, line = nil, nil, next, 0, 0
 	}
 	for i, b := range blocks {
 		nr, letters := i+1, utf8.RuneCountInString(b.text)
@@ -399,6 +401,10 @@ func byLength(blocks []block) (all []piece) {
 		} else if size > 0 && size+letters > passageSize {
 			flush(nr)
 		}
+		if n := len(pages); b.page > 0 && (n == 0 || pages[n-1][1] != b.page) {
+			pages = append(pages, [2]int{line, b.page})
+		}
+		line += strings.Count(b.text, "\n") + 2
 		block = append(block, b.text)
 		size += letters
 	}

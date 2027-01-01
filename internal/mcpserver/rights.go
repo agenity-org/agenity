@@ -26,13 +26,17 @@ var rights = map[string]right{
 	"graph_explain": {}, "graph_path": {},
 
 	"search": {also: inATeam}, "fetch": {also: inATeam}, "related": {also: inATeam}, // of its own project
-	"remember": {}, // the words of the person to itself
+	"remember": {},                                               // the words of the person to itself
+	"learn":    {also: inATeam}, "judge_lesson": {also: inATeam}, // who may confirm a lesson or take one away says internal/lessons
+	"artifact": {also: inATeam}, // what it has made itself, into the library of its own project
 
 	"tickets":       {also: inATeam},
 	"ticket":        {also: inATeam},
+	"epics":         {also: mayEpics},
 	"write_ticket":  {also: mayWrite},
 	"prove":         {also: inATeam},
 	"try":           {also: inATeam},
+	"step":          {also: inATeam}, // it only asks: who says yes is in internal/steps
 	"change_checks": {also: inATeam},
 	"merge":         {also: inATeam},
 	"sprint":        {also: maySprint},
@@ -87,6 +91,10 @@ type asked struct {
 	Points                  *int
 	Type, Dropped, By       string
 	ProvenWhen              *string `json:"proven_when"`
+	GoOn                    string  `json:"go_on"`
+	Epic                    *string
+	FromTeam                string `json:"from_team"`
+	ToTeam                  string `json:"to_team"`
 }
 
 // no is why an agent may not do something, "" when it may, and whether nobody but a
@@ -106,8 +114,11 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 		return &rpcErr{Code: -32601, Message: "unknown tool: " + tool}
 	}
 	free := right.only == nil && right.also == nil && !right.person
-	if !w.agent || free && s.rt == nil {
+	if free && s.rt == nil || s.rt == nil && !w.agent {
 		return nil
+	}
+	if !w.agent {
+		return s.notInIt(tool, args, w)
 	}
 	var a asked
 	if err := json.Unmarshal(args, &a); err != nil && len(args) > 0 && !free {
@@ -157,6 +168,30 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	msg := fmt.Sprintf("%q (%s) may not use agenity.%s: %s. %s", w.Name, strings.Join(roles, ", "), tool, not.why, help)
 	s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: w.Name, Body: msg, Meta: map[string]any{"tool": "agenity." + tool}})
 	return &rpcErr{Code: -32004, Message: msg}
+}
+
+// notInIt is the error for a call with the token of the daemon that names something of a project that is not the first
+// person's: with several people that one is a person like the others (docs/adr/0062). The token can speak for an agent by its
+// name, so that agent counts too.
+func (s *Server) notInIt(tool string, args json.RawMessage, w who) *rpcErr {
+	var a asked
+	_ = json.Unmarshal(args, &a) // the tool itself says what is wrong with it
+	reach := s.rt.ReachOfPerson("")
+	switch {
+	case !reach.Sees(w.Name), s.behindTheWall(tool, a, w) != "":
+	case tool == "grant_channel" && !(s.rt.OwnsProject(a.FromTeam, "") && s.rt.OwnsProject(a.ToTeam, "")):
+	default:
+		return nil
+	}
+	return &rpcErr{Code: -32004, Message: fmt.Sprintf("agenity.%s: there is nothing of this name in a project that you are in", tool)}
+}
+
+// begins is asked before somebody works in a team: one of somebody else they cannot name, and a new one is theirs.
+func (s *Server) begins(w who, team string) *rpcErr {
+	if err := s.rt.WorksIn(team, s.rt.OrderOf(w.Caller).Person); err != nil {
+		return &rpcErr{Code: -32000, Message: err.Error()}
+	}
+	return nil
 }
 
 // whoPassesOn is how something gets to another project.

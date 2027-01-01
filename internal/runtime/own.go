@@ -68,11 +68,14 @@ func (r *Runtime) worksFor(by Caller) (_ own.Who, shared, known bool) {
 	return who, shared, true
 }
 
-// sharedLocked says whether others take part in the project of d: an agent there works for somebody else, or somebody
-// else has written to one. Everybody reads such a project, so what one of them has said for themselves stays out of it.
+// sharedLocked says whether others take part in the project of d: somebody else is in it, an agent there works for somebody
+// else, or somebody else has written to one. Everybody reads such a project, so what one of them has said for themselves stays out of it.
 // The caller holds mu, and has here from hereNow.
 func (r *Runtime) sharedLocked(d *desired, here func(string) bool) bool {
 	other := func(person string) bool { return person != d.spec.For && here(person) }
+	if is, _ := r.standingLocked(d.spec.Name); len(r.peopleIn(is.Team, here)) > 1 {
+		return true
+	}
 	for _, one := range r.desired {
 		if one.id != itselfID && (one == d || one.spec.Team == d.spec.Team && d.spec.Team != "") && (other(one.spec.For) || slices.ContainsFunc(one.others, other)) {
 			return true
@@ -94,6 +97,47 @@ func (r *Runtime) SharedBy(person string) []string {
 	}
 	slices.Sort(all)
 	return slices.Compact(all)
+}
+
+// ReadAlong are the persons who read what an agent writes: the one for whom it works, and whoever takes part in its project beside them
+// (docs/adr/0050, 8). "" is the first person. Without anybody for whom it works there is nobody, and the agent gets what everybody may read.
+// So does the agent of an automation: what it says can go into a ticket, and what it reads can come from anybody (docs/adr/0060, 9).
+// Whoever is in the project takes part, also when they only look: the history of its agents is theirs to read (docs/adr/0062).
+func (r *Runtime) ReadAlong(by Caller) (persons []string) {
+	if is, _ := r.StandingOf(by); is.Sits() {
+		return nil
+	}
+	who, shared, known := r.worksFor(by)
+	if !known {
+		return nil
+	}
+	persons = []string{who.Person}
+	if !shared {
+		return persons
+	}
+	here := r.hereNow()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.desired[by.ID]
+	if d == nil {
+		return nil
+	}
+	for _, one := range r.desired {
+		if one.id == itselfID || one != d && (one.spec.Team != d.spec.Team || d.spec.Team == "") {
+			continue
+		}
+		for _, person := range append([]string{one.spec.For}, one.others...) {
+			if here(person) && !slices.Contains(persons, person) {
+				persons = append(persons, person)
+			}
+		}
+	}
+	for _, person := range r.peopleIn(d.spec.Team, here) {
+		if !slices.Contains(persons, person) {
+			persons = append(persons, person)
+		}
+	}
+	return persons
 }
 
 // WorksFor is worksFor for the tools of an agent.

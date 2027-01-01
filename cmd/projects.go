@@ -85,8 +85,8 @@ func (h here) Tell(ctx context.Context, agent, id, from, text string) error {
 	return err
 }
 
-func (h here) Record(kind, actor, text string) {
-	h.rt.RecordEvent(runtime.Event{Kind: kind, Actor: actor, Body: text})
+func (h here) Record(team, kind, actor, text string) {
+	h.rt.RecordEvent(runtime.Event{Kind: kind, Actor: actor, Body: text, Meta: map[string]any{"team": team}})
 	if kind == project.Wished { // the person has to decide
 		h.rt.HumanInbox(actor, text)
 	}

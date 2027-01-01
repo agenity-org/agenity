@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,9 +45,21 @@ type answersAll struct {
 	} `json:"choices"`
 }
 
+// bothInTheCrew are Ada, who began the project, and Grace, who orders work in it.
+func bothInTheCrew(t *testing.T) *twoPeople {
+	t.Helper()
+	h := theTwo(t, "link")
+	in := filepath.Join(h.repos, "a")
+	h.talkers.git(in, "init", "-q")
+	h.talkers.git(in, "remote", "add", "origin", "https://git.example.org/crew/shop.git")
+	h.starts("", "crew", "ann", map[string]any{"roles": []string{"tech-lead"}})
+	h.asksToLet(h.ada(), "crew", map[string]string{"who": h.graceID, "may": "orders"}, 200)
+	return h
+}
+
 // All that a page does with automations, each with one call, and what somebody else may do with them.
 func TestAutomationsOverHTTP(t *testing.T) {
-	h := theTwo(t, "link")
+	h := bothInTheCrew(t)
 	engine := func(q quick) {
 		e, err := automations.New(t.Context(), automations.Options{Store: h.store.Automations(), Here: q})
 		if err != nil {
@@ -80,10 +93,11 @@ func TestAutomationsOverHTTP(t *testing.T) {
 	if len(all.Automations) != 1 || all.Automations[0].Mine || len(all.Choices.Events) != len(automations.Events) || len(all.Choices.May) != 4 || all.Choices.Limits != automations.Usual() {
 		t.Errorf("Ada sees %+v", all)
 	}
-	all = answersAll{}
+	// A project of which nobody has ever said whose it is would be Ada's, who is the first person. Others learn nothing of it.
 	if answer(t, h.person, h.ada(), "GET", at+"?team=nobody", "", 200, &all); len(all.Automations) != 0 {
-		t.Errorf("another project has %+v", all.Automations)
+		t.Errorf("a project that there is not has %+v", all)
 	}
+	answer(t, h.person, h.grace(), "GET", at+"?team=nobody", "", 404, nil)
 	for _, path := range []string{"/run", "/on"} {
 		do(h.ada(), "POST", at+"/"+id+path, "", 403)
 	}

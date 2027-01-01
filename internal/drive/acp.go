@@ -94,6 +94,9 @@ func (a *ACP) Open(ctx context.Context, s Spec) (Conversation, error) {
 	if err == nil {
 		err = t.recalls(ctx, known)
 	}
+	if err == nil && !isNew && known.Agent != s.Agent {
+		err = a.log.Goes(ctx, known.ID, s.Agent)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -216,7 +219,14 @@ func (a *ACP) Can(c Conversation) (can Abilities) {
 
 // Session is the ID that the program itself gives a conversation, "" when it has none yet.
 func (a *ACP) Session(c Conversation) (id string) {
-	_ = a.in(context.Background(), c, func(t *talk) error { id = t.st.Session; return nil })
+	if a.in(context.Background(), c, func(t *talk) error { id = t.st.Session; return nil }) == nil {
+		return id
+	}
+	if one, err := a.log.Get(context.Background(), string(c)); err == nil && one != nil { // it does not run
+		var st state
+		_ = json.Unmarshal(one.State, &st)
+		id = st.Session
+	}
 	return id
 }
 

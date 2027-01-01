@@ -26,7 +26,11 @@ func (b board) Say(n *Note) {
 	if n.Rings {
 		how = "rings"
 	}
-	b.said <- how + " " + n.Place + ": " + n.Title + ": " + strings.ReplaceAll(n.Text, "\n", " / ") + " [" + strings.ReplaceAll(n.Choices, "\n", ", ") + "] -> " + n.Opens
+	only := ""
+	if n.InApp {
+		only = " only"
+	}
+	b.said <- how + " " + n.Place + ": " + n.Title + ": " + strings.ReplaceAll(n.Text, "\n", " / ") + " [" + strings.ReplaceAll(n.Choices, "\n", ", ") + "] ->" + only + " " + n.Opens
 }
 func (b board) Read(place string) { b.said <- "read " + place }
 func (b board) Counts(n int)      { b.count.Store(int64(n)) }
@@ -223,6 +227,63 @@ func saysOnlyWhatCalls(t *testing.T, h *home) {
 	}
 }
 
+// tapped is a phone on which the person taps at a moment of its own: after a look, before the phone waits for the bell.
+type tapped struct {
+	board
+	tap func()
+}
+
+func (b tapped) Keep(shown string) {
+	b.tap()
+	b.board.Keep(shown)
+}
+
+// The number at the icon goes down with every answer, whenever it comes. The bell does not ring for what this phone did itself.
+func TestTheNumberGoesDownWithAnAnswerBeforeTheWait(t *testing.T) {
+	h := newHome(t)
+	connection, err := Connect(h.code(t), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Rings(h.List()[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	open := `{"for_you":1,"chats":[{"name":"ann","open":[{"id":"q1","text":"Which bank account?","asked":"2026-12-30T08:03:00Z"}]}]}`
+	h.lists(open)
+	b := tapped{board: board{make(chan string, 100), make(chan string, 100), new(atomic.Int64)}}
+	var w *Waiting
+	ready, taps := make(chan struct{}), 0
+	b.tap = func() {
+		<-ready
+		if taps++; taps > 1 {
+			return
+		}
+		if n := b.count.Load(); n != 1 {
+			t.Errorf("the icon says %d", n)
+		}
+		if err := w.Answer("ann", "q1", "The old one"); err != nil {
+			t.Error(err)
+		}
+		h.lists(`{"for_you":0,"chats":[{"name":"ann"}]}`)
+	}
+	w, err = Listen(connection, "", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(w.Close)
+	close(ready)
+	b.looked(t)
+	b.looked(t)
+	if n := b.count.Load(); n != 0 {
+		t.Errorf("after the answer the icon says %d", n)
+	}
+
+	// An answer that is on its way gets the line, and does not stand behind a wait of minutes.
+	if again, err := (&Waiting{ctx: t.Context(), nudge: make(chan struct{}, 1), answers: 1}).rung(); !again || err != nil {
+		t.Errorf("the phone waits while the person answers: %v, %v", again, err)
+	}
+}
+
 // What calls the person within a minute is one note, which rings once.
 func TestWhatComesTogetherIsOneNote(t *testing.T) {
 	type question struct {
@@ -306,6 +367,26 @@ func TestWhatComesTogetherIsOneNote(t *testing.T) {
 		}
 		b, _ := json.Marshal(is)
 		kept = string(b)
+	}
+}
+
+// What waits for a yes gets it where all about it stands. A note says that it waits, and has neither a choice nor a place for an answer.
+func TestAnApprovalIsNotAnsweredInANote(t *testing.T) {
+	at, b := time.Now().UTC().Format(time.RFC3339Nano), board{said: make(chan string, 9), kept: make(chan string, 9), count: &atomic.Int64{}}
+	list := func(open string) string {
+		return `{"for_you":0,"approvals":[{"id":"a1","title":"Run the step publish with 1.4.2?","from":"ann","team":"shop","at":"` + at + `"}],"chats":[{"name":"ann","team":"shop","open":[` + open + `]}]}`
+	}
+	kept := Meet("", list(""), "", b)
+	if said := b.next(t); said != "rings n1: ann · shop: Run the step publish with 1.4.2? [] -> only home" || b.count.Load() != 1 {
+		t.Errorf("the note is %q, and the icon says %d", said, b.count.Load())
+	}
+	kept = Meet(kept, list(`{"id":"q2","text":"With tax?","choices":["Yes","No"],"asked":"`+at+`"}`), "", b)
+	if said := b.next(t); said != "says n1: 2 questions for you: ann · shop: Run the step publish with 1.4.2? / ann · shop: With tax? [] -> home" {
+		t.Errorf("two in one are %q", said)
+	}
+	Meet(kept, list(""), "", b)
+	if said := b.next(t); said != "says n1: ann · shop: Run the step publish with 1.4.2? [] -> only home" {
+		t.Errorf("the other one is answered: %q", said)
 	}
 }
 

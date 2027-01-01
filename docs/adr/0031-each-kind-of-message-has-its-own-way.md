@@ -1,6 +1,7 @@
 # 0031: Each kind of message has its own way to the person
 
-- Status: accepted, 31 December 2026. It builds on [0013](0013-a-yes-is-a-word-in-the-conversation.md), [0018](0018-a-conversation-with-one-agent.md), [0019](0019-agenity-itself.md),
+- Status: accepted, 31 December 2026. Where things stand and what the number counts is [0065](0065-the-inbox-holds-what-needs-a-person.md) now:
+  "For you" is the Inbox, and the list is in the database. It builds on [0013](0013-a-yes-is-a-word-in-the-conversation.md), [0018](0018-a-conversation-with-one-agent.md), [0019](0019-agenity-itself.md),
   [0022](0022-a-closed-phone-waits-for-a-bell.md) and [0028](0028-a-lead-decides-and-goes-on.md)
 - Patterns: a decision function in the daemon, not in the prompt; one source of the number (derived, never counted along); compare-and-set for the one answer
   (two devices); idempotent by meaning (the same question is one); choreography over the events of the page that are there already; at most one bell for each
@@ -26,7 +27,7 @@ thirty that did not. What a person wants to know first is how the project stands
 | `problem`: the agents solve it | no | no | what is new on the first page. One that only the person can solve is a question |
 | `progress` | no | no | never a message to them: the last step of the agent, and the team room |
 
-**2. The number is the count of the open questions, and nothing else.** It is counted each time from one list (`internal/foryou`, the file `for-you.json`), so the
+**2. The number is the count of the open questions, and nothing else.** It is counted each time from one list (`internal/foryou`), so the
 page, the phone and the icon cannot differ. What nobody has read yet has a number of its own at its chat, as in a messenger, and that one is not red.
 
 **3. The agent names the kind, and the daemon holds the rule** (`internal/mcpserver/person.go`):
@@ -90,7 +91,7 @@ The agent hears nothing of it. That would be one more turn for each of them, and
 - **To refuse a message without a kind.** Open models forget fields each day. The work would stand still for a form.
 - **To guess the kind from the words.** "Shall I go on?" at the end of a turn is a habit of models and no question that only the person can answer.
 - **A table in the database.** The list has some hundred lines, one process writes it, and the messages themselves are in the database. A file that is written at once, as
-  the marks of what was read, is enough, and it needs no migration in two databases.
+  the marks of what was read, is enough, and it needs no migration in two databases. (Changed by 0065: more parts of Agenity write there now, and it keeps what was done.)
 - **To collect questions for a minute before the phone rings.** The first one rings at once. What comes within the minute after it goes into the notes of the phone without a sound.
 - **To make a pull request for what is kept.** It would wait for a review that only the person can give, and they have just given it. Where the project wants one, the lead makes it.
 - **To interrupt the agent for each question.** The step is lost, and the work with it. Who wants that says so, and Agenity interrupts.

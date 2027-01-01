@@ -173,7 +173,7 @@
   .fixed { color: var(--soft); text-align: end; }
   .hears { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-bottom: var(--s2); font-size: var(--small); }
   .bad { color: var(--red); font-weight: var(--w-strong); }
-  select { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); text-overflow: ellipsis; cursor: pointer; }
+  select { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: var(--size-tap); padding: 0 var(--s2); border: 1px solid var(--edge); border-radius: var(--round-s); background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); text-overflow: ellipsis; cursor: pointer; }
   select:focus-visible, input:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 2px; }
   input[role="switch"] { appearance: none; flex: 0 0 auto; position: relative; width: 52px; height: 30px; margin: 0; border: var(--size-stroke) solid var(--ink); border-radius: 15px; background: var(--ground); cursor: pointer; transition: background var(--quick); }
   input[role="switch"]::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); transition: inset-inline-start var(--quick); }

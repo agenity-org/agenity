@@ -495,7 +495,7 @@ func (r *Rounds) triedAt(ctx context.Context, c *container, step string, e endin
 	first, _ := firstError(said)
 	d := over(fmt.Sprintf("%s ended with exit code %d: %s", of, e.Code, cmp.Or(first, "it wrote nothing")), "The output says all of it.")
 	if len(refused) > 0 && blames(said, refused) {
-		d.words, d.help = fmt.Sprintf("%s wanted something from %s, and a box does not reach that", of, inOneLine(refused))+tail, "The person can allow it under More, Checks."
+		d.words, d.help = fmt.Sprintf("%s wanted something from %s, and a box does not reach that", of, inOneLine(refused))+tail, "The person can allow it under Places."
 	} else if len(failed) > 0 {
 		d.words, d.help = inOneLine(failed)+" could not be reached"+tail, helpTryAgain
 	}

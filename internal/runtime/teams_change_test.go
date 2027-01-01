@@ -84,7 +84,7 @@ func TestTeamsThatCannotBeRead(t *testing.T) {
 	}
 	p.start(second, SpawnSpec{Name: "a", Team: "crew", Member: true})
 	p.start(second, SpawnSpec{Name: "b", Team: "others", Member: true})
-	ok(t, second.UpdateTeam("others", "crew 2", ""), second.Stop("a"), second.DeleteTeam("crew"))
+	ok(t, second.UpdateTeam("others", "crew 2", ""), second.Stop("a"), second.DeleteTeam("", "crew"))
 	second.Shutdown(10 * time.Second)
 	if now, teams := p.saved(); !reflect.DeepEqual(now, agents) || !reflect.DeepEqual(teams, all) {
 		t.Errorf("what is saved changed: %+v %+v, was %+v %+v", now, teams, agents, all)
@@ -221,10 +221,10 @@ func TestATeamWithTheNameOfAnother(t *testing.T) {
 	}
 
 	// A deleted one takes its text along, and what a person wrote lies beside it.
-	ok(t, r.DeleteTeam("first"))
+	ok(t, r.DeleteTeam("", "first"))
 	made(r, "first", "")
 	is(r, "first", "")
-	ok(t, r.DeleteTeam("first"), r.DeleteTeam("crew"))
+	ok(t, r.DeleteTeam("", "first"), r.DeleteTeam("", "crew"))
 	made(r, "crew", "") // the usual place is free again
 	is(r, "crew", "")
 	if path, _, _ := r.TeamText("crew"); path != filepath.Join(p.state, "teams", "crew", "CLAUDE.md") {
@@ -243,13 +243,13 @@ func TestATeamWithTheNameOfAnother(t *testing.T) {
 	write(t, theirs, "Be kind.")
 	made(r, "own", theirs)
 	made(r, "guest", filepath.Join(p.state, "teams", "second", "..", "crew", "2", "CLAUDE.md"))
-	ok(t, r.DeleteTeam("own"), r.DeleteTeam("guest"))
+	ok(t, r.DeleteTeam("", "own"), r.DeleteTeam("", "guest"))
 	is(r, "second", "The second crew.")
 	for _, in := range []string{"shared/RULES.md", "shared/old/CLAUDE.md", "CLAUDE.md", "../CLAUDE.md"} { // beside the texts of Agenity
 		theirs := filepath.Join(p.state, "teams", in)
 		write(t, theirs, "Be kind.")
 		made(r, "own", theirs)
-		ok(t, r.DeleteTeam("own"))
+		ok(t, r.DeleteTeam("", "own"))
 		if b, err := os.ReadFile(theirs); err != nil || string(b) != "Be kind." {
 			t.Errorf("the person's file %s is %q, %v", in, b, err)
 		}
@@ -276,7 +276,7 @@ func TestATeamThatCannotBeDeleted(t *testing.T) {
 		looks++
 		works := store(r, diskIsFull)
 		defer works()
-		if err := r.DeleteTeam("crew"); !errors.Is(err, ErrNotSaved) || !strings.Contains(err.Error(), `the team "crew" stays`) {
+		if err := r.DeleteTeam("", "crew"); !errors.Is(err, ErrNotSaved) || !strings.Contains(err.Error(), `the team "crew" stays`) {
 			t.Errorf("it says %v", err)
 		}
 	}}
@@ -291,7 +291,7 @@ func TestATeamThatCannotBeDeleted(t *testing.T) {
 			t.Errorf("its text is %q, %v", text, err)
 		}
 	}
-	ok(t, r.DeleteTeam("crew"))
+	ok(t, r.DeleteTeam("", "crew"))
 	if next := p.next(); teams(r)["crew"] != "" || teams(next)["crew"] != "" {
 		t.Errorf("it is there: %v, %v", teams(r), teams(next))
 	}
@@ -434,7 +434,7 @@ func TestATeamThatSomebodyArranges(t *testing.T) {
 		"by nobody": {func(r *Runtime) error { return nil }, ""},
 		"by another": {func(r *Runtime) error {
 			_, _, err := r.CreateTeam("other", "", "")
-			return errors.Join(err, r.UpdateTeam("other", "", TopologyMesh), r.DeleteTeam("other"))
+			return errors.Join(err, r.UpdateTeam("other", "", TopologyMesh), r.DeleteTeam("", "other"))
 		}, ""},
 	} {
 		t.Run(what, func(t *testing.T) {
@@ -491,10 +491,10 @@ func TestATeamChangesWhileAStartFails(t *testing.T) {
 		want map[string]string
 	}{
 		"deleted": {func(r *Runtime) error {
-			if err := r.DeleteTeam("crew"); err == nil || !strings.Contains(err.Error(), "remove the agent first") {
+			if err := r.DeleteTeam("", "crew"); err == nil || !strings.Contains(err.Error(), "remove the agent first") {
 				return fmt.Errorf("the team of the listed one is deleted: %v", err)
 			}
-			if err := r.DeleteTeam("guests"); err != nil {
+			if err := r.DeleteTeam("", "guests"); err != nil {
 				return err
 			}
 			_, _, err := r.CreateTeam("guests", "", TopologyMesh)
@@ -527,7 +527,7 @@ func TestATeamChangesWhileAStartFails(t *testing.T) {
 			ok(t, err)
 			ok(t, c.do(r))
 			_, err = r.JoinTeam("boss", "guests of the new one", "guest", "")
-			ok(t, err, r.DeleteTeam("guests of the new one"))
+			ok(t, err, r.DeleteTeam("", "guests of the new one"))
 			if now := p.next(); in(now, "boss", "") != in2(c.want) {
 				t.Errorf("killed before the start, boss is %q", in(now, "boss", ""))
 			}

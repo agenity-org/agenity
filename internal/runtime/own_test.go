@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 // What is noted is cut out of the message of the person, in whole sentences. What a model writes otherwise does not
@@ -154,35 +156,57 @@ func TestWhoTakesPartInAProject(t *testing.T) {
 			t.Errorf("%s: %q shares %q, want %q", when, person, got, want)
 		}
 	}
+	// Whoever takes part reads along: a document that lies elsewhere has to be open to each of them (docs/adr/0050).
+	along := func(when string, want ...string) {
+		t.Helper()
+		if got := h.r.ReadAlong(lead()); !slices.Equal(got, want) {
+			t.Errorf("%s: %q read along, want %q", when, got, want)
+		}
+	}
 	team := h.one("lead").spec.Team
 	shared("nobody else has written", "")
+	along("nobody else has written", "")
 	h.r.AnswersTo(lead(), "m-1", "")
 	shared("Ada has written to her own agent", "")
+	book := h.inBook(rights.Who{May: rights.Owns}, rights.Who{Person: "p-1", May: rights.Looks})
+	shared("Grace may look into the project", "", team)
+	along("Grace may look into the project", "", "p-1")
+	must(t, book.LetGo(team, "p-1", "", ""))
+	shared("Grace is let go", "")
+	along("Grace is let go", "")
+	h.r.KnowRights(nil)
 	h.r.AnswersTo(lead(), "m-2", "p-1")
 	h.r.AnswersTo(lead(), "m-3", "")
 	shared("Grace has written, and Ada after her", "", team)
 	shared("Grace has written, and works on nothing here", "p-1")
+	along("Grace has written", "", "p-1")
 	h.r.Shutdown(10 * time.Second)
 	h.r = h.daemon()
 	loop(t, h.r)
 	until(t, "the lead is there again", func() bool { return h.one("lead").id != "" })
 	h.r.KnowPeople(who)
 	shared("after a restart", "", team)
+	along("after a restart", "", "p-1")
 	who.leaves("p-1")
 	shared("Grace is out", "")
+	along("Grace is out", "")
 	who.comesBack("p-1")
 	shared("Grace is back", "", team)
 	h.r.IsFirstNow("p-1")
 	shared("Grace is the first one now, and the agent works for her", "")
 	h.r.AnswersTo(lead(), "m-4", "p-2")
 	shared("Eve has written", "", team)
+	along("Eve has written, and Grace is the first one", "", "p-2") // "" is whoever is the first one now
+	if got := h.r.ReadAlong(Caller{ID: "nobody", Name: "lead"}); len(got) != 0 {
+		t.Errorf("for one that is no agent here %q read along", got)
+	}
 	who.leaves("p-2")
 	shared("Eve is out", "")
 }
 
-// Eve has said something for herself, and the lead has read it. The installation starts again and names Ada as the first person,
-// for whom the lead works now. It goes on in its conversation, so it hears that what it has read is for nobody else.
-func TestWhatTheOneBeforeSaidIsNotForTheNextFirstPerson(t *testing.T) {
+// Eve has said something for herself, and the lead has read it. The installation starts again and names Ada as the first person.
+// The lead goes on for Eve, who has it under another ID now, and nothing of it is Ada's.
+func TestWhatTheOneBeforeSaidGoesWithThem(t *testing.T) {
 	h := newShiftHouse(t)
 	h.connects()
 	secret := filepath.Join(t.TempDir(), "secret")
@@ -216,11 +240,13 @@ func TestWhatTheOneBeforeSaidIsNotForTheNextFirstPerson(t *testing.T) {
 	reads("and after a restart", "Leyla")
 	again()
 	h.r.WasFirst("p-2")
-	reads("Ada is it", cardShared)
-	reads("it has heard that", "")
-	if got := h.r.SharedBy(""); !slices.Equal(got, []string{h.one("lead").spec.Team}) {
+	if err := mine.Settles([]string{"", "p-1", "p-2"}, func(id string, _ time.Time) string { return cmp.Or(id, "p-2") }); err != nil {
+		t.Fatal(err)
+	}
+	reads("Ada is it, and the lead goes on for Eve", "Leyla")
+	if got := h.r.SharedBy(""); len(got) > 0 {
 		t.Errorf("Ada shares %q", got)
 	}
 	again()
-	reads("after one more restart", "")
+	reads("after one more restart", "Leyla")
 }

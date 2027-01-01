@@ -397,7 +397,7 @@ func TestTwoProjectsWhoseNamesMakeOneFolder(t *testing.T) {
 	folders := make([]string, len(names))
 	for i, name := range names {
 		all.Go(func() {
-			dir, err := s.resolveEmbeddedCwd(t.Context(), name, "")
+			dir, err := s.resolveEmbeddedCwd(t.Context(), name, "", func(string, string) error { return nil })
 			if err != nil {
 				t.Errorf("%s is not opened: %v", name, err)
 			}

@@ -11,9 +11,9 @@ import (
 	"testing/fstest"
 )
 
-// sources are the two places a dashboard comes from: a folder, and the program,
+// pagesOf are the two places a dashboard comes from: a folder, and the program,
 // where files have no date.
-func sources(t *testing.T, pages map[string]string) map[string]fs.FS {
+func pagesOf(t *testing.T, pages map[string]string) map[string]fs.FS {
 	t.Helper()
 	dir, inside := t.TempDir(), fstest.MapFS{}
 	for name, text := range pages {
@@ -41,7 +41,7 @@ func get(built fs.FS, path, etag string) *httptest.ResponseRecorder {
 
 func TestTheDashboardIsTheSameFromAFolderAndFromTheProgram(t *testing.T) {
 	const page, asset = "no-cache", "public, max-age=31536000, immutable"
-	for source, built := range sources(t, map[string]string{
+	for source, built := range pagesOf(t, map[string]string{
 		"index.html":       "the first page",
 		"app/index.html":   "the dashboard",
 		"logo.svg":         "<svg/>",
@@ -94,8 +94,8 @@ func TestTheDashboardIsTheSameFromAFolderAndFromTheProgram(t *testing.T) {
 }
 
 func TestTheBrowserKeepsAPageUntilItChanges(t *testing.T) {
-	before := sources(t, map[string]string{"index.html": "version 1", "app/index.html": "version 1"})
-	after := sources(t, map[string]string{"index.html": "version 2", "app/index.html": "version 2"})
+	before := pagesOf(t, map[string]string{"index.html": "version 1", "app/index.html": "version 1"})
+	after := pagesOf(t, map[string]string{"index.html": "version 2", "app/index.html": "version 2"})
 	for source := range before {
 		for _, path := range []string{"/app/"} {
 			t.Run(source+path, func(t *testing.T) {

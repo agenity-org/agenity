@@ -32,6 +32,8 @@ func room(person string) string { return "own/" + person }
 // its own project. This is decided before anything is counted or ranked.
 func readers(t Thing) string {
 	switch {
+	case t.Only == Me:
+		return me
 	case t.Kind == Said && t.Project == "":
 		return persistence.Everybody
 	case t.Project == "":
@@ -66,7 +68,9 @@ func (x *index) of(v *vault) (*memory.Keeper, error) {
 	if !x.has[v.person] {
 		var items []memory.Item
 		for _, t := range v.things {
-			items = append(items, v.item(t))
+			if t.Only != Nobody {
+				items = append(items, v.item(t))
+			}
 		}
 		for len(items) > 0 {
 			n := min(len(items), 40)
@@ -83,6 +87,9 @@ func (x *index) of(v *vault) (*memory.Keeper, error) {
 func (v *vault) item(t Thing) memory.Item {
 	i := memory.Item{ID: t.ID, Kind: string(t.Kind), Text: t.Text, Changed: t.At, Readers: readers(t), Message: t.Message}
 	for n, f := range t.Files {
+		if f.Old {
+			continue
+		}
 		in := memory.ItemFile{Name: f.Name}
 		if memory.Readable(f.Name, f.Size) {
 			if b, err := v.read(t.number + "." + strconv.Itoa(n)); err == nil && utf8.Valid(b) {
@@ -97,6 +104,9 @@ func (v *vault) item(t Thing) memory.Item {
 func (x *index) puts(v *vault, t Thing) error {
 	if !x.has[v.person] {
 		return nil // it comes with all others at the first question
+	}
+	if t.Only == Nobody {
+		return x.k.Unlearn(context.Background(), room(v.person), t.ID) // it could be found before
 	}
 	return x.k.Learn(context.Background(), room(v.person), v.item(t))
 }
@@ -135,6 +145,9 @@ func (w Who) reader() memory.Reader {
 
 // Sees says whether they see this thing.
 func (w Who) Sees(t Thing) bool {
+	if t.Only != "" {
+		return t.Only == Me && !w.Agent
+	}
 	return !w.Agent || t.Kind == Said && t.Project == "" || t.Project != "" && t.Project == w.In
 }
 

@@ -66,16 +66,20 @@ type terminal interface {
 	Done() <-chan struct{}
 }
 
+// Only tests change these, see QuickForTests.
+var (
+	lookEvery = 500 * time.Millisecond
+	// After a message: how often it looks whether that still stands in the input.
+	enterPause = time.Second
+)
+
 const (
-	lookEvery  = 500 * time.Millisecond
+	enterLooks = 20
 	redrawTime = 3 * time.Second
 	// After longStart without a change on the way to the prompt it looks only every
 	// lookLater: a person may take hours to answer.
 	longStart = time.Minute
 	lookLater = 2 * time.Second
-	// After a message: how often it looks whether that still stands in the input.
-	enterPause = time.Second
-	enterLooks = 20
 )
 
 // answering has the sessions whose start is under way.

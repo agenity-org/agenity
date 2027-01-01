@@ -95,19 +95,25 @@ func (r *miniCanonRepo) Rollback(ctx context.Context, _ int, _ string) (*persist
 	return nil, nil
 }
 
-type miniTemplateRepo struct{ saved map[string]*persistence.Template }
+type miniTemplateRepo struct {
+	saved map[string]*persistence.Template
+}
 
 func (r *miniTemplateRepo) Get(ctx context.Context, id string) (*persistence.Template, error) {
 	return r.saved[id], nil
 }
-func (r *miniTemplateRepo) List(ctx context.Context) ([]*persistence.Template, error) { return nil, nil }
+func (r *miniTemplateRepo) List(ctx context.Context) ([]*persistence.Template, error) {
+	return nil, nil
+}
 func (r *miniTemplateRepo) Save(ctx context.Context, t *persistence.Template) error {
 	r.saved[t.ID] = t
 	return nil
 }
 func (r *miniTemplateRepo) Delete(ctx context.Context, id string) error { return nil }
 
-type miniAuthSecretRepo struct{ saved map[string]*persistence.AuthSecret }
+type miniAuthSecretRepo struct {
+	saved map[string]*persistence.AuthSecret
+}
 
 func (r *miniAuthSecretRepo) Get(ctx context.Context, purpose string) (*persistence.AuthSecret, error) {
 	return r.saved[purpose], nil
@@ -146,7 +152,7 @@ func (stubGrants) List(_ context.Context, _ persistence.GrantListOpts) ([]*persi
 	return nil, nil
 }
 func (stubGrants) Save(_ context.Context, _ *persistence.Grant) error { return nil }
-func (stubGrants) Delete(_ context.Context, _ string) error            { return nil }
+func (stubGrants) Delete(_ context.Context, _ string) error           { return nil }
 
 type stubTasks struct{}
 
@@ -172,8 +178,10 @@ func (stubPushConfigs) Delete(_ context.Context, _ string) error { return nil }
 
 type stubAgentCards struct{}
 
-func (stubAgentCards) Get(_ context.Context, _ string) (*persistence.AgentCard, error) { return nil, nil }
-func (stubAgentCards) Save(_ context.Context, _ *persistence.AgentCard) error          { return nil }
+func (stubAgentCards) Get(_ context.Context, _ string) (*persistence.AgentCard, error) {
+	return nil, nil
+}
+func (stubAgentCards) Save(_ context.Context, _ *persistence.AgentCard) error { return nil }
 func (stubAgentCards) List(_ context.Context, _ persistence.AgentCardListOpts) ([]*persistence.AgentCard, error) {
 	return nil, nil
 }
@@ -186,19 +194,19 @@ func (stubAccounts) List(_ context.Context) ([]*persistence.Account, error)     
 func (stubAccounts) Save(_ context.Context, _ *persistence.Account) error          { return nil }
 func (stubAccounts) Delete(_ context.Context, _ string) error                      { return nil }
 
-func (s *minimalStore) Sessions() persistence.SessionRepository    { return s.sessions }
-func (s *minimalStore) Skills() persistence.SkillRepository        { return s.skills }
-func (s *minimalStore) Agents() persistence.AgentRepository        { return s.agents }
-func (s *minimalStore) Canon() persistence.CanonRepository         { return s.canon }
-func (s *minimalStore) Keychain() persistence.KeychainRepository   { return stubKeychain{} }
-func (s *minimalStore) Templates() persistence.TemplateRepository  { return s.templates }
+func (s *minimalStore) Sessions() persistence.SessionRepository   { return s.sessions }
+func (s *minimalStore) Skills() persistence.SkillRepository       { return s.skills }
+func (s *minimalStore) Agents() persistence.AgentRepository       { return s.agents }
+func (s *minimalStore) Canon() persistence.CanonRepository        { return s.canon }
+func (s *minimalStore) Keychain() persistence.KeychainRepository  { return stubKeychain{} }
+func (s *minimalStore) Templates() persistence.TemplateRepository { return s.templates }
 func (s *minimalStore) AuthSecrets() persistence.AuthSecretRepository {
 	return s.authSecrets
 }
-func (s *minimalStore) Events() persistence.EventRepository { return stubEvents{} }
+func (s *minimalStore) Events() persistence.EventRepository           { return stubEvents{} }
 func (s *minimalStore) Grants() persistence.RBACGrantRepository       { return stubGrants{} }
 func (s *minimalStore) AuditEvents() persistence.AuditEventRepository { return stubAuditEvents{} }
-func (s *minimalStore) Tasks() persistence.TaskRepository       { return stubTasks{} }
+func (s *minimalStore) Tasks() persistence.TaskRepository             { return stubTasks{} }
 func (s *minimalStore) PushConfigs() persistence.PushNotificationConfigRepository {
 	return stubPushConfigs{}
 }
@@ -217,7 +225,13 @@ func (s *minimalStore) Conversations() persistence.ConversationRepository {
 func (s *minimalStore) Automations() persistence.AutomationRepository {
 	return nil
 }
-func (s *minimalStore) Close() error                                { return nil }
+func (s *minimalStore) Plans() persistence.PlanRepository                  { return nil }
+func (s *minimalStore) Sources() persistence.SourceRepository              { return nil }
+func (s *minimalStore) Inbox() persistence.InboxRepository                 { return nil }
+func (s *minimalStore) Library() persistence.LibraryRepository             { return nil }
+func (s *minimalStore) History() persistence.HistoryRepository             { return nil }
+func (s *minimalStore) ProjectPeople() persistence.ProjectPeopleRepository { return nil }
+func (s *minimalStore) Close() error                                       { return nil }
 
 type stubDesiredAgents struct{}
 
@@ -231,14 +245,18 @@ func (stubDesiredAgents) Change(_ context.Context, _ persistence.DesiredChange) 
 
 type stubChannels struct{}
 
-func (stubChannels) Get(_ context.Context, _ string) (*persistence.Channel, error)             { return nil, nil }
-func (stubChannels) GetByName(_ context.Context, _ string) (*persistence.Channel, error)       { return nil, nil }
-func (stubChannels) List(_ context.Context) ([]*persistence.Channel, error)                    { return nil, nil }
-func (stubChannels) Save(_ context.Context, _ *persistence.Channel) error                      { return nil }
-func (stubChannels) Delete(_ context.Context, _ string) error                                  { return nil }
-func (stubChannels) Members(_ context.Context, _ string) ([]*persistence.ChannelMember, error) { return nil, nil }
-func (stubChannels) AddMember(_ context.Context, _ *persistence.ChannelMember) error           { return nil }
-func (stubChannels) RemoveMember(_ context.Context, _, _ string) error                         { return nil }
+func (stubChannels) Get(_ context.Context, _ string) (*persistence.Channel, error) { return nil, nil }
+func (stubChannels) GetByName(_ context.Context, _ string) (*persistence.Channel, error) {
+	return nil, nil
+}
+func (stubChannels) List(_ context.Context) ([]*persistence.Channel, error) { return nil, nil }
+func (stubChannels) Save(_ context.Context, _ *persistence.Channel) error   { return nil }
+func (stubChannels) Delete(_ context.Context, _ string) error               { return nil }
+func (stubChannels) Members(_ context.Context, _ string) ([]*persistence.ChannelMember, error) {
+	return nil, nil
+}
+func (stubChannels) AddMember(_ context.Context, _ *persistence.ChannelMember) error { return nil }
+func (stubChannels) RemoveMember(_ context.Context, _, _ string) error               { return nil }
 func (stubChannels) Messages(_ context.Context, _ string, _ int) ([]*persistence.ChannelMessage, error) {
 	return nil, nil
 }

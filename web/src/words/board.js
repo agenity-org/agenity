@@ -14,7 +14,7 @@ const inBoxes = (n, seconds) => `${many(n, 'command')} in boxes, together ${last
 const you = (several) => (several ? 'one of you' : 'you');
 
 const TYPES = {
-  story: 'Story', bug: 'Bug', task: 'Task', chore: 'Chore', spike: 'Question', test: 'Test', document: 'Document', review: 'Review',
+  story: 'Story', bug: 'Bug', task: 'Task', chore: 'Chore', spike: 'Research', test: 'Test', document: 'Text', review: 'Review',
   pipeline: 'Pipeline', deployment: 'Deployment', incident: 'Incident', security: 'Security', debt: 'Debt',
 };
 const type = (t) => TYPES[t || 'story'] ?? t;
@@ -40,6 +40,7 @@ export default {
   setAside: 'Set it aside: it does not count until somebody takes it up',
   waitsForYou: 'Waits for you',
   waitsFor: (name) => `Waits for ${name}`,
+  held: (reds, name) => `Held: ${reds} red checks in a row. ${name ? `${name} decides how it goes on` : 'It waits in the Inbox'}`,
   waitsElsewhere: waits.ticketWaits, waitedElsewhere: waits.waited, whoWaits: waits.title,
   worksAt: (name) => `${name} works on it`,
   looksAt: (name) => `${name} looks whether it works`,
@@ -53,9 +54,87 @@ export default {
   theBoard: 'the board',
   failed: 'The board could not be shown',
   notFresh: (at) => `Agenity does not answer now. This is the board from ${when(at)}, and the page goes on asking.`,
-  noServer: (server, at) => `${server || 'The Git server'} does not answer now.${at ? ` The tickets are as they were on ${when(at)}.` : ''}`,
+  /** why is what it said. A sentence that names the server already says all of it. */
+  noServer: (server, at, why = '') => {
+    const all = !!server && why.startsWith(server);
+    return [all ? why : `${server || 'The Git server'} does not answer now.`, at ? `The tickets are as they were on ${when(at)}.` : '', all ? '' : why].filter(Boolean).join(' ');
+  },
   noTickets: 'No tickets yet',
   noTicketsWhy: 'The Tech Lead makes them when the work begins, and each stands here from then on.',
+
+  // The page: its tabs, and the backlog in its order (docs/adr/0067)
+  tabs: { backlog: 'Backlog', sprint: 'Sprint', pipeline: 'Pipeline', estimate: 'Estimate' },
+  newOne: 'New',
+  progress: (done, all, unit) => [say(done), 'of', say(all), `${all === 1 ? unit : `${unit}s`} done`],
+  unitOf: (n) => (n === 1 ? 'point' : 'points'),
+  parts: { done: 'Done', now: 'This sprint', ready: 'Ready, with points', unsized: 'Not estimated, a guess' },
+  partsAlone: { now: 'In work', ready: 'Ready' }, // where no sprint runs, and where nobody says points
+  search: (n) => `Search ${many(n, 'ticket')}`,
+  order: 'Order', shows: 'Show', kind: 'Kind',
+  orders: { order: 'In their order', epic: 'By epic', kind: 'By kind' },
+  show: { open: 'Open', mine: 'Waits for you', others: 'Waits for others', unsized: 'Without points', done: 'Done', all: 'Everything' },
+  everyKind: 'Every kind',
+  ofKind: (name, open) => `${name}, ${say(open)} open`,
+  /** The head of a part of the backlog. `until` is when the sprint ends that runs, and the next one begins then. */
+  when_: (id, until) => ({ now: until ? `This sprint, until ${state.hour(new Date(until))}` : 'In work', next: until ? `Next sprint, from ${state.hour(new Date(until))}` : 'Next', later: 'After that', unsized: 'Without points', done: 'Done', parked: COLUMNS.parked })[id],
+  /** The same behind a ticket that stands under another head. */
+  comes: { now: 'This sprint', next: 'Next sprint' }, comesAlone: { now: 'In work', next: 'Next' },
+  many: (t, p) => (p ? `${many(t, 'ticket')}, ${points(p)}` : many(t, 'ticket')),
+  tickets: (n) => many(n, 'ticket'),
+  found: (n) => `${say(n)} found`,
+  moreOf: (n, all) => `${say(n)} more of ${say(all)}`,
+  openOf: (open, all) => `${say(open)} open of ${say(all)}`,
+  doneOf: (done, all, unit) => `${say(done)} of ${many(all, unit)}`,
+  openNow: (n) => `${say(n)} open`,
+  noneFits: 'No ticket fits',
+  noneFitsWhy: 'Change the search or one of the three lists.',
+  fitsElsewhere: (n) => `${many(n, 'ticket fits', 'tickets fit')} among all of them, also those that are done.`,
+  lookAll: 'Look among all',
+  noneOpen: 'Nothing is open',
+  noneOpenWhy: 'Each ticket is done or set aside.',
+  noneOpenEpic: 'Nothing of it is open.',
+
+  // Epics
+  epicOf: 'Epic', noEpic: 'Without an epic',
+  epicKicker: 'Epic', newEpic: 'New epic', changeEpic: 'Change it',
+  epicName: 'Name', epicText: 'What it is about', epicWhy: 'It is a milestone at the Git server, and its tickets show it there, too.',
+  epicMade: (name) => `The epic “${name}” is there. Put tickets into it.`,
+  epicChanged: (name) => `The epic “${name}” is changed.`,
+  epicClosed: (name) => `The epic “${name}” is closed. Its tickets stay as they are.`,
+  epicOpened: (name) => `The epic “${name}” is open again.`,
+  closeEpic: 'Close it', reopenEpic: 'Open it again',
+  epicNot: 'The epic could not be kept',
+  isClosed: 'closed',
+  save: 'Keep it', make: 'Make it',
+  into: (name) => `Into “${name}”`, out: 'Out of its epic',
+  inEpic: (title, number, name) => (name ? `${named(title, number)} is in the epic “${name}” now.` : `${named(title, number)} is in no epic now.`),
+  dropInto: 'Put it here',
+
+  // A new ticket
+  newTicket: 'New ticket',
+  title: 'Title', titleWhy: 'What is there when it is done.',
+  text: 'More about it', textWhy: 'When is it proven? The lead asks for it where it is missing.',
+  notMade: 'The ticket could not be made',
+  halfMade: (number, why) => `Ticket ${number} is there, but not all of it: ${why}`,
+
+  // The way of what is on its way
+  onWay: 'On their way',
+  noneOnWay: 'Nothing is on its way',
+  noneOnWayWhy: 'What somebody has begun stands here, with each step to its proof.',
+  checksFailed: 'The checks could not be shown',
+  stepShort: { work: 'Built', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' },
+  stepIs: { passed: 'done', failed: 'failed', runs: 'runs', now: 'now', asks: 'waits for you', '': 'not yet' },
+
+  // Estimates
+  estimate: (n) => (n === 1 ? 'One ticket has no points yet.' : `${say(n)} tickets have no points yet. The next ones in the order come first.`),
+  waitsForPoints: 'Waits for its points',
+  atIt: 'now',
+  allSized: 'Every open ticket has its points',
+  allSizedWhy: 'A new one gets them from the agents, and stands here until then.',
+
+  // The sprint
+  inSprint: { sprint: 'In this sprint', every: 'Every ticket' },
+  itsTickets: 'Tickets',
 
   // Moving a card
   move: 'Move it',
@@ -84,7 +163,7 @@ export default {
   wordsMissing: (why) => `Its text and what was said about it are missing: ${why}`,
   provenWhen: 'Proven when:',
   notNamed: 'Nobody has said yet when it is proven.',
-  rule: (t, says) => `What proves a ${type(t).toLowerCase()}: ${says}`,
+  rule: (t, says) => `What proves ${t === 'spike' ? '' : 'a '}${type(t).toLowerCase()}: ${says}`,
   about_: 'What it is about',
   noText: 'It has no text.',
 
@@ -180,12 +259,13 @@ export default {
   sizeYourself: 'Say it yourself',
   sizeAgain: 'Say it again',
   sizeAsk: 'How big do you say it is?',
+  sizeOthers: 'You look at this project. How big a ticket is say those who work in it.',
   sizeWhy: 'In points. Your word counts, whatever others say. What is bigger than 8 is several tickets.',
   sized: (title, number, p) => `${named(title, number)} has ${points(p)} now, by your word.`,
   notSized: (title) => `“${title}” did not get your size`,
 
   work: 'Work',
-  noHands: 'Nobody has begun.',
+  noHands: 'Nobody has begun.', noHandsThen: 'Agenity knows of no agent that worked at it.',
   hand: (h, model, now) => [model, h.tokens ? `${tokens(h.tokens)} tokens` : h.person ? '' : 'nobody knows how many tokens', h.tries ? inBoxes(h.tries, h.box_seconds) : '', `${h.built ? 'begun' : 'looked at it'} ${when(new Date(h.since))}`, now ? 'at it now' : ''].filter(Boolean).join(', '),
   uses: (all) => all.map((u) => `${{ build: 'building', rework: 'repairing', review: 'reading', proof: 'looking whether it works', poker: 'saying how big it is', planning: 'planning' }[u.activity] ?? u.activity}: ${tokens(u.in + u.out)}`).join(', '),
 
@@ -194,6 +274,7 @@ export default {
   lines: (added, removed) => `${say(added)} lines new, ${say(removed)} gone`,
   noPulls: (why) => `Its changes are missing: ${why}`,
 
+  withKey: 'Steps with a key',
   talk: 'What was said about it',
   olderWords: (n, server) => `${many(n, 'older one stands', 'older ones stand')} only at ${server}.`,
   inRoom: (n) => `${many(n, 'message', 'messages')} in the team room ${n === 1 ? 'names' : 'name'} it`,

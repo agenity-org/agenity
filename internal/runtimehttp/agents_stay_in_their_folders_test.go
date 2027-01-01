@@ -19,6 +19,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -30,17 +31,21 @@ import (
 const secret = "the-sign-in-token"
 
 type household struct {
+	with               persistence.Store
 	t                  *testing.T
 	home, state, repos string
 	started            string            // where the stand-in for podman leaves its arguments
 	own                map[string]string // the credentials of the agents that call as themselves, see itsOwn
-	card string // what came with the last answer of a tool: what the agent has to know about the person
+	card               string            // what came with the last answer of a tool: what the agent has to know about the person
 	rt                 *runtime.Runtime
 	person             *Server
 	tools              string
 }
 
-func newHousehold(t *testing.T) *household {
+func newHousehold(t *testing.T) *household { return newHouseholdWith(t, nil) }
+
+// newHouseholdWith gives the daemon a database, as the program does.
+func newHouseholdWith(t *testing.T, store persistence.Store) *household {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -48,7 +53,8 @@ func newHousehold(t *testing.T) *household {
 	}
 	bin := t.TempDir()
 	h := &household{
-		t: t, home: home, state: filepath.Join(home, ".local/state/chepherd"), repos: filepath.Join(home, "repos"),
+		with: store,
+		t:    t, home: home, state: filepath.Join(home, ".local/state/chepherd"), repos: filepath.Join(home, "repos"),
 		started: filepath.Join(bin, "started"),
 	}
 	t.Setenv("HOME", home)
@@ -59,8 +65,8 @@ func newHousehold(t *testing.T) *household {
 	for _, dir := range []string{"repos/a/sub", "repos/b", "repos/never", ".local/state/chepherd/workspaces/clone", ".local/state/chepherd/workspaces/other"} {
 		h.mkdir(filepath.Join(home, dir))
 	}
-	// Each agent only waits.
-	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) printf %s \"$CHEPHERD_TOKEN\" > '"+h.started+".own'; printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
+	// Each agent only waits. Its credential lies under its name: another one may start at the same time.
+	h.write(filepath.Join(bin, "podman"), "#!/bin/sh\ncase \"$*\" in *'auth login') ;; *)"+asClaude+";; esac\ncase \"$1\" in\nrun) for a; do [ \"$was\" != --name ] || own='"+h.started+".own.'${a#chepherd-agent-*-}; was=$a; done; printf %s \"$CHEPHERD_TOKEN\" > \"$own.part\"; mv \"$own.part\" \"$own\"; printf '%s\\0' \"$@\" > '"+h.started+".part'; mv '"+h.started+".part' '"+h.started+"'; exec sleep 60 ;;\n"+
 		"inspect) printf 'running\\t\\n' ;;\nesac\n")
 	if err := os.Chmod(filepath.Join(bin, "podman"), 0o700); err != nil {
 		t.Fatal(err)
@@ -71,7 +77,7 @@ func newHousehold(t *testing.T) *household {
 
 func (h *household) startDaemon() {
 	h.t.Helper()
-	rt, err := runtime.New(h.state)
+	rt, err := runtime.NewWithStore(h.state, h.with)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -126,14 +132,17 @@ func (h *household) read(path string) string {
 	return string(b)
 }
 
-// itsOwn lets the agent that was started last call the tools with its own credential, as in the program. All
+// itsOwn lets an agent that was started call the tools with its own credential, as in the program. All
 // others call with the token of the person, who may do more.
 func (h *household) itsOwn(name string) {
 	h.t.Helper()
 	if h.own == nil {
 		h.own = map[string]string{}
 	}
-	h.own[name] = h.read(h.started + ".own")
+	at := h.started + ".own." + name
+	eventually(h.t, name+" starts", func() bool { _, err := os.Stat(at); return err == nil })
+	h.own[name] = h.read(at)
+	_ = os.Remove(at) // the next time it gets another one
 }
 
 // call uses a tool as an agent.
@@ -174,8 +183,11 @@ func (h *household) call(agent, tool string, args map[string]any) (answer string
 func (h *household) ask(handler http.HandlerFunc, method, path string, body any) *httptest.ResponseRecorder {
 	h.t.Helper()
 	b, _ := json.Marshal(body)
-	rec := httptest.NewRecorder()
-	handler(rec, httptest.NewRequest(method, path, bytes.NewReader(b)))
+	rec, r := httptest.NewRecorder(), httptest.NewRequest(method, path, bytes.NewReader(b))
+	if h.person.People != nil {
+		r = r.WithContext(h.person.inNameOf(r.Context(), ""))
+	}
+	handler(rec, r)
 	return rec
 }
 

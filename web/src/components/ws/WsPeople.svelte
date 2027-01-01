@@ -1,6 +1,8 @@
 <!--
-  WsPeople: who may use this Agenity. Each one signs in as themselves and speaks with Agenity alone; the projects
-  belong to all of them (docs/adr/0029). Where a company signs people in, there are no links.
+  WsPeople: who may use this Agenity. Each one signs in as themselves, speaks with Agenity alone and has projects of their
+  own; who is in a project stands above it, see project/People (docs/adr/0029, 0062). Where a company signs people in, there are no links.
+
+    own   only what is the person's own: their name, the link for another device of theirs, and where they are signed in
 -->
 <script>
   import { onMount } from 'svelte';
@@ -14,6 +16,7 @@
   import { w } from '../../words/index.js';
   import Icon from '../Icon.svelte';
 
+  let { own = false } = $props();
   const p = w.people;
 
   let error = $state('');
@@ -31,17 +34,18 @@
   const company = $derived(all.how === 'company');
   const me = $derived(all.me);
   const here = $derived(all.people.filter((p) => !p.out));
-  const gone = $derived(all.people.filter((p) => p.out));
-  const others = $derived(all.links.filter((l) => l.id !== link?.id));
-  const browsers = $derived(all.browsers ?? []);
+  const gone = $derived(own ? [] : all.people.filter((p) => p.out));
+  const others = $derived(own ? [] : all.links.filter((l) => l.id !== link?.id));
+  const browsers = $derived(own ? all.browsers ?? [] : []);
   const who = (id) => all.people.find((p) => p.id === id);
 
   async function load() {
+    const had = link?.id; // an answer that was on its way before a link was made knows nothing of it
     try {
       await loadPeople();
       if (name === known) name = me?.name ?? '';
       known = me?.name ?? '';
-      if (link && !all.links.some((l) => l.id === link.id)) link = null; // somebody has used it
+      if (link && link.id === had && !all.links.some((l) => l.id === link.id)) link = null; // somebody has used it
     } catch (e) { error = e?.message || String(e); }
     loading = false;
   }
@@ -86,11 +90,10 @@
   const inLine = (...parts) => parts.filter(Boolean).join(' · ');
 </script>
 
-<h2>{p.title}</h2>
-<p class="lede">{company ? p.ledeCompany : p.lede} {p.ledeAll}</p>
+{#if !own}<p class="lede">{company ? p.ledeCompany : p.lede} {p.ledeAll}</p>{/if}
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 
-{#if me && !company}
+{#if own && me && !company}
   <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
     <Field label={p.yourName}><input type="text" maxlength="80" autocomplete="name" bind:value={name} oninput={() => (saved = false)} /></Field>
     <Button type="submit" disabled={busy || !name.trim() || name.trim() === (me.name ?? '')}>{p.save}</Button>
@@ -98,7 +101,8 @@
   </form>
 {/if}
 
-{#if here.length}
+{#if own}<!-- who they are stands above -->
+{:else if here.length}
   <Rows label={p.whoIsHere}>
     {#each here as one (one.id)}
       <Row title={one.shown} more={inLine(one.mail !== one.shown && one.mail, seen(one), one.first && (one.me ? p.yours : p.theirs))}>
@@ -112,16 +116,26 @@
             {/each}
           {/if}
           <div class="acts"><Button danger disabled={busy} onclick={() => takeOut(one)}>{p.takeOut}</Button><Button onclick={() => (leaving = '')}>{p.keepThem(one.shown)}</Button></div>
-        {:else if me?.first && !one.me || !company && one.me}
+        {:else if me?.first && !one.me}
           <div class="acts">
-            {#if !company}<Button disabled={busy} label={one.me ? undefined : p.newLinkFor(one.shown)} onclick={() => makeLink(one)}>{one.me ? p.anotherDevice : p.newLink}</Button>{/if}
-            {#if me?.first && !one.me}<Button label={p.takeThemOut(one.shown)} onclick={() => asksOut(one)}>{p.takeOut}</Button>{/if}
+            {#if !company}<Button disabled={busy} label={p.newLinkFor(one.shown)} onclick={() => makeLink(one)}>{p.newLink}</Button>{/if}
+            <Button label={p.takeThemOut(one.shown)} onclick={() => asksOut(one)}>{p.takeOut}</Button>
           </div>
         {/if}
       </Row>
     {/each}
   </Rows>
 {:else if loading}<Waiting what={p.whoIsHere} rows={2} />{/if}
+
+{#if browsers.length}
+  <h3>{p.signedIn}</h3>
+  <Rows label={p.signedIn}>
+    {#each browsers as b (b.id)}
+      {#snippet out()}<Button disabled={busy} label={p.signOutIn(b.what)} onclick={() => signOutThere(b)}>{p.signOutThere}</Button>{/snippet}
+      <Row title={b.what || p.aBrowser} more={inLine(b.me && p.thisOne, p.cameOn(until(b.since)), b.by && p.byLinkOf(b.by))} tail={b.me ? undefined : out} />
+    {/each}
+  </Rows>
+{/if}
 
 {#if link}
   <div class="link" data-testid="people-link">
@@ -136,18 +150,10 @@
       <Button onclick={() => (link = null)}>{p.close}</Button>
     </div>
   </div>
-{:else if me?.first && !company}
+{:else if own && me && !company}
+  <div class="acts"><Button disabled={busy} onclick={() => makeLink(me)}>{p.anotherDevice}</Button></div>
+{:else if me?.first && !company && !own}
   <div class="acts"><Button full disabled={busy} onclick={() => makeLink()}>{p.letIn}</Button></div>
-{/if}
-
-{#if browsers.length}
-  <h3>{p.signedIn}</h3>
-  <Rows label={p.signedIn}>
-    {#each browsers as b (b.id)}
-      {#snippet out()}<Button disabled={busy} label={p.signOutIn(b.what)} onclick={() => signOutThere(b)}>{p.signOutThere}</Button>{/snippet}
-      <Row title={b.what || p.aBrowser} more={inLine(b.me && p.thisOne, p.cameOn(until(b.since)), b.by && p.byLinkOf(b.by))} tail={b.me ? undefined : out} />
-    {/each}
-  </Rows>
 {/if}
 
 {#if others.length}

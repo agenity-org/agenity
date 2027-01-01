@@ -94,23 +94,17 @@ func (r *Runtime) keyOf(kind, id string) string {
 	return strings.TrimSpace(key)
 }
 
-// keysFor are the stored keys on which work may run: first what was lent, then those of the person who
-// ordered it, the newest last.
+// keysFor are the stored keys on which work may run: those of the person who ordered it, the newest last.
 func (r *Runtime) keysFor(kind string, by Order) (ids []string) {
 	if r.vault == nil {
 		return nil
 	}
-	var own []string
 	for _, c := range r.vault.ListByProvider(kind) {
-		if whose, _ := r.ownerOf(c.ID); !r.MayRunOn(c.ID, by) {
-			continue
-		} else if whose == by.Person {
-			own = append(own, c.ID)
-		} else {
+		if r.MayRunOn(c.ID, by) {
 			ids = append(ids, c.ID)
 		}
 	}
-	return append(ids, own...)
+	return ids
 }
 
 // keyFor is the key of an agent for a kind of account: the picked one when it is of that kind and its
@@ -154,7 +148,10 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 // noKey says who has to add one.
 func (r *Runtime) noKey(by Order, err error) error {
 	if who := r.NameOfPerson(by.Person); who != "" {
-		return fmt.Errorf("%w. %s ordered this work, so it needs a key of theirs. %s adds one under Accounts, or somebody lends theirs to this project", err, who, who)
+		if r.mayOrder(by) && !r.onTheirs(by) {
+			return fmt.Errorf("%w. Everybody who orders work in this project can have ordered this, so it gets no key of a single person. One of them takes it over, and it goes on with theirs", err)
+		}
+		return fmt.Errorf("%w. %s ordered this work, so it needs a key of theirs. %s adds one under Accounts, or somebody else who orders work here takes it over", err, who, who)
 	}
 	return fmt.Errorf("%w. Add one under Accounts", err)
 }

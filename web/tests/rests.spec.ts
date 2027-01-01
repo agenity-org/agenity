@@ -3,7 +3,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { courseOf } from './courses';
-import { beside, go, place, show } from './page';
+import { beside, go, place, show, tab, withTalk } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 const SCREENS = { phone: { width: 390, height: 844 }, computer: { width: 1360, height: 860 } };
@@ -36,16 +36,18 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-async function open(page: Page, { to = '', theme = 'light', size = SCREENS.computer, talk = 'shop-lead' } = {}) {
+/** Beside Home stands the conversation, where there is room for it. */
+async function open(page: Page, { to = '#/home', theme = 'light', size = SCREENS.computer, talk = 'shop-lead' } = {}) {
+  await withTalk(page);
   await page.setViewportSize(size);
   await page.addInitScript(([t, chat]) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); localStorage.setItem('ws-theme', t); if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', chat); }, [theme, talk]);
   await page.goto(`${api.url}/app/${to}`);
   await place(page, 'Home').waitFor();
 }
-const home = (page: Page) => page.getByTestId('home'), state = (page: Page) => page.getByTestId('project-page'), talk = (page: Page) => page.getByTestId('conversation');
+const home = (page: Page) => page.getByTestId('home-page'), state = (page: Page) => page.getByTestId('project-page'), talk = (page: Page) => page.getByTestId('conversation');
 const row = (page: Page, name: string) => page.locator(`[data-testid="agent"][data-agent="${name}"]`);
 /** What stands there about agents that rest: each sentence with its button. */
-const rests = (page: Page, where: 'home' | 'project-page' | 'conversation') => page.getByTestId(where).getByTestId('rests');
+const rests = (page: Page, where: 'home-page' | 'conversation') => page.getByTestId(where).getByTestId('rests');
 const kept = (page: Page) => talk(page).getByTestId('kept');
 async function toTalk(page: Page, name = 'shop-lead') {
   await page.goto(`${api.url}/app/#/talk/${name}`);
@@ -60,31 +62,29 @@ for (const [screen, size] of Object.entries(SCREENS)) for (const theme of ['ligh
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} is as wide as the screen`).toBe(true);
       await page.screenshot({ path: info.outputPath(`${name}-${screen}-${theme}.png`) });
     };
-    await expect(home(page).locator('.you')).toContainText('Nothing waits for you. The team rests.');
     await expect(home(page)).not.toContainText('goes on.');
-    await expect(rests(page, 'home').locator('p')).toHaveText(THE_DAY);
-    await expect(home(page).locator('.work')).toHaveText(/^\s*At work\s*Nobody is at work now\.\s*$/);
+    await expect(rests(page, 'home-page').locator('p')).toHaveText(THE_DAY);
     for (let i = 0; i < 3; i++) api.news(); // whatever happens meanwhile, it stands there once and calls nobody
-    await expect(rests(page, 'home')).toHaveCount(1);
-    await expect(place(page, 'Home')).toHaveAccessibleName('Home');
-    const on = rests(page, 'home').getByRole('button', { name: 'Continue with …' });
+    await expect(rests(page, 'home-page')).toHaveCount(1);
+    await expect(place(page, 'Inbox')).toHaveAccessibleName('Inbox');
+    const on = rests(page, 'home-page').getByRole('button', { name: 'Continue with …' });
     expect((await on.boundingBox())!.height, 'a finger finds it').toBeGreaterThanOrEqual(44);
-    await good('[data-testid="home"]', 'home');
+    await good('[data-testid="home-page"]', 'home');
     await on.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
-    await go(page, 'Team');
+    await go(page, 'Team'); await tab(page, 'Agents').click();
     await expect(row(page, 'shop-lead').locator('.now')).toContainText(THE_DAY);
     await expect(row(page, 'shop-lead')).not.toContainText('Works now');
     await expect(row(page, 'shop-lead').getByRole('button', { name: 'Continue with …' })).toBeVisible();
     await good('.team', 'team');
 
     await show(page, 'State');
-    await expect(rests(page, 'project-page').locator('p')).toHaveText(THE_DAY);
-    await expect(rests(page, 'project-page').getByRole('button', { name: 'Continue with …' })).toBeVisible();
+    await expect(rests(page, 'home-page').locator('p')).toHaveText(THE_DAY);
+    await expect(rests(page, 'home-page').getByRole('button', { name: 'Continue with …' })).toBeVisible();
     await good('[data-testid="project-page"]', 'state');
 
     if (screen === 'phone') await toTalk(page);
@@ -102,11 +102,9 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     const goesOn = () => { Object.assign(api.sessions[0], { halt: undefined, ...MOVES }); api.home.shop = { work: [WORKS] }; };
     const rest = () => { Object.assign(api.sessions[0], { halt: DAY }); delete api.home.shop; };
     await open(page, { size });
-    await expect(rests(page, 'home')).toHaveCount(1);
+    await expect(rests(page, 'home-page')).toHaveCount(1);
     goesOn(); // the new day has begun. No word of it comes: the page asks by itself
-    await expect(home(page)).toContainText('Nothing waits for you. The team goes on.', SOON);
-    await expect(rests(page, 'home')).toHaveCount(0);
-    await expect(home(page).getByTestId('home-works')).toHaveCount(1);
+    await expect(rests(page, 'home-page')).toHaveCount(0, SOON);
 
     rest();
     await toTalk(page);
@@ -120,7 +118,7 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     expect(api.sent, 'the message went out once, before all this').toEqual([]);
 
     rest();
-    await go(page, 'Team');
+    await go(page, 'Team'); await tab(page, 'Agents').click();
     await expect(row(page, 'shop-lead')).toContainText('daily limit', SOON);
     goesOn();
     await expect(row(page, 'shop-lead')).toContainText('Works now', SOON);
@@ -129,9 +127,9 @@ for (const [screen, size] of Object.entries(SCREENS)) {
 
     rest();
     await show(page, 'State');
-    await expect(rests(page, 'project-page')).toHaveCount(1, SOON);
+    await expect(rests(page, 'home-page')).toHaveCount(1, SOON);
     goesOn();
-    await expect(rests(page, 'project-page')).toHaveCount(0, SOON);
+    await expect(rests(page, 'home-page')).toHaveCount(0, SOON);
   });
 
   test(`of two projects only one rests, ${screen}`, async ({ page }, info) => {
@@ -140,68 +138,64 @@ for (const [screen, size] of Object.entries(SCREENS)) {
     api.home.shop = { says: 'There is no ticket yet, and its agent rests until tomorrow, 04:00.' };
     api.messages.push(from('operator', 'Please write the first post.', 1, { delivered: ['blog-lead'] }));
     await open(page, { size });
-    await expect(home(page)).toContainText('Nothing waits for you. The team goes on.');
-    await expect(rests(page, 'home').locator('p')).toHaveText(THE_DAY.replace('Tech Lead', 'Tech Lead · shop'));
-    await expect(home(page).getByTestId('home-works')).toHaveText(/Tech Lead · blog/);
+    await expect(rests(page, 'home-page').locator('p')).toHaveText(THE_DAY.replace('Tech Lead', 'Tech Lead · shop'));
     await page.screenshot({ path: info.outputPath(`all-${screen}.png`) });
 
-    await page.goto(`${api.url}/app/?project=blog#/`);
-    await expect(home(page)).toContainText('Nothing waits for you. The team goes on.');
-    await expect(rests(page, 'home')).toHaveCount(0);
+    await page.goto(`${api.url}/app/?project=blog#/home`);
+    await expect(state(page).or(page.getByTestId('one-project')).first()).toBeVisible();
+    await expect(rests(page, 'home-page')).toHaveCount(0);
     await page.goto(`${api.url}/app/?project=blog#/state`);
-    await expect(state(page)).toBeVisible();
-    await expect(rests(page, 'project-page')).toHaveCount(0);
+    await expect(page.getByTestId('one-project')).toBeVisible();
+    await expect(rests(page, 'home-page')).toHaveCount(0);
     await toTalk(page, 'blog-lead');
     await expect(talk(page).getByTestId('at-work')).toHaveText(/Working on it/);
     await expect(kept(page)).toHaveCount(0);
 
-    await page.goto(`${api.url}/app/?project=shop#/`);
-    await expect(home(page)).toContainText('Nothing waits for you. The team rests.');
-    await expect(rests(page, 'home').locator('p')).toHaveText(THE_DAY);
-    await go(page, 'Team');
+    await page.goto(`${api.url}/app/?project=shop#/home`);
+    await expect(rests(page, 'home-page').locator('p')).toHaveText(THE_DAY);
+    await page.goto(`${api.url}/app/#/team/agents`); // of all projects
     await expect(row(page, 'shop-lead')).toContainText('daily limit');
     await expect(row(page, 'blog-lead')).toContainText('Works now');
   });
 }
 
 const CONTINUE = 'Continue with …';
-const REASONS: Record<string, { is: object; also?: object; says: string; does?: string; needs?: boolean }> = {
+const REASONS: Record<string, { is: object; also?: object; says: string; does?: string }> = {
   'its subscription is used up': { is: { kind: 'limit', until: '2027-01-16T17:30:00Z' }, says: 'The subscription of Tech Lead is used up until today, 21:30. It goes on by itself then.' },
-  'its sign-in has ended': { is: { kind: 'sign_in' }, says: 'The sign-in of Tech Lead has ended. It goes on after a new one.', needs: true },
-  'its model is not there': { is: { kind: 'model' }, says: 'The model of Tech Lead is not there. It goes on with another one.', needs: true },
-  'its subscription is refused': { is: { kind: 'plan' }, says: 'The subscription of Tech Lead is refused: it has ended, or a payment is due. It goes on with another one.', needs: true },
-  'its money is used up': { is: { kind: 'money', of: 'shop-lead', most: 0.1 }, also: { stat_sheet: { token_budget_usd: 0.1 }, spent: { usd: 0.1 } }, says: 'Tech Lead has used its $0.10 and waits. It goes on when you give it more.', does: 'Give more money', needs: true },
+  'its sign-in has ended': { is: { kind: 'sign_in' }, says: 'The sign-in of Tech Lead has ended. It goes on after a new one.' },
+  'its model is not there': { is: { kind: 'model' }, says: 'The model of Tech Lead is not there. It goes on with another one.' },
+  'its subscription is refused': { is: { kind: 'plan' }, says: 'The subscription of Tech Lead is refused: it has ended, or a payment is due. It goes on with another one.' },
+  'its money is used up': { is: { kind: 'money', of: 'shop-lead', most: 0.1 }, also: { stat_sheet: { token_budget_usd: 0.1 }, spent: { usd: 0.1 } }, says: 'Tech Lead has used its $0.10 and waits. It goes on when you give it more.', does: 'Give more money' },
 };
 for (const [name, one] of Object.entries(REASONS)) test(`${name}: the same everywhere, with what one can do`, async ({ page }) => {
   Object.assign(api.sessions[0], { halt: one.is, ...one.also });
   await open(page);
-  await expect(rests(page, 'home').locator('p')).toHaveText(one.says);
-  await expect(home(page).locator('.you > .soft').first()).toHaveText(one.needs ? 'The team rests.' : 'Nothing waits for you. The team rests.');
+  await expect(rests(page, 'home-page').locator('p')).toHaveText(one.says);
   await expect(kept(page).getByTestId('rests').locator('p')).toHaveText(one.says);
   await expect(kept(page).getByRole('button')).toHaveText(one.does ?? CONTINUE);
-  await rests(page, 'home').getByRole('button', { name: one.does ?? CONTINUE }).click();
+  await rests(page, 'home-page').getByRole('button', { name: one.does ?? CONTINUE }).click();
   if (one.does) await expect(page.getByTestId('money-line').getByRole('spinbutton'), 'the sum is asked over the page').toBeFocused();
   else { await expect(page.getByRole('dialog')).toBeVisible(); await page.keyboard.press('Escape'); }
-  await go(page, 'Team');
+  await go(page, 'Team'); await tab(page, 'Agents').click();
   await expect(row(page, 'shop-lead').locator('.now')).toContainText(one.says);
   await expect(row(page, 'shop-lead').getByRole('button', { name: one.does ?? CONTINUE })).toBeVisible();
   await show(page, 'State');
-  await expect(rests(page, 'project-page').locator('p')).toHaveText(one.says);
+  await expect(rests(page, 'home-page').locator('p')).toHaveText(one.says);
 });
 
 test('those who rest for one reason stand in one sentence, and Team has a way on for each', async ({ page }) => {
   api.sessions.push(...['ada', 'ben'].map((name) => agent(name, { team: 'shop', halt: DAY })), agent('cem', { team: 'shop', halt: { kind: 'money', of: 'shop-lead', most: 2 } }));
   await open(page);
-  await expect(rests(page, 'home').locator('p')).toHaveText([
+  await expect(rests(page, 'home-page').locator('p')).toHaveText([
     'The daily limit of Open models is used up, so Tech Lead, ada and ben rest until tomorrow, 04:00. They go on by themselves then.',
     'The money of Tech Lead is used up, so cem waits. It goes on when you give more.',
   ]);
-  await rests(page, 'home').getByRole('link', { name: 'Choose other models' }).click();
+  await rests(page, 'home-page').getByRole('link', { name: 'Choose other models' }).click();
   await expect(row(page, 'ada').getByRole('button', { name: CONTINUE })).toBeVisible();
   await expect(row(page, 'ben').getByRole('button', { name: CONTINUE })).toBeVisible();
   api.sessions.push(...['dan', 'eve'].map((name) => agent(name, { team: 'shop', halt: DAY })));
   await go(page, 'Home');
-  await expect(rests(page, 'home').first().locator('p')).toContainText('so Tech Lead, ada and 3 more rest until', SOON);
+  await expect(rests(page, 'home-page').first().locator('p')).toContainText('so Tech Lead, ada and 3 more rest until', SOON);
 });
 
 test('a helper rests, and the others go on', async ({ page }) => {
@@ -209,14 +203,12 @@ test('a helper rests, and the others go on', async ({ page }) => {
   api.sessions.push(agent('ben', { team: 'shop', halt: DAY }));
   api.home.shop = { work: [WORKS] };
   await open(page);
-  await expect(home(page)).toContainText('Nothing waits for you. The team goes on.');
-  await expect(rests(page, 'home').locator('p')).toHaveText(THE_DAY.replace('Tech Lead', 'ben'));
+  await expect(rests(page, 'home-page').locator('p')).toHaveText(THE_DAY.replace('Tech Lead', 'ben'));
   await expect(talk(page).getByTestId('at-work'), 'the lead works on what it was told').toBeVisible();
   await expect(kept(page)).toHaveCount(0);
   api.sessions[1].halt = { kind: 'sign_in' };
   api.news();
-  await expect(rests(page, 'home').locator('p')).toHaveText('The sign-in of ben has ended. It goes on after a new one.', SOON);
-  await expect(home(page), 'something does wait for them').not.toContainText('Nothing waits for you');
+  await expect(rests(page, 'home-page').locator('p')).toHaveText('The sign-in of ben has ended. It goes on after a new one.', SOON);
 });
 
 test('after its last word the conversation says why nothing comes, and nothing is kept', async ({ page }) => {
@@ -233,6 +225,6 @@ test('after its last word the conversation says why nothing comes, and nothing i
 
 test('at an earlier moment nobody rests: that is of now', async ({ page }) => {
   await open(page, { to: `?project=shop&at=${new Date(NOW - 36e5).toISOString()}#/state` });
-  await expect(state(page)).toBeVisible();
-  await expect(rests(page, 'project-page')).toHaveCount(0);
+  await expect(page.getByTestId('numbers')).toBeVisible();
+  await expect(rests(page, 'home-page')).toHaveCount(0);
 });

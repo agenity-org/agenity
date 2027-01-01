@@ -6,13 +6,17 @@
 <script>
   import { onMount } from 'svelte';
   import Button from '../../parts/Button.svelte';
+  import Fold from '../../parts/Fold.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { to } from '../../lib/here.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
+  let { open = false } = $props(); // a link leads to what a box may use
   const t = w.checks;
+  let size = $state(false), reach = $state(false);
+  $effect(() => { if (open) size = true; });
   let is = $state(null); // what the daemon says
   let error = $state('');
   let says = $state({}); // { of, text, bad }: at what the person has just changed
@@ -85,7 +89,7 @@
   </div>
 {/snippet}
 
-<h2>{t.settings}</h2>
+<h2 id="places-checks">{t.settings}</h2>
 <p class="lede">{t.lede}</p>
 {#if error}<Trouble title={t.notShown} why={error} onagain={load} />
 {:else if !is}<Waiting what={t.what} />
@@ -107,14 +111,13 @@
       </div>
     {/if}
     {@render said('at')}
-    <p class="onward"><Button href={to('settings', 'clusters')}>{places.length > 1 ? t.another : t.first}</Button></p>
+    <p class="onward"><Button href={to('places', 'all', 'clusters')}>{places.length > 1 ? t.another : t.first}</Button></p>
   </section>
   {#if is.where.minutes}
     {#if !box}
       <section class="fields">{@render field('minutes', t.minutes, 1, t.minutesSay)}</section>
     {:else if is.where.memory_mib}
-      <section aria-labelledby="checks-size">
-        <h3 id="checks-size">{t.size}</h3>
+      <Fold title={t.size} says={t.sizeNow(is.where.cores, Math.round(is.where.memory_mib / GB), is.where.minutes, is.where.at_once)} open={size} onopen={(on) => (size = on)}>
         <p>{t.sizes}</p>
         <div class="fields">
           {@render field('minutes', t.minutes, 1, t.minutesSay)}
@@ -125,12 +128,11 @@
           {@render field('tries', t.triesAtOnce, 1, t.triesAtOnceSays)}
         </div>
         {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes || mine.cores || mine.tries}<Button onclick={() => save('memory_mib', () => ({ memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0, cores: 0, tries: 0 }))}>{t.choose}</Button>{/if}
-      </section>
+      </Fold>
     {/if}
   {/if}
   {#if box}
-    <section aria-labelledby="checks-hosts">
-      <h3 id="checks-hosts">{t.hosts}</h3>
+    <Fold title={t.hosts} says={t.hostsNow((is.usual_hosts || []).length + hosts.length + Object.values(hostsOf).flat().length)} open={reach} onopen={(on) => (reach = on)}>
       <p>{t.hostsSay}</p>
       <ul class="usual">{#each is.usual_hosts || [] as h (h)}<li>{h}</li>{/each}</ul>
       {#if hosts.length}
@@ -150,12 +152,13 @@
         <div><input id="checks-host" bind:value={host} placeholder="registry.example.org" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="checks-hosts-says" /><Button type="submit">{t.addIt}</Button></div>
         {@render said('hosts', t.addSays)}
       </form>
-    </section>
+    </Fold>
   {/if}
 {/if}
 
 <style>
-  section { max-width: 40rem; margin-bottom: var(--s5); }
+  section, :global(#places-checks ~ .fold) { max-width: 40rem; margin-bottom: var(--s5); }
+  :global(#places-checks ~ .fold + .fold) { margin-top: calc(-1 * var(--s5)); }
   h3 { margin: 0 0 var(--s2); font-size: 1rem; }
   h4 { margin: var(--s3) 0 var(--s1); font-size: var(--small); }
   .says { margin-top: var(--s1); color: var(--soft); font-size: var(--small); }
@@ -171,7 +174,7 @@
   .bad { color: var(--red); }
   .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--s4); margin: var(--s3) 0; }
   label { display: block; margin-bottom: var(--s1); font-weight: var(--w-strong); }
-  input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: 1px solid var(--edge); background: var(--ground); color: var(--ink); font-size: max(16px, 1em); }
+  input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: 1px solid var(--edge); border-radius: var(--round-s); background: var(--ground); color: var(--ink); font-size: max(16px, 1em); }
   input::placeholder { color: var(--soft); opacity: 1; }
   .fields input { width: 7rem; }
   ul { list-style: none; margin: 0; padding: 0; overflow-wrap: anywhere; }

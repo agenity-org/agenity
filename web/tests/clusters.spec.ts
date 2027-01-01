@@ -1,7 +1,7 @@
 // The clusters somewhere else that call this Agenity: one command for a new one, how its line is, and away with one.
 import { expect, test, type Page } from '@playwright/test';
 import { agent, inCluster, standIn, type StandIn } from './stand-in';
-import { openSettings, settings } from './page';
+import { tells } from './page';
 import { paleTexts } from './contrast';
 
 let api: StandIn;
@@ -14,8 +14,8 @@ test.afterEach(() => api.close());
 async function opened(page: Page, theme = 'light') {
   await page.addInitScript((theme) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', theme); }, theme);
   await page.goto(api.url + '/app/');
-  await openSettings(page, 'Clusters');
-  return settings(page);
+  await tells(page, 'Clusters');
+  return page.getByRole('region', { name: 'Clusters', exact: true });
 }
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -36,9 +36,9 @@ for (const theme of ['light', 'dark']) {
       await expect(it.getByTestId('cluster-command')).toContainText('--set-string home.line=');
       await page.mouse.move(0, 0); // a button under the mouse has a colour of its own for a moment
       await page.waitForTimeout(400);
-      expect(await paleTexts(page, '.settings-body')).toEqual([]);
-      expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
-      for (const one of await it.locator('.settings-body :is(a, button, input):visible').all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+      expect(await paleTexts(page, '#content')).toEqual([]);
+      expect(await page.evaluate(() => document.querySelector('#content')!.scrollWidth - document.querySelector('#content')!.clientWidth)).toBeLessThanOrEqual(0);
+      for (const one of await it.locator(':is(a, button, input):visible').all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       await page.screenshot({ path: info.outputPath(`clusters-${name}-${theme}.png`) });
       await it.getByLabel('The name that you give it').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`clusters-list-${name}-${theme}.png`) });
@@ -60,7 +60,7 @@ test('one command connects a cluster, and the page says so by itself', async ({ 
   await command.getByRole('button', { name: 'Copy the command' }).click();
   await expect(it.getByRole('status')).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^helm upgrade --install agenity-c-9 https:\/\/agenity\.example\.org\/building\/agenity-[\d.]+\.tgz --namespace agenity --create-namespace --reset-then-reuse-values --set-string home\.line=[\w-]+$/);
-  await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until \d\d:\d\d\./);
+  await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until (\w+ \d+ \w+, )?\d\d:\d\d\./); // with the day when that is tomorrow
   Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0), awaited: false });
   await expect(it.getByRole('status')).toHaveText('Cellar is connected.');
   await expect(it.getByRole('link', { name: 'Choose where the checks run' })).toHaveCount(1);
@@ -101,8 +101,8 @@ for (const [theme, width] of [['light', 390], ['dark', 720]] as const) {
     for (const one of ['--set elsewhere.kubernetes.admissionPolicy=false', '--set-string home.proxy=http://proxy.example.org:3128', '--set-file home.ca=ca.pem',
       'Copy ghcr.io/agenity-org/agenity:v0.36.0 and ghcr.io/agenity-org/agenity-agent:v0.36.0 there', 'kubectl --namespace agenity logs deployment/agenity-c-9-pods']) await expect(all).toContainText(one);
     await page.waitForTimeout(400);
-    expect(await paleTexts(page, '.settings-body')).toEqual([]);
-    expect(await page.evaluate(() => document.querySelector('.settings-body')!.scrollWidth - document.querySelector('.settings-body')!.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await paleTexts(page, '#content')).toEqual([]);
+    expect(await page.evaluate(() => document.querySelector('#content')!.scrollWidth - document.querySelector('#content')!.clientWidth)).toBeLessThanOrEqual(0);
     await all.scrollIntoViewIfNeeded();
     await all.evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await page.screenshot({ path: info.outputPath(`clusters-hurdles-${width}-${theme}.png`) });
@@ -131,7 +131,7 @@ test('an address that Agenity itself does not reach stands beside the command', 
   await it.getByRole('button', { name: 'Get the command' }).click();
   await expect(it.getByTestId('cluster-unseen')).toContainText('So it has not seen whether a cluster does.');
   await expect(it.getByTestId('cluster-command')).toContainText('home.line=');
-  expect(await paleTexts(page, '.settings-body')).toEqual([]);
+  expect(await paleTexts(page, '#content')).toEqual([]);
   await page.screenshot({ path: info.outputPath('clusters-unseen-390-dark.png') });
 });
 
@@ -162,7 +162,7 @@ test('the one that runs the checks says so, and what comes of it when it goes', 
   await it.getByRole('button', { name: 'Take Our building out' }).click();
   await expect(it).toContainText('The checks wait from then on, until you choose another place for them.');
   await it.getByRole('link', { name: 'Choose where the checks run' }).click();
-  await expect(it.getByRole('radio', { name: /Our building/ })).toBeChecked();
+  await expect(page.getByRole('region', { name: 'Checks', exact: true }).getByRole('radio', { name: /Our building/ })).toBeChecked();
 });
 
 test('what the daemon does not take is said at the field, and what is typed stays', async ({ page }) => {

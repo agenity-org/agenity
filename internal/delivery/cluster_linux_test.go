@@ -123,7 +123,11 @@ func TestEachRoundHasAPodOfItsOwn(t *testing.T) {
 
 // What a change does to be believed, in a Pod.
 func TestNobodyBelievesTheChangeInACluster(t *testing.T) {
-	nobodyBelieves(t, func(b *bench) engine { return b.inCluster() })
+	nobodyBelieves(t, func(b *bench) engine { return b.inCluster() }, false)
+}
+
+func TestNobodyBelievesTheSetupInACluster(t *testing.T) {
+	nobodyBelieves(t, func(b *bench) engine { return b.inCluster() }, true)
 }
 
 // The code of a change looks for a key of the cluster.
@@ -288,6 +292,10 @@ func (b *bench) hurry() {
 	}
 }
 
+// soonTired is a patience that a test can wait for. A box that runs has no longer than that to call, and with the race
+// check, or beside much else, its program has needed more than 300 ms to begin.
+const soonTired = 4 * time.Second
+
 // Until its box calls nothing of a change has run. So whatever the cluster does until then, and however
 // often, is no fault of the change, uses up no try and lets nobody close the ticket.
 func TestWhatAClusterDoesBeforeTheChecksBegin(t *testing.T) {
@@ -305,7 +313,9 @@ func TestWhatAClusterDoesBeforeTheChecksBegin(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
 			cluster := b.inCluster()
-			b.site.Patience = 300 * time.Millisecond
+			if c.then == nil { // the others wait for what happens, and for no time
+				b.site.Patience = soonTired
+			}
 			cluster.Hold(c.hold)
 			b.run()
 			commit := b.push("feat/x", "x (#7)", nil)
@@ -370,14 +380,14 @@ func TestALongWaitInAClusterIsHeard(t *testing.T) {
 func TestARoundWaitsForASlowImage(t *testing.T) {
 	b := newBench(t)
 	c := b.inCluster()
-	b.site.Patience = 300 * time.Millisecond
+	b.site.Patience = soonTired
 	c.Hold(podstest.SlowImage)
 	b.run()
 	commit := b.push("feat/x", "x (#7)", nil)
 	b.until(commit, func(r Round) bool {
 		return r.Waiting != nil && r.Waiting.Why == "The computer of the cluster fetches the image of the box."
 	})
-	time.Sleep(5 * b.site.Patience)
+	time.Sleep(soonTired + time.Second)
 	c.Hold(nil)
 	if one := b.ends(commit, Green); one.Tries != 1 || len(c.Made()) != 1 {
 		t.Errorf("%d Pods for %+v", len(c.Made()), one)

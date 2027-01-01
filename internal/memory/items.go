@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -34,7 +36,11 @@ func ItemAddress(id string) string { return Address{Kind: Own, Name: id}.Now() }
 func (k *Keeper) Learn(ctx context.Context, project string, items ...Item) error {
 	var sources []persistence.MemorySource
 	for _, i := range items {
-		sources = append(sources, itemSource(i))
+		s, err := itemSource(ctx, i)
+		if err != nil {
+			return err
+		}
+		sources = append(sources, s)
 	}
 	return k.o.Store.Put(ctx, project, sources)
 }
@@ -55,19 +61,47 @@ func Readable(name string, size int64) bool {
 	return size <= int64(mostOf(name)) && (formatOf(name) != nil || slices.Contains(textEndings, strings.ToLower(path.Ext(name))))
 }
 
-// HasSecret says whether a file that somebody wants to keep gives a secret away, as far as it can be read.
-func HasSecret(name string, content []byte) bool {
+// HasSecret says whether a file that somebody wants to keep gives a secret away, as far as it can be read. When nobody could look, it has one.
+func HasSecret(ctx context.Context, name string, content []byte) bool {
 	if !Readable(name, int64(len(content))) {
 		return false
 	}
-	r, text, err := read(name, content)
+	r, text, err := read(ctx, name, content, nil)
+	if _, its := whyNot(err); err != nil && !its {
+		return true
+	}
 	if formatOf(name) == nil {
 		return credential.Written(text)
 	}
 	return err == nil && (credential.Written(r.title) || slices.ContainsFunc(r.pieces, func(p piece) bool { return credential.Written(p.head) || credential.Written(p.body) }))
 }
 
-func itemSource(i Item) persistence.MemorySource {
+// TextOf is a file as text that one can read line by line: a text as it is, a document with its headings. is says whether
+// it has one at all.
+func TextOf(ctx context.Context, name string, content []byte) (text string, is bool) {
+	if formatOf(name) == nil {
+		return clean(string(content)), utf8.Valid(content) && !bytes.Contains(content, []byte{0})
+	}
+	if len(content) > mostOf(name) {
+		return "", false
+	}
+	r, _, err := read(ctx, name, content, nil)
+	if err != nil {
+		return "", false
+	}
+	var b strings.Builder
+	head := ""
+	for _, p := range r.pieces {
+		if p.head != head {
+			head = p.head
+			b.WriteString("## " + strings.Join(strings.Fields(head), " ") + "\n\n")
+		}
+		b.WriteString(p.body + "\n\n")
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n", true
+}
+
+func itemSource(ctx context.Context, i Item) (s persistence.MemorySource, err error) {
 	text := strings.TrimSpace(clean(i.Text))
 	whole, called, named := []string{text}, "", ""
 	_, pieces := markdown(text)
@@ -76,7 +110,10 @@ func itemSource(i Item) persistence.MemorySource {
 	}
 	for n, f := range i.Files {
 		name := clean(f.Name)
-		r, in, _ := read(name, []byte(f.Text)) // one that is broken is found by its name
+		r, in, err := read(ctx, name, []byte(f.Text), nil)
+		if _, its := whyNot(err); err != nil && !its { // one that is broken is found by its name
+			return s, err
+		}
 		parts := r.pieces
 		called, named = cmp.Or(called, r.title), cmp.Or(named, name)
 		whole = append(whole, name, in)
@@ -90,11 +127,11 @@ func itemSource(i Item) persistence.MemorySource {
 		}
 	}
 	first, _, _ := strings.Cut(text, "\n")
-	s := source(Project{}, Address{Kind: Own, Name: i.ID}, i.Kind, cmp.Or(called, first, named, i.ID), "", strings.Join(whole, "\n\n"), pieces, i.Changed, time.Now(), i.Readers)
+	s = source(Project{}, Address{Kind: Own, Name: i.ID}, i.Kind, cmp.Or(called, first, named, i.ID), "", strings.Join(whole, "\n\n"), pieces, i.Changed, time.Now(), i.Readers)
 	// What it names lies in a project, and this index has none.
 	s.Relations = nil
 	if i.Message != "" {
 		s.Relations = []persistence.MemoryRelation{{Kind: Shown, Quote: short(plain(first), mostQuote), Target: Address{Kind: Message, Name: i.Message}.Now(), MadeBy: "agenity", State: Checked}}
 	}
-	return s
+	return s, nil
 }

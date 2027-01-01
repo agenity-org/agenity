@@ -236,6 +236,7 @@ func (r *Runtime) answersInstead() {
 		t.mu.Unlock()
 		return
 	}
+	t.only = nil // it knows nothing of the turn before
 	heard, ask := t.nextTurnLocked(projects), t.hooks.Instead
 	told, whose, answers := t.instead.told || chosen, t.nowLocked(), t.speaksWithLocked()
 	t.instead.answers, t.instead.missed, t.instead.on = true, true, s
@@ -356,6 +357,6 @@ func (r *Runtime) programCould(by Order) (program, model string, ok bool) {
 		return "", "", false
 	}
 	program, model = r.shown(Choice{program, model}, by)
-	mine := slices.DeleteFunc(forOrder(r.rooms(time.Now()), by), func(s room) bool { return s.maker != "" })
+	mine := slices.DeleteFunc(r.forOrder(r.rooms(time.Now()), by), func(s room) bool { return s.maker != "" })
 	return program, model, len(mine) == 0 || slices.ContainsFunc(mine, func(s room) bool { return s.works && !s.closed })
 }

@@ -40,6 +40,18 @@ type Elsewhere struct {
 	Since   time.Time `json:"since"`
 }
 
+// TicketOf is a ticket as it was read last, and false when nobody has read it.
+func (s *Scribe) TicketOf(repo string, number int) (Issue, bool) {
+	if s == nil || repo == "" || number == 0 {
+		return Issue{}, false
+	}
+	k := s.of(runtime.RepoAddress(repo))
+	k.book.Lock()
+	defer k.book.Unlock()
+	is, known := k.tickets[number]
+	return is, known
+}
+
 // TitleOf is the title of a ticket as it was read last, "" when nobody has read it.
 func (s *Scribe) TitleOf(repo string, number int) string {
 	if s == nil || repo == "" || number == 0 {
@@ -49,4 +61,30 @@ func (s *Scribe) TitleOf(repo string, number int) string {
 	k.book.Lock()
 	defer k.book.Unlock()
 	return k.tickets[number].Title
+}
+
+// Titles are the titles of all tickets of a repository as they were read last (docs/adr/0069). Nobody waits for its server: when
+// nothing of it was read yet, it is asked now, and the next one who asks has them.
+func (s *Scribe) Titles(repo string) map[int]string {
+	if s == nil || repo == "" {
+		return nil
+	}
+	project := runtime.RepoAddress(repo)
+	k := s.of(project)
+	k.book.Lock()
+	titles, never := make(map[int]string, len(k.tickets)), k.asOf.IsZero() && k.said == ""
+	for n, is := range k.tickets {
+		titles[n] = is.Title
+	}
+	k.book.Unlock()
+	if s.mu.Lock(); never && time.Since(k.asked) > fresh {
+		done := make(chan struct{})
+		k.asked, k.answers = time.Now(), done // as in Known: a page that comes meanwhile can wait for it
+		go func() {
+			defer close(done)
+			_ = s.readNow(project)
+		}()
+	}
+	s.mu.Unlock()
+	return titles
 }

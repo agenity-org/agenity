@@ -14,8 +14,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -78,7 +82,12 @@ type chatRow struct {
 	NotNoted bool          `json:"not_noted,omitempty"` // something of it looks like a password or a key, and nobody notes one
 	First    *foryou.First `json:"at_once,omitempty"`   // what the person read at once, because the agent was at work
 
+	// Apart: it stands in the Inbox alone. The page leaves it out, and the phone shows it as long as it has no Inbox of its own (docs/adr/0065).
+	Apart bool `json:"apart,omitempty"`
+
 	passed bool // Agenity passed it on, with words of its own behind those of the person
+	// private is who else reads it when it has words of documents that not everybody may open, else "".
+	private string
 }
 
 func (s *Server) chatRoutes(mux router) {
@@ -98,8 +107,9 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 		// git: a link to the built-in Git server leads a person nowhere, so the page opens the same thing itself.
 		all := s.chatList(r.Context())
 		// for_you is the number of the page, of the phone and of the icon: the questions that are open, and nothing else.
-		writeJSON(w, http.StatusOK, map[string]any{"chats": all, "git": s.rt.BuiltInGit(), "talks": s.talks.of(s.who(r.Context())),
-			"for_you": len(s.waiting(r.Context(), foryou.Question, nil)), "to_look_at": len(s.waiting(r.Context(), foryou.Look, nil))})
+		counts := s.countsInbox(r.Context(), s.inboxOf(r.Context()), time.Now())
+		writeJSON(w, http.StatusOK, map[string]any{"inbox": counts, "chats": all, "git": s.rt.BuiltInGit(), "talks": s.talks.of(s.who(r.Context())),
+			"approvals": s.approvals(r.Context(), nil), "for_you": len(s.waiting(r.Context(), foryou.Question, nil)), "to_look_at": len(s.waiting(r.Context(), foryou.Look, nil))})
 	}
 }
 
@@ -123,6 +133,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 	for _, q := range s.waiting(ctx, foryou.Question, nil) {
 		asks[q.From] = append(asks[q.From], q)
 	}
+	calls, inbox, apart := s.calls(ctx), s.saidInInbox(ctx), s.rt.ForYou().Apart()
 	for _, name := range names {
 		is, known := s.chatPartner(ctx, name)
 		if !known {
@@ -147,29 +158,19 @@ func (s *Server) chatList(ctx context.Context) []chat {
 		}
 		c.Needs = needs[name]
 		seen := read.until(s.rt.StateDir(), name)
-		for _, m := range s.linked(ctx, chatWith(rows, name, c.Lead)) {
-			if ofTheProgram(m) {
+		for _, m := range s.linked(ctx, chatWith(rows, name, c.Lead), apart) {
+			if ofTheProgram(m) || m.Apart {
 				continue
 			}
 			c.Last = &lastSaid{m.ByPerson, beginning(m.Body), m.At, m.Kind, m.By}
 			if m.ByPerson || !m.At.After(seen) {
 				continue
 			}
-			if isRead(m.Kind) || c.Itself {
+			if (isRead(m.Kind) || c.Itself) && !inbox[m.ID] {
 				c.Unread++
 			}
-			if !c.Through && s.answersThem(m, c.Itself) { // else Agenity itself says it, in its own chat
-				c.Calls = &calling{Text: beginning(m.Body), At: m.At}
-			}
 		}
-		for _, q := range c.Open {
-			if q.With != "" { // the one before it on its card has called them
-				continue
-			}
-			if c.Calls == nil || !q.Asked.Before(c.Calls.At) {
-				c.Calls = &calling{beginning(q.Text), q.Asked, true, q.Choices}
-			}
-		}
+		c.Calls = calls[name]
 		all = append(all, c)
 	}
 	slices.SortStableFunc(all, func(a, b chat) int {
@@ -205,7 +206,7 @@ func (s *Server) chatRows(ctx context.Context, name, team string) []chatRow {
 
 func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) []chatRow {
 	rows := s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks)
-	all := s.noted(ctx, s.linked(ctx, chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name)))
+	all := s.noted(ctx, s.linked(ctx, chatWith(rows, name, team != "" && s.resolveTeamLead(team) == name), s.rt.ForYou().Apart()))
 	if _, since := s.rt.Ended(name); !since.IsZero() {
 		for i := range all {
 			all[i].Later = all[i].Missed && !all[i].At.Before(since)
@@ -214,11 +215,14 @@ func (s *Server) chatRowsOf(ctx context.Context, name, team string, tasks sent) 
 	return all
 }
 
-// chatPartner is what an agent is with which the person can talk. Agenity itself is there also when
-// it does not run now, and each person has their own conversation with it.
+// chatPartner is what an agent is with which the person can talk, one in a project that they are in. Agenity itself is there also
+// when it does not run now, and each person has their own conversation with it.
 func (s *Server) chatPartner(ctx context.Context, name string) (runtime.Standing, bool) {
 	if name == runtime.Itself && s.rt.HasItself() {
 		return runtime.Standing{Team: runtime.ItselfTeam(s.who(ctx))}, true
+	}
+	if !s.seesAgent(ctx, name) {
+		return runtime.Standing{}, false
 	}
 	return s.rt.Standing(name)
 }
@@ -295,15 +299,22 @@ func (s *Server) writes(ctx context.Context, id, name, team, body string, answer
 	busy := s.isBusy(name)
 	ch, err := channelOfAnswer(ctx, s.rt, s.ChannelStore, team)
 	var said map[string]any
+	asks := len(ended) == 0 && runtime.IsQuestion(body)
 	if err == nil {
+		if id = cmp.Or(id, uuid.NewString()); asks { // before the message, for the answer can come at once
+			s.rt.HasAsked(s.who(ctx), name, id, body)
+		}
+		for _, q := range ended {
+			s.rt.ForYou().GoesTo(id, q.ID)
+		}
 		said, err = s.postTo(ctx, id, ch, team, "operator", body, name, private)
 	}
-	id, _ = said["id"].(string)
 	s.belongs(id, ended, err)
 	if err != nil {
+		s.rt.ForYou().Forgets(id)
 		return nil, fmt.Errorf("to %s: %w", name, err)
 	}
-	if busy && len(ended) == 0 && runtime.IsQuestion(body) {
+	if busy && asks {
 		go s.answersFirst(ctx, name, id, body)
 	}
 	return map[string]any{"id": said["id"], "at": said["created_at"], "missed": len(said["delivered"].([]string)) == 0, "stopped": s.rt.IsStopped(name), "answered": answered}, nil
@@ -326,7 +337,10 @@ func (s *Server) chatRead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.NotKept(err)})
 		return
 	}
-	if moved && s.transcripts != nil {
+	person := s.who(r.Context()) // an answer that they read there is read
+	if read := s.rt.ForYou().Read(person, time.Now(), func(i foryou.Item) bool {
+		return inboxKind(i) == foryou.Answer && (i.Kind == foryou.Answer || !i.Open()) && i.Person == person && !i.Asked.After(a.At) && s.asItIsNow(i).From == name
+	}); (moved || read) && s.transcripts != nil {
 		s.transcripts.notify(allTeams)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -402,6 +416,9 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 		if row.Kind == theirs {
 			m.Kind = theirs
 		}
+		if _, only := a2a.WhoReads(row.private); only {
+			m.private = row.private
+		}
 		out = append(out, m)
 	}
 	return out
@@ -409,25 +426,26 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 
 // linked adds what the daemon knows about the messages of a chat: which one answers which, and what
 // became of a question. The first answer to a message is for whoever has written it, and an item for whom it is.
-func (s *Server) linked(ctx context.Context, all []chatRow) []chatRow {
+func (s *Server) linked(ctx context.Context, all []chatRow, apart map[string]bool) []chatRow {
 	list, there := s.rt.ForYou(), map[string]bool{}
 	for _, m := range all {
 		there[strings.TrimPrefix(m.ID, "alert:")] = true
 	}
 	for i := range all {
 		id := strings.TrimPrefix(all[i].ID, "alert:")
+		all[i].Apart = apart[id]
 		if all[i].Answers = list.To(id); all[i].Kind == theirs {
 			continue
 		}
 		if all[i].ByPerson && all[i].By == "" {
 			all[i].First = list.First(id)
 		}
-		if is, known := list.One(id); known && s.isFor(ctx, is) {
+		if is, known := s.oneFor(ctx, id); known {
 			is = s.asItIsNow(is)
 			all[i].Item = &is
 			if is.Proof {
 				for _, q := range list.All(func(q foryou.Item) bool { return q.With == is.ID && !there[q.ID] && s.isFor(ctx, q) }) {
-					all[i].More = append(all[i].More, s.asItIsNow(q))
+					all[i].More = append(all[i].More, s.asRead(ctx, s.asItIsNow(q)))
 				}
 			}
 		}
@@ -447,11 +465,11 @@ func beginning(text string) string {
 	return text
 }
 
-// readMarks is until when a person has read what each agent wrote. It lies in one small file.
+// readMarks is until when a person has read what each agent wrote. It lies in one small file, which goes with the human, see ReadGoesWith.
 type readMarks struct {
 	mu    sync.Mutex
 	of    string // the person, "" for the first one, who has the file of the versions before
-	known bool
+	known int64  // which move of the files it has seen, 0 for none
 	kept  struct {
 		Since time.Time            `json:"since"` // nothing from before is new
 		Until map[string]time.Time `json:"until"`
@@ -460,11 +478,27 @@ type readMarks struct {
 
 const readFile = "chats-read.json"
 
-func (m *readMarks) file(dir string) string {
-	if m.of == "" {
+func (m *readMarks) file(dir string) string { return readFileOf(dir, m.of) }
+
+func readFileOf(dir, person string) string {
+	if person == "" {
 		return filepath.Join(dir, readFile)
 	}
-	return filepath.Join(dir, "chats-read-"+m.of+".json")
+	return filepath.Join(dir, "chats-read-"+person+".json")
+}
+
+// readMoves counts how often such a file has got another name.
+var readMoves atomic.Int64
+
+// ReadGoesWith is for when somebody else becomes the first person: what they have read goes with each of the two. from and to are how
+// that human was called and is now, "" for the first person.
+func ReadGoesWith(dir, from, to string) error {
+	err := os.Rename(readFileOf(dir, from), readFileOf(dir, to))
+	readMoves.Add(1)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // they have not read anything yet, or it was done before
+	}
+	return err
 }
 
 // readBy are the marks of one person. What was there before they came is not new.
@@ -545,10 +579,11 @@ func (m *readMarks) saveLocked(dir string) error {
 }
 
 func (m *readMarks) loadLocked(dir string) {
-	if m.known {
+	moves := readMoves.Load() + 1
+	if m.known == moves {
 		return
 	}
-	m.known = true
+	m.known, m.kept.Since, m.kept.Until = moves, time.Time{}, nil
 	b, err := os.ReadFile(m.file(dir))
 	if err == nil {
 		err = json.Unmarshal(b, &m.kept)

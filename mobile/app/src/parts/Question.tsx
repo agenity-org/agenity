@@ -7,7 +7,7 @@
 //   past    it waited at a moment that is over: it can only be read
 import { useState } from 'react';
 import { View } from 'react-native';
-import t from '../../../../web/src/words/home.js';
+import t from '../words/home.js';
 import { answerIt, type Item } from '../home';
 import { On, SPACE, styles } from '../theme';
 import { Button } from './Button';

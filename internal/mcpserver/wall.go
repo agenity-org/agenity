@@ -8,8 +8,10 @@ import (
 
 // The wall between projects (runtime.Reach, docs/adr/0014): what the tools that name another
 // agent or a team name it for. refusal asks it for every call of an agent. A tool that names
-// one and has no line here goes through the wall, and TestTheWallKnowsEveryTool says so.
-type named struct{ writes, sees, teams []string }
+// one and has no line here goes through the wall, and TestTheWallKnowsEveryTool says so. Each
+// is named under the permission that a tool needs (docs/adr/0062): writes for rights.OrderWork,
+// reads for rights.ReadHistory, sees and teams for rights.SeeProject.
+type named struct{ writes, reads, sees, teams []string }
 
 var wall = map[string]func(a asked) named{
 	"send_to_session": func(a asked) named { return named{writes: []string{a.Name}} },
@@ -26,7 +28,7 @@ var wall = map[string]func(a asked) named{
 	"join_team":       func(a asked) named { return named{writes: []string{a.Agent}, teams: []string{a.Team}} },
 	"leave_team":      func(a asked) named { return named{writes: []string{a.Agent}, teams: []string{a.Team}} },
 
-	"read_pane":        func(a asked) named { return named{sees: []string{a.Name}} },
+	"read_pane":        func(a asked) named { return named{reads: []string{a.Name}} },
 	"peer_status":      func(a asked) named { return named{sees: []string{a.Name}} },
 	"get_peer_card":    func(a asked) named { return named{sees: []string{a.Name}} },
 	"list_reviews":     func(a asked) named { return named{sees: []string{a.Target}} },
@@ -37,8 +39,8 @@ var wall = map[string]func(a asked) named{
 
 // reach is whom the caller may see and write to.
 func (s *Server) reach(w who) runtime.Reach {
-	if !w.agent {
-		return runtime.Everybody()
+	if !w.agent { // whoever has the token of the daemon
+		return s.rt.ReachOfPerson("")
 	}
 	return s.rt.ReachOf(w.Caller)
 }
@@ -51,7 +53,15 @@ func (s *Server) behindTheWall(tool string, a asked, w who) string {
 	}
 	of, reach := asks(a), s.reach(w)
 	for _, name := range of.writes {
-		if !reach.Writes(name) {
+		switch {
+		case reach.OnlyLooks(name):
+			return fmt.Sprintf("the person for whom you work looks at the project of %q, and orders no work there", name)
+		case !reach.Writes(name):
+			return fmt.Sprintf("%q works on another project", name)
+		}
+	}
+	for _, name := range of.reads {
+		if !reach.Reads(name) {
 			return fmt.Sprintf("%q works on another project", name)
 		}
 	}

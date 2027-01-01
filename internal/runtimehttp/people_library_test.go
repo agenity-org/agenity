@@ -46,9 +46,7 @@ func newLibrary(t *testing.T, how string) *theLibrary {
 	librarian.Memory, h.person.Scribe.Librarian = h.person.Memory, librarian
 	go librarian.Work(t.Context())
 	h.gives() // now with the memory and the tickets
-	b, _ := json.Marshal(map[string]any{"name": "dora", "agent": "sovereign-shell", "team": "shop", "roles": []string{"qa-engineer"}, "cwd": filepath.Join(h.repos, "a")})
-	answer(t, h.person, h.grace(), "POST", "/api/v1/sessions", string(b), 201, nil)
-	h.container()
+	h.starts(h.graceID, "shop", "dora", map[string]any{"roles": []string{"qa-engineer"}})
 	h.isRead()
 	return h
 }
@@ -317,7 +315,7 @@ func TestWhatIsPrivateStaysOutOfTheProject(t *testing.T) {
 	h.writes(h.ada(), "ann", "Sell gloves.")
 	h.rt.AsksPerson("ann", foryou.Item{Text: "Ticket 2: does it work?", Why: "Look.", Choices: []string{board.Works, board.WorksNot}, Ticket: 2, Repo: h.git.Repo(), Proof: true})
 	for _, q := range h.person.waiting(h.person.inNameOf(t.Context(), ""), foryou.Question, nil) {
-		h.person.toAgent(h.person.inNameOf(t.Context(), ""), "ann", h.person.answersTo(h.person.inNameOf(t.Context(), ""), q)+"\nIt looks good.") // the ticket is none to be proven
+		h.person.toAgent(h.person.inNameOf(t.Context(), ""), "", "ann", h.person.answersTo(h.person.inNameOf(t.Context(), ""), q)+"\nIt looks good.") // the ticket is none to be proven
 	}
 	for _, words := range []string{"Sell gloves.", "It looks good."} {
 		if got := heard(words); len(got) != 1 || strings.Contains(got[0], "Only Ada and you") {

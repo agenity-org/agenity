@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/board"
 	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/safety"
 )
@@ -27,6 +28,12 @@ func (s someRounds) Busy() checks.Busy {
 }
 
 func (someRounds) Open(string) bool { return false }
+
+func (someRounds) Stands(string) map[int]board.Held { return nil }
+
+func (someRounds) GoesOn(context.Context, string, string, string, bool, string, string) error {
+	return checks.ErrGoes
+}
 
 func (someRounds) Says(string, string, bool, string) error { return nil }
 
@@ -104,12 +111,11 @@ func TestAPersonSetsWhatACheckMayUse(t *testing.T) {
 	}
 }
 
-// Where others are let in too, they set how much a check may use. Only the first person says where the code
-// of all projects goes.
+// How much a check may use and where it runs holds for all projects: the first person says it.
 func TestWhoChoosesWhereTheChecksRun(t *testing.T) {
 	h := theTwo(t, "link")
 	h.person.Rounds = someRounds{t.TempDir()}
-	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"minutes":20}`, 200, nil)
+	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"minutes":20}`, 403, nil)
 	answer(t, h.person, h.grace(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 403, nil)
 	answer(t, h.person, h.ada(), "PUT", "/api/v1/rounds/settings", `{"at":"c-1","minutes":20}`, 200, nil)
 }

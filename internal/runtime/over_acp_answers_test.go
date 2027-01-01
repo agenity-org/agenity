@@ -352,11 +352,12 @@ func TestWordsBeforeALastCallAreTheAnswer(t *testing.T) {
 	h.chatHas("each once", "5 words", "7 words")
 }
 
-// Of an answer that is too long for the chat its beginning is there, and where the rest is.
+// Of an answer that is too long for the chat its beginning is there, and where the rest is. It comes as fast as its program can
+// say it: with a pause after each word the 9,000 pauses alone took ten of the twenty seconds that it has here.
 func TestAVeryLongAnswerBeginsAtItsBeginning(t *testing.T) {
 	h := newSpokenHouse(t)
 	o := h.bob()
-	h.writes("", "say 9000")
+	h.writes("", "quickly 9000")
 	until(t, "the answer is there", func() bool { return len(h.chat()) > 0 })
 	h.isDone(o)
 	body := h.kept[0].Body
@@ -434,8 +435,12 @@ func TestPastedLinesAreOneMessage(t *testing.T) {
 	for i := range 8 {
 		ok(t, h.r.TypesTo(o.sess, "", fmt.Appendf(nil, "think 1%d\r", i)))
 	}
-	until(t, "it has heard all", func() bool { return len(h.got("bob")) == 10 && !o.works() })
-	for i, m := range h.got("bob") {
+	// Whether the model has read what came into a turn that ended at once is open, and then it comes once more and says so.
+	first := func() []string {
+		return slices.DeleteFunc(h.got("bob"), func(m string) bool { return strings.Contains(m, "You may have had this message before") })
+	}
+	until(t, "it has heard all", func() bool { return len(first()) == 10 && !o.works() })
+	for i, m := range first() {
 		want := strings.ReplaceAll(lines, "\r", "\n")
 		if i > 1 {
 			want = fmt.Sprintf("think 1%d", i-2)

@@ -171,13 +171,20 @@ func (d *DB) Put(ctx context.Context, project string, sources []persistence.Memo
 				passages = append(passages, []any{id, set, nr, p.Place, p.Head, p.Body, strings.TrimSpace(setWord(set) + " " + p.Terms), p.Size})
 			}
 			for _, r := range s.Relations {
-				relations = append(relations, []any{id, set, r.Kind, r.Place, r.Quote, r.Target, r.TargetPlace, r.HoldsFrom, r.HoldsUntil, r.MadeBy, r.State})
+				relations = append(relations, []any{id, set, r.Kind, r.Place, r.Quote, r.Target, r.TargetPlace, r.HoldsFrom, r.HoldsUntil, r.MadeBy, r.State, r.Page})
 			}
 		}
 		if err := d.insert(ctx, tx, `INSERT INTO memory_passages (source, readers, nr, place, head, body, terms, size)`, passages, ""); err != nil {
 			return err
 		}
-		return d.insert(ctx, tx, `INSERT INTO memory_relations (source, readers, kind, place, quote, target, target_place, holds_from, holds_until, made_by, state)`, relations, "")
+		if err := d.insert(ctx, tx, `INSERT INTO memory_relations (source, readers, kind, place, quote, target, target_place, holds_from, holds_until, made_by, state, page)`, relations, ""); err != nil {
+			return err
+		}
+		addresses := make([]string, len(sources))
+		for i, s := range sources {
+			addresses[i] = s.Address
+		}
+		return d.waits(ctx, tx, project, addresses)
 	})
 }
 
@@ -192,7 +199,7 @@ func (d *DB) Remove(ctx context.Context, project string, addresses []string) err
 				return err
 			}
 		}
-		return nil
+		return d.waits(ctx, tx, project, addresses)
 	})
 }
 
@@ -311,6 +318,58 @@ func (d *DB) Reading(ctx context.Context, sets []int64, source int64) (reading [
 		return nil, d.fail("Reading", err)
 	}
 	return reading, nil
+}
+
+func (d *DB) PutScans(ctx context.Context, project string, pages []persistence.MemoryScan) error {
+	return d.step(ctx, "PutScans", func(tx *sql.Tx, _ change) error {
+		var waiting, read [][]any
+		for _, p := range pages {
+			if p.Reading == nil {
+				waiting = append(waiting, []any{project, p.Sum, p.Page, nil})
+			} else {
+				read = append(read, []any{project, p.Sum, p.Page, p.Reading})
+			}
+		}
+		const into = `INSERT INTO memory_scans (project, sum, page, reading)`
+		if err := d.insert(ctx, tx, into, waiting, ` ON CONFLICT (project, sum, page) DO NOTHING`); err != nil {
+			return err
+		}
+		return d.insert(ctx, tx, into, read, ` ON CONFLICT (project, sum, page) DO UPDATE SET reading = excluded.reading`)
+	})
+}
+
+func (d *DB) Scans(ctx context.Context, project, sum string) (pages []persistence.MemoryScan, err error) {
+	err = read(ctx, d.db, `SELECT page, reading FROM memory_scans WHERE project = $1 AND sum = $2 ORDER BY page`, args{project, sum}, func(scan func(...any) error) error {
+		p := persistence.MemoryScan{Sum: sum}
+		err := scan(&p.Page, &p.Reading)
+		pages = append(pages, p)
+		return err
+	})
+	if err != nil {
+		return nil, d.fail("Scans", err)
+	}
+	return pages, nil
+}
+
+func (d *DB) ScansOf(ctx context.Context, project string) (all []persistence.MemoryScans, err error) {
+	err = read(ctx, d.db, `SELECT sum, COUNT(*), COUNT(*) - COUNT(reading) FROM memory_scans WHERE project = $1 GROUP BY sum ORDER BY sum`, args{project}, func(scan func(...any) error) error {
+		var s persistence.MemoryScans
+		err := scan(&s.Sum, &s.Pages, &s.Waiting)
+		all = append(all, s)
+		return err
+	})
+	if err != nil {
+		return nil, d.fail("ScansOf", err)
+	}
+	return all, nil
+}
+
+func (d *DB) DropScans(ctx context.Context, project string) error {
+	_, err := d.db.ExecContext(ctx, `DELETE FROM memory_scans WHERE project = $1 AND sum NOT IN (SELECT sum FROM memory_sources WHERE project = $1)`, project)
+	if err != nil {
+		return d.fail("DropScans", err)
+	}
+	return nil
 }
 
 func (d *DB) Sources(ctx context.Context, sets []int64, q persistence.MemorySourceQuery) (found []persistence.MemorySource, err error) {
@@ -509,27 +568,30 @@ func (d *DB) Passages(ctx context.Context, sets, ids []int64, source int64) (fou
 func (d *DB) relations(sets []int64, q persistence.MemoryRelationQuery) (string, args) {
 	a := args{}
 	where := `readers IN ` + these(sets)
-	if len(q.Of) > 0 {
+	switch {
+	case len(q.IDs) > 0:
+		where += ` AND id IN ` + these(q.IDs)
+	case len(q.Of) > 0:
 		where += ` AND source IN ` + these(q.Of)
-	} else {
+	default:
 		where += ` AND target IN ` + d.in(&a, q.To)
 	}
 	if len(q.Kinds) > 0 {
 		where += ` AND kind IN ` + d.in(&a, q.Kinds)
 	}
 	return `WITH found AS MATERIALIZED (SELECT id FROM memory_relations WHERE ` + where + `)
-		SELECT r.id, r.source, s.address, r.kind, r.place, r.quote, r.target, r.target_place, r.holds_from, r.holds_until, r.made_by, r.state
+		SELECT r.id, r.source, s.address, r.kind, r.place, r.quote, r.target, r.target_place, r.holds_from, r.holds_until, r.made_by, r.state, r.page
 		FROM memory_relations r JOIN memory_sources s ON s.id = r.source WHERE r.id` + d.newest(&a, q.Limit) + ` ORDER BY r.id DESC`, a
 }
 
 func (d *DB) Relations(ctx context.Context, sets []int64, q persistence.MemoryRelationQuery) (found []persistence.MemoryRelation, err error) {
-	if len(sets) == 0 || len(q.Of) == 0 && len(q.To) == 0 {
+	if len(sets) == 0 || len(q.IDs) == 0 && len(q.Of) == 0 && len(q.To) == 0 {
 		return nil, nil
 	}
 	text, a := d.relations(sets, q)
 	err = read(ctx, d.db, text, a, func(scan func(...any) error) error {
 		var r persistence.MemoryRelation
-		err := scan(&r.ID, &r.Source, &r.From, &r.Kind, &r.Place, &r.Quote, &r.Target, &r.TargetPlace, &r.HoldsFrom, &r.HoldsUntil, &r.MadeBy, &r.State)
+		err := scan(&r.ID, &r.Source, &r.From, &r.Kind, &r.Place, &r.Quote, &r.Target, &r.TargetPlace, &r.HoldsFrom, &r.HoldsUntil, &r.MadeBy, &r.State, &r.Page)
 		found = append(found, r)
 		return err
 	})
@@ -537,6 +599,30 @@ func (d *DB) Relations(ctx context.Context, sets []int64, q persistence.MemoryRe
 		return nil, d.fail("Relations", err)
 	}
 	return found, nil
+}
+
+func (d *DB) Steps(ctx context.Context, sets []int64) (all []persistence.MemoryStep, err error) {
+	if len(sets) == 0 {
+		return nil, nil
+	}
+	err = read(ctx, d.db, `SELECT id, source, kind, target, made_by FROM memory_relations WHERE readers IN `+these(sets)+` ORDER BY id`, nil, func(scan func(...any) error) error {
+		var s persistence.MemoryStep
+		err := scan(&s.ID, &s.Source, &s.Kind, &s.Target, &s.MadeBy)
+		all = append(all, s)
+		return err
+	})
+	if err != nil {
+		return nil, d.fail("Steps", err)
+	}
+	return all, nil
+}
+
+func (d *DB) State(ctx context.Context, project string) (state int64, err error) {
+	err = d.db.QueryRowContext(ctx, `SELECT nr FROM memory_states WHERE project = $1`, project).Scan(&state)
+	if err != nil && err != sql.ErrNoRows {
+		return 0, d.fail("State", err)
+	}
+	return state, nil
 }
 
 func (d *DB) Origins(ctx context.Context, project string) (all []persistence.MemoryOrigin, err error) {

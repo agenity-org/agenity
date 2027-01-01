@@ -3,7 +3,6 @@ package runtimehttp
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/persistence"
 )
 
 // aLeadAsksFirst is a daemon in which ada leads the project shop, and bigger work waits for a yes.
@@ -141,6 +141,22 @@ func TestAPlanThatWaitsAsksThePerson(t *testing.T) {
 	}
 }
 
+// forgets lets nothing wait for anybody.
+func forgets(t *testing.T, inbox persistence.InboxRepository) {
+	t.Helper()
+	all, err := inbox.Items(t.Context())
+	if err != nil || len(all) == 0 {
+		t.Fatalf("nothing waits: %v", err)
+	}
+	var c persistence.InboxChange
+	for _, i := range all {
+		c.RemoveItems = append(c.RemoveItems, i.ID)
+	}
+	if err := inbox.Change(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A plan can wait since a version that asked nobody, or since the moment in which the daemon ended. Somebody hears of it all the same.
 func TestAPlanThatHasWaitedForLongAsksToo(t *testing.T) {
 	h := aLeadAsksFirst(t)
@@ -149,9 +165,7 @@ func TestAPlanThatHasWaitedForLongAsksToo(t *testing.T) {
 	h.comeBack()
 	h.thePlanAsked("after it", "I do it alone.")
 	h.rt.Shutdown(10 * time.Second)
-	if err := os.Remove(filepath.Join(h.state, "for-you.json")); err != nil {
-		t.Fatal(err)
-	}
+	forgets(t, h.store.Inbox())
 	h.comeBack()
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

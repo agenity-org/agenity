@@ -264,6 +264,7 @@ func (p *Phones) Invite(ctx context.Context) (link, id string, until time.Time, 
 		p.mu.Lock()
 		p.forgetLocked(func(o *phone) bool { return o == one })
 		p.mu.Unlock()
+		p.letSoon()
 		return "", "", until, fmt.Errorf("There is no code now: %w", err)
 	}
 	time.AfterFunc(time.Until(one.until), p.letSoon) // a code that nobody has used is gone then
@@ -275,6 +276,9 @@ func (p *Phones) forgetLocked(which func(*phone) bool) {
 	p.kept.Phones = slices.DeleteFunc(p.kept.Phones, func(one *phone) bool {
 		if !which(one) {
 			return false
+		}
+		if p.owner != nil {
+			p.owner.Hold(one.room())
 		}
 		p.host.Drop(one.ID)
 		return true

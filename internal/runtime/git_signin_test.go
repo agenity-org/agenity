@@ -264,7 +264,7 @@ func TestWhoGetsTheLoginOfASignIn(t *testing.T) {
 		}
 	}
 	// The person disconnects the account.
-	if err := DeleteGitProvider(state, account.ID); err != nil {
+	if err := DeleteGitProvider(state, account.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if user, password, err := r.GitLoginFor(ada, h.URL); err == nil || user+password != "" {
@@ -276,7 +276,7 @@ func TestWhoGetsTheLoginOfASignIn(t *testing.T) {
 func TestTheTokenOfASignInIsNoOtherAccount(t *testing.T) {
 	_, state, h := adaSignedIn(t)
 	p := theAccount(t, state)
-	if l, err := keepGitLogin(state, h.Repository(), "ada", p.Token); err != nil || l.id != p.ID || theAccount(t, state).SignIn.Refresh != p.SignIn.Refresh {
+	if l, err := keepGitLogin(state, h.Repository(), "ada", p.Token, ""); err != nil || l.id != p.ID || theAccount(t, state).SignIn.Refresh != p.SignIn.Refresh {
 		t.Errorf("it is kept as %q, %v", l.id, err)
 	}
 }
@@ -319,7 +319,7 @@ func TestAnAccountWithoutATokenHidesNoOther(t *testing.T) {
 		if err := SaveGitProviders(state, []*GitProvider{ada, bob}); err != nil {
 			t.Fatal(err)
 		}
-		if a, err := r.RepositoryAccess(h.Repository()); err != nil || a == nil || a.Login != "bob" {
+		if a, err := r.RepositoryAccess(h.Repository(), ""); err != nil || a == nil || a.Login != "bob" {
 			t.Errorf("ended %v: %+v, %v", ended, a, err)
 		}
 		if err := SaveGitProviders(state, []*GitProvider{ada}); err != nil {
@@ -331,12 +331,12 @@ func TestAnAccountWithoutATokenHidesNoOther(t *testing.T) {
 func TestACloneWithASignIn(t *testing.T) {
 	r, state, h := adaSignedIn(t)
 	endsIn(t, state, 0)
-	account, err := r.RepositoryAccess(h.Repository())
+	account, err := r.RepositoryAccess(h.Repository(), "")
 	if err != nil || account == nil || h.Renewals() != 1 {
 		t.Fatalf("the repository can be had with %+v, %v, after %d renewals", account, err, h.Renewals())
 	}
 	dir := WorkspaceDir(state, h.Repository())
-	if err := r.CloneSignedIn(dir, h.Repository(), account); err != nil {
+	if err := r.CloneSignedIn("", dir, h.Repository(), account); err != nil {
 		t.Fatal(err)
 	}
 	if projects, err := readProjects(state); err != nil || len(projects[filepath.Base(dir)].Accounts) != 1 || projects[filepath.Base(dir)].Accounts[0].ID != account.ID {
@@ -347,10 +347,10 @@ func TestACloneWithASignIn(t *testing.T) {
 	}
 	// What is there needs no server.
 	h.TakeBack()
-	if err := r.CloneSignedIn(dir, h.Repository(), endsIn(t, state, 0)); err != nil {
+	if err := r.CloneSignedIn("", dir, h.Repository(), endsIn(t, state, 0)); err != nil {
 		t.Errorf("the clone cannot be opened again: %v", err)
 	}
-	if no := refusalOf(r.CloneSignedIn(dir+"-2", h.Repository(), endsIn(t, state, 0))); no == nil || !strings.Contains(no.Words, "Sign in there again") {
+	if no := refusalOf(r.CloneSignedIn("", dir+"-2", h.Repository(), endsIn(t, state, 0))); no == nil || !strings.Contains(no.Words, "Sign in there again") {
 		t.Errorf("a second clone says %v", no)
 	}
 }

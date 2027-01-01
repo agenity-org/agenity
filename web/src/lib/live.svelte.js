@@ -1,6 +1,7 @@
 // What the daemon says about the agents and their projects, kept up to date for the whole page, and whether the person is
 // signed in. A view reads `live`; nobody else asks for the same again.
 import './calls.js';
+import { newsOfArtifacts } from './artifacts.svelte.js';
 import { registerRoster } from './agentIdentity.js';
 import { forgetChats, loadChats, watchChats } from './chats.svelte.js';
 import { courseNews } from './courses.svelte.js';
@@ -20,6 +21,7 @@ const API = '/api/v1';
 const { signInAgain: SIGN_IN_AGAIN, noAccess: NO_ACCESS } = w.works.page;
 
 let sessions = $state.raw([]), teams = $state.raw([]), memberships = $state.raw([]), events = $state.raw([]);
+let rights = $state.raw(null), elsewhere = $state.raw([]); // see lib/rights.svelte.js
 let memoryLow = $state(''); // what the daemon says while the memory is nearly used up
 let asksThere = $state.raw([]); // the accounts with agents that do nothing before somebody has signed in to them in the cluster
 let version = $state('');
@@ -50,6 +52,7 @@ export const live = {
   /** The agents as they were told last, and the same marked unknown while the daemon does not answer. */
   get sessions() { return sessions; }, get shown() { return shown; },
   get teams() { return teams; }, get memberships() { return memberships; }, get events() { return events; },
+  get rights() { return rights; }, get elsewhere() { return elsewhere; },
   get memoryLow() { return memoryLow; }, get asksThere() { return asksThere; }, get version() { return version; },
   get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
   get comesIn() { return comesIn; }, get closed() { return closed; }, get gate() { return gate; }, get left() { return left; },
@@ -116,6 +119,8 @@ export async function refresh() {
     none = noneSince > 0 && Date.now() - noneSince > 15000;
     noneKnown = true;
     teams = t.teams || [];
+    rights = t.rights ?? null;
+    elsewhere = t.elsewhere ?? [];
     memberships = m.memberships || [];
     events = ev.events || [];
     theseAreHere(sessions);
@@ -142,7 +147,7 @@ export async function refresh() {
 }
 
 /** The next one who signs in here can be somebody else. What this one wrote and did not send waits for them in the browser. */
-function forgets() { forgetPeople(); forgetChats(); forgetKept(); events = []; }
+function forgets() { forgetPeople(); forgetChats(); forgetKept(); events = []; rights = null; elsewhere = []; }
 
 let evStream = null;
 let evRetries = 0;
@@ -164,6 +169,7 @@ function startEventStream() {
     evStream.addEventListener('chats', loadChats);
     evStream.addEventListener('connect', (e) => connects(e));
     evStream.addEventListener('course', () => { courseNews(); ticketNews(); newsForAll(); });
+    evStream.addEventListener('artifacts', newsOfArtifacts);
     evStream.onmessage = (e) => { // each stream begins with the last events again
       try { const ev = JSON.parse(e.data); if (!events.some((x) => x.id === ev.id)) events = [...events, ev].slice(-200); } catch {}
     };

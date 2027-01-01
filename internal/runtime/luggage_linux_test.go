@@ -455,7 +455,7 @@ func TestASignInAtTheGitServerThatHasEnded(t *testing.T) {
 	if d := m.one("ada"); d.spec.Where != "" || d.shift != nil || d.moves.Failed != 0 || m.ordered() != orders || asked() != 1 {
 		t.Errorf("it is in %q, %+v, asked %d times, with %d more orders", d.spec.Where, d.moves, asked(), m.ordered()-orders)
 	}
-	if n := m.chat("has ended. Sign in there again, under More, Accounts."); n != 1 {
+	if n := m.chat("has ended. Sign in there again, under Connectors."); n != 1 {
 		t.Errorf("the person has read %q", m.heard())
 	}
 	if _, why := m.r.cannotMove("ada"); !strings.Contains(why, "Sign in there again") {
@@ -591,10 +591,11 @@ func TestAConversationThatBeginsEmpty(t *testing.T) {
 			m.says("ada", "remember pear", "noted")
 			m.signsIn(m.r, "work", "max")
 			var goOn goOns
+			asked := time.Now()
 			hooks := WorkHooks{Tell: goOn.tell, Talked: func() []SentMessage {
-				return []SentMessage{{ID: "one", From: "operator", To: "ada", Text: "Make the chart blue.", At: time.Now().Add(-time.Hour)}}
+				return []SentMessage{{ID: "one", From: "operator", To: "ada", Text: "Make the chart blue.", At: asked}}
 			}, Told: func(string, string) []SentMessage {
-				return []SentMessage{{From: "ada", To: "operator", Text: "It is blue on the first page.", At: time.Now().Add(-time.Minute)}}
+				return []SentMessage{{From: "ada", To: "operator", Text: "It is blue on the first page.", At: asked.Add(time.Millisecond)}}
 			}}
 			if one.name == "the program begins a new one" {
 				write(t, filepath.Join(m.bin, "forgets"), "")

@@ -333,7 +333,7 @@ func TestAWrongCodeIsSaidInWords(t *testing.T) {
 		if IsCode(link) {
 			t.Errorf("%q is a code", link)
 		}
-		if _, err := Connect(link, "a"); err == nil || !strings.Contains(err.Error(), "More, then Phones") {
+		if _, err := Connect(link, "a"); err == nil || !strings.Contains(err.Error(), "choose My devices") {
 			t.Errorf("%q: %v", link, err)
 		}
 	}

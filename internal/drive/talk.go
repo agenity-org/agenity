@@ -627,6 +627,7 @@ func (t *talk) helloed(store, last, run string, answer bool, now time.Time) {
 	}
 	if store != t.st.Store { // it is a new one, and so is the program
 		t.st.Store, t.st.Kept, t.st.Run, t.st.Stage = store, 0, "", ""
+		t.tolds = map[string]*sent{} // the one that was to hear them is gone, and the new one can take a while
 	}
 	t.opened = t.opened || t.st.Stage == stageOpen // for an Agenity before this one. So a program that ends or hangs now is started again
 	t.st.Kept = min(t.st.Kept, n)                  // the computer went off, and the carrier lost what we have
@@ -735,7 +736,7 @@ func (st *state) opening() string {
 func (t *talk) starts(run string) {
 	t.st.Run, t.st.Stage, t.st.How = run, stageAsked, ""
 	t.st.Asks, t.st.Replies = nil, nil
-	t.tolds, t.replay, t.faults, t.st.Wakes = map[string]*sent{}, nil, nil, time.Time{}
+	t.tolds, t.replay, t.st.Wakes = map[string]*sent{}, nil, time.Time{}
 	for id, said := range t.asked {
 		said <- ErrClosed
 		delete(t.asked, id)
@@ -761,10 +762,8 @@ func (t *talk) dies(run, code string) {
 		return
 	}
 	t.st.Stage, t.replay = "", nil
-	says := "The program has ended with the code " + code + "."
-	if f := strings.TrimSpace(clean(string(t.faults))); f != "" {
-		says += " It said last: " + f
-	}
+	says := "The program has ended with the code " + code + "." + t.saidLast()
+	t.faults = nil
 	t.add(Noted, "ended:"+run, "", says, nil)
 	if t.early++; !t.opened && (code == "127" || t.early > 1) {
 		t.notFit(errors.New(says))
@@ -772,6 +771,14 @@ func (t *talk) dies(run, code string) {
 	for id := range t.tolds {
 		delete(t.tolds, id)
 	}
+}
+
+// saidLast is what the program said beside the conversation since it began, and what went wrong before that.
+func (t *talk) saidLast() string {
+	if f := strings.TrimSpace(clean(string(t.faults))); f != "" {
+		return " It said last: " + f
+	}
+	return ""
 }
 
 // notFit gives the agent to its terminal. Whoever hears of it learns whether the program speaks ACP and only opens nothing.
@@ -848,6 +855,9 @@ func (t *talk) isOpen(m message) {
 	if m.Error != nil {
 		_, says := m.Error.failure()
 		if t.st.How != "new" { // it does not know the conversation any more
+			if last := t.saidLast(); last != "" {
+				says = strings.TrimSuffix(says, ".") + "." + last
+			}
 			t.add(Noted, "lost:"+t.st.Run, "", "The program cannot go on with the conversation and begins a new one: "+says, nil)
 			t.replay, t.st.How = nil, "new" // and the old one stays the one to go on with until the new one is there
 			t.opens()

@@ -121,11 +121,14 @@ func (s *Server) ForPhones() http.Handler {
 	if s.rt != nil {
 		s.read.begin(s.rt.StateDir(), time.Now())
 	}
-	return noWayUp(s.asPhone(s.whatAPhoneAsks()))
+	return noWayUp(s.asPhone(s.whatAPhoneAsks().ServeMux))
 }
 
-func (s *Server) whatAPhoneAsks() *http.ServeMux {
-	mux := http.NewServeMux()
+// phoneReads are the parts of a project that a phone asks for.
+var phoneReads = []string{"messages", "course", "waited", "progress", "raci", "memory", "memory/search", "memory/open", "memory/related", "memory/ways", "memory/files", "memory/code", "memory/stores"}
+
+func (s *Server) whatAPhoneAsks() *routes {
+	mux := &routes{ServeMux: http.NewServeMux(), s: s}
 	mux.HandleFunc("GET /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
 		is, _ := s.Phones.Asking(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{"name": is.Name, "version": Version})
@@ -159,10 +162,11 @@ func (s *Server) whatAPhoneAsks() *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/chats/{name}/read", s.chatRead)
 	s.forYouRoutes(mux)
 	s.homeRoutes(mux)
+	mux.HandleFunc("GET /api/v1/steps/runs/{id}", s.stepRunOf) // the program of a step that waits in the Inbox
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
 	// What the project of a team knows (memory.go) is asked by the name of the team only. Which repository
 	// that is, Agenity looks up itself, and an address in the question names a place in that one.
-	for _, part := range []string{"messages", "course", "waited", "progress", "raci", "memory", "memory/search", "memory/open", "memory/related"} {
+	for _, part := range phoneReads {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)
 	}
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", s.teamTicket)

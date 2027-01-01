@@ -193,7 +193,7 @@ func (p *Projects) Create(name, repo, team, me string, code bool) (string, error
 		return "", err
 	}
 	p.led[l.ID] = l
-	p.recordLocked("project_created", "operator", "the project “%s” with the repository %s", name, address)
+	p.recordLocked(team, "project_created", "operator", "the project “%s” with the repository %s", name, address)
 	return l.ID, nil
 }
 
@@ -442,6 +442,9 @@ func (p *Projects) Remove(id, who string) error {
 // the rest cannot be written down.
 func (p *Projects) outLocked(l *led, actor, how string, all ...*member) error {
 	for _, m := range all {
+		if owner := l.way(m.Straight).owner; owner != nil {
+			owner.Hold(m.room())
+		}
 		l.now.host.Drop(m.ID)
 		l.Members = slices.DeleteFunc(l.Members, func(o *member) bool { return o.ID == m.ID })
 		l.goneLocked(m, m.room())
@@ -456,12 +459,13 @@ func (p *Projects) outLocked(l *led, actor, how string, all ...*member) error {
 		}
 	}
 	if err := p.keepLedLocked(l); err != nil {
+		p.letLocked(l) // they are on the list as before, and hear from the line that it is closed
 		return err
 	}
 	for _, m := range all {
 		delete(l.now.asks, m.ID)
 		if m.in() {
-			p.recordLocked("project_left", actor, "%s the project “%s”", how, l.Name)
+			p.recordLocked(l.Team, "project_left", actor, "%s the project “%s”", how, l.Name)
 		}
 	}
 	p.letLocked(l)
@@ -517,7 +521,7 @@ func (p *Projects) End(id string) error {
 	if err := p.outLocked(l, "operator", "somebody was taken out of", slices.Clone(l.Members)...); err != nil {
 		return err
 	}
-	p.recordLocked("project_ended", "operator", "the project “%s”", l.Name)
+	p.recordLocked(l.Team, "project_ended", "operator", "the project “%s”", l.Name)
 	return nil
 }
 
@@ -727,7 +731,7 @@ func (p *Projects) join(l *led, id, name string) (any, error) {
 	if err := p.keepLedLocked(l); err != nil {
 		return nil, err
 	}
-	p.recordLocked("project_joined", name, "%s has joined the project “%s”", name, l.Name)
+	p.recordLocked(l.Team, "project_joined", name, "%s has joined the project “%s”", name, l.Name)
 	return p.viewLocked(l, id), nil
 }
 

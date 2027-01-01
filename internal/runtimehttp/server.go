@@ -5,7 +5,7 @@
 //
 //	GET    /healthz                       liveness
 //	GET    /api/v1/sessions               list sessions (JSON)
-//	GET    /api/v1/inbox                  human-inbox stream (JSON)
+//	GET    /api/v1/inbox                  what is for the person, see inbox.go
 //	GET    /api/v1/sessions/{name}        describe one session
 //	POST   /api/v1/sessions               spawn (JSON: name, agent, tribe, role, cwd)
 //	DELETE /api/v1/sessions/{name}        stop
@@ -51,6 +51,7 @@ import (
 	"github.com/agenity-org/agenity/internal/catalog"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
+	"github.com/agenity-org/agenity/internal/lessons"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -60,9 +61,12 @@ import (
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/skills"
+	"github.com/agenity-org/agenity/internal/sources"
+	"github.com/agenity-org/agenity/internal/steps"
 	"github.com/agenity-org/agenity/internal/vault"
 	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
@@ -77,6 +81,8 @@ type Server struct {
 	Auth      auth.AuthProvider // optional: auth provider (nil = no token validation, dev only)
 	Scribe    *board.Scribe     // the log of what happens to the tickets, nil when nobody keeps one
 	Memory    *memory.Keeper    // what the projects know, nil when nobody reads them
+	Lessons   *lessons.Lessons  // what their agents have learned, nil without Memory
+	Sources   *sources.Keeper   // what persons have connected from elsewhere, nil when no key can be kept
 
 	Automations       *automations.Engine // see automations.go, nil when they cannot be read
 	AutomationSecrets AutomationSecrets   // see automation_calls.go
@@ -123,6 +129,11 @@ type Server struct {
 
 	// Rounds are the checks after each push, nil when they are off.
 	Rounds Rounds
+
+	// What somebody brings along for a project that runs already, see arrive.go. Sorters and HomeOfPerson are others in a test.
+	arriving     arrivals
+	Sorters      Sorters
+	HomeOfPerson string
 	// toMerge is when Agenity told a lead that the main branch does not have the change of a ticket, by the repository and its number.
 	toMerge sync.Map
 	// Clusters are those somewhere else that call this Agenity, nil when it takes none.
@@ -134,6 +145,11 @@ type Server struct {
 	Projects *project.Projects
 	// People are those who use this Agenity, nil in tests: then there is one person, without a name.
 	People *people.People
+	// Steps are those that need a key (docs/adr/0059), nil where none can run. StepWork is what the main branch has, and
+	// MountedKeys are the names of the keys that the installation brings as files.
+	Steps       *steps.Steps
+	StepWork    StepWork
+	MountedKeys func() []string
 	// Company checks the sign-in of a company, nil without one. Then AuthToken is empty.
 	Company  *auth.OIDCProvider
 	notTaken notTaken
@@ -267,6 +283,7 @@ type Server struct {
 	// #660 — live Team Transcript push (poll→SSE). Per-team tick fan-out.
 	transcripts *transcriptBroadcaster
 	courses     *transcriptBroadcaster // by the address of the repository, see course.go
+	library     *transcriptBroadcaster // see artifacts.go
 	moved       chan struct{}          // something is new in a project, see KeepsForYou
 	hand        inHand                 // the tickets that a person puts somewhere now
 	inVain      inVain                 // the tickets about which nobody could be asked
@@ -293,6 +310,7 @@ func New(rt *runtime.Runtime) *Server {
 		discovery:   disc,
 		transcripts: newTranscriptBroadcaster(), // #660
 		courses:     newTranscriptBroadcaster(),
+		library:     newTranscriptBroadcaster(),
 		moved:       make(chan struct{}, 1),
 		patience:    20 * time.Second,
 
@@ -330,7 +348,7 @@ func (s *Server) Handler() http.Handler {
 
 // routes are all routes of the page and of programs. whoMay says who may call each of them.
 func (s *Server) routes() *routes {
-	mux := &routes{ServeMux: http.NewServeMux()}
+	mux := &routes{ServeMux: http.NewServeMux(), s: s}
 	few := fewFromPrograms(s.AuthToken == "")
 	mux.HandleFunc("/healthz", s.healthz)
 	mux.HandleFunc("/api/v1/sessions", s.sessionsRoot)
@@ -348,9 +366,6 @@ func (s *Server) routes() *routes {
 	// same Bearer middleware that protects other /api/v1/* routes;
 	// per-org scoped at the repository layer.
 	mux.HandleFunc("/api/v1/audit/events", s.handleAuditEventsQuery)
-	mux.HandleFunc("/api/v1/inbox", s.inbox)
-	mux.HandleFunc("/api/v1/inbox/", s.inboxByID)
-	mux.HandleFunc("/api/v1/inbox/read-all", s.inboxReadAll)
 	mux.HandleFunc("/api/v1/claude-sessions", few(s.claudeSessions))
 	mux.HandleFunc("/api/v1/folders/recent", few(s.recentFolders))
 	mux.HandleFunc("/api/v1/folders/trusted", s.trustFolder)
@@ -368,9 +383,12 @@ func (s *Server) routes() *routes {
 	s.chatRoutes(mux)
 	s.forYouRoutes(mux)
 	s.allOfMineRoutes(mux)
+	s.arriveRoutes(mux)
 	s.homeRoutes(mux)
 	s.followCourses()
 	s.itselfRoutes(mux)
+	s.historyRoutes(mux)
+	s.meRoutes(mux)
 	mux.HandleFunc("/api/v1/memberships", s.membershipsHandler)
 	mux.HandleFunc("/api/v1/reviews/", s.reviewsByTarget)
 	mux.HandleFunc("/api/v1/workspaces", s.workspacesHandler)
@@ -391,14 +409,28 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/kanban", few(s.kanbanTable))
 	mux.HandleFunc("/api/v1/kanban/move", s.kanbanMove)
 	mux.HandleFunc("POST /api/v1/kanban/size", s.kanbanSize)
+	mux.HandleFunc("POST /api/v1/kanban/epic", s.kanbanEpic)
+	mux.HandleFunc("POST /api/v1/kanban/epics", s.kanbanEpics)
+	mux.HandleFunc("POST /api/v1/kanban/tickets", s.kanbanNew)
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)
 	s.peopleRoutes(mux)
+	s.projectPeopleRoutes(mux)
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, s.rt.Choices(s.orderOf(r))) // what is for the work of who asks, in ?team= also what was lent there
+		writeJSON(w, http.StatusOK, s.rt.Choices(s.orderOf(r))) // what is for the work of who asks
 	})
+	mux.HandleFunc("GET /api/v1/steps", s.stepsOf)
+	mux.HandleFunc("POST /api/v1/steps", s.stepAccept)
+	mux.HandleFunc("POST /api/v1/steps/drop", s.stepDrop)
+	mux.HandleFunc("POST /api/v1/steps/allow", s.stepAllow)
+	mux.HandleFunc("POST /api/v1/steps/keys", s.stepKey)
+	mux.HandleFunc("POST /api/v1/steps/run", s.stepRun)
+	mux.HandleFunc("GET /api/v1/steps/file", s.stepFile)
+	mux.HandleFunc("GET /api/v1/steps/runs/{id}", s.stepRunOf)
+	mux.HandleFunc("GET /api/v1/steps/runs/{id}/log", s.stepLog)
+	mux.HandleFunc("POST /api/v1/steps/runs/{id}/{what}", s.stepSays)
 	mux.HandleFunc("GET /api/v1/rounds", s.rounds)
 	mux.HandleFunc("GET /api/v1/rounds/{id}/log", s.roundLog)
 	mux.HandleFunc("PUT /api/v1/rounds/settings", s.setRounds)
@@ -456,8 +488,9 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/skills/", s.skillByID)
 	// #194 — Role catalog
 	mux.HandleFunc("/api/v1/roles", s.rolesRoot)
-	mux.HandleFunc("GET /api/v1/economy", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, s.rt.Economy(runtime.Everybody(), nil))
+	mux.HandleFunc("GET /api/v1/economy", func(w http.ResponseWriter, r *http.Request) {
+		who := s.who(r.Context())
+		writeJSON(w, http.StatusOK, s.rt.Economy(s.rt.ReachOfPerson(who), &runtime.Order{Person: who}))
 	})
 	mux.HandleFunc("/api/v1/roles/", s.roleByID)
 	// #198 — Operator Canon (Layer 1 of 3-layer agent context)
@@ -721,7 +754,7 @@ func (s *Server) gitSetupHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		providers, err := runtime.LoadGitProviders(s.rt.StateDir())
+		providers, err := s.rt.GitAccountsOf(s.who(r.Context()))
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 			return
@@ -784,6 +817,11 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			User:         typed.User,
 			DisplayName:  req.DisplayName,
 			RegisteredAt: time.Now().UTC(),
+			Person:       s.who(r.Context()),
+		}
+		if req.Kind == runtime.GitProviderEmbedded && p.Person != "" {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "The built-in Git server is there for everybody who uses this Agenity, so nobody connects it for themselves."})
+			return
 		}
 		// Nothing is saved that does not work: a token that is refused, an address
 		// that is typed wrong, or a server that does not answer.
@@ -800,7 +838,6 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.discovery.Forget(p.ID) // what an earlier token saw
-		s.ownsGit(s.me(r.Context()), p.ID)
 		s.record(r.Context(), runtime.Event{
 			Kind: "git_provider_registered",
 			Body: fmt.Sprintf("registered git provider %q (%s)", p.Name(), req.Kind),
@@ -841,11 +878,7 @@ func (s *Server) gitProviderByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "This account comes with the installation, so it can only be removed there."})
 		return
 	}
-	if strings.HasPrefix(id, "app:") && !s.mayChangeGitApp(r.Context(), id) {
-		s.notTheirApp(w, id)
-		return
-	}
-	if err := s.disconnectGit(id); err != nil {
+	if err := s.disconnectGit(id, s.who(r.Context())); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
@@ -1048,15 +1081,23 @@ func (s *Server) gitAccess(account string, noOther []runtime.GitProviderKind) []
 	return stripEnvKey(s.collectVCSTokenEnv(account, noOther), "ANTHROPIC_API_KEY")
 }
 
+// mayWork says why an agent cannot work in a folder or a repository, or nil.
+type mayWork func(dir, address string) error
+
 // resolveProviderCwd maps a provider_id to a working directory, "" when neither a repository
 // nor a folder is named.
 // cloneURL, when non-empty, is the specific repo URL the operator selected
 // in the Stage 2 discovery tree (#651). It overrides the provider's generic
 // base RepoURL (e.g. "https://github.com") so git clone targets the right repo.
 func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd, cloneURL string) (string, error) {
+	return s.folderFor(ctx, providerID, fallbackCwd, cloneURL, func(string, string) error { return nil })
+}
+
+// folderFor is the same for an agent of a project: may is asked before a clone is made or used again, see runtime.MayWorkIn.
+func (s *Server) folderFor(ctx context.Context, providerID, fallbackCwd, cloneURL string, may mayWork) (string, error) {
 	providerID = runtime.WithoutUser(providerID) // it holds an address
 	if providerID == "" && cloneURL != "" {
-		return s.byAddress(ctx, cloneURL)
+		return s.byAddress(ctx, cloneURL, may)
 	}
 	if providerID == "" {
 		if fallbackCwd == "" {
@@ -1108,20 +1149,17 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 	// path, deriving the repo name from the wizard's cwd basename
 	// (cwd is /home/chepherd/repos/<owner>/<repo> → <repo>).
 	if providerID == string(runtime.GitProviderEmbedded) {
-		return s.resolveEmbeddedCwd(ctx, repoNameFromCwd(fallbackCwd), fallbackCwd)
+		return s.resolveEmbeddedCwd(ctx, repoNameFromCwd(fallbackCwd), fallbackCwd, may)
 	}
-	providers, err := runtime.LoadGitProviders(s.rt.StateDir())
+	p, err := s.rt.GitAccountOf(s.who(ctx), providerID, cloneURL)
 	if err != nil {
 		return fallbackCwd, err
 	}
-	for _, p := range providers {
-		if p.ID != providerID {
-			continue
-		}
+	if p != nil {
 		if p.Kind == runtime.GitProviderEmbedded {
 			// Embedded Gitea (#137) — ensure the sidecar container is
 			// running, then clone the workspace repo into the state dir.
-			return s.resolveEmbeddedCwd(ctx, p.DisplayName, fallbackCwd)
+			return s.resolveEmbeddedCwd(ctx, p.DisplayName, fallbackCwd, may)
 		}
 		// External provider — clone if needed, return clone path.
 		// #651: use the caller-supplied cloneURL (specific repo selected
@@ -1134,7 +1172,10 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 			effectiveCloneURL = p.RepoURL
 		}
 		address, user, password := runtime.CutUserPart(effectiveCloneURL)
-		if p, err = s.rt.WorksWith(address, p); err != nil {
+		if err := s.atAServer(ctx, address, p); err != nil {
+			return "", err
+		}
+		if p, err = s.rt.WorksWith(s.who(ctx), address, p); err != nil {
 			return fallbackCwd, err
 		}
 		if p.Short != nil && runtime.GitServer(address) == runtime.GitServer(p.RepoURL) {
@@ -1166,8 +1207,11 @@ func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd
 		if dir, err = s.rt.RepositoryDir(dir, address); err != nil {
 			return fallbackCwd, err
 		}
+		if err := may(dir, address); err != nil {
+			return dir, err
+		}
 		if signedIn {
-			return dir, s.cloneOnce(ctx, dir, func() error { return s.rt.CloneSignedIn(dir, address, p) })
+			return dir, s.cloneOnce(ctx, dir, func() error { return s.rt.CloneSignedIn(s.who(ctx), dir, address, p) })
 		}
 		return dir, s.gitClone(ctx, dir, address, user, password, keep)
 	}
@@ -1186,9 +1230,12 @@ var reachesEmbeddedGiteaFn = (*runtime.Runtime).ReachesEmbeddedGitea
 // named repo into the state dir, and returns the clone path. Shared by the
 // virtual built-in-sandbox path (#682) and the persisted embedded-provider
 // path. An empty repoName falls back to "workspace".
-func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd string) (string, error) {
+func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd string, may mayWork) (string, error) {
 	if repoName == "" {
 		repoName = "workspace"
+	}
+	if err := may(sandboxDir(s.rt.StateDir(), repoName), ""); err != nil {
+		return "", err
 	}
 	if !reachesEmbeddedGiteaFn(s.rt) {
 		return localSandbox(s.rt.StateDir(), repoName)
@@ -1204,6 +1251,9 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	dir, err := s.rt.RepositoryDir(sandboxDir(s.rt.StateDir(), repoName), address)
 	if err != nil {
 		return fallbackCwd, err
+	}
+	if err := may(dir, address); err != nil { // also when it was never cloned here
+		return "", err
 	}
 	return dir, s.gitClone(ctx, dir, address, "", "", true)
 }
@@ -1235,7 +1285,7 @@ type cloneRun struct {
 // team ask for it at the same moment: the first one clones, the others wait and
 // get its answer. A request that is cancelled does not wait; the clone goes on.
 func (s *Server) gitClone(ctx context.Context, dir, address, user, password string, keep bool) error {
-	return s.cloneOnce(ctx, dir, func() error { return s.rt.CloneRepository(dir, address, user, password, keep) })
+	return s.cloneOnce(ctx, dir, func() error { return s.rt.CloneRepository(s.who(ctx), dir, address, user, password, keep) })
 }
 
 func (s *Server) cloneOnce(ctx context.Context, dir string, clone func() error) error {
@@ -1298,14 +1348,19 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 		busy, now := s.stepsAmong(live), time.Now()
 		for _, info := range live {
 			liveIDs[info.ID] = struct{}{} // key by ID to match SessionStore.List()
-			one := infoToMap(info, true)
+			if !s.seesAgent(ctx, info.Name) {
+				continue
+			}
+			one := s.agentToMap(ctx, info, true)
 			if why := whyNot(info, true, busy[info.Name], now); why.rests() {
 				one["rest"] = why // the same as on Home and in State
 			}
 			out = append(out, one)
 		}
 		for _, info := range waits { // with "coming_back"
-			out = append(out, infoToMap(info, false))
+			if s.seesAgent(ctx, info.Name) {
+				out = append(out, s.agentToMap(ctx, info, false))
+			}
 		}
 		// #671 — surface #669/#672 externally-registered + hub-discovered
 		// peers here too, so the dashboard /api/v1/sessions matches what the
@@ -1313,6 +1368,9 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 		// case "list"). external=true distinguishes them from PTY sessions.
 		if s.rt.Peers() != nil {
 			for _, p := range s.rt.Peers().List() {
+				if !s.sees(ctx, p.Team) {
+					continue
+				}
 				out = append(out, map[string]any{
 					"name": p.Name, "id": p.Name, "team": p.Team,
 					"agent": "external-a2a", "role": "",
@@ -1322,7 +1380,7 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 			}
 		}
 	}
-	if err != nil {
+	if err != nil || !s.alone() { // nobody can say in which project one was that is gone
 		return out
 	}
 	for _, id := range ids {
@@ -1341,6 +1399,16 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 		})
 	}
 	return out
+}
+
+// agentToMap is infoToMap with for whom the agent works, when that is somebody else than who asks: what they write to it runs on
+// what that one has connected, so it hears nothing from them until they take its work over (runtime.GivesWork).
+func (s *Server) agentToMap(ctx context.Context, info *runtime.SessionInfo, live bool) map[string]any {
+	is := infoToMap(info, live)
+	if notYours := (runtime.NotYours{}); errors.As(s.rt.GivesWork(info.Name, s.who(ctx)), &notYours) {
+		is["works_for"], is["works_for_all"] = notYours.Who, notYours.All
+	}
+	return is
 }
 
 // infoToMap returns a JSON-friendly representation of the full
@@ -1378,7 +1446,7 @@ type beginAgent struct {
 	Skills           []string               `json:"owned_skills"`
 	Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
 	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
-	Anyway           bool                   `json:"anyway"` // also where memory is missing, see runtime.NoMemory
+	Anyway           allows                 `json:"anyway"` // also where memory is missing, or where it can read what no agent may
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
 	Said             string                 `json:"said"`   // the ID of that message, see once.go
 	private          string                 // who else reads that
@@ -1437,7 +1505,9 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 	} else if cwd != "" {
 		// it works in the folder of the other one
 	} else {
-		cwd, err = s.resolveProviderCwd(ctx, req.ProviderID, req.Cwd, req.CloneURL)
+		cwd, err = s.folderFor(ctx, req.ProviderID, req.Cwd, req.CloneURL, func(dir, address string) error {
+			return s.rt.MayWorkIn(req.Team, s.who(ctx), dir, address)
+		})
 	}
 	if err != nil {
 		return nil, badAgent{err}
@@ -1476,7 +1546,8 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		RepoURL: req.CloneURL,
 		Where:   req.Place,
 		Stays:   stays,
-		Anyway:  req.Anyway,
+		Anyway:  req.Anyway.costs(),
+		Lets:    req.Anyway.reads(),
 		Goal:    req.Goal,
 		Skills:  req.Skills,
 		Carries: req.Roles,
@@ -1532,8 +1603,8 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			notForYou(w)
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) {
-			refuse(w, err)
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) || errors.As(err, new(*runtime.CouldRead)) || errors.Is(err, rights.ErrTaken) || errors.Is(err, runtime.ErrNoProject) {
+			refuse(w, err, req.Anyway)
 			return
 		}
 		if err != nil {
@@ -1578,6 +1649,14 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 	if err == nil && !filepath.IsAbs(req.Folder) {
 		err = errors.New("folder: its whole path is needed")
 	}
+	project, may := "", false
+	if err == nil {
+		project, may = s.rt.MayTrust(req.Folder, s.who(r.Context()))
+	}
+	if err == nil && !may {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "You trust the settings of a repository in which one of your projects works. Any other folder is for the person whose Agenity this is."})
+		return
+	}
 	if err == nil {
 		err = s.rt.TrustFolder(req.Folder)
 	}
@@ -1585,7 +1664,11 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	s.record(r.Context(), runtime.Event{Kind: "folder_trusted", Body: fmt.Sprintf("trusts the settings in %s", req.Folder)})
+	is := runtime.Event{Kind: "folder_trusted", Body: fmt.Sprintf("trusts the settings in %s", req.Folder)}
+	if project != "" { // all who are in it see who has said so
+		is.Meta = map[string]any{"team": project}
+	}
+	s.record(r.Context(), is)
 	writeJSON(w, http.StatusOK, map[string]any{"trusted": req.Folder})
 }
 
@@ -1595,9 +1678,12 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 // 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.NotKept)):
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.NotKept)), errors.As(err, new(*runtime.CouldRead)),
+		errors.Is(err, rights.ErrTaken), errors.Is(err, rights.ErrLast), errors.Is(err, rights.ErrIn), errors.Is(err, runtime.ErrChangesOver), errors.Is(err, runtime.ErrNothingOfTheirs):
 		return http.StatusConflict
-	case errors.Is(err, runtime.ErrNotSaved):
+	case errors.Is(err, rights.ErrNotIn):
+		return http.StatusForbidden
+	case errors.Is(err, runtime.ErrNotSaved), errors.Is(err, rights.ErrNotKept):
 		return http.StatusInternalServerError
 	}
 	return http.StatusBadRequest
@@ -1728,8 +1814,8 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if sub == "" && r.Method == http.MethodDelete {
-					if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); err != nil {
-						refuse(w, err)
+					if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r).costs()); err != nil {
+						refuse(w, err, anyway(r))
 						return
 					}
 					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cleaned": true, "wasLive": false})
@@ -1795,6 +1881,8 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// instance-level /.well-known/agent-card.json (a2a discovery)
 		// but scoped to ONE session inside the team.
 		writeJSON(w, http.StatusOK, runtime.BuildPeerAgentCard(info))
+	case (sub == "peer-status" || sub == "attach") && r.Method == http.MethodGet && !s.isAmong(r.Context(), s.rt.PrivateOf(name), time.Now()):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": s.whyClosed(s.rt.PrivateOf(name), time.Now()), "name": name, "state": theirs})
 	case sub == "peer-status" && r.Method == http.MethodGet:
 		// #404 P0.2 — live activity status. Pulls runtime.sessionActivity
 		// counters (total bytes, 5-minute window, idle seconds) + a
@@ -1803,8 +1891,9 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		// /agent-card (#404 P0.1, capabilities surface).
 		writeJSON(w, http.StatusOK, s.rt.BuildPeerStatus(name))
 	case sub == "" && r.Method == http.MethodDelete:
-		if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r)); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) || errors.As(err, new(*runtime.NotKept)) {
-			refuse(w, err)
+		s.agentLeaves(name)
+		if err := s.rt.RemoveNow(s.doer(r.Context()), name, anyway(r).costs()); errors.Is(err, runtime.ErrBusy) || errors.Is(err, runtime.ErrNotSaved) || errors.As(err, new(*runtime.NotKept)) {
+			refuse(w, err, anyway(r))
 			return
 		}
 		// #377 P0 TRIGGER layer: also delete the persistence row so the
@@ -1832,7 +1921,7 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "paused": req.Paused})
 	case sub == "attach" && r.Method == http.MethodGet:
-		s.handleAttach(w, r, sess, false)
+		s.handleAttach(w, r, sess, onlyLooks(r.Context()))
 	case sub == "stat-sheet" && r.Method == http.MethodPatch:
 		sent := struct {
 			runtime.AgentStatSheet
@@ -1861,14 +1950,14 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.rt.Rename(s.doer(r.Context()), name, req.NewName); err != nil {
-			refuse(w, err)
+			refuse(w, err, "")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": req.NewName})
 	case sub == "restart" && r.Method == http.MethodPost:
-		info2, err := s.rt.RestartNow(s.doer(r.Context()), name, anyway(r))
+		info2, err := s.rt.RestartNow(s.doer(r.Context()), name, anyway(r).costs(), anyway(r).reads())
 		if err != nil {
-			refuse(w, err)
+			refuse(w, err, anyway(r))
 			return
 		}
 		writeJSON(w, http.StatusOK, info2)
@@ -1882,8 +1971,11 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "target required"})
 			return
 		}
-		info, err := s.rt.Handoff(s.doer(r.Context()), name, req.Target)
-		if err != nil {
+		info, err := s.rt.Handoff(s.doer(r.Context()), name, req.Target, anyway(r).reads())
+		if errors.As(err, new(*runtime.CouldRead)) {
+			refuse(w, err, anyway(r))
+			return
+		} else if err != nil {
 			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
@@ -1908,55 +2000,6 @@ func (s *Server) sessionByName(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed for "+sub, http.StatusMethodNotAllowed)
 	}
-}
-
-func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"inbox": s.inboxOf(r.Context())})
-}
-
-// inboxOf is without what Agenity itself or an agent has told somebody else alone.
-func (s *Server) inboxOf(ctx context.Context) []runtime.HumanInboxEntry {
-	return slices.DeleteFunc(s.rt.Inbox(), func(e runtime.HumanInboxEntry) bool {
-		person, private := runtime.ItselfTalkOf(e.Team)
-		row := answerRow(e.ID, e.From, e.Body, e.At)
-		row.person = e.Person
-		return s.withoutWords(ctx, &row) || private && !s.isMine(ctx, person, e.At)
-	})
-}
-
-// inboxByID handles POST /api/v1/inbox/{id}/read — flip a single entry to read.
-func (s *Server) inboxByID(w http.ResponseWriter, r *http.Request) {
-	path := strings.TrimPrefix(r.URL.Path, "/api/v1/inbox/")
-	parts := strings.SplitN(path, "/", 2)
-	if len(parts) != 2 || parts[1] != "read" {
-		http.NotFound(w, r)
-		return
-	}
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	theirs := slices.ContainsFunc(s.inboxOf(r.Context()), func(e runtime.HumanInboxEntry) bool { return e.ID == parts[0] })
-	if !theirs || !s.rt.MarkInboxRead(parts[0]) {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such message: " + parts[0]})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// inboxReadAll handles POST /api/v1/inbox/read-all — flip all entries to read.
-func (s *Server) inboxReadAll(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	n := 0
-	for _, e := range s.inboxOf(r.Context()) {
-		if !e.Read && s.rt.MarkInboxRead(e.ID) {
-			n++
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "marked": n})
 }
 
 // latestClaudeSessionUUID returns the UUID of the most-recently-modified
@@ -2199,7 +2242,7 @@ func (s *Server) readSessionMeta(path string) (string, string) {
 func (s *Server) teamsHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, map[string]any{"teams": s.rt.ListTeams()})
+		writeJSON(w, http.StatusOK, s.theirProjects(r.Context()))
 	case http.MethodPost:
 		var req struct {
 			Name, CanonPath, Topology string
@@ -2212,9 +2255,9 @@ func (s *Server) teamsHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name required"})
 			return
 		}
-		t, created, err := s.rt.CreateTeam(req.Name, req.CanonPath, runtime.Topology(req.Topology))
+		t, created, err := s.begins(r.Context(), req.Name, req.CanonPath, runtime.Topology(req.Topology))
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		status := http.StatusCreated
@@ -2225,6 +2268,14 @@ func (s *Server) teamsHandler(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// begins makes a project, which is the one of whoever asks, or answers with the one that is there when they order work in it.
+func (s *Server) begins(ctx context.Context, name, canonPath string, topology runtime.Topology) (*runtime.Team, bool, error) {
+	if err := s.rt.WorksIn(name, s.who(ctx)); err != nil {
+		return nil, false, err
+	}
+	return s.rt.CreateTeam(name, canonPath, topology)
 }
 
 func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
@@ -2338,10 +2389,11 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodDelete:
-		if err := s.rt.DeleteTeam(name); err != nil {
+		if err := s.rt.DeleteTeam(s.who(r.Context()), name); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		s.projectIsGone(name)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case http.MethodPatch:
 		var req struct {
@@ -2375,7 +2427,9 @@ func (s *Server) membershipsHandler(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		agent := r.URL.Query().Get("agent")
 		team := r.URL.Query().Get("team")
-		writeJSON(w, http.StatusOK, map[string]any{"memberships": s.rt.ListMemberships(agent, team)})
+		all := s.rt.ListMemberships(agent, team)
+		all = slices.DeleteFunc(all, func(m *runtime.Membership) bool { return !s.sees(r.Context(), m.TeamName) })
+		writeJSON(w, http.StatusOK, map[string]any{"memberships": all})
 	case http.MethodPost:
 		var req struct {
 			Agent, Team, Role, BriefOverride string
@@ -2385,9 +2439,13 @@ func (s *Server) membershipsHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		m, err := s.rt.JoinTeam(req.Agent, req.Team, runtime.MembershipRole(req.Role), cmp.Or(req.Brief, req.BriefOverride))
+		var m *runtime.Membership
+		err := s.rt.WorksIn(req.Team, s.who(r.Context()))
+		if err == nil {
+			m, err = s.rt.JoinTeam(req.Agent, req.Team, runtime.MembershipRole(req.Role), cmp.Or(req.Brief, req.BriefOverride))
+		}
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{"membership": m})
@@ -2410,14 +2468,13 @@ func (s *Server) reviewsByTarget(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"reviews": s.rt.ListReviews(target)})
 }
 
-// Workspaces: persist user's pane layouts so they're shared across operators.
-// Stored as JSON files in <stateDir>/workspaces/<name>.json.
+// Workspaces: persist a person's pane layouts, on all their devices.
+// Stored as JSON files, see arranged.
 // Simple key-value: GET list / GET by name / PUT (save) / DELETE.
 func (s *Server) workspacesHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		dir := filepath.Join(s.rt.StateDir(), "workspaces")
-		entries, _ := os.ReadDir(dir)
+		entries, _ := os.ReadDir(s.arranged(r.Context()))
 		names := make([]string, 0, len(entries))
 		for _, e := range entries {
 			if strings.HasSuffix(e.Name(), ".json") {
@@ -2431,13 +2488,21 @@ func (s *Server) workspacesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// arranged is the folder with the arrangements of whoever asks. They name agents, so each has their own.
+func (s *Server) arranged(ctx context.Context) string {
+	if who := s.who(ctx); who != "" {
+		return filepath.Join(s.rt.StateDir(), "arranged", runtime.SanitizeID(who))
+	}
+	return filepath.Join(s.rt.StateDir(), "workspaces")
+}
+
 func (s *Server) workspaceByName(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/api/v1/workspaces/")
 	if name == "" || strings.Contains(name, "/") {
 		http.NotFound(w, r)
 		return
 	}
-	dir := filepath.Join(s.rt.StateDir(), "workspaces")
+	dir := s.arranged(r.Context())
 	path := filepath.Join(dir, name+".json")
 	switch r.Method {
 	case http.MethodGet:
@@ -2662,7 +2727,9 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	cwd, err := s.resolveProviderCwd(r.Context(), req.ProviderID, req.Cwd, req.CloneURL)
+	cwd, err := s.folderFor(r.Context(), req.ProviderID, req.Cwd, req.CloneURL, func(dir, address string) error {
+		return s.rt.MayWorkIn(team, s.who(r.Context()), dir, address)
+	})
 	if r.Context().Err() != nil {
 		return // nobody waits for the team any more, and its clone may not be complete
 	}
@@ -2681,7 +2748,10 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	if req.Topology != "" {
 		effectiveTopology = runtime.Topology(req.Topology)
 	}
-	_, _, _ = s.rt.CreateTeam(team, "", effectiveTopology)
+	if _, _, err := s.begins(r.Context(), team, "", effectiveTopology); err != nil {
+		writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+		return
+	}
 	type spawned struct {
 		Name, Role string
 		Err        string `json:",omitempty"`
@@ -2817,7 +2887,7 @@ func (s *Server) templateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	s.rt.RecordEvent(runtime.Event{
 		Kind: "template_applied", Actor: "runtime",
-		Body: fmt.Sprintf("template %q applied as team %q (%d members)", p.Name, team, len(p.Members)),
+		Body: fmt.Sprintf("template %q applied as team %q (%d members)", p.Name, team, len(p.Members)), Meta: map[string]any{"team": team},
 	})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"template": p.Name, "team": team, "members": results,
@@ -2914,7 +2984,10 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 	}
 	_ = rec
 	// Ensure team exists with saved topology
-	_, _, _ = s.rt.CreateTeam(team, "", runtime.Topology(loose.Topology))
+	if _, _, err := s.begins(r.Context(), team, "", runtime.Topology(loose.Topology)); err != nil {
+		writeJSON(w, busyOr400(err), map[string]any{"error": err.Error()})
+		return
+	}
 	type res struct {
 		Name string `json:"name"`
 		Err  string `json:"err,omitempty"`
@@ -2949,11 +3022,13 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 			sysPrompt = prompts.Worker
 		}
 		if s.rt.IsStopped(name) { // it is there, with its home and its conversation
-			r := res{Name: name}
-			if _, err := s.rt.Start(name); err != nil {
-				r.Err = plain(err)
+			one := res{Name: name}
+			if may, _ := s.rightOver(r.Context(), name); !may.Has(rights.OrderWork) { // it works in another project now
+				one.Err = errNobody.Error()
+			} else if _, err := s.rt.Start(name); err != nil {
+				one.Err = plain(err)
 			}
-			results = append(results, r)
+			results = append(results, one)
 			continue
 		}
 		by := runtime.Order{Person: s.who(r.Context()), Team: team}
@@ -2977,6 +3052,7 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 	s.record(r.Context(), runtime.Event{
 		Kind: "team_resurrected",
 		Body: fmt.Sprintf("team %q resurrected from saved state (%d members)", team, len(results)),
+		Meta: map[string]any{"team": team},
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"team": team, "members": results})
 }
@@ -3012,6 +3088,10 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 	defer quiet()
 	courses, still := s.courses.subscribe(allTeams)
 	defer still()
+	library, silent := s.library.subscribe(allTeams)
+	defer silent()
+	ch, unsub := s.rt.SubscribeEvents() // before what is told again, so that nothing falls between
+	defer unsub()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -3019,16 +3099,16 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 
 	// Replay recent events first so the client has context.
+	told := map[string]bool{}
 	for _, e := range s.rt.Events(50) {
 		if e, ok := s.eventFor(r.Context(), e); ok {
+			told[e.ID] = true
 			b, _ := json.Marshal(e)
 			fmt.Fprintf(w, "data: %s\n\n", string(b))
 		}
 	}
 	flusher.Flush()
 
-	ch, unsub := s.rt.SubscribeEvents()
-	defer unsub()
 	ctx := r.Context()
 	for {
 		select {
@@ -3042,6 +3122,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 		case <-courses: // the same for the course of a project
 			_, _ = fmt.Fprint(w, "event: course\ndata: {}\n\n")
 			flusher.Flush()
+		case <-library: // and for what agents make
+			_, _ = fmt.Fprint(w, "event: artifacts\ndata: {}\n\n")
+			flusher.Flush()
 		case e, ok := <-ch:
 			if !ok {
 				return
@@ -3050,7 +3133,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			b, _ := json.Marshal(e)
-			fmt.Fprintf(w, "data: %s\n\n", string(b))
+			if !told[e.ID] {
+				fmt.Fprintf(w, "data: %s\n\n", string(b))
+			}
 			if e.Kind == "connect" { // by its own name: what is told again above opens no chat
 				fmt.Fprintf(w, "event: connect\ndata: %s\n\n", string(b))
 			}
@@ -3167,7 +3252,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		all := []owned{}
 		for _, c := range s.Vault.List() {
-			if c.Provider != "claude-oauth" {
+			if c.Provider != "claude-oauth" && c.Provider != sources.TokenKind { // that one stands in the Library
 				name := s.notMe(r.Context(), s.ownerOf(people.Subscription, c.ID))
 				all = append(all, owned{c, name, name != "" && s.mayRemove(r.Context(), c.ID)})
 			}
@@ -3189,6 +3274,10 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "provider and value required", http.StatusBadRequest)
 			return
 		}
+		if body.Provider == sources.TokenKind || s.isOfSource(body.ID) {
+			http.Error(w, "This is connected in the Library", http.StatusBadRequest)
+			return
+		}
 		if runtime.SignsIn(body.Provider) {
 			http.Error(w, "Agenity keeps no sign-in for this subscription. Connect the account in the dashboard", http.StatusBadRequest)
 			return
@@ -3199,6 +3288,19 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.ID != "" && !s.mayChange(r.Context(), body.ID) {
 			notTheirs(w)
+			return
+		}
+		if was := body.ID != "" && s.Vault.IsStepKey(body.ID); was || body.Provider == vault.StepKey {
+			if body.ID != "" && (!was || body.Provider != vault.StepKey) {
+				http.Error(w, "The key of a step stays one, and no other key becomes one. Make a new one.", http.StatusConflict)
+				return
+			}
+			id, err := s.storesStepKey(r.Context(), body.ID, body.Label, body.Value)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"id": id})
 			return
 		}
 		id, err := s.stores(r.Context(), body.ID, body.Provider, body.Label, body.EnvVar, body.Value)
@@ -3226,8 +3328,16 @@ func (s *Server) vaultByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "id required", http.StatusBadRequest)
 		return
 	}
+	if s.isOfSource(id) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
 	if !s.mayRemove(r.Context(), id) {
 		notTheirs(w)
+		return
+	}
+	if why := s.keepsStepKeys(id); why != "" {
+		http.Error(w, why, http.StatusConflict)
 		return
 	}
 	if err := s.Vault.Delete(id); err != nil {
@@ -3373,6 +3483,9 @@ func (s *Server) peersList(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]peerView, 0, len(cards))
 	for _, c := range cards {
+		if s.rt != nil && !s.seesAgent(r.Context(), c.Name) {
+			continue
+		}
 		out = append(out, peerView{
 			SID:      c.SID,
 			Name:     c.Name,
@@ -3447,8 +3560,9 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request) {
 	if to != "" && s.rt != nil {
 		unread = s.rt.Unread(to)
 	}
+	reads := s.readsTasks(r.Context())
 	for _, task := range tasks {
-		if s.isTheirs(r.Context(), task) {
+		if s.isTheirs(r.Context(), task) || !reads(task) {
 			continue
 		}
 		one := taskView{ID: task.ID, RunnerSID: task.RunnerSID, State: task.State, Method: task.Method, CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt}
@@ -3495,7 +3609,7 @@ func (s *Server) taskByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such task: " + id})
 		return
 	}
-	if s.isTheirs(r.Context(), t) {
+	if s.isTheirs(r.Context(), t) || !s.readsTasks(r.Context())(t) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no such task: " + id})
 		return
 	}

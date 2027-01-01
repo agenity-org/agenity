@@ -13,7 +13,7 @@ import { agent, standIn, type StandIn } from "./stand-in";
 import { paleTexts } from "./contrast";
 import { silence, withVoice } from "./browser-voice";
 import { wav } from "../src/lib/speech.js";
-import { go, openSettings, show } from "./page";
+import { go, show, tells } from "./page";
 import { endAll, notBuilt, program } from "./program";
 
 // "Think of the skiing route as of a similar hiking route." From FLEURS (Google, CC BY 4.0),
@@ -113,7 +113,7 @@ for (const width of [1280, 390]) {
     await page.route("**/api/v1/speech/say", (route) => route.fulfill({ status: 502, json: { error: "Our voice does not answer." } })); // so the browser reads
     await worker(page, "Good morning.");
     await opens(page);
-    await openSettings(page, "Voice");
+    await tells(page, "Voice");
     await expect(card(page, "This device")).toContainText("Private, and works without a graphics card. It fetches about 35 MB once for each language.");
     await card(page, "This device").locator("b").click();
     expect([asked, api.voices], "nothing comes without a word of the person").toEqual([[], []]);
@@ -125,7 +125,7 @@ for (const width of [1280, 390]) {
     expect(fetched()).toEqual(["en", "voices"]);
 
     await page.reload();
-    await openSettings(page, "Voice");
+    await tells(page, "Voice");
     await expect(card(page, "This device").getByRole("radio"), "it is kept").toBeChecked();
     await page.getByLabel("Spoken language", { exact: true }).selectOption("tr-TR");
     await tries(page);
@@ -147,7 +147,7 @@ test("when it cannot be fetched one sentence says so, and all stays as it was", 
   const why = "What it needs to listen cannot be fetched: this Agenity does not reach models.example.";
   answer = () => ({ status: 502, json: { error: why } });
   await opens(page);
-  await openSettings(page, "Voice");
+  await tells(page, "Voice");
   await card(page, "This device").locator("b").click();
   await press(page, "Switch it on").click();
   await expect(card(page, "This device").getByRole("alert")).toHaveText(why);
@@ -160,7 +160,7 @@ test("when it cannot be fetched one sentence says so, and all stays as it was", 
 
 test("the program starts in this browser, and a model that is none is not taken", async ({ page }) => {
   await opens(page);
-  await openSettings(page, "Voice");
+  await tells(page, "Voice");
   await card(page, "This device").locator("b").click();
   const comes = api.holdFile("tinyasr");
   await press(page, "Switch it on").click();
@@ -202,7 +202,7 @@ test("another microphone in the middle of it, and only one listens", async ({ pa
   await opens(page, { hears: false });
   await talks(page);
   await expect(state(page)).toHaveText(LISTENS);
-  await openSettings(page, "Voice");
+  await tells(page, "Voice");
   await page.getByTestId("voice-rows").getByLabel("Microphone", { exact: true }).selectOption("Fake Audio Input 2");
   await go(page, 'Home'); // the settings listen too, for the bar that shows how loud it is
   await expect(page.getByTestId("voice-rows")).toHaveCount(0);
@@ -261,7 +261,7 @@ test("the real one understands a sentence, in the real program", async ({ page }
   const a = await program("none");
   await withVoice(page, { hears: false });
   await page.goto(`http://127.0.0.1:${a.port}/app/`);
-  await openSettings(page, "Voice");
+  await tells(page, "Voice");
   await card(page, "This device").locator("b").click();
   await page.unroute("**/api/v1/speech/files/*");
   await press(page, "Switch it on").click();

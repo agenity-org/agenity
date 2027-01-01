@@ -219,11 +219,12 @@ func (p *place) attempts(name string) int {
 
 func (p *place) heard(name string) []string { return p.lines("heard", name, ": ") }
 
+// until waits for what has to come. Its limit is for a computer that has much else to do, and says nothing about how fast it is.
 func until(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for limit := time.Now().Add(20 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+	for limit := time.Now().Add(time.Minute); !ok(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(limit) {
-			t.Fatalf("not within 20 s: %s", what)
+			t.Fatalf("not within a minute: %s", what)
 		}
 	}
 }
@@ -941,8 +942,17 @@ func TestTheSwitch(t *testing.T) {
 		}
 	}
 	second.spawner = good
+	since := func() time.Time {
+		second.mu.Lock()
+		defer second.mu.Unlock()
+		return second.wantedLocked("b").nameSince()
+	}
+	was := since()
 	if info := p.start(second, SpawnSpec{Name: "b"}); info.CameBack {
 		t.Errorf("a new b came back")
+	}
+	if now := since(); !now.Equal(was) { // it goes on under the name, in the same place
+		t.Errorf("it has the name since %v, and not since %v", now, was)
 	}
 	if n := len(second.Waiting()); n != 0 {
 		t.Errorf("%d still wait", n)
@@ -1514,7 +1524,7 @@ func TestATeamIsRenamedWhileItIsRead(t *testing.T) {
 		defer all.Done()
 		for range 200 {
 			_ = r.UpdateTeam("a", "b", "")
-			_ = r.DeleteTeam("b")
+			_ = r.DeleteTeam("", "b")
 		}
 	}()
 	all.Wait()
@@ -1913,10 +1923,10 @@ func TestATeamWaitsForItsAgents(t *testing.T) {
 	if _, _, err := second.CreateTeam("crew", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.DeleteTeam("crew"); err == nil || !strings.Contains(err.Error(), `"a"`) {
+	if err := second.DeleteTeam("", "crew"); err == nil || !strings.Contains(err.Error(), `"a"`) {
 		t.Errorf("deleted while a waits: %v", err)
 	}
-	if err := errors.Join(second.Stop("a"), second.DeleteTeam("crew")); err != nil {
+	if err := errors.Join(second.Stop("a"), second.DeleteTeam("", "crew")); err != nil {
 		t.Error(err)
 	}
 }

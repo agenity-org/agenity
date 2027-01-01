@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 // Message is the A2A v1.0 Message envelope. Carries a role + parts
@@ -71,7 +72,7 @@ type Message struct {
 	// Talk, no request can say it.
 	Person string `json:"-"`
 
-	// Private says who else reads what a person wrote (docs/adr/0029, 6d). As with Talk, no request can say it.
+	// Private says who else reads it (docs/adr/0029, 6d). As with Talk, no request can say it.
 	Private string `json:"-"`
 
 	// Place is what the person had in front of them on the page, as one line of JSON. Only a message to Agenity
@@ -90,6 +91,25 @@ const ForEverybody = "no"
 
 // AnAnswer is the Private of an answer to what somebody was asked alone: nobody else reads a word of it.
 const AnAnswer = "answer"
+
+const onlyFor = "only:"
+
+// OnlyFor is the Private of what these persons read and nobody else, by their IDs, "" for the first one.
+func OnlyFor(persons []string) string {
+	if len(persons) == 0 {
+		return onlyFor + "-" // the ID of nobody
+	}
+	return onlyFor + strings.Join(persons, ",")
+}
+
+// WhoReads are the persons of such a mark. only is false for every other one.
+func WhoReads(private string) (persons []string, only bool) {
+	of, only := strings.CutPrefix(private, onlyFor)
+	if !only {
+		return nil, false
+	}
+	return strings.Split(of, ","), true
+}
 
 // SavedMessage is how a Message stands in the row of its task: with what Agenity itself
 // says about it, and no caller can.

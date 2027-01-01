@@ -28,7 +28,7 @@ export async function there(how = undefined) {
 }
 
 /** Starts it. An error can name a folder in `trust`, whose settings the person has to allow first.
-    With `anyway` in it only memory is missing, and `anyway: true` starts it all the same. `said` is the ID of the goal, so that nothing begins twice. */
+    With `anyway` in it the person can start it all the same, when that goes out with the next try. `said` is the ID of the goal, so that nothing begins twice. */
 export const startLead = ({ goal, project, ...agent }) => start(agent, {
   goal,
   cwd: `/home/chepherd/repos/${project.account === EMBEDDED ? project.name : project.full_name}`,
@@ -45,7 +45,7 @@ export const takes = (s) => (s.exited || ['stopped', 'failed', 'off'].includes(s
 /** Gives a lead that is there what the person wants, as one more message. One that nobody would start again is started first.
     An error is as that of startLead. */
 export async function tellLead(lead, text, { anyway = false, id } = {}) {
-  if (takes(lead) === 'starts') await post(`/api/v1/sessions/${encodeURIComponent(lead.name)}/start${anyway ? '?anyway=true' : ''}`);
+  if (takes(lead) === 'starts') await post(`/api/v1/sessions/${encodeURIComponent(lead.name)}/start${anyway ? `?anyway=${anyway}` : ''}`);
   await post(chatAddress(lead.name, 'messages'), asMessage(text, undefined, { id, by: writer() }));
   loadChats(); // the conversation with it can be open beside this
 }
@@ -75,7 +75,7 @@ async function post(path, body) {
   const text = await r.text();
   let says = {};
   try { says = JSON.parse(text); } catch {}
-  throw Object.assign(new Error(reason(text) || `HTTP ${r.status}`), { status: r.status, trust: says.trust || '', anyway: says.anyway === true });
+  throw Object.assign(new Error(reason(text) || `HTTP ${r.status}`), { status: r.status, trust: says.trust || '', anyway: says.anyway || false });
 }
 
 /** Lets programs use the settings that a repository brings. */

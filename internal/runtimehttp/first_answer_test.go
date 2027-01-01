@@ -2,12 +2,14 @@ package runtimehttp
 
 import (
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -203,12 +205,17 @@ func TestWhoAsksSomething(t *testing.T) {
 // What was said first stays with its question for as long as the rest of the list.
 func TestAFirstAnswerIsKept(t *testing.T) {
 	dir := t.TempDir()
+	store, err := sqlite.NewStore(t.Context(), filepath.Join(dir, "agenity.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
 	at := time.Now().UTC().Truncate(time.Second)
-	foryou.In(dir).AnsweredFirst("m1", foryou.First{Text: "It works on it.", By: runtime.Itself, At: at})
-	if got := foryou.In(dir).First("m1"); got == nil || *got != (foryou.First{Text: "It works on it.", By: runtime.Itself, At: at}) {
+	foryou.In(dir, store.Inbox()).AnsweredFirst("m1", foryou.First{Text: "It works on it.", By: runtime.Itself, At: at})
+	if got := foryou.In(dir, store.Inbox()).First("m1"); got == nil || *got != (foryou.First{Text: "It works on it.", By: runtime.Itself, At: at}) {
 		t.Errorf("after a restart: %+v", got)
 	}
-	if got := foryou.In(dir).First("m2"); got != nil {
+	if got := foryou.In(dir, store.Inbox()).First("m2"); got != nil {
 		t.Errorf("another message: %+v", got)
 	}
 }

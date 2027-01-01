@@ -11,7 +11,9 @@
   import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Card from '../../parts/Card.svelte';
+  import KindSign from '../../parts/KindSign.svelte';
   import Menu from '../../parts/Menu.svelte';
+  import Pick from '../../parts/Pick.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import Sheet from '../../parts/Sheet.svelte';
@@ -21,14 +23,16 @@
   import Tries from '../Tries.svelte';
   import Poker from './Poker.svelte';
   import Proof from './Proof.svelte';
-  import { askSheet, followSheet, nameOf, put, sheetAt, sheetOf, size, wayOf } from '../../lib/board.svelte.js';
+  import StepRuns from '../project/StepRuns.svelte';
+  import { askSheet, followSheet, intoEpic, nameOf, put, sheetAt, sheetOf, size, wayOf } from '../../lib/board.svelte.js';
   import { calledOf, page } from '../../lib/chats.svelte.js';
   import { followCrew, triesAt } from '../../lib/crew.svelte.js';
   import { to } from '../../lib/here.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
+  import { mayIn } from '../../lib/rights.svelte.js';
   import { ask } from '../../lib/setup.js';
-  import { isHere } from '../../lib/work.svelte.js';
+  import { canOpen, isHere } from '../../lib/work.svelte.js';
   import { draft } from '../../lib/written.svelte.js';
   import chat from '../../words/chat.js';
   import w from '../../words/board.js';
@@ -44,6 +48,12 @@
   const by = (b) => w.by({ ...b, agent: calledOf(b.agent) }, model(b.model), sheet.several);
 
   const way = $derived(sheet ? wayOf(sheet) : []);
+  let ran = $state([]); // the steps with a key that an agent asked for in this ticket
+  const stepsOf = $derived(sheet && !isPast() ? sheet.repo : '');
+  async function readRuns(repo) {
+    try { ran = (await ask(`/steps?repo=${encodeURIComponent(repo)}`)).runs.filter((r) => r.ticket === number); } catch { ran = []; } // the project says why
+  }
+  $effect(() => { if (stepsOf) readRuns(stepsOf); else ran = []; });
   const here = $derived(card?.column === 'proven' ? way.length - 1 : way.findIndex((s) => s.now));
   const next = $derived(here >= 0 ? way[here + 1]?.step : undefined);
   const of = $derived(sheet || project !== 'default' ? nameOf(sheet?.repo ?? '', project) : '');
@@ -68,6 +78,7 @@
 
   // ─── what the person does ────────────────────────────────────────
   let says = $state(false), sends = $state(''), done = $state(''), refused = $state(''), noSize = $state(''), menu = $state(null), field = $state();
+  const orders = $derived(mayIn(project, 'work.order'));
   const targets = $derived(card ? ['ready', 'work', 'built', 'proven', 'parked'].filter((id) => id !== card.column && !(id === 'ready' && card.column === 'wishes')) : []);
   async function puts(to, words = '') {
     sends = to; refused = ''; done = '';
@@ -86,6 +97,17 @@
       await askSheet(path);
       done = w.sized('', number, points);
     } catch (e) { noSize = e.message; return false; }
+  }
+  const epics = $derived(sheet?.epic && !sheet.epics.some((e) => e.number === sheet.epic.number) ? [sheet.epic, ...sheet.epics] : sheet?.epics ?? []); // also the closed one that it is in
+  let goes = $state(-1); // into this epic
+  async function belongs(epic) {
+    goes = epic; refused = ''; done = '';
+    try {
+      await intoEpic(sheet.repo, number, epic);
+      await askSheet(path);
+      done = w.inEpic('', number, epics.find((e) => e.number === epic)?.name);
+    } catch (e) { refused = e.message; }
+    goes = -1;
   }
   async function toRoom() {
     const of = { repo: sheet.repo, num: number }; // what is known of it goes with the sheet
@@ -121,7 +143,7 @@
   {/if}
 {/snippet}
 
-<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed, card.own) : w.ticket(number, of)} fixed={writes} {onclose} actions={card ? actions : undefined} data-testid="ticket">
+<Sheet title={card?.title || title || w.ticket(number)} kicker={card ? w.kicker(number, of, card.type, card.points, card.guessed, card.own) : w.ticket(number, of)} fixed={writes} {onclose} actions={card && orders ? actions : undefined} data-testid="ticket">
   {#if !sheet && is?.failed}
     <Trouble title={w.sheetFailed} why={is.failed} onagain={() => askSheet(path)} />
   {:else if !sheet}
@@ -133,10 +155,16 @@
     {#if is.failed}<p class="soft gap" role="status">{w.sheetOld(is.at)}</p>{:else}<AsOf of={path} at={is.at} />{/if}
     {#if sheet.error}<p class="soft gap" role="status">{w.wordsMissing(sheet.error)}</p>{/if}
 
+    <div class="is" data-testid="ticket-epic">
+      <KindSign kind={card.kind} type={w.type(card.type)} named />
+      {#if !orders}{#if sheet.epic}<span>{w.epicOf}: {sheet.epic.name}</span>{/if}
+      {:else if epics.length}<Pick label={w.epicOf} value={String(goes >= 0 ? goes : sheet.epic?.number ?? 0)} disabled={goes >= 0} onchange={(n) => belongs(Number(n))}><option value="0">{w.noEpic}</option>{#each epics as e (e.number)}<option value={String(e.number)}>{e.name}</option>{/each}</Pick>{/if}
+    </div>
     {#if sheet.proven_when}<p><b>{w.provenWhen}</b> {sheet.proven_when}</p>
     {:else if !sheet.error}<p><b>{w.notNamed}</b></p>{/if}
     <p class="soft">{w.rule(card.type, sheet.rule)}</p>
 
+    {#if card.held}<p class="gap-top" data-testid="ticket-held"><b>{w.held(card.held.reds, card.held.by && calledOf(card.held.by))}</b></p>{/if}
     {#if card.elsewhere?.length}<p class="gap-top" data-testid="ticket-waits"><b>{w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))))}</b> <Button quiet href={to('waits')}>{w.whoWaits}</Button></p>{/if}
     {#if sheet.waited >= 60}<p class="soft">{w.waitedElsewhere(long(sheet.waited * 1000))}</p>{/if}
     {#if mine}
@@ -168,22 +196,27 @@
     {:else if sheet.text.length < 900}<Words text={sheet.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={agent || card.agent} />
     {:else}<details class="long"><summary>{sheet.text.slice(0, 160).replace(/\s\S*$/, '')} …</summary><Words text={sheet.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={agent || card.agent} /></details>{/if}
 
-    {#if card.column !== 'proven' || sheet.poker || sheet.yours}<Poker {sheet} onsize={sizes} />{/if}
+    {#if card.column !== 'proven' || sheet.poker || sheet.yours}<Poker {sheet} onsize={sizes} may={orders} />{/if}
 
     <h3>{w.work}</h3>
     {#if hands.length}
       <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you(sheet.several) : calledOf(h.agent)} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
-    {:else}<p class="soft">{w.noHands}</p>{/if}
+    {:else}<p class="soft">{['ready', 'wishes', 'parked'].includes(card.column) ? w.noHands : w.noHandsThen}</p>{/if}
     {#if !isPast()}<Tries tries={triesAt(project, number)} whose />{/if}
 
     {#if sheet.pulls.length || sheet.no_pulls}
       <h3>{w.pulls}</h3>
       <Rows>{#each sheet.pulls as p (p.number)}
-        <Row title={p.title || `#${p.number}`} more={w.pull(p)} href={isHere(p.url) ? undefined : p.url} target={isHere(p.url) ? undefined : '_blank'} rel={isHere(p.url) ? undefined : 'noopener noreferrer'}>
+        <Row title={p.title || `#${p.number}`} more={w.pull(p)} href={canOpen(p.url) ? p.url : undefined} target={canOpen(p.url) ? '_blank' : undefined} rel={canOpen(p.url) ? 'noopener noreferrer' : undefined}>
           {#snippet tail()}{#if p.added !== undefined}<span class="lines"><span aria-hidden="true">+{w.say(p.added)} −{w.say(p.removed)}</span><span class="heard">{w.lines(p.added, p.removed)}</span></span>{/if}{/snippet}
         </Row>
       {/each}</Rows>
       {#if sheet.no_pulls}<p class="soft">{w.noPulls(sheet.no_pulls)}</p>{/if}
+    {/if}
+
+    {#if ran.length}
+      <h3>{w.withKey}</h3>
+      <StepRuns runs={ran} onchange={() => readRuns(stepsOf)} />
     {/if}
 
     {#if sheet.talk.length || sheet.older}
@@ -192,11 +225,11 @@
       <ul class="talk" role="list">{#each sheet.talk as r (r.id)}<li><p class="soft"><b>{r.agent ? calledOf(r.agent) : r.author}</b>, <time datetime={r.at}>{at(r.at)}</time></p><Words text={r.text} repo={isHere(sheet.repo) ? '' : sheet.repo} by={r.agent || agent || card.agent} /></li>{/each}</ul>
     {/if}
 
-    {#if named || card.labels?.length || (card.url && !isHere(card.url))}
+    {#if named || card.labels?.length || canOpen(card.url)}
       <div class="foot">
         {#if card.labels?.length}<p class="soft">{w.labels}: {card.labels.map((l) => l.name).join(', ')}</p>{/if}
         {#if named}<Button sign="room" onclick={toRoom}>{w.inRoom(named)}</Button>{/if}
-        {#if card.url && !isHere(card.url)}<Button href={card.url} target="_blank" rel="noopener noreferrer">{w.atServer(sheet.server)}</Button>{/if}
+        {#if canOpen(card.url)}<Button href={card.url} target="_blank" rel="noopener noreferrer">{w.atServer(sheet.server)}</Button>{/if}
       </div>
     {/if}
   {/if}
@@ -207,6 +240,7 @@
   h3 { margin: var(--s4) 0 var(--s1); }
   .soft { color: var(--soft); font-size: var(--small); }
   .gap { margin-bottom: var(--s3); }
+  .is { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-bottom: var(--s3); }
   .gap-top, .ask { margin-top: var(--s3); }
   .way { display: grid; grid-template-columns: repeat(var(--many), 1fr); gap: 4px 3px; margin: var(--s2) 0 var(--s1); }
   .way p { grid-area: 2 / 1 / auto / -1; display: flex; align-items: baseline; white-space: nowrap; }

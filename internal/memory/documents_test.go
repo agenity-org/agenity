@@ -198,7 +198,7 @@ func TestDocumentsBelongTogether(t *testing.T) {
 			t.Fatal(err)
 		}
 		count := library.Sources[0].Count
-		if count["unread:picture"] != 1 || count["unread:password"] != 1 || count["unread:large"] != 1 || count["unread:broken"] != 0 || count["unread:pdf"] != 0 || count[Text] != 5 {
+		if count["unread:scan"] != 1 || count["unread:password"] != 1 || count["unread:large"] != 1 || count["unread:broken"] != 0 || count["unread:pdf"] != 0 || count[Text] != 5 {
 			t.Errorf("the library counts %v", count)
 		}
 		if o, err := k.Open(t.Context(), who, "file:docs/locked.docx"); err != nil || o.Unread != "password" || len(o.Parts) > 0 {
@@ -343,7 +343,7 @@ func TestNobodySeesTheDocumentsOfOthers(t *testing.T) {
 
 		p := NewProject(shop, nil)
 		hidden := func(name string, body ...string) persistence.MemorySource {
-			r, text, err := read(name, wordFile(t, body...))
+			r, text, err := read(t.Context(), name, wordFile(t, body...), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

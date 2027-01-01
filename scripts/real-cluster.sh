@@ -36,6 +36,7 @@ work=$(mktemp -d)
 export KUBECONFIG=$work/kubeconfig
 page=$work/door                              # where the page is that api asks
 token='' point='' about='' since=0
+seed=$RANDOM$RANDOM                          # for what an agent learns, see there
 touch "$work/rows"
 
 # ---- what is said, and the end
@@ -78,8 +79,8 @@ trouble() {
     echo "-- the chat of $who"
     api GET "chats/$who/messages" | jq -c '.messages[-8:][] | {at, by_person, kind, body: .body[:400]}'
   done
-  echo "-- the end of the inbox"
-  api GET inbox | jq -c '.inbox[-6:][] | {at, from, body: .body[:400]}'
+  echo "-- the end of what the person can read"
+  api GET transcript | jq -c '.messages | unique_by(.id) | sort_by(.created_at)[-6:][] | {created_at, author, body: .body[:400]}'
   echo "-- the end of Agenity's log"
   k logs "$agenity-0" --tail 200 | grep -vE 'alive sessions|streamable notification|initialize|server/discover|tools/list' | tail -40 | cut -c1-400
   echo "-- the end of the log of the program that creates Pods"
@@ -120,7 +121,7 @@ tidy() {
   there systemctl start kubelet
   k delete networkpolicy shut in-the-way --ignore-not-found
   [ ! -s "$work/role.json" ] || k replace -f "$work/role.json"
-  for who in cleo dan dora eve finn gus; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
+  for who in cleo dan dora eve finn gus hal; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
   [ "$1" -lt 13 ] || { line_cut D; take_outside; }
   [ "$1" -ge 7 ] || return 0
   k delete deployment full --ignore-not-found
@@ -265,8 +266,25 @@ answer() {
   printf '%s' "$all"
 }
 
-# told <words> is how many lines of the person's inbox have these words.
-told() { api GET inbox | jq --arg w "$1" '[(.inbox // [])[] | select(.from == "runtime" and (.body | contains($w)))] | length'; }
+# learns <agent>: a command of its prints something that no order and no answer says, so it stands in its conversation and nowhere else.
+# still_knows <agent> <word> <when>: it says it. An agent that begins a new conversation cannot.
+learns() {
+  asks "$1" learns "run: echo \"between us \$(echo $1 $seed | sha256sum | cut -c1-16)\"; echo \"says done\""
+  [ "$(answer "$1" learns 90)" = "done" ] || fail "$1 has learned nothing"
+}
+still_knows() {
+  local says
+  asks "$1" "$2" 'knows: between us'
+  says=$(answer "$1" "$2" 90)
+  say "$1, $3: it was $says"
+  [ "$says" = "$(echo "$1 $seed" | sha256sum | cut -c1-16)" ] || fail "$1 does not know $3 what was in its conversation: $says"
+}
+
+# tells <words> is what Agenity itself says to the person with these words. A line about an agent without a project stands
+# in the feed of each project, and is one all the same.
+tells() { api GET transcript | jq --arg w "$1" '[.messages[] | select(.author == "runtime" and (.body | contains($w)))] | unique_by(.id)'; }
+# told <words> is how many times it says them.
+told() { tells "$1" | jq length; }
 # twice is what stands more than once in the chat of an agent.
 twice() { api GET "chats/$1/messages" | jq -r '[.messages[].body] | group_by(.)[] | select(length > 1) | .[0]'; }
 
@@ -316,8 +334,15 @@ timed() {
   "$@" > "$work/$what.log" 2>&1 || { tail -40 "$work/$what.log"; echo "NOT RIGHT: $what"; return 1; }
   say "$what: $((SECONDS - from)) s, at $((SECONDS / 60)) min $((SECONDS % 60)) s"
 }
-build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" --build-arg "VERSION=v$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)" -f "$2" .; }
+# No scan is read here and nothing is searched by meaning, so the image goes without what that takes.
+build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" --build-arg SCANS=without --build-arg MEANING=without --build-arg "VERSION=v$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)" -f "$2" .; }
 load() { timed "the image $1 is on $2" kind load image-archive <("$engine" save "$image/$1:here") --name "$name" --nodes "$2"; }
+# brings_opencode: for point 3 the image of Agenity has OpenCode in it.
+brings_opencode() {
+  [[ " ${points[*]} " != *" 3 "* ]] ||
+    timed "OpenCode is in the image agenity" "$engine" build -t "$image/agenity:here" --build-arg "IMAGE=$image/agenity:here" \
+      --build-arg "VERSION=$(sed -n 's/^ARG OPENCODE_VERSION=//p' Dockerfile.agent)" -f scripts/real-cluster/opencode.Dockerfile scripts/real-cluster
+}
 # stands_in <image>: for point 12 it has a stand-in for Claude Code.
 stands_in() {
   [[ " ${points[*]} " != *" 12 "* ]] ||
@@ -328,6 +353,7 @@ build agenity Containerfile & ours=$!
 build agents Dockerfile.agent & theirs=$!
 wait "$cluster"
 wait "$ours"
+brings_opencode
 stands_in agenity
 load agenity "$house"
 
@@ -375,10 +401,12 @@ metadata: {name: git}
 spec: {selector: {is: git}, ports: [{port: 3000}]}
 END
 from=$SECONDS
+# Two agents run beside Agenity for a while (point 3). The values of the chart say that its Pod needs more then.
 helm install agenity deploy/chart --namespace "$ns" --wait --timeout 4m \
   --set "image.repository=$image/agenity,image.tag=here" \
   --set "elsewhere.kubernetes.enabled=true,elsewhere.kubernetes.signIns.enabled=true" \
   --set "elsewhere.kubernetes.image.repository=$image/agents,elsewhere.kubernetes.image.tag=here" \
+  --set "resources.limits.memory=2Gi" \
   --set "nodeSelector.kubernetes\.io/hostname=$house" | grep STATUS
 say "the chart is installed and ready: $((SECONDS - from)) s"
 k get pods --watch --output-watch-events -o json > "$work/pods" 2> /dev/null &
@@ -431,6 +459,7 @@ point_1() {
 point_2() {
   begin 2 "A step needs more memory than the Pod has"
   local pod_ada pod_ben us how at says steps begun finished more why
+  learns ada
   pod_ada=$(uid ada) pod_ben=$(pod ben | calm) us=$(ourselves)
   # ben is in the middle of a long step when it happens.
   # shellcheck disable=SC2016
@@ -449,8 +478,9 @@ point_2() {
   says=$(answer ada big 120)
   say "ada: $says"
   [ "$says" = "I read why: $why 5242880 and flour" ] || fail "ada does not know why, has not what it pushed, or has not ended its work"
-  [ "$(told "$why")" = 1 ] || fail "the person reads the reason $(told "$why") times: $(api GET inbox)"
-  say "the person: $(api GET inbox | jq -r --arg w "$why" '.inbox[] | select(.from == "runtime" and (.body | contains($w))) | .body')"
+  [ "$(told "$why")" = 1 ] || fail "the person reads the reason $(told "$why") times: $(api GET transcript)"
+  say "the person: $(tells "$why" | jq -r '.[].body')"
+  still_knows ada after-the-end "after the end of its Pod"
   steps=$(answer ben long 90)
   say "ben: $steps"
   at=$(jq '.finishedAt | fromdate' <<< "$how")
@@ -458,7 +488,7 @@ point_2() {
   { [ -z "$more" ] && [ "$begun" -le "$at" ] && [ "$at" -le "$finished" ]; } || fail "the step of ben did not go on over it, once"
   [ "$(pod ben | calm)" = "$pod_ben" ] || fail "ben has another Pod"
   [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
-  seen "OOMKilled, a new Pod by itself, the work is ended, and the person reads once: $why Nobody else noticed"
+  seen "OOMKilled, a new Pod by itself, the work is ended in the same conversation, and the person reads once: $why Nobody else noticed"
 }
 
 # anew <uid>: Agenity has another Pod than that one, and it is ready.
@@ -477,6 +507,10 @@ point_3() {
   at=$(row dan | jq -r .cwd)
   # shellcheck disable=SC2016
   k exec "$agenity-0" -c chepherd -- sh -c 'echo salt > "$0/shelf.txt"' "$at"
+  # hal is on OpenCode beside Agenity: the home of its program goes with Agenity's own Pod.
+  does POST sessions '{"name": "hal", "agent": "opencode", "team": "of-hal", "place": "here", "stat_sheet": {"model_tier": "own-lab/stand-in"}}'
+  within 60 "hal runs" lives hal
+  learns hal
   all_pods > "$work/before"
   # ada has a long step. ben ends its own while Agenity is away, and needs the model then.
   # shellcheck disable=SC2016
@@ -505,7 +539,11 @@ point_3() {
   [ "$(k exec "$agenity-0" -c chepherd -- cat "$at/shelf.txt")" = salt ] || fail "the file of dan is gone"
   api GET sessions/dan/changes | jq -e '[.lying[].path] | index("shelf.txt")' > /dev/null || fail "the page does not show the file of dan: $(api GET sessions/dan/changes)"
   does DELETE sessions/dan
-  seen "both agents went on in the same Pods, each did its step once and answered once, and the files of agents without a repository are there, in a Pod and beside Agenity"
+  within 60 "hal runs again" lives hal
+  still_knows hal after-agenity "after Agenity had a new Pod"
+  [ -z "$(twice hal)" ] || fail "in the chat of hal stands twice: $(twice hal)"
+  does DELETE sessions/hal
+  seen "both agents went on in the same Pods, each did its step once and answered once, one on OpenCode beside Agenity goes on in its conversation, and the files of agents without a repository are there, in a Pod and beside Agenity"
 }
 
 # from_model <address>: what the Pod model hears there, a status or an error. answers_at: it is a status.
@@ -742,7 +780,7 @@ point_6() {
   asks ben new 'run: echo "says $(hostname)"'
   [ "$(answer ben new 90)" = "$(pod ben | jq -r .metadata.name)" ] || fail "ben does not answer from its new Pod"
   for who in ada ben; do
-    [ "$(told "agent \"$who\" ended with its container. $went")" = 1 ] || fail "the person does not read once why $who has a new container: $(api GET inbox)"
+    [ "$(told "agent \"$who\" ended with its container. $went")" = 1 ] || fail "the person does not read once why $who has a new container: $(api GET transcript)"
   done
   k get pods -o json | jq -r '.items[] | select(.status.phase == "Pending") | .status.conditions[]? | select(.type == "PodScheduled") | "   the scheduler of the Pod of cleo: \(.message)"'
   why="All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
@@ -858,9 +896,12 @@ END
   seen "green in $(check | jq '[.took[].seconds] | add') s, in a Pod with empty folders only. The API of the cluster, the name server, the tools of the agents, the Git server and the internet answer another Pod and not this one. Through Agenity it reached the host of the list and not the other one"
 }
 
+# goes_round is the open question about work that goes round in circles.
+goes_round() { api GET inbox | jq -ce 'first(.items[] | select(.acts and (.title | endswith("goes round in circles"))))'; }
+
 point_8() {
   begin 8 "A check that needs too much, and one that ends our programs"
-  local us fay big="python3 -c 'print(len(b\"x\" * (3 << 30)))'; $hello"
+  local us fay item big="python3 -c 'print(len(b\"x\" * (3 << 30)))'; $hello"
   begins_fay
   us=$(ourselves) fay=$(pod fay | calm)
   does PUT rounds/settings '{"memory_mib": 1024, "disk_mib": 1024}'
@@ -891,10 +932,21 @@ $hello
 END
   comes_out red 240
   check_log | grep -E '^(\[check\] )?ends [0-9]+ and [0-9]+$' > /dev/null || fail "it did not try: $(check_log)"
+  # These were three red ones in a row, so what comes next waits, and the person decides (docs/adr/0070).
+  pushes stands 'say Hello' <<< "$hello"
+  within 60 "the page says that it stands still" is_check '.state == "waits" and (.waiting.why // "" | contains("stands still after 3 red rounds in a row"))'
+  within 60 "the question lies in the Inbox" goes_round
+  within 30 "no Pod of a round is left" no_box
+  item=$(goes_round | jq -r .id)
+  sleep 10 # it is not checked meanwhile
+  is_check '.state == "waits"' > /dev/null || fail "it did not wait: $(check)"
+  does POST "inbox/$item/answer" "$(api GET "inbox/$item" | jq -c '{choices: ["Let it go on"], text: "It was only tried.", shown: .shown}')"
+  comes_out green 180
+  if goes_round > /dev/null; then fail "the question is still there"; fi
   [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
   [ "$(pod fay | calm)" = "$fay" ] || fail "fay has another Pod"
   within 30 "no Pod of a round is left" no_box
-  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. No Pod of Agenity or of an agent noticed"
+  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. After these three red ones the next push waited until the person had said in the Inbox that it goes on. No Pod of Agenity or of an agent noticed"
 }
 
 on_step() { is_check '.state == "runs" and .step == "check"'; }

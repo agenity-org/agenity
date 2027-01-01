@@ -12,6 +12,47 @@ const inside = (of: Locator) => of.locator('.xterm-helper-textarea');
 const door = (of: Locator) => of.getByRole('button', { name: /^Enter goes into the terminal/ });
 const wayOut = (of: Locator) => of.getByText('Ctrl+M leaves the terminal');
 
+test('an agent whose words not everybody may read says so in place of its screen', async ({ page }) => {
+  const api = await standIn(), says = 'This agent has read documents that not everybody here may open. Only Grace reads it.';
+  api.sessions = [agent('one'), agent('two')];
+  await page.route(/sessions\/one\/peer-status/, (r) => r.fulfill({ status: 409, json: { error: says, name: 'one', state: 'theirs' } }));
+  await page.route(/sessions\/two\/peer-status/, (r) => r.fulfill({ json: {} }));
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`${api.url}/app/#/agent/one`);
+  await expect.poll(async () => (await pane(page, 'one').locator('.xterm-rows > div').allTextContents()).join('').replaceAll('\u00a0', ' ')).toContain('Only Grace reads it.');
+  await page.goto(`${api.url}/app/#/agent/two`);
+  await expect(pane(page, 'two').locator('.xterm-rows')).toContainText('no connection to this terminal');
+  await api.close();
+});
+
+test('the terminals are those of the project that is chosen, and the program has the name that a person knows', async ({ page }) => {
+  const api = await standIn();
+  api.sessions = [agent('ann', { team: 'shop' }), agent('ben', { team: 'shop' }), agent('rita', { team: 'reader' })];
+  await page.route(/sessions\/\w+\/peer-status/, (r) => r.fulfill({ json: {} }));
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+  await page.setViewportSize({ width: 2400, height: 1400 }); // room for three
+  const shows = (...names: string[]) => expect.poll(() => page.locator('.term-pane').evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.agent).sort())).toEqual(names);
+  await page.goto(`${api.url}/app/#/watch`);
+  await shows('ann', 'ben', 'rita');
+  await page.goto(`${api.url}/app/?project=reader#/watch`);
+  await shows('rita');
+  await page.goto(`${api.url}/app/?project=shop#/watch`);
+  await shows('ann', 'ben');
+  // On a phone "Terminals" is a terminal, not one more list of the agents. The list is a tap away.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${api.url}/app/?project=shop#/team/agents`);
+  await page.goto(`${api.url}/app/?project=shop#/watch`);
+  await expect(page.locator('.term-pane')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Agents' }).click();
+  await expect(page.locator('.term-pane')).toHaveCount(0);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`${api.url}/app/#/agent/ann`);
+  await page.locator('#content').getByRole('link', { name: 'About' }).or(page.locator('#content').getByRole('tab', { name: 'About' })).or(page.locator('#content').getByRole('button', { name: 'About' })).first().click();
+  await expect(page.locator('.inspector .fact').filter({ hasText: 'Program' })).toHaveText(/Program\s*Claude Code/);
+  await api.close();
+});
+
 test.describe('with the keyboard alone', () => {
   let api: StandIn;
   let typed: Record<string, string>; // what arrived, by agent

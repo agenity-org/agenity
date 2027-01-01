@@ -8,6 +8,7 @@ package own
 
 import (
 	"cmp"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -54,14 +55,25 @@ type Thing struct {
 	Changed time.Time `json:"changed,omitzero"` // by the person, on the page
 	Here    time.Time `json:"here,omitzero"`    // when it came under the ID that its person has now, see Settles
 	Files   []File    `json:"files,omitempty"`
+	Only    string    `json:"only,omitempty"` // who finds it, when it is not as usual: Nobody, Me
+
+	// Artifact is what the library of artifacts knows about something that an agent has made (docs/adr/0068). Nothing here reads it.
+	Artifact json.RawMessage `json:"artifact,omitempty"`
 
 	number string // of its file
 }
+
+// Nobody finds a draft: it is in no search, and opens on its own page alone. Me is for something that the person finds and no agent of theirs.
+const (
+	Nobody = "nobody"
+	Me     = "me"
+)
 
 // File is one that was kept, under its name with its folders.
 type File struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
+	Old  bool   `json:"old,omitempty"` // of an earlier version: no search finds it
 }
 
 // Own is what all persons of this Agenity have.
@@ -188,11 +200,48 @@ func (o *Own) Keep(person string, t Thing, files [][]byte) error {
 		return ErrSecret
 	}
 	for i, f := range t.Files {
-		if i < len(files) && memory.HasSecret(f.Name, files[i]) {
+		if i < len(files) && memory.HasSecret(context.Background(), f.Name, files[i]) {
 			return ErrSecret
 		}
 	}
 	return o.keeps(person, t, files)
+}
+
+// Holds keeps something that changes later, in place of the one with this number when there is one. What gives a secret away is
+// taken out before by who calls this, and what it was made of can still speak of passwords.
+func (o *Own) Holds(person string, t Thing, files [][]byte) error {
+	if t.ID == "" || len(files) != len(t.Files) {
+		return errors.New("a thing that is kept has a number, and each file its content")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	v, err := o.made(person)
+	if err != nil {
+		return err
+	}
+	t.Kind, t.Noted, t.number = Kept, time.Now().UTC(), ""
+	for i := range files {
+		t.Files[i].Size = int64(len(files[i]))
+	}
+	was, there := v.things[t.ID]
+	if err := o.put(v, t, files); err != nil || !there {
+		return err
+	}
+	return v.removes(was) // only now: whatever ends between the two leaves one of them, see load
+}
+
+// Rewrites gives one file of something that is kept another content, whole or not at all.
+func (o *Own) Rewrites(person, id string, n int, content []byte) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	v, err := o.of(person)
+	if err != nil {
+		return err
+	}
+	if v == nil || n < 0 || n >= len(v.things[id].Files) {
+		return ErrNotThere
+	}
+	return v.write(v.things[id].number+"."+strconv.Itoa(n), content)
 }
 
 func (o *Own) keeps(person string, t Thing, files [][]byte) error {
@@ -216,6 +265,35 @@ func (o *Own) keeps(person string, t Thing, files [][]byte) error {
 		return nil
 	}
 	return o.put(v, t, files)
+}
+
+// Adds changes something that is kept, and lays more files to it, behind those that it has. When it is not there yet, how gets
+// an empty one. how says no when nothing is to be written.
+func (o *Own) Adds(person, id string, files []File, contents [][]byte, how func(t *Thing) bool) error {
+	if id == "" || len(files) != len(contents) {
+		return errors.New("a thing that is kept has a number, and each file its content")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	v, err := o.made(person)
+	if err != nil {
+		return err
+	}
+	t, there := v.things[id]
+	if !there {
+		t = Thing{ID: id, Kind: Kept, Noted: time.Now().UTC()}
+	}
+	if t.Kind != Kept || !there && len(files) == 0 {
+		return ErrNotThere
+	}
+	t.Files = slices.Clone(t.Files)
+	if !how(&t) {
+		return nil
+	}
+	for i, f := range files {
+		t.Files = append(t.Files, File{Name: f.Name, Size: int64(len(contents[i]))})
+	}
+	return o.put(v, t, contents)
 }
 
 // Change gives a sentence other words, or another project in which it holds.
@@ -248,14 +326,17 @@ func (o *Own) Change(person, id string, text, project, team *string) (Thing, err
 	return t, o.put(v, t, nil)
 }
 
-// put writes the files first: a thing that is there has all of them.
+// put writes the files first, which are the last ones of t: a thing that is there has all of them.
 func (o *Own) put(v *vault, t Thing, files [][]byte) error {
 	if t.number == "" {
 		t.number = hex.EncodeToString(random(12))
 	}
+	first := len(t.Files) - len(files)
 	for i, f := range files {
-		if err := v.write(t.number+"."+strconv.Itoa(i), f); err != nil {
-			v.removes(t)
+		if err := v.write(t.number+"."+strconv.Itoa(first+i), f); err != nil {
+			if _, there := v.things[t.ID]; !there {
+				v.removes(t)
+			}
 			return err
 		}
 	}
@@ -417,7 +498,7 @@ func words(text string) string {
 	return strings.TrimSpace(apart.ReplaceAllString(strings.Map(unicode.ToLower, text), " "))
 }
 
-func sameWords(a, b string) bool { return words(a) == words(b) }
+func sameWords(a, b string) bool { return words(a) == words(b) && slices.Equal(Signs(a), Signs(b)) }
 
 // Settles puts each thing under the ID that its person has now: somebody else can have become the first person
 // (docs/adr/0029, 4). ids are all under which something can lie, and whoIs says whom one of them meant at a time.

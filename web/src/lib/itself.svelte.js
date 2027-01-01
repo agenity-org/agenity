@@ -44,7 +44,7 @@ export async function asks(method, path, body) {
   try {
     const r = await fetch(path, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const got = await r.json().catch(() => ({}));
-    return r.ok ? { got } : { trouble: sentence(got.error) || words.didNot(r.status) };
+    return r.ok ? { got } : { trouble: sentence(got.error) || words.didNot(r.status), anyway: got.anyway || false };
   } catch {
     return { trouble: words.noLine };
   }

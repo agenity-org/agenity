@@ -237,6 +237,7 @@ type afar struct {
 	git    string             // the address of the repository
 	bare   string             // and where it lies
 	cut    atomic.Pointer[halfAnswer]
+	tools  http.HandlerFunc // the tool server, nil when a test only counts who comes
 }
 
 // halfAnswer is a request of a container that the end of Agenity cuts off: a part of the answer comes, and then nothing more.
@@ -387,10 +388,14 @@ func (a *afar) daemon() *Runtime {
 	}
 	r.far.pace = farPace{time.Minute, 20 * time.Millisecond, 300 * time.Millisecond, time.Minute}
 	go h.ServeHome(a.cutsOff(r.Home(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if a.tools != nil {
+			a.tools(w, req)
+			return
+		}
 		a.calls <- req
 		_, _ = w.Write([]byte("the tools"))
 	}))))
-	if _, err := keepGitLogin(a.state, a.git, "ada", gitPassword); err != nil {
+	if _, err := keepGitLogin(a.state, a.git, "ada", gitPassword, ""); err != nil {
 		a.t.Fatal(err)
 	}
 	return r
@@ -1079,8 +1084,8 @@ func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 	r.mu.Unlock()
 	for what, run := range map[string]*farRun{
 		"it began before there was one":     before,
-		"its account is gone, without name": {Repo: repo, Account: boundAccount{server, "gone", ""}},
-		"its account is of another server":  {Repo: repo, Account: boundAccount{"https://elsewhere.example", ada.ID, ada.Login}},
+		"its account is gone, without name": {Repo: repo, Account: boundAccount{server, "gone", "", ""}},
+		"its account is of another server":  {Repo: repo, Account: boundAccount{"https://elsewhere.example", ada.ID, ada.Login, ""}},
 	} {
 		if l, ok := r.farLogin(run); ok {
 			t.Errorf("%s, and it gets that of %s", what, l.login)
@@ -1115,7 +1120,7 @@ func TestTheAccountOfAnAgentOnAnotherComputer(t *testing.T) {
 	}
 
 	run := &farRun{Repo: repo, Account: r.farAccount(SpawnSpec{RepoURL: repo, GitProvider: bob.ID})}
-	if err := DeleteGitProvider(a.state, bob.ID); err != nil {
+	if err := DeleteGitProvider(a.state, bob.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if l, ok := r.farLogin(run); ok {

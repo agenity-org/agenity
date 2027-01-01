@@ -1,12 +1,12 @@
 // The browser listens in place of the chosen voice, which goes on reading out: the row "Listening"
-// under More, Voice, and a live conversation with that mix. The microphone of the page is made of
+// under your picture, Voice, and a live conversation with that mix. The microphone of the page is made of
 // what the test lets somebody say, and of what is left there of the sound that the page plays.
 import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
 import { wav } from "../src/lib/speech.js";
-import { openSettings, show } from "./page";
+import { show, tells } from "./page";
 
 const IOGRID = { voice: "better", place: "iogrid" }, BROWSER = { voice: "browser", place: "browser" }, SMALL = { voice: "small", place: "here" };
 const NATURAL = "Natural voice", MINE = "This browser", GOES = "What you say goes to ioGrid";
@@ -85,7 +85,7 @@ const box = (page: Page) => page.getByTestId("setup-voice");
 const card = (page: Page, name: string) => box(page).locator(".card").filter({ has: page.locator("b", { hasText: new RegExp(`^${name}$`) }) });
 const chosen = (page: Page, name: string) => card(page, name).getByRole("radio");
 async function settings(page: Page) {
-  await openSettings(page, "Voice");
+  await tells(page, "Voice");
   await expect(chosen(page, "No voice")).toBeVisible();
 }
 const state = (page: Page) => page.getByTestId("talk-state");
@@ -260,7 +260,7 @@ test("a live conversation goes on with the browser that listens and the natural 
   await live(page);
   expect(await browserEars(page), "so far the natural voice listens").toBe(0);
   await expect.poll(() => microphones(page)).toBe(1);
-  await openSettings(page, "Voice");
+  await tells(page, "Voice");
   await row(page).selectOption(MINE);
   await expect.poll(() => browserEars(page), "without a reload").toBe(1);
   await page.keyboard.press("Escape");
@@ -340,14 +340,14 @@ test("a choice while it speaks counts from the next sentence of the person on", 
   natural();
   await opens(page);
   await live(page);
-  await openSettings(page, "Voice");
+  await tells(page, "Voice");
   await expect(row(page)).toBeVisible();
   await page.evaluate(() => { (window as any).leak = 0; }); // the natural voice listens on while it speaks
   comes("This is long. And there is more.");
   await expect.poll(() => said.length).toBe(2);
   await row(page).selectOption(MINE);
   await expect.poll(() => api.voices).toHaveLength(1);
-  await expect(page.getByTestId("chat-send")).toHaveAccessibleName("Stop reading");
+  await expect(page.getByRole("button", { name: "Stop reading" })).toBeVisible();
   await expect(state(page)).toHaveText(LISTENS, { timeout: 15_000 });
   expect(said).toHaveLength(2);
   expect(await browserEars(page)).toBe(1);

@@ -32,7 +32,7 @@ func Span(d time.Duration) string {
 }
 
 // ForLead is what the lead of the asked project hears. circle is the one in which the ask stands, nil when there is none.
-func (a Ask) ForLead(step Step, circle []Ask, now time.Time) string {
+func (a Ask) ForLead(step Step, circle string, now time.Time) string {
 	var b strings.Builder
 	since := Span(now.Sub(a.At))
 	switch {
@@ -63,8 +63,8 @@ func (a Ask) ForLead(step Step, circle []Ask, now time.Time) string {
 	if a.Work > 0 {
 		fmt.Fprintf(&b, " Your ticket for it is #%d; when that is proven, Agenity tells them by itself.", a.Work)
 	}
-	if circle != nil {
-		b.WriteString("\n" + SaysCircle(circle) + " One of them has to go first: when yours can, do this now.")
+	if circle != "" {
+		b.WriteString("\n" + circle + " One of them has to go first: when yours can, do this now.")
 	}
 	if a.State == Taken {
 		fmt.Fprintf(&b, "\nNow call agenity.ask with id %q: do \"answer\" (text, and shown when there is something to look at), do \"take\" with new hours, or do \"decline\" with why.", a.ID)
@@ -126,11 +126,19 @@ func (a Ask) ForWhoDoesIt() string {
 	return fmt.Sprintf("The project %q does not need %s any more, which yours took:\n%s\n%s Nobody waits for a word about this.", a.From, a.ID, quoted(Short(a.What, 160)), foreign+work)
 }
 
-// SaysCircle is a circle in one sentence.
-func SaysCircle(circle []Ask) string {
+// SaysCircle is a circle in one sentence, for somebody who may know of these projects. "" for none.
+func SaysCircle(circle []Ask, sees func(project string) bool) string {
 	var all []string
 	for _, a := range circle {
-		all = append(all, fmt.Sprintf("%q waits for %q (%s)", a.From, a.To, a.ID))
+		if sees(a.From) || sees(a.To) {
+			all = append(all, fmt.Sprintf("%q waits for %q (%s)", a.From, a.To, a.ID))
+		}
+	}
+	if len(all) == 0 {
+		return ""
+	}
+	if len(all) < len(circle) {
+		all = append(all, "and others between them")
 	}
 	return "These wait for each other in a circle, so none of them goes on by itself: " + strings.Join(all, ", ") + "."
 }

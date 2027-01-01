@@ -32,6 +32,7 @@ type Issue struct {
 	Assignees   []string
 	Comments    []string
 	Reason      string // why GitHub says that it was closed, "completed" when it is empty
+	Milestone   int    // its place among those of the host, from 1, 0 for none
 
 	Created, Updated, Ended time.Time   // with a Clock
 	said                    []time.Time // when each comment came
@@ -56,10 +57,15 @@ type Host struct {
 	Slow   int               // so many times a Gitea wants more time before it merges
 	Clock  func() time.Time  // see history.go
 	Bare   bool              // the repository has no commit yet
+	// Silent leaves out in silence the milestone of an issue, as each server does for an account that may not set it.
+	Silent bool
 	// Before hears of each request before it is answered. What it waits for holds up that one and no other.
 	Before func(r *http.Request)
 	// Guarded is a main branch that takes a change only through a pull request, see files.go.
 	Guarded bool
+	// Breaks says how a request ends: 0 as always, 502 for one that never came to the server, and Lost for one that was done, and
+	// its answer did not come back.
+	Breaks func(r *http.Request) int
 
 	Code atomic.Pointer[http.Handler] // answers git, when a test has a repository to read
 
@@ -69,6 +75,7 @@ type Host struct {
 	issues []*Issue
 	before []*Issue // what a list shows, when it stands
 	labels []string // of the repository; the number of one is its place and 101
+	stones []*Milestone
 	asked  []string // method, path and body of each change
 	came   int      // requests of any kind
 	down   int      // the status of all answers
@@ -77,8 +84,10 @@ type Host struct {
 	own    fork            // the branches of the repository itself
 	pushed int             // commits
 
-	files   map[string]string // of the main branch
-	commits []string          // the messages of what was written through the API
+	files    map[string]string            // of the main branch
+	branches map[string]map[string]string // of the others, by their name
+	commits  []string                     // the messages of what was written through the API
+	messages map[string][]string          // the same of the other branches
 
 	happened []happening
 	hides    int // the histories do not have what came from this one on, see Hides
@@ -128,6 +137,18 @@ func (h *Host) See(number int) (seen Issue) {
 	defer h.mu.Unlock()
 	defer func() { seen.Labels, seen.Comments = slices.Clone(seen.Labels), slices.Clone(seen.Comments) }()
 	return *h.issues[number-1]
+}
+
+// Titles are those of all tickets, the oldest first. A pull request is none.
+func (h *Host) Titles() (all []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, i := range h.issues {
+		if !i.Pull {
+			all = append(all, i.Title)
+		}
+	}
+	return all
 }
 
 // Changes returns the changes that were asked for since the last time.
@@ -225,10 +246,29 @@ var (
 	path = regexp.MustCompile(`^(?:/issues(?:/(\d+))?)?(/labels|/comments|/notes|/assignees)?(?:/([^/]+))?$`)
 )
 
+// Lost is an answer that does not come back.
+const Lost = -1
+
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.Before != nil {
 		h.Before(r)
 	}
+	if h.Breaks != nil {
+		switch how := h.Breaks(r); how {
+		case 0:
+		case Lost:
+			h.serves(httptest.NewRecorder(), r)
+			answer{w: w, kind: h.Kind}.no(http.StatusBadGateway)
+			return
+		default:
+			answer{w: w, kind: h.Kind}.no(how)
+			return
+		}
+	}
+	h.serves(w, r)
+}
+
+func (h *Host) serves(w http.ResponseWriter, r *http.Request) {
 	if code := h.Code.Load(); code != nil && (strings.HasSuffix(r.URL.Path, "/info/refs") || strings.HasSuffix(r.URL.Path, "/git-upload-pack")) {
 		(*code).ServeHTTP(w, r)
 		return
@@ -299,7 +339,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.say(201, map[string]any{"id": 1})
 		return
 	}
-	if h.answerFile(a, r, rest, sent) {
+	if h.answerFile(a, r, rest, sent) || !h.Off && h.answerMilestone(a, r, rest, sent) {
 		return
 	}
 	if h.Off {
@@ -421,7 +461,7 @@ func (h *Host) hub(i *Issue) map[string]any {
 	for _, name := range i.Assignees {
 		assignees = append(assignees, person(h.Kind, name))
 	}
-	to["assignees"] = assignees
+	to["assignees"], to["milestone"] = assignees, h.stoneOf(i)
 	if i.Pull {
 		to["pull_request"] = map[string]any{"html_url": "x"}
 	} else if h.Kind == "gitea" {
@@ -451,6 +491,7 @@ func (h *Host) hubChange(i *Issue, sent map[string]any) {
 			i.Reason = why
 		}
 	}
+	h.puts(i, sent, "milestone")
 }
 
 func comments(kind string, i *Issue) (all []any) {
@@ -565,7 +606,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 		for _, name := range i.Assignees {
 			assignees = append(assignees, person("gitlab", name))
 		}
-		to["labels"], to["assignees"] = labels, assignees
+		to["labels"], to["assignees"], to["milestone"] = labels, assignees, h.stoneOf(i)
 		return to
 	}
 	switch {
@@ -605,6 +646,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 				}
 			}
 		}
+		h.puts(i, sent, "milestone_id")
 		add, _ := sent["add_labels"].(string)
 		for l := range strings.SplitSeq(add, ",") { // "If a label does not already exist, this creates a new project label"
 			if l != "" {

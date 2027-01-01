@@ -19,9 +19,10 @@ type Ticket struct {
 // it has none. The daemon asks for them with the account of the person, and an agent can
 // write any address into the settings of its repository. So the address there counts only
 // in a clone of ours, and only for a server whose login the agents of that clone get
-// anyway (cloneServers), and at the built-in one only for its own repository. Everywhere
-// else it is the one that the folder had when a person started an agent there; see noteRepo.
-// An earlier version noted there what the folder said, so at the built-in one that has to be
+// anyway (cloneServers), and only for a repository in which the project may work
+// (fallsTo), at the built-in server for its own alone. Everywhere else it is the one
+// that the folder had when a person started an agent there; see noteRepo. An earlier
+// version noted there what the folder said, so at the built-in one that has to be
 // its own as well.
 //
 // It is "" also while nobody can tell it, because the built-in Git server starts. Whoever says that
@@ -52,7 +53,7 @@ func (r *Runtime) repoOf(d *desired) string {
 
 func (r *Runtime) whichRepo(d *desired) (string, error) {
 	r.mu.Lock()
-	dir, noted := d.spec.folder.real, d.repo
+	dir, noted, team, orderer := d.spec.folder.real, d.repo, d.spec.Team, d.spec.For
 	r.mu.Unlock()
 	if clone, is := r.cloneOf(dir); is && dir != "" {
 		all, err := readCloneServers(r.stateDir)
@@ -60,7 +61,8 @@ func (r *Runtime) whichRepo(d *desired) (string, error) {
 			fmt.Fprintf(os.Stderr, "runtime: the list of the git servers of the clones cannot be read: %v\n", err)
 		}
 		address := normalizeRepoURL(r.GitRemote(dir))
-		if server := GitServer(address); server != "" && slices.Contains(all[filepath.Base(clone)], server) {
+		if server := GitServer(address); server != "" && slices.Contains(all[filepath.Base(clone)], server) &&
+			(noted != nil && *noted == address || r.fallsTo(repoKey(address), nil, true, team, r.readers(team, orderer)...)) {
 			if its, err := r.itsRepository(dir, address); its {
 				return address, nil
 			} else if err != nil {

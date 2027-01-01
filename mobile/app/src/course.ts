@@ -87,7 +87,8 @@ export function follow(team: string) {
   return () => { if (--f.by === 0) clearTimeout(f.timer); }; // what is known stays for the next time
 }
 export function askAgain(team: string) { const f = followed.get(team); if (f) { f.tries = 0; return read(team, f); } }
-const everything = (ms: number) => { for (const [team, f] of followed) if (f.by) soon(team, f, ms); };
+/** There is news. An answer that is on its way can be from before it, so then the app asks once more. */
+const everything = (ms: number) => { for (const [team, f] of followed) if (f.reads) f.again = true; else if (f.by) soon(team, f, ms); };
 
 onNews((kind) => { if (kind === 'course') everything(REST); });
 let up = false;

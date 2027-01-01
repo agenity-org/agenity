@@ -53,7 +53,7 @@ with the reason `cut`, and the agent is told to go on, as after each restart ([g
 - **The old conversation stays the one to go on with until the new one is there.** A start that is cut off in between tries the old one once more, and a disk that was away only for a moment has lost nothing.
 - **What the last model has read is only known from the turn itself,** because nothing is said again. Words in the turn prove that it had the message only when the carrier has handed that over, the program did not refuse it, and no
   helper had ended: else they can be of a turn that the program began by itself. Where they prove nothing the message is given again, with the line of Agenity from 9.
-- What the new model does not know is the talk before. An agent whose turn was cut hears its last order and where its work stands, as after each restart. For Claude Code the conversation goes along into a new container (0033), for OpenCode not yet.
+- What the new model does not know is the talk before. An agent whose turn was cut hears its last order and where its work stands, as after each restart. The conversation goes along into a new container and over an update: for Claude Code by 0033, for OpenCode by [0063](0063-an-agent-on-opencode-keeps-its-conversation.md). A new one begins only when the program does not take it.
 
 **5. A message is given whole.** The agent does not have to fetch it with a tool, which some models forgot. It counts as read when the program has taken it. While a turn runs it goes into that turn, where the
 program can do that; else it is the next one. Nothing is typed, so no person at the same terminal is in the way.

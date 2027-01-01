@@ -21,7 +21,7 @@ type nobody struct{}
 
 func (nobody) Lead(string) (string, bool)                                 { return "", false }
 func (nobody) Tell(context.Context, string, string, string, string) error { return nil }
-func (nobody) Record(string, string, string)                              {}
+func (nobody) Record(string, string, string, string)                      {}
 func (nobody) Holder(string, int) string                                  { return "" }
 
 // What the page does with a project that nobody has joined. Two Agenities, with a hub, are in

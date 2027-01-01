@@ -78,6 +78,11 @@ func (r *Runtime) SeatsFree(repo string, now time.Time) []Seat {
 	return r.seatsFor(by, now)
 }
 
+// SeatsOf are the same for a person, before anybody works for them in a project.
+func (r *Runtime) SeatsOf(person string, now time.Time) []Seat {
+	return r.seatsFor(Order{Person: person}, now)
+}
+
 // orderedIn is who ordered the work in a repository: what its lead works on, else what any agent there does.
 func (r *Runtime) orderedIn(repo string) (by Order, known bool) {
 	r.mu.Lock()
@@ -106,7 +111,7 @@ func (r *Runtime) seatsFor(by Order, now time.Time) []Seat { return r.seatsUpTo(
 // seatsUpTo are those on subscriptions of which less than so many per cent are used.
 func (r *Runtime) seatsUpTo(by Order, now time.Time, most float64) (all []Seat) {
 	speakers := r.Choices(by).speakers()
-	for _, s := range forOrder(r.rooms(now), by) {
+	for _, s := range r.forOrder(r.rooms(now), by) {
 		if !s.works || s.closed || s.barred || s.used >= most || !s.allows(false) || s.alone && !s.first {
 			continue
 		}

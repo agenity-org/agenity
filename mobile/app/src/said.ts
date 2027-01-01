@@ -1,5 +1,5 @@
 // How Home says a time and a long text. As the page (web/src/lib/home.svelte.js), which only a page can read.
-import t from '../../../web/src/words/home.js';
+import t from './words/home.js';
 import { clock, daysAgo } from './when';
 
 /** A time as somebody says it, on the clock of this phone. */

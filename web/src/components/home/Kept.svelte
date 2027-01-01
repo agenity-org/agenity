@@ -3,7 +3,7 @@
   open it.
 
   Props:
-    count     how many there are
+    count     how many there are, where that is known
     onsent()  one was taken away
 -->
 <script>
@@ -28,6 +28,7 @@
     wrong = r.error || '';
     if (r.ok) got = r;
   }
+  function shut() { open = false; got = null; sure = ''; }
   async function drop(id) {
     if (sure !== id) { sure = id; return; }
     sure = '';
@@ -35,13 +36,14 @@
     await load();
     wrong ||= no;
     onsent();
+    if (!wrong && !got?.kept.length) shut(); // that was the last one
   }
 </script>
 
-<div class="mine"><Button onclick={() => { open = true; load(); }}>{t.mineCount(count)}</Button></div>
+<div class="mine"><Button onclick={() => { open = true; load(); }}>{count === undefined ? t.mine : t.mineCount(count)}</Button></div>
 
 {#if open}
-  <Sheet title={t.mine} onclose={() => { open = false; got = null; sure = ''; }} data-testid="kept">
+  <Sheet title={t.mine} onclose={shut} data-testid="kept">
     {#if wrong}<Trouble title={t.mineTrouble} why={wrong} onagain={load} />{/if}
     {#if got?.kept.length}
       <p class="soft">{t.mineAt}</p>

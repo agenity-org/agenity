@@ -76,7 +76,7 @@ func (s scribed) read() (news []string) {
 		return slices.ContainsFunc(before, func(b ledger.Event) bool { return b.ID == e.ID })
 	})
 	for _, e := range all {
-		if e.Kind == ledger.ProofsBegan { // see TestTheLogSaysOnceFromWhenOnClosingProvesNothing
+		if e.Kind == ledger.ProofsBegan || e.Kind == ledger.EpicDone { // Agenity says these itself, see TestTheLogSaysOnceFromWhenOnClosingProvesNothing and TestAnEpicIsDone
 			continue
 		}
 		if e.From != s.h.Kind && !e.Data.Estimated { // a time that is ours, see read

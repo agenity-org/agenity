@@ -119,7 +119,7 @@ func TestWhatAStoppedTryLeftIsGone(t *testing.T) {
 	b.run()
 	one := b.tries("mkdir -p node_modules; echo made >node_modules/x; echo half >half.txt; echo half >main.go; echo so-far; sleep 1000")
 	b.comes(one.ID, Runs)
-	for end := time.Now().Add(20 * time.Second); !strings.Contains(b.wrote(one.ID), "\nso-far\n"); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); !strings.Contains(b.wrote(one.ID), "\nso-far\n"); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("it does not begin")
 		}

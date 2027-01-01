@@ -2,11 +2,18 @@
 #
 # Stage 1: build Astro web UI
 # Stage 2: build Go binary
-# Stage 3: minimal runtime image (AlmaLinux 9 + podman for ContainerRuntime)
+# Stage 3: what it takes to read scans, and the model that says what a text means
+# Stage 4: minimal runtime image (AlmaLinux 9 + podman for ContainerRuntime)
 #
 # Usage:
 #   podman build -t chepherd:latest .
 #   docker build -t chepherd:latest .
+#
+# --build-arg SCANS=without leaves out stage 3, its two minutes and 42 MB: then the page says
+# that this Agenity cannot read scans. --build-arg MEANING=without leaves out the model for the
+# search by meaning, 75 MB: it is used only where a PostgreSQL with pgvector is connected.
+ARG SCANS=with
+ARG MEANING=with
 
 # ─── Stage 1: Astro / Svelte web build ────────────────────────────────────────
 FROM node:22-alpine AS web-builder
@@ -36,7 +43,33 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 COPY --from=web-builder /build/web ./web
 RUN go run ./scripts/third-party-notices
 
-# ─── Stage 3: runtime image ───────────────────────────────────────────────────
+# ─── Stage 3: what it takes to read scans (docs/adr/0044, 8) ──────────────────
+# Each file is taken only with its checksum, and there is no image when they cannot read.
+FROM rust:1.95.0-slim AS scan-engine
+COPY internal/ocr/engine /engine
+RUN rustup target add wasm32-unknown-unknown && /engine/build.sh
+
+FROM go-builder AS scans-with
+COPY --from=scan-engine /engine/target/wasm32-unknown-unknown/release/engine.wasm /engine.wasm
+RUN go run ./scripts/scan-files /engine.wasm /scan-files \
+    && AGENITY_SCAN_FILES=/scan-files go test -count=1 -run TestTheModelsRead ./internal/ocr
+
+FROM go-builder AS scans-without
+RUN mkdir /scan-files
+
+FROM scans-${SCANS} AS scans
+
+# The model for the search by meaning (docs/adr/0061), taken with its checksums too.
+FROM go-builder AS meaning-with
+RUN go run ./scripts/meaning-files /meaning-files \
+    && AGENITY_MEANING_FILES=/meaning-files go test -count=1 -run TestTheModelUnderstands ./internal/meaning
+
+FROM go-builder AS meaning-without
+RUN mkdir /meaning-files
+
+FROM meaning-${MEANING} AS meaning
+
+# ─── Stage 4: runtime image ───────────────────────────────────────────────────
 # AlmaLinux 9 is the free build of Red Hat Enterprise Linux 9. Until May 2032 its makers
 # repair podman, and build it again when Go is repaired. The image of AlmaLinux 10 on
 # Docker Hub does not run on processors without AVX2.
@@ -81,6 +114,8 @@ COPY --from=go-builder  /usr/local/bin/chepherd /usr/local/bin/chepherd
 COPY --from=web-builder /build/web/dist          /app/web/dist
 COPY --from=go-builder  /build/catalog            /app/catalog
 COPY --from=go-builder  /build/LICENSE /build/THIRD_PARTY_NOTICES /app/
+COPY --from=scans       /scan-files              /app/scan-files
+COPY --from=meaning     /meaning-files           /app/meaning-files
 COPY scripts/chepherd-entrypoint.sh             /usr/local/bin/chepherd-entrypoint
 RUN chmod +x /usr/local/bin/chepherd-entrypoint \
  && ln -s chepherd /usr/local/bin/agenity
@@ -99,7 +134,7 @@ RUN mkdir -p /home/chepherd/.config/containers && \
 
 # Run as root inside the container (outer podman uses --privileged, so UID 0
 # in container = host UID — rootless but with full capabilities for inner podman).
-ENV HOME=/home/chepherd
+ENV HOME=/home/chepherd AGENITY_SCAN_FILES=/app/scan-files AGENITY_MEANING_FILES=/app/meaning-files
 WORKDIR /home/chepherd
 
 # State dir mounted by compose.yaml for persistence across container restarts

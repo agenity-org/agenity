@@ -58,7 +58,11 @@ func (r *Runtime) AsksItselfFirst(person, agent, question, facts string, within 
 		return false
 	}
 	is, _ := r.Standing(agent)
-	r.HearsItself(Heard{From: agent, Lead: is.Leads(), Team: is.Team, Text: question, At: r.PersonsClock(person), Person: person, first: &first{facts, time.Now().Add(within), said}})
+	h := Heard{From: agent, Lead: is.Leads(), Team: is.Team, Text: question, At: r.PersonsClock(person), Person: person, first: &first{facts, time.Now().Add(within), said}}
+	if persons, only := r.OnlyFor(agent); only && slices.Contains(persons, person) { // else facts has none of its words
+		h.only = &persons
+	}
+	r.HearsItself(h)
 	return true
 }
 

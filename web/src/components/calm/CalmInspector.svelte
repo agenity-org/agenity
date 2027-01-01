@@ -56,7 +56,7 @@
   async function act(name, kind, anyway = false) {
     busy = kind; actionError = '';
     if (kind !== 'stop' && kind !== 'delete') keyboardTo(name);
-    actionError = await callAgent(name, kind, { anyway, called: calledOf(name, true), ask: (q) => { asking = { ...q, onyes: () => { asking = null; act(name, kind, true); } }; } });
+    actionError = await callAgent(name, kind, { anyway, called: calledOf(name, true), ask: (q) => { asking = { ...q, onyes: () => { asking = null; act(name, kind, q.anyway); } }; } });
     busy = '';
   }
   function pick(kind) {
@@ -65,13 +65,16 @@
     else act(name, kind);
   }
 
-  async function doHandoff() {
+  async function doHandoff(anyway = false) {
     if (!s || !handoffTarget) return;
     busy = 'handoff'; actionError = '';
     try {
-      const e = await ask(`/sessions/${encodeURIComponent(s.name)}/handoff`, 'POST', { target: handoffTarget });
+      const e = await ask(`/sessions/${encodeURIComponent(s.name)}/handoff${anyway ? `?anyway=${anyway}` : ''}`, 'POST', { target: handoffTarget });
       handoffOpen = false; handoffTarget = ''; actionError = e.note || ''; // the source may still run
-    } catch (e) { actionError = e.message; }
+    } catch (e) {
+      if (e.anyway) asking = { ...w.works.asks.anyway.start(calledOf(handoffTarget, true)), text: e.message, onyes: () => { asking = null; doHandoff(e.anyway); } };
+      else actionError = e.message;
+    }
     busy = '';
   }
 
@@ -95,7 +98,7 @@
       {#if ticket}<div class="fact"><dt>{w.frame.itsTicket}</dt><dd><a {...ticketLink(ticket, s.team, s.name)}>{w.home.ticket(ticket.number)} {ticket.title}</a></dd></div>{/if}
       {#if calledOf(s.name) !== s.name}<div class="fact"><dt>{w.frame.handle}</dt><dd>@{s.name}</dd></div>{/if}
       {#if modelOf(s)}<div class="fact"><dt>{a.model}</dt><dd>{modelOf(s)}</dd></div>{/if}
-      {#if s.agent}<div class="fact"><dt>{a.program}</dt><dd>{s.agent}</dd></div>{/if}
+      {#if s.program_name || s.agent}<div class="fact"><dt>{a.program}</dt><dd>{s.program_name || s.agent}</dd></div>{/if}
       <div class="fact"><dt>{a.runsOn}</dt><dd>{s.where ? s.far?.place ?? s.where : a.thisOne}</dd></div>
       <div class="fact"><dt>{a.active}</dt><dd>{s.idle_seconds == null || s.idle_seconds < 0 ? a.notYet : s.idle_seconds < 6 ? a.now : a.ago(s.idle_seconds)}</dd></div>
       {#if !repo && !s.where && s.cwd}<div class="fact"><dt>{a.folder}</dt><dd>{s.cwd}</dd></div>{/if}

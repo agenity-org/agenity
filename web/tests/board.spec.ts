@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { place, theRed } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { WORK, middle, paceOf, speedOf } from './speed';
+import { LARGE, WORK, middle, paceOf, speedOf } from './speed';
 import { ticket } from './tickets';
 
 let api: StandIn;
@@ -81,7 +81,7 @@ function bakery() {
 async function open(page: Page, { theme = 'light', where = '' } = {}) {
   await page.clock.setFixedTime(NOW);
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
-  await page.goto(`${api.url}/app/${where || '#board'}`);
+  await page.goto(`${api.url}/app/${where || '#/board/sprint'}`);
 }
 const board = (page: Page) => page.getByTestId('board');
 const column = (page: Page, id: string) => page.locator(`[data-column="${id}"]`);
@@ -102,7 +102,7 @@ test('each column says what is in it and how many points that is, and what waits
   await expect(card(page, 9)).toContainText('ann works on it');
   await expect(card(page, 8)).toContainText('Handed in');
   await expect(card(page, 12)).toContainText('No size yet');
-  await expect(card(page, 10)).toContainText('Question');
+  await expect(card(page, 10)).toContainText('Research');
   await expect(board(page).getByText('Waits for you')).toHaveCount(1);
   // It is red because the person has to do something, and nothing else is.
   const is = await theRed(page), red = (n: number) => card(page, n).evaluate((e, is) => getComputedStyle(e).boxShadow.includes(is), is);
@@ -119,6 +119,16 @@ test('the ticket that Agenity itself has put there says so, and moves no points'
   await expect(card(page, 20)).not.toContainText('2 points');
   await card(page, 20).click();
   await expect(sheet(page, 'Each change is tried out by itself before it counts')).toContainText('chore, 2 points. Agenity itself has put it there, and it counts apart');
+});
+
+test('a ticket that stands still after red checks says so in one line, and who decides', async ({ page }) => {
+  bakery();
+  api.board.cards.push(ticket(21, 'Pay by card', 'work', { agent: 'ben', held: { reds: 3, by: 'lead' } }), ticket(22, 'Pay by link', 'work', { agent: 'ben', held: { reds: 5 } }));
+  await open(page);
+  await expect(card(page, 21)).toContainText(/Held: 3 red checks in a row\. .+ decides how it goes on/);
+  await expect(card(page, 22)).toContainText('Held: 5 red checks in a row. It waits in the Inbox');
+  await card(page, 22).click();
+  await expect(sheet(page, 'Pay by link').getByTestId('ticket-held')).toHaveText('Held: 5 red checks in a row. It waits in the Inbox');
 });
 
 test('news of the daemon stands on the board without a hand', async ({ page }) => {
@@ -335,7 +345,7 @@ test('the person says how big a ticket is, and the cards of the others stay besi
   await mine.getByRole('button', { name: '2 points' }).click();
   await expect(poker).toContainText('You have said it, so nobody else was asked.');
   await page.keyboard.press('Escape');
-  await expect(column(page, 'ready').locator('[data-ticket="12"]')).toContainText('2 points');
+  await expect(card(page, 12)).toContainText('2 points'); // in the backlog, which is behind the ticket
 });
 
 // Seven boxes without a name say nothing to who sees them for the first time.
@@ -343,14 +353,17 @@ test('the sheet names the step where a ticket is and the next one, and only step
   bakery();
   const names = async (number: number) => {
     await open(page, { where: `?project=bakery#/ticket/${number}` });
-    const it = sheet(page), way = it.locator('.way');
+    const way = sheet(page).locator('.way');
     await expect(way.locator('p')).toBeVisible();
-    const words = (await way.locator('p').innerText()).replace(/\s+/g, ' ');
+    // Read in one go: what the page still knows of this ticket stands there first, and a moment later it can have fewer boxes.
+    const { words, boxes, now, name, whole } = await way.evaluate((w) => {
+      const at = (e: Element) => { const { left, right } = e.getBoundingClientRect(); return { left, right }; }, now = w.querySelector('i.now');
+      return { words: w.querySelector('p')!.innerText.replace(/\s+/g, ' '), boxes: w.querySelectorAll('i').length, now: now && at(now), name: at(w.querySelector('p b')!), whole: at(w) };
+    });
     // The name stands under the box that it belongs to.
-    const [box, name, whole] = await Promise.all([way.locator('i').nth(await way.evaluate((w) => Math.max(0, [...w.querySelectorAll('i')].findIndex((i) => i.classList.contains('now'))))).boundingBox(), way.locator('b').boundingBox(), way.boundingBox()]);
-    expect(name!.x + name!.width).toBeLessThanOrEqual(whole!.x + whole!.width + 1);
-    if (await way.locator('.now').count()) expect(name!.x).toBeLessThan(box!.x + box!.width), expect(name!.x + name!.width).toBeGreaterThan(box!.x);
-    return [words, await way.locator('i').count()];
+    expect(name.right).toBeLessThanOrEqual(whole.right + 1);
+    if (now) expect(name.left).toBeLessThan(now.right), expect(name.right).toBeGreaterThan(now.left);
+    return [words, boxes];
   };
   for (const width of [390, 1360]) {
     await page.setViewportSize({ width, height: 844 });
@@ -423,6 +436,15 @@ test('the person says that it works, or what they saw when it does not', async (
   await expect(it.getByLabel('What did you see?')).toHaveValue('No mail came.');
 });
 
+test('a ticket that is proven does not say that nobody has begun it', async ({ page }) => {
+  bakery();
+  await open(page, { where: '?project=bakery#/ticket/3' });
+  api.sheets[3] = { hands: [] };
+  await page.reload();
+  await expect(sheet(page)).toContainText('Agenity knows of no agent that worked at it.');
+  await expect(sheet(page)).not.toContainText('Nobody has begun');
+});
+
 test('what a person has seen is "you" only where there is one', async ({ page }) => {
   bakery();
   api.sheets[3] = { proofs: [{ id: 'own:3:a', at: at(28, 9), by: { person: true }, passed: true, how: 'person', words: 'I stood at the door.' }], way: [{ step: 'proven', at: at(28, 9), by: { person: true }, how: 'person' }], hands: [{ person: true, built: true, since: at(28, 8), until: at(28, 9) }] };
@@ -458,7 +480,7 @@ test('a ticket has an address: it opens there, and the way back leads to where o
   await expect(sheet(page, 'Pay with a card')).toBeVisible();
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
-  await expect(board(page)).toBeVisible();
+  await expect(page.getByTestId('backlog')).toBeVisible();
   await page.goForward();
   await expect(sheet(page, 'Pay with a card')).toBeVisible();
   await page.reload();
@@ -477,21 +499,26 @@ test('an agent without a project has a board and sheets too, those of its own re
   await expect(board(page)).toBeVisible();
   await card(page, 11).click();
   await expect(sheet(page, 'Pay with a card')).toBeVisible();
-  expect(api.asked.some((a) => /\/api\/v1\/teams\/default\/tickets\/11\?agent=(ada|solo)$/.test(a))).toBe(true);
+  await expect.poll(() => api.asked.some((a) => /\/api\/v1\/teams\/default\/tickets\/11\?agent=(ada|solo)$/.test(a))).toBe(true);
 });
 
 test('it says what is missing: no tickets, no server, no answer, and a slow one', async ({ page }) => {
   bakery();
+  const board = (page: Page) => page.getByTestId('board-page');
   const all = api.board.cards;
   api.board.cards = [];
   await open(page);
   await expect(board(page).getByRole('heading', { name: 'No tickets yet' })).toBeVisible();
+  await expect(board(page).getByRole('navigation').getByRole('link'), 'the others would all say the same').toHaveText(['Backlog0', 'Pipeline']);
   await expect(column(page, 'ready')).toHaveCount(0);
 
   api.board = { server: 'GitHub', cards: [all[1]], error: 'It says 502.', as_of: at(29, 13) }; // one ticket, and it is from before
   api.courseNews();
   await expect(card(page, 11)).toBeVisible();
   await expect(board(page).getByRole('status')).toContainText('GitHub does not answer now. The tickets are as they were on Tue 29 Dec, 13:00. It says 502.');
+  api.board.error = 'GitHub does not answer. Try again in a few minutes.';
+  api.courseNews();
+  await expect(board(page).getByRole('status'), 'it is said once').toHaveText('GitHub does not answer. Try again in a few minutes. The tickets are as they were on Tue 29 Dec, 13:00.');
   await expect(column(page, 'work')).toContainText('Empty');
 
   // Without an answer the board of before stays, and says from when it is.
@@ -517,6 +544,29 @@ test('it says what is missing: no tickets, no server, no answer, and a slow one'
   await expect(board(page).getByRole('alert')).toContainText('The board could not be shown');
   await page.unroute('**/api/v1/kanban?*');
   await board(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(card(page, 11)).toBeVisible();
+});
+
+test('news that comes while the board is on its way is not lost', async ({ page }) => {
+  bakery();
+  await open(page);
+  await expect(card(page, 12)).toBeVisible();
+  let gone = false, go = () => {}, comes = () => {};
+  const held = new Promise<void>((r) => (go = () => { gone = true; r(); })), first = new Promise<void>((r) => (comes = r));
+  await page.route('**/api/v1/kanban?*', async (route) => {
+    if (gone) return route.continue();
+    const old = await route.fetch(); // as it was before the news
+    comes();
+    await held;
+    await route.fulfill({ response: old });
+  });
+  api.courseNews();
+  await first;
+  api.board = { ...api.board, cards: api.board.cards.filter((c: any) => c.number !== 12) };
+  api.courseNews();
+  await page.waitForTimeout(50);
+  go();
+  await expect(card(page, 12)).toHaveCount(0);
   await expect(card(page, 11)).toBeVisible();
 });
 
@@ -636,7 +686,7 @@ test('of 500 tickets a phone lays out those that one sees, and one that somebody
   await expect(place(page, 'Board')).toBeVisible();
   const { stood, there } = await page.evaluate(async () => {
     const cards = () => document.querySelectorAll('[data-testid=ticket-card]').length;
-    [...document.querySelectorAll<HTMLElement>('nav a')].find((t) => t.textContent!.trim() === 'Board')!.click();
+    location.hash = '#/board/sprint';
     while (!cards()) await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
     const stood = cards(), there = !!document.querySelector('[data-ticket="254"]');
     window.dispatchEvent(new CustomEvent('chepherd-ticket-focus', { detail: { num: 254 } }));
@@ -653,18 +703,25 @@ test('500 tickets: how fast they stand, and how many pictures while a card is dr
   test.setTimeout(120_000);
   bakery();
   api.board.cards = Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'ready', 'work', 'built', 'proven', 'proven', 'proven', 'proven', 'proven'][i % 10], { points: [1, 2, 3, 5, 8][i % 5] }));
-  const stands: number[] = [], clocks: number[] = [], drags: number[] = [], longer: number[] = [];
+  const stands: number[] = [], again: number[] = [], clocks: number[] = [], drags: number[] = [], longer: number[] = [];
   let page!: Page;
   for (let n = 0; n < 3; n++) {
     await page?.close();
     page = await browser.newPage({ viewport: { width: 1360, height: 860 }, timezoneId: 'Asia/Muscat', locale: 'en-GB' });
     const speed = await speedOf(page);
-    await open(page, { where: '#chat' });
-    await expect(place(page, 'Board')).toBeVisible();
-    const stood = await speed.weighs(() => speed.tap('Board', '[data-testid=ticket-card]', 350));
+    await open(page, { where: '#/board/backlog' });
+    await expect(page.getByTestId('ticket-row').first()).toBeVisible();
+    const stood = await speed.weighs(() => speed.tap('Sprint', '[data-testid=ticket-card]', 350), LARGE);
     expect(stood.is.stands).toBe(true);
     stands.push(stood.pieces);
     clocks.push(+(stood.is.clock / stood.one).toFixed(1));
+    for (let more = 0; more < 2; more++) {
+      expect((await speed.tap('Backlog', '[data-testid=ticket-row]')).stands).toBe(true);
+      await page.evaluate(() => (window as any).goesOn());
+      const { is, pieces } = await speed.weighs(() => speed.tap('Sprint', '[data-testid=ticket-card]', 350), LARGE);
+      expect(is.stands).toBe(true);
+      again.push(pieces);
+    }
     await expect(column(page, 'proven')).toContainText('150 older ones are not shown.');
     await expect(head(page, 'proven')).toHaveText('950 points');
 
@@ -686,13 +743,14 @@ test('500 tickets: how fast they stand, and how many pictures while a card is dr
     drags.push(drag.pieces);
     longer.push(+(drag.is.a_picture / drag.one).toFixed(2));
   }
-  const measured = { stands, clocks, drags, longer };
+  const measured = { stands, again, clocks, drags, longer };
   console.log(`MEASURED ${JSON.stringify({ board: measured })}`);
   await info.attach('measured', { body: JSON.stringify(measured) });
-  expect(Math.min(...stands), 'the work until 500 tickets stand').toBeLessThan(7.3); // 4 to 6, and up to 7.1 on a build host with 40 processes for 16 processors: GitHub has no such load, so no more room there. Twice the board takes 8 to 10
+  expect(Math.min(...stands), 'the work until 500 tickets stand').toBeLessThan(1.35); // 0.7 to 1.24
+  expect(Math.min(...again), 'the work until they stand again').toBeLessThan(1.06); // 0.55 to 0.96, and 1.17 to 1.68 when the board is there twice: no more room at GitHub, as that would hide it there
   expect(middle(drags), 'the work while a card goes over the columns').toBeLessThan(1 * WORK); // 0.6; 1.5 when each step lays out the board
-  // By the clock, the best of three: a piece takes about 33 milliseconds, and a picture of it 16.
-  expect(Math.min(...clocks), 'the time until they stand').toBeLessThan(15 * WORK);
+  // By the clock, the best of three. Of the large piece they take 0.5 to 1.8.
+  expect(Math.min(...clocks), 'the time until they stand').toBeLessThan(2.5 * WORK);
   expect(Math.min(...longer), 'the time for a picture while a card is dragged').toBeLessThan(1.25 * WORK);
 
   await column(page, 'proven').getByRole('button', { name: 'Show all' }).click();

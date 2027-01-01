@@ -118,3 +118,14 @@ The one claim with the sign-ins of all accounts. Empty when there is none.
 {{- $k.signIns.existingClaim | default (printf "%s-sign-ins" (include "chepherd.fullname" .)) -}}
 {{- end -}}
 {{- end }}
+
+{{/* The other databases of the Library that have a password: "neo4j pgvector", one of them or "". */}}
+{{- define "chepherd.stores" -}}
+{{- $all := list -}}
+{{- range $kind := list "neo4j" "pgvector" -}}
+{{- with index $.Values.knowledge $kind -}}
+{{- if and .address (or .secretProviderClass .secret) -}}{{- $all = append $all $kind -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join " " $all -}}
+{{- end -}}

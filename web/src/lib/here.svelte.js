@@ -1,9 +1,7 @@
 // Where in the page the person is, and how they get elsewhere. The address of the browser is the only place that knows it: every view reads it here, a link
 // is a plain <a href={to('board')}>, and the way back is the one of the browser.
-import { PLACES, lead, linkIn, read, write } from './address.js';
+import { PLACES, below, lead, linkIn, read, write } from './address.js';
 import { seen } from './moment.svelte.js';
-
-export const to = write;
 
 const HOME = { place: 'home', what: '', part: '' };
 let now = $state.raw(HOME), under = $state.raw(HOME), project = $state(''), of = $state(''), agent = $state('');
@@ -12,9 +10,32 @@ let entry = 0; // the entry of the history one is at; a new one gets the next nu
 let last = 0;
 let before = null; // where they were before they went to a conversation that fills the page
 
+// What a page is searched, sorted or narrowed by stands behind the "?", beside the project and the moment, which hold for every page.
+const EVERY = ['project', 'at'];
+const COMING = ['agent', 'setup', 'git', 'view', 'team', 'source', 'token', 'accounts']; // what somebody else put there, and who reads it takes it away
+let query = $state.raw({});
+const asks = new Proxy({}, { get: (_, name) => (typeof name === 'string' ? query[name] ?? '' : undefined) });
+const sorted = (search) => Object.fromEntries([...search].filter(([name]) => !EVERY.includes(name)));
+
+/**
+ * The address of a place, for a link. With `asked` it is one of another project, or of a page that is searched already:
+ * to('board', '', '', { project: 'shop', epic: '12' }). An empty value takes that name out.
+ */
+export function to(place, what, part, asked) {
+  if (!asked) return write(place, what, part);
+  const search = new URLSearchParams(of ? { project: of } : {}), at = seen();
+  if (at) search.set('at', new Date(at).toISOString().replace('.000Z', 'Z'));
+  for (const [name, value] of Object.entries(asked)) if (value) search.set(name, value); else search.delete(name);
+  return `${typeof location === 'undefined' ? '' : location.pathname}${search.size ? `?${search}` : ''}${write(place, what, part)}`;
+}
+
 export const here = {
   /** The place, what it names, and which part of that. */
   get place() { return now.place; }, get what() { return now.what; }, get part() { return now.part; },
+  /** The tab of the page: the one that the address names, else its first one. */
+  get tab() { return under.what || PLACES[under.place].tabs?.[0] || ''; },
+  /** What the page is searched by: here.asks.q, '' for what the address does not hold. */
+  get asks() { return asks; },
   /** The place that fills the page. Another one can lie over it: new work, a ticket, a document. */
   get under() { return under; }, get over() { return PLACES[now.place].over ? now : null; },
   /** Which name in the bar is lit. */
@@ -30,7 +51,8 @@ function look() {
   if (linkIn(location.hash)) return; // lib/live.svelte.js reads it, and then the page begins anew without it
   let is = read(location.hash);
   if (!is) { is = lead(location.hash); history.replaceState(history.state, '', write(is.place, is.what, is.part)); }
-  if (typeof history.state?.entry === 'number') { entry = history.state.entry; last = Math.max(last, entry); } else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); }
+  if (typeof history.state?.entry === 'number') { entry = history.state.entry; last = Math.max(last, entry); }
+  else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); if (began) leaves(is.place); } // the browser followed a link by itself
   if (JSON.stringify(is) !== JSON.stringify(now)) now = is;
   if (!PLACES[is.place].over) { if (JSON.stringify(is) !== JSON.stringify(under)) under = is; }
   const url = new URL(location.href);
@@ -38,7 +60,25 @@ function look() {
   agent = url.searchParams.get('agent') ?? '';
   of = url.searchParams.get('project') ?? '';
   if (is.place !== 'ticket' || !began) project = of; // what lies below a ticket stays as it was
-  if (is.place !== 'talk') before = { ...is, of, agent };
+  const says = sorted(url.searchParams);
+  if (JSON.stringify(says) !== JSON.stringify(query)) query = says;
+  if (is.place !== 'chat') before = { ...is, of, agent };
+}
+/** What a page was searched by does not follow to another one. It stays while something lies over that page. */
+function leaves(place) {
+  if (PLACES[place].over || place === under.place) return;
+  const url = new URL(location.href), names = Object.keys(sorted(url.searchParams)).filter((name) => !COMING.includes(name));
+  if (!names.length) return;
+  for (const name of names) url.searchParams.delete(name);
+  history.replaceState(history.state, '', url);
+}
+/** Writes what the page is searched by: sift({ q: 'coupon', epic: '' }). It is no step on the way back. */
+export function sift(asked) {
+  const url = new URL(location.href);
+  for (const [name, value] of Object.entries(asked)) if (value) url.searchParams.set(name, value); else url.searchParams.delete(name);
+  if (url.href === location.href) return;
+  history.replaceState(history.state, '', url);
+  query = sorted(url.searchParams);
 }
 
 /**
@@ -46,25 +86,34 @@ function look() {
  * the moment. In a conversation that fills the page it is what they came from. undefined where nobody knows.
  */
 export function inFront() {
-  const is = now.place === 'talk' ? before : { ...now, of, agent };
+  const is = now.place === 'chat' ? before : { ...now, of, agent };
   if (!is) return undefined;
   return {
-    place: is.place, before: now.place === 'talk' || undefined, at: seen() ? new Date(seen()).toISOString() : undefined,
+    place: is.place, before: now.place === 'chat' || undefined, at: seen() ? new Date(seen()).toISOString() : undefined,
     project: OF_PROJECT.includes(is.place) && is.of || undefined, ticket: is.place === 'ticket' ? Number(is.what) || undefined : undefined,
     agent: (is.place === 'agent' ? is.what : is.place === 'ticket' && is.agent) || undefined,
   };
 }
-const OF_PROJECT = ['home', 'waits', 'state', 'score', 'board', 'ticket', 'room', 'library', 'document'];
+const OF_PROJECT = ['home', 'waits', 'score', 'inbox', 'board', 'ticket', 'room', 'team', 'library', 'map', 'document', 'records'];
 
 /** A tap that wants the link here, and not beside or as a file. */
 export const plain = (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;
 
 /** Goes to a place: go(to('agent', 'tester')). replace: the way back does not lead through where one is now. */
 export function go(address, { replace = false } = {}) {
-  if (address === location.hash) return;
+  if (address === location.hash || new URL(address, location.href).href === location.href) return;
   if (replace) history.replaceState(history.state, '', address);
   else history.pushState({ entry: ++last }, '', address);
+  if (address.startsWith('#')) leaves((read(address) ?? lead(address)).place);
   look();
+}
+/** A link to this page with another project or another search behind the "?": the browser itself would load the whole page again for it. */
+function follows(e) {
+  if (e.defaultPrevented || !plain(e)) return;
+  const a = e.target.closest?.('a[href]');
+  if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin || a.pathname !== location.pathname || a.search === location.search || !a.hash.startsWith('#/')) return;
+  e.preventDefault();
+  go(a.pathname + a.search + a.hash);
 }
 
 /** Away from what lies over the page: back where it was opened, else to the place below it. Its promise says when one is there. */
@@ -98,14 +147,15 @@ export function followAddress() {
   const url = new URL(location.href);
   // What opened something before 0.38: the way back from a sign-in at a Git server (lib/git.js).
   const settings = url.searchParams.get('settings');
-  if (settings) { url.searchParams.delete('settings'); url.hash = write('settings', settings); history.replaceState(history.state, '', url); }
+  if (settings) { url.searchParams.delete('settings'); url.hash = url.searchParams.has('git') ? write('connectors') : `#/settings/${encodeURIComponent(settings)}`; history.replaceState(history.state, '', url); }
   last = Math.max(0, ...Object.keys(places).map((k) => parseInt(k, 10)).filter(Number.isFinite), history.state?.entry ?? 0);
   look();
   began = true;
-  under = PLACES[now.place].over ? { place: PLACES[now.place].over, what: '', part: '' } : now;
+  under = PLACES[now.place].over ? below(now.place) : now;
   window.addEventListener('popstate', look);
   window.addEventListener('pagehide', keepPlaces);
-  return () => { window.removeEventListener('popstate', look); window.removeEventListener('pagehide', keepPlaces); };
+  document.addEventListener('click', follows);
+  return () => { document.removeEventListener('click', follows); window.removeEventListener('popstate', look); window.removeEventListener('pagehide', keepPlaces); };
 }
 
 // ---- how far down one was ----

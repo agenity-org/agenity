@@ -7,14 +7,6 @@ import (
 	"time"
 )
 
-// gitOf are people with their Git accounts: "account": "person".
-type gitOf struct {
-	theyAre
-	owns map[string]string
-}
-
-func (g gitOf) WhoseAccount(id string) string { return g.owns[id] }
-
 // The App of an organization commits as nobody. In one clone work the agents of three people, and each commit has the name
 // of the person whose work it is: not of who connected something last, and not of who started the last agent.
 func TestACommitHasTheNameOfThePersonWhoseWorkItIs(t *testing.T) {
@@ -27,13 +19,14 @@ func TestACommitHasTheNameOfThePersonWhoseWorkItIs(t *testing.T) {
 		return &GitProvider{ID: "github:" + h.URL + "#" + login, Kind: GitProviderGitHub, RepoURL: h.URL, Token: "ghp_" + login, Login: login, CommitName: name, CommitEmail: login + "@users.noreply.example.org", RegisteredAt: at}
 	}
 	ada, bob := token("ada", "Ada L.", time.Now().Add(-time.Hour)), token("bob", "Bob B.", time.Now())
+	bob.Person = "p-bob"
 	if err := SaveGitProviders(state, []*GitProvider{ada, bob}); err != nil {
 		t.Fatal(err)
 	}
-	id, slug := connects(t, state, h, "acme")
+	id, slug := connectsFor(t, state, h, "p-bob", "acme")
 	h.Install(slug, "acme/shop")
 	looksAgain(t, state)
-	r.KnowPeople(gitOf{theyAre{"": "Ada", "p-bob": "Bob", "p-carol": "Carol"}, map[string]string{bob.ID: "p-bob", id: "p-bob"}})
+	r.KnowPeople(theyAre{"": "Ada", "p-bob": "Bob", "p-carol": "Carol"})
 
 	dir := WorkspaceDir(state, address)
 	put(t, filepath.Join(dir, ".git", "config"), origin(address))
@@ -58,7 +51,7 @@ func TestACommitHasTheNameOfThePersonWhoseWorkItIs(t *testing.T) {
 	}
 	look("with their tokens")
 	for _, one := range []*GitProvider{ada, bob} {
-		if err := r.DisconnectGit(one.ID); err != nil {
+		if err := r.DisconnectGit(one.ID, one.Person); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -120,7 +113,7 @@ func TestALoginThatWasEndedIsNotHandedOut(t *testing.T) {
 func TestANewAppKnowsWhichRepositoryIsMeant(t *testing.T) {
 	for name, goes := range map[string]func(t *testing.T, state, id string, atGitHub func()){
 		"deleted at GitHub":       func(_ *testing.T, _, _ string, atGitHub func()) { atGitHub() },
-		"taken out by the person": func(t *testing.T, state, id string, _ func()) { must(t, DeleteGitProvider(state, id)) },
+		"taken out by the person": func(t *testing.T, state, id string, _ func()) { must(t, DeleteGitProvider(state, id, "")) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			noPerson(t)
@@ -130,7 +123,7 @@ func TestANewAppKnowsWhichRepositoryIsMeant(t *testing.T) {
 			h.Install(slug, "acme/shop", "acme/other")
 			looksAgain(t, state)
 			ada, _ := opens(t, r, h, "ada", "acme/shop", theApp(t, state, id))
-			must(t, LetAgentsChangeWorkflows(state, id, true))
+			must(t, LetAgentsChangeWorkflows(state, "", id, true))
 			h.Rename("acme/shop", "acme/store")
 			h.Rename("acme/other", "acme/shop")
 			goes(t, state, id, func() { h.Delete(slug) })

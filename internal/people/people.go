@@ -44,9 +44,9 @@ const (
 const (
 	Phone        = "phone"
 	Subscription = "subscription"
-	GitAccount   = "git"
 	Source       = "source"     // a sign-in where their documents lie (docs/adr/0050)
 	Automation   = "automation" // it runs on what is theirs (docs/adr/0060)
+	Step         = "step"       // one that they have accepted and say yes to (docs/adr/0059)
 )
 
 var (
@@ -81,6 +81,7 @@ type Person struct {
 	// Checked is when their sign-in at the company was checked last. A phone renews Seen, and never this.
 	Checked     time.Time `json:"checked,omitzero"`
 	MailChecked bool      `json:"mail_checked,omitempty"` // the issuer says that the address is theirs
+	MailAt      time.Time `json:"mail_at,omitzero"`       // when it has said that last
 
 	noted, checked time.Time // Seen and Checked in the file
 }
@@ -89,7 +90,8 @@ type Person struct {
 type SignIn struct {
 	Issuer, Subject string
 	Name, Mail      string
-	MailIsTheirs    bool // the issuer has checked that
+	MailIsTheirs    bool      // the issuer has checked that
+	Made            time.Time // when the issuer has said all this, now without it
 }
 
 // Visit is a person who asks for something, and until when that holds.
@@ -211,6 +213,9 @@ func Open(dir, names string) (*People, error) {
 	}
 	for _, one := range p.kept.People {
 		one.noted, one.checked = one.Seen, one.Checked
+		if one.MailChecked && one.MailAt.IsZero() { // from a version that did not note it
+			one.MailAt = one.Checked
+		}
 	}
 	for _, s := range p.kept.Sessions {
 		s.noted = s.Seen
@@ -407,6 +412,24 @@ func (p *People) Several() bool {
 		}
 	}
 	return n > 1
+}
+
+// ByAddress is who has an address. The company can give one to somebody else, and whoever had it before does not sign in with it
+// any more: it is theirs of whom the company has said it last.
+func (p *People) ByAddress(mail string) (Person, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	same := func(a string) string { return strings.ToLower(strings.TrimSpace(a)) }
+	var has *Person
+	for _, one := range p.kept.People {
+		if one.MailChecked && same(one.Mail) == same(mail) && one.Mail != "" && (has == nil || one.MailAt.After(has.MailAt)) {
+			has = one
+		}
+	}
+	if has == nil {
+		return Person{}, false
+	}
+	return *has, true
 }
 
 // Get is one of them, also one who was taken out. No ID is the first person.
@@ -714,8 +737,15 @@ func (p *People) bySignIn(is SignIn, nothingBefore bool) (Visit, error) {
 		return Visit{}, ErrOut
 	}
 	name, mail := clean(is.Name), strings.TrimSpace(is.Mail)
-	changed := one.Name != name || one.Mail != mail || one.MailChecked != is.MailIsTheirs
-	one.Name, one.Mail, one.MailChecked, one.Checked = name, mail, is.MailIsTheirs, now
+	if is.Made.IsZero() || is.Made.After(now) {
+		is.Made = now
+	}
+	one.Checked = now
+	changed := false
+	if !is.Made.Before(one.MailAt) { // a page that was open before still brings what was so then
+		changed = one.Name != name || one.Mail != mail || one.MailChecked != is.MailIsTheirs
+		one.Name, one.Mail, one.MailChecked, one.MailAt = name, mail, is.MailIsTheirs, is.Made
+	}
 	named := first.Subject == "" && p.isNamed(one)
 	if at >= 0 && !named {
 		if changed || now.Sub(one.checked) > noted {
@@ -910,14 +940,6 @@ func (p *People) WhoseSubscription(id string) (person string, here bool) {
 	}
 	one := p.byIDLocked(whose)
 	return whose, one != nil && one.Out.IsZero()
-}
-
-// WhoseAccount is for the runtime, where "" is the first person: who has connected a Git account.
-func (p *People) WhoseAccount(id string) (person string) {
-	if whose := p.OwnerOf(GitAccount, id); whose != p.First() {
-		return whose
-	}
-	return ""
 }
 
 // Whose is whose something is that opens what this human alone may see: it goes with them, whoever is the first person now or

@@ -17,6 +17,9 @@ const words = {
 
   first: (s, unit) => `This one runs until ${hourOf(s.until)} and promises nothing: it shows what ${words.long(s.hours)} bring here. ${s.proven ? `Until now ${many(s.proven, unit)} ${s.proven === 1 ? 'is' : 'are'} proven.` : 'Nothing is proven in it yet.'}`,
   running: (s, unit) => `This one runs until ${hourOf(s.until)}. It promises ${many(s.promise, unit)}, and ${s.kept ? `${say(s.kept)} of them ${s.kept === 1 ? 'is' : 'are'} proven` : 'none of them is proven yet'}.`,
+  now: 'This sprint',
+  /** Behind how many of them are proven: "14 of 22 points proven". */
+  promises: (n, unit) => `${many(n, unit)} proven`,
   nothingWaits: 'What is not proven by then goes on in the next one.',
   goal: 'Its goal',
   promised: 'What it promises',
@@ -64,7 +67,7 @@ const words = {
   noNeed: 'Nothing had to change: what was promised was kept, and nothing came back.',
 
   // How long they are
-  choose: 'Change', switchOn: 'Switch on',
+  choose: 'Change', howLong: 'How long', switchOn: 'Switch on',
   chooseTitle: 'How long is a sprint?',
   about: 'A sprint ends by your clock and starts or stops nothing. Urgent work goes in at once and is shown as added.',
   length: 'How long one lasts',

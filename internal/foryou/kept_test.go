@@ -43,7 +43,7 @@ func TestHowFilesAreCalledWhenTheyAreKept(t *testing.T) {
 
 // The copies go when the message is forgotten, and not before.
 func TestTheFilesGoWithTheirMessage(t *testing.T) {
-	l := In(t.TempDir())
+	l := In(t.TempDir(), nil)
 	now := time.Now()
 	for _, id := range []string{"msg-1", "msg-2", "msg-3"} {
 		if err := os.MkdirAll(l.Folder(id), 0o700); err != nil {

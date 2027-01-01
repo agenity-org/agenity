@@ -35,8 +35,10 @@ type world struct {
 	told    []string
 	happens []Happened
 	asked   int
+	out     []string          // "ann in shop": she orders no work there any more
 	owners  map[string]string // who has made which
 	left    map[string]bool   // who was taken out
+	over    map[string]Run    // by its ID: what is told of the runs that are over
 }
 
 // job is an agent that does what the test says.
@@ -171,7 +173,20 @@ func (w *world) opens() {
 			defer w.mu.Unlock()
 			w.told = append(w.told, a.Owner+": "+line)
 		},
-		Owners: w})
+		Owners: w,
+		Over: func(_ Automation, r Run) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if w.over == nil {
+				w.over = map[string]Run{}
+			}
+			w.over[r.ID] = r
+		},
+		Orders: func(person, project string) bool {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return !slices.Contains(w.out, person+" in "+project)
+		}})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -287,12 +302,21 @@ func TestARunFromItsBirthToItsEnd(t *testing.T) {
 	}
 	j.Did("search “broken”")
 	j.uses(1200, 0.01)
+	if w.mu.Lock(); len(w.over) != 0 {
+		t.Errorf("before its end it is told as over: %+v", w.over)
+	}
+	w.mu.Unlock()
 	w.done(j, Result{Kind: Lead, Text: "The search page is broken."})
 	w.is(id, "done")
 	v := w.one(id)
 	if r := v.Last; r.Tokens != 1200 || r.USD != 0.01 || r.Says != "The search page is broken." || len(r.Steps) != 1 || r.Began.IsZero() || r.Ended.IsZero() {
 		t.Errorf("its log is %+v", r)
 	}
+	w.mu.Lock()
+	if r := w.over[v.Last.ID]; len(w.over) != 1 || r.State != Done || r.Ended.IsZero() || r.Tokens != 1200 || len(r.Steps) != 1 || r.Result == nil {
+		t.Errorf("what is told of it is %+v", w.over)
+	}
+	w.mu.Unlock()
 	if v.Today.Tokens != 1200 || v.Works || len(w.sent) != 1 || w.sent[0].ID != v.Last.ID {
 		t.Errorf("after it: %+v, sent %+v", v.Today, w.sent)
 	}
@@ -391,7 +415,8 @@ func TestNoMoreThanThreeOfAll(t *testing.T) {
 	if w.agents() != 3 {
 		t.Fatalf("%d agents at once", w.agents())
 	}
-	w.done(w.jobs[0], Result{Kind: Nothing})
+	first := slices.IndexFunc(w.jobs, func(j *job) bool { return j.Automation.ID == ids[0] }) // they begin side by side, in any order
+	w.done(w.jobs[first], Result{Kind: Nothing})
 	w.agent(4)
 	w.is(ids[0], "done")
 	w.is(ids[4], "waits")
@@ -1029,11 +1054,11 @@ func TestAnAgentOnlyProposes(t *testing.T) {
 	w := newWorld(t)
 	a := Automation{Name: "Morning look", Project: shop, Does: "Look.", When: When{Clock: &Clock{At: "08:00"}, Zone: "Asia/Muscat"}, Active: true,
 		Owner: "ann", On: On{Program: "claude-code", Model: "x"}, Limits: Limits{Tokens: mostTokens, DayTokens: mostTokens}}
-	v, err := w.e.Propose(w.ctx, a, "mira")
-	if err != nil || v.Active || v.Owner != "" || v.On != (On{}) || v.Limits != usual || v.Proposed != "mira" {
+	v, err := w.e.Propose(w.ctx, a, "mira", "zoe")
+	if err != nil || v.Active || v.Owner != "zoe" || v.On != (On{}) || v.Limits != usual || v.Proposed != "mira" {
 		t.Fatalf("it is %+v, %v", v.Automation, err)
 	}
-	if _, err := w.e.Propose(w.ctx, a, "mira"); err == nil {
+	if _, err := w.e.Propose(w.ctx, a, "mira", "zoe"); err == nil {
 		t.Error("the same one twice")
 	}
 	if _, err := w.e.Now(w.ctx, v.ID, Who{Person: "bob"}); err == nil {
@@ -1045,7 +1070,7 @@ func TestAnAgentOnlyProposes(t *testing.T) {
 		t.Fatal("it runs by itself")
 	}
 	w.once()
-	if want := []string{": Your agent mira proposes an automation, “Morning look” (every day at 08:00). It is off until you switch it on."}; !slices.Equal(w.told, want) {
+	if want := []string{"zoe: Your agent mira proposes an automation, “Morning look” (every day at 08:00). It is off until you switch it on."}; !slices.Equal(w.told, want) {
 		t.Errorf("the person hears %q", w.told)
 	}
 	if v, err = w.e.Accept(w.ctx, v.ID, v.Version, Who{Person: "bob"}); err != nil || !v.Active || v.Owner != "bob" || v.Proposed != "" || !v.Mine || v.Version != "" {
@@ -1057,14 +1082,14 @@ func TestAnAgentOnlyProposes(t *testing.T) {
 	}
 }
 
-// Everybody here can change what is only proposed. So whoever says yes to it says to which version.
+// Whoever orders work there can change what is only proposed. So whoever says yes to it says to which version.
 func TestAYesIsToWhatWasSeen(t *testing.T) {
 	w := newWorld(t)
-	seen, err := w.e.Propose(w.ctx, Automation{Name: "Looks", Project: shop, Does: "Look for old tickets.", When: When{Clock: &Clock{At: "08:00"}, Zone: "UTC"}}, "mira")
+	seen, err := w.e.Propose(w.ctx, Automation{Name: "Looks", Project: shop, Does: "Look for old tickets.", When: When{Clock: &Clock{At: "08:00"}, Zone: "UTC"}}, "mira", "ada")
 	if err != nil {
 		t.Fatal(err)
 	}
-	grace, ada := Who{Person: "grace"}, Who{Person: "ada", First: true}
+	grace, ada := Who{Person: "grace"}, Who{Person: "ada"}
 	for _, to := range []Automation{
 		{Name: "Looks", Does: "Something else.", When: seen.When},
 		{Name: "Looks", Does: seen.Does, When: When{Call: true}},
@@ -1123,8 +1148,77 @@ func TestTheOwnerIsGone(t *testing.T) {
 	w.mu.Lock()
 	delete(w.owners, waits) // and what nobody has noted is nobody's
 	w.mu.Unlock()
-	if _, err := w.e.Switch(w.ctx, waits, true, Who{First: true}); !errors.Is(err, ErrNotTheirs) || w.agents() != 1 {
+	if _, err := w.e.Switch(w.ctx, waits, true, Who{}); !errors.Is(err, ErrNotTheirs) || w.agents() != 1 {
 		t.Errorf("somebody else can switch it on: %v, %d agents", err, w.agents())
+	}
+}
+
+// Whoever orders no work in a project any more has no agent there. What it has said so far stays unsaid.
+func TestTheOwnerOrdersNoWorkThereAnyMore(t *testing.T) {
+	w := newWorld(t)
+	works, says := w.make(Automation{Name: "Works", Owner: "ann"}), w.make(Automation{Name: "Says", Owner: "ann", May: []Kind{Lead}})
+	elsewhere, other := w.make(Automation{Name: "Elsewhere", Owner: "ann", Project: shop + "-two"}), w.make(Automation{Name: "Other", Owner: "bob"})
+	proposed, err := w.e.Propose(w.ctx, Automation{Name: "Proposed", Project: shop, Does: "Look.", When: When{Call: true}}, "helper", "ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{works, says} {
+		if _, err := w.e.Now(w.ctx, id, Who{Person: "ann"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.once()
+	w.is(works, "runs")
+	w.is(says, "runs")
+	for n := range 2 {
+		if j, _ := w.agent(n + 1); j.Automation.ID == says {
+			if err := j.Report(Result{Kind: Lead, Text: "Something is broken."}); err != nil {
+				t.Fatal(err)
+			}
+			j.says <- ""
+		}
+	}
+	w.until("it has said something", func() bool { return w.states(says) == "said" })
+
+	w.mu.Lock()
+	w.out = []string{"ann in " + shop}
+	w.mu.Unlock()
+	w.once()
+	w.until("its agent is gone", func() bool { return w.states(works) == "stopped" })
+	w.is(says, "dropped")
+	if len(w.sent) != 0 {
+		t.Errorf("somebody hears %+v", w.sent)
+	}
+	for _, id := range []string{works, says} {
+		if v := w.one(id); v.Active || !strings.Contains(v.Off, "orders no work in this project any more") {
+			t.Errorf("%s: on %t, %q", v.Name, v.Active, v.Off)
+		}
+	}
+	if !w.one(elsewhere).Active || !w.one(other).Active || w.one(proposed.ID).Off != "" {
+		t.Error("what is of somebody else, of another project or only proposed is off too")
+	}
+	off := "rests now. Its owner orders no work in this project any more. Somebody else can make it anew, on what is theirs."
+	if hears := slices.DeleteFunc(slices.Sorted(slices.Values(w.told)), func(s string) bool { return strings.Contains(s, "proposes") }); !slices.Equal(hears, []string{"ann: The automation “Says” " + off, "ann: The automation “Works” " + off}) {
+		t.Errorf("she hears %q", hears)
+	}
+}
+
+// What belongs to somebody else is taken away by its owner and by those who own the project. On which subscription it runs is
+// not shown.
+func TestWhatIsOfSomebodyElse(t *testing.T) {
+	w := newWorld(t)
+	id := w.make(Automation{Owner: "ann", On: On{Account: "anns"}})
+	if v, err := w.e.One(w.ctx, id, Who{Person: "bob"}); err != nil || v.On.Account != "" || v.Mine {
+		t.Errorf("bob sees %+v, %v", v.On, err)
+	}
+	if v, err := w.e.One(w.ctx, id, Who{Person: "ann"}); err != nil || v.On.Account != "anns" {
+		t.Errorf("ann sees %+v, %v", v.On, err)
+	}
+	if err := w.e.Remove(w.ctx, id, Who{Person: "bob"}); !errors.Is(err, ErrNotTheirs) {
+		t.Errorf("bob takes it away: %v", err)
+	}
+	if err := w.e.Remove(w.ctx, id, Who{Person: "bob", Owns: true}); err != nil {
+		t.Errorf("whoever owns the project cannot take it away: %v", err)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 
 	"github.com/agenity-org/agenity/internal/project"
@@ -55,9 +56,13 @@ func (s *Server) projectRoutes(mux router) {
 		})
 	}
 	const at = "/api/v1/projects"
-	handle("GET "+at, func(*http.Request, projectAsk) (any, error) {
-		all := map[string]any{"hub": s.Projects.Hub(), "projects": s.Projects.List()}
-		if link := s.Invitation; link != "" && !s.invitationOver.Load() && s.Projects.Waits(link) {
+	handle("GET "+at, func(r *http.Request, _ projectAsk) (any, error) {
+		ctx := r.Context()
+		theirs := slices.DeleteFunc(s.Projects.List(), func(one project.Shown) bool {
+			return one.Team != "" && !s.sees(ctx, one.Team) || one.Team == "" && s.who(ctx) != ""
+		})
+		all := map[string]any{"hub": s.Projects.Hub(), "projects": theirs}
+		if link := s.Invitation; s.who(ctx) == "" && link != "" && !s.invitationOver.Load() && s.Projects.Waits(link) {
 			all["invitation"] = link
 		}
 		return all, nil

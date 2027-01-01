@@ -182,6 +182,56 @@ func TestANewSignInStartsThoseThatWaitForOne(t *testing.T) {
 	delete(r.desired, "1")
 }
 
+// Two wait for somebody who does not come, and are due again whenever one is looked for. The third one can start, and gets
+// its turn all the same. Those that are due since the same moment come as they were made.
+func TestNobodyWaitsForItsTurnForEver(t *testing.T) {
+	now := time.Now()
+	r := &Runtime{desired: map[string]*desired{}, memory: func() memoryLeft { return memoryLeft{} }}
+	for i, id := range []string{"lead", "helper", "box"} {
+		r.desired[id] = &desired{id: id, spec: SpawnSpec{Name: id}, state: stateWaiting, attempts: 1, created: now.Add(time.Duration(i) * time.Second)}
+	}
+	r.TriesWaiting()
+	var turns []string
+	for range 6 {
+		d, _ := r.nextBack()
+		if d == nil {
+			t.Fatalf("after %q nobody is tried", turns)
+		}
+		turns = append(turns, d.id)
+		d.state, d.next = stateWaiting, time.Now()
+	}
+	if got := strings.Join(turns, " "); got != "lead helper box lead helper box" {
+		t.Errorf("they are tried in the order %q", got)
+	}
+}
+
+// Eight find no memory beside the one that starts. When there is some, they come as they were made.
+func TestThoseThatWaitedForMemoryComeAsTheyWereMade(t *testing.T) {
+	free := int64(0)
+	r := &Runtime{desired: map[string]*desired{"first": {id: "first", state: stateStarting}}, memory: func() memoryLeft { return memoryLeft{known: true, free: free} }}
+	var made, came []string
+	for i := range 8 {
+		id := fmt.Sprint("agent-", i)
+		made = append(made, id)
+		r.desired[id] = &desired{id: id, spec: SpawnSpec{Name: id, AgentSlug: "claude-code"}, state: stateWaiting, created: time.Now().Add(time.Duration(i) * time.Second)}
+	}
+	r.TriesWaiting()
+	if d, _ := r.nextBack(); d != nil {
+		t.Fatalf("%s starts without memory", d.id)
+	}
+	free = 1 << 40
+	for range made {
+		d, _ := r.nextBack()
+		if d == nil {
+			t.Fatalf("after %q nobody is tried", came)
+		}
+		came = append(came, d.id)
+	}
+	if !slices.Equal(came, made) {
+		t.Errorf("they come as %q", came)
+	}
+}
+
 // A lead waits for a helper that it started. When the helper has a model that is not there, the
 // lead hears it once, and nobody else does.
 func TestALeadHearsThatTheModelOfAHelperIsNotThere(t *testing.T) {

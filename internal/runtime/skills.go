@@ -24,7 +24,7 @@ const mostSkills = 3
 // wrote and what is about Agenity it gets as it is. Of the others, how much its model needs:
 // nothing, the light text or the whole one, and at most mostSkills of them.
 func (r *Runtime) skillsOf(spec SpawnSpec) (have []skills.Skill, asks []string) {
-	if len(spec.Skills) == 0 && len(spec.roles) == 0 {
+	if spec.itself || len(spec.Skills) == 0 && len(spec.roles) == 0 && r.library == nil {
 		return nil, nil
 	}
 	library, err := skills.NewStore(r.stateDir)
@@ -56,6 +56,12 @@ func (r *Runtime) skillsOf(spec SpawnSpec) (have []skills.Skill, asks []string) 
 		have = append(have, one)
 	}
 	for _, one := range all {
+		if one.Everybody {
+			if r.library != nil { // else there is nothing yet that it could be about
+				have = append(have, one)
+			}
+			continue
+		}
 		if !slices.ContainsFunc(spec.roles, func(role roles.Role) bool { return slices.Contains(role.DefaultSkills, one.ID) }) {
 			continue
 		}

@@ -10,23 +10,27 @@ export const STEPS = ['subscriptions', 'git', 'places', 'voice'].map((id) => ({ 
 const late = new Map(); // by address: what waits for the line
 const isMoment = (path) => /[?&]at=/.test(path); // a hand that draws through the past asks for many of them, and nobody comes back to one
 /** Asks the daemon. What it refuses is an error with its own words. While there is no line a question gets what the page knows of it, or it waits until
- *  the line is back: the page says above everything that there is none. Something that the person does fails at once, also a question on the way to it (`waits`: false). */
-export async function ask(path, method = 'GET', body = undefined, { waits = method === 'GET' } = {}) {
+ *  the line is back: the page says above everything that there is none. When there is one after all, only this question found nobody, and it is asked again
+ *  (`more`: how often). Something that the person does fails at once, also a question on the way to it (`waits`: false). */
+export async function ask(path, method = 'GET', body = undefined, { waits = method === 'GET', more = 2 } = {}) {
+  const asked = Date.now();
   const r = await fetch('/api/v1' + path, body === undefined ? { method } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   const text = (await r?.text().catch(() => ''))?.trim() ?? '';
   let answer = null;
   try { answer = JSON.parse(text); } catch {}
   if (r?.ok) {
-    if (method === 'GET' && answer && !isMoment(path)) keep(path, answer);
+    if (method === 'GET' && answer && !isMoment(path)) keep(path, answer, asked);
     return answer ?? {};
   }
-  if (waits && !answer && (!r || r.status >= 502) && await isCut()) {
-    const was = known(path);
+  if (waits && !answer && (!r || r.status >= 502)) {
+    const cut = await isCut();
+    if (!cut && more) return ask(path, method, body, { waits, more: more - 1 });
+    const was = cut && known(path);
     if (was) return was.value;
-    if (!late.has(path)) late.set(path, lineBack().then(() => { late.delete(path); return ask(path); }));
-    return late.get(path);
+    if (cut && !late.has(path)) late.set(path, lineBack().then(() => { late.delete(path); return ask(path); }));
+    if (cut) return late.get(path);
   }
-  throw Object.assign(new Error(answer?.error || (!answer && text && !text.startsWith('<') ? text : NO_ANSWER)), { status: r?.status, anyway: !!answer?.anyway });
+  throw Object.assign(new Error(answer?.error || (!answer && text && !text.startsWith('<') ? text : NO_ANSWER)), { status: r?.status, anyway: answer?.anyway || false, held: !!answer?.held, answer });
 }
 
 /** What a step that is done holds, in one line. */

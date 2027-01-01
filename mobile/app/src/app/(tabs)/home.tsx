@@ -7,7 +7,8 @@ import { RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { restsTogether, whyTheyRest } from '../../../../../web/src/lib/agentHalt.js';
 import frame from '../../../../../web/src/words/frame.js';
-import t from '../../../../../web/src/words/home.js';
+import t from '../../words/home.js';
+import { Approval } from '../../parts/Approval';
 import { AsOf } from '../../parts/AsOf';
 import { Badge } from '../../parts/Badge';
 import { Bar } from '../../parts/Bar';
@@ -29,7 +30,7 @@ import { Trouble } from '../../parts/Trouble';
 import { Waiting } from '../../parts/Waiting';
 import { useCourse } from '../../course';
 import { useFocused } from '../../focus';
-import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item } from '../../home';
+import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item, type Waits } from '../../home';
 import { useMoment } from '../../moment';
 import { inOneLine, whenWas } from '../../said';
 import { itself, useApp } from '../../store';
@@ -120,13 +121,18 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
   // What they have just kept stays here until they go, so that they can read what became of it.
   const [kept, setKept] = useState<Item[]>([]), here = useFocused();
   useEffect(() => { if (!here) setKept([]); }, [here]);
+  // An approval that they have answered here stays too, with what they said, until they go.
+  const [gave, setGave] = useState<Waits[]>([]), waits = past ? [] : home.approvals ?? [], open = home.questions.length + waits.length;
+  useEffect(() => { if (!here) setGave([]); }, [here]);
+  const asks = [...waits, ...gave.filter((g) => !past && !waits.some((a) => a.id === g.id) && (home.all || g.team === home.name))].sort((a, b) => (a.at < b.at ? -1 : 1));
   const look = [...home.look, ...(past ? [] : kept.filter((k) => !home.look.some((l) => l.id === k.id) && (home.all || k.team === home.name)))].sort((a, b) => (a.at < b.at ? -1 : 1));
   if (home.all && !home.projects.length) return <View style={{ margin: SIZE.side }}><Empty title={t.none}>{t.noneWhy}</Empty></View>;
   return (
     <>
-      <Part title={past ? t.forYouThen : t.forYou} badge={past ? 0 : home.questions.length} count={past ? home.questions.length : 0}>
-        {home.questions.length ? <Text of="small" soft>{t.only}</Text> : past || t.quiet(home) ? <Text of="small" soft>{past ? t.nothingThen : t.quiet(home)}</Text> : null}
+      <Part title={past ? t.forYouThen : t.forYou} badge={past ? 0 : open} count={past ? open : 0}>
+        {open ? <Text of="small" soft>{t.only}</Text> : past || t.quiet(home) ? <Text of="small" soft>{past ? t.nothingThen : t.quiet(home)}</Text> : null}
         {past ? null : restsTogether(home.rest ?? []).map((all) => <Text key={all[0].who} testID="rests">{whyTheyRest(all, whoIs)}</Text>)}
+        {asks.map((a) => <Approval key={a.id} id={a.id} who={whoIs(a.from, a.team)} when={when(a.at)} onsaid={() => setGave((was) => [...was, a])} />)}
         {home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past={past} />)}
         {past ? null : <Offer />}
       </Part>

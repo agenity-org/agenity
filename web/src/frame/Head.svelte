@@ -1,39 +1,31 @@
 <!--
-  Head: the name of a place, for which project it is, and the one or two things that are done there. On a page without the list of names at
-  the left it also holds the sign that leads to More.
+  Head: the name of a place, for which project it is, and the one or two things that are done there.
 
     title      the name; as a snippet `name` where more than words belong there
     about      it is about one project: with several of them the person can choose another one here
-    all        with about: "All projects" is one of the choices
     back       { to, name }: where one came from
     sun        it stands on the head of a page that is on the sun
     actions
 -->
 <script>
   import Icon from '../components/Icon.svelte';
-  import { here } from '../lib/here.svelte.js';
   import { choose, project, projectName } from '../lib/project.svelte.js';
-  import { size } from '../lib/size.svelte.js';
   import { w } from '../words/index.js';
   import Pick from '../parts/Pick.svelte';
-  import More from './More.svelte';
 
-  let { title, name = undefined, about = false, all = false, back = undefined, sun = false, actions } = $props();
-  const now = $derived(all ? here.project : project.now);
-  const more = $derived(!size.rail && !['more', 'settings'].includes(here.under.place));
+  let { title, name = undefined, about = false, back = undefined, sun = false, actions } = $props();
+  const now = $derived(project.now);
 </script>
 
-<header class="head of-place" class:holds={more} data-on={sun ? 'sun' : undefined}>
+<header class="head of-place" data-on={sun ? 'sun' : undefined}>
   {#if back}<a class="back" href={back.to}><Icon name="back" size={20} /><span>{back.name}</span></a>{/if}
   {#if name}{@render name()}{:else}<h1>{title}</h1>{/if}
   {#if about && project.all.length > 1}
     <span class="project"><Pick data-leads label={w.frame.project} value={now} onchange={(name) => choose(name)}>
-      {#if all}<option value="">{w.frame.allProjects}</option>{/if}
       {#each project.all as p (p)}<option value={p}>{projectName(p)}</option>{/each}
     </Pick></span>
   {:else if about && now}<span class="only">{projectName(now)}</span>{/if}
   {#if actions}<div class="actions">{@render actions()}</div>{/if}
-  {#if more}<More />{/if}
 </header>
 
 <style>
@@ -44,7 +36,5 @@
   .project { display: inline-flex; min-width: 0; }
   .only { color: var(--soft); overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-inline-start: auto; }
-  /* It keeps its corner, also where the actions need a line of their own. */
-  .holds { padding-inline-end: calc(var(--side) + 38px); }
   @media (max-width: 719px) { .actions { margin-inline-start: 0; } .project + .actions, h1 + .actions { margin-inline-start: auto; } }
 </style>

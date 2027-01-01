@@ -52,7 +52,12 @@
 
   async function next() {
     if (busy) return;
-    if (missing(open)) { error = need(open); return; }
+    if (missing(open)) { // the part says that it is done a moment before this list does
+      busy = true;
+      await reread();
+      busy = false;
+    }
+    if (missing(open)) { error ||= need(open); return; }
     if (await parts[open]?.finish?.() === false) return;
     if (!last) return show(STEPS[STEPS.findIndex((s) => s.id === open) + 1].id, 'pushState');
     if (setup.missing.length) {

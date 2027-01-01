@@ -60,6 +60,9 @@ func (e *NotKept) Error() string {
 // keepsAgain is how often a save is tried at once: git works in the folder for a moment, or a commit comes in between.
 const keepsAgain = 3
 
+// betweenSaves is how long it waits before. Only tests change it, see QuickForTests.
+var betweenSaves = time.Second
+
 // keeps saves all that a container has and nobody else, and its row names it. With talk also the conversation,
 // for the same agent to go on with. The program can still run: then it is saved once more when that has ended.
 func (r *Runtime) keeps(run *farRun, talk bool, tries int) (err error) {
@@ -70,7 +73,7 @@ func (r *Runtime) keeps(run *farRun, talk bool, tries int) (err error) {
 		if definite := (staysError{}); err == nil || n >= tries || errors.As(err, &definite) {
 			return err
 		}
-		time.Sleep(time.Second)
+		time.Sleep(betweenSaves)
 	}
 }
 
@@ -327,16 +330,21 @@ func (r *Runtime) wentAway(run *farRun) {
 }
 
 // goneLocked is for a container that ends with what was not saved. What the row still has of the conversation is from
-// before that, and an agent that has worked since then would do all of it once more.
+// before that, and an agent that has worked since then would do all of it once more. An agent on OpenCode has handed over its own at each step.
 func (d *desired) goneLocked(run *farRun) {
 	if run.Worked {
-		d.forgetsTalkLocked()
+		d.forgetsRecordLocked()
 	}
 }
 
 // forgetsTalkLocked lets the next one begin a new conversation, with the same files. Its file goes away by itself,
 // see keepsOnly.
 func (d *desired) forgetsTalkLocked() {
+	d.moves.OpenCode = nil
+	d.forgetsRecordLocked()
+}
+
+func (d *desired) forgetsRecordLocked() {
 	if k := d.moves.Kept; k != nil && k.Talk != "" {
 		anew := *k
 		anew.Talk, anew.Record = "", ""
@@ -349,7 +357,7 @@ func (d *desired) forgetsTalkLocked() {
 func (r *Runtime) staysThere(d *desired, not *NotKept) {
 	r.mu.Lock()
 	if d.far != nil {
-		d.far.again = time.Now().Add(savesAgain)
+		d.far.again = time.Now().Add(betweenSaves)
 	}
 	said := d.moves.Said == not.Why
 	d.moves.Said = not.Why

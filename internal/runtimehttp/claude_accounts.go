@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -22,8 +21,6 @@ import (
 //	PATCH  /api/v1/claude-accounts/{id}            {"name": ...} or {"use": ...}
 //	DELETE /api/v1/claude-accounts/{id}            signs it out and removes it
 //	POST   /api/v1/claude-accounts/{id}/hand-over  its agents hand over now
-//	PUT    /api/v1/claude-accounts/{id}/lent/{project}  the work of this project may run on it, whoever ordered it
-//	DELETE /api/v1/claude-accounts/{id}/lent/{project}  and no more
 //	POST   /api/v1/claude-logins                   opens the window: {"account": ...}, or a new one of a {"kind": ...};
 //	                                               with "there" for the account in the cluster of this installation
 //	GET    /api/v1/claude-logins/{id}              whether it is over, and whether it worked
@@ -41,12 +38,12 @@ func (s *Server) claudeAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
-	project, lends := strings.CutPrefix(sub, "lent/")
 	switch {
 	case id == "" && r.Method == http.MethodGet:
 		all, byItself := s.rt.Subscriptions()
 		owners, yours, left := map[string]string{}, []string{}, []string{} // the names of the others, what is who asks', and what they may take away
-		for _, one := range all {
+		for i, one := range all {
+			all[i].Agents = slices.DeleteFunc(one.Agents, func(name string) bool { return !s.seesAgent(r.Context(), name) })
 			if name := s.notMe(r.Context(), s.ownerOf(people.Subscription, one.ID)); name != "" {
 				owners[one.ID] = name
 				if s.mayRemove(r.Context(), one.ID) {
@@ -56,22 +53,14 @@ func (s *Server) claudeAccounts(w http.ResponseWriter, r *http.Request) {
 				yours = append(yours, one.ID)
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"accounts": all, "hand_over": byItself, "owners": owners, "yours": yours, "left": left, "lent": s.rt.LentTo(), "rules": s.People == nil || askedBy(r.Context()).first})
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": all, "hand_over": byItself, "owners": owners, "yours": yours, "left": left, "rules": s.People == nil || askedBy(r.Context()).first})
 		return
 	case id == "" && s.People != nil && !askedBy(r.Context()).first:
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "This holds for the agents of everybody here. Only the person whose Agenity this is can change it."})
 		return
-	case id != "" && r.Method == http.MethodDelete && !lends && !s.mayRemove(r.Context(), id), id != "" && (r.Method != http.MethodDelete || lends) && !s.mayChange(r.Context(), id):
+	case id != "" && r.Method == http.MethodDelete && !s.mayRemove(r.Context(), id), id != "" && r.Method != http.MethodDelete && !s.mayChange(r.Context(), id):
 		notTheirs(w)
 		return
-	case lends && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
-		if err = s.rt.Lend(id, project, r.Method == http.MethodPut); err == nil {
-			says := fmt.Sprintf("lends a subscription to the project %q", project)
-			if r.Method == http.MethodDelete {
-				says = fmt.Sprintf("has taken a subscription back from the project %q", project)
-			}
-			s.record(r.Context(), runtime.Event{Kind: "subscription_lent", Body: says, Meta: map[string]any{"team": project}})
-		}
 	case id == "" && body.HandOver != nil:
 		err = s.rt.HandsOver(*body.HandOver)
 	case sub == "hand-over" && r.Method == http.MethodPost:
@@ -131,7 +120,7 @@ func notTheirs(w http.ResponseWriter) {
 
 // notForYou is for work that somebody wants to have on what is somebody else's.
 func notForYou(w http.ResponseWriter) {
-	writeJSON(w, http.StatusForbidden, map[string]any{"error": "This subscription belongs to somebody else. Your work runs on your own, which you connect under More, Accounts, or on one that somebody has lent to the project."})
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "This subscription belongs to somebody else. Your work runs on your own, which you connect under your picture, My subscriptions."})
 }
 
 // orderOf is for whom a page asks what there is: for the work of who asks, and with ?team= in that project.
@@ -139,24 +128,20 @@ func (s *Server) orderOf(r *http.Request) runtime.Order {
 	return runtime.Order{Person: s.who(r.Context()), Team: r.URL.Query().Get("team")}
 }
 
-// namesAnothers is whose subscription somebody wants an agent on that is neither theirs nor lent to its project, "" when it is
-// not so. The one that the agent is on already it keeps.
-func (s *Server) namesAnothers(r *http.Request, agent, on, account string) string {
+// namesAnothers is whose subscription somebody wants an agent on that is not theirs, "" when it is not so. The one that the
+// agent is on already it keeps.
+func (s *Server) namesAnothers(r *http.Request, on, account string) string {
 	if account == "" || account == on || s.mayChange(r.Context(), account) {
-		return ""
-	}
-	if by, known := s.rt.OrderIn(agent); known && slices.Contains(s.rt.LentTo()[account], by.Team) {
 		return ""
 	}
 	return s.nameOf(s.ownerOf(people.Subscription, account))
 }
 
-// isGone forgets whose a subscription or a key was, and to whom it was lent.
+// isGone forgets whose a subscription or a key was.
 func (s *Server) isGone(id string) {
 	if s.People != nil {
 		s.People.Disown(people.Subscription, id)
 	}
-	s.rt.NotLent(id)
 }
 
 // owns notes that who asks has connected a subscription.

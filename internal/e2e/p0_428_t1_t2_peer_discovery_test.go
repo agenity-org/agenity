@@ -140,21 +140,7 @@ func bootE2EHarness(t *testing.T) *e2eHarness {
 		t.Skip("skipping: chepherd-agent:latest image not present. Run `make agent-image` to enable #428 E2E tests.")
 	}
 
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-428")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	httpPort := freeTCPPort(t)
 	mcpPort := freeTCPPort(t)
@@ -478,8 +464,8 @@ func TestT2_SkillsMaterializeAsSubdirsAtSpawn(t *testing.T) {
 
 	// T2.B1 — exact set of skill subdirectories. claude-code v2.1+
 	// expects subdir-per-skill with SKILL.md inside (#396 reopened).
-	// The Finance Manager has one about Agenity, which each model gets.
-	want := []string{"token-economy"}
+	// The Finance Manager has one of its own, and everybody has the one about what is made for a person (docs/adr/0068).
+	want := []string{"for-people", "token-economy"}
 	if have, err := os.ReadDir(skillsRoot); err != nil || len(have) != len(want) {
 		t.Errorf("T2.B1 FAIL: %v in %s, want %v (%v)", have, skillsRoot, want, err)
 	}

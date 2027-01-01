@@ -4,6 +4,7 @@
   All numbers are looked up in the course (lib/course.js, docs/adr/0037), for now or for the moment that the page shows.
 
     team
+    part       only the ones of this tab of Home: 'progress', 'quality' or 'cost'; '' for all of them
     onticket   (number): show this ticket
     onagent    (name): show this agent
     agents     what each of them used, from GET /api/v1/teams/{name}/progress
@@ -13,12 +14,13 @@
   import Bars from './Bars.svelte';
   import Button from '../../parts/Button.svelte';
   import Chart from '../project/Chart.svelte';
+  import Empty from '../../parts/Empty.svelte';
   import Ends from './Ends.svelte';
   import Flow from './Flow.svelte';
   import Lanes from './Lanes.svelte';
   import Scores from './Scores.svelte';
   import Sprints from './Sprints.svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import { calledOf, forYou } from '../../lib/chats.svelte.js';
   import { courseOf, follow } from '../../lib/courses.svelte.js';
@@ -28,7 +30,8 @@
   import { moves, seen } from '../../lib/moment.svelte.js';
   import { w as words } from '../../words/index.js';
 
-  let { team, onticket, onagent, agents = [], checks: rounds } = $props();
+  let { team, part = '', onticket, onagent, agents = [], checks: rounds } = $props();
+  const has = (name) => !part || part === name;
   const w = words.state;
   const FEW = 6, SQUARES = 40, HOUR = 3_600_000, WEEK = 168 * HOUR;
 
@@ -36,11 +39,12 @@
   const course = $derived(courseOf(team)?.course);
   let now = $state(Date.now());
   $effect(() => { const clock = setInterval(() => (now = Date.now()), 20_000); return () => clearInterval(clock); });
-  // While a hand draws through the past these answers follow ten times a second, and the picture above with every movement.
-  let at = $state(untrack(seen)), followed = 0;
+  // While a hand draws through the past these answers follow ten times a second, and the picture above with every movement. On a slow phone they follow less
+  // often: they take a tenth of the time at most, and the rest is for the picture under the finger.
+  let at = $state(untrack(seen)), followed = 0, takes = 0;
   $effect(() => {
-    const to = seen(), early = moves() ? followed + 100 - performance.now() : 0;
-    const follows = () => { followed = performance.now(); at = to; };
+    const to = seen(), early = moves() ? followed + Math.max(100, 10 * takes) - performance.now() : 0;
+    const follows = () => { const from = followed = performance.now(); at = to; tick().then(() => { takes = performance.now() - from; }); };
     if (early <= 0) { follows(); return; }
     const later = setTimeout(follows, early); // where the hand rests is reached too
     return () => clearTimeout(later);
@@ -120,13 +124,14 @@
 
 {#if course?.many && place >= 0}
   <div class="questions" data-testid="questions">
-    {#if alone}{@render still()}{/if}
-    {#if course.scores}
+    {#if alone && has('progress')}{@render still()}{/if}
+    {#if course.scores && has('quality')}
       <section aria-labelledby="q-scores" data-testid="q-scores">
         <h3 id="q-scores">{words.scores.title}</h3>
         <Scores scores={course.scores} {at} {now} />
       </section>
     {/if}
+    {#if has('progress')}
     {#if !at && course.when?.ends.length}
       <section aria-labelledby="q-when" data-testid="q-when">
         <h3 id="q-when">{w.whenDone}</h3>
@@ -148,7 +153,8 @@
     </section>
     {#if course.sprints}<Sprints {course} {team} {at} {there} {unit} {onticket} />{/if}
     {#if !alone}{@render still()}{/if}
-    <section aria-labelledby="q-good" data-testid="q-good">
+    {/if}
+    {#if has('quality')}<section aria-labelledby="q-good" data-testid="q-good">
       <h3 id="q-good">{w.good}</h3>
       <p>{w.right(lines.first, lines.done, SQUARES)}</p>
       {#if proven.length}
@@ -161,8 +167,8 @@
         {#if stops.length}<Bars label={w.stoppedLabel} bars={stops} />{/if}
       {/if}
       {#if !at}{@render rounds?.()}{/if}
-    </section>
-    <section aria-labelledby="q-cost" data-testid="q-cost">
+    </section>{/if}
+    {#if has('cost')}<section aria-labelledby="q-cost" data-testid="q-cost">
       <h3 id="q-cost">{w.costs}</h3>
       <p>{cost.used ? w.pointCosts(cost.sums, lines.proven, unit) : w.noTokens}</p>
       {#if models.length}<Bars label={w.byModel(unit)} bars={models} />{/if}
@@ -171,7 +177,8 @@
         <Bars label={w.usedFor} bars={uses} />
       {/if}
       {#if money}<p class="next">{money}</p>{/if}
-    </section>
+    </section>{/if}
+    {#if has('progress')}
     {#if mine}
       <section aria-labelledby="q-me" data-testid="q-me">
         <h3 id="q-me">{w.forMe}</h3>
@@ -189,7 +196,8 @@
       <p>{lanes.length ? w.laneSays(since === course.at[0]) : w.noLanes}{#if took.handed.length}{' '}{w.handed(took.handed)}{/if}</p>
       {#if lanes.length}<Lanes {lanes} from={since} to={t} {onticket} />{/if}
     </section>
-    {#if took.timed}
+    {/if}
+    {#if took.timed && has('cost')}
       <section aria-labelledby="q-long" data-testid="q-long">
         <h3 id="q-long">{w.howLong}</h3>
         <p>{w.tookSays(took.timed, lines.done)}</p>
@@ -201,6 +209,9 @@
       </section>
     {/if}
   </div>
+{:else if part && part !== 'progress' && course && !course.many}
+  {@const [says, why] = course.repo ? w.noTickets : course.error ? [w.notRead, course.error] : w.noRepo}
+  <Empty title={says}>{why}</Empty>
 {/if}
 
 <style>

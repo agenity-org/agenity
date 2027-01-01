@@ -132,13 +132,13 @@
     await begin();
   });
   let trust = $state(''); // the folder whose settings the person has to allow first
-  let anyway = $state(false); // only memory is missing, and the person may start it all the same
+  let anyway = $state(false); // what goes out when the person starts it all the same, false when they cannot
   async function begin() {
     try {
       if (trust) await trustFolder(trust);
       trust = '';
       await startLead({ ...lead, anyway });
-    } catch (e) { trust = e.trust || trust; anyway = !!e.anyway; throw e; }
+    } catch (e) { trust = e.trust || trust; anyway = e.anyway || false; throw e; }
     const { name, team } = lead;
     close();
     onstarted(name, team);

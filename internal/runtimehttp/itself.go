@@ -21,6 +21,7 @@ import (
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -39,7 +40,11 @@ func (s *Server) itsHooks(ctx context.Context) runtime.ItselfHooks {
 		Briefing: func(person string) string { return whatItIs + s.whatGoesOut(person) + s.whatWasSaid(ctx, person) },
 		Projects: func(person string) string { return s.projectsInShort(ctx, person) },
 		Answer: func(agent, text string) {
-			if err := s.fromItself(ctx, agent, text+endsHere); err != nil {
+			private, err := s.rt.ItselfGives(agent)
+			if err == nil {
+				err = s.fromItself(ctx, agent, text+endsHere, private)
+			}
+			if err != nil {
 				fmt.Fprintf(os.Stderr, "[agenity-itself] an answer did not reach %s: %v\n", agent, err)
 			}
 		},
@@ -88,7 +93,7 @@ func (s *Server) whatGoesOut(person string) string {
 		return ""
 	}
 	return `
-Several people use this Agenity. Only the one you speak with reads what they say to you, and everybody reads the projects. So a lead gets your text alone, and never a quote. Write in text all that the matter needs, as they have said it, and nothing that they told you about something else, about themselves or about others. They see here word for word what went out.
+Several people use this Agenity. Only the one you speak with reads what they say to you, and a project is read by all who are in it. So a lead gets your text alone, and never a quote. Write in text all that the matter needs, as they have said it, and nothing that they told you about something else, about themselves or about others. They see here word for word what went out.
 `
 }
 
@@ -116,9 +121,23 @@ func (s *Server) whatWasSaid(ctx context.Context, person string) string {
 		if m.ByPerson {
 			who = "the person"
 		}
-		fmt.Fprintf(&b, "- %s, %s: %s\n", who, ago(m.At), short(strings.Join(strings.Fields(m.Body), " "), mostOfOne))
+		fmt.Fprintf(&b, "- %s, %s: %s\n", who, ago(m.At), s.itsWords(m.private, m.At, short(strings.Join(strings.Fields(m.Body), " "), mostOfOne), false))
 	}
 	return b.String()
+}
+
+// itsWords is a text as it goes into the conversation of Agenity itself. Words of documents that not everybody may open are in none
+// that has not asked for them: from then on it gives nothing to an agent whose words others read (runtime.ItselfGives).
+func (s *Server) itsWords(private string, at time.Time, text string, asked bool) string {
+	persons, only := whoNow(s.whoIs).readers(private, at)
+	if !only {
+		return text
+	}
+	if !asked {
+		return "(It can have words of documents that not everybody here may open. The tool projects shows the last ones of each lead.)"
+	}
+	s.rt.ItselfOpens(persons)
+	return text
 }
 
 func short(text string, most int) string {
@@ -188,7 +207,7 @@ func (s *Server) cutOffOf(ctx context.Context, person string, began time.Time) (
 	waits := s.points.newest(s.rt.StateDir(), s.whoIs) // an older one may wait there too
 	for _, name := range s.allAgents() {
 		is, known := s.rt.Standing(name)
-		if at := waits[waiter{name, person}]; known && (at.After(first) || slices.ContainsFunc(s.chatRowsOf(ctx, name, is.Team, tasks), func(m chatRow) bool {
+		if at := waits[waiter{name, person}]; known && s.rightWhere(ctx, name, is).Has(rights.ReadHistory) && (at.After(first) || slices.ContainsFunc(s.chatRowsOf(ctx, name, is.Team, tasks), func(m chatRow) bool {
 			return m.ByPerson && m.By == "" && m.At.After(first) && strings.Contains(m.Body, passedOn)
 		})) {
 			got = append(got, name)
@@ -218,8 +237,9 @@ type above struct{ s *Server }
 
 // itsLook is how much of the projects is shown.
 type itsLook struct {
-	reports      int // the newest ones of each lead
-	report, goal int // letters
+	reports      int  // the newest ones of each lead
+	report, goal int  // letters
+	asked        bool // Agenity itself has asked for it with the tool
 	when         func(time.Time) string
 }
 
@@ -243,7 +263,8 @@ func (s *Server) projectsInShort(ctx context.Context, person string) string {
 	defer cancel()
 	clock := s.rt.PersonsClock(person).Location()
 	look := itsLook{reports: 1, report: 240, goal: 120, when: func(at time.Time) string { return at.In(clock).Format("2 January 2006, 15:04") }}
-	all := s.itsProjects(ctx, look, person)
+	ctx = s.inNameOf(ctx, person)
+	all := s.itsProjects(ctx, look)
 	slices.SortStableFunc(all, func(a, b itsProject) int { return b.told.Compare(a.told) })
 	s.readsTickets(ctx, all, look, waitsForTickets, asksForTickets)
 	for i, p := range all {
@@ -316,14 +337,33 @@ type itsWord struct {
 	Text string `json:"text"`
 }
 
-// Projects are the teams that somebody works in. A Git server that does not answer in time only
+// forWhom is for whom Agenity looks something up now, and passes something on: the person who speaks with it, or the agent that
+// has asked it. What an agent asks stays among the people of its project (docs/adr/0062, 6), see runtime.Asker.
+func (a above) forWhom(ctx context.Context) context.Context {
+	s := a.s
+	by, _, ok := s.rt.PassesOn()
+	if !ok || by.From == "" {
+		return s.inNameOf(ctx, s.rt.ItselfSpeaksFor())
+	}
+	order, _ := s.rt.OrderIn(by.From)
+	if s.alone() {
+		return s.inNameOf(ctx, order.Person)
+	}
+	if is, known := s.rt.Standing(by.From); !known || is.Team != by.Team { // it is gone, and its name can be that of another one
+		return s.inNameOf(ctx, runtime.NoPerson)
+	}
+	return s.asAgent(ctx, by.From)
+}
+
+// Projects are the teams that somebody works in, of those in which the person is. A Git server that does not answer in time only
 // leaves out the tickets: the person waits for a word.
 func (a above) Projects(ctx context.Context) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	s := a.s
-	look := itsLook{reports: 3, report: 1500, goal: 600, when: ago}
-	all := s.itsProjects(ctx, look, s.rt.ItselfSpeaksFor())
+	look := itsLook{reports: 3, report: 1500, goal: 600, asked: true, when: ago}
+	ctx = a.forWhom(ctx)
+	all := s.itsProjects(ctx, look)
 	s.readsTickets(ctx, all, look, 3*time.Second, len(all))
 	return map[string]any{"projects": all}, nil
 }
@@ -333,7 +373,7 @@ func (s *Server) readsTickets(ctx context.Context, all []itsProject, look itsLoo
 	ctx, cancel := context.WithTimeout(ctx, waits)
 	defer cancel()
 	var under sync.WaitGroup
-	agents := s.whoIsWhere()
+	agents := s.whoIsWhere(ctx)
 	for i := range all {
 		under.Go(func() {
 			team := all[i].Project
@@ -351,16 +391,15 @@ func (s *Server) readsTickets(ctx context.Context, all []itsProject, look itsLoo
 	under.Wait()
 }
 
-// itsProjects is all of that which the daemon knows by itself, by the names of the projects. Of what waits for an
-// agent it shows what this person has said.
-func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) []itsProject {
-	ctx = s.inNameOf(ctx, person)
-	all := []itsProject{}
+// itsProjects is all of that which the daemon knows by itself, by the names of the projects in which whoever asks is. Of what
+// waits for an agent it shows what they have said.
+func (s *Server) itsProjects(ctx context.Context, look itsLook) []itsProject {
+	all, person := []itsProject{}, s.who(ctx)
 	busy, doing := s.inAStep(), s.doing(time.Now())
 	_, waits := s.points.waiting(s.rt.StateDir(), s.whoIs)
 	teams := map[string]bool{}
 	for _, name := range s.allAgents() {
-		if is, known := s.rt.Standing(name); known && !is.Itself() {
+		if is, known := s.rt.Standing(name); known && !is.Itself() && s.rightWhere(ctx, name, is).Has(rights.ReadHistory) {
 			teams[is.Team] = true
 		}
 	}
@@ -374,7 +413,7 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) [
 		one := itsProject{Project: cmp.Or(team, "without a project"), Lead: m.Lead, Goal: short(m.Goal, look.goal), Agents: []itsAgent{}}
 		for _, name := range s.allAgents() {
 			is, known := s.rt.Standing(name)
-			if !known || is.Team != team || is.Led != "" {
+			if !known || is.Team != team || is.Led != "" || !s.rightWhere(ctx, name, is).Has(rights.ReadHistory) {
 				continue
 			}
 			agent := itsAgent{Name: name, State: "waits for something to do", Waits: waits[waiter{name, person}]}
@@ -399,11 +438,14 @@ func (s *Server) itsProjects(ctx context.Context, look itsLook, person string) [
 		if m.Lead != "" {
 			told := slices.DeleteFunc(s.chatRowsOf(ctx, m.Lead, team, tasks), func(m chatRow) bool { return m.ByPerson || ofTheProgram(m) })
 			for _, m := range told[max(len(told)-look.reports, 0):] {
-				one.Told, one.told = append(one.Told, itsWord{look.when(m.At), short(m.Body, look.report)}), m.At
+				one.Told, one.told = append(one.Told, itsWord{look.when(m.At), s.itsWords(m.private, m.At, short(m.Body, look.report), look.asked)}), m.At
 			}
 		}
 		for _, q := range s.waiting(ctx, foryou.Question, &team) {
-			one.Asks = append(one.Asks, itsAsk{q.ID, q.From, short(q.Text, look.report), q.Choices})
+			if _, only := a2a.WhoReads(q.Private); only && !look.asked {
+				q.Choices = nil
+			}
+			one.Asks = append(one.Asks, itsAsk{q.ID, q.From, s.itsWords(q.Private, q.At, short(q.Text, look.report), look.asked), q.Choices})
 		}
 		all = append(all, one)
 	}
@@ -476,15 +518,23 @@ func inTheirWords(words []string, short string) string {
 func (a above) PassOn(ctx context.Context, to, text string, quote *string, answers *[]string, now bool) (any, error) {
 	s := a.s
 	is, known := s.rt.Standing(to)
-	switch {
-	case !known || is.Itself():
+	switch may := s.mayTell(a.forWhom(ctx), "", to); {
+	case !known || is.Itself() || errors.Is(may, errNobody):
 		return nil, fmt.Errorf("there is no agent with the name %q. agenity.projects names all of them", to)
+	case may != nil:
+		return nil, may
 	case text == "":
 		return nil, errors.New("text is empty: write what is wanted")
+	case answers != nil && slices.ContainsFunc(*answers, func(id string) bool { q, _ := s.rt.ForYou().One(id); return q.Kind == foryou.Approval }):
+		return nil, errors.New("this waits for a yes of the person themselves, and nobody says it for them: they press it in their Inbox, where they see exactly what follows. Tell them so. Nothing was passed on")
 	}
 	by, words, ok := s.rt.PassesOn()
 	if !ok {
 		return nil, errors.New("nobody has said anything to you, so there is nothing to pass on")
+	}
+	private, err := s.rt.ItselfGives(to)
+	if err != nil {
+		return nil, err
 	}
 	if by.From != "" {
 		if by.From == to {
@@ -492,7 +542,7 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, answe
 		}
 		body := fmt.Sprintf("%s of the project %s writes to you through Agenity. It is not the word of the person.\n\n%s\n\n(Agenity passed this on, in short: %s)\n\nYou decide what your project does about it. Your answer goes back with agenity.send_to_session to %q.", by.From, by.Team, strings.Join(words, "\n\n"), text, runtime.Itself)
 		ended := s.rt.SetsGoing("given this to " + to)
-		err := s.fromItself(ctx, to, body)
+		err := s.fromItself(ctx, to, body, private)
 		ended(err)
 		if err != nil {
 			return nil, err
@@ -500,6 +550,9 @@ func (a above) PassOn(ctx context.Context, to, text string, quote *string, answe
 		return map[string]any{"ok": true, "to": to}, nil
 	}
 	one := point{Words: s.rt.Quoted(quote), Short: text, At: time.Now().UTC(), Person: by.Person, Private: s.isAnAnswer(s.inNameOf(ctx, by.Person), to, answers)}
+	if one.Private == forEverybody {
+		one.Private = private
+	}
 	ended := s.rt.SetsGoing("given this to " + to)
 	if !now && s.inAStep()[to] {
 		err := s.points.add(s.rt.StateDir(), s.whoIs, to, one)
@@ -545,14 +598,18 @@ func (a above) Answers(to string, ids *[]string, words string) {
 
 // fromPerson is a message of a person to an agent that came through Agenity.
 //
-// With several people everybody reads a project, and what a person tells Agenity is theirs: so only its own short text goes
+// With several people all who are in a project read it, and what a person tells Agenity is theirs: so only its own short text goes
 // on, also when their words were taken down while they were alone, and they see in their conversation what went out.
 func (s *Server) fromPerson(ctx context.Context, person, to string, all []point) (map[string]any, error) {
 	several := s.rt.NameOfPerson(person) != ""
 	body, short := oneMessage(all, !several)
-	private := privateOf(all)
-	if private == forEverybody && !several && slices.ContainsFunc(all, func(one point) bool { return len(one.Words) > 0 }) {
-		private = ownWords
+	private := privateOf(s.whoIs, all)
+	if private != anAnswer && !several && slices.ContainsFunc(all, func(one point) bool { return len(one.Words) > 0 }) {
+		if private != forEverybody {
+			private = anAnswer // their own words and those of a document: nobody else reads any of it
+		} else {
+			private = ownWords
+		}
 	}
 	ctx = s.inNameOf(ctx, person)
 	is, _ := s.rt.Standing(to)
@@ -582,20 +639,21 @@ const passed = "passed"
 func ofTheProgram(m chatRow) bool { return m.Kind == "shift" || m.Kind == passed || m.Kind == theirs }
 
 // fromItself is a message of Agenity to an agent.
-func (s *Server) fromItself(ctx context.Context, to, body string) error {
+func (s *Server) fromItself(ctx context.Context, to, body, private string) error {
 	if s.Deliverer == nil {
 		return errors.New("messages to agents do not work here")
 	}
-	_, err := s.Deliverer.Deliver(ctx, a2a.Message{Role: "user", Kind: "message", ContextID: to, From: runtime.Itself, Parts: []a2a.Part{{Kind: "text", Text: body}}})
+	_, err := s.Deliverer.Deliver(ctx, a2a.Message{Role: "user", Kind: "message", ContextID: to, From: runtime.Itself, Private: private, Parts: []a2a.Part{{Kind: "text", Text: body}}})
 	return err
 }
 
 // Connect opens the chat with an agent on the page of the person who asks, when it shows that with Agenity.
-func (a above) Connect(_ context.Context, agent string) (any, error) {
-	if is, known := a.s.rt.Standing(agent); !known || is.Itself() {
+func (a above) Connect(ctx context.Context, agent string) (any, error) {
+	person := a.s.rt.ItselfSpeaksFor()
+	if is, known := a.s.rt.Standing(agent); !known || is.Itself() || !a.s.seesAgent(a.s.inNameOf(ctx, person), agent) {
 		return nil, fmt.Errorf("there is no agent with the name %q. agenity.projects names all of them", agent)
 	}
-	a.s.rt.RecordEvent(runtime.Event{Kind: "connect", Actor: runtime.Itself, Body: "opens the chat with " + agent, Person: a.s.rt.ItselfSpeaksFor(), Meta: map[string]any{"agent": agent}})
+	a.s.rt.RecordEvent(runtime.Event{Kind: "connect", Actor: runtime.Itself, Body: "opens the chat with " + agent, Person: person, Meta: map[string]any{"agent": agent}})
 	return map[string]any{"ok": true, "note": "Their page shows the chat with " + agent + " now. What they write there goes to it directly."}, nil
 }
 
@@ -622,25 +680,25 @@ func (a above) NewProject(ctx context.Context, wanted runtime.NewProject) (any, 
 	}
 	best, ok := s.rt.Choices(runtime.Order{Person: by.Person}).WhoLeads()
 	if who := s.rt.NameOfPerson(by.Person); !ok && who != "" {
-		return nil, fmt.Errorf("a project runs on a subscription of whoever begins it, and %s has none that a lead can run on. %s connects one under More, Accounts", who, who)
+		return nil, fmt.Errorf("a project runs on a subscription of whoever begins it, and %s has none that a lead can run on. %s connects one under their picture, My subscriptions", who, who)
 	} else if !ok {
-		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one under More, Accounts")
+		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one under their picture, My subscriptions")
 	}
 	return a.newProject(ctx, best, wanted)
 }
 
 func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runtime.NewProject) (_ any, err error) {
 	s, name, goal, repository := a.s, wanted.Name, wanted.Goal, wanted.Repository
-	account := s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt))
+	by, _, _ := s.rt.PassesOn()
+	account := s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt), by.Person)
 	if wanted.Git != "" {
-		if account, err = s.accountAt(wanted.Git, account); err != nil {
+		if account, err = s.accountAt(by.Person, wanted.Git, account); err != nil {
 			return nil, err
 		}
 	}
 	if account == "" {
-		return nil, errors.New("no Git account is connected. The person connects one under More, Accounts")
+		return nil, errors.New("no Git account is connected. The person connects one under Connectors")
 	}
-	by, _, _ := s.rt.PassesOn()
 	ctx = s.inNameOf(ctx, by.Person)
 	ended := s.rt.SetsGoing("begun the project " + cmp.Or(asName(strings.TrimSuffix(path.Base(repository), ".git")), asName(name)))
 	var stays []string
@@ -650,12 +708,12 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 		private = ownWords
 	}
 	begin := beginAgent{Says: inTheirWords(words, goal), private: private, Agent: best.Program, StatSheet: runtime.AgentStatSheet{ModelTier: best.Model}, Goal: goal, ProviderID: account}
-	used := s.usedNames()
+	used := s.usedNames(by.Person)
 	builtIn := account == string(runtime.GitProviderEmbedded)
 	made := ""
 	worksOnIt := func(l *runtime.SessionInfo) bool { return l.Team == asName(name) }
 	if repository != "" {
-		if begin.ProviderID, begin.CloneURL, made, err = s.existing(account, repository); err != nil {
+		if begin.ProviderID, begin.CloneURL, made, err = s.existing(by.Person, account, repository); err != nil {
 			return nil, err
 		}
 		worksOnIt = func(l *runtime.SessionInfo) bool {
@@ -665,7 +723,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 			return runtime.SameRepository(l.RepoURL, begin.CloneURL)
 		}
 	}
-	if l := s.leadOf(worksOnIt); l != nil && !wanted.Second {
+	if l := s.leadOf(ctx, worksOnIt); l != nil && !wanted.Second {
 		return nil, fmt.Errorf("the project %s works on this already, and %s leads it. Give it to %s with agenity.pass_on and tell the person so. Only when they then say that they want a second project beside it: agenity.new_project with second", l.Team, l.Name, l.Name)
 	}
 	switch {
@@ -706,7 +764,7 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 		s.wentOut(by.Person, "the new project "+info.Team, goal)
 	}
 	note := "The lead has the goal and starts now. What it tells the person comes to you."
-	if where := s.whereCodeLies(begin.ProviderID); where != "" {
+	if where := s.whereCodeLies(by.Person, begin.ProviderID); where != "" {
 		note += " Say in your answer that the code lies " + where
 		if repository == "" && wanted.Git == "" { // nobody has asked them
 			note += ", and that they can name another Git server"
@@ -716,12 +774,12 @@ func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runti
 	return map[string]any{"project": info.Team, "repository": made, "lead": info.Name, "model": runtime.ShownModel(best.Model), "note": note}, nil
 }
 
-// leadOf is the first lead of a project for whom this holds, also one that does not run. The one that
-// has handed over is none, and neither is the next one before it leads.
-func (s *Server) leadOf(is func(*runtime.SessionInfo) bool) *runtime.SessionInfo {
+// leadOf is the first lead of a project for whom this holds, also one that does not run, in a project that whoever asks is in. The
+// one that has handed over is none, and neither is the next one before it leads.
+func (s *Server) leadOf(ctx context.Context, is func(*runtime.SessionInfo) bool) *runtime.SessionInfo {
 	runs, waits := s.rt.Agents()
 	for _, l := range slices.Concat(runs, waits) {
-		if l.Plan != nil && l.Team != "" && l.Shift != "next" && l.Shift != "before" && is(l) {
+		if l.Plan != nil && l.Team != "" && l.Shift != "next" && l.Shift != "before" && is(l) && s.sees(ctx, l.Team) {
 			return l
 		}
 	}
@@ -729,12 +787,12 @@ func (s *Server) leadOf(is func(*runtime.SessionInfo) bool) *runtime.SessionInfo
 }
 
 // whereCodeLies says it as a person reads it, "" when it is not known.
-func (s *Server) whereCodeLies(account string) string {
+func (s *Server) whereCodeLies(person, account string) string {
 	const own = "on Agenity's own Git server"
 	if account == string(runtime.GitProviderEmbedded) {
 		return own
 	}
-	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+	accounts, err := s.rt.GitAccountsOf(person)
 	i := slices.IndexFunc(accounts, func(p *runtime.GitProvider) bool { return p.ID == account })
 	switch {
 	case err != nil || i < 0:
@@ -747,8 +805,8 @@ func (s *Server) whereCodeLies(account string) string {
 
 // accountAt is the Git account at the server that the person named, with its address or as people
 // call it. usual goes before another one at the same server.
-func (s *Server) accountAt(named, usual string) (id string, err error) {
-	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+func (s *Server) accountAt(person, named, usual string) (id string, err error) {
+	accounts, err := s.rt.GitAccountsOf(person)
 	if err != nil {
 		return "", err
 	}
@@ -775,7 +833,7 @@ func (s *Server) accountAt(named, usual string) (id string, err error) {
 }
 
 func noAccountAt(server string) error {
-	return fmt.Errorf("no Git account of the person is at %s. They connect one under More, Accounts", server)
+	return fmt.Errorf("no Git account of the person is at %s. They connect one under Connectors", server)
 }
 
 // free numbers a name until nobody has it.
@@ -788,8 +846,8 @@ func free(name string, taken func(string) bool) string {
 	}
 }
 
-// usedNames says whether a team or the folder of an agent has a name.
-func (s *Server) usedNames() func(string) bool {
+// usedNames says whether a team or the folder of an agent has a name, or whether this person cannot give it to a new project.
+func (s *Server) usedNames(person string) func(string) bool {
 	used := map[string]bool{}
 	runs, waits := s.rt.Agents()
 	for _, info := range append(runs, waits...) {
@@ -799,13 +857,16 @@ func (s *Server) usedNames() func(string) bool {
 	for _, t := range s.rt.ListTeams() {
 		used[t.Name] = true
 	}
-	return func(name string) bool { return used[name] || name == runtime.Itself }
+	book := s.rt.Rights()
+	return func(name string) bool {
+		return used[name] || name == runtime.Itself || book != nil && book.Free(name, person) != nil
+	}
 }
 
 // existing is the repository that the person named, as owner/name or with its address, on one of
 // their accounts.
-func (s *Server) existing(account, named string) (id, address, fullName string, err error) {
-	accounts, err := runtime.LoadGitProviders(s.rt.StateDir())
+func (s *Server) existing(person, account, named string) (id, address, fullName string, err error) {
+	accounts, err := s.rt.GitAccountsOf(person)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -830,7 +891,7 @@ func (s *Server) existing(account, named string) (id, address, fullName string, 
 			if host != "" { // another account at this server may
 				continue
 			}
-			return "", "", "", fmt.Errorf("Agenity does not reach %s on the account %s. The person lets it in under More, Accounts", named, p.Name())
+			return "", "", "", fmt.Errorf("Agenity does not reach %s on the account %s. The person lets it in under Connectors", named, p.Name())
 		}
 		return p.ID, at.String(), named, nil
 	}

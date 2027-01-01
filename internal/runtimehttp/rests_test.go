@@ -108,7 +108,7 @@ func TestOnlyOneProjectRests(t *testing.T) {
 	if one := h.listed("bob"); one.Rest != nil || one.Halt != nil {
 		t.Errorf("bob rests: %+v", one)
 	}
-	if text, _ := json.Marshal(h.person.itsProjects(t.Context(), itsLook{reports: 3, report: 100, goal: 100, when: ago}, "")); !strings.Contains(string(text), "all that Open models may cost in a day is used up. It goes on by itself then: ") {
+	if text, _ := json.Marshal(h.person.itsProjects(h.person.inNameOf(t.Context(), ""), itsLook{reports: 3, report: 100, goal: 100, when: ago})); !strings.Contains(string(text), "all that Open models may cost in a day is used up. It goes on by itself then: ") {
 		t.Errorf("Agenity itself knows %s", text)
 	}
 	if h.person.isBusy("ada") {

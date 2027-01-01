@@ -40,8 +40,9 @@
   button.bar { min-height: var(--size-tap); cursor: pointer; }
   @media (hover: hover) { button.bar:hover .name { text-decoration: underline; text-underline-offset: 3px; } }
   .name { font-weight: var(--w-strong); overflow-wrap: anywhere; }
-  .track { position: relative; height: 22px; }
-  i { position: absolute; inset: 0 auto 0 0; min-width: 2px; background: var(--ink); }
+  /* A page can have them thinner and in the colour of its charts. */
+  .track { position: relative; height: var(--bar-high, 22px); }
+  i { position: absolute; inset: 0 auto 0 0; min-width: 2px; border-radius: var(--bar-round, 0); background: var(--bar, var(--ink)); }
   .parts { position: absolute; inset: 0 auto 0 0; display: flex; gap: 2px; }
   .parts i { position: static; flex-basis: 0; }
   i:global(.keep) { background: var(--edge); }

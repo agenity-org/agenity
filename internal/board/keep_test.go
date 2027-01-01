@@ -49,6 +49,19 @@ func TestAFileIsKeptInTheRepository(t *testing.T) {
 				t.Error("the first one was written over")
 			}
 
+			// It goes again, and what lies beside it stays.
+			for range 2 { // the second time there is nothing to do
+				if err := b.Remove(t.Context(), "docs/kept/a drawing-2.png", "docs: take it out"); err != nil {
+					t.Error(err)
+				}
+			}
+			if err := b.Remove(t.Context(), "docs/kept", "docs: take it out"); err != nil || len(h.Files()) != 2 || h.Files()["docs/kept/a drawing-2.png"] != "" {
+				t.Errorf("after it was taken out: %v, %d files", err, len(h.Files()))
+			}
+			if got := h.Commits(); len(got) != 4 || got[3] != "docs: take it out" {
+				t.Errorf("to take a file out is one commit, got %q", got)
+			}
+
 			refused := func(what, words string) {
 				t.Helper()
 				before := len(h.Files())
@@ -60,9 +73,15 @@ func TestAFileIsKeptInTheRepository(t *testing.T) {
 			}
 			h.Guarded = true
 			refused("a branch that is protected", "takes nothing without a pull request. Ask the lead to bring it in, or keep it for yourself.")
+			if err := b.Remove(t.Context(), "docs/kept/a drawing.png", "docs: take it out"); !board.NeedsPull(err) || h.Files()["docs/kept/a drawing.png"] == "" {
+				t.Errorf("a file of a branch that is protected: %v", err)
+			}
 			h.Guarded = false
 			b = opens(h.Reads)
 			refused("an account that only reads", "may not write files there")
+			if err := b.Remove(t.Context(), "docs/kept/a drawing.png", "docs: take it out"); err == nil || board.NeedsPull(err) {
+				t.Errorf("an account that only reads: %v", err)
+			}
 			h.Fail(500)
 			refused("a server in trouble", "has a problem at the moment")
 		})

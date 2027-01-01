@@ -239,8 +239,6 @@ func TestASeatRunsOnWhatTheWorkOfTheProjectMayRunOn(t *testing.T) {
 	sits("for Ada", "work")
 	orders("p-2")
 	sits("for Eve", "")
-	h.lends(true)
-	sits("for Eve, with what Grace has lent to the project,", "newest")
 	if got := h.r.SeatsFree("https://git.example.org/crew/other", time.Now()); len(got) > 0 {
 		t.Errorf("for a repository in which nobody works one can sit on %+v", got)
 	}

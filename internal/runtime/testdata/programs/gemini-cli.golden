@@ -8,7 +8,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.gemini/GEMINI.md (3832 bytes, 07d1556eb22809b41b9c23e66d9)
+text state/agents/a1/home/.gemini/GEMINI.md (4525 bytes, d0613c96f10150080df3b0d22ab)
 file state/agents/a1/home/.gemini/settings.json
 {
   "mcpServers": {
@@ -58,6 +58,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in a container, every account, a model and a prompt
 arg /usr/local/bin/gemini
@@ -70,7 +71,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env GEMINI_API_KEY=value-of-google-api
-text state/agents/a1/home/.gemini/GEMINI.md (3832 bytes, 07d1556eb22809b41b9c23e66d9)
+text state/agents/a1/home/.gemini/GEMINI.md (4525 bytes, d0613c96f10150080df3b0d22ab)
 file state/agents/a1/home/.gemini/settings.json
 {
   "mcpServers": {
@@ -122,6 +123,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
+also state/whose-files.json
 
 ##### in the person's home, no account, no model
 arg /usr/local/bin/gemini
@@ -138,7 +140,7 @@ env CHEPHERD_TOKEN=SECRET
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.gemini/GEMINI.md (3826 bytes, f8657ffca6716b63be13942e3b2)
+text home/.gemini/GEMINI.md (4519 bytes, e894fcd1035bcfd7f2211ca60bc)
 file home/.gemini/settings.json
 {
   "mcpServers": {
@@ -190,6 +192,7 @@ file state/sessions/a1/.mcp.json
 }
 also state/shared-home/HASH
 also state/shared-home/HASH
+also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
 arg /usr/local/bin/gemini
@@ -207,7 +210,7 @@ env GEMINI_API_KEY=value-of-google-api
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.gemini/GEMINI.md (3826 bytes, f8657ffca6716b63be13942e3b2)
+text home/.gemini/GEMINI.md (4519 bytes, e894fcd1035bcfd7f2211ca60bc)
 file home/.gemini/settings.json
 {
   "mcpServers": {
@@ -261,4 +264,5 @@ file state/sessions/a1/.mcp.json
 }
 also state/shared-home/HASH
 also state/shared-home/HASH
+also state/whose-files.json
 

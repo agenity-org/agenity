@@ -7,6 +7,7 @@
     onopen    (id) open this place
 -->
 <script>
+  import Further from './Further.svelte';
   import Button from '../../parts/Button.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
@@ -21,7 +22,7 @@
   let { team, id, ongo = () => {}, onopen = () => {} } = $props();
   const t = w.library, FEW = 8, MANY = 50, SHOWN = 3;
 
-  let has = $state(null), trouble = $state(''), all = $state(false), trail = $state([]), turn = 0, went = '';
+  let has = $state(null), trouble = $state(''), all = $state(false), far = $state(false), trail = $state([]), turn = 0, went = '';
   async function read(limit) {
     const mine = ++turn;
     try { const answer = await ask(about(team, 'related', { id: thing(id), limit })); if (mine === turn) { has = answer; trouble = ''; } }
@@ -89,7 +90,9 @@
   <div class="then">
     {#if trail.length}<Button sign="back" onclick={back}>{t.back(trail.at(-1).title)}</Button>{/if}
     {#if hidden}<Button onclick={more} aria-expanded={all}>{all ? t.fewer : t.all(total)}</Button>{/if}
+    {#if every}<Button onclick={() => (far = !far)} aria-expanded={far}>{far ? t.furtherClose : t.furtherOpen}</Button>{/if}
   </div>
+  {#if far && every}<Further {team} id={has.thing.id} {onopen} />{/if}
   {#if all}
     <Rows label={t.together}>
       {#each [...has.up.map((l) => [t.says[l.kind], l.to, l]), ...has.down.map((l) => [t.isSaid[l.kind], l.from, l])] as [word, other, l], i (i)}

@@ -70,6 +70,17 @@ test.describe('with a stand-in for the daemon', () => {
     expect(api.asked.filter((a) => a.endsWith('/sessions/one/start?anyway=true'))).toHaveLength(1);
   });
 
+  test('what a person wants all the same goes out by its name', async ({ page }) => {
+    api.sessions = [agent('one', { live: false, coming_back: { state: 'stopped' } }), agent('three')];
+    api.noMemory = { error: 'This agent would run in the container of Agenity itself, and it could read the keys of steps. You can start it here all the same.', anyway: 'reads' };
+    await open(page);
+    await pick(page, 'one', 'Start');
+    await expect(question(page)).toContainText('it could read the keys of steps');
+    await question(page).getByRole('button', { name: 'Start it anyway' }).click();
+    await expect(row(page, 'one')).not.toContainText('Stopped');
+    expect(api.asked.filter((a) => a.includes('/sessions/one/start')).at(-1)).toMatch(/\/start\?anyway=reads$/);
+  });
+
   test('a stopped agent stays in the list, grey, and is started again', async ({ page }) => {
     api.sessions = [agent('one'), agent('three')];
     await open(page);

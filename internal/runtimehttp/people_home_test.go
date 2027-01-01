@@ -18,9 +18,8 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
-	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/own"
-	"github.com/agenity-org/agenity/internal/rooms"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
 )
@@ -35,9 +34,7 @@ func theShop(t *testing.T, how string) *twoPeople {
 	h.asked("ann", "shop", "tech-lead")
 	for name, team := range map[string]string{"dora": "shop", "cat": "bakery"} {
 		role := map[string]string{"shop": "qa-engineer", "bakery": "tech-lead"}[team]
-		b, _ := json.Marshal(map[string]any{"name": name, "agent": "sovereign-shell", "team": team, "roles": []string{role}, "cwd": filepath.Join(h.repos, "a")})
-		answer(t, h.person, h.grace(), "POST", "/api/v1/sessions", string(b), 201, nil)
-		h.container()
+		h.starts(h.graceID, team, name, map[string]any{"roles": []string{role}})
 	}
 	return h
 }
@@ -255,9 +252,7 @@ func TestAnAgentAnswersWhoeverHasWrittenToIt(t *testing.T) {
 // A phone in the pocket shows what waits for whoever it belongs to: the note, its buttons and the number at the icon.
 func TestTheNotesOfAPhoneAreForItsPerson(t *testing.T) {
 	h := theShop(t, "link")
-	hub := httptest.NewServer(rooms.NewHub())
-	defer hub.Close()
-	h.person.Phones = phonesOf(t, hub.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	go h.person.Phones.Serve(h.person.ForPhones())
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
@@ -468,9 +463,7 @@ func TestAProjectThatWaitsForSomebodyIsNotFinished(t *testing.T) {
 	for _, n := range []int{2, 3} {
 		git.Edit(n, func(i *boardtest.Issue) { i.Closed = true })
 	}
-	b, _ := json.Marshal(map[string]any{"name": "cat", "agent": "sovereign-shell", "team": "bakery", "roles": []string{"tech-lead"}, "cwd": filepath.Join(h.repos, "a")})
-	answer(t, h.person, h.grace(), "POST", "/api/v1/sessions", string(b), 201, nil)
-	h.container()
+	h.starts("", "bakery", "cat", map[string]any{"roles": []string{"tech-lead"}})
 	h.person.steps = func() map[string]bool { return nil }
 	says := func(token string) string {
 		for _, p := range h.homeOf(token, "").Projects {
@@ -565,7 +558,9 @@ func TestWhatIsKeptForMeNobodyElseSees(t *testing.T) {
 	for _, whom := range []string{"me", "project", "nobody"} {
 		answer(t, h.person, h.grace(), "POST", "/api/v1/for-you/"+id+"/keep", `{"for":"`+whom+`"}`, 404, nil)
 	}
-	answer(t, h.person, h.ada(), "POST", "/api/v1/for-you/"+id+"/keep", `{"for":"me"}`, 200, nil)
+	var is struct{ Item foryou.Item }
+	answer(t, h.person, h.ada(), "POST", "/api/v1/for-you/"+id+"/keep", `{"for":"me"}`, 200, &is)
+	id = is.Item.Artifact.ID // under which it lies in the Library
 
 	same(t, "kept by Ada", kept(h.ada()), id)
 	if a, g := h.homeOf(h.ada(), "").Kept, h.homeOf(h.grace(), "").Kept; a != 1 || g != 0 {
@@ -596,11 +591,11 @@ func TestWhatIsKeptForMeNobodyElseSees(t *testing.T) {
 
 	// Grace has kept something too. Ada, whose Agenity it is, reads that no more than Grace hers.
 	hers := shows("cat", h.grace())
-	var is struct{ Item foryou.Item }
 	answer(t, h.person, h.grace(), "POST", "/api/v1/for-you/"+hers+"/keep", `{"for":"me"}`, 200, &is)
 	if strings.Contains(is.Item.Where, h.state) {
 		t.Errorf("Grace, whose computer that is not, reads %q", is.Item.Where)
 	}
+	hers = is.Item.Artifact.ID
 	same(t, "kept by Grace", kept(h.grace()), hers)
 	same(t, "kept by Ada then", kept(h.ada()), id)
 	answer(t, h.person, h.ada(), "GET", "/api/v1/kept/"+hers+"/files/0", "", 404, nil)

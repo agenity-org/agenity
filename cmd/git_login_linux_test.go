@@ -30,7 +30,7 @@ func TestAnAgentWorksWithASignIn(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")
 	h := signintest.New(t)
-	h.Lasts = 2 * time.Second
+	h.Lasts = 8 * time.Second
 	if err := os.WriteFile(filepath.Join(entries, "git.yaml"), []byte(h.Entry("company", "")), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestAnAgentWorksWithASignIn(t *testing.T) {
 
 	const work = `env > ../env
 git fetch -q origin && git commit -q --allow-empty -m one && git push -q origin HEAD:refs/heads/one
-sleep 3
+sleep 9
 git commit -q --allow-empty -m two && git push -q origin HEAD:refs/heads/two
 until test -e ../back; do sleep 0.1; done
 git push origin HEAD:refs/heads/three > ../said 2>&1
@@ -100,7 +100,7 @@ sleep 60`
 	read := func(name string) string { b, _ := os.ReadFile(filepath.Join(near, name)); return string(b) }
 	until := func(what string, ok func() bool) {
 		t.Helper()
-		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+		for end := time.Now().Add(time.Minute); !ok(); time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatalf("never happened: %s", what)
 			}
@@ -116,7 +116,7 @@ sleep 60`
 		t.Error("nothing was renewed")
 	}
 	h.TakeBack()
-	time.Sleep(3 * time.Second)
+	time.Sleep(9 * time.Second)
 	if err := os.WriteFile(filepath.Join(near, "back"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

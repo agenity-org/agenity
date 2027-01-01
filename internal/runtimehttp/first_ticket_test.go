@@ -26,7 +26,7 @@ func TestANewRepositoryIsToldOn(t *testing.T) {
 	besideGitea(t)
 	const its = "http://127.0.0.1:1/ada/shop.git"
 	// The clone fails, because nobody answers there. The ticket comes before it.
-	_, _ = s.resolveEmbeddedCwd(t.Context(), "shop", "")
+	_, _ = s.resolveEmbeddedCwd(t.Context(), "shop", "", func(string, string) error { return nil })
 	if !slices.Equal(told, []string{its}) {
 		t.Errorf("on the built-in Git server: %q", told)
 	}
@@ -34,7 +34,7 @@ func TestANewRepositoryIsToldOn(t *testing.T) {
 		t.Errorf("for an agent on another computer: %q, %v", told, err)
 	}
 	made = false
-	_, _ = s.resolveEmbeddedCwd(t.Context(), "shop", "")
+	_, _ = s.resolveEmbeddedCwd(t.Context(), "shop", "", func(string, string) error { return nil })
 	if len(told) != 2 {
 		t.Errorf("a repository that was there already: %q", told)
 	}

@@ -1,10 +1,15 @@
-// The large parts of the page that not every view needs: the terminal, the settings, the way to begin. Each is a file of its own, which is
+// The large parts of the page that not every view needs: the terminal, the pages of the organization and the person's own ones, the way to begin. Each is a file of its own, which is
 // fetched when a place needs it, and before that while the page rests.
+import { live } from '../lib/live.svelte.js';
+
 const FROM = {
-  watch: () => import('./Watch.svelte'),
+  begin: () => import('../components/setup/Begin.svelte'), // first: new work can be written down also when the line is cut a moment later
+  watch: () => import('../components/team/Watch.svelte'),
   agent: () => import('./Agent.svelte'),
-  settings: () => import('../components/ws/WsSettings.svelte'),
-  begin: () => import('../components/setup/Begin.svelte'),
+  people: () => import('../components/people/People.svelte'),
+  connectors: () => import('../components/connectors/Connectors.svelte'),
+  places: () => import('../components/places/Places.svelte'),
+  me: () => import('../components/me/Me.svelte'),
 };
 let got = $state.raw({});
 
@@ -20,7 +25,7 @@ export function fetchAll() {
   let ends = false;
   const next = async () => {
     const name = names.shift();
-    if (ends || !name) return;
+    if (ends || live.left || !name) return; // at a sign-in gate it would sign in again who has just signed out
     await fetchPiece(name).catch(() => {}); // the place says it, if it still cannot be fetched then
     rest(next);
   };

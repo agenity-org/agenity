@@ -20,6 +20,10 @@ type Card struct {
 	URL       string    `json:"url,omitempty"`
 	Column    string    `json:"column"` // see ledger.Columns
 	Type      string    `json:"type,omitempty"`
+	Kind      string    `json:"kind"`           // one of ledger.Signs
+	Epic      int       `json:"epic,omitempty"` // its number
+	When      string    `json:"when"`           // it comes, one of ledger.Comes
+	Rank      int       `json:"rank,omitempty"` // which one it is of all that are open
 	Points    int       `json:"points"`
 	Guessed   bool      `json:"guessed,omitempty"`   // nobody has said how big it is
 	Named     bool      `json:"named,omitempty"`     // its text says when it is proven
@@ -35,9 +39,18 @@ type Card struct {
 	Comments  int       `json:"comments,omitempty"`
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
-	Agent     string    `json:"agent,omitempty"` // who has it
+	Agent     string    `json:"agent,omitempty"`  // who has it
+	Sprint    bool      `json:"sprint,omitempty"` // that runs now: it has promised the ticket, or somebody has begun with it in between
+	Passed    []string  `json:"passed,omitempty"` // the steps that it has behind it, while it is on its way: see ledger.Passed
 
 	Elsewhere []Elsewhere `json:"elsewhere,omitempty"` // the projects for which it waits
+	Held      *Held       `json:"held,omitempty"`
+}
+
+// Held is why nothing is checked for a ticket now (docs/adr/0070): so many red rounds in a row, until somebody says how it goes on.
+type Held struct {
+	Reds int    `json:"reds"`
+	By   string `json:"by,omitempty"` // the agent that says it, "" for the person
 }
 
 // Table is the board of a project.
@@ -50,7 +63,14 @@ type Table struct {
 	Cards   []Card       `json:"cards"`    // the newest first
 	Left    int          `json:"left_out"` // so many proven ones are not among them
 
-	Sprint *ledger.Sprint `json:"sprint,omitempty"` // that runs now
+	Epics   []EpicSum    `json:"epics"`
+	NoEpic  ledger.Whole `json:"no_epic"` // of the tickets that are in none
+	Backlog ledger.Whole `json:"backlog"` // of all tickets, also of those that are left out
+
+	Sprint   *ledger.Sprint `json:"sprint,omitempty"`         // that runs now
+	InSprint []ledger.Sum   `json:"sprint_columns,omitempty"` // the columns of the tickets that it has
+	Next     time.Time      `json:"next,omitzero"`            // when the one after it begins
+	Steps    []string       `json:"steps"`                    // that a ticket of this project can go through, in their order
 }
 
 var noLog = Refusal{http.StatusConflict, "This Agenity keeps no log, so it has no board."}
@@ -84,13 +104,49 @@ func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error
 		}
 	}
 	t.Columns = ledger.Sums(tickets)
-	if events, state, err := s.history(ctx, repo, time.Now()); err == nil {
-		t.Sprint = ledger.Runs(events, state, time.Now())
+	if err := s.inOrder(ctx, repo, &t, tickets); err != nil {
+		return t, err
 	}
 	if !all {
 		t.Cards, t.Left = fewer(t.Cards)
 	}
 	return t, nil
+}
+
+// inOrder says when each ticket comes and what they come to, all together and for each epic.
+func (s *Scribe) inOrder(ctx context.Context, repo string, t *Table, tickets []ledger.Ticket) error {
+	now := time.Now()
+	events, is, err := s.history(ctx, repo, now)
+	if err != nil {
+		return err
+	}
+	t.Sprint = ledger.Runs(events, is, now)
+	turns, next := ledger.Turns(events, is, now, t.Sprint, tickets)
+	t.Next, t.Steps = next, ledger.Steps(events)
+	passed := ledger.Passed(events, tickets)
+	epics, first := make(map[int]int, len(t.Cards)), map[int]int{}
+	for i := range t.Cards {
+		c := &t.Cards[i]
+		turn := turns[c.Number]
+		c.When, c.Rank, epics[c.Number], c.Passed = turn.When, turn.Rank, c.Epic, passed[c.Number]
+		c.Sprint = t.Sprint.Has(c.Number)
+		if c.Rank > 0 && (first[c.Epic] == 0 || c.Rank < first[c.Epic]) {
+			first[c.Epic] = c.Rank
+		}
+	}
+	if t.Sprint != nil {
+		t.InSprint = ledger.Sums(slices.DeleteFunc(slices.Clone(tickets), func(is ledger.Ticket) bool { return !t.Sprint.Has(is.Number) }))
+	}
+	k := s.of(runtime.RepoAddress(repo))
+	k.book.Lock()
+	known := k.itsEpics()
+	k.book.Unlock()
+	whole, sums := ledger.Backlog(tickets, turns, func(n int) int { return epics[n] })
+	t.Backlog, t.Epics, t.NoEpic = whole, summed(known, sums, first), ledger.NoTickets()
+	if alone, there := sums[0]; there {
+		t.NoEpic = alone
+	}
+	return nil
 }
 
 // fewer leaves out the proven cards that nobody has touched for the longest time.
@@ -114,7 +170,7 @@ func fewer(cards []Card) (some []Card, left int) {
 
 func (i Issue) card(is ledger.Ticket, agent string) Card {
 	size, guessed := is.Size()
-	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Points: size, Guessed: guessed, Named: is.Named, Own: is.Own,
+	c := Card{Number: i.Number, Title: i.Title, URL: i.URL, Column: is.Column(), Type: is.Type, Kind: ledger.SignOf(is.Type), Epic: i.epic(), Points: size, Guessed: guessed, Named: is.Named, Own: is.Own,
 		Handed: is.Handed, Asked: is.Looks(), Back: is.Back, Closed: i.Closed, Free: has(i.Labels, free),
 		Assignees: i.Assignees, Comments: i.Comments, Created: i.Created, Updated: i.Updated, Agent: agent}
 	for _, l := range i.Labels {

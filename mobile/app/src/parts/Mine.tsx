@@ -6,7 +6,7 @@ import { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { pieces } from '../../../../web/src/lib/library.js';
 import { byPlace, foundOf, whoOf } from '../../../../web/src/lib/mine.js';
-import home from '../../../../web/src/words/home.js';
+import home from '../words/home.js';
 import t from '../../../../web/src/words/mine.js';
 import { find, loadMine, offTheRecord, says, useMine, useMineWatched, wordsOf, type Found, type Thing } from '../mine';
 import { inOneLine, whenWas } from '../said';

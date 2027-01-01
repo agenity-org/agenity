@@ -50,7 +50,7 @@ func TestARoleGoesWithItsTeam(t *testing.T) {
 		t.Error("looks was not in it")
 	}
 	is("out of it again", "looks", "others", "worker")
-	ok(t, r.DeleteTeam("crew"))
+	ok(t, r.DeleteTeam("", "crew"))
 	is("the old team is gone", "boss", "others", "orchestrator")
 	if !r.LeaveTeam("looks", "others") || !r.LeaveTeam("boss", "others") {
 		t.Error("they were not in it")
@@ -65,7 +65,7 @@ func TestARoleGoesWithItsTeam(t *testing.T) {
 	p.start(r, SpawnSpec{Name: "lent", Team: "fourth", Role: "reviewer"})
 	join(t, r, "lent", "others", "orchestrator", "")
 	is("in two", "lent", "fourth others", "orchestrator reviewer")
-	ok(t, r.DeleteTeam("fourth"))
+	ok(t, r.DeleteTeam("", "fourth"))
 	is("its first team is gone", "lent", "others", "orchestrator")
 	join(t, r, "lent", "fourth", "", "")
 	is("in a new one with that name", "lent", "fourth others", "orchestrator worker")
@@ -296,7 +296,7 @@ func TestAnAgentThatIsAddedToATeamStaysInItsOwn(t *testing.T) {
 	if !r.LeaveTeam("boss", "crew") {
 		t.Error("boss was not in it")
 	}
-	ok(t, r.DeleteTeam("crew"), r.UpdateTeam("product", "crew", ""))
+	ok(t, r.DeleteTeam("", "crew"), r.UpdateTeam("product", "crew", ""))
 	check("moved, and the name came after it", map[string]string{"kid": "[crew] [worker]"})
 }
 

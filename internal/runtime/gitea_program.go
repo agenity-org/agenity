@@ -44,13 +44,15 @@ func giteaDir(stateDir string) string {
 }
 
 const (
-	giteaOwner     = "agenity" // of the projects: people read it in their addresses
-	giteaFirstPort = 23480     // below those that the system gives to outgoing calls
-	giteaPorts     = 100
-	giteaEnds      = 10 * time.Second
+	giteaOwner = "agenity" // of the projects: people read it in their addresses
+	giteaPorts = 100
+	giteaEnds  = 10 * time.Second
 
 	giteaFirstPause = 5 * time.Second
 )
+
+// giteaFirstPort is below those that the system gives to outgoing calls. Only tests change it.
+var giteaFirstPort = 23480
 
 // giteaStarts is how long somebody waits for an answer of the server. One that takes longer to start is
 // left to it: on half a processor, with new tables after an update, nobody knows how long that is, and

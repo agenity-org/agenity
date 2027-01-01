@@ -158,7 +158,7 @@ func TestAnAutomationStaysWithItsHuman(t *testing.T) {
 	for range 3 {
 		e.Once(t.Context())
 	}
-	v, err := e.One(t.Context(), ids["ada"], automations.Who{Person: comes(p, "ada"), First: true})
+	v, err := e.One(t.Context(), ids["ada"], automations.Who{Person: comes(p, "ada")})
 	if err != nil || v.Active || v.Mine || !strings.Contains(v.Off, "owner is not here") {
 		t.Errorf("what is nobody's is that of the first person: %+v, %v", v, err)
 	}

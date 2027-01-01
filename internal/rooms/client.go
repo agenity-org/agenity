@@ -265,7 +265,7 @@ func (r Room) DialWith(ctx context.Context, token string) (net.Conn, error) {
 	}
 	knock := r
 	knock.Key = KeyOf(token)
-	if c, err = knock.Dial(ctx); errors.Is(err, ErrFarewell) { // or has just learned the own one
+	if c, err = knock.Dial(ctx); errors.Is(err, ErrNotThere) || errors.Is(err, ErrFarewell) { // or has learned the own one between the two questions
 		if again, no := r.Dial(ctx); no == nil {
 			return again, nil
 		}
@@ -315,6 +315,7 @@ type Owner struct {
 	said    int                                  // how many lists there were
 	heard   int                                  // and up to which of them the hub knows
 	opening map[string]*webrtcrtc.PeerConnection // of whom it waits, by the key
+	held    map[string]bool                      // see Hold
 }
 
 // NewOwner makes the owner of the room of its key. serve gets each connection that a guest
@@ -330,7 +331,7 @@ func NewOwner(room Room, serve func(net.Conn)) *Owner {
 // Let says who may come in from now on. When it returns nil the hub knows it.
 func (o *Owner) Let(ctx context.Context, list List) error {
 	o.mu.Lock()
-	o.list = list
+	o.list, o.held = list, nil
 	o.said++
 	for key, pc := range o.opening {
 		if !slices.Contains(list.Guests, key) {
@@ -340,6 +341,18 @@ func (o *Owner) Let(ctx context.Context, list List) error {
 	}
 	o.mu.Unlock()
 	return o.put(ctx)
+}
+
+// Hold answers a guest no more until the next Let. It is for one whose line is cut because it may not come in any more: it
+// comes back at once, maybe before the hub has the new list. With an answer it would wait half a minute for a connection
+// that Let has closed. Without one it hears from the hub that it is out.
+func (o *Owner) Hold(guest string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.held == nil {
+		o.held = map[string]bool{}
+	}
+	o.held[guest] = true
 }
 
 func (o *Owner) put(ctx context.Context) error {
@@ -449,7 +462,7 @@ func (o *Owner) answer(ctx context.Context, f frame) {
 	if before := o.opening[f.From]; before != nil {
 		_ = before.Close()
 	}
-	if !slices.Contains(o.list.Guests, f.From) {
+	if !slices.Contains(o.list.Guests, f.From) || o.held[f.From] {
 		o.mu.Unlock()
 		_ = pc.Close()
 		return

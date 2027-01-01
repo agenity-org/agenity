@@ -182,8 +182,13 @@ func (a *Agent) calls(ctx context.Context, method string, params, into any) erro
 }
 
 type part struct {
-	Text string          `json:"text,omitempty"`
-	Data json.RawMessage `json:"data,omitempty"`
+	Text      string          `json:"text,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
+	Raw       []byte          `json:"raw,omitempty"`
+	URL       string          `json:"url,omitempty"`
+	Filename  string          `json:"filename,omitempty"`
+	MediaType string          `json:"mediaType,omitempty"`
+	File      *inFile         `json:"file,omitempty"`
 }
 
 type message struct {
@@ -195,7 +200,7 @@ type message struct {
 func wordsOf(parts []part) string {
 	var all []string
 	for _, p := range parts {
-		if words := cmp.Or(p.Text, string(p.Data)); words != "" {
+		if words := cmp.Or(p.Text, string(p.Data)); words != "" && p.Filename == "" {
 			all = append(all, words)
 		}
 	}
@@ -209,7 +214,9 @@ type task struct {
 		Message *message `json:"message"`
 	} `json:"status"`
 	Artifacts []struct {
-		Parts []part `json:"parts"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Parts       []part `json:"parts"`
 	} `json:"artifacts"`
 }
 
@@ -245,8 +252,8 @@ func (t task) over() (is bool, err error) {
 
 // Send gives it a task, and says what the task is called there, or its answer when it answers at once. The same id is the
 // same message: kagent runs it once, however often it comes.
-func (a *Agent) Send(ctx context.Context, id, text string) (task, words string, err error) {
-	params := map[string]any{"message": message{ID: id, Role: "ROLE_USER", Parts: []part{{Text: text}}}, "configuration": map[string]any{"returnImmediately": true, "acceptedOutputModes": []string{"text/plain"}}}
+func (a *Agent) Send(ctx context.Context, id, text string) (task string, says Answer, err error) {
+	params := map[string]any{"message": message{ID: id, Role: "ROLE_USER", Parts: []part{{Text: text}}}, "configuration": map[string]any{"returnImmediately": true, "acceptedOutputModes": mayCome}}
 	for tries := 0; ; tries++ {
 		var is struct {
 			Task    *struct{ ID string }
@@ -256,18 +263,23 @@ func (a *Agent) Send(ctx context.Context, id, text string) (task, words string, 
 		var no Refused
 		switch {
 		case err == nil && is.Task != nil && is.Task.ID != "":
-			return is.Task.ID, "", nil
+			return is.Task.ID, says, nil
 		case err == nil && is.Message != nil:
-			return "", wordsOf(is.Message.Parts), nil
+			m := Made{}
+			if m.adds(is.Message.Parts); len(m.Files)+len(m.Elsewhere) > 0 {
+				says.Made = []Made{m}
+			}
+			says.Words = wordsOf(is.Message.Parts)
+			return "", says, nil
 		case err == nil:
-			return "", "", errors.New("it answers with no task and no message")
+			return "", says, errors.New("it answers with no task and no message")
 		case tries < 5 && errors.As(err, &no) && no.Reason == notTaken:
 			if !rests(ctx, time.Duration(tries+1)*200*time.Millisecond) {
-				return "", "", ctx.Err()
+				return "", says, ctx.Err()
 			}
 			continue
 		}
-		return "", "", err
+		return "", says, err
 	}
 }
 
@@ -280,29 +292,32 @@ func rests(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// Waits looks at a task until it is over, and returns its words. A server that is away for a while ends nothing.
-func (a *Agent) Waits(ctx context.Context, id string, each time.Duration) (string, error) {
+// mayCome is what it may answer with: words first, and what can be shown to a person.
+var mayCome = []string{"text/plain", "text/html", "text/markdown", "text/csv", "image/png", "image/jpeg", "image/svg+xml", "application/pdf"}
+
+// Waits looks at a task until it is over, and returns what it has brought. A server that is away for a while ends nothing.
+func (a *Agent) Waits(ctx context.Context, id string, each time.Duration) (says Answer, err error) {
 	for away := 0; ; {
 		var is task
 		err := a.calls(ctx, "GetTask", map[string]any{"id": id, "historyLength": 0}, &is)
 		var no Refused
 		switch {
 		case ctx.Err() != nil:
-			return "", ctx.Err()
+			return says, ctx.Err()
 		case errors.As(err, &no):
-			return "", err
+			return says, err
 		case err != nil:
 			if away++; away >= 10 {
-				return "", fmt.Errorf("its server does not answer any more: %w", err)
+				return says, fmt.Errorf("its server does not answer any more: %w", err)
 			}
 		default:
 			away = 0
 			if done, err := is.over(); done {
-				return is.words(), err
+				return is.answer(), err
 			}
 		}
 		if !rests(ctx, each) {
-			return "", ctx.Err()
+			return says, ctx.Err()
 		}
 		each = min(each+each/2, mostWait)
 	}

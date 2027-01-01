@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // What an agent sends the person (docs/adr/0031). It names the kind, and here is the rule: who may
@@ -22,23 +24,35 @@ import (
 // toPerson is such a message. Models forget a field or write it in another form, and that breaks nothing.
 type toPerson struct {
 	Body, Kind, Why, Meanwhile string
+	Title, Form, Due           string
 	Choices                    choices
 	Files                      paths
 	Ticket                     number
+	Number                     amount
+	Facts                      facts
 }
 
 // kindsText is what an agent reads about the kinds, and personFields how it fills them in.
-const kindsText = "question (only they can answer it: money, a sign-in, their taste, what cannot be undone. Say why, give choices, and go on with what needs no answer), answer (to what they asked or wanted), decision (you made it for them, and they can take it back), look (something to look at or to keep, with its files), finished (a piece is done and checked), problem (you solve it yourselves; one that only they can solve is a question), progress (goes to the team room, and not to them). Only a question calls them, so nothing else is one."
+const kindsText = "question (only they can answer it: money, a sign-in, their taste, what cannot be undone. Say why, give choices, and go on with what needs no answer), approval (their yes before something reaches people outside, costs money, or deletes what is not only yours. Say in facts exactly what it does, whom or what it reaches, and the way back; do nothing of it before their yes, which counts once and for exactly that), task (what only a person can do with their own hands: sign, call somebody, give a file that only they have), answer (to what they asked or wanted), decision (you made it for them, and they can take it back), look (something to look at or to keep, with its files), finished (a piece is done and checked), problem (you solve it yourselves; one that only they can solve is a question), progress (goes to the team room, and not to them). What asks them calls them, so nothing else is a question, an approval or a task."
 
 func personFields(more map[string]any) map[string]any {
 	kinds := []string{}
 	for _, k := range foryou.Kinds {
 		kinds = append(kinds, string(k))
 	}
+	how := []string{}
+	for _, f := range foryou.Forms {
+		how = append(how, string(f))
+	}
 	for name, field := range map[string]any{
+		"title":     map[string]any{"type": "string", "description": "the message in one short line, as it stands in their list"},
+		"form":      map[string]any{"type": "string", "enum": how, "description": "of a question or a task: how they answer. one or many of choices, a number, a date, a file from them, or text. Without it: one when there are choices, else text"},
+		"number":    map[string]any{"type": "object", "description": "of the form number: what it starts with, and its limits", "properties": map[string]any{"is": map[string]any{"type": "number"}, "step": map[string]any{"type": "number"}, "from": map[string]any{"type": "number"}, "to": map[string]any{"type": "number"}, "unit": map[string]any{"type": "string"}}},
+		"due":       map[string]any{"type": "string", "description": "only when there is a real day by which it is needed: 2027-01-08"},
+		"facts":     map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}, "text": map[string]any{"type": "string"}}}, "description": "of an approval, needed: what they have to know before they say yes, such as {name: What it does, text: ...}, {name: It reaches, text: ...}, {name: The way back, text: ...}"},
 		"kind":      map[string]any{"type": "string", "enum": kinds, "description": "what the message is for the person. Needed for every message to them"},
-		"why":       map[string]any{"type": "string", "description": "of a question: why neither you nor the tickets nor the files of the project can answer it"},
-		"choices":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "of a question: two to four short answers to choose from, the one that you would take first"},
+		"why":       map[string]any{"type": "string", "description": "of a question or a task: why neither you nor the tickets nor the files of the project can answer or do it"},
+		"choices":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "of a question: two to four short answers to choose from, the one that you would take first. Of an approval: the yes in words that say what it does, and the no"},
 		"meanwhile": map[string]any{"type": "string", "description": "of a question: what goes on until the answer is there"},
 		"files":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "of look: the paths in your folder of what there is to look at, such as a picture, a web page with its styles and pictures, or Markdown. The person sees them, and can keep them for the project or for themselves"},
 		"ticket":    map[string]any{"type": "integer", "description": "the number of the ticket that it is about. A question ends by itself when that is closed"},
@@ -139,6 +153,86 @@ func (n *number) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// amount is an object, and some models give only the number.
+type amount struct{ *foryou.Number }
+
+func (a *amount) UnmarshalJSON(b []byte) error {
+	var n foryou.Number
+	var text string
+	if json.Unmarshal(b, &text) != nil { // else they have put it into a text
+		text = string(b)
+	}
+	if text = strings.TrimSpace(text); text == "null" {
+		return nil
+	} else if is, err := strconv.ParseFloat(text, 64); err == nil {
+		n.Is = is
+	} else if json.Unmarshal([]byte(text), &n) != nil {
+		return nil
+	}
+	a.Number = &n
+	return nil
+}
+
+// facts are a list of names and texts. Some models write {"It reaches": "..."}, or "It reaches: ...".
+type facts []foryou.Fact
+
+const mostFacts = 12
+
+func (f *facts) UnmarshalJSON(b []byte) error {
+	b = unwrapped(b)
+	add := func(name, text string) {
+		if name, text = short(strings.TrimSpace(name), 80), short(strings.TrimSpace(text), 1000); text != "" && len(*f) < mostFacts {
+			*f = append(*f, foryou.Fact{Name: name, Text: text})
+		}
+	}
+	line := func(text string) {
+		if name, rest, is := strings.Cut(text, ": "); is && len(name) < 60 {
+			add(name, rest)
+		} else {
+			add("", text)
+		}
+	}
+	named := func(all map[string]any) {
+		if text, is := all["text"]; is {
+			name, _ := all["name"].(string)
+			add(name, fmt.Sprint(text))
+			return
+		}
+		for _, name := range slices.Sorted(maps.Keys(all)) {
+			add(name, fmt.Sprint(all[name]))
+		}
+	}
+	var is any
+	_ = json.Unmarshal(b, &is)
+	list, many := is.([]any)
+	if !many {
+		list = []any{is}
+	}
+	for _, one := range list {
+		switch one := one.(type) {
+		case map[string]any:
+			named(one)
+		case string:
+			for _, text := range strings.Split(one, "\n") {
+				line(text)
+			}
+		}
+	}
+	return nil
+}
+
+// day reads by when an answer is needed. A day is over at its end; what is no day is none.
+func day(text string) time.Time {
+	text = strings.TrimSpace(text)
+	if at, err := time.Parse(time.RFC3339, text); err == nil {
+		return at
+	}
+	if at, err := time.ParseInLocation(time.DateOnly, text, time.Local); err == nil {
+		return at.AddDate(0, 0, 1).Add(-time.Second)
+	}
+	return time.Time{}
+}
+
 func short(text string, most int) string {
 	if letters := []rune(text); len(letters) > most {
 		return string(letters[:most]) + " …"
@@ -146,7 +240,7 @@ func short(text string, most int) string {
 	return text
 }
 
-// noReason are the questions that came without a reason, by who asked them.
+// noReason are the questions that came without a reason, and approvals without what they do, by who asked them.
 type noReason struct {
 	mu   sync.Mutex
 	last map[string]string
@@ -171,17 +265,29 @@ func (n *noReason) again(from, text string) bool {
 func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 	body := strings.TrimRight(a.Body, "\r\n")
 	kind, named := foryou.KindOf(a.Kind)
-	if !named {
+	item := foryou.Item{Title: short(strings.Join(strings.Fields(a.Title), " "), 140), Text: body, Why: strings.TrimSpace(a.Why), Choices: a.Choices, Meanwhile: strings.TrimSpace(a.Meanwhile), Ticket: int(a.Ticket),
+		Form: foryou.FormFrom(a.Form), Number: a.Number.Number, Facts: a.Facts, Due: day(a.Due)}
+	if !named { // where it stands Agenity decides by what it knows, see foryou.Goes
+		if lead := s.rt.LeadFor(from); lead != "" && runtime.IsQuestion(body) && !s.rt.OwesPerson(from) {
+			return s.asksLead(from, lead, item)
+		}
 		s.rt.HumanInbox(from, body)
-		return map[string]any{"ok": true, "routed": "operator-inbox", "note": "It stands in the chat with you, and calls nobody. Say with kind what it is for the person, the next time: " + kindsText}, nil
+		return map[string]any{"ok": true, "routed": "operator-inbox", "note": "It is in the chat with you. Without kind only its words say whether the person has to do something. Say with kind what it is for them, the next time: " + kindsText}, nil
 	}
-	item := foryou.Item{Text: body, Why: strings.TrimSpace(a.Why), Choices: a.Choices, Meanwhile: strings.TrimSpace(a.Meanwhile), Ticket: int(a.Ticket)}
 	if me, known := s.rt.Standing(from); known && (item.Ticket > 0 || kind == foryou.Look) {
 		item.Repo = s.rt.TicketRepo(me)
 	}
-	if kind == foryou.Question {
+	switch kind {
+	case foryou.Approval: // also of a helper: only the person can say yes
+		return s.asksPerson(from, kind, item)
+	case foryou.Task:
+		if lead := s.rt.LeadFor(from); lead != "" {
+			return s.asksLead(from, lead, item)
+		}
+		return s.asksPerson(from, kind, item)
+	case foryou.Question:
 		if lead := s.rt.LeadFor(from); lead == "" {
-			return s.asksPerson(from, item)
+			return s.asksPerson(from, kind, item)
 		} else if !s.rt.OwesPerson(from) {
 			return s.asksLead(from, lead, item)
 		}
@@ -192,15 +298,18 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 	if len(a.Files) > 0 && kind != foryou.Look {
 		note = "The files did not go along: only look has some."
 	} else if len(a.Files) > 0 {
-		shown, not, err := s.rt.Shows(context.Background(), from, a.Files)
+		shown, not, err := s.rt.Shows(context.Background(), from, body, item.Ticket, a.Files)
 		if err != nil {
 			return nil, &rpcErr{Code: -32000, Message: err.Error()}
 		}
-		if len(shown.Files) == 0 {
+		if len(shown.Files) == 0 && shown.Artifact == nil {
 			return nil, &rpcErr{Code: -32602, Message: "Nothing was sent, because none of the files could be shown. Give paths of files in your folder.\n" + strings.Join(not, "\n")}
 		}
-		if item.ID, item.Files = shown.ID, shown.Files; len(not) > 0 {
+		if item.ID, item.Files, item.Artifact = shown.ID, shown.Files, shown.Artifact; len(not) > 0 {
 			note = "Not all files went along:\n" + strings.Join(not, "\n")
+		}
+		if shown.Kind != "" { // they have said already where this one stays, and are not asked again
+			kind = shown.Kind
 		}
 	}
 	item = s.rt.TellsPerson(from, kind, item)
@@ -217,10 +326,16 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 	return said, nil
 }
 
-func (s *Server) asksPerson(from string, q foryou.Item) (any, *rpcErr) {
-	if q.Why == "" {
+func (s *Server) asksPerson(from string, kind foryou.Kind, q foryou.Item) (any, *rpcErr) {
+	q.Kind = kind
+	switch {
+	case kind == foryou.Approval:
+		if len(q.Facts) == 0 && !s.noReason.again(from, q.Text) { // the second time it goes as it is: a yes that nobody is asked for would be worse
+			return nil, &rpcErr{Code: -32602, Message: "Nothing was sent: before the person says yes they have to know what they say yes to. Give facts: what it does, whom or what it reaches (which people, how much money, what is deleted), with what, and the way back."}
+		}
+	case q.Why == "":
 		if s.noReason.again(from, q.Text) { // so that nothing is lost with a model that never says it
-			s.rt.HumanInbox(from, q.Text)
+			s.rt.ChatOnly(from, q.Text)
 			return map[string]any{"ok": true, "routed": "operator-inbox", "note": "Without why it is no question that calls the person. It only stands in the chat with you, so decide it yourself and go on."}, nil
 		}
 		return nil, &rpcErr{Code: -32602, Message: "Nothing was sent: a question to the person needs why, the reason why nobody else can answer it, such as money, a sign-in, their taste, or something that cannot be undone. What the tickets, the goal or the files of the project say, look up. What is yours to decide, decide, and tell it with the kind decision."}
@@ -232,16 +347,19 @@ func (s *Server) asksPerson(from string, q foryou.Item) (any, *rpcErr) {
 	case foryou.Same:
 		return map[string]any{"ok": true, "question": q.ID, "note": fmt.Sprintf("This question waits for the person already, since %s: “%s”. It was not sent again. The answer comes as a message to %s. Go on with what needs no answer.", span(time.Since(q.At)), short(q.Text, 200), cmp.Or(s.rt.NameNow(q.By), q.From))}, nil
 	}
+	if kind == foryou.Approval {
+		return map[string]any{"ok": true, "question": q.ID, "note": "It waits for the person. Do nothing of it before their yes comes as a message to you. That counts once, and for exactly what you have written here: when something of it changes, ask again. Go on with what needs no answer. When nobody needs it any more, end it with agenity.close_question."}, nil
+	}
 	return map[string]any{"ok": true, "question": q.ID, "note": "It waits for the person, and the answer comes as a message to you. Go on with what needs no answer. When nobody needs it any more, or you have found it, end it with agenity.close_question. When a message of the person does not answer it, ask it once more in the same words."}, nil
 }
 
 // asksLead gives the question of a helper to its lead, who answers it or asks the person.
 func (s *Server) asksLead(from, lead string, q foryou.Item) (any, *rpcErr) {
 	if s.deliverer == nil {
-		return s.asksPerson(from, q)
+		return s.asksPerson(from, cmp.Or(q.Kind, foryou.Question), q)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s has a question for the person. A helper does not ask them, its lead does:\n\n%s\n", from, q.Text)
+	fmt.Fprintf(&b, "%s has a question for the person. A helper does not ask them, its lead does:\n\n%s\n", from, strings.TrimSpace(q.Title+"\n"+q.Text))
 	if q.Why != "" {
 		fmt.Fprintf(&b, "\nWhy it believes that only the person can answer it: %s\n", q.Why)
 	}

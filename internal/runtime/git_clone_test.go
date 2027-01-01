@@ -31,7 +31,7 @@ func TestAClonesLimitIsTimeWithoutProgress(t *testing.T) {
 		r, state := bareRuntime(t)
 		dir = filepath.Join(state, "workspaces", "o-r")
 		start := time.Now()
-		err = r.CloneRepository(dir, address, "ada", "leakme", false)
+		err = r.CloneRepository("", dir, address, "ada", "leakme", false)
 		return dir, err, time.Since(start)
 	}
 	const settings = `mkdir -p "$last/.git"; printf '[remote "origin"]\n\turl = ` + address + `\n' > "$last/.git/config"` + "\n"
@@ -102,7 +102,7 @@ func TestACloneThatFindsNoPlaceNamesNoFolder(t *testing.T) {
 	gitSays(t, `mkdir -p "$last/.git"; printf '[core]\n' > "$last/.git/config"`+"\n")
 	dir := filepath.Join(state, "workspaces", "o-r")
 	put(t, filepath.Join(dir, "mine.txt"), "work of a person\n")
-	err := r.CloneRepository(dir, "https://git.example.org/o/r.git", "", "", false)
+	err := r.CloneRepository("", dir, "https://git.example.org/o/r.git", "", "", false)
 	if err == nil || strings.Contains(err.Error(), state) || !strings.Contains(err.Error(), "other files already") {
 		t.Errorf("a clone over files says: %v", err)
 	}

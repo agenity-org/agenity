@@ -78,8 +78,8 @@ over() {
   exit $((${#red[@]} > 0))
 }
 
-each="TestTwoRoundsSideBySide TestNobodyBelievesTheChange TestABoxIsShut TestABoxHasLimits TestABoxEndsWithAgenity TestAnImageThatIsNotThere"
-all "podman without root" "$each TestAnAgentTriesACommand TestNoTryReachesAnotherBox TestTheChangeReadsNothingOfOurPrograms TestABoxReachesOnlyTheHostsOfItsList TestTheStockIsOfTheMainBranch TestABoxThatStartsSlowly TestTheToolsOfEachStackComeIntoABox" \
+each="TestTwoRoundsSideBySide TestNobodyBelievesTheChange TestNobodyBelievesTheSetup TestABoxIsShut TestABoxHasLimits TestABoxEndsWithAgenity TestAnImageThatIsNotThere"
+all "podman without root" "$each TestAnAgentTriesACommand TestNoTryReachesAnotherBox TestTheChangeReadsNothingOfOurPrograms TestABoxReachesOnlyTheHostsOfItsList TestTheStockIsOfTheMainBranch TestABoxThatStartsSlowly TestTheToolsOfEachStackComeIntoABox TestAStepGetsItsKeyAndNobodyElseDoes TestAStepReachesOnlyItsHosts TestAStepHasAnEnd TestTheWorkIsFinishedWithoutAKey" \
   env AGENITY_TEST_PODMAN_TOOLS="$tools"
 
 all "a real browser with a window" "TestABrowserForTheChecks TestARealBrowserInABox" \

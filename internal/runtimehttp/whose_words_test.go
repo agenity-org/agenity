@@ -27,6 +27,7 @@ import (
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/project"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -158,8 +159,9 @@ func TestTheAnswerToAPlanIsInNoEvent(t *testing.T) {
 	answer(t, h.person, h.ada(), "POST", "/api/v1/sessions", `{"name":"ann","agent":"sovereign-shell","team":"shop","goal":"Sell socks","cwd":"`+filepath.Join(h.repos, "a")+`"}`, 201, nil)
 	h.container()
 	h.itsOwn("ann")
-	h.employs(h.grace(), "dora", "shop", "qa-engineer")
-	h.employs(h.grace(), "cat", "bakery", "tech-lead")
+	h.both("shop")
+	h.employs(h.graceID, "dora", "shop", "qa-engineer")
+	h.employs(h.graceID, "cat", "bakery", "tech-lead")
 	answer(t, h.person, h.ada(), "PUT", "/api/v1/setup", `{"ask_first":true}`, 200, nil)
 	for _, yes := range []bool{false, true} {
 		if got, no := h.call("ann", "propose_plan", map[string]any{"how": "I do it alone."}); no {
@@ -267,6 +269,10 @@ func TestWhatOneSaidAloneStaysTheirs(t *testing.T) {
 	grace, id := comesIn("Grace")
 	h.grace, h.graceID = func() string { return grace }, id
 	h.nobodyElse("Grace, who came later,", grace, ofOneAlone...)
+	answer(t, h.person, grace, "GET", "/api/v1/chats/ann/messages", "", 404, nil)
+	h.both("shop")
+	h.both("moon")
+	h.nobodyElse("Grace, who is let in,", grace, ofOneAlone...)
 	for _, word := range ofOneAlone {
 		h.askEverything(h.grace, word)
 		if !strings.Contains(all, word) {
@@ -291,7 +297,7 @@ func TestRowsFromBeforeTheMark(t *testing.T) {
 	h.writes(h.ada(), "ann", "(Answers your question “How are you?”)\n\nI am the pelican.") // by hand, and it hides nothing from her
 	h.writes(h.ada(), "ann", "paint the door")
 	h.talkers.writes("operator", "ann", "(Answers your question “Who are you?”)\n\nI am the sandpiper.") // it stands in its task alone
-	h.asked("team-lead", "", "tech-lead")                                                                // no name of an agent makes a room of it
+	h.asked("team-lead", "shop", "qa-engineer")                                                          // no name of an agent makes a room of it
 	h.writes(h.ada(), "team-lead", "good morning, says the cormorant")
 	keeps := func(name, words string) {
 		t.Helper()
@@ -315,6 +321,8 @@ func TestRowsFromBeforeTheMark(t *testing.T) {
 	h.grace, h.graceID = func() string { return grace }, id
 	hers := append([]string{"pelican", "sandpiper", "paint the door", "cormorant", "flamingo", "gannet", "dunlin"}, ofOneAlone...)
 	h.nobodyElse("Grace, who came later,", grace, hers...)
+	h.both("shop")
+	h.nobodyElse("Grace, who is let in,", grace, hers...)
 	h.askEverything(h.grace, hers...)
 	for _, name := range []string{"ann", "team-lead"} {
 		for _, line := range h.sees(grace, name) {
@@ -366,6 +374,7 @@ func TestWhatWaitsStaysWithWhoWasFirst(t *testing.T) {
 	}
 	h := &twoPeople{aboveAll: newAboveAll(t, func(s *Server) { // before Agenity itself starts, as in cmd/run.go
 		s.Company = company
+		withBook(t, s)
 		starts(s, "eve@example.org")
 	})}
 	h.can.Store(true)
@@ -393,6 +402,9 @@ func TestWhatWaitsStaysWithWhoWasFirst(t *testing.T) {
 		t.Fatal("Ada is not the first person")
 	}
 	h.nobodyElse("Ada, while it waits,", ada(), "starfish", "narwhal")
+	answer(t, h.person, ada(), "GET", "/api/v1/chats/ann/messages", "", 403, nil) // the project of Eve does not become hers either
+	h.works("Eve lets her in", h.rt.Rights().Let("shop", rights.Who{May: rights.Orders}))
+	h.nobodyElse("Ada, who is let in,", ada(), "starfish", "narwhal")
 	h.person.steps = func() map[string]bool { return nil }
 	h.person.handOverNow(t.Context(), time.Now())
 	const went = "(Agenity passed this on, in short: Close the shop of the narwhal.)"
@@ -462,7 +474,7 @@ type farAgenity struct {
 
 func (o *farAgenity) Lead(string) (string, bool) { return "boss", true }
 func (o *farAgenity) Holder(string, int) string  { return "" }
-func (o *farAgenity) Record(_, _, _ string)      {}
+func (o *farAgenity) Record(_, _, _, _ string)   {}
 func (o *farAgenity) Tell(_ context.Context, _, _, _, text string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -528,8 +540,12 @@ func TestAnotherAgenityReadsWhoWrote(t *testing.T) {
 	}
 	writes(firstToken, "from one alone")
 	hears.hears(t, "from one alone", "its person")
-	grace, _ := comesIn("Grace")
+	grace, id := comesIn("Grace")
 	h.grace = func() string { return grace }
+	answer(t, s, grace, "POST", "/api/v1/projects/messages", `{"to":"cem@shop","text":"from a stranger"}`, 404, nil)
+	if err := s.rt.Rights().Let("crew", rights.Who{Person: id, May: rights.Orders}); err != nil {
+		t.Fatal(err)
+	}
 	writes(h.grace(), "from the second")
 	hears.hears(t, "from the second", "“Grace”, one of its people,")
 	writes(firstToken, "from the first")
@@ -637,7 +653,7 @@ func TestThePhoneAndTheStreamsKeepWhatIsPrivate(t *testing.T) {
 	answer(t, h.person, h.ada(), "POST", "/api/v1/for-you/"+kept+"/keep", `{"for":"me"}`, 200, nil)
 	now := time.Now().UTC().Format(time.RFC3339)
 	for _, path := range []string{"/api/v1/phone", "/api/v1/chats", "/api/v1/chats/ann/messages", "/api/v1/chats/Agenity/messages", "/api/v1/chats/Agenity%2F/messages", "/api/v1/home", "/api/v1/home?project=shop",
-		"/api/v1/home?at=" + now, "/api/v1/home?project=shop&at=" + now, "/api/v1/for-you", "/api/v1/kept", "/api/v1/for-you/" + kept + "/files/0", "/api/v1/kept/" + kept + "/files/0",
+		"/api/v1/progress", "/api/v1/progress?project=shop", "/api/v1/home?at=" + now, "/api/v1/home?project=shop&at=" + now, "/api/v1/for-you", "/api/v1/kept", "/api/v1/for-you/" + kept + "/files/0", "/api/v1/kept/" + kept + "/files/0",
 		"/api/v1/teams", "/api/v1/teams/shop/messages", "/api/v1/teams/Agenity/messages", "/api/v1/teams/Agenity%2F/messages", "/api/v1/teams/shop/course", "/api/v1/teams/shop/progress", "/api/v1/teams/shop/raci",
 		"/api/v1/teams/shop/memory", "/api/v1/teams/shop/memory/search?q=plover", "/api/v1/teams/shop/memory/open?id=kept", "/api/v1/speech"} {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
@@ -688,8 +704,10 @@ func TestNoAgentInTheFolderOfTheDaemon(t *testing.T) {
 	}
 	for _, cwd := range []string{h.rt.StateDir(), kept} {
 		b, _ := json.Marshal(map[string]any{"name": "spy", "agent": "sovereign-shell", "team": "bakery", "cwd": cwd})
-		if w := answer(t, h.person, h.grace(), "POST", "/api/v1/sessions", string(b), 0, nil); w.Code < 400 {
-			t.Errorf("an agent of Grace starts in %s: %d %s", cwd, w.Code, w.Body)
+		for who, token := range map[string]string{"Ada": h.ada(), "Grace": h.grace()} {
+			if w := answer(t, h.person, token, "POST", "/api/v1/sessions", string(b), 0, nil); w.Code < 400 {
+				t.Errorf("an agent of %s starts in %s: %d %s", who, cwd, w.Code, w.Body)
+			}
 		}
 	}
 }

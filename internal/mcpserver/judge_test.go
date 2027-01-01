@@ -20,6 +20,9 @@ type waiting struct {
 }
 
 func (w *waiting) MayClose(context.Context, string, int) string { return "" }
+func (w *waiting) GoesOn(context.Context, string, string, string, bool, string, string) error {
+	return delivery.ErrGoes
+}
 
 func (w *waiting) Judged(_ context.Context, repo, branch, agent string) (delivery.Round, []delivery.Pushed, error) {
 	if repo != w.Repo || branch != w.Branch && (branch != "" || agent != w.Agent) {

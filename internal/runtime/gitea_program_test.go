@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -103,9 +105,23 @@ func withStandInGitea(t *testing.T) *Runtime {
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("CHEPHERD_VAULT_MARKER", "marker-secret")
+	was := giteaFirstPort
+	giteaFirstPort = portForLater()
 	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &BareExecRuntime{}}
-	t.Cleanup(r.endBuiltInGit)
+	t.Cleanup(func() { r.endBuiltInGit(); giteaFirstPort = was })
 	return r
+}
+
+// portForLater is one that nobody has, and that nobody gets either before the test listens there: the system gives those from 32768
+// on to whoever asks for any. By chance, as the stand-in of another run of these tests would answer in place of this one.
+func portForLater() int {
+	for {
+		port := 12000 + rand.IntN(20000)
+		if ln, err := net.Listen("tcp", fmt.Sprint("127.0.0.1:", port)); err == nil {
+			ln.Close()
+			return port
+		}
+	}
 }
 
 func must1[T any](v T, err error) func(*testing.T) T {
@@ -310,7 +326,7 @@ func TestTheAccountForNewProjects(t *testing.T) {
 	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &BareExecRuntime{}}
 	is := func(want string) {
 		t.Helper()
-		if got := r.DefaultGitAccount(true); got != want {
+		if got := r.DefaultGitAccount(true, ""); got != want {
 			t.Errorf("a new project goes to %q, want %q", got, want)
 		}
 	}

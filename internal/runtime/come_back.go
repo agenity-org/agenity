@@ -252,18 +252,20 @@ func (r *Runtime) BringBack(ctx context.Context) {
 
 // nextBack is the agent to start now, or how long there is nothing to do. The one
 // with the fewest attempts comes first: one that takes the daemon down does so
-// when most of the others are back.
+// when most of the others are back. Among equals it is the one that waits longest for its
+// turn: else two whose person is gone, tried again and again, keep a third one from its start.
+// Those that find no memory at the same look wait since the same moment, and come as they were made.
 func (r *Runtime) nextBack() (*desired, time.Duration) {
 	m := r.memoryNow()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	pause := time.Minute
+	now, pause := time.Now(), time.Minute
 	var due []*desired
 	for _, d := range r.desired {
 		if d.state != stateQueued && d.state != stateWaiting || r.restarting[d.spec.Name] { // a handoff may take its conversation
 			continue
 		}
-		if wait := time.Until(d.next); wait > 0 {
+		if wait := d.next.Sub(now); wait > 0 {
 			pause = min(pause, wait)
 			continue
 		}
@@ -276,19 +278,23 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 		if !d.spec.needsRoom() {
 			return false
 		}
-		no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d)
-		if no != nil {
-			d.state, d.next, d.output = stateWaiting, time.Now().Add(r.pace.memory), ""
-			d.lastError = no.Error()
+		var why error
+		if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, Lets: d.lets}); no != nil {
+			why = no
+		} else if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil {
+			why = no
+		} else {
+			return false
 		}
-		return no != nil
+		d.state, d.next, d.output, d.lastError = stateWaiting, now.Add(r.pace.memory), "", why.Error()
+		return true
 	})
 	if len(due) == 0 {
 		return nil, r.pace.memory
 	}
 	first := due[0]
 	for _, d := range due[1:] {
-		if cmp.Or(cmp.Compare(d.attempts+d.stops, first.attempts+first.stops), d.created.Compare(first.created)) < 0 {
+		if cmp.Or(cmp.Compare(d.attempts+d.stops, first.attempts+first.stops), d.next.Compare(first.next), d.created.Compare(first.created)) < 0 {
 			first = d
 		}
 	}
@@ -304,8 +310,9 @@ func (r *Runtime) Start(name string) (*SessionInfo, error) {
 }
 
 // StartNow is Start, or StartFresh when it does not go on. With anyway it starts also where
-// memory is missing, as far as NoMemory.Anyway allows that.
-func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool) (*SessionInfo, error) {
+// memory is missing, as far as NoMemory.Anyway allows that. The error is CouldRead where it could read what no agent may,
+// and nobody has said that this one can.
+func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool, said ...Lets) (*SessionInfo, error) {
 	m := r.memoryNow()
 	r.mu.Lock()
 	d := r.wantedLocked(name)
@@ -313,17 +320,22 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool) (*SessionI
 		over := info.Exited
 		r.mu.Unlock()
 		if over || !goesOn { // it may still be shown, with what it printed last
-			return r.restart(by, name, goesOn, anyway)
+			return r.restart(by, name, goesOn, anyway, lets(said))
 		}
 		return nil, fmt.Errorf("runtime.Start: %q runs already", name)
 	} else if d == nil || errors.Is(err, ErrBusy) {
 		r.mu.Unlock()
 		return nil, fmt.Errorf("runtime.Start: %w", err)
 	}
+	if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, itself: d.spec.itself, Lets: lets(said)}); no != nil {
+		r.mu.Unlock()
+		return nil, no
+	}
 	if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil && d.spec.needsRoom() && !(anyway && no.Anyway) {
 		r.mu.Unlock()
 		return nil, no
 	}
+	d.lets = lets(said)
 	if d.stopped || !goesOn { // the person tells it what comes now
 		d.work.Cut, d.work.Turn = nil, time.Time{}
 	}
@@ -356,6 +368,7 @@ func (r *Runtime) startAgain(by Doer, d *desired, goesOn, asked bool) (*SessionI
 	defer r.comes(d.id)() // what the person wrote meanwhile comes first, see giveMissed
 	r.mu.Lock()
 	spec, lost := d.spec, d.argsLost
+	spec.Lets, d.lets = d.lets, false
 	d.wasOn = spec.storedAccount()
 	if !asked && (!d.work.Turn.IsZero() || len(d.work.Unread) > 0) { // its program ended in the middle of a turn, or with a message that it had not read
 		own := d.work.Cut == nil // as in cutOffOwn

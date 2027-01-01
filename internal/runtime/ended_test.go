@@ -112,9 +112,9 @@ func TestWhyAProgramEnded(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
 	for says, want := range map[string]string{
-		"Not logged in · Please run /login":                         "Claude does not accept the account \"ann@example.org\" any more. Sign in to it again under More, Accounts.",
+		"Not logged in · Please run /login":                         "Claude does not accept the account \"ann@example.org\" any more. Sign in to it again under your picture, My subscriptions.",
 		"You've hit your weekly limit · resets Monday":              "On the account \"ann@example.org\" there is no room left.",
-		"This organization has been disabled.":                      "Claude does not let it use the account \"ann@example.org\" now. Another one can be connected under More, Accounts.",
+		"This organization has been disabled.":                      "Claude does not let it use the account \"ann@example.org\" now. Another one can be connected under your picture, My subscriptions.",
 		"error: unknown option '--fast'":                            "Its program ended soon after it was started. It said: “error: unknown option '--fast'”",
 		"\x1b[2J":                                                   "Its program ended soon after it was started.",
 		"The login page at /login is done\r\nbypass permissions on": "Its program ended soon after it was started.",

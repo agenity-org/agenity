@@ -38,7 +38,6 @@
   }
 </script>
 
-<h2>{more.places.roles}</h2>
 <p class="lede">{w.why}</p>
 {#if error}<p class="bad" role="alert">{error} <Button quiet onclick={load}>{more.again}</Button></p>{/if}
 {#if loading}<Waiting what={w.waits} rows={5} />{/if}

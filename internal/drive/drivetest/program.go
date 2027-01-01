@@ -36,7 +36,7 @@ type message struct {
 
 // made is a made-up program. As OpenCode does, it keeps what is said in a file before it says it,
 // and says it all again when the conversation is loaded. What it does stands in the message, after
-// a line of its own: "say 20", "think 5", "tool c1", "ask c2", "wait 50ms", "die" and so on.
+// a line of its own: "say 20", "think 5", "tool c1", "ask c2", "wait 50ms", "gets 1", "die" and so on.
 //
 // Each of those that says something stands for one call of its model. What comes into a turn is kept apart until
 // the next one begins, and that takes it into the conversation. What nobody took goes into the next turn. All this is as
@@ -55,6 +55,7 @@ type made struct {
 type madeTurn struct {
 	todo    []string
 	unread  []Kept // messages that came into it
+	got     int    // how many those were from the beginning
 	leaves  bool   // it looks for no message any more
 	cancel  chan struct{}
 	stopped bool
@@ -258,7 +259,7 @@ func (p *made) hears(m message) {
 			p.fault(m.ID, -32603, "Internal error", map[string]any{"message": "no space left on device"})
 			return
 		}
-		p.session = "ses_" + uuid.NewString()
+		p.session = "ses_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 		p.keep(Kept{Kind: "began"})
 		p.answer(m.ID, map[string]any{"sessionId": p.session, "configOptions": []any{map[string]any{"id": "model", "category": "model", "currentValue": "made/one"}}})
 	case "session/load", "session/resume":
@@ -310,6 +311,7 @@ func (p *made) hears(m message) {
 			id := uuid.NewString()
 			p.keep(Kept{Kind: "put", ID: id, Text: text})
 			on.todo, on.unread = append(on.todo, todo(text)...), append(on.unread, Kept{Kind: "user", ID: id, Text: text})
+			on.got++
 			p.answer(m.ID, map[string]any{"outcome": "injected"})
 		}
 		p.mu.Unlock()
@@ -394,7 +396,7 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 		what, of, _ := strings.Cut(strings.TrimSpace(does), " ")
 		n, _ := strconv.Atoi(of)
 		switch what {
-		case "say", "think", "slowly", "last": // slowly begins after a while, and last is the end of the turn whatever comes meanwhile
+		case "say", "think", "slowly", "last", "quickly": // slowly begins after a while, last is the end of the turn whatever comes meanwhile, and quickly has no pause between its words
 			kind, as := "agent_message_chunk", "said"
 			if what == "think" {
 				kind, as = "agent_thought_chunk", "thought"
@@ -412,7 +414,9 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 					p.keep(Kept{Kind: as, ID: of, Text: word})
 					p.update(map[string]any{"sessionUpdate": kind, "messageId": of, "content": map[string]any{"type": "text", "text": word}})
 				}
-				time.Sleep(200 * time.Microsecond)
+				if what != "quickly" { // the shortest pause that there is takes a millisecond on Linux, whatever is asked for
+					time.Sleep(200 * time.Microsecond)
+				}
 				if on.leaves = what == "last"; on.leaves {
 					time.Sleep(20 * time.Millisecond)
 				}
@@ -450,6 +454,17 @@ func (p *made) turn(on *madeTurn, id json.RawMessage) {
 			select {
 			case <-time.After(d):
 			case <-on.cancel:
+			}
+		case "gets": // it goes on when so many messages have come into this turn
+			for there := 0; there < n; {
+				select {
+				case <-time.After(5 * time.Millisecond):
+					p.mu.Lock()
+					there = on.got
+					p.mu.Unlock()
+				case <-on.cancel:
+					there = n
+				}
 			}
 		case "die":
 			os.Exit(3)
@@ -514,9 +529,13 @@ func (p *made) asked(on *madeTurn, call string) bool {
 	c := make(chan string, 4)
 	p.asks[id] = c
 	p.mu.Unlock()
+	what := map[string]any{"toolCallId": call, "title": "run " + call, "kind": "execute"}
+	if strings.HasPrefix(call, "/") { // it wants to delete this
+		what = map[string]any{"toolCallId": call, "title": "rm " + call, "kind": "delete", "locations": at(call)}
+	}
 	for range 2 {
 		p.say(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(id), "method": "session/request_permission", "params": map[string]any{"sessionId": p.session,
-			"toolCall": map[string]any{"toolCallId": call, "title": "run " + call, "kind": "execute"},
+			"toolCall": what,
 			"options":  []any{map[string]any{"optionId": "always", "kind": "allow_always"}, map[string]any{"optionId": "once", "kind": "allow_once"}, map[string]any{"optionId": "reject", "kind": "reject_once"}}}})
 	}
 	select {

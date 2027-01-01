@@ -63,6 +63,7 @@ type use struct {
 	agent           *desired
 	ticket          int
 	activity, model string
+	account         string // the subscription that gives it, "" for none
 }
 
 const useEach = 10 * time.Minute // so often the log gets what was used meanwhile
@@ -187,6 +188,18 @@ func (r *Runtime) By(name string) ledger.By {
 	return ledger.By{Agent: name}
 }
 
+// StepWent writes into the log of the project what became of a run of a step with a key (docs/adr/0059). by is the
+// name of an agent, "" for a person.
+func (r *Runtime) StepWent(repo string, ticket int, by string, kind ledger.Kind, run, how string) {
+	e := ledger.Event{Project: repo, Ticket: ticket, By: ledger.By{Person: true}, Kind: kind, Data: ledger.Data{Run: run, How: how}}
+	if by != "" {
+		e.By = r.By(by)
+	}
+	if err := r.logs(e); err != nil {
+		fmt.Fprintf(os.Stderr, "runtime: what became of the step %s does not stand in the log: %v\n", run, err)
+	}
+}
+
 func byOf(d *desired) ledger.By {
 	return ledger.By{Agent: d.spec.Name, ID: d.id, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)}
 }
@@ -208,6 +221,7 @@ func reason(to *wanted) string {
 // handsOver notes that now goes on in the place of was, under the same name. Without a reason the log says
 // nothing of it, and what it works at goes along.
 func (r *Runtime) handsOver(was, now *desired, why string) {
+	r.pasts.goesOn(was.id, now.id)
 	if !r.keepsLog() {
 		return
 	}
@@ -405,9 +419,10 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 	case at.again:
 		what = ledger.Rework
 	}
-	u := use{d, at.ticket, what, model}
+	u := use{d, at.ticket, what, model, d.spec.storedAccount()}
 	sum := b.open[u]
 	b.open[u] = ledger.Tokens{Calls: sum.Calls + more.Calls, In: sum.In + more.In, Cached: sum.Cached + more.Cached, Out: sum.Out + more.Out}
+	r.pasts.uses(d.id, more.In+more.Out)
 }
 
 // bookUse writes into the log what an agent has used, nil for all of them.
@@ -441,7 +456,7 @@ func (r *Runtime) bookUse(of *desired) {
 		name := u.agent.spec.Name
 		r.mu.Unlock()
 		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: ledger.By{Agent: name, ID: u.agent.id, Model: u.model}, Kind: ledger.TokensUsed,
-			Data: ledger.Data{Activity: u.activity, Calls: t.Calls, In: t.In, Cached: t.Cached, Out: t.Out}})
+			Data: ledger.Data{Activity: u.activity, Calls: t.Calls, In: t.In, Cached: t.Cached, Out: t.Out, Account: u.account}})
 	}
 	if r.logs(events...) != nil {
 		left = open
@@ -478,6 +493,7 @@ func (r *Runtime) BookUse() {
 	r.hearAll()
 	r.logsWaiting()
 	r.bookUse(nil)
+	r.keepsAllPasts()
 }
 
 // hearsTurn counts what the turn has used that ends now.
@@ -497,6 +513,7 @@ func (r *Runtime) hearsLast(name string) {
 	r.mu.Unlock()
 	if d != nil {
 		r.hearsUse(d)
+		r.lastSteps(d)
 	}
 }
 

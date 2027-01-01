@@ -230,7 +230,7 @@ func TestTheDaemonReadsTheBuiltInGitAsTheProject(t *testing.T) {
 	}
 
 	// Who opens a repository by its address gets an account for the clone and its agents.
-	if p, err := r.RepositoryAccess(project); err == nil || p != nil {
+	if p, err := r.RepositoryAccess(project, ""); err == nil || p != nil {
 		t.Errorf("the login of the built-in server goes into a clone: %v", err)
 	}
 

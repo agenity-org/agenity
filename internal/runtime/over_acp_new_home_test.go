@@ -39,7 +39,7 @@ func TestASpokenAgentWithANewHome(t *testing.T) {
 	h.loses()
 	_, err := h.r.StartNow(itDoes, "bob", true, false)
 	ok(t, err)
-	_, err = h.r.restart(itDoes, "bob", true, false)
+	_, err = h.r.restart(itDoes, "bob", true, false, false)
 	ok(t, err)
 	o = h.open("bob")
 	id := h.says("lead", "bob", "say 2", false)
@@ -121,7 +121,7 @@ func TestASpokenAgentThatOpensNoConversation(t *testing.T) {
 			}
 
 			ok(t, os.Remove(full))
-			_, err := h.r.restart(itDoes, "bob", true, false)
+			_, err := h.r.restart(itDoes, "bob", true, false, false)
 			ok(t, err)
 			next := h.open("bob")
 			h.ended(next, h.says("lead", "bob", "say 2", false))

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -168,7 +169,7 @@ func (b *bench) tries(command string) Try {
 func (b *bench) comes(id string, states ...string) Try {
 	b.t.Helper()
 	var last Try
-	for range 6000 {
+	for end := time.Now().Add(4 * time.Minute); time.Now().Before(end); { // one of 4 seconds has taken 70 on a full computer
 		b.rounds.mu.Lock()
 		for _, one := range b.rounds.kept.Tries {
 			if one.ID == id {
@@ -183,6 +184,22 @@ func (b *bench) comes(id string, states ...string) Try {
 	}
 	b.t.Fatalf("try %s does not come so far: %+v", id, last)
 	return last
+}
+
+// waitsBecause waits until a try waits for this, and it may not begin before.
+func (b *bench) waitsBecause(id, why string) {
+	b.t.Helper()
+	var one Try
+	for range 3000 {
+		if one = b.comes(id, Waits, Runs, Ended); one.State != Waits {
+			b.t.Fatalf("it did not wait: %+v", one)
+		}
+		if one.Waiting != nil && one.Waiting.Why == why {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	b.t.Fatalf("it waits for %+v", one.Waiting)
 }
 
 // exits is comes for one that ends by itself.
@@ -337,14 +354,14 @@ func TestATryAllowsNothing(t *testing.T) {
 // Each end has a word of its own, and only a command that has ended by itself has an exit code.
 func TestNoTryEndsGreen(t *testing.T) {
 	b, _, _ := newTries(t)
-	b.limit = 3 * time.Second
+	b.limit = 10 * time.Second // also laying out the files has to fit into it, on a full computer too
 	b.run()
 	real := os.Getenv("AGENITY_TEST_PODMAN") != ""
 	for name, c := range map[string]struct {
 		command, state, limit, words string
 		files                        map[string]string
 	}{
-		"it never ends":        {command: "echo begun; sleep 1000 & sleep 1000", state: AtLimit, limit: limitTime, words: "The command was not over after 3 seconds."},
+		"it never ends":        {command: "echo begun; sleep 1000 & sleep 1000", state: AtLimit, limit: limitTime, words: "The command was not over after 10 seconds."},
 		"it ends what runs it": {command: ours + "kill -9 $p; sleep 5", state: Unknown, words: "The command ended the program that runs it, so nobody knows how it went."},
 		"setup is red":         {command: "echo never", files: map[string]string{"tasks/setup": "echo 'error: no such package' >&2; exit 1\n"}, state: NotRun, words: "Setup of the project ended with exit code 1: error: no such package. The command has not begun."},
 	} {
@@ -359,10 +376,14 @@ func TestNoTryEndsGreen(t *testing.T) {
 				t.Fatal(err)
 			}
 			one := b.comes(asked.ID)
-			if one.State != c.state || one.Code != nil || one.Limit != c.limit || one.Words != c.words {
-				if !(c.state == Unknown && landlockVersion() >= 6) {
-					t.Errorf("it is %+v:\n%s", one, b.wrote(one.ID))
+			if c.state == Unknown && landlockVersion() >= 6 { // from Linux 6.12 on its signals do not get there
+				if out := b.wrote(one.ID); one.Code == nil || *one.Code != 0 || !strings.Contains(out, "not permitted") {
+					t.Errorf("it is %+v:\n%s", one, out)
 				}
+				return
+			}
+			if one.State != c.state || one.Code != nil || one.Limit != c.limit || one.Words != c.words {
+				t.Errorf("it is %+v:\n%s", one, b.wrote(one.ID))
 			}
 			if text := b.hears("ben", one.ID); strings.Contains(text, "ended with exit code") && c.state != NotRun {
 				t.Errorf("the agent hears\n%s", text)
@@ -375,6 +396,7 @@ func TestNoTryEndsGreen(t *testing.T) {
 // when another one has asked for much before it.
 func TestEachAgentHasItsTurn(t *testing.T) {
 	b, hand, _ := newTries(t)
+	b.limit = 20 * time.Minute // the first one never ends by itself
 	b.run()
 	if err := b.rounds.Set(Settings{Limits: Limits{Tries: 1}}); err != nil {
 		t.Fatal(err)
@@ -384,19 +406,19 @@ func TestEachAgentHasItsTurn(t *testing.T) {
 	hand.mu.Lock()
 	hand.clone["ada"] = ada
 	hand.mu.Unlock()
-	first := b.tries("sleep 2; echo 1")
+	first := b.tries("sleep 1000") // it runs until all others wait
 	b.comes(first.ID, Runs)
-	if again := b.tries("sleep 2; echo 1"); !again.Again || again.ID != first.ID {
+	if again := b.tries("sleep 1000"); !again.Again || again.ID != first.ID {
 		t.Errorf("the same once more is %+v", again)
 	}
 	var its []string
 	for n := 2; n <= 6; n++ {
-		its = append(its, b.tries(fmt.Sprintf("sleep 0.3; echo %d", n)).ID)
+		its = append(its, b.tries(fmt.Sprintf("echo %d", n)).ID)
 	}
 	if _, err := b.rounds.Try(t.Context(), Order{Agent: "ben", Repo: b.repo, Command: "echo 7"}); err == nil || !strings.HasPrefix(err.Error(), "5 tries of yours wait already") {
 		t.Errorf("a sixth one that waits: %v", err)
 	}
-	hers, err := b.rounds.Try(t.Context(), Order{Agent: "ada", Repo: b.repo, Command: "sleep 0.3; echo hers"})
+	hers, err := b.rounds.Try(t.Context(), Order{Agent: "ada", Repo: b.repo, Command: "echo hers"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,14 +434,15 @@ func TestEachAgentHasItsTurn(t *testing.T) {
 	if one, err := b.rounds.Stop("ben", its[4]); err != nil || one.State != Stopped {
 		t.Errorf("stopped it is %+v: %v", one, err)
 	}
-	b.comes(hers.ID)
-	b.rounds.mu.Lock()
-	for _, one := range b.rounds.kept.Tries {
-		if one.ID == its[0] && one.over() {
-			t.Error("her only one had to wait for two of his")
-		}
+	if _, err := b.rounds.Stop("ben", first.ID); err != nil {
+		t.Error(err)
 	}
-	b.rounds.mu.Unlock()
+	if one := b.comes(first.ID); one.State != Stopped {
+		t.Errorf("the first one is %+v", one)
+	}
+	if one, next := b.comes(hers.ID), b.exits(its[0], 0); one.Began.After(*next.Began) {
+		t.Error("her only one had to wait for two of his")
+	}
 	b.exits(its[3], 0)
 	if n := len(slices.DeleteFunc(b.agents.heard("ben"), func(s string) bool { return !strings.HasPrefix(s, "Your try "+its[4]+" ") })); n > 0 {
 		t.Error("he hears that he has stopped one himself")
@@ -429,34 +452,37 @@ func TestEachAgentHasItsTurn(t *testing.T) {
 // The check of a push goes before each try that waits, and no try takes the last room of a computer from it.
 func TestACheckGoesBeforeATry(t *testing.T) {
 	b, _, _ := newTries(t)
+	var free atomic.Int64
+	free.Store(2 * 4 << 10) // room for two boxes
+	freeMemory = func() (int, bool) { return int(free.Load()), true }
+	b.limit = 20 * time.Minute // the first one never ends by itself
 	b.run()
 	if err := b.rounds.Set(Settings{Limits: Limits{Tries: 2, AtOnce: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	freeMemory = func() (int, bool) { return 2 * 4 << 10, true } // room for two boxes
-	first := b.tries("sleep 3")
+	// It runs until the check of the push is over.
+	first := b.tries("sleep 1000")
 	b.comes(first.ID, Runs)
 	second := b.tries("echo 2")
-	time.Sleep(300 * time.Millisecond)
-	if one := b.comes(second.ID, Waits); one.Waiting.Why != "What memory is left stays free for the check of a push." {
-		t.Errorf("the second one waits for %+v", one.Waiting)
-	}
+	b.waitsBecause(second.ID, "What memory is left stays free for the check of a push.")
 	commit := b.push("feat/7-basket", "a basket (#7)", map[string]string{"x": "x\n"})
 	round := b.ends(commit, Green)
-	b.exits(first.ID, 0)
+	if one := b.comes(second.ID, Waits, Runs, Ended); one.State != Waits {
+		t.Errorf("beside the first one the second is %+v", one)
+	}
+	if _, err := b.rounds.Stop("ben", first.ID); err != nil {
+		t.Error(err)
+	}
 	if one := b.exits(second.ID, 0); round.Began.After(*one.Began) {
 		t.Errorf("the try of %s began before the check of %s", one.Began, round.Began)
 	}
 
-	freeMemory = func() (int, bool) { return 1, true } // now a check waits, and with it each try
+	free.Store(1) // now a check waits, and with it each try
 	late := b.push("feat/7-basket", "more (#7)", map[string]string{"x": "y\n"})
 	b.until(late, func(one Round) bool { return one.State == Waits && one.Waiting != nil })
 	third := b.tries("echo 3")
-	time.Sleep(200 * time.Millisecond)
-	if one := b.comes(third.ID, Waits); one.Waiting == nil || one.Waiting.Why != "The check of what somebody has pushed waits for room, and it goes first." {
-		t.Errorf("beside a check that waits it is %+v", one)
-	}
-	freeMemory = func() (int, bool) { return 64 << 10, true }
+	b.waitsBecause(third.ID, "The check of what somebody has pushed waits for room, and it goes first.")
+	free.Store(64 << 10)
 	b.ends(late, Green)
 	b.exits(third.ID, 0)
 }

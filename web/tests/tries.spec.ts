@@ -31,7 +31,7 @@ for (const theme of ['light', 'dark']) {
   for (const [name, width] of Object.entries({ phone: 390, tablet: 720, desk: 1360 })) {
     test(`Team says what an agent tries, and how full the boxes are (${name}, ${theme})`, async ({ page }, info) => {
       api.sessions[0].crew = { tries: [runs({ agent: 'ann', command: wide, since: ago(130) })] };
-      await open(page, '#/team', { theme, width });
+      await open(page, '#/team/agents', { theme, width });
       const ben = page.locator('[data-agent="ben"]').getByTestId('tries');
       await expect(ben.getByRole('listitem')).toHaveText(['Runs go test ./... for 4 minutes', '2 commands wait for a box. Another try runs, and no more run at once.']);
       const ann = page.locator('[data-agent="ann"]').getByTestId('tries').getByRole('listitem');
@@ -45,7 +45,7 @@ for (const theme of ['light', 'dark']) {
       await page.getByTestId('team-boxes').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`tries-boxes-${name}-${theme}.png`) });
       await page.getByTestId('team-boxes').getByRole('link', { name: 'What a box may use' }).click();
-      await expect(page).toHaveURL(/#\/settings\/checks$/);
+      await expect(page).toHaveURL(/#\/places\/all\/checks$/);
     });
 
     test(`the agent and its ticket say it too (${name}, ${theme})`, async ({ page }, info) => {
@@ -68,7 +68,7 @@ for (const theme of ['light', 'dark']) {
 test('who tries nothing has no line, and nobody hears of boxes that have room', async ({ page }) => {
   api.boxes = null;
   api.sessions[1].crew = { ticket: { number: 7, title: 'The order page' } };
-  await open(page, '#/team');
+  await open(page, '#/team/agents');
   await expect(page.locator('[data-agent="ben"]')).toContainText('The order page');
   await expect(page.getByTestId('tries')).toHaveCount(0);
   await expect(page.getByTestId('team-boxes')).toHaveCount(0);

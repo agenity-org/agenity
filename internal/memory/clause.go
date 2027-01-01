@@ -527,7 +527,7 @@ func (a *above) set(depth int, text string) {
 // assemble puts the paragraphs of a document together to passages, and gives each its place. A passage is a numbered
 // paragraph with its points.
 func assemble(blocks []block) (all []piece) {
-	blocks = withoutList(blocks)
+	blocks = withoutList(cutLong(blocks))
 	places, marks := clauses(blocks)
 	if places == nil {
 		return byLength(blocks)
@@ -575,7 +575,7 @@ func assemble(blocks []block) (all []piece) {
 		if b.depth > 0 {
 			text = strings.Repeat("#", b.depth) + " " + text
 		}
-		parts = append(parts, Passage{Place: places[i], Text: text})
+		parts = append(parts, Passage{Place: places[i], Text: text, Page: b.page})
 		size += letters
 		if b.depth == 0 && !(m.level > 0 && m.rest == "") && !(i > 0 && marks[i-1].level > 0 && marks[i-1].rest == "" && isTitle(b, m)) {
 			says = append(says, places[i])

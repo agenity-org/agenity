@@ -52,6 +52,21 @@ own:
   secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of OpenBao
   secret: ""               # or a Secret of this namespace
 
+# Two databases that can help the Library beside Agenity's own (docs/adr/0061). Each is one that you have already: name
+# its address, and its password as a file in one entry with the name `password`, from one of the two places. Agenity
+# fills them by itself, and works without them when they do not answer.
+knowledge:
+  neo4j:                     # gets a copy of how things belong together, for people who ask it with its own tools. Version 5.23 or later
+    address: ""              # neo4j+s://host:7687, or bolt://host:7687 where nobody else reads the network
+    user: neo4j
+    database: ""             # empty = the user's own
+    secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of OpenBao
+    secret: ""               # or a Secret of this namespace
+  pgvector:                  # finds what means the same in other words. PostgreSQL with pgvector 0.7 or later
+    address: ""              # postgres://user@host:5432/database?sslmode=verify-full, without a password
+    secretProviderClass: ""
+    secret: ""
+
 # Persistence — SQLite file lives here; agent state dirs hang off it.
 persistence:
   enabled: true

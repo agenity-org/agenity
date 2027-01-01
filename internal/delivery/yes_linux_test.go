@@ -198,6 +198,9 @@ func TestTheMainBranchIsComparedWithItsLastGoodOne(t *testing.T) {
 	}
 	// A person pushes something else: that says nothing about the test.
 	b.foreign("main", "a person", map[string]string{"notes.md": "four\n"})
+	if why := b.word("lead", false, "the test comes back", ""); why != "" { // that were three red ones in a row
+		t.Fatal(why)
+	}
 	b.ends(b.push("main", "on (#7)", map[string]string{"notes.md": "five\n"}), Red)
 	// The test is back.
 	good := b.push("main", "back (#7)", map[string]string{"shop_test.go": "package shop\n\nimport \"testing\"\n\nfunc TestPrice(t *testing.T) {\n\tif price() != 3 {\n\t\tt.Fatal(\"no\")\n\t}\n}\n"})
@@ -206,6 +209,59 @@ func TestTheMainBranchIsComparedWithItsLastGoodOne(t *testing.T) {
 	// What a person takes away needs no yes of anybody.
 	b.foreign("main", "a person takes one away", map[string]string{"test_stock.py": ""})
 	b.ends(b.push("main", "on (#7)", map[string]string{"notes.md": "six\n"}), Green)
+}
+
+// A round turns green while Agenity looks at the branches, and a person has pushed by then: what both have done counts.
+func TestARoundEndsWhileAgenityLooks(t *testing.T) {
+	b := strictBench(t)
+	b.run()
+	good := b.push("main", "on (#7)", map[string]string{"notes.md": "two\n"})
+	b.ends(good, Green)
+	b.stop()
+	b.open()
+	is := func(set string) string {
+		b.rounds.mu.Lock()
+		defer b.rounds.mu.Unlock()
+		p := b.rounds.projectLocked(b.repo)
+		if set != "" {
+			p.Good = set
+		}
+		return p.Good
+	}
+	if one := is(""); one != good {
+		t.Fatalf("the last good one is %s, not %s", one, good)
+	}
+	is("the one before") // as it was before that round ended
+	theirs := b.pushes(false, "main", "a person takes one away", map[string]string{"test_stock.py": ""})
+	ends := func() { is(good) }
+	b.looks.Store(&ends)
+	b.rounds.look(t.Context(), b.repo)
+	if one := is(""); one != theirs {
+		t.Errorf("the last good one is %q, not %s, what the person has pushed", one, theirs)
+	}
+}
+
+// Three red rounds because of the same change, and a yes to it: whoever leads has decided about the ticket with that.
+func TestAYesLetsATicketGoOn(t *testing.T) {
+	b := strictBench(t)
+	b.run()
+	commit := b.change("feat/7-x", "gone (#7)", map[string]string{"shop_test.go": ""})
+	b.ends(commit, Red)
+	for _, notes := range []string{"two\n", "three\n"} {
+		commit = b.push("feat/7-x", "on (#7)", map[string]string{"notes.md": notes})
+		b.ends(commit, Red)
+	}
+	one := b.until(commit, func(r Round) bool { return r.State == Red && r.Stop == stopsHere })
+	if err := b.rounds.Asks(one.ID, Ask{By: "ben", Why: "gone for good"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.rounds.Says(one.ID, "lead", true, ""); err != nil {
+		t.Fatal(err)
+	}
+	b.until(commit, func(r Round) bool { return r.State == Green })
+	if held := b.rounds.Stands(b.repo); len(held) != 0 {
+		t.Errorf("it stands still: %v", held)
+	}
 }
 
 // What a project has kept is there after the next start: the question, and the yes.

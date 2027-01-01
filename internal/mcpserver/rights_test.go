@@ -36,14 +36,17 @@ var whoMay = map[string]string{
 	"peer_status": everybody, "read_pane": everybody, "read_canon": everybody, "note": everybody, "record_event": everybody,
 	"list_peers": everybody, "list_memberships": everybody, "list_reviews": everybody, "list_teams": everybody,
 	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,
-	"tickets": everybody, "ticket": everybody, "prove": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
+	"tickets": everybody, "ticket": everybody, "prove": everybody, "step": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
 	"change_checks": everybody, // whoever wrote it is refused, see TestWhoWroteItCannotAllowIt
 	"merge":         everybody, // what is not good is refused, see TestAgenityMergesWhatIsGood
 	"search":        everybody, "fetch": everybody, "related": everybody, "remember": everybody, "try": everybody,
+	"artifact": everybody,
+	"learn":    everybody, "judge_lesson": everybody, // who confirms a lesson: internal/lessons, TestWhoConfirms
 	"ask":       everybody,                                                 // a helper hears that its lead speaks for the project, see TestALeadAsksAnotherProject
 	"hand_over": everybody, "take_over": everybody, "look_back": everybody, // see TestOnlyOneLeads for who may do nothing else
 	"write_ticket":    "orchestrator shepherd", // and whoever was given the ticket
 	"sprint":          "orchestrator shepherd",
+	"epics":           "orchestrator shepherd", // with a name. Without one everybody reads them, see TestTheLeadMakesEpics
 	"project_ticket":  "orchestrator",
 	"spawn":           everybody,
 	"pause":           "orchestrator shepherd",

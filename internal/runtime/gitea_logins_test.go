@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -926,10 +925,8 @@ func TestTheSettingsOfAnEarlierVersion(t *testing.T) {
 func TestTheMoveEndsWithAgenity(t *testing.T) {
 	r := withStandInGitea(t)
 	withGrace(t, time.Minute)
-	free := must1(net.Listen("tcp", "127.0.0.1:0"))(t) // another run of the tests can choose the first one too
 	dir := filepath.Join(r.stateDir, "built-in-git")
-	put(t, filepath.Join(dir, "app.ini"), fmt.Sprintf(giteaSettings, dir, free.Addr().(*net.TCPAddr).Port))
-	free.Close()
+	put(t, filepath.Join(dir, "app.ini"), fmt.Sprintf(giteaSettings, dir, portForLater()))
 	must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
 	r.StartBuiltInGit(false)
 	r.StartBuiltInGit(false) // one at a time

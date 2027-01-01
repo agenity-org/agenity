@@ -116,7 +116,7 @@
   {#if git?.accounts.length}
     <ul class="entries" aria-label={g.list}>
       {#each git.accounts as a (a.id)}
-        <Entry name={a.name} about={a.id === EMBEDDED ? '' : a.app ? g.app.is : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={appOf(a)?.mine === false ? null : remove(a)}>
+        <Entry name={a.name} about={a.id === EMBEDDED ? '' : a.app ? g.app.is : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
           {#if git.accounts.length > 1}
             <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={g.forNewOn(a.name)} /> {g.forNew}</label>
           {/if}

@@ -71,7 +71,7 @@ func signsCall(t *testing.T, secret, id string, at time.Time, body string) map[s
 // An automation has an address of its own, and only who knows its secret comes in: with a signed call, or as an agent of
 // others over A2A. Everybody else hears the same words, whether there is such an automation or not.
 func TestAnAutomationIsCalledFromOutside(t *testing.T) {
-	h := theTwo(t, "link")
+	h := bothInTheCrew(t)
 	secrets := &inMemory{all: map[string]string{}}
 	h.person.AutomationSecrets = secrets
 	e, err := automations.New(t.Context(), automations.Options{Store: h.store.Automations(), Here: quick{}, Look: 5 * time.Millisecond})
@@ -209,7 +209,7 @@ func TestAnAutomationIsCalledFromOutside(t *testing.T) {
 
 // The key for an agent of others goes in and never comes out, and it does not go to another address.
 func TestTheKeyOfAnAgentOfOthers(t *testing.T) {
-	h := theTwo(t, "link")
+	h := bothInTheCrew(t)
 	secrets := &inMemory{all: map[string]string{}}
 	h.person.AutomationSecrets = secrets
 	e, err := automations.New(t.Context(), automations.Options{Store: h.store.Automations(), Here: quick{}})
@@ -281,7 +281,7 @@ func (s *sealed) Delete(string) error { return s.says }
 // Before a proposal is somebody's, everybody here can prepare it. The secret that one of them has made then does not start it
 // on what is another one's.
 func TestAYesEndsTheSecretsFromBefore(t *testing.T) {
-	h := theTwo(t, "link")
+	h := bothInTheCrew(t)
 	secrets := &inMemory{all: map[string]string{}}
 	h.person.AutomationSecrets = secrets
 	e, err := automations.New(t.Context(), automations.Options{Store: h.store.Automations(), Here: quick{}})
@@ -289,7 +289,7 @@ func TestAYesEndsTheSecretsFromBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.person.Automations = e
-	v, err := e.Propose(t.Context(), automations.Automation{Name: "Looks", Project: "https://git.example.org/crew/shop", Does: "Look.", When: automations.When{Call: true}}, "mira")
+	v, err := e.Propose(t.Context(), automations.Automation{Name: "Looks", Project: "https://git.example.org/crew/shop", Does: "Look.", When: automations.When{Call: true}}, "mira", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestAYesEndsTheSecretsFromBefore(t *testing.T) {
 // Whoever announces a call and does not send it holds no connection. One who has sent all of it gets its answer, however
 // long the run takes.
 func TestAStrangerHoldsNoConnection(t *testing.T) {
-	h := theTwo(t, "link")
+	h := bothInTheCrew(t)
 	h.person.AutomationSecrets = &inMemory{all: map[string]string{}}
 	h.person.patience = 400 * time.Millisecond
 	e, err := automations.New(t.Context(), automations.Options{Store: h.store.Automations(), Here: quick{}, Look: 5 * time.Millisecond})

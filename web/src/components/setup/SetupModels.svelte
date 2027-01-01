@@ -35,7 +35,6 @@
   let known = $state(false);
   let owners = $state({}); // the names of the others who have connected one, by its ID
   let left = $state([]); // what somebody has left who was taken out, for the person whose Agenity it is
-  let lent = $state({}); // the projects that may use one too, by its ID
   let rules = $state(true); // who looks may change what holds for everybody here
   let error = $state('');
   let news = $state('');
@@ -53,7 +52,7 @@
     }
   }
   $effect(() => { load(); });
-  function take(c) { claude = c.accounts || []; handOver = c.hand_over !== false; owners = c.owners || {}; left = c.left || []; lent = c.lent || {}; rules = c.rules !== false; }
+  function take(c) { claude = c.accounts || []; handOver = c.hand_over !== false; owners = c.owners || {}; left = c.left || []; rules = c.rules !== false; }
   const mine = $derived(claude.filter((a) => !owners[a.id]));
   // How full a subscription is changes while agents work.
   const look = () => ask('/claude-accounts').then(take).catch(() => {});
@@ -63,7 +62,7 @@
   const full = (q, of) => q && m.full(Math.round(q.used), of, q.reset && clock(q.reset));
   const linesOf = (a) => (owners[a.id] ? linesOfTheirs(a) : linesOfMine(a));
   const linesOfTheirs = (a) => [
-    m.theirs(owners[a.id], lent[a.id]),
+    m.theirs(owners[a.id]),
     left.includes(a.id) && m.gone(owners[a.id]),
   ].filter(Boolean);
   const linesOfMine = (a) => [
@@ -72,7 +71,6 @@
     a.next && mine.length > 1 && m.next,
     a.use === 'itself' && mine.length > 1 && m.itself,
     a.alone && a.use !== 'itself' && mine.filter((x) => x.maker === a.maker).length > 1 && m.alone,
-    lent[a.id] && m.youLent(lent[a.id]),
   ].filter(Boolean);
   let wrong = $state('');
   async function set(call) {
@@ -84,10 +82,6 @@
   const handOverNow = (a) => set(async () => {
     await ask(`/claude-accounts/${encodeURIComponent(a.id)}/hand-over`, 'POST', {});
     news = m.handsOver(a.label);
-  });
-  const takeBack = (a, project) => set(async () => {
-    await ask(`/claude-accounts/${encodeURIComponent(a.id)}/lent/${encodeURIComponent(project)}`, 'DELETE');
-    news = m.tookBack(a.label, project);
   });
   const byItself = (on) => set(() => ask('/claude-accounts', 'PATCH', { hand_over: on }));
 
@@ -215,9 +209,6 @@
             </select></label>
             {#if r.claude.agents && !r.claude.moves && r.claude.use !== 'itself'}<Button quiet aria-label={m.handOverOf(r.name)} onclick={() => handOverNow(r.claude)}>{m.handOver}</Button>{/if}
           {/if}
-          {#if r.claude && !r.theirs}
-            {#each lent[r.id] ?? [] as p (p)}<Button quiet aria-label={m.takeBackOf(r.name, p)} onclick={() => takeBack(r.claude, p)}>{m.takeBack(p)}</Button>{/each}
-          {/if}
         </Entry>
       {/each}
     </ul>
@@ -294,5 +285,5 @@
 
 <style>
   .for { display: inline-flex; align-items: center; gap: var(--s1); color: var(--soft); }
-  .for select { min-height: var(--size-tap); padding: 0 var(--s2); border: var(--size-stroke) solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
+  .for select { min-height: var(--size-tap); padding: 0 var(--s2); border: 1px solid var(--edge); border-radius: var(--round-s); background: var(--ground); color: var(--ink); font: inherit; }
 </style>

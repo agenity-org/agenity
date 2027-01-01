@@ -28,6 +28,8 @@ type files interface {
 	// there is none, and "folder" when that is a folder.
 	lies(ctx context.Context, path string) (id, link string, err error)
 	write(ctx context.Context, path string, content []byte, message string) (link string, err error)
+	// remove takes away the file that has this Git ID.
+	remove(ctx context.Context, path, id, message string) error
 }
 
 var _, _, _ files = github{}, gitlab{}, gitea{}
@@ -64,6 +66,41 @@ func (b *Board) Keep(ctx context.Context, path string, content []byte, message s
 	return "", "", Refusal{http.StatusConflict, "There are too many files with the name " + path + " already."}
 }
 
+// Remove takes a file out of the repository, in one commit. One that is not there is no mistake. What it said can
+// still be read in the history.
+func (b *Board) Remove(ctx context.Context, path, message string) error {
+	id, _, err := b.issues.(files).lies(ctx, path)
+	if err == nil && id != "" && id != isFolder {
+		err = b.issues.(files).remove(ctx, path, id, message)
+	}
+	if err != nil {
+		return b.explainKeep(err)
+	}
+	return nil
+}
+
+// Puts and Removes are Keep and Remove for the repository of a project, for internal/lessons.
+func Puts(stateDir string) func(ctx context.Context, project, path string, content []byte, message string) (at string, err error) {
+	return func(ctx context.Context, project, path string, content []byte, message string) (string, error) {
+		b, err := Open(stateDir, project)
+		if err != nil {
+			return "", err
+		}
+		at, _, err := b.Keep(ctx, path, content, message)
+		return at, err
+	}
+}
+
+func Removes(stateDir string) func(ctx context.Context, project, path, message string) error {
+	return func(ctx context.Context, project, path, message string) error {
+		b, err := Open(stateDir, project)
+		if err != nil {
+			return err
+		}
+		return b.Remove(ctx, path, message)
+	}
+}
+
 // gitID is what Git calls a file with this content.
 func gitID(content []byte) string {
 	h := sha1.New()
@@ -71,6 +108,14 @@ func gitID(content []byte) string {
 	h.Write(content)
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// needsPull is the refusal of a main branch that takes nothing without a pull request.
+type needsPull struct{ Refusal }
+
+func (e needsPull) Unwrap() error { return e.Refusal }
+
+// NeedsPull says whether an error is that refusal.
+func NeedsPull(err error) bool { return errors.As(err, new(needsPull)) }
 
 // explainKeep says for a person why a file could not be put there.
 func (b *Board) explainKeep(err error) error {
@@ -80,7 +125,7 @@ func (b *Board) explainKeep(err error) error {
 		for _, one := range []string{"protected", "rule violation", "not allowed to push", "push to this branch", "pull request"} {
 			if strings.Contains(words, one) {
 				fmt.Fprintf(os.Stderr, "board: %s: %v\n", b.at.api, err)
-				return Refusal{http.StatusUnprocessableEntity, "The main branch of this repository takes nothing without a pull request. Ask the lead to bring it in, or keep it for yourself."}
+				return needsPull{Refusal{http.StatusUnprocessableEntity, "The main branch of this repository takes nothing without a pull request. Ask the lead to bring it in, or keep it for yourself."}}
 			}
 		}
 	}
@@ -123,6 +168,18 @@ func (s *server) hubWrite(ctx context.Context, method, path string, content []by
 	}
 	err := s.ask(ctx, method, "/contents/"+inPath(path), map[string]any{"message": message, "content": base64.StdEncoding.EncodeToString(content)}, &made)
 	return link(made.Content.HTML), err
+}
+
+func (s *server) hubRemove(ctx context.Context, path, id, message string) error {
+	return s.ask(ctx, http.MethodDelete, "/contents/"+inPath(path), map[string]any{"message": message, "sha": id}, nil)
+}
+
+func (g github) remove(ctx context.Context, path, id, message string) error {
+	return g.hubRemove(ctx, path, id, message)
+}
+
+func (g gitea) remove(ctx context.Context, path, id, message string) error {
+	return g.hubRemove(ctx, path, id, message)
 }
 
 func (g github) lies(ctx context.Context, path string) (string, string, error) {
@@ -173,6 +230,14 @@ func (g gitlab) write(ctx context.Context, path string, content []byte, message 
 		"branch": branch, "encoding": "base64", "content": base64.StdEncoding.EncodeToString(content), "commit_message": message,
 	}, &made)
 	return labLink(web, branch, path), err
+}
+
+func (g gitlab) remove(ctx context.Context, path, _, message string) error {
+	branch, _, err := g.mainOf(ctx)
+	if err != nil {
+		return err
+	}
+	return g.ask(ctx, http.MethodDelete, "/repository/files/"+url.PathEscape(path), map[string]any{"branch": branch, "commit_message": message}, nil)
 }
 
 func labLink(web, branch, path string) string {

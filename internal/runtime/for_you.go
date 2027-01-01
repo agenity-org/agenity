@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 // What an agent tells the person has a kind (docs/adr/0031). The agent names it; what follows from
@@ -19,28 +20,60 @@ func (r *Runtime) ForYou() *foryou.List { return r.forYou }
 func newMessage(now time.Time) string { return fmt.Sprintf("msg-%d", now.UnixNano()) }
 
 // forWhom is whom an agent asks: whoever has written to it and waits for its answer, else the person who ordered its
-// work. When they were taken out it is the first person.
+// work. When they were taken out, or are not in its project any more, it is an owner of that. With a mark of only.go it is
+// somebody who reads what the agent says, as long as there is one.
 func (r *Runtime) forWhom(agent string) string {
 	r.mu.Lock()
-	person := ""
+	person, orders, only := "", "", (*[]string)(nil)
+	is, _ := r.standingLocked(agent)
 	if d := r.wantedLocked(agent); d != nil {
-		if person = d.spec.For; d.wish.Owes && d.wish.Of != "" {
+		if person, orders, only = d.spec.For, d.spec.For, d.only; d.wish.Owes && d.wish.Of != "" {
 			person = d.wish.With
 		}
 	}
 	r.mu.Unlock()
-	if !r.isHere(person) {
-		return ""
+	if is.id == itselfID {
+		is.Team = ""
 	}
-	return person
+	all := []string{person}
+	if only != nil {
+		all = append(append(all, orders), *only...)
+	}
+	return r.whoIn(is.Team, only, all...)
 }
 
-// AsksPerson puts a question of this agent before a person, see forWhom. The same one of its project is there once.
+// whoIn is the first of these persons who is here and in this project, else an owner of it. "" is no project, and the first person.
+// With a mark of only.go it is somebody who reads it, as long as there is one: when nobody is left who does they see that there is something.
+func (r *Runtime) whoIn(team string, only *[]string, persons ...string) string {
+	book := r.rights.Load()
+	if book != nil {
+		persons = append(slices.Clone(persons), book.Owners(team)...)
+	}
+	for _, who := range []*[]string{only, nil} {
+		for _, p := range persons {
+			if mayRead(who, p) && r.isHere(p) && (book == nil || team == "" || book.In(team, p).Has(rights.SeeProject)) {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+// AsksPerson puts a question of this agent before a person, see forWhom, or an approval or a task. The same one of its project is there once.
 func (r *Runtime) AsksPerson(from string, q foryou.Item) (foryou.Item, foryou.Was) {
-	q = r.itemFrom(from, foryou.Question, q)
+	if !foryou.Asks(q.Kind) {
+		q.Kind = foryou.Question
+	}
+	if q.Kind == foryou.Approval && len(q.Choices) < 2 { // nobody could say no
+		q.Choices = foryou.YesOrNo()
+	}
+	q = r.itemFrom(from, q.Kind, q)
+	at, _ := foryou.Goes(foryou.Happens{Kind: q.Kind, Asks: true, Here: r.IsWith(q.Person, q.By)})
+	q.Talking = at == foryou.InChat
+	q.InChat = q.Talking
 	q, was := r.forYou.Ask(q) // before the message: whoever hears of that finds the question
 	if was == foryou.New {
-		r.inbox(told{id: q.ID, from: from, person: q.Person, kind: foryou.Question, body: q.Text, heard: inFull(q)})
+		r.inbox(told{id: q.ID, from: from, person: q.Person, kind: q.Kind, body: q.Text, heard: inFull(q)})
 	}
 	return q, was
 }
@@ -52,7 +85,7 @@ func (r *Runtime) AsksInPlaceOf(lead string, all []foryou.Item) {
 	var first foryou.Item
 	var more []string
 	for _, q := range all {
-		q, was := r.forYou.Ask(r.itemFrom(lead, foryou.Question, q))
+		q, was := r.forYou.Ask(r.itemInstead(lead, foryou.Question, q))
 		switch {
 		case was != foryou.New:
 		case first.ID == "":
@@ -81,7 +114,7 @@ func (r *Runtime) TellsPerson(from string, kind foryou.Kind, i foryou.Item) fory
 	switch kind {
 	case foryou.Answer: // it is only a message
 	case foryou.Progress:
-		r.forYou.Went(i.By, i.Text, i.At)
+		r.forYou.Went(i.By, foryou.Step{Text: i.Text, At: i.At, Private: i.Private})
 	default:
 		r.forYou.Add(i)
 	}
@@ -98,16 +131,28 @@ func (r *Runtime) LastStep(agent string) foryou.Step {
 func (r *Runtime) itemFrom(from string, kind foryou.Kind, i foryou.Item) foryou.Item {
 	is, _ := r.Standing(from)
 	i.Kind, i.From, i.By, i.Team, i.At = kind, from, is.id, is.Team, time.Now()
+	i.Private = r.PrivateOf(from)
 	i.ID = cmp.Or(i.ID, newMessage(i.At)) // the files of something to look at have it before
+	i.Over = cmp.Or(i.Over, foryou.ByTool)
 	if foryou.OfOne(kind) {
 		i.Person = r.forWhom(from)
 	}
 	return i
 }
 
+// itemInstead is itemFrom for words of the daemon in the name of an agent: a mark of that one says nothing about them.
+func (r *Runtime) itemInstead(from string, kind foryou.Kind, i foryou.Item) foryou.Item {
+	i = r.itemFrom(from, kind, i)
+	i.Private = ""
+	return i
+}
+
 // inFull is a question for somebody who only hears it.
 func inFull(q foryou.Item) string {
-	text := "[question] " + q.Text
+	text := "[" + string(cmp.Or(q.Kind, foryou.Question)) + "] " + q.Text
+	for _, f := range q.Facts {
+		text += "\n" + f.Name + ": " + f.Text
+	}
 	if len(q.Choices) > 0 {
 		text += "\nThey can choose: " + strings.Join(q.Choices, " / ")
 	}
@@ -134,6 +179,7 @@ func (r *Runtime) answersToLocked(d *desired, message, person string) {
 	w := d.wish
 	w.Of, w.With = message, person
 	r.wishLocked(d, w)
+	r.forYou.Gets(message, time.Now())
 }
 
 // takesPart notes that a person has written to an agent, see sharedLocked.
@@ -181,7 +227,7 @@ func (r *Runtime) LeadFor(agent string) string {
 // speak with this agent through it. What only stands on the first page nobody reads out, unless it
 // is all that the person hears about what they wanted.
 func passesKind(kind foryou.Kind, owed bool) bool {
-	return kind == "" || kind == foryou.Question || kind == foryou.Answer || owed && kind != foryou.Progress
+	return kind == "" || foryou.Asks(kind) || kind == foryou.Answer || owed && kind != foryou.Progress
 }
 
 // TicketClosed ends the questions about a ticket: nobody needs their answer any more. It returns those that it has
@@ -218,7 +264,11 @@ func (r *Runtime) NoCheckAsks(id string) {
 
 // NobodyAsks ends the questions of agents that are gone for good.
 func (r *Runtime) NobodyAsks() {
-	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", func(i foryou.Item) bool { return i.By != "" && r.NameNow(i.By) == "" })
+	gone := func(i foryou.Item) bool { return i.By != "" && i.By != itselfID && r.NameNow(i.By) == "" }
+	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", gone)
+	for _, i := range r.forYou.EndsAll(func(i foryou.Item) bool { return i.Kind == foryou.Asked && gone(i) }, foryou.Gone, "The agent that you asked is gone.", time.Now()) {
+		r.wakeForPerson(i.Team)
+	}
 }
 
 // NoProject ends what waits for somebody in projects that are gone: their questions, what there is to look at, and the
@@ -253,8 +303,13 @@ func (r *Runtime) KnownProjects() (is func(name string) bool) {
 	return func(name string) bool { return all[name] }
 }
 
+// asked is what waits for the answer of a person to an agent. What Agenity itself has laid there it takes back itself.
+func (r *Runtime) asked() []foryou.Item {
+	return r.forYou.All(func(i foryou.Item) bool { return i.Open() && foryou.Asks(i.Kind) && i.Key == "" })
+}
+
 func (r *Runtime) endsAll(how foryou.How, why string, is func(foryou.Item) bool) (all []foryou.Item) {
-	for _, q := range r.forYou.Waiting(foryou.Question) {
+	for _, q := range r.asked() {
 		if !is(q) {
 			continue
 		}
@@ -266,13 +321,13 @@ func (r *Runtime) endsAll(how foryou.How, why string, is func(foryou.Item) bool)
 	return all
 }
 
-// askedNoMore ends the questions to somebody who was taken out, and returns them: the agents that wait have to hear it.
-func (r *Runtime) askedNoMore(person string) (all []foryou.Item) {
-	why := r.nameOfGone(person) + " is not here any more."
+// askedNoMore ends the questions of some agents to somebody who does not answer them any more, and returns them: the
+// agents that wait have to hear it.
+func (r *Runtime) askedNoMore(person, why string, of func(foryou.Item) bool) (all []foryou.Item) {
 	for _, i := range r.forYou.All(func(i foryou.Item) bool {
-		return i.Person == person && i.Open() && (i.Kind == foryou.Question || i.Kind == foryou.Look)
+		return i.Person == person && of(i) && i.Open() && (i.Acts() || i.Kind == foryou.Asked)
 	}) {
-		if i, ended := r.forYou.End(i.ID, foryou.Gone, why, time.Now()); ended && i.Kind == foryou.Question {
+		if i, ended := r.forYou.End(i.ID, foryou.Gone, why, time.Now()); ended && foryou.Asks(i.Kind) && i.Key == "" {
 			all = append(all, i)
 		}
 	}
@@ -291,7 +346,7 @@ func (r *Runtime) AnswerFound(by Caller, id, why string) (foryou.Item, error) {
 	if q, _ := r.forYou.One(id); q.Plan != "" && q.Open() {
 		return foryou.Item{}, fmt.Errorf("this one Agenity asks, and only the person answers it. It ends when you note what they said with agenity.plan_answered, or propose another plan")
 	}
-	mine := slices.DeleteFunc(r.forYou.Waiting(foryou.Question), func(q foryou.Item) bool {
+	mine := slices.DeleteFunc(r.asked(), func(q foryou.Item) bool {
 		if q.Plan != "" {
 			return true
 		}

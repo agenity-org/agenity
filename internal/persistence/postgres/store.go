@@ -8,8 +8,14 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/automationdb"
 	"github.com/agenity-org/agenity/internal/persistence/conversations"
+	"github.com/agenity-org/agenity/internal/persistence/historydb"
+	"github.com/agenity-org/agenity/internal/persistence/inboxdb"
+	"github.com/agenity-org/agenity/internal/persistence/librarydb"
 	"github.com/agenity-org/agenity/internal/persistence/memorydb"
 	"github.com/agenity-org/agenity/internal/persistence/migrate"
+	"github.com/agenity-org/agenity/internal/persistence/plandb"
+	"github.com/agenity-org/agenity/internal/persistence/projectdb"
+	"github.com/agenity-org/agenity/internal/persistence/sourcesdb"
 )
 
 // Store implements persistence.Store backed by a single *sql.DB
@@ -39,9 +45,15 @@ type Store struct {
 	channels    *ChannelRepository
 	desired     *DesiredAgentRepository
 	ledger      *LedgerRepository
+	projects    *projectdb.DB
 	memory      *memorydb.DB
 	talks       *conversations.Repository
 	automations *automationdb.DB
+	plans       *plandb.DB
+	inbox       *inboxdb.DB
+	library     *librarydb.DB
+	sources     *sourcesdb.DB
+	history     *historydb.DB
 }
 
 // NewStore opens a PostgreSQL DSN, runs migrations, and returns a
@@ -81,9 +93,15 @@ func NewStoreFromDB(db *sql.DB) *Store {
 		channels:    NewChannelRepository(db),
 		desired:     NewDesiredAgentRepository(db),
 		ledger:      NewLedgerRepository(db),
+		projects:    projectdb.New(db),
 		memory:      memorydb.Postgres(db),
 		talks:       conversations.New(db),
 		automations: automationdb.New(db),
+		plans:       plandb.New(db),
+		inbox:       inboxdb.New(db),
+		library:     librarydb.New(db),
+		history:     historydb.Postgres(db),
+		sources:     sourcesdb.New(db, ""),
 	}
 }
 
@@ -121,6 +139,12 @@ func (s *Store) DesiredAgents() persistence.DesiredAgentRepository {
 
 func (s *Store) Ledger() persistence.LedgerRepository { return s.ledger }
 
-func (s *Store) Memory() persistence.MemoryRepository              { return s.memory }
-func (s *Store) Conversations() persistence.ConversationRepository { return s.talks }
-func (s *Store) Automations() persistence.AutomationRepository     { return s.automations }
+func (s *Store) Memory() persistence.MemoryRepository               { return s.memory }
+func (s *Store) Conversations() persistence.ConversationRepository  { return s.talks }
+func (s *Store) Automations() persistence.AutomationRepository      { return s.automations }
+func (s *Store) Plans() persistence.PlanRepository                  { return s.plans }
+func (s *Store) Sources() persistence.SourceRepository              { return s.sources }
+func (s *Store) ProjectPeople() persistence.ProjectPeopleRepository { return s.projects }
+func (s *Store) Inbox() persistence.InboxRepository                 { return s.inbox }
+func (s *Store) Library() persistence.LibraryRepository             { return s.library }
+func (s *Store) History() persistence.HistoryRepository             { return s.history }

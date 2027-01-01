@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/artifacts"
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/colleague"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // agentsOfOthers runs them on an agent that belongs to others, over A2A.
@@ -19,6 +22,8 @@ type agentsOfOthers struct {
 	client *http.Client
 	key    func(automation string) string // that opens the agent of an automation, "" when there is none
 	each   time.Duration                  // the first wait between two looks
+	// keeps puts what such an agent has made for a run into the library of the project, and returns what became of it, in words.
+	keeps func(ctx context.Context, j automations.Job, from string, made []colleague.Made) []string
 }
 
 // asksAnother is a task there.
@@ -45,10 +50,11 @@ func (w *asksAnother) Used() (int64, float64) { return 0, 0 }
 
 func (w *asksAnother) End() {}
 
-func (w *asksAnother) Ask(ctx context.Context, text string) (words string, err error) {
+func (w *asksAnother) Ask(ctx context.Context, text string) (_ string, err error) {
+	var is colleague.Answer
 	id := w.job.Run.Task
 	if id == "" { // else Agenity has ended while it worked there, and it goes on
-		if id, words, err = w.agent.Send(ctx, w.job.Run.ID, w.job.Briefing+"\n\n"+text); err != nil {
+		if id, is, err = w.agent.Send(ctx, w.job.Run.ID, w.job.Briefing+"\n\n"+text); err != nil {
 			return "", err
 		}
 	}
@@ -57,12 +63,44 @@ func (w *asksAnother) Ask(ctx context.Context, text string) (words string, err e
 			fmt.Fprintf(os.Stderr, "[automations] the task %s of a run could not be noted\n", id)
 		}
 		w.job.Did("gave it the task " + id)
-		if words, err = w.agent.Waits(ctx, id, w.each); err != nil {
+		if is, err = w.agent.Waits(ctx, id, w.each); err != nil {
 			w.leaves(ctx, id)
 			return "", err
 		}
 	}
-	return words, w.job.Report(automations.InWords(w.job.Automation, words))
+	if w.keeps != nil && len(is.Made) > 0 {
+		all := w.keeps(ctx, w.job, cmp.Or(w.job.Automation.On.Agent.Name, w.agent.Name), is.Made)
+		for _, became := range all {
+			w.job.Did(became)
+		}
+		is.Words = cmp.Or(is.Words, "It "+strings.Join(all, ". It ")+".")
+	}
+	return is.Words, w.job.Report(automations.InWords(w.job.Automation, is.Words))
+}
+
+// intoTheLibrary is the way of what agents of others make into the library of the project.
+func intoTheLibrary(rt *runtime.Runtime) func(ctx context.Context, j automations.Job, from string, made []colleague.Made) []string {
+	return func(ctx context.Context, j automations.Job, from string, made []colleague.Made) (became []string) {
+		for _, m := range made {
+			for _, name := range m.Elsewhere {
+				became = append(became, "left “"+name+"” at another address, and nobody has fetched it")
+			}
+			if len(m.Files) == 0 {
+				continue
+			}
+			b := runtime.Brought{Repo: j.Automation.Project, Person: j.Automation.Owner, By: "a2a-" + j.Automation.ID, From: from, Program: "a2a", How: artifacts.ByA2A, Title: m.Title, Says: m.Says}
+			for _, f := range m.Files {
+				b.Files = append(b.Files, artifacts.Incoming(f))
+			}
+			switch is, _, err := rt.Brings(ctx, b); {
+			case err != nil:
+				became = append(became, "made “"+cmp.Or(m.Title, m.Files[0].Name)+"”, and that is not in the Library: "+err.Error())
+			case is.ID != "":
+				became = append(became, "put “"+is.Title+"” into the Library")
+			}
+		}
+		return became
+	}
 }
 
 // leaves stops the task there, unless it is only Agenity that ends: then it goes on, and the next start asks for it.

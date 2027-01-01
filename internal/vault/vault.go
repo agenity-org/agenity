@@ -60,9 +60,17 @@ var KnownProviders = map[string]ProviderMeta{
 		DefaultEnv:  "GITEA_TOKEN",
 		Description: "Gitea personal access token",
 	},
+	"document-source": {
+		Label:       "Documents that lie elsewhere",
+		Description: "The key with which a sign-in at OneDrive or SharePoint is renewed. No agent gets it, see internal/sources",
+	},
 	"voice-service": {
 		Label:       "Your own voice service",
-		Description: "The key of the service that listens and speaks for you, see Voice under More",
+		Description: "The key of the service that listens and speaks for you, see Voice behind your picture",
+	},
+	StepKey: {
+		Label:       "Key of a step",
+		Description: "Only the program of a step gets it, and never an agent (docs/adr/0059)",
 	},
 	"custom": {
 		Label:       "Custom env var",
@@ -233,6 +241,25 @@ func (v *Vault) SetFor(id, provider, label, envVar, plaintext string, note func(
 	return newID, nil
 }
 
+// ErrGone says that what was to be replaced is not there any more.
+var ErrGone = errors.New("the credential is not there any more")
+
+// Replace gives one that is there another value. It never makes a new one: whoever has destroyed a key meanwhile has destroyed it.
+func (v *Vault) Replace(id, plaintext string) error {
+	ciphertext, err := v.encrypt(plaintext)
+	if err != nil {
+		return fmt.Errorf("encrypt: %w", err)
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	i := slices.IndexFunc(v.creds, func(c Cred) bool { return c.ID == id })
+	if i < 0 {
+		return ErrGone
+	}
+	v.creds[i].Cipher, v.creds[i].UpdatedAt = ciphertext, time.Now().UTC()
+	return v.save()
+}
+
 // Delete removes a credential by ID.
 func (v *Vault) Delete(id string) error {
 	v.mu.Lock()
@@ -257,6 +284,24 @@ func (v *Vault) GetValue(id string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("credential %s not found", id)
+}
+
+// StepKey is the kind of the keys that only the program of a step gets.
+const StepKey = "step-key"
+
+// IsStepKey says whether this is one of them.
+func (v *Vault) IsStepKey(id string) bool {
+	return slices.ContainsFunc(v.ListByProvider(StepKey), func(c CredMeta) bool { return c.ID == id })
+}
+
+// Holds says whether the vault at path has something of a kind, also while it is not open. Where nobody can tell, it has.
+func Holds(path, provider string) bool {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	var f vaultFile
+	return err != nil || json.Unmarshal(b, &f) != nil || slices.ContainsFunc(f.Creds, func(c Cred) bool { return c.Provider == provider })
 }
 
 // ListByProvider returns all credential metadata for one provider, in

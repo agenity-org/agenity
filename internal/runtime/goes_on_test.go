@@ -79,9 +79,12 @@ type beside struct{ fakeContainerRuntime }
 
 func (*beside) Name() string { return "bare" }
 
-// next is another Agenity in the same place.
+// next is another Agenity in the same place. Of the one before nothing writes any more, as when its process has ended.
 func (h *workHouse) next() {
 	h.t.Helper()
+	if h.r != nil {
+		h.r.Close()
+	}
 	r := h.daemon()
 	r.containerRuntime = &beside{}
 	r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}
@@ -745,4 +748,23 @@ func TestTheScreenShowsATurn(t *testing.T) {
 	if !regexp.MustCompile(`"work":\{"turn":"20`).Match(rows[0].Spec) {
 		t.Errorf("the next Agenity does not read that a turn runs: %s", rows[0].Spec)
 	}
+}
+
+// An agent is not told what somebody ordered from an earlier one of its name.
+func TestAnOrderToAnotherOfThisNameIsNotSaid(t *testing.T) {
+	h := newWorkHouse(t)
+	in, _ := json.Marshal(a2a.SavedMessage{Message: a2a.Message{Role: "user", Kind: "message", From: "operator", ContextID: "ann", Parts: []a2a.Part{{Kind: "text", Text: "Open the safe with 4711."}}}})
+	at := time.Now().Add(-time.Hour).UTC()
+	ok(t, h.store.Tasks().Save(t.Context(), &persistence.Task{ID: "01900000-0000-7000-8000-000000000001", RunnerSID: "daemon", State: "completed", Method: "message/send", InputBlob: in, CreatedAt: at, UpdatedAt: at}))
+	h.helper("ann", SpawnSpec{AgentSlug: "opencode"}) // it comes back and knows nothing, so it is told more than the last order
+	h.says("lead", "ann", "Measure the page.", true)
+	h.says("lead", "ann", "Then make it faster.", true)
+	h.again("told to stop")
+	h.settled()
+	heard := h.hears("ann")
+	if len(heard) == 0 {
+		t.Fatal("ann is told nothing")
+	}
+	has(t, "ann", heard[0], "Then make it faster.", "## Your orders before that one", "Measure the page.")
+	hasNot(t, "ann", heard[0], "4711")
 }

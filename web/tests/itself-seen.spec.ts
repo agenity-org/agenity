@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { inPane, restsAt, show } from './page';
+import { content, inPane, restsAt, show } from './page';
 
 let api: StandIn;
 let typed: string[]; // what arrived in its terminal
@@ -191,7 +191,7 @@ test('from Claude to GPT and to Kimi: each subscription brings its program', asy
   expect(api.itselfChosen).toEqual([{ program: 'codex', model: 'gpt-6.3-astra' }, { program: 'opencode', model: 'kimi-plan/k3.1-pro' }]);
   await work(page).getByRole('button', { name: 'Change the model' }).click();
   await expect(question(page).getByRole('radio')).toHaveCount(8);
-  await expect(question(page)).toContainText('To have more to choose from, connect another subscription, or a source of models that cost per use, under More, Accounts.');
+  await expect(question(page)).toContainText('To have more to choose from, connect another subscription under your picture, or a source of models that cost per use under Connectors.');
   await page.setViewportSize({ width: 390, height: 844 });
   const box = await restsAt(question(page));
   expect(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, 'it fits the screen of a phone').toBe(true);
@@ -212,7 +212,7 @@ test('on a model that costs per use there is no program: what it does stands the
     { at, kind: 'says', text: 'The shop is half done.' },
   ];
   await question(page).getByRole('button', { name: 'Use this model' }).click();
-  expect(api.itselfChosen).toEqual([{ model: 'openrouter/moonshotai/kimi-k2.6' }]);
+  await expect.poll(() => api.itselfChosen).toEqual([{ model: 'openrouter/moonshotai/kimi-k2.6' }]);
   await card(page).click();
   const log = page.getByRole('log', { name: 'What Agenity does' });
   await expect(log).toContainText('It saysThe shop is half done.');
@@ -233,12 +233,12 @@ test('without any other agent its terminal is one click away too, and so is the 
   api.sessions = [];
   await page.goto(api.url + '/app/#/team');
   await expect(card(page)).toBeVisible();
-  await expect(page.getByTestId('ws-start')).toBeVisible();
+  await expect(content(page).getByRole('button', { name: 'New work' })).toBeVisible();
   await card(page).getByRole('link').first().click();
   await expect(work(page)).toContainText('I am Agenity');
   await page.locator('#content').getByRole('link', { name: 'Team', exact: true }).click();
   await expect(work(page)).toHaveCount(0);
-  await expect(page.getByTestId('ws-start')).toBeVisible();
+  await expect(content(page).getByRole('heading', { name: 'There is no project yet' })).toBeVisible();
   // When it is not here any more, nobody looks for it.
   api.itself = null;
   await expect(card(page)).toHaveCount(0);

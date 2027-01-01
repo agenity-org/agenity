@@ -43,9 +43,10 @@ func (r *Runtime) cloneDeep(dir, repo, branch string, account boundAccount, dept
 		user, password = login.pair()
 	}
 	address := dotGit(repo)
+	r.isMade(cloneKey(dir))
 	err := cloneInto(dir, 0o755, func(fresh string) error {
 		args := slices.DeleteFunc([]string{"clone", "--progress", depth, "--no-single-branch", "--", address, fresh}, func(arg string) bool { return arg == "" })
-		if err := gitFrom(address, user, password, fresh, 0, args...); err != nil || branch == "" {
+		if err := gitWith(address, user, password, fresh, 0, args...).withoutTheirs(r.forOthers(address, "")).at(address, password); err != nil || branch == "" {
 			return err
 		}
 		there := "origin/" + branch

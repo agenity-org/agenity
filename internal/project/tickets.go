@@ -248,7 +248,7 @@ func (p *Projects) give(ctx context.Context, l *led, id string, number int) (any
 	default:
 		c.State, c.Title, c.Hours, c.Heard = has, oneLine(issue.Title, 200), hoursOf(issue.Text), time.Now().UTC()
 		l.In.newsOf(c.Name, "“%s” has taken ticket #%d.", c.Name, number)
-		p.recordLocked("project_ticket", c.Name, "%s has taken ticket #%d of the project “%s”", c.Name, number, l.Name)
+		p.recordLocked(l.Team, "project_ticket", c.Name, "%s has taken ticket #%d of the project “%s”", c.Name, number, l.Name)
 	}
 	if kept := p.keepLedLocked(l); kept != nil {
 		return nil, kept
@@ -515,7 +515,7 @@ func (p *Projects) Accept(ctx context.Context, w Writer, project string, number 
 	delete(l.now.later, number)
 	who.tell(Step{Do: accepted, Number: number, Pull: c.Pull})
 	l.sayLocked(w, who, text)
-	p.recordLocked("project_ticket", cmp.Or(w.Agent, "operator"), "the work of %s for ticket #%d was merged in the project “%s”", is.Name, number, l.Name)
+	p.recordLocked(l.Team, "project_ticket", cmp.Or(w.Agent, "operator"), "the work of %s for ticket #%d was merged in the project “%s”", is.Name, number, l.Name)
 	return p.keepLedLocked(l)
 }
 

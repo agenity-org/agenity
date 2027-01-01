@@ -1,10 +1,11 @@
 <!--
   Library: what a project knows, and where it stands (docs/adr/0036). One asks in words and gets the places in the texts,
-  tickets and commits that speak of it, never a sentence without its source. Below it, how things belong together, and
-  from where all this comes.
+  tickets and commits that speak of it, never a sentence without its source. How things belong together and from where all
+  this comes are parts of their own; an answer has the map of what it found under it.
 
   A frame places it; it takes the width that it gets. What it shows is in three words, for an address of the page:
     team       the project
+    part       files, relations or sources
     question   what was asked, to bind
     center     the thing in the middle of the map, to bind: its address
     opened     the source that lies open, to bind: its address, with the place in it
@@ -12,6 +13,10 @@
 <script>
   import { untrack } from 'svelte';
   import Belongs from './Belongs.svelte';
+  import Scans from './Scans.svelte';
+  import Elsewhere from './Elsewhere.svelte';
+  import Files from './Files.svelte';
+  import Stores from './Stores.svelte';
   import Source from './Source.svelte';
   import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
@@ -29,11 +34,11 @@
   import { still } from '../../lib/still.js';
   import { lang, say, w } from '../../words/index.js';
 
-  let { team, question = $bindable(''), center = $bindable(''), opened = $bindable('') } = $props();
+  let { team, part = 'files', question = $bindable(''), center = $bindable(''), opened = $bindable('') } = $props();
   const t = w.library, FEW = 6, MANY = 20;
 
   // What there is. Again every minute and when somebody comes back to the page, and every few seconds while something is still to come: the Git server starts, a
-  // source is read for the first time, or it could not be read.
+  // source is read for the first time, or it could not be read, or scans are.
   let has = $state(null), trouble = $state(''), now = $state(Date.now());
   async function read() {
     const of = team;
@@ -49,13 +54,13 @@
     read();
   });
   $effect(() => onBack(read));
-  $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, early ? 2000 : fails || trouble ? 10_000 : 60_000); return () => clearInterval(again); });
+  $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, early || has?.scans?.fetches ? 2000 : fails || trouble || has?.scans?.waiting ? 10_000 : 60_000); return () => clearInterval(again); });
   $effect(() => { const back = () => { if (!document.hidden) read(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); });
-  async function tries() {
-    const of = team, answer = await ask(about(of, 'read'), 'POST').catch((e) => { if (of === team) trouble = e.message; });
-    if (!answer || of !== team) return;
-    await still(root, SEEN, () => { has = answer; trouble = ''; now = Date.now(); });
+  async function takes(part) {
+    const of = team, answer = await ask(about(of, part), 'POST');
+    if (of === team) await still(root, SEEN, () => { has = answer; trouble = ''; now = Date.now(); });
   }
+  const tries = () => { const of = team; return takes('read').catch((e) => { if (of === team) trouble = e.message; }); };
 
   // The answer to the question. A slow one that comes after the next question is not shown any more.
   let answer = $state(null), refused = $state(''), most = $state(FEW), near = $state(false), turn = 0;
@@ -74,8 +79,8 @@
   });
   // An answer belongs to what had been read when it was given. When a source was read again, the open question is asked
   // again. One that changes nothing is not noticed, and one that fails leaves the answer that is there.
-  const says = (a) => JSON.stringify([a.results.map((h) => [h.id, h.state, h.text]), a.unknown, a.near?.map((h) => h.id)]);
-  const stands = $derived(has ? JSON.stringify([early, has.sources.map((s) => [s.source, s.read, s.said])]) : '');
+  const says = (a) => JSON.stringify([a.results.map((h) => [h.id, h.state, h.text]), a.unknown, a.near?.map((h) => h.id), a.meant?.map((h) => h.id)]);
+  const stands = $derived(has ? JSON.stringify([early, has.sources.map((s) => [s.source, s.read, s.said]), has.scans?.waiting]) : '');
   let given = '';
   $effect(() => {
     if (stands && given && stands !== given) untrack(findAgain);
@@ -92,6 +97,9 @@
     await still(root, SEEN, () => { answer = found; refused = ''; now = Date.now(); other ||= isOther; });
   }
   let text = $state('');
+  // What was not looked through. A database that only helps and does not answer leaves nothing out of it.
+  const helps = (s) => s.source === 'meaning' || s.source === 'relations';
+  const missing = $derived((answer?.not_asked || []).filter((s) => !helps(s)));
   const found = $derived(bySource(answer?.results || []));
   const soon = $derived(early && !!question.trim() && !refused && !!answer && !found.length); // nothing yet, and not all was read
   // The map shows where the person went; else what answers the question, and without one what most others speak of.
@@ -142,7 +150,7 @@
     <Trouble title={t.failedAll} why={trouble} onagain={read} />
   {:else}
     {#if has}<AsOf of={about(team)} at={cameAt(about(team))} />{/if}
-    <SayBox bind:value={text} label={t.ask} placeholder={t.placeholder} onsend={asks} testid="library" />
+    {#if part === 'files'}<SayBox bind:value={text} label={t.ask} placeholder={t.placeholder} onsend={asks} testid="library" />{/if}
 
     {#if question.trim()}
       <section class="answer" aria-live={quiet ? 'off' : 'polite'} data-testid="library-answer">
@@ -156,11 +164,17 @@
             {#if found.length >= most && most < MANY}<Button onclick={() => find(question.trim(), (most = MANY))}>{t.more}</Button>{/if}
           {:else if soon}<Empty title={t.soon}>{has.starts ? t.soonStarts : t.soonReads}</Empty>
           {:else}
-            <Empty title={answer.not_asked?.length ? t.nothingInRest : t.nothing} action={answer.near?.length && !near ? comesNear : undefined}>{answer.not_asked?.length ? t.nothingInRestWhy : answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty>
+            <Empty title={missing.length ? t.nothingInRest : t.nothing} action={answer.near?.length && !near ? comesNear : undefined}>{missing.length ? t.nothingInRestWhy : answer.unknown?.length ? t.unknown(answer.unknown) : t.nothingWhy}</Empty>
             {#if near}<h3>{t.nearIs}</h3>{@render hits(bySource(answer.near), t.nearIs)}{/if}
           {/if}
-          {#if !early && answer.not_asked?.length}
-            {#each answer.not_asked as s (s.source)}<p class="silent">{t.notAsked(s.source, s.why)}</p>{/each}
+          {#if answer.meant?.length}
+            <h3>{t.meant}</h3>
+            <p class="how">{t.meantHow}</p>
+            {@render hits(bySource(answer.meant), t.meant)}
+          {/if}
+          {#each (answer.not_asked || []).filter(helps) as s (s.source)}<p class="silent">{s.why}</p>{/each}
+          {#if !early && missing.length}
+            {#each missing as s (s.source)}<p class="silent">{t.notAsked(s.source, s.why)}</p>{/each}
             {@render again()}
           {/if}
         {/if}
@@ -173,34 +187,39 @@
     {:else if !something}<section><Empty title={t.first}>{t.firstWhy}</Empty></section>
     {/if}
     {#if something}
-      {#if !question.trim() && has.newest.length}
-        <section>
-          <h2>{t.newest}</h2>
-          <Rows>{#each has.newest as d (d.id)}<Row title={d.title} more={when(d.when, now, lang)} onclick={() => (opened = d.id)} />{/each}</Rows>
-        </section>
-      {/if}
-      {#if middle}
+      {#if part === 'relations' && !middle}<section><Empty title={w.artifacts.relationsNone}>{w.artifacts.relationsNoneWhy}</Empty></section>{/if}
+      {#if middle && (part === 'relations' || question.trim())}
         <section bind:this={map} class="map">
           <h2>{t.together}</h2>
           <p class="how">{t.togetherHow}</p>
           <Belongs {team} id={middle} ongo={(id) => (center = id)} onopen={(id) => (opened = id)} />
         </section>
       {/if}
-      <section>
+      {#if part === 'files' && !question.trim()}
+        {#if fails}<section>{#each has.sources.filter((s) => s.said && !helps(s)) as s (s.source)}<p class="silent">{t.notAsked(s.source, s.said)}</p>{/each}{@render again()}</section>{/if}
+        <Files {team} {stands} onopen={(id) => (opened = id)} />
+      {/if}
+    {/if}
+    {#if part === 'sources' && something}
+      <section data-testid="library-sources">
         <h2>{t.sources}</h2>
         <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')}>{#if unread(s).length}<p class="silent">{t.unread(unread(s).map((k) => [k, s.count[k], say(s.count[k])]))}</p>{/if}</Row>{/each}</Rows>
-        {#if fails && !question.trim()}{@render again()}{/if}
+        {#if fails}{@render again()}{/if}
       </section>
+      {#if has.scans?.waiting}<section><h2>{t.scans.title}</h2><Scans scans={has.scans} onfetch={() => takes('scans')} /></section>{/if}
     {/if}
+    {#if part === 'sources' && has && !has.starts}<Elsewhere {team} onnews={read} />{/if}
+    {#if part === 'sources' && something && !has.starts}<Stores {team} />{/if}
   {/if}
 </div>
 
 {#if opened}<Source {team} id={opened} repo={has?.repo} onclose={() => (opened = '')} ongo={(id) => (opened = id)} onbelongs={shows} onmessage={(chat, id) => { wanted = { chat, id }; opened = ''; }} />{/if}
 
 <style>
-  .library { width: 100%; max-width: 45rem; padding: var(--s4) var(--side, var(--size-side)) var(--s6); color: var(--ink); }
+  .library { width: 100%; max-width: 45rem; color: var(--ink); }
   .library:focus { outline: 0; } /* it only holds the place of the keyboard */
   section { margin-top: var(--s5); }
+  section:first-child { margin-top: 0; }
   .answer h2 { overflow-wrap: anywhere; }
   .answer h3 { margin-top: var(--s4); }
   .answer > :global(* + *) { margin-top: var(--s3); }
@@ -212,6 +231,7 @@
   .name { min-height: var(--size-tap); padding: 10px 0 var(--s1); }
   .name small, .text small { display: block; font-size: var(--small); color: var(--soft); }
   .text { padding: var(--s1) 0; color: var(--ink); }
+  .text small, .text span, .why q { unicode-bidi: plaintext; } /* an Arabic clause begins at the right, also on an English page */
   .text span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; white-space: pre-line; }
   @media (hover: hover) { .name:hover b, .to:hover { text-decoration: underline; text-underline-offset: 3px; } .text:hover { background: var(--tint); box-shadow: 0 0 0 var(--s1) var(--tint); } }
   mark { background: var(--sun-wash); color: inherit; font-weight: var(--w-strong); }

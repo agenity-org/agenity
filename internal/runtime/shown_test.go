@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/artifacts"
 	"github.com/agenity-org/agenity/internal/foryou"
 )
 
@@ -49,7 +50,7 @@ func TestWhatAnAgentShowsIsOnlyFromItsRepository(t *testing.T) {
 		{"mine", "key", ""},
 		{"mine", "$(echo a.txt)", ""},
 	} {
-		i, not, err := r.Shows(t.Context(), c.who, []string{c.path})
+		i, not, err := r.Shows(t.Context(), c.who, "Look.", 0, []string{c.path})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -79,17 +80,17 @@ func TestTooMuchIsNotShown(t *testing.T) {
 	write(t, filepath.Join(dir, "empty.txt"), "")
 	big := filepath.Join(dir, "big.bin")
 	write(t, big, "b")
-	if err := os.Truncate(big, mostShownOne+1); err != nil {
+	if err := os.Truncate(big, artifacts.MostOne+1); err != nil {
 		t.Fatal(err)
 	}
 	for n := range 4 {
 		name := filepath.Join(dir, fmt.Sprintf("ten%d.bin", n))
 		write(t, name, "t")
-		if err := os.Truncate(name, mostShownOne); err != nil {
+		if err := os.Truncate(name, artifacts.MostOne); err != nil {
 			t.Fatal(err)
 		}
 	}
-	i, not, err := r.Shows(t.Context(), "mine", []string{"big.bin", "a.txt", "ten0.bin", "ten1.bin", "ten2.bin", "ten3.bin", "empty.txt"})
+	i, not, err := r.Shows(t.Context(), "mine", "Look.", 0, []string{"big.bin", "a.txt", "ten0.bin", "ten1.bin", "ten2.bin", "ten3.bin", "empty.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,11 +112,11 @@ func TestTooMuchIsNotShown(t *testing.T) {
 		t.Errorf("%d files lie there, %v", len(there), err)
 	}
 
-	many := slices.Repeat([]string{"a.txt"}, mostShown+3)
-	if i, not, err = r.Shows(t.Context(), "mine", many); err != nil || len(i.Files) != mostShown || len(not) != 1 || !strings.Contains(not[0], "at most 12 files") {
+	many := slices.Repeat([]string{"a.txt"}, artifacts.MostFiles+3)
+	if i, not, err = r.Shows(t.Context(), "mine", "Look.", 0, many); err != nil || len(i.Files) != artifacts.MostFiles || len(not) != 1 || !strings.Contains(not[0], "at most 12 files") {
 		t.Errorf("%d files, %q, %v", len(i.Files), not, err)
 	}
-	if _, not, _ = r.Shows(t.Context(), "nobody", []string{"a.txt"}); len(not) != 1 {
+	if _, not, _ = r.Shows(t.Context(), "nobody", "Look.", 0, []string{"a.txt"}); len(not) != 1 {
 		t.Errorf("an agent that is not there: %q", not)
 	}
 }

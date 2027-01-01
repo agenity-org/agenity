@@ -10,13 +10,14 @@ export const chatAddress = (name, what) => `${API}/${encodeURIComponent(name)}/$
  *  `more`: its own ID, who writes it, and what they had in front of them then. */
 export const asMessage = (body, answers, more = {}) => JSON.stringify({ body, answers, zone: -new Date().getTimezoneOffset(), place: inFront(), ...more });
 
-let all = $state.raw(null), git = $state(''), talks = $state(0), asks4 = $state(0), looks = $state(0);
+// How much stands in the Inbox (docs/adr/0065), as the daemon has counted it: { open, asked, home, bell, kinds, projects, newest }.
+const NONE = { open: 0, asked: 0, home: 0, bell: 0, kinds: {}, projects: {} };
+let all = $state.raw(null), git = $state(''), talks = $state(0), counts = $state.raw(NONE);
 /** One for each agent, the newest first. null before the first answer. */
 export const chats = () => all;
-/** How many questions wait for the person. It is the one red number: on the page, the phone and the icon. */
-export const forYou = () => asks4;
-/** How much there is to look at. */
-export const toLookAt = () => looks;
+export const inbox = () => counts;
+/** How much waits for the person. It is the one red number: on the page, the phone and the icon. */
+export const forYou = () => counts.open;
 export const unread = () => (all || []).reduce((n, c) => n + c.unread, 0);
 export const chatOf = (name) => (all || []).find((c) => c.name === name);
 /** The agent stands still until whoever looks at the page signs in again or pays. Of several people it is the one who has connected the subscription, so only
@@ -62,7 +63,7 @@ export const page = { showsChat: (_name) => {}, showsWork: (_work) => {}, showsR
 export const fullTitle = (c) => (c.lead ? (c.team ? `the lead of ${c.team}` : "your lead") : c.name);
 
 /** The person has signed out: the next one in this browser can be somebody else. */
-export const forgetChats = () => { all = null; git = ''; talks = 0; asks4 = 0; looks = 0; };
+export const forgetChats = () => { all = null; git = ''; talks = 0; counts = NONE; };
 
 const heard = new Set(), hasty = new Set();
 /** Calls it whenever something may be new. Returns what ends that. soon: before the list is read. */
@@ -88,7 +89,7 @@ export async function loadChats() {
       last = Date.now();
       const r = await fetch(API).catch(() => null);
       const got = r?.ok ? await r.json().catch(() => null) : null;
-      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; asks4 = got.for_you || 0; looks = got.to_look_at || 0; }
+      if (got?.chats) { all = got.chats; git = got.git || ''; talks = got.talks || 0; counts = got.inbox ?? NONE; }
       for (const call of heard) call();
     } while (again);
   } finally { asks = false; }
@@ -111,9 +112,17 @@ let shows = $state((() => { try { return sessionStorage.getItem(OPEN) === "1"; }
 export const showsOne = () => shows;
 /** Opens the one with this agent. Without a name a phone goes back to the list. */
 export function choose(name = "") {
+  looked = "";
   if (name) open = name;
   shows = !!name;
   try { if (name) localStorage.setItem(OPEN, name); sessionStorage.setItem(OPEN, name ? "1" : ""); } catch {}
+}
+// The agent whose page lies open: what one says at the bottom is for it. Whoever closes the page speaks with the same one as before, unless they wrote to it.
+let looked = $state("");
+/** Says that the page of this agent lies open, until the returned function is called. */
+export function looksAt(name) {
+  looked = name;
+  return () => { if (looked === name) looked = ""; };
 }
 // The project with which the conversation went last. A reload is no way to another one.
 const WITH = "ws-chat-with";
@@ -125,7 +134,7 @@ let withIt = (() => { try { return localStorage.getItem(WITH) || ""; } catch { r
  *  one that the person opens while the page is about this project. What they began to write waits where they wrote it. */
 export function goesWith(project) {
   if (!all || project === withIt) return;
-  const now = nowTalking(), its = project && byProject(all).find((p) => p.team === project)?.of[0];
+  const now = stands(), its = project && byProject(all).find((p) => p.team === project)?.of[0];
   if (project && !its) {
     if (empty !== project && now && !now.itself) open = itself()?.name || NOBODY;
     empty = project;
@@ -139,7 +148,8 @@ export function goesWith(project) {
   try { localStorage.setItem(OPEN, open); } catch {}
 }
 /** The one that a page shows which has room for it: the last one, else Agenity itself, else a lead. null while there is nobody to speak with. */
-export function nowTalking() {
+export const nowTalking = () => (looked && chatOf(looked)) || stands();
+function stands() {
   const list = all || [], above = list.find((c) => c.itself);
   if (open === NOBODY) return null;
   return list.find((c) => c.name === open) || (above && above.state !== "off" && above) || byProject(list)[0]?.of[0] || above || null;

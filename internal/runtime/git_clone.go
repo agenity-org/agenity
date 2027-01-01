@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -138,6 +139,21 @@ func (g gitRun) run() (string, error) {
 		err = context.Cause(ctx)
 	}
 	return said.plain(), err
+}
+
+// withoutTheirs lets git speak to a server over http and https alone, and without what the person whose computer this is has set
+// up for it at home: other addresses, logins, the keys of ssh. What is set for all, in the environment and for the whole computer, counts.
+func (g gitRun) withoutTheirs(others bool) gitRun {
+	if others {
+		g.env = append(slices.Clone(g.env), "GIT_ALLOW_PROTOCOL=http:https", "GIT_CONFIG_GLOBAL="+os.DevNull, "HOME="+os.DevNull)
+	}
+	return g
+}
+
+// forOthers says whether git works in a repository for others than the person whose computer this is: for who asks, or because
+// that person has never had work begun there.
+func (r *Runtime) forOthers(address, person string) bool {
+	return r.rights.Load() != nil && (person != "" || !slices.Contains(begunBy(r.stateDir, repoKey(address)), ""))
 }
 
 // sizeOf is the size of all files in a folder that changes meanwhile.
@@ -272,17 +288,17 @@ func cloneRefusal(address string, err error) error {
 	return gitRefusal(address, err.Error(), err, false)
 }
 
-// RepositoryAccess says with which connected account a repository can be had whose address a person
+// RepositoryAccess says with which connected account a person can have a repository whose address they
 // gave. It is none when everybody may read the repository and no account of its server does. The
 // account goes into the clone, and so to the agents there. So this is never the login of the built-in
 // Git server; what the daemon itself does there goes with withAccount.
-func (r *Runtime) RepositoryAccess(address string) (*GitProvider, error) {
-	accounts, err := r.Accounts(address)
+func (r *Runtime) RepositoryAccess(address, person string) (*GitProvider, error) {
+	accounts, err := r.Accounts(address, person)
 	if err != nil {
 		return nil, err
 	}
 	return r.whoMay(accounts, address, func(user, password string) error {
-		return gitFrom(address, user, password, "", gitReply, "ls-remote", "--", address, "HEAD")
+		return gitWith(address, user, password, "", gitReply, "ls-remote", "--", address, "HEAD").withoutTheirs(r.forOthers(address, person)).at(address, password)
 	})
 }
 

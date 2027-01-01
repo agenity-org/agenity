@@ -89,6 +89,8 @@ func TestAMessageIsHandedOn(t *testing.T) {
 			func(t *talk) { t.st.How = "resume"; t.afterCut(nil) }, "m1*=began", "", "turn:m1"},
 		"it cannot say it again, and was at work": {atPoint(&turn{ID: "m1", Took: true, Shown: true}, one("m1", began)),
 			func(t *talk) { t.st.How = "resume"; t.afterCut(nil) }, "", "turn.ended", ""},
+		"the conversation that came along ends before it, and it was at work": {atPoint(&turn{ID: "m1", Took: true, Shown: true}, one("m1", began), one("m2", waits)),
+			func(t *talk) { t.afterCut(&replay{}) }, "m2=", "turn.ended", ""},
 		"it has forgotten the conversation": {atPoint(&turn{ID: "m1", Took: true, Shown: true}, one("m1", began), one("m2", inTurn)),
 			func(t *talk) { t.st.How = "new"; t.afterCut(nil) }, "m2=", "turn.ended", ""},
 	} {

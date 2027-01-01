@@ -1,6 +1,6 @@
 // The look of lib/look.js as CSS: one name for each value. layouts/Look.astro puts it into the head of a
 // page while the page is built, so it holds before the first thing is drawn.
-import { LETTERS, MOTION, NAMES, SCHEME, SCHEMES, SIZE, SPACE, on, onSunOf } from '../lib/look.js';
+import { LETTERS, MOTION, NAMES, SCHEME, ROUND, SCHEMES, SIZE, SPACE, on, onSunOf } from '../lib/look.js';
 
 const vars = (all) => Object.entries(all).map(([name, value]) => `--${name}:${value}`).join(';');
 const px = (all, before) => Object.fromEntries(Object.entries(all).map(([name, n]) => [before + name, `${n}px`]));
@@ -33,9 +33,10 @@ export function css({ latin, more }) {
     letters: `${family},"Archivo as Arial","Archivo as Roboto",system-ui,sans-serif`, code: 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
     tiny: rem(size.tiny), small: rem(size.small), text: rem(size.text), name: rem(size.name), title: rem(size.title),
     display: `clamp(${rem(size.display[0])},7.6vw,${rem(size.display[1])})`,
+    head: `clamp(${rem(size.head[0])},4vw,${rem(size.head[1])})`,
     ...Object.fromEntries(Object.entries(weight).map(([n, v]) => [`w-${n}`, v])),
     ...Object.fromEntries(Object.entries(line).map(([n, v]) => [`l-${n}`, v])),
-    ...px(SPACE, 's'), ...px(SIZE, 'size-'),
+    ...px(SPACE, 's'), ...px(SIZE, 'size-'), ...px(ROUND, ''),
     quick: `${MOTION.quick}ms`, slow: `${MOTION.slow}ms`, ease: MOTION.ease,
   });
   // What the device says holds until the person has chosen one of the two (data-theme).

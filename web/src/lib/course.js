@@ -179,7 +179,21 @@ export function drawing(course, end, wide) {
     return { most, marks, left: thinned(px, left), scope: thinned(px, scope), unproven: thinned(px, left.map((n, i) => n - built[i])) };
   });
 }
-const drawn = new WeakMap(), banded = new WeakMap();
+/** The places of a scale from 0 up: at most four above it, on numbers that one reads easily. */
+export function steps(most) {
+  const rough = Math.max(1, most / 4), ten = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((n) => n * ten).find((n) => n >= rough && Number.isInteger(n)) ?? 10 * ten;
+  return Array.from({ length: Math.floor(most / step) }, (_, i) => (i + 1) * step);
+}
+
+/** The same for a picture that goes up: `left` is what is proven, and `unproven` that with what waits for its proof on it. */
+export function climbing(course, end, wide) {
+  return kept(climbed, course, end, wide, (px) => {
+    const { proven, built, scope } = course.lines;
+    return { ...drawing(course, end, wide), left: thinned(px, proven), unproven: thinned(px, proven.map((n, i) => n + built[i])) };
+  });
+}
+const drawn = new WeakMap(), climbed = new WeakMap(), banded = new WeakMap();
 
 function kept(of, course, end, wide, makes) {
   const begin = course.at[0], grain = Math.max(1, (end - begin) / wide / 4), step = 2 ** Math.floor(Math.log2(grain)), until = Math.ceil(end / step) * step;

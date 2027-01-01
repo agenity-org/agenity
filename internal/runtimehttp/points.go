@@ -63,9 +63,7 @@ func (p *points) add(dir string, who whoNow, to string, one point) error {
 	after := slices.Clone(before)
 	if last := len(after) - 1; last >= 0 && who.said(after[last]) == who.said(one) && slices.Equal(after[last].Words, one.Words) {
 		after[last].Short += " " + one.Short
-		if one.Private != forEverybody {
-			after[last].Private = one.Private
-		}
+		after[last].Private = privateOf(who, []point{after[last], one})
 	} else {
 		after = append(after, one)
 	}

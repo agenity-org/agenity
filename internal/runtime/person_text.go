@@ -226,5 +226,5 @@ func (r *Runtime) messageWaits(sess *session.Session, why string) {
 		name = info.Name
 	}
 	r.mu.Unlock()
-	r.RecordEvent(Event{Kind: "message_waits", Actor: "runtime", Body: fmt.Sprintf("a message for %q waits: %s", name, why)})
+	r.RecordEvent(Event{Kind: "message_waits", Actor: "runtime", Body: fmt.Sprintf("a message for %q waits: %s", name, why), Meta: map[string]any{"name": name}})
 }

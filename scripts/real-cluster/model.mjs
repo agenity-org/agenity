@@ -5,6 +5,8 @@
 //   run: <command>      it runs this, and answers with the lines that begin with "says "
 //   try: <command>      the same in a box of Agenity, with the tool for that
 //   smaller: <command>  it runs this instead when Agenity says that the container has ended
+//   knows: <words>      it answers with what came after these words when a command printed them, however long ago.
+//                       It has that from its conversation only: Agenity repeats orders and answers, no more
 //
 // It gets the message as every model does. An agent that is spoken with has it whole, behind a line
 // [agenity-message <ID> from=<name>]. For one that works in its terminal a line says that a message
@@ -31,7 +33,7 @@ function text(v) {
 function order(message) {
   const line = (key) => message.match(new RegExp(`^(?:> )?${key}: (.*)$`, 'm'))?.[1];
   const why = message.includes('Your container ended') ? message.match(/The reason: “([^”]*)”/)?.[1] ?? 'nobody says it' : '';
-  return { word: line('word'), why, run: why ? line('smaller') : line('run'), tries: why ? undefined : line('try') };
+  return { word: line('word'), why, run: why ? line('smaller') : line('run'), tries: why ? undefined : line('try'), knows: line('knows'), repeated: /^> word: /m.test(message) };
 }
 
 /** What the model says next, from the whole conversation. */
@@ -39,26 +41,39 @@ function next(r) {
   const names = (r.tools ?? []).map((t) => t.function.name);
   const tool = (end) => names.find((t) => t === end || t.endsWith(`_${end}`));
   if (!tool('get_task')) return { text: 'A conversation' }; // it is asked for a title
-  const there = new Set(), read = new Set(), calls = new Map();
-  let orders = []; // since its last answer
+  const there = new Set(), read = new Set(), calls = new Map(), done = new Set();
+  let orders = [], heard = ''; // since its last answer, and all that was ever printed for it
+  // Agenity repeats the last order after a break. One that it still has and had not begun is that same one, and is done once.
+  const gets = (o) => { orders = [...orders.filter((e) => !o.repeated || e.word !== o.word || e.printed !== undefined), o]; };
   const open = () => orders.find((o) => (o.run || o.tries) && o.printed === undefined);
   for (const m of r.messages) {
     if (m.role === 'user') {
       const said = text(m.content);
       for (const [, id] of said.matchAll(/agenity-knock taskID=([\w-]{8,})/g)) there.add(id);
-      // One that came twice is done twice, and the answers say so.
-      for (const whole of said.split(/^(?=\[agenity-message )/m)) if (/^\[agenity-message [\w-]{8,} from=/.test(whole)) orders.push(order(whole));
+      // One that came twice is done twice, and the answers say so. With the note that it can have come before it is done once.
+      const parts = said.split(/^(?=\[agenity-message )/m);
+      for (const [i, whole] of parts.entries()) {
+        const id = whole.match(/^\[agenity-message ([\w-]{8,}) from=/)?.[1];
+        const noted = parts[i - 1]?.includes('You may have had this message before');
+        if (id && !(noted && (done.has(id) || orders.some((o) => o.id === id)))) gets({ ...order(whole), id });
+      }
     }
     if (m.role === 'assistant') {
-      if (!m.tool_calls?.length) orders = [];
+      if (!m.tool_calls?.length) {
+        for (const o of orders) if (o.id && o.printed !== undefined) done.add(o.id);
+        orders = [];
+      }
       for (const c of m.tool_calls ?? []) calls.set(c.id, c.function);
     }
     if (m.role === 'tool') {
       const call = calls.get(m.tool_call_id);
       if (call?.name === tool('get_task')) {
         read.add(JSON.parse(call.arguments).taskID);
-        orders.push(order(text(m.content)));
-      } else if (open()) open().printed = text(m.content);
+        gets(order(text(m.content)));
+      } else {
+        heard += `${text(m.content)}\n`;
+        if (open()) open().printed = text(m.content);
+      }
     }
   }
   const now = open();
@@ -66,10 +81,11 @@ function next(r) {
   if (now) return { call: [tool('try'), { command: now.tries, wait: 50 }] };
   const unread = [...there].find((id) => !read.has(id));
   if (unread) return { call: [tool('get_task'), { taskID: unread }] };
+  for (const o of orders) if (o.knows) o.printed = `says ${heard.split('\n').findLast((l) => l.startsWith(`${o.knows} `))?.slice(o.knows.length + 1) ?? 'nothing of that'}`;
   const says = (o) => (o.printed.match(/^says .*$/gm) ?? ['it printed nothing for me']).map((l) => l.replace(/^says /, '')).join(', ');
   // A step that was cut off, and that it was told to do again, has no answer of its own.
   const again = (o, i) => !/^says /m.test(o.printed) && orders.slice(i + 1).some((later) => later.word === o.word);
-  return { text: orders.filter((o, i) => (o.run || o.tries) && !again(o, i)).map((o) => `${o.word}: ${o.why && `I read why: ${o.why} `}${says(o)}`).join('\n') || 'There is nothing to do.' };
+  return { text: orders.filter((o, i) => o.printed !== undefined && !again(o, i)).map((o) => `${o.word}: ${o.why && `I read why: ${o.why} `}${says(o)}`).join('\n') || 'There is nothing to do.' };
 }
 
 createServer((q, a) => {

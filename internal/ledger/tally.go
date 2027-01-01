@@ -151,6 +151,9 @@ func (f *fold) cost(on time.Time, was, is map[string]int64, used *Event) {
 	if used != nil {
 		by[ByActivity+used.Data.Activity] += spent(&used.Data)
 		by[FromCache] += used.Data.Cached
+		if used.Data.Account != "" {
+			by[OnAccount+used.Data.Account] += spent(&used.Data)
+		}
 	}
 	f.Cost.add(on, by)
 }

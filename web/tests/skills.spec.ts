@@ -2,7 +2,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { openSettings } from './page';
+import { tells } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -33,7 +33,7 @@ test.afterEach(async () => {
 async function open(page: Page, theme = 'light') {
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
   await page.goto(api.url + '/app/#agents');
-  await openSettings(page, 'Skills');
+  await tells(page, 'Skills');
 }
 const skill = (page: Page, name: string) => page.getByRole('listitem', { name });
 

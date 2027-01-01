@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, more } from './page';
+import { newWork as asksForWork } from './page';
 import { endAll, listening, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 
@@ -37,7 +37,7 @@ test.describe('with answers that are made up', () => {
   async function newWork(page: Page, team = 'bakery') {
     await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
     await page.goto(`${api.url}/app/?project=${team}#/board`);
-    if (page.viewportSize()!.width < 960) await more(page, 'New work'); else await bar(page).getByRole('button', { name: 'New work' }).click();
+    await asksForWork(page);
     const sheet = page.getByRole('dialog', { name: 'New work' });
     await expect(sheet.locator('.project')).toContainText('Project ada/');
     return { sheet, goes: sheet.getByTestId('goes-to'), field: sheet.getByRole('textbox', { name: 'What do you want to get done?' }), send: sheet.getByRole('button', { name: 'Send' }) };
@@ -227,7 +227,7 @@ console.log('bypass permissions on');
     await page.setViewportSize(SIZES[1]);
     await page.goto(`http://127.0.0.1:${a.port}/app/`);
     const wants = async (text: string, says: string) => {
-      await bar(page).getByRole('button', { name: 'New work' }).click();
+      await asksForWork(page);
       const sheet = page.getByRole('dialog', { name: 'New work' });
       await expect(sheet.locator('.project')).toContainText('Project ada/bakery', soon);
       await expect(sheet.getByTestId('goes-to')).toContainText(says, soon);

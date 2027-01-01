@@ -61,7 +61,8 @@
     {#if past}<!-- nothing can be pressed there -->
     {:else if is.ended}
       <p class="kept" role="status">
-        {#if is.how === 'kept'}{t.keptProject} {#if is.link}<a href={is.link} target="_blank" rel="noopener noreferrer">{is.where}</a>{:else}{is.where}{/if} {t.inRepo}
+        {#if is.how === 'kept' && !is.where}{t.keptHere}
+        {:else if is.how === 'kept'}{t.keptProject} {#if is.link}<a href={is.link} target="_blank" rel="noopener noreferrer">{is.where}</a>{:else}{is.where}{/if} {t.inRepo}
         {:else}{is.how === 'kept for me' ? t.keptMe : t.notKept}{/if}
       </p>
     {:else}<div class="keep">{@render choice('project', t.keepProject, true)}{@render choice('me', t.keepMe)}{@render choice('nobody', t.keepNo)}</div>{/if}

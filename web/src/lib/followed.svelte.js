@@ -46,7 +46,8 @@ export function followed() {
     if (f.by) soon(path, f, f.again ? REST : f.tries ? Math.min(POLL, 3000 * 2 ** (f.tries - 1)) : POLL);
   }
   function soon(path, f, ms) { clearTimeout(f.timer); f.timer = setTimeout(() => read(path, f), ms); }
-  all.add(() => { for (const [path, f] of at) if (f.by) soon(path, f, REST); });
+  // An answer that is on its way can be from before the news, so then the page asks once more.
+  all.add(() => { for (const [path, f] of at) if (f.reads) f.again = true; else if (f.by) soon(path, f, REST); });
 
   return {
     /** { value, at, failed, status }: the answer, when it came, and why there is no newer one. null before the first. */

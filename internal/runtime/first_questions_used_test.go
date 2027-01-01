@@ -9,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
@@ -270,7 +269,7 @@ func TestTheSenderHearsThatAMessageWaits(t *testing.T) {
 
 func TestASlowStartIsSaidOnce(t *testing.T) {
 	for takes, want := range map[time.Duration]int{sayWaits - time.Second: 0, time.Hour: 1} {
-		synctest.Test(t, func(t *testing.T) {
+		inItsOwnTime(t, func(t *testing.T) {
 			var said atomic.Int32
 			if !sayWhenSlow(func() bool { time.Sleep(takes); return true }, func() { said.Add(1) }) {
 				t.Error("the answer is lost")

@@ -30,6 +30,7 @@ func builtinSet() []Skill {
 		}
 	}
 	house := func(s Skill) Skill { s.House = true; return s }
+	everybody := func(s Skill) Skill { s.Everybody = true; return s }
 	practice := func(s Skill, asks, light string) Skill { s.Asks, s.Light = asks, light; return s }
 
 	return []Skill{
@@ -154,5 +155,15 @@ Make a test of each fault and of the usual way. It finds things by what a user r
 
 After each part of the work say in two lines what it cost, what a point cost, and the one thing that would have been cheaper.`,
 			"agenity", "process", "cost")),
+		everybody(house(mk("for-people", "What you make for a person", "Shapes",
+			"When you have made something that a person looks at or keeps, such as a page, a picture, a document, a table or a drawing: where it goes, so that it is not lost and has its versions.",
+			`Make it a file in your folder, and put it into the Library with `+"`agenity.artifact`"+`. What stays in your terminal or only in a folder, nobody finds again.
+
+- One thing is one call: a page together with its pictures and styles. Give it the title that a person would give it.
+- Better files for the same thing are its next version: say what it `+"`replaces`"+`. Do not make a second thing beside the first one.
+- Say `+"`asked`"+` when the person has asked for exactly this. Then they see it and say where it stays, and you do not send it to them once more.
+- Agenity shows a page without running anything in it. So what it has to say stands there without a script, and its styles and pictures lie in it or beside it and not on another server.
+- Not there: the source code of the project, its own documentation, what a test or a build has written, and anything with a password or a key in it.`,
+			"agenity", "process"))),
 	}
 }

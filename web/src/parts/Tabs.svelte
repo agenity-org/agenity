@@ -1,0 +1,35 @@
+<!--
+  Tabs: the few views of one page. Each is a link with an address of its own, and one of them is lit. On a phone the row slides, and the lit one is
+  in sight.
+
+    label   of what: the name of the page
+    tabs    [{ id, label, href, count? }]: `count` says how many things are in it
+    value   which one is shown
+    choice  they are no views of the page but what all of its views are about, say whose. A page has one navigation, and this is a group beside it
+-->
+<script>
+  import { say } from '../words/index.js';
+  let { label, tabs = [], value = '', choice = false } = $props();
+  let row = $state();
+  const wide = $derived(tabs.map((t) => `${t.label} ${t.count ?? ''}`).join()); // the numbers come later and move it
+  $effect(() => {
+    const lit = wide && value && row?.querySelector('[aria-current]');
+    if (!lit) return;
+    const a = lit.getBoundingClientRect(), b = row.getBoundingClientRect();
+    if (a.left < b.left || a.right > b.right) row.scrollBy({ left: a.left - b.left - (b.width - a.width) / 2 });
+  });
+</script>
+
+<svelte:element this={choice ? 'div' : 'nav'} class="tabs" role={choice ? 'group' : undefined} aria-label={label} bind:this={row}>
+  {#each tabs as t (t.id)}<a href={t.href} aria-current={t.id === value ? (choice ? 'true' : 'page') : undefined}>{t.label}{#if t.count !== undefined}<small>{say(t.count)}</small>{/if}</a>{/each}
+</svelte:element>
+
+<style>
+  .tabs { display: flex; gap: 2px; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 3px; border-radius: var(--round); background: var(--tint); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  a { flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--size-tap); box-sizing: border-box; padding: 0 var(--s4); border-radius: calc(var(--round) - 3px); color: var(--soft); font-weight: var(--w-strong); text-decoration: none; white-space: nowrap; }
+  @media (hover: hover) { a:hover { color: var(--ink); } }
+  [aria-current] { background: var(--ground); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
+  a:focus-visible { outline-offset: -3px; }
+  small { font-size: var(--small); font-weight: var(--w-text); color: var(--soft); }
+  @media (forced-colors: active) { [aria-current] { outline: 2px solid; outline-offset: -2px; } }
+</style>

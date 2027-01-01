@@ -74,7 +74,7 @@ a person connects one in that version.
 | GitHub does not answer | No answer, or 5xx. Tokens that are there go on until their end |
 | The clock of the computer is wrong | The time in GitHub's answer. Agenity signs with GitHub's time, so it goes on working, and the page says by how much the clock is off |
 
-**10. An App belongs to the person who connected it.** Everybody in this Agenity sees that it is there, whose it is and which repositories it reaches, because the projects belong to all of them ([0029](0029-people-sign-in-as-themselves.md)). Only its owner, and the person whose Agenity this is, change what agents may do with it or take it out.
+**10. An App belongs to the person who connected it.** Only they see it, begin projects with it, change what agents may do with it and take it out, as with every other account at a Git server ([0062](0062-a-project-belongs-to-people.md), 5). The page of a project says whose account its repository was opened with. An App takes over (point 7) only projects that work with a token of the same person.
 Whoever takes a person out reads what that person has connected and which projects live from it, and says for each whether it stays. When the Apps of two people reach one repository, its project stays with the one that it has, so nobody changes with their own App what the agents of the other may do: whoever wants the other one has the first taken out. Without a word the App of an organization stays and then belongs to the first person, and the one of the person's own account goes. Tokens are for all as before: anybody can take one out.
 
 **11. Agenity looks at the main branch itself.** Where a check of a project was green once, each commit that comes to the main branch without a green one is said once to the person: who, what, and how to take it back (`internal/delivery/main_branch.go`). The check of the commit itself has the last word. Where it has none, green counts for exactly the same files, so a squashed change
@@ -138,7 +138,8 @@ With the stand-ins, on 31 December 2026 (`TestQuestionsWithTwentyProjects`, `Tes
 |---|---|
 | The logins, for agents and for Agenity, however often somebody asks | 40 in 50 minutes, of the App |
 | One look at which repositories there are | 5 |
-| One reading of a project in which a ticket has changed | 2 (tickets, and what happened to them), and 1 in the next one; with pull requests 3 |
+| One reading of a project in which a ticket has changed | 2 (tickets, and what happened to them), and 1 in the next one; with pull requests 3. In a project with epics 1 more when one of them is different ([0067](0067-an-epic-is-a-milestone-of-the-git-server.md)): a milestone says how many of its tickets are open |
+| The first reading of a project | 4: tickets, what happened to them, what was said, and the epics |
 | One reading of a project at rest | 0. GitHub does not count a question to which it answers "nothing has changed", when it comes with a login |
 
 Before, each reading cost 3. A project is read every five minutes, and every 20 seconds while somebody looks at Home and news comes in. That is 720 questions in an hour for 20 projects at rest, and up to 10,800 with Home open: more than

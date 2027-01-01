@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 const wideToken = "ghp_leakme"
@@ -78,7 +80,7 @@ func TestAnAppThatFailsGivesWayToNoToken(t *testing.T) {
 				}
 				return nil
 			}
-			p, err := r.whoMay(must1(r.Accounts(address))(t), address, git)
+			p, err := r.whoMay(must1(r.Accounts(address, ""))(t), address, git)
 			var no *GitRefusal
 			if p != nil || !errors.As(err, &no) || !strings.Contains(no.Words, words) {
 				t.Errorf("a person who opens it gets %+v and reads %v", p, err)
@@ -96,7 +98,7 @@ func TestAnAppThatFailsGivesWayToNoToken(t *testing.T) {
 
 			// A person picks the token in the list all the same.
 			token := must1(LoadGitProviders(state))(t)[0]
-			if p := must1(r.WorksWith(address, token))(t); token.Token != wideToken || p.ID != id {
+			if p := must1(r.WorksWith("", address, token))(t); token.Token != wideToken || p.ID != id {
 				t.Errorf("picked with the token it is opened with %s", p.ID)
 			}
 			if givesTheToken(r, clone) {
@@ -118,16 +120,16 @@ func TestAProjectWhoseAccountIsGoneIsOpenedWithAnother(t *testing.T) {
 	if err := SaveGitProviders(state, []*GitProvider{token, other}); err != nil {
 		t.Fatal(err)
 	}
-	if all := must1(r.Accounts(address))(t); len(all) != 1 || all[0].Login != "ada" {
+	if all := must1(r.Accounts(address, ""))(t); len(all) != 1 || all[0].Login != "ada" {
 		t.Errorf("a project of ada's token is asked for with %d accounts", len(all))
 	}
-	if p := must1(r.WorksWith(address, other))(t); p != other {
+	if p := must1(r.WorksWith("", address, other))(t); p != other {
 		t.Errorf("bob's token was picked, and it is opened with %s", p.ID)
 	}
-	if err := DeleteGitProvider(state, token.ID); err != nil {
+	if err := DeleteGitProvider(state, token.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if all := must1(r.Accounts(address))(t); len(all) != 1 || all[0].Login != "bob" {
+	if all := must1(r.Accounts(address, ""))(t); len(all) != 1 || all[0].Login != "bob" {
 		t.Errorf("without ada's token it is opened with %+v", all)
 	}
 	if givesTheToken(r, WorkspaceDir(state, address)) || len(r.prepareWorkspace(WorkspaceDir(state, address))) != 0 {
@@ -292,7 +294,7 @@ func TestAnAgentElsewhereGoesOverWithItsProject(t *testing.T) {
 	staysWith("the repositories were taken away")
 	h.Install(slug, "acme/shop", "acme/alone")
 	looksAgain(t, state)
-	if err := DeleteGitProvider(state, id); err != nil {
+	if err := DeleteGitProvider(state, id, ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"shop", "alone"} {
@@ -374,12 +376,12 @@ func TestAProjectStaysWithItsAppBesideAnother(t *testing.T) {
 	h.Install(first, "acme/shop")
 	looksAgain(t, state)
 	ada, _ := opens(t, r, h, "ada", "acme/shop", theApp(t, state, adas))
-	bobs, second := connects(t, state, h, "acme")
+	bobs, second := connectsFor(t, state, h, "p-bob", "acme")
 	h.Install(second, "acme/shop")
 	looksAgain(t, state)
-	must(t, LetAgentsChangeWorkflows(state, bobs, true))
+	must(t, LetAgentsChangeWorkflows(state, "p-bob", bobs, true))
 	address := h.Address("acme/shop")
-	with := must1(r.WorksWith(address, theApp(t, state, bobs)))(t)
+	with := must1(r.WorksWith("", address, theApp(t, state, bobs)))(t)
 	if with.ID != adas {
 		t.Errorf("bob opens it with %s", with.ID)
 	}
@@ -388,9 +390,67 @@ func TestAProjectStaysWithItsAppBesideAnother(t *testing.T) {
 	if _, may := h.May(word); err != nil || may["workflows"] != "" || may["contents"] != "write" {
 		t.Errorf("ada's agent may %v, %v", may, err)
 	}
-	must(t, DeleteGitProvider(state, adas))
-	if with := must1(r.WorksWith(address, theApp(t, state, bobs)))(t); with.ID != bobs {
+	must(t, DeleteGitProvider(state, adas, ""))
+	if with := must1(r.WorksWith("", address, theApp(t, state, bobs)))(t); with.ID != bobs {
 		t.Errorf("ada has taken hers out, and bob opens it with %s", with.ID)
+	}
+}
+
+// The App of a project is for all who order work in it. Whoever is not in it, or only looks, opens the repository with what
+// they have connected themselves, and does not hear of the other one.
+func TestWhoeverIsNotInAProjectDoesNotGetItsApp(t *testing.T) {
+	noPerson(t)
+	r, book := filesOf(t)
+	state := r.StateDir()
+	h := aGitHub(t, "acme/shop")
+	apps := map[string]string{}
+	for _, person := range []string{"p-1", "p-2"} {
+		id, slug := connectsFor(t, state, h, person, "acme")
+		h.Install(slug, "acme/shop")
+		apps[person] = id
+	}
+	looksAgain(t, state)
+	address, graces := h.Address("acme/shop"), theApp(t, state, apps["p-1"])
+	dir := r.ProjectDir(must1(r.RepositoryDir(WorkspaceDir(state, address), address))(t), graces)
+	must(t, r.MayWorkIn("shop", "p-1", dir, address)) // asked before it is cloned, as the page does it
+	must(t, r.CloneSignedIn("p-1", dir, address, graces))
+	must(t, book.Begins("shop", "p-1"))
+	must(t, r.comesInto(&SpawnSpec{Team: "shop", For: "p-1", RepoURL: address, folder: folder{at: dir, real: dir}}))
+	for _, one := range []struct {
+		what string
+		may  rights.Set
+		want string
+	}{{"is not in the shop", rights.None, "p-2"}, {"looks at the shop", rights.Looks, "p-2"}, {"orders work in the shop", rights.Orders, "p-1"}} {
+		if one.may != rights.None {
+			must(t, book.Let("shop", rights.Who{Person: "p-2", May: one.may}))
+		}
+		if with := must1(r.WorksWith("p-2", address, theApp(t, state, apps["p-2"])))(t); with.ID != apps[one.want] {
+			t.Errorf("Eve %s, and opens it with %s", one.what, with.ID)
+		}
+	}
+}
+
+// Somebody else connects an App that reaches the repository of a project. The project stays with the token of its person, and
+// goes over to the App which that one connects.
+func TestAnAppOfSomebodyElseTakesNoProject(t *testing.T) {
+	noPerson(t)
+	r, state := bareRuntime(t)
+	h := aGitHub(t, "acme/shop")
+	address := h.Address("acme/shop")
+	workWithAToken(t, r, h.URL, address)
+	for _, one := range []struct {
+		person string
+		stays  bool
+	}{{"p-bob", true}, {"", false}} {
+		_, slug := connectsFor(t, state, h, one.person, "acme")
+		h.Install(slug, "acme/shop")
+		looksAgain(t, state)
+		if stays := givesTheToken(r, WorkspaceDir(state, address)); stays != one.stays {
+			t.Errorf("the App of %q: its agents have the token of Ada: %v", one.person, stays)
+		}
+		if seen := must1(GitApps(state, one.person))(t); len(seen) != 1 || one.stays && len(seen[0].Tokens) > 0 {
+			t.Errorf("%q reads of the project of Ada: %+v", one.person, seen)
+		}
 	}
 }
 
@@ -401,7 +461,7 @@ func TestWithoutTheListOfProjectsNobodyHasALogin(t *testing.T) {
 	h := aGitHub(t, "acme/shop")
 	address := h.Address("acme/shop")
 	token := workWithAToken(t, r, h.URL, address)
-	run := &farRun{Repo: address, Account: boundAccount{GitServer(address), token.ID, "ada"}}
+	run := &farRun{Repo: address, Account: boundAccount{GitServer(address), token.ID, "ada", ""}}
 	if err := os.WriteFile(projectsPath(state), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}

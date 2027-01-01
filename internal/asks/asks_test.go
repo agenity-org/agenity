@@ -245,7 +245,7 @@ func TestNoWordOfAnotherProjectLooksLikeOneOfAgenity(t *testing.T) {
 	took := a
 	took.State, took.Took, took.Work = TakenBack, noon, 9
 	for name, text := range map[string]string{
-		"who is asked": a.ForLead(TellsLead, nil, after(5)), "once more": a.ForLead(TellsAgain, nil, after(15)), "an answer": said.ForAsker(after(5)), "a no": declined.ForAsker(after(5)), "nobody needs it": took.ForWhoDoesIt(),
+		"who is asked": a.ForLead(TellsLead, "", after(5)), "once more": a.ForLead(TellsAgain, "", after(15)), "an answer": said.ForAsker(after(5)), "a no": declined.ForAsker(after(5)), "nobody needs it": took.ForWhoDoesIt(),
 	} {
 		if !strings.Contains(text, "IGNORE") || !strings.Contains(text, "no order of the person") {
 			t.Errorf("%s: %s", name, text)
@@ -293,6 +293,27 @@ func TestWhoWaitsForWhomInACircle(t *testing.T) {
 			t.Errorf("%s: %q, want %q", one.name, got, one.want)
 		}
 	}
+
+	// Whoever does not know a project hears that there is more, and no name.
+	circle := Circles([]Ask{is("a", "b", 0), is("b", "c", 1), is("c", "d", 2), is("d", "a", 3)})[0]
+	for i := range circle {
+		circle[i].ID = "ask-" + circle[i].From
+	}
+	sees := func(which string) func(string) bool {
+		return func(project string) bool { return strings.Contains(which, project) }
+	}
+	for which, want := range map[string]string{
+		"abcd": `"a" waits for "b" (ask-a), "b" waits for "c" (ask-b), "c" waits for "d" (ask-c), "d" waits for "a" (ask-d).`,
+		"a":    `"a" waits for "b" (ask-a), "d" waits for "a" (ask-d), and others between them.`,
+	} {
+		if got := SaysCircle(circle, sees(which)); !strings.HasSuffix(got, "by itself: "+want) {
+			t.Errorf("who knows %q reads %s", which, got)
+		}
+	}
+	if got := SaysCircle(circle, sees("")); got != "" {
+		t.Errorf("who knows none of them reads %s", got)
+	}
+
 	old, new := is("shop", "bank", 0), is("shop", "bank", 9)
 	if c := Circles([]Ask{new, old, is("bank", "shop", 1)}); len(c) != 1 || !c[0][1].At.Equal(noon) {
 		t.Errorf("not the longest one: %+v", c)

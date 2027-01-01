@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/ocr"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -33,7 +35,11 @@ func TestTheLibraryOfAProject(t *testing.T) {
 		if p.address != "" {
 			gitIn(t, dir, "remote", "add", "origin", p.address)
 			writeFile(t, filepath.Join(dir, "docs", "adr", "0001-first.md"), "# "+p.title+"\n\n"+p.text+"\n")
-			gitIn(t, dir, "add", "docs")
+			writeFile(t, filepath.Join(dir, "docs", "wall-colours.md"), "# The colours of the walls\n\nWhite.\n")
+			for _, code := range []string{"shop.go", "src/main/till/open.go", "src/main/till/close.go", "src/main/shelf/fill.go", "web/page.js"} {
+				writeFile(t, filepath.Join(dir, code), "// "+p.team+"\n")
+			}
+			gitIn(t, dir, "add", "docs", "src", "web", "shop.go")
 			gitIn(t, dir, "commit", "-q", "-m", "docs: a decision")
 			dirs[p.address] = dir
 		}
@@ -68,9 +74,10 @@ func TestTheLibraryOfAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	fetched := make(chan string, 100)
 	s.Memory = memory.New(memory.Options{Store: store.Memory(), Mirror: func(_ context.Context, project string) (string, string, error) {
 		return dirs[project], gitIn(t, dirs[project], "rev-parse", "HEAD"), nil
-	}})
+	}, Scans: memory.ScanFiles{Dir: t.TempDir(), From: func(f ocr.File) string { fetched <- f.Name; return "" }}})
 	for project := range dirs {
 		if err := s.Memory.Read(t.Context(), project); err != nil {
 			t.Fatal(err)
@@ -89,6 +96,34 @@ func TestTheLibraryOfAProject(t *testing.T) {
 	id := url.QueryEscape(found.Results[0].ID)
 	if said := get("shop", "/open?id="+id, http.StatusOK, nil); !strings.Contains(said, "awning") {
 		t.Errorf("the place itself: %s", said)
+	}
+	if said := get("shop", "/ways?to=ticket:7&id="+id, http.StatusOK, nil); !strings.Contains(said, `"ticket:7"`) || !strings.Contains(said, "awning") {
+		t.Errorf("what it leads to: %s", said)
+	}
+	if said := get("shop", "/ways?to=bird&id="+id, http.StatusBadRequest, nil); !strings.Contains(said, "Choose what is looked for: a kind (rule") {
+		t.Errorf("it leads to a bird: %s", said)
+	}
+	get("shop", "/ways?to=ticket&id=file:docs/none.md", http.StatusNotFound, nil)
+	var files memory.Shelf
+	if get("shop", "/files", http.StatusOK, &files); files.Total != 2 || len(files.Files) != 2 || !slices.Equal(files.Kinds, []string{"decision", "text"}) {
+		t.Errorf("the files of the shop: %+v", files)
+	}
+	if get("shop", "/files?q=WALL+colours&kind=text", http.StatusOK, &files); files.Total != 1 || files.Files[0].Title != "The colours of the walls" || len(files.Kinds) != 2 {
+		t.Errorf("one of them by its name: %+v", files)
+	}
+	if get("shop", "/files?from=1&limit=1", http.StatusOK, &files); files.Total != 2 || len(files.Files) != 1 {
+		t.Errorf("the second one: %+v", files)
+	}
+	var code memory.CodeMap
+	if get("shop", "/code", http.StatusOK, &code); code.Total != 5 || !slices.Equal(code.Parts, []memory.CodePart{{Folder: "src/main", Files: 3}, {Folder: "web", Files: 1}}) || len(code.Files) != 1 || code.Files[0].Title != "shop.go" || !code.Files[0].There {
+		t.Errorf("where the code lies: %+v", code)
+	}
+	if get("shop", "/code?in=src/main", http.StatusOK, &code); code.Total != 3 || !slices.Equal(code.Parts, []memory.CodePart{{Folder: "src/main/till", Files: 2}, {Folder: "src/main/shelf", Files: 1}}) {
+		t.Errorf("a part of it: %+v", code)
+	}
+	get("shop", "/code?in=../bank", http.StatusNotFound, nil)
+	if said := get("shop", "/stores", http.StatusOK, nil); !strings.Contains(said, `"stores":[]`) {
+		t.Errorf("no other database is connected: %s", said)
 	}
 	if said := get("shop", "/related?id="+id, http.StatusOK, nil); !strings.Contains(said, `"ticket:7"`) {
 		t.Errorf("what it speaks of: %s", said)
@@ -126,6 +161,22 @@ func TestTheLibraryOfAProject(t *testing.T) {
 	}
 	get("shop", "/read", http.StatusMethodNotAllowed, nil)
 
+	// Nothing that it takes to read scans is fetched before a person wants it.
+	get("shop", "/scans", http.StatusMethodNotAllowed, nil)
+	select {
+	case name := <-fetched:
+		t.Errorf("%s was fetched by itself", name)
+	default:
+	}
+	if rec := call(t, s, http.MethodPost, "/api/v1/teams/shop/memory/scans", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), shop) {
+		t.Errorf("a person wants it: %d %s", rec.Code, rec.Body)
+	}
+	select {
+	case <-fetched:
+	case <-time.After(10 * time.Second):
+		t.Error("nothing was fetched")
+	}
+
 	// A phone reads the same, by the name of a project that is here, and nothing by the address of a repository.
 	s.Phones = phonesOf(t, "")
 	h := aPhoneOf(s)
@@ -134,7 +185,7 @@ func TestTheLibraryOfAProject(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(method, "/api/v1/teams/"+path, nil))
 		return rec.Code, rec.Body.String()
 	}
-	for _, path := range []string{"", "/search?q=" + url.QueryEscape("Why is the till green?"), "/open?id=" + id, "/related?id=" + id} {
+	for _, path := range []string{"", "/search?q=" + url.QueryEscape("Why is the till green?"), "/open?id=" + id, "/related?id=" + id, "/ways?to=ticket&id=" + id, "/files", "/code", "/stores"} {
 		if code, said := phone("GET", "shop/memory"+path); code != http.StatusOK || said != get("shop", path, http.StatusOK, nil) {
 			t.Errorf("a phone asks for %q: %d %s", path, code, said)
 		}
@@ -145,15 +196,17 @@ func TestTheLibraryOfAProject(t *testing.T) {
 		}
 	}
 	for _, method := range []string{"GET", "POST"} {
-		if code, _ := phone(method, "shop/memory/read"); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
-			t.Errorf("a phone has the server asked: %s %d", method, code)
+		for _, part := range []string{"read", "scans"} {
+			if code, _ := phone(method, "shop/memory/"+part); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+				t.Errorf("a phone has something fetched: %s %s %d", method, part, code)
+			}
 		}
 	}
 	for _, path := range []string{
 		url.PathEscape(bank) + "/memory", url.PathEscape(bank) + "/memory/search?q=heliotrope", url.PathEscape(bank) + "/memory/open?id=" + id, "nobody/memory/search?q=heliotrope",
 		"shop/memory/search?q=heliotrope", "shop/memory/search?q=heliotrope&project=" + url.QueryEscape(bank) + "&repo=" + url.QueryEscape(bank) + "&about=" + url.QueryEscape(bank),
 		"shop/memory/open?id=" + url.QueryEscape(bank+"/docs/adr/0001-first.md"), "shop/memory/open?id=" + url.QueryEscape("file:"+bank+"/docs/adr/0001-first.md"), "shop/memory/open?id=" + url.QueryEscape("file:../../../etc/passwd"),
-		"shop/memory/related?id=" + url.QueryEscape(bank), "shop%2F..%2Fbank/memory/search?q=heliotrope", "shop/memory/other",
+		"shop/memory/related?id=" + url.QueryEscape(bank), "shop/memory/ways?to=decision&id=" + url.QueryEscape(bank), url.PathEscape(bank) + "/memory/ways?to=decision&id=" + id, "shop%2F..%2Fbank/memory/search?q=heliotrope", "shop/memory/other",
 	} {
 		if code, said := phone("GET", path); strings.Contains(said, "codeword") || strings.Contains(said, "vault") || strings.Contains(said, "root:") || code == http.StatusOK && !strings.Contains(said, `"results":[]`) && !strings.Contains(said, `"sources":[]`) {
 			t.Errorf("a phone gets past its project: %s: %d %s", path, code, said)

@@ -7,7 +7,8 @@
 # done with a git folder of its own, which reads the same commits and has a copy of the index.
 #
 # $1 is "all"; "one" for what changed in the file whose name comes in, or "whole" for all of
-# its lines; "take" for that file itself, or for all files when no name comes in; "show" for one
+# its lines; "made" for the names of what lies here since a time and has one of the endings that come in; "there" for one such file
+# that lies beside the work; "take" for that file itself, or for all files when no name comes in; "show" for one
 # file by the name that the agent uses, from where it works, from the top or whole; "work" for
 # what was done since the time that comes in, as "touch -t" wants it, in UTC; "pushed" for
 # whether a commit was pushed from here, and one file of it: three lines come in, the commit,
@@ -25,7 +26,8 @@
 # works in this folder, how many KB may go, and the folder of the notes of Claude Code. $3 is the home
 # when it is the agent's alone. "folder" is the same for an agent of a container that works in no repository
 # which Agenity knows: all that lies there goes along. "try" gives out what lies here now, for a box that runs a
-# command on it (try.go): how many KB may go comes in, and then the commits that Agenity has. "save" sends the last commit of the agent, and nothing else, to a branch
+# command on it (try.go): how many KB may go comes in, and then the commits that Agenity has. "put" lays down a file that
+# the person gives to the agent: its name comes in as the first line, and then the bytes. "save" sends the last commit of the agent, and nothing else, to a branch
 # at the Git server. In come the address, the user, the password, whether nobody else works in this folder,
 # the branches that others have, and then the names of the branches to try.
 
@@ -110,6 +112,17 @@ packs_beside() {
 	[ ! -s "$own/home" ] || (cd "$home" && packs --null -cf "$own/pack/home.tar" -T "$own/home") || fail
 	[ -z "$notes" ] || [ ! -d "$notes" ] || (cd "$notes" && packs -cf "$own/pack/notes.tar" .) || fail
 }
+
+if [ "$1" = put ]; then
+	IFS= read -r name && [ -n "$name" ] || exit 1
+	mkdir -p .agenity/files 2>"$own/error" || fail
+	at=$name n=1
+	while [ -e ".agenity/files/$at" ] || [ -L ".agenity/files/$at" ]; do n=$((n + 1)) at=$n-$name; done
+	cat 2>"$own/error" >".agenity/files/$at" || fail
+	printf '%s' "$at" >"$own/put"
+	give put 2000
+	exit 0
+fi
 
 if [ "$1" = folder ]; then
 	IFS= read -r ends && IFS= read -r alone && IFS= read -r most && IFS= read -r notes || exit 1
@@ -526,6 +539,49 @@ if [ "$1" = pushed ]; then
 	fi
 	give facts 9000
 	exit 0
+fi
+
+# laid runs a command in each folder beside the work in which agents lay what a person shall have.
+laid() {
+	for laid in "${3:-${HOME:-/nowhere}}/artifacts" "${3:-${HOME:-/nowhere}}/outputs" /mnt/user-data/outputs; do
+		laid=$(cd "$laid" 2>/dev/null && pwd -P) || continue
+		case "$laid/" in "${top%/}"/*) continue ;; esac
+		[ -L "$laid" ] || "$1" "$2"
+	done
+}
+if [ "$1" = made ]; then
+	read -r since at && IFS= read -r ends && IFS= read -r alone || exit 1
+	TZ=UTC0 touch -t "$since" "$own/since" 2>"$own/error" || fail
+	: >"$own/names"
+	[ -n "$plain" ] || differs --name-only --diff-filter=AM -z "$base" -- >"$own/names" 2>"$own/error" || fail
+	# What it has committed since then stands in the diary of this folder, and what it only fetched does not.
+	[ -z "$head" ] || [ ! -f "$dir/logs/HEAD" ] || tail -n 500 "$dir/logs/HEAD" |
+		awk -F '\t' -v at="$at" '$2 ~ /^commit/ { n = split($1, w, " "); if (w[n - 1] + 0 >= at + 0) print w[2] }' | tail -n 100 |
+		ours diff-tree --stdin -r --root --no-commit-id --name-only --diff-filter=AM --no-renames --no-ext-diff --no-textconv -z >>"$own/names" 2>/dev/null
+	ours ls-files --others --exclude-standard -z >"$own/new" 2>"$own/error" || fail
+	# One goes out in each line. A name with a line end in it is none that somebody gives to a thing to read.
+	touched() {
+		tr '\000' '\n' <"$own/$1" | grep -Ei "\\.($ends)\$" | awk '!was[$0]++' | head -n 5000 | while IFS= read -r file; do
+			if [ -f "$file" ] && [ ! -L "$file" ] && [ "$file" -nt "$own/since" ]; then printf '%s %s\n' "$2" "$file"; fi
+		done
+	}
+	touched names commit >"$own/made"
+	touched new new >>"$own/made"
+	lies() { (cd "$laid" && find . -type f -newer "$own/since" 2>/dev/null) | grep -Ei "\\.($1)\$" | head -n 200 | sed 's/^\.\//beside /'; }
+	[ "$alone" != alone ] || laid lies "$ends" "${3:-}" >>"$own/made"
+	give made 200000
+	exit 0
+fi
+
+if [ "$1" = there ]; then
+	file=$(cat && echo x) file=${file%x}
+	case /$file/ in */../* | */.*/*) file= ;; esac
+	goes() {
+		[ -n "$1" ] && [ -z "${went:-}" ] && [ -f "$laid/$1" ] && [ ! -L "$laid/$1" ] || return 0
+		went=yes && echo "tar 0 0" && COPYFILE_DISABLE=1 tar --no-recursion -cf - -C "$laid" "./$1"
+	}
+	laid goes "$file" "${3:-}"
+	exit
 fi
 
 if [ "$1" = take ] || [ "$1" = show ]; then

@@ -37,6 +37,11 @@ func (r *Repository) Get(ctx context.Context, id string) (*persistence.Conversat
 	return &all[0], nil
 }
 
+func (r *Repository) Goes(ctx context.Context, id, agent string) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE conversations SET agent = $1 WHERE id = $2`, agent, id)
+	return wrap("Goes", err)
+}
+
 func (r *Repository) Of(ctx context.Context, agent string) ([]persistence.Conversation, error) {
 	return r.list(ctx, `SELECT `+columns+` FROM conversations WHERE agent = $1 ORDER BY began, id`, agent)
 }

@@ -1,12 +1,12 @@
-// How good a project is (docs/adr/0047): the shape and the list in State, the page of each score, and the one line on Home. The numbers come from
+// How good a project is (docs/adr/0047): the shape and the list at Home under Quality, the page of each score, and the one line on Home. The numbers come from
 // scores.json, which the daemon's own counting writes; what is said here beside them was calculated by hand from the rules.
 import { expect, test, type Page } from '@playwright/test';
 import { AXES, changesOf, pieces, scoresAt, unpackScores, wayOf } from '../src/lib/scores.js';
 import { w } from '../src/words/index.js';
 import { paleTexts } from './contrast';
 import { REPO, scoredNow, scoredOf, scoresOf } from './courses';
-import { bar, show } from './page';
-import { middle, speedOf } from './speed';
+import { bar } from './page';
+import { WORK, middle, speedOf } from './speed';
 import { agent, standIn, type StandIn } from './stand-in';
 
 test.use({ timezoneId: 'Asia/Muscat', locale: 'en-GB' });
@@ -23,7 +23,7 @@ test.afterEach(async () => {
 });
 
 type Name = 'shop' | 'young' | 'long';
-async function open(page: Page, name: Name, { to = '#/state', theme = 'light', at = 0, answer = scoredOf(name) as any } = {}) {
+async function open(page: Page, name: Name, { to = '#/home/quality', theme = 'light', at = 0, answer = scoredOf(name) as any } = {}) {
   api.sessions = [agent('lea', { team: 'shop', repo_url: REPO, plan: { goal: 'A shop' } }), agent('ada', { team: 'shop', repo_url: REPO })];
   api.raci.shop = { team: 'shop', lead: 'lea', goal: 'Build the shop.', who: [{ name: 'person' }, { name: 'lea', leads: true }, { name: 'ada' }], rows: [] };
   api.progress.shop = { repo: REPO, server: 'GitHub', tickets: [], agents: [] };
@@ -241,7 +241,7 @@ test('with the keyboard alone: to a score, into its page and back to where one w
   expect(await sheet(page).evaluate((e) => e.contains(document.activeElement) || e.closest('dialog')?.contains(document.activeElement))).toBe(true);
   await page.keyboard.press('Escape');
   await expect(sheet(page)).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/state$/);
+  await expect(page).toHaveURL(/#\/home\/quality$/);
   await expect(row(page, 'pace')).toBeFocused();
   // The shape is for a pointer: it is no stop on the way.
   expect(await page.getByTestId('spider').locator('a, button, [tabindex]').count()).toBe(0);
@@ -262,12 +262,12 @@ test('at an earlier moment it has the scores of the last day that was over then,
   await expect(sheet(page)).not.toContainText(/19 Jan|71 of 100/);
 
   // A gap of then has its reason too, and no number that nobody noted.
-  await page.goto(`${api.url}/app/?project=shop&at=${new Date(day(14, 20)).toISOString()}#/state`);
+  await page.goto(`${api.url}/app/?project=shop&at=${new Date(day(14, 20)).toISOString()}#/home/quality`);
   await page.reload();
   await expect(row(page, 'pace')).toHaveAttribute('aria-label', 'Pace: no score. Too early.');
   await expect(part(page)).not.toContainText(/NaN|undefined/);
 
-  await page.goto(`${api.url}/app/?project=shop&at=${new Date(day(10, 21)).toISOString()}#/state`);
+  await page.goto(`${api.url}/app/?project=shop&at=${new Date(day(10, 21)).toISOString()}#/home/quality`);
   await page.reload();
   await expect(part(page)).toContainText('No day was over by then, so there is no score of it.');
   await expect(part(page).getByTestId('spider')).toHaveCount(0);
@@ -302,7 +302,7 @@ test('Home has one line, and only when a score fell: which, why, and what is bei
 
 test('a project without a single ticket says how to begin, and shows no empty chart', async ({ page }, info) => {
   await open(page, 'shop', { answer: { cards: [], repo: REPO, server: 'GitHub', alone: [], course: { at: [], lines: {}, ways: [] } } });
-  await expect(page.getByTestId('hero')).toBeVisible();
+  await expect(page.locator('#content')).toContainText('No tickets yet');
   await expect(part(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('scores-empty.png') });
   await page.goto(`${api.url}/app/?project=shop#/score/plan`);
@@ -317,20 +317,25 @@ test('a project whose Agenity knows no scores has no such part, and an address t
   await expect(page.getByTestId('questions')).toBeVisible();
   await expect(part(page)).toHaveCount(0);
   await page.goto(`${api.url}/app/?project=shop#/score/beauty`);
-  await expect(sheet(page)).toContainText('There is no score of this name. State has all six.');
+  await expect(sheet(page)).toContainText('There is no score of this name. Home has all six, under Quality.');
   await page.goto(`${api.url}/app/?project=shop#/score/plan`);
   await expect(sheet(page)).toContainText('There is no score yet.');
 });
 
 test('a server that is slow, and one that does not answer: the page of a score waits, and says it', async ({ page }) => {
-  let answers = false, wait = 1500;
-  await page.route('**/api/v1/teams/shop/course*', async (r) => { await new Promise((go) => setTimeout(go, wait)); if (answers) await r.continue(); else await r.abort(); });
+  // The page also asks by itself: 0.3 s after news, and 3 s after a miss. The first is over before the click and the second does not come here, so it is the click that brings the answer.
+  await page.addInitScript(() => { const later = window.setTimeout; (window as any).setTimeout = (f: any, ms = 0, ...rest: any[]) => later(f, ms < 2500 ? ms : 1e9, ...rest); });
+  const clicked = () => page.evaluate(() => (window as any).clicked === true);
+  let asks = 0, missed = 0;
+  await page.route('**/api/v1/teams/shop/course*', async (r) => { if (await clicked()) return r.continue(); asks++; await new Promise((go) => setTimeout(go, 1500)); await r.abort(); asks--; missed = Date.now(); });
   await open(page, 'shop', { to: '#/score/plan' });
   await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Plan');
   await expect(sheet(page)).not.toContainText(/of 100|There is no score/);
-  await expect(sheet(page).getByRole('button', { name: /again/i })).toBeVisible();
-  answers = true; wait = 0;
-  await sheet(page).getByRole('button', { name: /again/i }).click();
+  const again = sheet(page).getByRole('button', { name: /again/i });
+  await expect(again).toBeVisible();
+  await expect.poll(() => asks === 0 && Date.now() - missed > 600).toBe(true);
+  await page.evaluate(() => document.addEventListener('click', () => { (window as any).clicked = true; }, { capture: true }));
+  await again.click();
   await expect(sheet(page)).toContainText('69 of 100');
 });
 
@@ -430,9 +435,9 @@ test('in a project of 300 tickets the page of a score is there at once', async (
   const all: number[] = [];
   for (let i = 0; i < 5; i++) {
     all.push((await speed.weighs(() => go('#/score/plan', '[data-testid="part-plan.proof"]'))).pieces);
-    await go('#/state', '[data-testid="q-scores"]');
+    await go('#/home/quality', '[data-testid="q-scores"]');
     await page.waitForTimeout(400);
   }
   console.log(`MEASURED ${JSON.stringify({ score: all })}`);
-  expect(middle(all), 'the work until it stands').toBeLessThan(1.1); // up to 1.02; twice the page takes from 1.15 on, too near for more room at GitHub
+  expect(middle(all), 'the work until it stands').toBeLessThan(0.95 * WORK); // 0.54 to 0.85; twice the page takes 1.1 to 1.3
 });

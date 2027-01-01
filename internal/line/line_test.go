@@ -297,6 +297,7 @@ func TestWhoIsNotLetIn(t *testing.T) {
 	if _, err := h.Await(t.Context(), "ada"); err != nil {
 		t.Fatal(err)
 	}
+	had := map[string]bool{}
 	refused := func(name string, d Door, want string) {
 		t.Helper()
 		_, _, end := container(t, h, d)
@@ -308,11 +309,20 @@ func TestWhoIsNotLetIn(t *testing.T) {
 		case <-time.After(20 * time.Second):
 			t.Fatalf("%s: it is not refused", name)
 		}
-		if got := <-why; !strings.Contains(got, want) {
-			t.Errorf("%s: Agenity says %q, want %q", name, got, want)
-		}
-		for len(why) > 0 {
-			<-why
+		for {
+			var got string
+			select {
+			case got = <-why:
+			case <-time.After(20 * time.Second):
+				t.Fatalf("%s: Agenity does not say why", name)
+			}
+			switch {
+			case strings.Contains(got, want):
+				had[got] = true
+				return
+			case !had[got]: // it says each on a goroutine of its own, so one of a case before may come late
+				t.Fatalf("%s: Agenity says %q, want %q", name, got, want)
+			}
 		}
 	}
 	refused("a used token", ada, "ada: the token was used before")

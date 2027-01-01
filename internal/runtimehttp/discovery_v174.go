@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/discovery"
@@ -105,7 +106,7 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 	// We only refuse IDs that look like attempted directory traversal
 	// or are otherwise invalid AFTER the lookup fails (404).
 
-	kind, secret, err := s.resolveProviderToken(tokenID)
+	kind, secret, err := s.resolveProviderToken(r.Context(), tokenID)
 	if refusal := (*runtime.GitRefusal)(nil); errors.As(err, &refusal) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": refusal.Words})
 		return
@@ -143,7 +144,7 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 			refuse(err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		writeJSON(w, http.StatusOK, s.withoutOthers(r.Context(), tokenID, *res))
 	case "refresh":
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -154,7 +155,7 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 			refuse(err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		writeJSON(w, http.StatusOK, s.withoutOthers(r.Context(), tokenID, *res))
 	case "repos":
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -170,15 +171,39 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 			refuse(err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"repos": repos})
+		writeJSON(w, http.StatusOK, map[string]any{"repos": s.repositoriesFor(r.Context(), tokenID, repos)})
 	default:
 		http.NotFound(w, r)
 	}
 }
 
+// withoutOthers leaves out of what an account finds what is somebody else's. The answer itself is kept for everybody who asks.
+func (s *Server) withoutOthers(ctx context.Context, account string, all discovery.DiscoveryResult) discovery.DiscoveryResult {
+	all.Orgs = slices.Clone(all.Orgs)
+	for i := range all.Orgs {
+		all.Orgs[i].Repos = s.repositoriesFor(ctx, account, all.Orgs[i].Repos)
+	}
+	return all
+}
+
+// repositoriesFor are the repositories that whoever asks may hear of: all at an account of their own. The built-in Git server and
+// an account of the installation are for everybody, so there it is not told what other people have in work.
+func (s *Server) repositoriesFor(ctx context.Context, account string, all []discovery.Repo) []discovery.Repo {
+	builtIn := account == string(runtime.GitProviderEmbedded)
+	if !builtIn && !(&runtime.GitProvider{ID: account}).OfInstallation() || s.alone() {
+		return all
+	}
+	return slices.DeleteFunc(slices.Clone(all), func(one discovery.Repo) bool {
+		if _, known := s.rightAt(ctx, one.CloneURL); !known && !builtIn {
+			return false
+		}
+		return !s.seesRepository(ctx, one.CloneURL)
+	})
+}
+
 // resolveProviderToken pulls (kind, secret) for the given saved
 // git-provider record. LoadGitProviders decrypts TokenCipher on load.
-func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, error) {
+func (s *Server) resolveProviderToken(ctx context.Context, tokenID string) (discovery.Kind, string, error) {
 	if s.rt == nil {
 		return "", "", errors.New("runtime not initialised")
 	}
@@ -193,7 +218,7 @@ func (s *Server) resolveProviderToken(tokenID string) (discovery.Kind, string, e
 		}
 		return discovery.KindGitea, login, nil
 	}
-	provs, err := runtime.LoadGitProviders(s.rt.StateDir())
+	provs, err := s.rt.GitAccountsOf(s.who(ctx))
 	if err != nil {
 		return "", "", err
 	}

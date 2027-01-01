@@ -2,7 +2,7 @@
 // ends. What they sent goes out by itself when there is a line again, once and in its order, and never by somebody else who uses the same browser after them.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, go, more } from './page';
+import { newWork as asksForWork, signsOut } from './page';
 import { endAll, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 import { ticket } from './tickets';
@@ -46,7 +46,7 @@ const opens = async (page: Page, name = 'lead') => { await page.goto(`${api.url}
 const turnsTo = async (page: Page, name: string) => { await page.evaluate((n) => { location.hash = `#/talk/${n}`; }, name); await expect(talk(page)).toHaveAccessibleName(new RegExp(name === 'lead' ? 'Lead|lead' : name)); };
 async function write(page: Page, text: string) { await box(page).fill(text); await box(page).press('Enter'); }
 async function newWork(page: Page) {
-  if (page.viewportSize()!.width < 960) await more(page, 'New work'); else await bar(page).getByRole('button', { name: 'New work' }).click();
+  await asksForWork(page);
   const sheet = page.getByRole('dialog', { name: 'New work' });
   return { sheet, field: sheet.getByRole('textbox', { name: 'What do you want to get done?' }) };
 }
@@ -136,19 +136,19 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     expect(await kept(page)).toEqual([]);
   });
 
-  test('an answer on Home waits for the line too, and goes out by itself', async ({ page }, info) => {
+  test('an answer in the Inbox waits for the line too, and goes out by itself', async ({ page }, info) => {
     const q = api.tells('ann', 'question', 'Until when can people order?', { choices: ['18:00', '20:00'] });
-    await page.goto(`${api.url}/app/?project=shop#/home`);
-    const card = page.getByTestId('home').getByTestId('question');
-    await card.getByRole('button', { name: 'Something else' }).click();
-    await card.getByRole('textbox').fill('Until nine');
+    await page.goto(`${api.url}/app/?project=shop#/inbox`);
+    await page.getByTestId('in-row').first().click();
+    const item = page.getByTestId('in-item'), words = page.getByTestId('in-say-box');
+    await words.fill('Until nine');
     await page.reload();
-    await expect(card.getByRole('textbox'), 'half an answer stands open').toHaveValue('Until nine');
+    await expect(words, 'half an answer stands open').toHaveValue('Until nine');
     cut();
-    await card.getByRole('textbox').press('Enter');
-    await expect(card).toContainText('Until nine');
-    await expect(card).toContainText(WAITS);
-    await expect(card.getByRole('button', { name: '18:00' }), 'nobody is asked twice').toHaveCount(0);
+    await words.press('Enter');
+    await expect(item).toContainText('Until nine');
+    await expect(item).toContainText(WAITS);
+    await expect(item.getByRole('button', { name: '18:00' }), 'nobody is asked twice').toHaveCount(0);
     await page.screenshot({ path: info.outputPath('answer-waits.png') });
     await page.reload();
     back();
@@ -187,10 +187,9 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
   });
 
   test('work that has to begin first waits in its sheet, and begins once', async ({ page }, info) => {
-    api.sessions = [];
-    await page.goto(`${api.url}/app/#/home`);
-    // Without an agent the form stands on Home too; on a phone that is the one they use.
-    const { sheet, field } = width > 960 ? await newWork(page) : { sheet: page.getByTestId('ws-start'), field: page.getByTestId('ws-start').getByRole('textbox') };
+    api.sessions = [agent('cem', { team: 'shop', repo_url: BAKERY })]; // somebody is at work already, and nobody leads it
+    await page.goto(`${api.url}/app/#/`);
+    const { sheet, field } = await newWork(page);
     await field.fill('Bread for the weekend');
     await expect(sheet.locator('.project')).toContainText('ada/bakery');
     await expect(sheet.getByRole('button', { name: 'Send' })).toBeEnabled();
@@ -203,7 +202,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     await expect(sheet.getByTestId('held'), 'as long as nobody answers').toContainText('goes out by itself');
     expect((await sheet.getByTestId('held').boundingBox())!.width, 'it can be seen, and not only heard').toBeGreaterThan(200);
     await page.screenshot({ path: info.outputPath('held.png') });
-    expect(await paleTexts(page, width > 960 ? 'dialog' : '[data-testid="ws-start"]')).toEqual([]);
+    expect(await paleTexts(page, 'dialog')).toEqual([]);
     expect(api.launched).toEqual([]);
     back();
     await expect.poll(() => api.launched, soon).toMatchObject([{ goal: 'Bread for the weekend' }]);
@@ -237,8 +236,8 @@ test.describe('one browser', () => {
   });
 
   test('the same for more work: a second press is the same wish', async ({ page }) => {
-    api.sessions = [];
-    await page.goto(`${api.url}/app/#/home`);
+    api.sessions = [agent('cem', { team: 'shop', repo_url: BAKERY })]; // somebody is at work already, and nobody leads it
+    await page.goto(`${api.url}/app/#/`);
     const { sheet, field } = await newWork(page);
     await field.fill('Bread for the weekend');
     await expect(sheet.getByRole('button', { name: 'Send' })).toBeEnabled();
@@ -321,14 +320,14 @@ test.describe('one browser', () => {
     await turnsTo(page, 'ann');
     await write(page, 'Look at the oven');
     await expect(says(page, 'Look at the oven')).toContainText(WAITS);
-    await more(page, 'Sign out');
+    await signsOut(page);
     const sure = page.getByRole('dialog', { name: 'Sign out here?' });
     await expect(sure).toContainText('A message that you wrote has not been sent yet. It is deleted when you sign out.');
     await page.waitForTimeout(400); // the sheet has come
     await page.screenshot({ path: info.outputPath('sign-out.png') });
     await sure.getByRole('button', { name: 'Cancel' }).click();
     expect((await kept(page)).length).toBe(2);
-    await more(page, 'Sign out');
+    await signsOut(page);
     await sure.getByRole('button', { name: 'Sign out all the same' }).click();
     await expect(page.locator('.login')).toBeVisible();
     expect(await kept(page)).toEqual([]);
@@ -420,6 +419,6 @@ test.describe('with the program', () => {
     expect(new Set([...ids, ...later]).size, 'it is the same message each time').toBe(1);
     await expect(says(page, 'The fourth')).not.toContainText(WAITS, soon);
     expect(await heard()).toEqual(['The first', 'The second', 'The third', 'The fourth']);
-    expect(await kept(page)).toEqual([]);
+    await expect.poll(() => kept(page), 'nothing of it is kept in the browser any more').toEqual([]);
   });
 });

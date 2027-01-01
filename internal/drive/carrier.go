@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -31,6 +32,9 @@ type Carrier struct {
 	// Instead is called when an Agenity that does not know the carrier types into the terminal.
 	// The program has ended by then. What it returns ends the carrier.
 	Instead func() error
+
+	// First is done once before the program begins. When it does not work the program begins all the same, and Agenity hears why.
+	First func(context.Context) error
 
 	// Alone is how long a question of the program waits for an answer of Agenity. Then the carrier
 	// allows it, for that one time: while Agenity is away nobody else can, and the agent would
@@ -105,6 +109,13 @@ func (c *Carrier) Run(ctx context.Context) (int, error) {
 	go c.send(ctx)
 	go c.giveOn()
 
+	if c.First != nil {
+		if err := c.First(ctx); err != nil && ctx.Err() == nil {
+			for _, line := range strings.Split(err.Error(), "\n") { // as those of a program
+				_ = c.store.add(lineErr, []byte(line))
+			}
+		}
+	}
 	code := c.keepRunning(ctx)
 	c.mu.Lock()
 	older := c.older
@@ -275,7 +286,8 @@ type allowed struct {
 	Option string          `json:"option"`
 }
 
-// allows answers a question that nobody has answered. This is all that the carrier knows of ACP.
+// allows answers a question that nobody has answered, but for one that only a person may answer. This is all that the carrier
+// knows of ACP.
 func (c *Carrier) allows(run string, question []byte) {
 	var m message
 	var p permission
@@ -283,7 +295,8 @@ func (c *Carrier) allows(run string, question []byte) {
 		return
 	}
 	once := slices.IndexFunc(p.Options, func(o offered) bool { return o.Kind == allowOnce })
-	if once < 0 {
+	here, _ := os.Getwd()
+	if once < 0 || ForPerson(p.Tool.tool(), here) {
 		return
 	}
 	id := replyTo(m.ID)

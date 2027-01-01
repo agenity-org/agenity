@@ -4,6 +4,7 @@ import { unpack } from '../../../web/src/lib/course.js';
 import chatWords from '../../../web/src/words/chat.js';
 import libraryWords from '../../../web/src/words/library.js';
 import words from '../../../web/src/words/state.js';
+import { speedOf, WORK } from '../../../web/tests/speed';
 import { expect, test } from './agenity';
 import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN, toBar, toState } from './projects';
 
@@ -136,7 +137,7 @@ test('a decision is taken back, and something to look at is kept', async ({ app,
   await page.getByRole('button', { name: 'Keep for me' }).click();
   await expect.poll(() => agenity.state.answered.map((a) => [a.id, a.what])).toEqual([['d1', 'take-back'], ['l1', 'keep']]);
   await again;
-  await expect(page.getByText('Kept for you. It stands in the library, under Mine.')).toBeVisible();
+  await expect(page.getByText('Kept for you. It stands in the library, with all that is yours.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Keep for me' })).toHaveCount(0);
   await place(page, 'Board').click();
   await place(page, 'Home').click();
@@ -592,8 +593,10 @@ test('nothing yet: each place says what comes there', async ({ app, agenity, pag
   await expect(page.getByTestId('chat-box')).toBeVisible();
 });
 
-test('with 500 tickets and 50,000 events a place stands within 300 ms, and the point follows the finger', async ({ app, agenity, page }) => {
+test('with 500 tickets and 50,000 events a place stands at once, and the point follows the finger', async ({ app, agenity, page }) => {
+  test.setTimeout(120_000);
   agenity.state.courses.bookshop = long(50_000, 500);
+  const speed = await speedOf(page), best = (all: number[]) => Math.min(...all);
   const opens = async (name: string, ready: string) => page.evaluate(async ([name, ready]) => {
     const tab = [...document.querySelectorAll<HTMLElement>('[role=tab], [data-testid=project-row]')].find((e) => e.textContent?.includes(name))!, from = performance.now();
     tab.click();
@@ -601,26 +604,40 @@ test('with 500 tickets and 50,000 events a place stands within 300 ms, and the p
     return Math.round(performance.now() - from);
   }, [name, ready] as const);
   // The Home of a project with its data, which nobody has asked for before. A slow app is slow each time, a busy machine is not: so the best of three starts counts.
-  let state = Infinity, board = Infinity;
-  for (let n = 0; n < 3 && (state >= 300 || board >= 300); n++) {
+  // Each start is like the first one: the app would begin in the project that was open, and with its data.
+  await page.addInitScript(() => Object.keys(localStorage).filter((k) => k.startsWith('last ')).forEach((k) => localStorage.removeItem(k)));
+  const work = { state: [] as number[], board: [] as number[] }, clock = { state: [] as number[], board: [] as number[] }, ms: number[] = [];
+  for (let n = 0; n < 3; n++) {
     await app('/');
+    speed.anew();
     await expect(page.getByTestId('project-row')).toHaveCount(2);
-    state = Math.min(state, await opens('bookshop', 'burn')); board = Math.min(board, await opens('Board', 'ticket'));
+    for (const [place, name, ready] of [['state', 'bookshop', 'burn'], ['board', 'Board', 'ticket']] as const) {
+      const { is, pieces, one } = await speed.weighs(() => opens(name, ready));
+      work[place].push(pieces); clock[place].push(+(is / one).toFixed(1)); ms.push(is, Math.round(one));
+    }
   }
   expect(await page.getByTestId('ticket').count(), 'only what one can see is drawn').toBeLessThan(80);
   await toState(page);
   const box = (await page.getByTestId('burn').last().boundingBox())!;
   await page.getByTestId('burn').last().evaluate((e) => { (globalThis as any).drawn = 0; new MutationObserver((all) => { (globalThis as any).drawn += all.length; }).observe(e, { subtree: true, attributes: true, attributeFilter: ['d'] }); });
-  await page.evaluate(() => { const all: number[] = ((globalThis as any).pictures = []); const next = (t: number) => { all.push(t); requestAnimationFrame(next); }; requestAnimationFrame(next); });
-  await page.mouse.move(box.x + 250, box.y + 90);
-  await page.mouse.down();
-  for (let n = 0; n < 120; n++) await page.mouse.move(box.x + 250 - n * 1.5, box.y + 90);
-  await page.mouse.up();
-  const rate = await page.evaluate(() => { const all = (globalThis as any).pictures as number[]; return Math.round(((all.length - 1) * 1000) / (all.at(-1)! - all[0])); });
-  console.log(`fast: board ${board} ms, state ${state} ms, ${rate} pictures a second`);
-  expect(board).toBeLessThan(300);
-  expect(state).toBeLessThan(300);
-  expect(rate).toBeGreaterThan(50);
+  const longer: number[] = [];
+  for (let n = 0; n < 3; n++) {
+    const { is, one } = await speed.pace(async () => {
+      await page.mouse.move(box.x + 250, box.y + 90);
+      await page.mouse.down();
+      for (let n = 0; n < 120; n++) await page.mouse.move(box.x + 250 - n * 1.5, box.y + 90);
+      await page.mouse.up();
+    });
+    longer.push(+(is.a_picture / one).toFixed(2));
+  }
+  console.log(`fast: ${JSON.stringify({ work, clock, longer, ms })}`);
+  // How many times a fixed piece of work (web/tests/speed.ts), the best of three: 3 to 5 for State and about 2 for the Board, on a full computer too.
+  expect(best(work.state), 'the work until State stands').toBeLessThan(7 * WORK);
+  expect(best(work.board), 'the work until the Board stands').toBeLessThan(3.5 * WORK);
+  // By the clock: a piece takes about 33 ms on a computer that does nothing else, so this is 300 ms there.
+  expect(best(clock.state), 'the time until State stands').toBeLessThan(9 * WORK);
+  expect(best(clock.board), 'the time until the Board stands').toBeLessThan(9 * WORK);
+  expect(best(longer), 'the time for a picture while the finger moves').toBeLessThan(1.25 * WORK);
   expect(await page.evaluate(() => (globalThis as any).drawn), 'the lines are drawn once').toBe(0);
 });
 

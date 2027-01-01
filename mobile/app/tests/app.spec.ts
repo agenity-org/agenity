@@ -225,6 +225,16 @@ test('a question is answered with one tap', async ({ app, agenity }) => {
   expect(agenity.state.said.ada.at(-1)).toMatchObject({ by_person: true, body: 'Yes.' });
 });
 
+test('Agenity hears which conversation is on the screen, and that nobody looks at it any more', async ({ app, agenity }) => {
+  const page = await app('/chat/ada'), here = () => agenity.state.here.at(-1);
+  await expect.poll(here).toBe('ada');
+  const put = (is: string) => page.evaluate((is) => { Object.defineProperty(document, 'visibilityState', { value: is, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, is);
+  await put('hidden');
+  await expect.poll(here).toBe('');
+  await put('visible');
+  await expect.poll(here).toBe('ada');
+});
+
 test('without the line one still reads, and what one writes goes out when it is back', async ({ app, agenity }) => {
   const page = await app('/chat/ada');
   await expect(page.getByTestId('message').filter({ hasText: 'Catalog' })).toBeVisible();

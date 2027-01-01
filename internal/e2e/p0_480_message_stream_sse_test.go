@@ -38,22 +38,7 @@ func TestV094Walk_RealServerInlineSSEStreaming(t *testing.T) {
 	// by cmd/runner/e2e_465_pty_ownership_test.go + r4_pty_pump_end2end
 	t.Skip("Wave R5 cutover (#466): daemon de-A2A; this walk superseded by cmd/runner/e2e_465_*")
 
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-a1")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	httpPort := freeTCPPort(t)
 	mcpPort := freeTCPPort(t)

@@ -1,6 +1,7 @@
 // The same as in rests.spec.ts with the real program: a source of models may cost so much in a day, an agent uses that up, and its
 // program prints over and over that it is refused. The page says why nothing comes, keeps what the person writes, and
 // when the models take calls again the agent answers it, without a click.
+import { withTalk } from './page';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -53,12 +54,12 @@ test('the day of the models is used up, and later they take calls again', async 
   expect(started.status, await started.text()).toBe(201);
 
   await page.addInitScript(() => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('ws-chat', 'lead'); });
-  await page.goto(`http://localhost:${a.port}/app/`);
-  const talk = page.getByTestId('conversation'), home = page.getByTestId('home'), kept = talk.getByTestId('kept');
+  await withTalk(page);
+  await page.goto(`http://localhost:${a.port}/app/#/home`);
+  const talk = page.getByTestId('conversation'), home = page.getByTestId('home-page'), kept = talk.getByTestId('kept');
   await expect(talk).toContainText('I have read this: make a page for the shop', soon);
   const says = /^The daily limit of Our models is used up, so Tech Lead rests until (today|tomorrow), \d\d:\d\d\. It goes on by itself then\.$/;
   await expect(home.getByTestId('rests').locator('p')).toHaveText(says, soon);
-  await expect(home).toContainText('The team rests.');
   await talk.getByTestId('chat-box').fill('SAY: and the prices too');
   await page.keyboard.press('Enter');
   await expect(kept).toContainText('Your message is kept and waits.', soon);

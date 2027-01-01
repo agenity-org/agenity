@@ -66,7 +66,8 @@ type Round struct {
 	Help    string `json:"help,omitempty"`  // what helps, where a person can do something about it
 	First   string `json:"first_error,omitempty"`
 	NoWalk  bool   `json:"no_walk,omitempty"` // the project has none yet
-	Reds    int    `json:"reds,omitempty"`    // red ones of this branch in a row, with this one
+	Reds    int    `json:"reds,omitempty"`    // red ones of its ticket in a row, with this one, and of its branch where it names none
+	Stop    string `json:"stop,omitempty"`    // with it its ticket stands still, see circle.go
 
 	Asked time.Time  `json:"asked"`
 	Began *time.Time `json:"began,omitempty"`
@@ -107,6 +108,9 @@ type Round struct {
 
 	// Waiting is there while it waits, and is not kept.
 	Waiting *Waiting `json:"waiting,omitempty"`
+
+	// ForStep: the main branch is checked because Agent wants a step for it (steps.go). Without an Agent a person does.
+	ForStep bool `json:"for_step,omitempty"`
 
 	processor string           // of the box in which it ran
 	measures  []ledger.Measure // of its commit
@@ -165,8 +169,11 @@ type project struct {
 	Good    string `json:"good,omitempty"`
 	Allowed []Yes  `json:"allowed,omitempty"` // of these changes
 	// Passes are the files for which a round was green, the newest last, and Arrived is what has come to the main branch, see main_branch.go.
-	Passes  []string `json:"passes,omitempty"`
-	Arrived *arrived `json:"arrived,omitempty"`
+	Passes  []string           `json:"passes,omitempty"`
+	Arrived *arrived           `json:"arrived,omitempty"`
+	Whose   map[string]string  `json:"whose,omitempty"`   // the branches that agents have pushed, and which one, see beside.go
+	Met     []string           `json:"met,omitempty"`     // what was told already: two branches and the files that both change
+	Circles map[string]*circle `json:"circles,omitempty"` // of what its last rounds were red, by Round.of, see circle.go
 }
 
 type kept struct {
@@ -209,6 +216,8 @@ type Agents interface {
 	Person(agent, text string)
 	// Contained says that agents run in containers of their own.
 	Contained() bool
+	// AllContained says that every one of them does, and none is the same user as Agenity.
+	AllContained() bool
 }
 
 // Git gets what lies at the Git servers, with the accounts of the person.
@@ -262,6 +271,8 @@ type Options struct {
 	Clusters func() []Cluster
 	// Hands brings what an agent has in its folder, for a try. Nil: no agent tries anything.
 	Hands Hands
+	// Desk asks the person what becomes of a ticket that goes round in circles.
+	Desk Desk
 }
 
 // Rounds are those of an installation: a queue, and some of them run.
@@ -289,7 +300,8 @@ type Rounds struct {
 	beside  int                 // so many run beside Agenity now
 	noBox   string              // why the last box did not start, where none ever has
 	noBoxAt time.Time
-	pause   time.Duration // before what nobody could run is tried again, see tryAgain. Tests change it
+	again   time.Duration // before a round that broke is tried once more. Tests change it
+	pause   time.Duration // before what nobody could run is tried again, see tryAgain. The same
 	patient time.Duration // so long a round waits before somebody hears of it, see tellWaiting. The same
 
 	tries trying // see try.go
@@ -297,6 +309,7 @@ type Rounds struct {
 	place   Where
 	placed  time.Time
 	placing bool
+	cleaned chan struct{} // closed when what an earlier Agenity has left is gone
 }
 
 // looking lets one at a time look at a repository.
@@ -323,7 +336,7 @@ var (
 // New opens the rounds of an installation. Run starts them.
 func New(o Options) (*Rounds, error) {
 	o.Limit, o.Look = cmp.Or(o.Limit, 10*time.Minute), cmp.Or(o.Look, 20*time.Second)
-	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]waitsFor{}, pause: 5 * time.Minute, patient: 10 * time.Minute, walls: WallsHere,
+	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]waitsFor{}, again: 3 * o.Look, pause: 5 * time.Minute, patient: 10 * time.Minute, walls: WallsHere, cleaned: make(chan struct{}),
 		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]string{}, swept: map[string]bool{}}
 	r.kept.Projects, r.needs = map[string]*project{}, r.notAllowed
 	r.triesBegin()
@@ -489,6 +502,7 @@ func (r *Rounds) Run(ctx context.Context) {
 	})
 	both.Go(func() {
 		r.clean(ctx)
+		close(r.cleaned)
 		defer r.triesEnd()
 		for {
 			r.tellAll(ctx)
@@ -601,15 +615,16 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		return
 	}
 	at.fails = 0
-	mains := "" // the agent that pushed to the main branch
+	mains := ""  // the agent that pushed to the main branch
+	theirs := "" // what a person has on it since the look before
 	if !p.Seen && !p.New {
 		p.Heads = before(heads, main)
 		if off { // an agent can have pushed the others: they stay new until the rounds run
 			heads = p.Heads
 		}
 	}
-	p.Good = cmp.Or(p.Good, p.Heads[main])
 	r.guard(ctx, at, repo, main, p, heads)
+	var pushes []onePush
 	for _, branch := range slices.Sorted(maps.Keys(heads)) {
 		commit := heads[branch]
 		if p.Heads[branch] == commit {
@@ -632,9 +647,14 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		delete(at.odd, key)
 		if ours && branch == main {
 			mains = who.Agent
-		} else if branch == main && p.Good == p.Heads[branch] {
-			p.Good = commit // a person has it so. What agents did before it stays as it was
+		} else if branch == main {
+			theirs = commit
 		}
+		push := onePush{branch: branch, from: p.Heads[branch], commit: commit}
+		if ours {
+			push.agent = who.Agent
+		}
+		pushes = append(pushes, push)
 		if ours && (HasLine(who.Line) || p.Stands) && !off {
 			one := &Round{Repo: repo, Branch: branch, From: p.Heads[branch], Commit: commit, Agent: who.Agent, AgentID: who.ID}
 			onto := main
@@ -650,10 +670,10 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 					one.Tickets = r.Agents.Tickets(who.Agent, repo)
 				}
 			}
-			r.ask(one)
-			r.say(ctx, Round{Repo: repo, Commit: commit}, "pending", "Waits for its turn.")
+			r.saysWaits(ctx, r.ask(one))
 		}
 	}
+	r.bothSides(ctx, repo, heads, p.Heads, main, pushes)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.projectLocked(repo)
@@ -667,14 +687,18 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 			}
 		}
 	}
-	changed := !now.Seen || now.Main != main || len(now.Heads) != len(heads) || now.Good != p.Good
+	good := cmp.Or(now.Good, p.Heads[main]) // a round can have ended since the look began: what it has said counts
+	if theirs != "" && good == p.Heads[main] {
+		good = theirs // a person has it so. What agents did before it stays as it was
+	}
+	changed := !now.Seen || now.Main != main || len(now.Heads) != len(heads) || now.Good != good
 	for branch, commit := range heads {
 		changed = changed || now.Heads[branch] != commit
 	}
 	if now.Main == main {
 		now.arrives(heads[main], mains)
 	}
-	if now.Seen, now.Heads, now.Main, now.Good = true, heads, main, p.Good; now.Good == heads[main] {
+	if now.Seen, now.Heads, now.Main, now.Good = true, heads, main, good; now.Good == heads[main] {
 		now.usedLocked(nil, heads)
 	}
 	if changed {
@@ -699,11 +723,13 @@ func (r *Rounds) guard(ctx context.Context, at *looking, repo, main string, p pr
 	at.guards, at.fault = want, fault
 }
 
-// ask puts a round into the queue. It ends the older one of the same branch.
-func (r *Rounds) ask(one *Round) {
+// ask puts a round into the queue and ends the older one of the same branch. It says how the round stood then: from now
+// on whoever runs it writes into it.
+func (r *Rounds) ask(one *Round) Round {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.askLocked(one)
+	return *one
 }
 
 func (r *Rounds) askLocked(one *Round) {
@@ -746,21 +772,7 @@ func (r *Rounds) overLocked(one *Round, state, words string) {
 	if state == Broke {
 		one.Next = r.tryAgain(one, now)
 	}
-	if state != Red {
-		return
-	}
-	one.Reds = 1
-	for _, old := range slices.Backward(r.kept.Rounds) {
-		if old == one || old.Repo != one.Repo || old.Branch != one.Branch {
-			continue
-		}
-		if old.State == Red {
-			one.Reds += old.Reds
-		}
-		if old.State == Red || old.State == Green {
-			return
-		}
-	}
+	r.countsLocked(one, now)
 }
 
 // triesFor is how long somebody waits for a round that nobody can run.
@@ -789,14 +801,16 @@ func (r *Rounds) take(ctx context.Context) bool {
 }
 
 // dueLocked is the round that is next: one that waits, and else one of which nobody knows and that is
-// tried again.
+// tried again. None of a ticket that stands still is.
 func (r *Rounds) dueLocked() int {
 	now := time.Now()
-	if at := slices.IndexFunc(r.kept.Rounds, func(one *Round) bool { return one.State == Waits && !now.Before(r.waits[one.ID]) }); at >= 0 {
+	if at := slices.IndexFunc(r.kept.Rounds, func(one *Round) bool {
+		return one.State == Waits && !now.Before(r.waits[one.ID]) && r.standsLocked(one) == nil
+	}); at >= 0 {
 		return at
 	}
 	return slices.IndexFunc(r.kept.Rounds, func(one *Round) bool {
-		return one.State == Broke && one.Next != nil && !now.Before(*one.Next) && r.projectLocked(one.Repo).Heads[one.Branch] == one.Commit
+		return one.State == Broke && one.Next != nil && !now.Before(*one.Next) && r.projectLocked(one.Repo).Heads[one.Branch] == one.Commit && r.standsLocked(one) == nil
 	})
 }
 
@@ -890,6 +904,9 @@ func (r *Rounds) heldLocked(one *Round) bool { return one.State == Runs && r.why
 // reasonLocked is why a round waits: for something of its own, or for what lets none begin. When its own
 // pause is over and a person has to help before any of them can begin, that is what it waits for.
 func (r *Rounds) reasonLocked(one *Round) waitsFor {
+	if c := r.standsLocked(one); c != nil {
+		return waitsFor{words: c.notChecked(one.of())}
+	}
 	if one.State == Waits && r.full.help != "" && !time.Now().Before(r.waits[one.ID]) {
 		return r.full
 	}
@@ -957,7 +974,7 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 		r.why[one.ID] = waitsFor{did.words, did.help}
 		return
 	case did.state == Broke && one.Tries < 2 && did.most == 0: // once more, in a while
-		wait(r.Look * 3)
+		wait(r.again)
 		r.why[one.ID] = waitsFor{words: did.words + " It is tried once more."}
 		return
 	default:
@@ -1248,15 +1265,22 @@ func (r *Rounds) raisedLocked(now map[string]int) {
 // ErrNoRound: there is none with that ID.
 var ErrNoRound = errors.New("There is no such check.")
 
-// Again puts a round that is over into the queue once more, for the same commit.
+// Again puts a round that is over into the queue once more, for the same commit. The person wants it, so it goes on.
 func (r *Rounds) Again(id string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	at := slices.IndexFunc(r.kept.Rounds, func(one *Round) bool { return one.ID == id })
 	if at < 0 {
+		r.mu.Unlock()
 		return ErrNoRound
 	}
-	return r.onceMoreLocked(r.kept.Rounds[at])
+	one := r.kept.Rounds[at]
+	repo, of, stands := one.Repo, one.of(), r.standsLocked(one) != nil
+	err := r.onceMoreLocked(one)
+	r.mu.Unlock()
+	if err == nil && stands {
+		return r.GoesOn(context.Background(), repo, of, thePerson, true, "It is checked once more.", "")
+	}
+	return err
 }
 
 func (r *Rounds) onceMoreLocked(old *Round) error {
@@ -1271,7 +1295,7 @@ func (r *Rounds) onceMoreLocked(old *Round) error {
 	case r.projectLocked(old.Repo).Heads[old.Branch] != old.Commit:
 		return errors.New("The branch has another commit by now, or is gone.")
 	}
-	r.askLocked(&Round{Repo: old.Repo, Branch: old.Branch, From: old.From, Commit: old.Commit, Agent: old.Agent, AgentID: old.AgentID, Tickets: slices.Clone(old.Tickets)})
+	r.askLocked(&Round{Repo: old.Repo, Branch: old.Branch, From: old.From, Commit: old.Commit, Agent: old.Agent, AgentID: old.AgentID, ForStep: old.ForStep, Tickets: slices.Clone(old.Tickets)})
 	return nil
 }
 
@@ -1377,6 +1401,10 @@ func (r *Rounds) waitingLocked(where Where) map[string]*Waiting {
 			continue
 		}
 		why := r.reasonLocked(one)
+		if r.standsLocked(one) != nil { // it is in nobody's way
+			all[one.ID] = &Waiting{Why: why.words}
+			continue
+		}
 		w := &Waiting{Before: before, Why: why.words, Help: why.help}
 		all[one.ID] = w
 		before++
@@ -1446,7 +1474,11 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 	for _, one := range newest {
 		branch := one.Branch
 		about := fmt.Sprintf("Ticket #%d is not done: the round of %s (%s)", ticket, one.Branch, short(one.Commit))
-		switch {
+		switch is, stands := r.haltedLocked(repo, one.of()); {
+		case stands && is.Person:
+			return fmt.Sprintf("Ticket #%d is not done: %d rounds in a row were red, and the person decides how it goes on. End your turn and do not wait.", ticket, is.Reds)
+		case stands:
+			return fmt.Sprintf("Ticket #%d is not done: %d rounds in a row were red, and the lead of %s decides how it goes on: agenity.write_ticket with go_on, or with another agent, or cut smaller.", ticket, is.Reds, is.Agent)
 		case (one.State == Waits || r.heldLocked(one)) && one.Lacks != nil:
 			return about + " waits since " + one.Lacks.Format("15:04") + " and cannot begin: " + r.reasonLocked(one).words + " Agenity tells " + one.Agent + " what came out, so end your turn and do not wait."
 		case !one.over():

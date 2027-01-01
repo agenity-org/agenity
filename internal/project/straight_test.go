@@ -41,7 +41,9 @@ func TestWhatIsMergedAlreadyNeedsTheYesToo(t *testing.T) {
 	joins(t, ada, id, who, "ben", true)
 	ada.free(1)
 	must[Taken](t)(who.now.Take(ctx, boss, "", 1))
-	until(t, "Ben sees it", func() bool { return len(who.only().Work) == 1 })
+	if has := who.only().Work; len(has) != 1 || has[0].Number != 1 || has[0].Who != "ben" || has[0].Until.IsZero() { // at once: Ada can go away now
+		t.Fatalf("Ben has taken it, and sees %+v", has)
+	}
 	commit := git.Push("ben", "ticket-1")
 	pull, err := who.now.HandIn(ctx, boss, "", 1, "", "Oiled.")
 	ok(t, err)

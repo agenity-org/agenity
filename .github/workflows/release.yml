@@ -53,9 +53,7 @@ jobs:
           go-version: '1.27'
           cache: false  # the job above could have written into it
       # Before the files of the job above are here: go test would run a Go file among them.
-      # -count=1 as in CI: without it go writes a log of its own beside each test,
-      # and that write fails while a test acts as if the disk were full.
-      - run: go test -count=1 -timeout 25m ./... # as in ci.yml: one package needs more than 8 of the usual 10 minutes
+      - run: go run ./scripts/side-by-side ./... # as in ci.yml, which looks for data races too
       # What comes from there can hold any path. Only these two go into the repository.
       - uses: actions/download-artifact@v4
         with:
@@ -70,6 +68,51 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  scans:
+    # What it takes to read scans (docs/adr/0044, 8). It is no part of the program: it comes to a computer from this release
+    # when a person wants it. cargo runs code of many packages. It does so here, where no token may write.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - name: Build the engine, and fetch the models with their checksums
+        run: |
+          (cd internal/ocr/engine && rustup toolchain install --no-self-update)
+          engine=$(internal/ocr/engine/build.sh)
+          go run ./scripts/scan-files "$engine" scan-files
+      # The model for the search by meaning (docs/adr/0061) comes from the release in the same way.
+      - run: go run ./scripts/meaning-files scan-files
+      - name: Do they read?
+        run: go test -count=1 -run 'TestTheModelsRead|TestTheModelUnderstands' ./internal/ocr ./internal/meaning
+        env:
+          AGENITY_SCAN_FILES: ${{ github.workspace }}/scan-files
+          AGENITY_MEANING_FILES: ${{ github.workspace }}/scan-files
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scan-files
+          path: scan-files
+          if-no-files-found: error
+          retention-days: 1
+
+  scans-release:
+    needs: [scans, goreleaser]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: scan-files
+          path: scan-files
+      # Agenity takes each of them only with the checksum that it knows.
+      - run: gh release upload "$GITHUB_REF_NAME" scan-files/ocr-* scan-files/meaning-* --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   phone:
     uses: ./.github/workflows/phone-app.yml

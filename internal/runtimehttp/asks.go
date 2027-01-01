@@ -15,6 +15,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -44,6 +45,11 @@ type aWord struct {
 // bringsAsks makes the next step of each ask that is due.
 func (s *Server) bringsAsks(ctx context.Context, now time.Time) {
 	list := s.rt.Asks()
+	circleOf := func(open []asks.Ask, a asks.Ask, lead asks.Lead) string { // with the names that this lead may know
+		return asks.SaysCircle(asks.CircleOf(open, a.ID), func(project string) bool {
+			return project == a.To || s.rt.ReachOf(runtime.Caller{ID: lead.ID, Name: lead.Name}).Allows("team "+project, rights.SeeProject)
+		})
+	}
 	defer func() {
 		if moved := list.Moved(); moved != s.asksShown && s.courses != nil {
 			s.asksShown = moved
@@ -76,7 +82,7 @@ func (s *Server) bringsAsks(ctx context.Context, now time.Time) {
 		}
 		switch step := a.Next(lead, s.began, now); step {
 		case asks.TellsLead, asks.TellsAgain, asks.TellsLate:
-			words[a.To] = append(words[a.To], aWord{a.ID, a.ForLead(step, asks.CircleOf(open, a.ID), now), func(a *asks.Ask) { a.Told = append(slices.Clip(a.Told), asks.Told{By: lead.ID, At: now}) }})
+			words[a.To] = append(words[a.To], aWord{a.ID, a.ForLead(step, circleOf(open, a, lead), now), func(a *asks.Ask) { a.Told = append(slices.Clip(a.Told), asks.Told{By: lead.ID, At: now}) }})
 		case asks.SaysSilent:
 			if leadOf(a.From).Hears() {
 				words[a.From] = append(words[a.From], aWord{a.ID, a.SaysSilent(lead.Why, now), func(a *asks.Ask) { a.Silent = now }})
@@ -91,7 +97,7 @@ func (s *Server) bringsAsks(ctx context.Context, now time.Time) {
 			text = append(text, one.text)
 			list.Change(one.ask, one.notes)
 		}
-		if err := s.fromItself(ctx, leads[project].Name, strings.Join(text, "\n\n")); err != nil { // it has just ended: it is said the next time
+		if err := s.fromItself(ctx, leads[project].Name, strings.Join(text, "\n\n"), forEverybody); err != nil { // it has just ended: it is said the next time
 			fmt.Fprintf(os.Stderr, "[asks] %s does not hear what other projects ask or answer: %v\n", leads[project].Name, err)
 			for _, one := range all {
 				i := slices.IndexFunc(open, func(a asks.Ask) bool { return a.ID == one.ask })
@@ -159,15 +165,16 @@ func (s *Server) endsAsks(ctx context.Context, now time.Time) {
 	})
 }
 
-// asksAboutAsk asks the person, in the name of the lead that waits. One question about a project is enough.
+// asksAboutAsk asks the person, in the name of the lead that waits. One question to somebody about a project is enough.
 func (s *Server) asksAboutAsk(a asks.Ask, lead asks.Lead, now time.Time) {
 	waits := s.rt.SpeaksFor(a.From)
 	if waits.ID == "" {
 		return
 	}
 	s.rt.Asks().Change(a.ID, func(a *asks.Ask) { a.Person = now })
+	person := s.rt.OrderOf(runtime.Caller{ID: waits.ID, Name: waits.Name}).Person
 	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
-		if q.Ask == "" {
+		if q.Ask == "" || q.Person != person {
 			continue
 		}
 		if other, _ := s.rt.Asks().One(q.Ask); other.To == a.To {
@@ -219,22 +226,56 @@ type askRow struct {
 	Late      bool   `json:"late,omitempty"`       // it has not reacted, or its own time is over
 }
 
+// askSeen leaves of an ask what somebody may know. Both sides know the ask itself and what is answered. What each does about it at
+// home, its tickets, its lead and its other business, is for those who see that project.
+func askSeen(a askRow, sees func(project string) bool, with func(id string) bool) askRow {
+	if !sees(a.From) {
+		a.Title, a.Ticket, a.Repo, a.Meanwhile = "", 0, "", ""
+	}
+	if !sees(a.To) {
+		a.Lead, a.Why, a.WorkTitle, a.Work, a.WorkRepo, a.TookBy, a.Told = "", "", "", 0, "", "", nil
+	}
+	if a.With != "" && !with(a.With) {
+		a.With = ""
+	}
+	a.Read = slices.DeleteFunc(slices.Clone(a.Read), func(p string) bool { return !sees(p) })
+	return a
+}
+
 // askedOf is GET /api/v1/asks: what is open, the longest first, with what of it is a circle. ?project= is only what one project
-// asks or is asked.
+// asks or is asked. Without it these are the asks of all projects that whoever asks may see.
 func (s *Server) askedOf(w http.ResponseWriter, r *http.Request) {
 	if s.rt == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "Nothing is kept here."})
 		return
 	}
-	project := r.URL.Query().Get("project")
-	is := func(a asks.Ask) bool { return project == "" || a.From == project || a.To == project }
+	project, seen := r.URL.Query().Get("project"), map[string]bool{}
+	sees := func(name string) bool {
+		may, asked := seen[name]
+		if !asked {
+			may = s.sees(r.Context(), name)
+			seen[name] = may
+		}
+		return may
+	}
+	touches := func(a asks.Ask) bool { return sees(a.From) || sees(a.To) }
+	is := func(a asks.Ask) bool {
+		return touches(a) && (project == "" || a.From == project || a.To == project)
+	}
+	with := func(id string) bool {
+		a, there := s.rt.Asks().One(id)
+		return there && touches(a)
+	}
+	row := func(a asks.Ask) askRow { return askSeen(s.askRow(r.Context(), a), sees, with) }
 	open := s.rt.Asks().All(asks.Ask.Open)
 	circles := [][]string{}
 	for _, circle := range asks.Circles(open) {
 		if slices.ContainsFunc(circle, is) {
 			ids := []string{}
 			for _, a := range circle {
-				ids = append(ids, a.ID)
+				if touches(a) {
+					ids = append(ids, a.ID)
+				}
 			}
 			circles = append(circles, ids)
 		}
@@ -242,27 +283,31 @@ func (s *Server) askedOf(w http.ResponseWriter, r *http.Request) {
 	rows := []askRow{}
 	for _, a := range open {
 		if is(a) || slices.ContainsFunc(circles, func(ids []string) bool { return slices.Contains(ids, a.ID) }) {
-			rows = append(rows, s.askRow(r.Context(), a))
+			rows = append(rows, row(a))
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b askRow) int { return a.At.Compare(b.At) })
 	over := []askRow{}
 	for _, a := range slices.Backward(s.rt.Asks().All(func(a asks.Ask) bool { return !a.Open() && a.State != asks.Found && is(a) })) {
 		if len(over) < 20 {
-			over = append(over, s.askRow(r.Context(), a))
+			over = append(over, row(a))
 		}
 	}
 	offers, offered := []anOffer{}, s.rt.Asks().Offered()
 	for _, name := range slices.Sorted(maps.Keys(offered)) {
-		if offered[name].Text != "" {
+		if offered[name].Text != "" && sees(name) {
 			offers = append(offers, anOffer{name, offered[name].Text})
 		}
 	}
 	answer := map[string]any{"open": rows, "over": over, "circles": circles, "offers": offers}
 	if project == "" {
-		answer["short"], answer["for"] = s.waitsNow(nil), forWhom(open)
+		all := make([]asks.Ask, len(rows))
+		for i, one := range rows {
+			all[i] = one.Ask
+		}
+		answer["short"], answer["for"] = s.waitsNow(sees), forWhom(all)
 	} else {
-		answer["short"] = s.waitsNow(&project)
+		answer["short"] = s.waitsNow(func(p string) bool { return p == project })
 	}
 	writePacked(w, r, answer)
 }
@@ -320,14 +365,14 @@ func (s *Server) waitForOthers(repo string, cards ...*board.Card) {
 	}
 }
 
-// waitsNow is how a project, or all of them, wait for each other, for the first page. nil when nothing does.
-func (s *Server) waitsNow(project *string) *waitsInShort {
+// waitsNow is how these projects wait for each other and for others, for the first page. nil when nothing does.
+func (s *Server) waitsNow(these func(project string) bool) *waitsInShort {
 	is, tickets := waitsInShort{}, map[string]bool{}
 	open := s.rt.Asks().All(asks.Ask.Open)
 	circles := asks.Circles(open)
 	for _, a := range open {
-		if project != nil && a.From != *project {
-			if a.To == *project {
+		if !these(a.From) {
+			if these(a.To) {
 				is.OfUs++
 			}
 			continue
@@ -342,9 +387,7 @@ func (s *Server) waitsNow(project *string) *waitsInShort {
 	}
 	is.Tickets = len(tickets)
 	for _, circle := range circles {
-		if project == nil || slices.ContainsFunc(circle, func(a asks.Ask) bool { return a.From == *project }) {
-			is.Circle = true
-		}
+		is.Circle = is.Circle || slices.ContainsFunc(circle, func(a asks.Ask) bool { return these(a.From) })
 	}
 	if is.Open+is.OfUs == 0 {
 		return nil
@@ -354,7 +397,7 @@ func (s *Server) waitsNow(project *string) *waitsInShort {
 
 // waitsInShort is one line about it.
 type waitsInShort struct {
-	Open    int       `json:"open"`            // asks of this project, or of all
+	Open    int       `json:"open"`            // asks of this project, or of all that somebody sees
 	OfUs    int       `json:"of_us,omitempty"` // of others to this one
 	Tickets int       `json:"tickets"`         // that stand still
 	For     string    `json:"for,omitempty"`   // for whom the one that waits the longest does

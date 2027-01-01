@@ -11,7 +11,7 @@ import (
 
 const (
 	helpTryAgain = "That is no fault of your files as far as Agenity sees. Try it once more, and if it is the same then, run it beside you."
-	helpTryMore  = "Give it less to do at once, or say to the person that this project needs more: they set it under More, Checks."
+	helpTryMore  = "Give it less to do at once, or say to the person that this project needs more: they set it under Places."
 	helpTryMost  = "That is the most that there is for one box, so give it less to do at once."
 )
 

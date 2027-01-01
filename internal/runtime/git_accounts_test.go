@@ -101,7 +101,7 @@ func TestAProjectKeepsItsAccount(t *testing.T) {
 			t.Errorf("an agent in the project gets %q, want %q", env, want)
 		}
 	}
-	if err := r.CloneRepository(dir, address, "", "b1", true); err != nil {
+	if err := r.CloneRepository("", dir, address, "", "b1", true); err != nil {
 		t.Fatal(err)
 	}
 	first("oauth2:b1")
@@ -113,7 +113,7 @@ func TestAProjectKeepsItsAccount(t *testing.T) {
 	first("oauth2:b1")
 	put(t, config, its)
 
-	if accounts, err := r.Accounts(strings.TrimSuffix(address, ".git")); err != nil || len(accounts) != 1 || accounts[0].ID != bob.ID {
+	if accounts, err := r.Accounts(strings.TrimSuffix(address, ".git"), ""); err != nil || len(accounts) != 1 || accounts[0].ID != bob.ID {
 		t.Errorf("the account that is asked is %+v, %v", accounts, err)
 	}
 	if list, err := r.Projects(); err != nil || len(list) != 1 || list[0].Address != address || list[0].Account != bob.ID {
@@ -140,7 +140,7 @@ func TestAProjectKeepsItsAccount(t *testing.T) {
 	}
 
 	// Without its account the project gets nothing, and not the login of the other one.
-	if err := DeleteGitProvider(state, bob.ID); err != nil {
+	if err := DeleteGitProvider(state, bob.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	asked()
@@ -189,7 +189,7 @@ func TestACloneOfAnEarlierVersionKeepsItsAccount(t *testing.T) {
 	if err := SaveGitProviders(state, []*GitProvider{ada, bob}); err != nil {
 		t.Fatal(err)
 	}
-	if err := DeleteGitProvider(state, bob.ID); err != nil {
+	if err := DeleteGitProvider(state, bob.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if env := r.prepareWorkspace(dir); len(env) != 0 {
@@ -206,7 +206,7 @@ func TestTheCommitsAreThoseOfTheAccountOfTheProject(t *testing.T) {
 	connect(t, state, server, "b1")
 	address := server + "/o/r.git"
 	dir := oldClone(t, state, "o-r", "[remote \"origin\"]\n\turl = "+address+"\n")
-	if err := r.CloneRepository(dir, address, "", "b1", true); err != nil {
+	if err := r.CloneRepository("", dir, address, "", "b1", true); err != nil {
 		t.Fatal(err)
 	}
 	r.prepareIdentity(dir, home, "")

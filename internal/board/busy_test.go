@@ -44,6 +44,16 @@ func TestABusyHourHoldsUpNobody(t *testing.T) {
 	asks("the first time", 5*many, reads)
 	asks("one proof", 20, func() error { return works(1) })
 
+	// Some minutes go by. Until then each reading asks for each history once more, see settles, also the one that comes by
+	// itself a moment after a proof: on a slow computer it falls into the next count.
+	k := s.of(runtime.RepoAddress(h.Repo()))
+	k.reading.Lock()
+	for n, m := range k.marks {
+		m.first = m.first.Add(-settles)
+		k.marks[n] = m
+	}
+	k.reading.Unlock()
+
 	// Many at once do not wait in a line for each other.
 	asks("twenty proofs at the same time", 20*20, func() error {
 		all := make(chan error, 20)

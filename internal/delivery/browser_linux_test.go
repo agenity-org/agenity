@@ -65,7 +65,7 @@ func TestABrowserInTheWalls(t *testing.T) {
 			if c.own { // as in a container, which has its own /tmp
 				spec.Folder, spec.Most = own, 4<<30
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute) // far more than it takes, on a full computer too
 			defer cancel()
 			var said bytes.Buffer
 			e, err := runBox(ctx, []string{os.Args[0]}, spec, &said)

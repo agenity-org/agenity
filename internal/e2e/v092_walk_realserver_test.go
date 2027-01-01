@@ -50,24 +50,7 @@ func TestV092Walk_RealServerExposesA2A(t *testing.T) {
 	// Daemon's A2A wiring is RETIRED.
 	t.Skip("Wave R5 cutover (#466): daemon de-A2A; replaced by TestP0_466_DaemonJSONRPC_410Gone + runner-side TestE2E_463")
 
-	// ─── Resolve repo root from go.mod (independent of test cwd) ────
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found via 'go env GOMOD'")
-	}
-	repoRoot := filepath.Dir(gomod)
-
-	// ─── Build chepherd binary into a tmp path ──────────────────────
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	// ─── Pick free ports for HTTP + MCP listeners ────────────────────
 	httpPort := freeTCPPort(t)
@@ -393,21 +376,7 @@ func readAllBody(resp *http.Response) ([]byte, error) {
 // Test cleanup tears the process down + dumps the log on failure.
 func bootChepherdWithShepherd(t *testing.T) (string, string) {
 	t.Helper()
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-shep")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 	httpPort := freeTCPPort(t)
 	mcpPort := freeTCPPort(t)
 	httpAddr := fmt.Sprintf("127.0.0.1:%d", httpPort)
@@ -551,22 +520,7 @@ func TestV092Walk_RealServerPersistsSpawnedSession(t *testing.T) {
 		t.Skip("skipping: 'claude' agent CLI not in PATH — Spawn path needs a real binary; unit test in internal/runtime covers the same invariant binary-free")
 	}
 
-	// ─── Build binary (same path as TestV092Walk_RealServerExposesA2A) ───
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-persist")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	httpPort := freeTCPPort(t)
 	mcpPort := freeTCPPort(t)

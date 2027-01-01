@@ -301,6 +301,24 @@ func TestTheReplacementWaitsForARestart(t *testing.T) {
 	}
 }
 
+// The account goes while it is being chosen. The old shepherd stays until there is another one.
+func TestTheAccountOfAReplacementGoes(t *testing.T) {
+	r, _ := crew(t, map[string]Role{"boss": RoleShepherd})
+	r.accountsEvery = 20 * time.Millisecond
+	sess, old := r.Get("boss")
+	at(t, moments[0], r, func() {
+		// Only the note, so that Claude Code still says yes, and the account is chosen.
+		if err := os.Remove(filepath.Join(r.accountFolder("work"), "account.json")); err != nil {
+			t.Error(err)
+		}
+		signedIn(t, r.stateDir, "private")
+	})
+	info, _, err := r.ReplaceShepherd("boss", sess)
+	if err != nil || info == nil || info.ID == old.ID || info.ClaudeAccount != "private" {
+		t.Errorf("the shepherd is now %+v, %v, want a new one on the account that is there", info, err)
+	}
+}
+
 // noted are the texts of the events of this kind.
 func noted(r *Runtime, kind string) (out []string) {
 	for _, ev := range r.Events(100) {

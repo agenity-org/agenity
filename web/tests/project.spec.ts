@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { costs, progress, ticks } from '../src/lib/progress.js';
-import { bar, show } from './page';
+import { bar, content, show, tab, unfolds } from './page';
 import { courseOf } from './courses';
 import { ticket as onBoard } from './tickets';
 import { ticketsAt, unpack } from '../src/lib/course.js';
@@ -49,12 +49,13 @@ function team() {
   api.progress.shop = { repo: repo_url, server: 'GitHub', tickets: TICKETS, agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'builder', program: 'opencode', runs: true, usd_used: 2.4, tokens: 480_000 }] };
 }
 
-async function open(page: Page, theme = 'light') {
+async function open(page: Page, theme = 'light', on = '') {
   await page.clock.setFixedTime(NOW);
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
   await page.goto(api.url + '/app/#agents');
   await expect(bar(page)).toBeVisible();
   await show(page, 'State');
+  if (on) await tab(page, on).click();
 }
 const project = (page: Page) => page.getByTestId('project-page');
 
@@ -102,7 +103,7 @@ for (const theme of ['light', 'dark']) {
     await open(page, theme);
     await expect(project(page)).toContainText('Build the shop, with a basket and payment.');
     const course = unpack(api.course.shop), end = course.many - 1, now = (line: string) => course.lines[line][end];
-    await expect(project(page).getByTestId('hero').getByRole('heading')).toHaveText(`${now('proven')} of ${now('scope')} points proven`);
+    await expect(page.getByTestId('hero').getByRole('heading')).toHaveText(`${now('proven')} of ${now('scope')} points proven`);
     const works = ticketsAt(course, end).filter((t: any) => t.place === 'work');
     expect(works.length).toBeGreaterThan(0);
     for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
@@ -115,7 +116,6 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
 
     await expect(project(page)).toContainText(`${now('proven')} points proven in 7 days.`);
-    await expect(project(page)).toContainText(`$${(12 / now('proven')).toFixed(2)}`);
     const daily = page.getByRole('group', { name: /What was proven on each day/ });
     await daily.focus();
     await page.keyboard.press('ArrowLeft');
@@ -125,6 +125,10 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: info.outputPath(`project-charts-${theme}.png`) });
     await page.getByText('The numbers as a table').click();
     await expect(page.getByRole('row', { name: /^Fri 15/ }).getByRole('cell')).toHaveText(['35', '20', '5', '15', '6']);
+    await tab(page, 'Speed and cost').click();
+    await expect(project(page)).toContainText(`$${(12 / now('proven')).toFixed(2)}`);
+    expect(await paleTexts(page, '.project')).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`project-cost-${theme}.png`) });
   });
 }
 
@@ -138,7 +142,7 @@ for (const theme of ['light', 'dark']) {
       round('2', 'main', 'green', { no_walk: true }), round('1', 'feat/old', 'ended', { words: 'A newer push took its place.' }),
     ], open: ['the ports of Agenity', 'ending other programs of yours'] };
     api.roundLogs['4'] = 'the whole story\n<img src=x onerror=alert(1)>';
-    await open(page, theme);
+    await open(page, theme, 'Quality');
     const rows = page.getByTestId('checks').getByRole('listitem');
     await expect(rows).toHaveText([/waits feat\/pay 66666666, builder, #6/, /runs feat\/basket.*check/s, /red feat\/search.*check: search\.test\.ts:14: <b>expected<\/b> 3, got 2/s, /green main.*there is no walk yet/s]);
     await expect(project(page)).toContainText('here it is not kept from: the ports of Agenity, ending other programs of yours.');
@@ -161,16 +165,16 @@ for (const theme of ['light', 'dark']) {
       round('5', 'feat/pay', 'waits', { waiting: { before: 1, why: '2 checks run, and no more run at once.', soon: 130 } }),
       round('4', 'feat/basket', 'runs', { step: 'check' }),
       round('3', 'feat/search', 'red', { step: 'setup', words: 'Setup wanted something from registry.example.org, and a box does not reach that.', refused: ['registry.example.org'], onto: 'abcdef0123456789abcdef0123456789abcdef01', where: 'It ran in a box of its own on this computer, because podman is here.' }),
-      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', help: 'If the project really needs more, the person can raise it under More, Checks.', where: 'It ran beside Agenity, because there was no image for a box.' }),
+      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', help: 'If the project really needs more, the person can raise it under Places.', where: 'It ran beside Agenity, because there was no image for a box.' }),
     ], where: { ...api.rounds.where, ran: 'It ran in a box of its own on this computer, because podman is here.' }, settings: { memory_mib: 4096, hosts: ['npm.example.org'] } };
     api.progress.shop.checks = checks;
-    await open(page, theme);
+    await open(page, theme, 'Quality');
     const rows = page.getByTestId('checks').getByRole('listitem');
     await expect(project(page)).toContainText('Each check runs in a box of its own on this computer, because podman is here.');
     await expect(rows.nth(0)).toContainText('Look whether the Git server of this project answers. It is tried again by itself in about 5 minutes.');
     await expect(rows.nth(1)).toContainText('2 checks run, and no more run at once. 1 check goes first. It begins in about 2 minutes.');
     await expect(rows.nth(4)).toContainText('Check needed more than the 4 GB of memory that a box may use.');
-    await expect(rows.nth(4)).toContainText('the person can raise it under More, Checks.');
+    await expect(rows.nth(4)).toContainText('the person can raise it under Places.');
     await expect(rows.nth(4)).toContainText('It ran beside Agenity'); // elsewhere than now
     await expect(rows.nth(3)).toContainText('Joined with the main branch at abcdef01.');
     await expect(rows.nth(3)).not.toContainText('It ran');
@@ -195,7 +199,7 @@ test('a check whose box waits for a computer of the cluster', async ({ page }, i
   const why = 'No computer of the cluster has room for it now. It waits.';
   api.progress.shop.checks = { rounds: [{ id: '4', repo: api.progress.shop.repo, branch: 'feat/basket', commit: '4'.repeat(40), agent: 'builder', tickets: [6], state: 'runs', step: 'tools', asked: new Date(Date.parse(NOW) - 4 * 60_000).toISOString(), waiting: { before: 0, why } }],
     where: { place: 'box', kind: 'cluster', words: 'Each check runs in a box of its own in the cluster, because Agenity itself runs there.' } };
-  await open(page, 'light');
+  await open(page, 'light', 'Quality');
   const row = page.getByTestId('checks').getByRole('listitem');
   await expect(row).toHaveText(/^waits feat\/basket .*, #6 No computer of the cluster has room for it now\. It waits\. It has waited 4 minutes\.\s*$/);
   await expect(row).not.toContainText('tools');
@@ -214,7 +218,7 @@ for (const theme of ['light', 'dark']) {
       { ...push, id: '7', branch: 'feat/pay', step: 'tests', first_error: `${gone.says}, and 1 more`, changes: [gone, less], ask: { by: 'builder', why: 'Nobody pays with that any more.' } },
       { ...push, id: '8', branch: 'feat/red', step: 'check', first_error: 'pay.go:3: no', changes: [less] }] };
     await page.setViewportSize({ width: 390, height: 900 });
-    await open(page, theme);
+    await open(page, theme, 'Quality');
     const rows = page.getByTestId('checks').locator(':scope > li');
     await expect(rows.nth(0)).toContainText('waits until somebody who has not written it lets that stay');
     await expect(rows.nth(0).getByRole('listitem')).toHaveText([gone.says, less.says]);
@@ -232,12 +236,11 @@ for (const theme of ['light', 'dark']) {
 
 test('it says so when nothing is checked, and why', async ({ page }) => {
   team();
-  await open(page);
+  await open(page, 'light', 'Quality');
   await expect(project(page)).toContainText('Is it right at the first try?');
   await expect(project(page)).not.toContainText('Checks after each push');
   api.progress.shop.checks = { rounds: [], off: 'Nothing is checked after a push: this computer cannot keep the code apart.' };
   await page.reload();
-  await show(page, 'State');
   await expect(project(page)).toContainText('this computer cannot keep the code apart');
 });
 
@@ -257,11 +260,13 @@ test('it counts who works and what is done, and the Board counts the same', asyn
   await expect(page.getByTestId('who')).toContainText('0 of 3 agents are at work.');
 
   await show(page, 'Board');
+  await expect(page.getByTestId('whole')).toContainText(/^24 of \d+ points done/);
+  await tab(page, 'Sprint').click();
   const column = (id: string) => page.locator(`[data-column="${id}"]`);
   await expect(column('proven')).toContainText('24 points');
   await expect(column('proven').getByTestId('ticket-card')).toHaveCount(5);
   await expect(column('work').getByTestId('ticket-card')).toHaveText(/Piece 6/);
-  await expect(page.locator('#content').getByText('shop', { exact: true })).toHaveCount(1); // its name stands there once
+  await expect(page.locator('#content').getByText('shop', { exact: true })).toHaveCount(0); // its name stands at the top, once
 });
 
 test('what was left undone stands there in one line, and only then', async ({ page }) => {
@@ -295,24 +300,30 @@ test('the state, the costs and the board of a project, on two of them', async ({
   api.progress.blog = { tickets: [], agents: [] };
   api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
   await open(page);
-  await page.getByLabel('Project', { exact: true }).selectOption('shop');
+  const top = page.getByTestId('top-projects'), chosen = top.locator('[aria-current]');
+  await top.getByRole('link', { name: 'shop' }).click();
+  await tab(page, 'Speed and cost').click();
+  await page.getByTestId('more').getByRole('button').first().click();
   await expect(project(page).getByRole('row', { name: /^Tech Lead/ }).filter({ hasText: '$' })).toContainText('$9.60');
   await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
   await show(page, 'Board');
-  await expect(page.getByTestId('board')).toContainText('The first issue');
-  await expect(page.getByLabel('Project', { exact: true })).toHaveValue('shop'); // the choice holds for every place
+  await expect(page.getByTestId('backlog')).toContainText('The first issue');
+  await expect(chosen).toContainText('shop'); // the choice holds for every place
 
   await show(page, 'State');
-  await page.getByLabel('Project', { exact: true }).selectOption('blog');
+  await top.getByRole('link', { name: 'blog' }).click();
+  await unfolds(page);
   await expect(project(page)).toContainText('Nobody here has a role yet.');
-  await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
+  await expect(content(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
   await page.reload(); // it stays where the person was
-  await expect(project(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
+  await expect(content(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
 });
 
 test('without an agent there is no project yet', async ({ page }) => {
-  await open(page);
-  await expect(page.locator('#content')).toContainText('There is no project yet');
+  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
+  await page.goto(api.url + '/app/#agents');
+  await show(page, 'Home');
+  await expect(content(page).getByRole('heading', { name: 'What do you want to get done?' }), 'so Home asks for the first one').toBeVisible();
 });
 
 test('a project fits on a phone', async ({ page }, info) => {

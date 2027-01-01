@@ -43,22 +43,7 @@ func TestV094Walk_RealServerPushNotificationsFire(t *testing.T) {
 	// #465 broker.PushConfigStore on the runner).
 	t.Skip("Wave R5 cutover (#466): daemon de-A2A; push-notif moved to runner-side broker")
 
-	gomodOut, err := exec.Command("go", "env", "GOMOD").Output()
-	if err != nil {
-		t.Fatalf("go env GOMOD: %v", err)
-	}
-	gomod := strings.TrimSpace(string(gomodOut))
-	if gomod == "" || gomod == os.DevNull {
-		t.Fatalf("repo go.mod not found")
-	}
-	repoRoot := filepath.Dir(gomod)
-
-	binPath := filepath.Join(t.TempDir(), "chepherd-e2e-a3")
-	build := exec.Command("go", "build", "-o", binPath, ".")
-	build.Dir = repoRoot
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	binPath := buildDaemon(t)
 
 	httpPort := freeTCPPort(t)
 	mcpPort := freeTCPPort(t)

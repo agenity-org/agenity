@@ -77,14 +77,14 @@ func TestAFolderIsOfOneProject(t *testing.T) {
 				if own != dir {
 					put(t, filepath.Join(own, ".git", "config"), origin(address(name))) // as the clone makes it
 				}
-				if err := r.CloneRepository(own, address(name), "", "", true); err != nil {
+				if err := r.CloneRepository("", own, address(name), "", "", true); err != nil {
 					t.Fatal(err)
 				}
 				if again := must1(r.RepositoryDir(dir, address(name)))(t); again != own {
 					t.Errorf("opened again %s is in %s", name, filepath.Base(again))
 				}
 				if name != c.first { // whoever comes here without RepositoryDir
-					if err := r.CloneRepository(dir, address(name), "", "", true); err == nil {
+					if err := r.CloneRepository("", dir, address(name), "", "", true); err == nil {
 						t.Errorf("%s is opened in the folder of another project", name)
 					}
 				}
@@ -205,7 +205,7 @@ func TestTheLoginOfACloneThatCannotBeRead(t *testing.T) {
 		t.Skip("root can read everything")
 	}
 	open := func(t *testing.T, r *Runtime, dir, address string) {
-		if err := r.CloneRepository(dir, address, "", "", true); err != nil {
+		if err := r.CloneRepository("", dir, address, "", "", true); err != nil {
 			t.Fatal(err)
 		}
 	}

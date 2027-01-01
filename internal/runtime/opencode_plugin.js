@@ -6,8 +6,70 @@
 // that, and those who had asked before wait for theirs. OpenCode does not ask after a turn that
 // somebody has stopped or that has failed.
 //
+// Where Agenity speaks with OpenCode over ACP, OpenCode itself says when a turn ends (docs/adr/0041), and
+// this one hands over the conversation: the home of OpenCode can end with its container, and the next one
+// goes on with that copy (docs/adr/0063).
+//
 // An error in here would end the turn as a failure, and what is printed would stand in the middle of
 // the screen: so it does neither.
+
+import { promisify } from "node:util"
+import { gzip } from "node:zlib"
+
+const packed = promisify(gzip)
+const again = 5_000 // while Agenity is away
+const endWaits = 10_000 // the end of a turn, for the copy to be there
+
+// keeps hands the conversation over as `opencode session export` writes it: before each call of the model, and at
+// the end of a turn, which waits for that. Only the newest state of one counts.
+const keeps = async (ctx) => {
+  const { talk } = ctx.options
+  if (!talk) return
+  const waits = new Map()
+  let sends
+  let later
+  const all = async () => {
+    try {
+      for (const [id, text] of waits) {
+        const answer = await fetch(`${talk}?id=${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/gzip", Authorization: `Bearer ${process.env.CHEPHERD_TOKEN}` },
+          body: await packed(text),
+          signal: AbortSignal.timeout(60_000),
+        })
+        await answer.arrayBuffer()
+        if (answer.status >= 500) throw new Error(answer.statusText)
+        if (waits.get(id) === text) waits.delete(id) // else there is a newer one, and it comes next
+      }
+    } catch {
+      later = setTimeout(send, again)
+      later.unref()
+    }
+    sends = undefined // in the same breath as the last look at what waits
+  }
+  const send = () => {
+    clearTimeout(later)
+    return (sends ??= all())
+  }
+  const give = async (sessionID) => {
+    const info = await ctx.session.get({ sessionID })
+    if (info.parentID) return // what a helper says for itself is not in it
+    const messages = await ctx.session.context({ sessionID })
+    waits.delete(sessionID) // so that it stands at the end, also for one that is just being sent
+    waits.set(sessionID, JSON.stringify({ info, messages }))
+    return { done: send() }
+  }
+  await ctx.session.hook("experimental.step", async ({ sessionID }) => {
+    await give(sessionID).catch(() => {})
+  })
+  await ctx.session.hook("experimental.idle", async ({ sessionID }) => {
+    const given = await give(sessionID).catch(() => {})
+    let ends
+    await Promise.race([given?.done, new Promise((done) => (ends = setTimeout(done, endWaits)))])
+    clearTimeout(ends)
+  })
+  if (process.env.AGENITY_TALK) give(process.env.AGENITY_TALK).catch(() => {})
+}
 
 // OpenCode wakes the session when one of these has finished, and asks again then. A shell in the
 // background can be a server that never ends.
@@ -60,7 +122,7 @@ const answers = (all) => {
 export default {
   id: "agenity",
   setup: async (ctx) => {
-    if (process.env.AGENITY_OVER_ACP) return // there OpenCode itself says when a turn ends (docs/adr/0041)
+    if (process.env.AGENITY_OVER_ACP) return keeps(ctx)
     const { url, agent } = ctx.options
     const began = Date.now() // what stands there from before was another one's to hand over
     const told = new Set()

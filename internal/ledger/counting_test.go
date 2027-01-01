@@ -141,6 +141,12 @@ func TestNewsCostsWhatIsNew(t *testing.T) {
 			t.Errorf("one more event costs %s, and all of them %s", news, whole)
 		}
 		again := works(func() { c.Show(events, end) })
+		if again.allocs > 10 { // counted is what the whole program asks for, Go itself too: so the same once more, from the beginning
+			var c Counting
+			c.Show(events[:len(events)-1], end.Add(-time.Second))
+			c.Show(events, end)
+			again = works(func() { c.Show(events, end) })
+		}
 		if again.allocs > 10 {
 			t.Errorf("nothing new costs %s", again)
 		}

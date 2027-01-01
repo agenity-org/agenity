@@ -181,8 +181,12 @@ var errOddAnswer = errors.New("git gave an answer that cannot be read")
 
 // look runs the script in the place of the agent and returns its answers by name.
 func (r *Runtime) look(ctx context.Context, info *SessionInfo, what, file string) (map[string]frame, error) {
+	return r.lookFor(ctx, info, what, file, lookTime)
+}
+
+func (r *Runtime) lookFor(ctx context.Context, info *SessionInfo, what, file string, long time.Duration) (map[string]frame, error) {
 	out := &firstBytes{most: mostAnswer}
-	if err := r.inItsPlace(ctx, info, what, file, looks, lookTime, out); err != nil {
+	if err := r.inItsPlace(ctx, info, what, file, looks, long, out); err != nil {
 		return nil, err
 	}
 	return readAnswer(out.kept)
@@ -272,7 +276,7 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 			}
 		}
 		failed := "git could not be asked"
-		if what == "take" || what == "show" {
+		if what == "take" || what == "show" || what == "there" {
 			failed = "the files could not be packed"
 		}
 		return fmt.Errorf("%s: %w (%s)", failed, err, visible(strings.TrimSpace(string(words.kept))))

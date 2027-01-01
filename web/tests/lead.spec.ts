@@ -123,24 +123,26 @@ test('small work begins at once, and a plan for more holds at once', async ({ pa
 for (const way of ['a tap on yes', 'a yes in the conversation']) test(`who wants to be asked first is asked, and ${way} is enough`, async ({ page }) => {
   test.setTimeout(120_000);
   const { a, helpers } = await smallWork(page);
-  const waits = page.getByLabel(/waits? for you/), card = page.getByTestId('question');
+  const waits = page.getByLabel(/waits? for you/), talk = page.getByTestId('conversation'), yes = talk.getByRole('button', { name: 'Yes', exact: true });
   await expect(waits).toHaveCount(0);
   expect((await fetch(`http://127.0.0.1:${a.port}/api/v1/setup`, { method: 'PUT', body: JSON.stringify({ ask_first: true }) })).status).toBe(200);
   await writes(page, 'Make a big page');
   await expect(says(page, 'No yes:'), 'the lead cannot say yes for the person').toContainText('written nothing', soon);
   await expect(says(page, 'Do you say yes to this plan? At most 5 helpers at the same time.')).toContainText('Five write at the same time.', soon);
-  await expect(card.getByRole('button')).toHaveText(['Yes', 'No', 'Something else …', 'Read the plan', 'You decide'], soon);
-  await expect(waits.first()).toHaveText('1', soon);
+  await expect(yes, 'its answers stand above the box').toBeVisible(soon);
+  await expect(talk.getByRole('button', { name: 'No', exact: true })).toBeVisible();
+  await expect(talk.getByRole('link', { name: 'Answer it in the Inbox' }), 'the whole plan is read there').toBeVisible();
+  await expect(waits, 'they talk with it: it is asked here, and not a second time in the Inbox').toHaveCount(0);
   await expect(page.getByTestId('plan-line'), 'said once').toHaveCount(0);
   expect(await helpers()).toHaveLength(3);
 
   if (way === 'a tap on yes') {
-    await card.getByRole('button', { name: 'Yes', exact: true }).click();
+    await yes.click();
   } else {
     await writes(page, 'Yes, go');
     await expect(says(page, 'I have your word.')).toHaveCount(1, soon);
   }
-  await expect(card).toHaveCount(0, soon);
+  await expect(yes).toHaveCount(0, soon);
   await expect(waits).toHaveCount(0, soon);
   await expect(says(page, 'No more:').last(), 'the plan is for five').toContainText('at most 5', soon);
   expect(await helpers()).toHaveLength(5);

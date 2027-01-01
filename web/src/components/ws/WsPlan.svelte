@@ -108,7 +108,7 @@
 
 {#if came.length}
   <Notice needs data-testid="browser-line">
-    {w.people.came(came)} <a href={to('settings', 'people')}>{w.people.cameWhere}</a>.
+    {w.people.came(came)} <a href={to('me')}>{w.people.cameWhere}</a>.
     {#snippet actions()}<Button onclick={itWasMe}>{w.people.wasMe}</Button>{/snippet}
   </Notice>
 {/if}

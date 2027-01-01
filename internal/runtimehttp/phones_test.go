@@ -8,7 +8,16 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/phones"
+	"github.com/agenity-org/agenity/internal/rooms"
 )
+
+// aHub is one that the phones of a test ask. It is made before them and so ends after them: its end
+// waits for whoever still asks something, and that can be 25 s.
+func aHub(t *testing.T) (address string) {
+	hub := httptest.NewServer(rooms.NewHub())
+	t.Cleanup(hub.Close)
+	return hub.URL
+}
 
 func phonesOf(t *testing.T, hub string) *phones.Phones {
 	t.Helper()
@@ -29,7 +38,7 @@ func TestAPhoneHasNoWayToWhatIsSecret(t *testing.T) {
 		"GET /api/v1/sessions", "POST /api/v1/sessions", "DELETE /api/v1/sessions/lead", "GET /api/v1/sessions/lead/stream", "GET /api/v1/git-providers",
 		"GET /api/v1/phones", "POST /api/v1/phones", "DELETE /api/v1/phones/a", "POST /api/v1/jwt/mint", "PUT /api/v1/voice", "PUT /api/v1/roles/lead",
 		"POST /api/v1/teams", "DELETE /api/v1/teams/a", "POST /api/v1/teams/a/messages", "GET /api/v1/teams/a/canon", "GET /api-v08/v1/vault", "GET /", "GET /app/",
-		"GET /api/v1/kanban?repo=https://git.example.org/ada/app", "GET /api/v1/kanban/ticket?repo=https://git.example.org/ada/app&number=1", "POST /api/v1/kanban/move", "POST /api/v1/kanban/size", "POST /api/v1/teams/shop/flow",
+		"GET /api/v1/kanban?repo=https://git.example.org/ada/app", "GET /api/v1/kanban/ticket?repo=https://git.example.org/ada/app&number=1", "POST /api/v1/kanban/move", "POST /api/v1/kanban/size", "POST /api/v1/kanban/epic", "POST /api/v1/kanban/epics", "POST /api/v1/kanban/tickets", "POST /api/v1/teams/shop/flow",
 		"POST /api/v1/teams/a/tickets/1", "PUT /api/v1/teams/a/tickets/1", "DELETE /api/v1/teams/a/tickets/1", "POST /api/v1/teams/a/tickets/1/pictures/x",
 		"GET /api/v1/mine/along", "DELETE /api/v1/mine", "DELETE /api/v1/mine?sure=all",
 	} {

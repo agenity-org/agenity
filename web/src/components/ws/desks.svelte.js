@@ -6,6 +6,7 @@
 import { appearance } from '../../lib/appearance.svelte.js';
 import { isStopped } from '../../lib/lifecycle.js';
 import { ITSELF, isItself, seenItself } from '../../lib/itself.svelte.js';
+import { here as address } from '../../lib/here.svelte.js';
 import { live, onAgents, signedIn } from '../../lib/live.svelte.js';
 import { flash } from '../../lib/says.svelte.js';
 import { size } from '../../lib/size.svelte.js';
@@ -240,10 +241,10 @@ export function makeDesks() {
   // reachable through the ≤4 panes. The selector is purely a view over the
   // auto-region — it does NOT mark the workspace manual.
 
-  // Full live roster (reactive). Drives the grid sync, the empty panes and the
+  // Full live roster of the project that is chosen at the top, or of all of them (reactive). Drives the grid sync, the empty panes and the
   // selector. NOT capped: visibleAgentsFor caps it for each workspace, so the
   // selector can reach every agent.
-  let workRoster = $derived(T.paneAgents(live.sessions));
+  let workRoster = $derived(T.paneAgents(live.sessions.filter((s) => !address.project || (s.team || 'default') === address.project)));
   // True when the active desktop auto-manages terminals and we have overflow.
   let showAgentSelector = $derived(
     !!activeWs && !activeWs.workManual
@@ -691,15 +692,18 @@ export function makeDesks() {
     const all = sharing.id === activeWs.layout.id, names = all || showAgentSelector ? workRoster : [];
     return [...(all && seenItself() ? [ITSELF] : []), ...names].filter((n) => !terminalOf(activeWs.layout, n));
   });
-  // Which one of those that share a place: the one the person looked at last. A desktop with a talk opens on the talk.
+  // Which one of those that share a place: the one the person looked at last. On a phone a desktop opens on its talk, and
+  // whoever asked for the terminals finds one: the list of the agents is a tab of Team already.
+  let forTerminals = $state(false);
   function leafOf(group) {
     const { id } = activeWs, had = (x) => group.leaves.find((l) => l.id === x);
-    return (size.tight && !phoneChose[id] && group.leaves.find((l) => l.widget === 'chat' || l.widget === 'transcript'))
-      || had(focusedLeafId) || (wsMru[id] || []).map(had).find(Boolean) || group.leaves.find((l) => l.widget === 'terminal') || group.leaves[0];
+    const first = size.tight && !phoneChose[id] && (group.leaves.find((l) => l.widget === 'chat' || l.widget === 'transcript')
+      || (forTerminals && group.leaves.find((l) => l.widget === 'terminal')));
+    return first || had(focusedLeafId) || (wsMru[id] || []).map(had).find(Boolean) || group.leaves.find((l) => l.widget === 'terminal') || group.leaves[0];
   }
   const tabs = {
     leafOf, othersIn: (group) => (group.id === sharing?.id ? others : []),
-    onpane: (id) => { phoneChose = { ...phoneChose, [activeWs.id]: true }; showPane(id); }, onagent: selectAgent,
+    onpane: (id) => { phoneChose = { ...phoneChose, [activeWs.id]: true }; forTerminals = false; showPane(id); }, onagent: selectAgent,
   };
 
   // ---------------- persistence ----------------
@@ -773,6 +777,8 @@ export function makeDesks() {
     get focusedLeaf() { return focusedLeafId; }, get maximizedLeaf() { return maximizedLeafId; },
     /** The room for the panes, and what is shown in it. */
     set room(is) { room = is; }, get shown() { return shown; }, tabs,
+    /** The person has asked for the terminals, and for none of them by name. */
+    opensTerminals() { forTerminals = true; phoneChose = { ...phoneChose, [activeWs.id]: false }; },
     get roster() { return workRoster; }, get selector() { return showAgentSelector && !sharing; }, get visible() { return visibleAgents; },
     /** The person has looked at this one on a page of its own. */
     looked: (name) => { if (name) selectedAgent = name; },

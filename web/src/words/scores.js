@@ -84,7 +84,7 @@ export default {
   early: 'No day was over by then, so there is no score of it.',
   tooOld: (weeks) => `The scores go back ${weeks} weeks, and this moment is older.`,
   none: 'There is no score yet.',
-  noSuch: 'There is no score of this name. State has all six.',
+  noSuch: 'There is no score of this name. Home has all six, under Quality.',
 
   axis: { plan: 'Plan', code: 'Code', security: 'Security', pace: 'Pace', tokens: 'Tokens', proof: 'Proof' },
   list: 'The six scores. Each one leads to what it is made of',

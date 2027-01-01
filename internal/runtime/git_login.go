@@ -30,6 +30,7 @@ type gitLogin struct {
 	user, password string
 	variable       string
 	id, login      string // of the account, see boundAccount
+	person         string // who has connected it
 	// signedIn is the account when a person signed in to it, else nil.
 	signedIn *GitProvider
 	// builtIn is the built-in Git server. Each project has a login of its own there, so there is
@@ -51,6 +52,11 @@ func (l *gitLogin) fresh(stateDir, repository string) (err error) {
 		l.user, l.password = l.signedIn.User, l.signedIn.Token
 	}
 	return err
+}
+
+// bound is the account as a project notes it.
+func (l gitLogin) bound() boundAccount {
+	return boundAccount{GitServer(l.address), l.id, l.login, l.person}
 }
 
 // asked says whether git asks the daemon for it, each time that it needs it.
@@ -87,7 +93,7 @@ func (l gitLogin) helper() string {
 
 func (p *GitProvider) login() gitLogin {
 	sum := sha256.Sum256([]byte(p.ID))
-	l := gitLogin{address: p.RepoURL, user: p.User, password: p.Token, variable: fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), id: p.ID, login: p.Login}
+	l := gitLogin{address: p.RepoURL, user: p.User, password: p.Token, variable: fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), id: p.ID, login: p.Login, person: p.Person}
 	if p.SignedIn() {
 		l.variable, l.signedIn = fmt.Sprintf("AGENITY_GIT_ASK_%X", sum[:6]), p
 	} else if p.Short != nil {
@@ -165,8 +171,9 @@ const mostPasswords = 20
 
 // keepGitLogin stores the name and the password that stood in an address, and
 // returns their login. A git server that has no password gets it. One that has
-// another password keeps that, and this one gets an entry of its own.
-func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
+// another password keeps that, and this one gets an entry of its own. It is the account
+// of this person.
+func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, error) {
 	server := GitServer(address)
 	if g, err := loadGiteaCredsFromState(stateDir); err == nil && g.AdminPass != "" && (server == GitServer(g.CloneURLBase) || user == g.AdminUser && password == g.AdminPass) {
 		return giteaLogin(stateDir), nil // of the embedded Gitea, maybe at a former address; what stood there is not needed
@@ -183,7 +190,7 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 	var p *GitProvider
 	accounts := 0
 	for _, q := range providers {
-		if GitServer(q.RepoURL) != server || q.OfInstallation() && q.Token == "" || q.Short != nil {
+		if GitServer(q.RepoURL) != server || q.OfInstallation() && q.Token == "" || q.Short != nil || !q.ServesFor(person) {
 			continue
 		}
 		accounts++
@@ -205,7 +212,7 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 			}
 		}
 		id := string(kind) + ":" + server
-		p = &GitProvider{ID: id, Kind: kind, RepoURL: server, DisplayName: address, RegisteredAt: time.Now().UTC()}
+		p = &GitProvider{ID: id, Kind: kind, RepoURL: server, DisplayName: address, RegisteredAt: time.Now().UTC(), Person: person}
 		for n := 2; slices.ContainsFunc(providers, func(q *GitProvider) bool { return q.ID == p.ID }); n++ {
 			p.ID = fmt.Sprintf("%s#%d", id, n)
 		}
@@ -222,28 +229,28 @@ func keepGitLogin(stateDir, address, user, password string) (gitLogin, error) {
 // the password is stored when it has worked, and the agents that start in the clone
 // get it. Without, it is only for the clone: the token of another git server. A project
 // at the built-in one is cloned with its own login, and nobody has to give that.
-func (r *Runtime) CloneRepository(dir, address, user, password string, keep bool) error {
+func (r *Runtime) CloneRepository(person, dir, address, user, password string, keep bool) error {
 	if l := giteaLogin(r.stateDir); password == "" && giteaPath(r.stateDir, address) != "" {
 		if err := l.fresh(r.stateDir, address); err != nil {
 			return err
 		}
-		return r.clone(dir, address, &GitProvider{User: l.user, Token: l.password}, func() (gitLogin, error) { return l, nil })
+		return r.clone(person, dir, address, &GitProvider{User: l.user, Token: l.password}, func() (gitLogin, error) { return l, nil })
 	}
-	return r.clone(dir, address, &GitProvider{User: user, Token: password}, func() (gitLogin, error) {
+	return r.clone(person, dir, address, &GitProvider{User: user, Token: password}, func() (gitLogin, error) {
 		if password == "" || !keep {
 			return gitLogin{}, nil
 		}
-		return keepGitLogin(r.stateDir, address, user, password)
+		return keepGitLogin(r.stateDir, address, user, password, person)
 	})
 }
 
 // CloneSignedIn does it with an account that a person signed in to, which the agents in the
 // clone get. Its token is stored already, and may be another one when the clone is done.
-func (r *Runtime) CloneSignedIn(dir, address string, account *GitProvider) error {
-	return r.clone(dir, address, account, func() (gitLogin, error) { return account.login(), nil })
+func (r *Runtime) CloneSignedIn(person, dir, address string, account *GitProvider) error {
+	return r.clone(person, dir, address, account, func() (gitLogin, error) { return account.login(), nil })
 }
 
-func (r *Runtime) clone(dir, address string, as *GitProvider, kept func() (gitLogin, error)) error {
+func (r *Runtime) clone(person, dir, address string, as *GitProvider, kept func() (gitLogin, error)) error {
 	if its, err := r.RepositoryDir(dir, address); err != nil {
 		return err
 	} else if its != dir {
@@ -255,7 +262,8 @@ func (r *Runtime) clone(dir, address string, as *GitProvider, kept func() (gitLo
 		}
 		err := cloneInto(dir, 0o755, func(fresh string) error {
 			// All branches: a lead reads what its helper has pushed on another one.
-			return gitFrom(address, as.User, as.Token, fresh, 0, "clone", "--progress", "--depth=1", "--no-single-branch", "--", address, fresh)
+			return gitWith(address, as.User, as.Token, fresh, 0, "clone", "--progress", "--depth=1", "--no-single-branch", "--", address, fresh).
+				withoutTheirs(r.forOthers(address, person)).at(address, as.Token)
 		})
 		if err != nil {
 			return cloneRefusal(address, err)
@@ -410,7 +418,7 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		server := GitServer(address)
 		return server != "" && !slices.Contains(servers, server)
 	}
-	stored := gitLogins(stateDir)
+	stored, begun := gitLogins(stateDir), begunBy(stateDir, cloneKey(clone))
 	projects, err := readProjects(stateDir)
 	if err != nil {
 		return nil, err
@@ -425,7 +433,7 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		l := login{GitServer(clean), user, password}
 		// The project of a person who signed in keeps that account: what an agent writes into an
 		// address there is mostly an earlier token of it, which has ended or soon will.
-		if password == "" || foreign(clean) || slices.Contains(typed, l) || projects[clone].signedInAt(stored, l.server) {
+		if password == "" || foreign(clean) || slices.Contains(typed, l) || projects[clone].signedInAt(stored, l.server, begun) {
 			continue
 		}
 		if len(typed) == mostPasswords {
@@ -434,7 +442,11 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		typed, at = append(typed, l), append(at, clean)
 	}
 	for i, l := range typed {
-		kept, err := keepGitLogin(stateDir, at[i], l.user, l.password)
+		by := NoPerson
+		if len(begun) > 0 {
+			by = begun[0]
+		}
+		kept, err := keepGitLogin(stateDir, at[i], l.user, l.password, by)
 		if err != nil {
 			return nil, fmt.Errorf("the password in the settings of a clone of %s cannot be stored, so it stays there: %w", at[i], err)
 		}
@@ -459,7 +471,7 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 		}
 		l, found := chooseLogin(given, address, "")
 		if !found {
-			if l, found = projects[clone].loginOf(stored, address, config); !found {
+			if l, found = projects[clone].loginOf(stored, address, config, begun); !found {
 				continue
 			}
 		}
@@ -603,7 +615,7 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 			}
 			slices.Sort(servers)
 			for _, server := range slices.Compact(servers) {
-				if l, found := projects[name].loginOf(logins, server, ""); found {
+				if l, found := projects[name].loginOf(logins, server, "", begunBy(r.stateDir, cloneKey(name))); found {
 					used = append(used, l)
 				}
 			}

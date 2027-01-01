@@ -122,7 +122,7 @@ func itselfOn(r *Runtime) string {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if info := r.info[r.byName[Itself]]; info == nil || info.Exited || info.AgentID != itselfID {
+	if info := r.info[r.byName[Itself]]; info == nil || info.Exited || info.AgentID != itselfID || r.desired[itselfID] == nil {
 		return ""
 	}
 	return r.desired[itselfID].spec.ClaudeAccount

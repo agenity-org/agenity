@@ -85,7 +85,7 @@ func TestTheNewTestsHaveTheDisplayToo(t *testing.T) {
 		t.Skip("no Xvfb here")
 	}
 	b := newBench(t)
-	b.strict, b.limit = true, 9*time.Second
+	b.strict, b.limit = true, 4*time.Minute // a third of it is for the new tests, on a full computer too
 	if err := os.WriteFile(b.mise, []byte("#!/bin/sh\ncase $1 in run) exec sh \"tasks/$2\" ;; exec) shift 2; exec \"$@\" ;; esac\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

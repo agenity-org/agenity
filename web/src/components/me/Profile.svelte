@@ -1,0 +1,54 @@
+<!-- Profile: who this person is here, in which projects they are, where they are signed in, and the way out. -->
+<script>
+  import Button from '../../parts/Button.svelte';
+  import Face from '../../parts/Face.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import { leave } from '../../frame/does.svelte.js';
+  import { to } from '../../lib/here.svelte.js';
+  import { live } from '../../lib/live.svelte.js';
+  import { people, several, tellsApart } from '../../lib/people.svelte.js';
+  import { project, projectName } from '../../lib/project.svelte.js';
+  import { inIt } from '../../lib/rights.svelte.js';
+  import { who } from '../../lib/who.svelte.js';
+  import { w } from '../../words/index.js';
+  import Set from '../settings/Set.svelte';
+  import WsPeople from '../ws/WsPeople.svelte';
+  const me = $derived(who()), name = $derived(me?.name || people().me?.shown || '');
+  // Alone one owns all of them, and that says nothing.
+  const mine = $derived(!several() ? [] : project.all.map((id) => ({ id, may: inIt(id).find((p) => p.you)?.may })).filter((p) => p.may));
+</script>
+
+<Set>
+  <div class="who">
+    <Face person {name} letters={me?.letters ?? ''} size={64} />
+    <div>
+      {#if name}<strong data-testid="me-name">{name}</strong>{:else}<p>{w.me.noName}</p>{/if}
+      {#if me?.address && me.address !== name}<p>{me.address}</p>{/if}
+      {#if several() && people().me?.first}<p>{w.me.first}</p>{/if}
+    </div>
+  </div>
+  {#if tellsApart()}<WsPeople own />{/if}
+  {#if mine.length}
+    <section aria-labelledby="my-projects">
+      <h3 id="my-projects">{w.me.projects}</h3>
+      <Rows label={w.me.projects} data-testid="my-projects">
+        {#each mine as one (one.id)}
+          {#snippet may()}<span class="may">{w.people.inProject.rights[one.may]}</span>{/snippet}
+          <Row title={projectName(one.id)} href={to('people', '', '', { project: one.id })} tail={may} />
+        {/each}
+      </Rows>
+    </section>
+  {/if}
+  {#if me?.signOut || live.takesToken}<div class="out"><Button danger sign="out" onclick={leave}>{w.frame.signOut}</Button></div>{/if}
+</Set>
+
+<style>
+  .who { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s5); }
+  .who > div { min-width: 0; overflow-wrap: anywhere; }
+  strong { font-size: var(--title); }
+  p, .may { color: var(--soft); }
+  section { margin-top: var(--s5); }
+  h3 { margin: 0 0 var(--s2); font-size: var(--text); }
+  .out { margin-top: var(--s6); }
+</style>

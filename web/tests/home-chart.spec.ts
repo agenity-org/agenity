@@ -4,7 +4,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { courseOf, datedOf, long, nowOf } from './courses';
 import { paleTexts } from './contrast';
 import { WORK, speedOf } from './speed';
-import { bar, go } from './page';
+import { bar } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -32,36 +32,31 @@ async function open(page: Page, theme = 'light', at = '/app/') {
   await page.goto(api.url + at);
   await expect(bar(page)).toBeVisible();
 }
-const home = (page: Page) => page.getByTestId('home');
+const home = (page: Page) => page.getByTestId('home-page');
 const hero = (page: Page) => home(page).getByTestId('hero');
 const slider = (page: Page) => page.getByRole('slider', { name: 'Go to a moment of the project' });
-const says = (page: Page) => page.getByTestId('home-says');
 
 for (const theme of ['light', 'dark']) for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]]) {
-  test(`the chart is the head of Home, and what waits stands in sight under it, ${width}, ${theme}`, async ({ page }, info) => {
+  test(`the chart is the head of Home, and what waits stands in sight above it, ${width}, ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     await open(page, theme);
     await expect(hero(page).getByRole('heading')).toHaveText('All 34 points proven');
-    await expect(says(page), 'it is said once').toHaveCount(0);
-    const question = home(page).getByTestId('question'), foot = width < 960 ? (await bar(page).boundingBox())!.y : height;
-    const text = (await question.getByRole('heading').boundingBox())!;
+    const waits = page.getByTestId('waits-for-you'), foot = width < 960 ? (await bar(page).boundingBox())!.y : height;
+    const text = (await waits.getByRole('link', { name: 'Which bank account gets the payments?' }).boundingBox())!, head = (await hero(page).getByRole('heading').boundingBox())!;
     expect(text.y + text.height, 'one reads the question without scrolling').toBeLessThanOrEqual(foot);
+    expect(head.y, 'and above the chart').toBeGreaterThan(text.y);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    expect(await paleTexts(page, '[data-testid="home"]')).toEqual([]);
+    expect(await paleTexts(page, '[data-testid="home-page"]')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`home-chart-${width}-${theme}.png`) });
-    // On a phone what has no name in the bar is one tap away.
-    if (width < 960) {
-      await home(page).getByRole('link', { name: 'How far it is' }).click();
-      await expect(page).toHaveURL(/project=shop#\/state$/);
-      await go(page, 'Home');
-      await home(page).getByRole('link', { name: 'More' }).click();
-      await expect(page).toHaveURL(/#\/more$/);
-    }
+    // One tap, and the question stands there with its answers.
+    await waits.getByRole('link', { name: 'Which bank account gets the payments?' }).click();
+    await expect(page).toHaveURL(/#\/inbox\/open\/[\w-]+$/);
+    await expect(page.getByTestId('in-form').getByRole('button').first()).toBeInViewport();
   });
 }
 
 test('who drags the point takes all of Home with it, and the chart is not drawn anew for that', async ({ page }) => {
-  api.homeThen = (at) => ({ says: `It was ${new Date(at).toISOString()}.`, work: [{ name: 'ann', team: 'shop', ticket: { number: 9, title: `Seen at ${new Date(at).toISOString()}` } }], at_work: 1 });
+  api.homeThen = (at) => ({ news: [{ id: 'n', kind: 'finished', team: 'shop', by: 'ann', text: `Seen at ${new Date(at).toISOString()}`, at: new Date(at).toISOString() }] });
   await open(page);
   await expect(hero(page).getByRole('heading')).toHaveText('All 34 points proven');
   await hero(page).evaluate((e) => { (e as any).same = true; });
@@ -69,40 +64,12 @@ test('who drags the point takes all of Home with it, and the chart is not drawn 
   await slider(page).fill(String(at));
   await expect(page.getByTestId('past')).toBeVisible();
   await expect(hero(page).getByRole('heading')).not.toHaveText('All 34 points proven');
-  await expect(home(page).getByTestId('home-does')).toContainText(/Seen at 20/);
-  await expect(home(page).getByTestId('question')).toHaveCount(0);
+  await expect(home(page).getByTestId('home-news')).toContainText(/Seen at 20/);
+  await expect(page.getByTestId('waits-for-you')).toHaveCount(0);
   await page.getByTestId('past').getByRole('button', { name: 'Back to now' }).click();
-  await expect(home(page).getByTestId('question')).toBeVisible();
+  await expect(page.getByTestId('waits-for-you')).toBeVisible();
   await expect(hero(page).getByRole('heading')).toHaveText('All 34 points proven');
   expect(await hero(page).evaluate((e) => (e as any).same), 'the same chart all the time').toBe(true);
-});
-
-for (const [width, height] of [[390, 844], [1360, 860]]) test(`Home and State say the same of a project at the same moment, ${width}`, async ({ page }) => {
-  const { now, answer } = datedOf('shop', -1), course = answer.course; // with a likely and a safe date for its end
-  api.course.shop = answer;
-  api.homeThen = () => ({ says: 'It was so.' });
-  await page.setViewportSize({ width, height });
-  await page.clock.setFixedTime(now);
-  await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
-  const at = (part: number) => new Date((course.from + course.at.slice(0, Math.floor(course.at.length * part)).reduce((a: number, b: number) => a + b, 0)) * 1000).toISOString();
-  const said = new Set<string>();
-  for (const moment of ['', at(0.25), at(0.6), new Date((course.from - 3600) * 1000).toISOString()]) {
-    const of = async (place: string) => {
-      await page.goto(`${api.url}/app/?project=shop${moment && `&at=${encodeURIComponent(moment)}`}#/${place}`);
-      await page.reload(); // only what stands behind the # is another one
-      const hero = page.locator('#content').getByTestId('hero');
-      await expect(hero.getByRole('heading')).toBeVisible();
-      await expect(slider(page)).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-      return hero.evaluate((e) => ({ words: (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim(), moment: e.querySelector('[role=slider], input[type=range]')!.getAttribute('aria-valuetext'), drawn: [...e.querySelectorAll('svg path')].map((p) => p.getAttribute('d')) }));
-    };
-    const [home, state] = [await of(''), await of('state')];
-    expect(home, moment || 'now').toEqual(state);
-    expect(home.drawn.length).toBeGreaterThan(2);
-    if (!moment) expect(home.words).toMatch(/[Ll]ikely/);
-    said.add(home.words);
-  }
-  expect(said.size, 'and each moment says its own').toBe(4);
 });
 
 test('Home and State side by side are at one moment', async ({ page }) => {
@@ -123,27 +90,6 @@ test('Home and State side by side are at one moment', async ({ page }) => {
   await expect(heads).toHaveText(['All 34 points proven', 'All 34 points proven']);
 });
 
-test('without a ticket, and above several projects, the sentence says how it stands', async ({ page }) => {
-  api.home.shop = { says: 'There is no ticket yet.', lead: 'ann' };
-  api.course.shop = { cards: [], course: { at: [], lines: {}, ways: [] } };
-  await open(page);
-  await expect(says(page)).toHaveText('There is no ticket yet.');
-  await expect(hero(page)).toHaveCount(0);
-  // The first ticket comes, and with it the chart.
-  api.course.shop = courseOf('shop');
-  api.courseNews();
-  await expect(hero(page).getByRole('heading')).toHaveText('All 34 points proven');
-
-  api.sessions.push(agent('cem', { team: 'blog', plan: { goal: 'y' } }));
-  api.home[''] = { says: 'Your 2 projects go on.' };
-  await page.reload();
-  await expect(says(page)).toHaveText('Your 2 projects go on.');
-  await expect(hero(page)).toHaveCount(0);
-  await page.getByTestId('home-project').filter({ hasText: 'shop' }).click();
-  await expect(hero(page).getByRole('heading')).toHaveText('All 34 points proven');
-  await expect(page).toHaveURL(/project=shop/);
-});
-
 test('with 500 tickets and 50,000 events on a phone four times slower Home moves with the finger', async ({ browser }) => {
   test.setTimeout(120_000);
   api.course.shop = long(50_000, 500, NOW);
@@ -155,35 +101,6 @@ test('with 500 tickets and 50,000 events on a phone four times slower Home moves
   const drag = await speed.finger(hero(page).getByRole('img'));
   await context.close();
   console.log(`MEASURED ${JSON.stringify({ home_with_the_chart: drag })}`);
-  expect(drag.pieces, 'the work while the point moves').toBeLessThan(5 * WORK); // 3 to 4.5; 6 to 6.8 with a chart that is drawn a second time with each step
+  expect(drag.pieces, 'the work while the point moves').toBeLessThan(6 * WORK); // 3 to 5.1, and rarely 5.7 with more heavy pages beside it than processors; 6.4 to 9.8 with a chart that is there a second time
   expect(drag.longer, 'the time for a picture then').toBeLessThan(2.5 * WORK); // 1 to 2; a chart that is drawn anew with each answer has 3
 });
-
-// Above all projects each has the line of its own picture, in small.
-for (const [wide, theme] of [[390, 'light'], [390, 'dark'], [720, 'light'], [1360, 'light'], [1360, 'dark']] as const)
-  test(`all projects: each has a small line, ${wide} wide, ${theme}`, async ({ page }, info) => {
-    await page.setViewportSize({ width: wide, height: 900 });
-    api.sessions = [agent('ann', { team: 'shop', plan: { goal: 'A shop' } }), agent('cem', { team: 'blog', plan: { goal: 'A blog' } }), agent('dee', { team: 'a-very-long-name-of-a-project-that-somebody-gave', plan: { goal: 'y' } })];
-    Object.assign(api.home, {
-      '': { says: 'One agent is at work in your 3 projects, and one question waits for you. Nobody works on 2 tickets that are in work.' },
-      shop: { lead: 'ann', says: '25 of 35 points are proven, and one agent is at work. Nobody works on 2 tickets that are in work.', work: [{ name: 'ann', team: 'shop', lead: true, model: 'Opus 5.5', ticket: { number: 9, title: 'The list of cakes' }, step: 'I ask the baker which cakes there are on Sunday.', at: new Date().toISOString() }], left: [5, 20, 30, 28, 28, 20, 14, 10] },
-      blog: { lead: 'cem', says: 'There is no ticket yet, and nobody is at work now.' },
-      'a-very-long-name-of-a-project-that-somebody-gave': { lead: 'dee', says: 'Finished: all 12 points are proven.', left: [12, 12, 12, 6, 6, 3, 0, 0] },
-    });
-    await open(page, theme);
-    const rows = home(page).locator('section.projects').getByRole('listitem');
-    await expect(rows).toHaveCount(3);
-    const drawn = await rows.evaluateAll((all) => all.map((li) => {
-      const svg = li.querySelector('.tail svg'), row = li.getBoundingClientRect(), words = li.querySelector('.words')!.getBoundingClientRect();
-      const line = svg?.querySelector<SVGPathElement>('.line'), box = svg?.getBoundingClientRect();
-      return { name: li.querySelector('b')!.textContent, words: words.width, inside: !box || (box.left >= words.right && box.right <= row.right + 1), at: line ? [0, 1].map((part) => Math.round(line.getPointAtLength(line.getTotalLength() * part).y)) : null, hidden: svg?.getAttribute('aria-hidden') };
-    }));
-    const of = (name: string) => drawn.find((d) => d.name!.startsWith(name))!;
-    expect(of('blog').at, 'a project without tickets has no line').toBeNull();
-    expect(of('shop').at, 'it begins at 5 of 30, which was the most, and ends at 10').toEqual([22, 19]);
-    expect(of('a-very').at, 'and what is finished ends on the floor').toEqual([4, 26]);
-    for (const d of drawn) { expect(d.inside, d.name!).toBe(true); expect(d.words, d.name!).toBeGreaterThan(130); }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await rows.first().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath('all.png'), fullPage: true });
-  });

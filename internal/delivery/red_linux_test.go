@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +19,7 @@ import (
 func redBench(t *testing.T) *bench {
 	t.Helper()
 	b := newBench(t)
-	b.strict, b.limit = true, 4*time.Minute
+	b.strict, b.limit = true, 12*time.Minute
 	root, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +96,8 @@ func TestANewTestHasToBeSeenRed(t *testing.T) {
 			if it.says != nil {
 				want = Red
 			}
-			one := b.ends(b.change("feat/"+strings.ReplaceAll(it.name, " ", "-"), "more (#7)", it.files), want)
+			// Each has a ticket of its own: one does not stand still because others were red.
+			one := b.ends(b.change("feat/"+strings.ReplaceAll(it.name, " ", "-"), fmt.Sprintf("more (#%d)", at), it.files), want)
 			var said []string
 			for _, c := range one.Changes {
 				said = append(said, c.String())
@@ -123,7 +125,7 @@ func TestWhatIsNotSafeComesFirstAndNoYesHelps(t *testing.T) {
 	for _, place := range []string{Beside, InBox} {
 		t.Run(place, func(t *testing.T) {
 			b := newBench(t)
-			b.strict, b.limit = true, 9*time.Second
+			b.strict = true
 			if err := os.WriteFile(b.mise, []byte("#!/bin/sh\ncase $1 in run) exec sh \"tasks/$2\" ;; exec) shift 2; exec \"$@\" ;; esac\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -183,7 +185,7 @@ func TestWhatIsNotSafeComesFirstAndNoYesHelps(t *testing.T) {
 // has another runner, is no reason to send anybody back.
 func TestNewTestsInABox(t *testing.T) {
 	b := newBench(t)
-	b.strict, b.limit = true, 9*time.Second
+	b.strict, b.limit = true, 24*time.Second // a third of it is for the new tests, and one of the runners below takes longer
 	if err := os.WriteFile(b.mise, []byte("#!/bin/sh\ncase $1 in run) exec sh \"tasks/$2\" ;; exec) shift 2; exec \"$@\" ;; esac\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}

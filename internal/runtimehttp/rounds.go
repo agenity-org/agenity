@@ -1,6 +1,7 @@
 package runtimehttp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,9 +9,14 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 
+	"github.com/agenity-org/agenity/internal/board"
 	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Rounds is what the page shows of the checks after each push (internal/delivery).
@@ -33,6 +39,33 @@ type Rounds interface {
 	Open(id string) bool
 	// Found is what the last look at the main branch has found that is not safe, false when nobody has looked.
 	Found(repo string) (checks.Found, bool)
+	// Stands are the tickets that stand still after red rounds, and GoesOn is the word that lets one go on (docs/adr/0070).
+	Stands(repo string) map[int]board.Held
+	GoesOn(ctx context.Context, repo, of, by string, person bool, why, to string) error
+}
+
+// standsStill says it at a card, while somebody still wants the ticket built.
+func (s *Server) standsStill(repo string, cards ...*board.Card) {
+	if s.Rounds == nil {
+		return
+	}
+	held := s.Rounds.Stands(runtime.RepoAddress(repo))
+	for _, c := range cards {
+		if is, stands := held[c.Number]; stands && c.Column != ledger.Proven && c.Column != ledger.Parked {
+			c.Held = &is
+		}
+	}
+}
+
+// letsGoOn is for a ticket that the person has moved: that is their word for one that stands still, but not where they put it aside.
+func (s *Server) letsGoOn(ctx context.Context, repo string, number int, to, said string) {
+	if s.Rounds == nil || to == ledger.Proven || to == ledger.Parked {
+		return
+	}
+	err := s.Rounds.GoesOn(ctx, runtime.RepoAddress(repo), strconv.Itoa(number), "the person", true, cmp.Or(said, "I have moved it on the Board."), "")
+	if err != nil && !errors.Is(err, checks.ErrGoes) {
+		fmt.Fprintf(os.Stderr, "[board] ticket #%d still stands: %v\n", number, err)
+	}
 }
 
 // saysToChecks lets a change of the checks stay, or not, when that is what the person has answered to the question about it.
@@ -70,7 +103,15 @@ func (s *Server) rounds(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, checks.Shown{Rounds: []checks.Round{}, Off: "The checks after each push are switched off in this installation."})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Rounds.Show(r.URL.Query().Get("repo")))
+	is := s.Rounds.Show(r.URL.Query().Get("repo"))
+	sees := map[string]bool{}
+	is.Rounds = slices.DeleteFunc(is.Rounds, func(one checks.Round) bool {
+		if _, asked := sees[one.Repo]; !asked {
+			sees[one.Repo] = s.seesRepository(r.Context(), one.Repo)
+		}
+		return !sees[one.Repo]
+	})
+	writeJSON(w, http.StatusOK, is)
 }
 
 // teamFound answers GET /api/v1/teams/{name}/found: what is not safe in the project, each with its file and line, the worst

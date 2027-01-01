@@ -699,6 +699,9 @@ func TestTheBoardSaysThatTheServerRefuses(t *testing.T) {
 		if _, err := s.Puts(gone, h.Repo(), 1, ledger.Proven, ""); err == nil {
 			t.Error("nobody waits for it any more, and it was done")
 		}
+		if err := s.Read(gone, h.Repo()); err == nil {
+			t.Error("nobody waits for it any more, and it was read")
+		}
 		says("whoever asked has gone", "")
 		h.Fail(http.StatusUnauthorized)
 		refused(t, s.putsIt(1, ledger.Proven, ""), http.StatusUnprocessableEntity, "does not accept the stored token any more")

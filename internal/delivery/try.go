@@ -382,7 +382,9 @@ func (r *Rounds) dueTryLocked() *Try {
 
 // checkWaitsLocked: the check of a push has no room yet. What is there is for it.
 func (r *Rounds) checkWaitsLocked() bool {
-	return slices.ContainsFunc(r.kept.Rounds, func(one *Round) bool { return one.State == Waits || r.heldLocked(one) })
+	return slices.ContainsFunc(r.kept.Rounds, func(one *Round) bool {
+		return one.State == Waits && r.standsLocked(one) == nil || r.heldLocked(one)
+	})
 }
 
 var checkFirst = waitsFor{words: "The check of what somebody has pushed waits for room, and it goes first."}
@@ -455,7 +457,7 @@ func (r *Rounds) nextTry(ctx context.Context) (run func()) {
 	job := *one
 	return func() {
 		defer stop(nil)
-		var step steps
+		var step stepTimes
 		did, box := r.tries1(own, &job, main, where, box, output, func(next string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -470,14 +472,14 @@ func (r *Rounds) nextTry(ctx context.Context) (run func()) {
 	}
 }
 
-// steps measures how long each step takes.
-type steps struct {
+// stepTimes measures how long each step takes.
+type stepTimes struct {
 	took  []Took
 	began time.Time
 	name  string
 }
 
-func (s *steps) next(name string, notBefore time.Time) {
+func (s *stepTimes) next(name string, notBefore time.Time) {
 	if s.name != "" {
 		if notBefore.After(s.began) { // it waited for its box
 			s.began = notBefore

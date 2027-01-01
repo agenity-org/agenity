@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -55,13 +56,25 @@ func inContainer(verb string, args []string, in io.Reader, out, says io.Writer) 
 	case boxStock:
 		return 0, unpack(box, in)
 	case boxPack:
-		return 0, pack(box, out, "tools", "cache")
-	case boxStep:
+		if len(args) == 0 {
+			args = []string{"tools", "cache"}
+		}
+		return 0, pack(box, out, args...)
+	case boxStep, boxKeys:
 		e, err := outside(filled(in, box), out)
 		if err == nil && (e.Limit != "" || e.Fault != "") {
 			err = json.NewEncoder(says).Encode(e)
 		}
 		return e.Code, err
+	case boxReach:
+		if len(args) != 1 {
+			return 0, errors.New("reach <host:port>")
+		}
+		if err := reaches(args[0], in, out); err != nil { // whoever reads the log of the step reads it
+			_, _ = fmt.Fprintln(says, err)
+			return 1, nil
+		}
+		return 0, nil
 	case boxBreak:
 		var sources []string
 		if err := json.NewDecoder(in).Decode(&sources); err != nil {
@@ -104,7 +117,36 @@ func filled(in io.Reader, box string) io.Reader {
 			return bytes.NewReader(line)
 		}
 	}
-	return io.MultiReader(strings.NewReader(strings.NewReplacer("{box}", box, "{mise}", whereMise(), "{proxy}", os.Getenv(proxyVariable)).Replace(string(line))), in)
+	self, _ := os.Executable()
+	return io.MultiReader(strings.NewReader(strings.NewReplacer("{box}", box, "{mise}", whereMise(), "{self}", self, "{proxy}", os.Getenv(proxyVariable)).Replace(string(line))), in)
+}
+
+// reaches connects its input and output with a host, through the proxy of the box: for a program such as ssh, which knows
+// no proxy but a command.
+func reaches(hostport string, in io.Reader, out io.Writer) error {
+	by, err := url.Parse(os.Getenv("HTTPS_PROXY"))
+	if err != nil || by.Host == "" {
+		return errors.New("there is no way out of this box")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*reachTime)
+	defer cancel()
+	c, err := through(ctx, by, hostport, (&net.Dialer{}).DialContext)
+	if err != nil && strings.Contains(err.Error(), "403") {
+		return fmt.Errorf("this step does not name %s among its hosts", hostport)
+	} else if err != nil && strings.Contains(err.Error(), "502") {
+		return fmt.Errorf("%s was not reached: nobody knows this name, or nothing answers there", hostport)
+	} else if err != nil {
+		return err
+	}
+	defer c.Close()
+	go func() {
+		_, _ = io.Copy(c, in)
+		if half, is := c.(interface{ CloseWrite() error }); is {
+			_ = half.CloseWrite()
+		}
+	}()
+	_, err = io.Copy(out, c)
+	return err
 }
 
 // firstOfAll is the first process of the container. The kernel gives it no signal from inside that

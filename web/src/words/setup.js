@@ -1,4 +1,4 @@
-// What is connected, under More and in the first steps: subscriptions, Git accounts, places for agents, and the project of a piece of work.
+// What is connected, on its pages and in the first steps: subscriptions, Git accounts, places for agents, and the project of a piece of work.
 import { within } from './lang.js';
 
 const some = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '));
@@ -65,8 +65,7 @@ export default {
     next: 'It is next: your agents go on here when the other one is nearly used up.',
     itself: 'Only agents that you start on it work here, and those that they start. When it is nearly used up, they pause until it is fresh again.',
     alone: 'No work comes here by itself from the other subscription of the same maker, which does not allow that.',
-    youLent: (projects) => `You have lent it to ${projects.join(', ')}: all work there may run on it, whoever has ordered it.`,
-    theirs: (who, projects) => `Only the work that ${who} has ordered runs on it${projects ? `, and all work of ${projects.length > 1 ? 'the projects' : 'the project'} ${projects.join(', ')}` : ''}.`,
+    theirs: (who) => `Only the work that ${who} has ordered runs on it.`,
     gone: (who) => `${who} is not here any more, so nothing runs on it. You can remove it.`,
     signIn: 'Sign in again',
     signInTo: (name) => `Sign in to ${name} again`,
@@ -76,10 +75,7 @@ export default {
     handOver: 'Hand over now',
     handOverOf: (name) => `Hand over the work on ${name} now`,
     handsOver: (name) => `The agents on ${name} hand over. That takes some minutes.`,
-    takeBack: (project) => `Take back from ${project}`,
-    takeBackOf: (name, project) => `Take ${name} back from ${project}`,
-    tookBack: (name, project) => `${name} is not lent to ${project} any more.`,
-    ownOnly: 'Your work runs on your own subscriptions only. To let a project use one of them whoever orders the work, open the project and lend it there.',
+    ownOnly: 'Your work runs on your own subscriptions only, and nobody else has work done on them.',
     byItself: (several) => `When a subscription is nearly used up, its agents hand their work over to the next one${several ? ' of the same person' : ''}. Without this they pause until it is fresh again.`,
     chosen: (hands, who) => `When a subscription is nearly used up, its agents ${hands ? 'hand their work over to your next one' : 'pause until it is fresh again'}. ${who} has chosen that for everybody here.`,
     add: 'Add a subscription',
@@ -161,8 +157,6 @@ export default {
       looking: (host) => `Asking ${host}…`,
       workflows: 'Agents may change workflows',
       workflowsWhy: 'What GitHub runs by itself can read the secrets of the repository. Without this tick no agent can push a change to those files. It can still change a script that they call, so a secret there is safe from no agent.',
-      connectedBy: (person) => `Connected by ${person}.`,
-      notMine: (person) => `Only ${person} and the person whose Agenity this is can change that.`,
       canAll: 'Your agents may write to these repositories, so they can also push to the main branch, merge and approve, although a check is red.',
       rule: (host, name) => `Only a rule at ${host} stops that: require the check “Agenity: check” with ${name} as its source, and block force pushes.`,
       rulePrivate: 'On its free plan GitHub has no such rules for a private repository.',

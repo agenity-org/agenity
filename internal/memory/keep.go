@@ -6,12 +6,14 @@
 //
 //	address.go, words.go, read.go, relate.go   functions of a text alone
 //	repository.go, keep.go                     where the texts come from
-//	search.go, open.go                         what is asked, always for a Reader
+//	search.go, open.go, ways.go                what is asked, always for a Reader
+//	walk.go, homes.go                          relations over several steps, and the stores beside this one
 package memory
 
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"os"
@@ -19,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -38,14 +41,36 @@ type Options struct {
 	Starts func(project string) bool
 	// AskTickets has the tickets of a project asked for soon, when none of them were ever read. It does not wait.
 	AskTickets func(project string)
+	// Scans are what it takes to read pages that are a picture.
+	Scans ScanFiles
+	// Ways gets a copy of the relations, for people who look into it with its own tools. Agenity follows them by itself.
+	Ways Home
+	// Meaning finds what means nearly the same, with the numbers that Model gives a text. Without both only the words are looked for.
+	Meaning MeaningHome
+	Model   Model
+	// Unusable are stores that somebody has named and that cannot be used, see Keeper.Homes.
+	Unusable []HomeState
 }
 
 // Keeper reads the sources of the projects, and answers.
 type Keeper struct {
-	o     Options
+	o Options
+	*all
+}
+
+// all is what every view of one Keeper has in common, see behind.
+type all struct {
 	mu    sync.Mutex
 	known map[string]*known
 	soon  chan struct{}
+	wake  chan struct{} // for who reads the scans
+	fetch fetching
+	tight bool // there is no room in the memory to read a scan now
+
+	rights atomic.Pointer[Rights] // see Behind
+
+	meshes        meshes  // for who follows relations, see own
+	ways, meaning *filled // other stores, nil for each that there is none of
 }
 
 // Soon lets the repositories be read again at once, because something new lies there. It does not wait.
@@ -131,7 +156,7 @@ const (
 )
 
 // rulesNow counts up when a text is read in another way than before. Then all are read again.
-const rulesNow = "9"
+const rulesNow = "12"
 
 // Where sources come from.
 const (
@@ -140,7 +165,22 @@ const (
 )
 
 func New(o Options) *Keeper {
-	return &Keeper{o: o, known: map[string]*known{}, soon: make(chan struct{}, 1)}
+	k := &Keeper{o: o, all: &all{known: map[string]*known{}, soon: make(chan struct{}, 1), wake: make(chan struct{}, 1)}}
+	if o.Ways != nil {
+		k.ways = newFilled(Relations, o.Ways, readsWays)
+	}
+	if o.Meaning != nil && o.Model != nil {
+		k.meaning = newFilled(Meaning, o.Meaning, readsMeaning)
+		k.meaning.takes, k.meaning.step = meaningTakes, meaningStep
+		k.meaning.made = func(ctx context.Context) (string, error) {
+			name, err := o.Model.Name(ctx)
+			if err != nil {
+				return "", fmt.Errorf("%w: %w", errNoModel, err)
+			}
+			return " " + meansNow + " " + name, nil
+		}
+	}
+	return k
 }
 
 func (k *Keeper) project(address string, files []string) Project {
@@ -242,6 +282,7 @@ func (k *Keeper) Read(ctx context.Context, project string) error {
 	if err := k.o.Store.SetOrigin(context.WithoutCancel(ctx), project, now); err != nil {
 		return err
 	}
+	k.scansCame() // from now on its pages can be read, also those that waited when Agenity ended
 	return err
 }
 
@@ -304,28 +345,33 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	for _, s := range there {
 		has[s.Address] = s
 	}
-	var news []entry
+	var news, pictures []entry
 	for _, f := range files {
 		kind, is := isText(f.name)
 		if !is || f.size > mostOf(f.name) && !isDocument(f.name) && !strings.HasPrefix(kind, Unread) {
 			continue
 		}
 		address := Address{Kind: File, Name: f.name}.Now()
+		if isPhoto(f.name) && kind != Unread+"large" { // what it is, the texts say
+			pictures = append(pictures, f)
+			delete(has, address)
+			continue
+		}
 		if s, known := has[address]; !known || version != rulesNow || s.Sum != f.sum || s.Kind != kind && !(isDocument(f.name) && strings.HasPrefix(s.Kind, Unread)) {
 			news = append(news, f)
 		}
 		delete(has, address)
 	}
+	stampOf := func(f entry) stamp {
+		if at, is := last[f.name]; is {
+			return at
+		}
+		return rest
+	}
 	for some := range inSteps(news) {
 		var sums []string
 		var of []entry
 		var sources []persistence.MemorySource
-		stampOf := func(f entry) stamp {
-			if at, is := last[f.name]; is {
-				return at
-			}
-			return rest
-		}
 		for _, f := range some {
 			why, at := unreadable(f.name), stampOf(f)
 			if why == "" && f.size > mostOf(f.name) {
@@ -339,20 +385,24 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 			}
 			sums, of = append(sums, f.sum), append(of, f)
 		}
+		var fails error
 		err := from.read(ctx, sums, func(i int, content []byte) {
 			f := of[i]
 			at := stampOf(f)
-			if s, is := file(p, f.name, at.hash, at.at, content); is {
-				s.Sum = f.sum
+			s, is, err := k.learn(ctx, project, p, f, at.hash, at.at, content, nil)
+			if fails = errors.Join(fails, err); is && err == nil {
 				sources = append(sources, s)
 			}
 		})
-		if err != nil {
+		if err = errors.Join(err, fails); err != nil {
 			return err
 		}
 		if err := k.o.Store.Put(ctx, project, sources); err != nil {
 			return err
 		}
+	}
+	if err := k.readPictures(ctx, project, p, pictures, there, version != rulesNow, stampOf); err != nil {
+		return err
 	}
 	gone := make([]string, 0, len(has)) // what the main branch does not have any more
 	for address := range has {
@@ -362,6 +412,9 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	}
 	slices.Sort(gone)
 	if err := k.o.Store.Remove(ctx, project, gone); err != nil {
+		return err
+	}
+	if err := k.o.Store.DropScans(ctx, project); err != nil {
 		return err
 	}
 	for some := range slices.Chunk(commits[:min(len(commits), mostCommits)], atOnce*4) {
@@ -374,6 +427,60 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 		}
 	}
 	set()
+	return nil
+}
+
+// readPictures learns the pictures among the documents. One that a text shows belongs to that text, and what stands on it is
+// not read. Every other one is the page of a document.
+func (k *Keeper) readPictures(ctx context.Context, project string, p Project, pictures []entry, there []persistence.MemorySource, anew bool, stampOf func(entry) stamp) error {
+	if len(pictures) == 0 {
+		return nil
+	}
+	ids, err := k.everything(ctx, project)
+	if err != nil {
+		return err
+	}
+	addresses := make([]string, len(pictures))
+	for i, f := range pictures {
+		addresses[i] = Address{Kind: File, Name: f.name}.Now()
+	}
+	says, err := k.o.Store.Relations(ctx, ids, persistence.MemoryRelationQuery{To: addresses, Kinds: []string{Refers}})
+	if err != nil {
+		return err
+	}
+	shown, was := map[string]bool{}, map[string]persistence.MemorySource{}
+	for _, r := range says {
+		shown[r.Target] = shown[r.Target] || r.MadeBy == "rule:"+pictured
+	}
+	for _, s := range there {
+		was[s.Address] = s
+	}
+	var sources []persistence.MemorySource
+	for i, f := range pictures {
+		is, figure := was[addresses[i]], Unread+"figure"
+		if !anew && is.Sum == f.sum && (is.Kind == figure) == shown[addresses[i]] {
+			continue
+		}
+		at := stampOf(f)
+		if shown[addresses[i]] {
+			s := notRead(p, f.name, at.hash, at.at, "figure")
+			s.Sum = f.sum
+			sources = append(sources, s)
+			continue
+		}
+		s, learned, err := k.learn(ctx, project, p, f, at.hash, at.at, nil, nil)
+		if err != nil {
+			return err
+		}
+		if learned {
+			sources = append(sources, s)
+		}
+	}
+	for some := range slices.Chunk(sources, atOnce) {
+		if err := k.o.Store.Put(ctx, project, some); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -401,18 +508,22 @@ func inSteps(files []entry) iter.Seq[[]entry] {
 	}
 }
 
-// file is the source of a file, false when there is nothing to read in it.
-func file(p Project, name, version string, changed time.Time, content []byte) (s persistence.MemorySource, is bool) {
+// file is the source of a file, false when there is nothing to read in it. waits are its pages that are a picture and not
+// among those that were read.
+func file(ctx context.Context, p Project, name, version string, changed time.Time, content []byte, pages scanned) (s persistence.MemorySource, waits []int, is bool, err error) {
 	kind, is := isText(name)
 	if !is {
-		return s, false
+		return s, nil, false, nil
 	}
-	r, text, err := read(name, content)
+	r, text, err := read(ctx, name, content, pages)
+	if why, its := whyNot(err); its {
+		return notRead(p, name, version, changed, why), r.waits, true, nil
+	}
 	if err != nil {
-		return notRead(p, name, version, changed, err.Error()), true
+		return s, nil, false, err
 	}
 	if len(r.pieces) == 0 { // a page with nothing to read on it
-		return s, false
+		return s, nil, false, nil
 	}
 	s = source(p, Address{Kind: File, Name: name, Version: version}, kind, cmp.Or(r.title, name), "", text, r.pieces, changed, time.Now(), persistence.Everybody)
 	if slow(name) {
@@ -420,7 +531,7 @@ func file(p Project, name, version string, changed time.Time, content []byte) (s
 			s.Reading = nil // then it is read anew when somebody opens it
 		}
 	}
-	return s, true
+	return s, r.waits, true, nil
 }
 
 // notRead is the source of a file that nobody can read here. It is found by its name.

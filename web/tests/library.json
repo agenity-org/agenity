@@ -9,7 +9,7 @@
      "decision": 4,
      "text": 9,
      "unread:password": 1,
-     "unread:picture": 1
+     "unread:scan": 1
     },
     "read": "2027-01-06T09:00:00Z",
     "version": "8439cffa8fa8a0cdae14a3cbf48550b57b9c1382"
@@ -48,7 +48,13 @@
     "there": true
    }
   ],
-  "center": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d"
+  "center": "file:docs/adr/0003-allergens-before-payment.md@e5202b5c645d",
+  "scans": {
+   "files": 1,
+   "pages": 1,
+   "waiting": 1,
+   "here": false
+  }
  },
  "search": {
   "Must allergens be shown before payment?": {
@@ -1041,7 +1047,7 @@
      "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@e4309e439312",
      "title": "docs/contracts/lease of the oven room.pdf",
      "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/lease%20of%20the%20oven%20room.pdf",
-     "kind": "unread:picture",
+     "kind": "unread:scan",
      "text": "docs/contracts/lease of the oven room.pdf",
      "parts": [
       {
@@ -1736,6 +1742,98 @@
     "comments": 1
    }
   },
+  "file:docs/contracts/flour.docx": {
+   "id": "file:docs/contracts/flour.docx@e4309e439312",
+   "title": "Flour Agreement",
+   "kind": "text",
+   "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+   "when": "2027-01-06T09:00:00Z",
+   "there": true,
+   "text": "# Flour Agreement\n\nContract No. M-2027-03\n\nbetween Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)\n\n# 1. Goods\n\n1.1 The Mill delivers wheat and rye flour on each Baking Day.\n\n1.2 “Baking Day” means a day on which the oven is lit.\n\n# 2. Late delivery\n\n2.1 For each hour of delay the Mill pays 2% of the price.\n\n2.2 Clause 2.1 does not hold when the Bakery has\n\n(a) changed the order after noon, or\n\n(b) closed the ramp.\n\n2.3 The Mill calls the Bakery at once when flour comes late.\n\n# 3. Allergens\n\n3.1 The Mill says what each flour contains, as the Allergen list asks.\n\n3.2 Nut flour and sesame are ground on another day than wheat.",
+   "state": "current",
+   "passages": [
+    {
+     "place": "p_1",
+     "text": "# Flour Agreement"
+    },
+    {
+     "place": "p_2",
+     "text": "Contract No. M-2027-03"
+    },
+    {
+     "place": "p_3",
+     "text": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)"
+    },
+    {
+     "place": "art_1",
+     "text": "# 1. Goods"
+    },
+    {
+     "place": "art_1__para_1",
+     "text": "1.1 The Mill delivers wheat and rye flour on each Baking Day."
+    },
+    {
+     "place": "art_1__para_2",
+     "text": "1.2 “Baking Day” means a day on which the oven is lit."
+    },
+    {
+     "place": "art_2",
+     "text": "# 2. Late delivery"
+    },
+    {
+     "place": "art_2__para_1",
+     "text": "2.1 For each hour of delay the Mill pays 2% of the price.",
+     "by": {
+      "id": "file:docs/contracts/amendment-1.docx@e4309e439312#art_1",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     }
+    },
+    {
+     "place": "art_2__para_2",
+     "text": "2.2 Clause 2.1 does not hold when the Bakery has"
+    },
+    {
+     "place": "art_2__para_2__point_a",
+     "text": "(a) changed the order after noon, or"
+    },
+    {
+     "place": "art_2__para_2__point_b",
+     "text": "(b) closed the ramp."
+    },
+    {
+     "place": "art_2__para_3",
+     "text": "2.3 The Mill calls the Bakery at once when flour comes late."
+    },
+    {
+     "place": "art_3",
+     "text": "# 3. Allergens"
+    },
+    {
+     "place": "art_3__para_1",
+     "text": "3.1 The Mill says what each flour contains, as the Allergen list asks."
+    },
+    {
+     "place": "art_3__para_2",
+     "text": "3.2 Nut flour and sesame are ground on another day than wheat."
+    }
+   ],
+   "left": {
+    "changes": 2,
+    "comments": 1
+   },
+   "changed": [
+    {
+     "id": "file:docs/contracts/amendment-1.docx@e4309e439312",
+     "title": "Amendment No. 1",
+     "kind": "text",
+     "when": "2027-01-06T09:00:00Z",
+     "there": true
+    }
+   ]
+  },
   "file:docs/contracts/flour.docx@e4309e439312": {
    "id": "file:docs/contracts/flour.docx@e4309e439312",
    "title": "Flour Agreement",
@@ -2002,13 +2100,19 @@
   "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@e4309e439312": {
    "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@e4309e439312",
    "title": "docs/contracts/lease of the oven room.pdf",
-   "kind": "unread:picture",
+   "kind": "unread:scan",
    "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/lease%20of%20the%20oven%20room.pdf",
    "when": "2027-01-06T09:00:00Z",
    "there": true,
-   "text": "Agenity cannot read this file, so it knows only its name (picture).",
+   "text": "The pages of this file are pictures, and none of them is read yet. Agenity reads them behind everything else, so ask again later, or open the file itself.",
    "state": "current",
-   "unread": "picture"
+   "unread": "scan",
+   "scans": {
+    "files": 1,
+    "pages": 1,
+    "waiting": 1,
+    "here": false
+   }
   },
   "file:docs/contracts/prices.xlsx@e4309e439312": {
    "id": "file:docs/contracts/prices.xlsx@e4309e439312",
@@ -2056,135 +2160,168 @@
    "passages": [
     {
      "place": "p_1",
-     "text": "Printed"
+     "text": "Printed",
+     "page": 1
     },
     {
      "place": "p_2",
-     "text": "# Lease of the shop in Mill Lane"
+     "text": "# Lease of the shop in Mill Lane",
+     "page": 1
     },
     {
      "place": "art_1",
-     "text": "## 1. The premises"
+     "text": "## 1. The premises",
+     "page": 1
     },
     {
      "place": "art_1__para_1",
-     "text": "1.1 The landlord lets to the tenant the shop on the ground floor with 84 square metres, the cellar and two parking spaces in the yard."
+     "text": "1.1 The landlord lets to the tenant the shop on the ground floor with 84 square metres, the cellar and two parking spaces in the yard.",
+     "page": 1
     },
     {
      "place": "art_1__para_2",
-     "text": "1.2 The attic is not part of the lease."
+     "text": "1.2 The attic is not part of the lease.",
+     "page": 1
     },
     {
      "place": "art_2",
-     "text": "## 2. Use"
+     "text": "## 2. Use",
+     "page": 1
     },
     {
      "place": "art_2__para_1",
-     "text": "2.1 The premises may be used for selling food and for a café with at most twenty seats."
+     "text": "2.1 The premises may be used for selling food and for a café with at most twenty seats.",
+     "page": 1
     },
     {
      "place": "art_2__para_2",
-     "text": "2.2 Music that is heard outside ends at ten in the evening."
+     "text": "2.2 Music that is heard outside ends at ten in the evening.",
+     "page": 1
     },
     {
      "place": "art_2__para_3",
-     "text": "2.3 Another use needs the consent of the landlord, who refuses it only for good reason."
+     "text": "2.3 Another use needs the consent of the landlord, who refuses it only for good reason.",
+     "page": 1
     },
     {
      "place": "art_3",
-     "text": "## 3. Rent"
+     "text": "## 3. Rent",
+     "page": 1
     },
     {
      "place": "art_3__para_1",
-     "text": "3.1 The rent is 1,450 euros a month and is paid in advance by the third working day."
+     "text": "3.1 The rent is 1,450 euros a month and is paid in advance by the third working day.",
+     "page": 1
     },
     {
      "place": "art_3__para_2",
-     "text": "3.2 Heating, water and the cleaning of the stairs are charged by area once a year."
+     "text": "3.2 Heating, water and the cleaning of the stairs are charged by area once a year.",
+     "page": 1
     },
     {
      "place": "art_3__para_3",
-     "text": "3.3 The rent follows the consumer price index each January, never by more than three percent."
+     "text": "3.3 The rent follows the consumer price index each January, never by more than three percent.",
+     "page": 1
     },
     {
      "place": "art_4",
-     "text": "## 4. Deposit"
+     "text": "## 4. Deposit",
+     "page": 1
     },
     {
      "place": "art_4__para_1",
-     "text": "4.1 The tenant leaves three monthly rents as security, in cash or as a guarantee of a bank."
+     "text": "4.1 The tenant leaves three monthly rents as security, in cash or as a guarantee of a bank.",
+     "page": 1
     },
     {
      "place": "art_4__para_2",
-     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage."
+     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage.",
+     "page": 1
     },
     {
      "place": "art_5",
-     "text": "## 5. Repairs"
+     "text": "## 5. Repairs",
+     "page": 1
     },
     {
      "place": "art_5__para_1",
-     "text": "5.1 The tenant pays for small repairs up to 150 euros each, and at most 900 euros in a year."
+     "text": "5.1 The tenant pays for small repairs up to 150 euros each, and at most 900 euros in a year.",
+     "page": 1
     },
     {
      "place": "art_5__para_2",
-     "text": "5.2 The roof, the outer walls, the pipes and the heating boiler are the business of the landlord."
+     "text": "5.2 The roof, the outer walls, the pipes and the heating boiler are the business of the landlord.",
+     "page": 1
     },
     {
      "place": "art_5__para_3",
-     "text": "5.3 A defect is reported without delay. If the landlord does nothing for two weeks, the tenant may have it mended and deduct the cost."
+     "text": "5.3 A defect is reported without delay. If the landlord does nothing for two weeks, the tenant may have it mended and deduct the cost.",
+     "page": 1
     },
     {
      "place": "art_6",
-     "text": "## 6. Alterations"
+     "text": "## 6. Alterations",
+     "page": 1
     },
     {
      "place": "art_6__para_1",
-     "text": "6.1 Walls may be moved and windows enlarged only with a written permission and the approval of an engineer."
+     "text": "6.1 Walls may be moved and windows enlarged only with a written permission and the approval of an engineer.",
+     "page": 1
     },
     {
      "place": "art_6__para_2",
-     "text": "6.2 A sign above the door is allowed when it is no higher than sixty centimetres and does not blink."
+     "text": "6.2 A sign above the door is allowed when it is no higher than sixty centimetres and does not blink.",
+     "page": 1
     },
     {
      "place": "art_7",
-     "text": "## 7. Subletting"
+     "text": "## 7. Subletting",
+     "page": 1
     },
     {
      "place": "art_7__para_1",
-     "text": "7.1 The tenant may let a part of the shop to somebody else when that person's name and trade are known to the landlord one month before."
+     "text": "7.1 The tenant may let a part of the shop to somebody else when that person's name and trade are known to the landlord one month before.",
+     "page": 2
     },
     {
      "place": "art_8",
-     "text": "## 8. Entry"
+     "text": "## 8. Entry",
+     "page": 2
     },
     {
      "place": "art_8__para_1",
-     "text": "8.1 The landlord may enter after a notice of three days, during opening hours. When there is fire or flooding no notice is needed."
+     "text": "8.1 The landlord may enter after a notice of three days, during opening hours. When there is fire or flooding no notice is needed.",
+     "page": 2
     },
     {
      "place": "art_9",
-     "text": "## 9. End of the lease"
+     "text": "## 9. End of the lease",
+     "page": 2
     },
     {
      "place": "art_9__para_1",
-     "text": "9.1 The lease runs until the end of 2031. The tenant may extend it once by five years, with a letter six months before."
+     "text": "9.1 The lease runs until the end of 2031. The tenant may extend it once by five years, with a letter six months before.",
+     "page": 2
     },
     {
      "place": "art_9__para_2",
-     "text": "9.2 The landlord may end it early when the rent for two months is missing."
+     "text": "9.2 The landlord may end it early when the rent for two months is missing.",
+     "page": 2
     },
     {
      "place": "art_9__para_3",
-     "text": "9.3 On the last day the premises are handed back empty, swept and with all keys."
+     "text": "9.3 On the last day the premises are handed back empty, swept and with all keys.",
+     "page": 2
     },
     {
      "place": "art_10",
-     "text": "## 10. Animals"
+     "text": "## 10. Animals",
+     "page": 2
     },
     {
      "place": "art_10__para_1",
-     "text": "10.1 Dogs may lie in the café. No animal enters the kitchen."
+     "text": "10.1 Dogs may lie in the café. No animal enters the kitchen.",
+     "page": 2
     }
    ]
   },
@@ -2202,32 +2339,39 @@
    "passages": [
     {
      "place": "art_3__para_2",
-     "text": "3.2 Heating, water and the cleaning of the stairs are charged by area once a year."
+     "text": "3.2 Heating, water and the cleaning of the stairs are charged by area once a year.",
+     "page": 1
     },
     {
      "place": "art_3__para_3",
-     "text": "3.3 The rent follows the consumer price index each January, never by more than three percent."
+     "text": "3.3 The rent follows the consumer price index each January, never by more than three percent.",
+     "page": 1
     },
     {
      "place": "art_4",
-     "text": "## 4. Deposit"
+     "text": "## 4. Deposit",
+     "page": 1
     },
     {
      "place": "art_4__para_1",
      "text": "4.1 The tenant leaves three monthly rents as security, in cash or as a guarantee of a bank.",
-     "asked": true
+     "asked": true,
+     "page": 1
     },
     {
      "place": "art_4__para_2",
-     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage."
+     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage.",
+     "page": 1
     },
     {
      "place": "art_5",
-     "text": "## 5. Repairs"
+     "text": "## 5. Repairs",
+     "page": 1
     },
     {
      "place": "art_5__para_1",
-     "text": "5.1 The tenant pays for small repairs up to 150 euros each, and at most 900 euros in a year."
+     "text": "5.1 The tenant pays for small repairs up to 150 euros each, and at most 900 euros in a year.",
+     "page": 1
     }
    ]
   },
@@ -2245,32 +2389,39 @@
    "passages": [
     {
      "place": "art_4__para_1",
-     "text": "4.1 The tenant leaves three monthly rents as security, in cash or as a guarantee of a bank."
+     "text": "4.1 The tenant leaves three monthly rents as security, in cash or as a guarantee of a bank.",
+     "page": 1
     },
     {
      "place": "art_4__para_2",
-     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage."
+     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage.",
+     "page": 1
     },
     {
      "place": "art_5",
-     "text": "## 5. Repairs"
+     "text": "## 5. Repairs",
+     "page": 1
     },
     {
      "place": "art_5__para_1",
      "text": "5.1 The tenant pays for small repairs up to 150 euros each, and at most 900 euros in a year.",
-     "asked": true
+     "asked": true,
+     "page": 1
     },
     {
      "place": "art_5__para_2",
-     "text": "5.2 The roof, the outer walls, the pipes and the heating boiler are the business of the landlord."
+     "text": "5.2 The roof, the outer walls, the pipes and the heating boiler are the business of the landlord.",
+     "page": 1
     },
     {
      "place": "art_5__para_3",
-     "text": "5.3 A defect is reported without delay. If the landlord does nothing for two weeks, the tenant may have it mended and deduct the cost."
+     "text": "5.3 A defect is reported without delay. If the landlord does nothing for two weeks, the tenant may have it mended and deduct the cost.",
+     "page": 1
     },
     {
      "place": "art_6",
-     "text": "## 6. Alterations"
+     "text": "## 6. Alterations",
+     "page": 1
     }
    ]
   },
@@ -2288,32 +2439,39 @@
    "passages": [
     {
      "place": "art_4__para_2",
-     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage."
+     "text": "4.2 The landlord returns them within six months of moving out, less what is needed for damage.",
+     "page": 1
     },
     {
      "place": "art_5",
-     "text": "## 5. Repairs"
+     "text": "## 5. Repairs",
+     "page": 1
     },
     {
      "place": "art_5__para_1",
-     "text": "5.1 The tenant pays for small repairs up to 150 euros each, and at most 900 euros in a year."
+     "text": "5.1 The tenant pays for small repairs up to 150 euros each, and at most 900 euros in a year.",
+     "page": 1
     },
     {
      "place": "art_5__para_2",
      "text": "5.2 The roof, the outer walls, the pipes and the heating boiler are the business of the landlord.",
-     "asked": true
+     "asked": true,
+     "page": 1
     },
     {
      "place": "art_5__para_3",
-     "text": "5.3 A defect is reported without delay. If the landlord does nothing for two weeks, the tenant may have it mended and deduct the cost."
+     "text": "5.3 A defect is reported without delay. If the landlord does nothing for two weeks, the tenant may have it mended and deduct the cost.",
+     "page": 1
     },
     {
      "place": "art_6",
-     "text": "## 6. Alterations"
+     "text": "## 6. Alterations",
+     "page": 1
     },
     {
      "place": "art_6__para_1",
-     "text": "6.1 Walls may be moved and windows enlarged only with a written permission and the approval of an engineer."
+     "text": "6.1 Walls may be moved and windows enlarged only with a written permission and the approval of an engineer.",
+     "page": 1
     }
    ]
   },
@@ -2331,28 +2489,34 @@
    "passages": [
     {
      "place": "art_9",
-     "text": "## 9. End of the lease"
+     "text": "## 9. End of the lease",
+     "page": 2
     },
     {
      "place": "art_9__para_1",
-     "text": "9.1 The lease runs until the end of 2031. The tenant may extend it once by five years, with a letter six months before."
+     "text": "9.1 The lease runs until the end of 2031. The tenant may extend it once by five years, with a letter six months before.",
+     "page": 2
     },
     {
      "place": "art_9__para_2",
-     "text": "9.2 The landlord may end it early when the rent for two months is missing."
+     "text": "9.2 The landlord may end it early when the rent for two months is missing.",
+     "page": 2
     },
     {
      "place": "art_9__para_3",
      "text": "9.3 On the last day the premises are handed back empty, swept and with all keys.",
-     "asked": true
+     "asked": true,
+     "page": 2
     },
     {
      "place": "art_10",
-     "text": "## 10. Animals"
+     "text": "## 10. Animals",
+     "page": 2
     },
     {
      "place": "art_10__para_1",
-     "text": "10.1 Dogs may lie in the café. No animal enters the kitchen."
+     "text": "10.1 Dogs may lie in the café. No animal enters the kitchen.",
+     "page": 2
     }
    ]
   },
@@ -3100,7 +3264,7 @@
      "to": {
       "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@e4309e439312",
       "title": "docs/contracts/lease of the oven room.pdf",
-      "kind": "unread:picture",
+      "kind": "unread:scan",
       "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/lease%20of%20the%20oven%20room.pdf",
       "when": "2027-01-06T09:00:00Z",
       "there": true
@@ -4053,7 +4217,7 @@
    "thing": {
     "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@e4309e439312",
     "title": "docs/contracts/lease of the oven room.pdf",
-    "kind": "unread:picture",
+    "kind": "unread:scan",
     "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/lease%20of%20the%20oven%20room.pdf",
     "when": "2027-01-06T09:00:00Z",
     "there": true
@@ -4073,7 +4237,7 @@
      "to": {
       "id": "file:docs/contracts/lease%20of%20the%20oven%20room.pdf@e4309e439312",
       "title": "docs/contracts/lease of the oven room.pdf",
-      "kind": "unread:picture",
+      "kind": "unread:scan",
       "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/lease%20of%20the%20oven%20room.pdf",
       "when": "2027-01-06T09:00:00Z",
       "there": true
@@ -4773,6 +4937,215 @@
      "state": "checked"
     }
    ]
+  }
+ },
+ "ways": {
+  "file:docs/contracts/flour.docx|decision|": {
+   "thing": {
+    "id": "file:docs/contracts/flour.docx@e4309e439312",
+    "title": "Flour Agreement",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "ways": []
+  },
+  "file:docs/contracts/flour.docx|rule|": {
+   "thing": {
+    "id": "file:docs/contracts/flour.docx@e4309e439312",
+    "title": "Flour Agreement",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "ways": []
+  },
+  "file:docs/contracts/flour.docx|text|": {
+   "thing": {
+    "id": "file:docs/contracts/flour.docx@e4309e439312",
+    "title": "Flour Agreement",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "ways": [
+    {
+     "to": {
+      "id": "file:docs/contracts/amendment-1.docx@e4309e439312",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "steps": [
+      {
+       "kind": "refers",
+       "from": {
+        "id": "file:docs/contracts/amendment-1.docx@e4309e439312",
+        "title": "Amendment No. 1",
+        "kind": "text",
+        "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/amendment-1.docx",
+        "when": "2027-01-06T09:00:00Z",
+        "there": true
+       },
+       "to": {
+        "id": "file:docs/contracts/flour.docx@e4309e439312",
+        "title": "Flour Agreement",
+        "kind": "text",
+        "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+        "when": "2027-01-06T09:00:00Z",
+        "there": true
+       },
+       "quote": "The rest of the Flour Agreement stays as it is.",
+       "place": "file:docs/contracts/amendment-1.docx@e4309e439312#art_2",
+       "state": "checked"
+      }
+     ]
+    }
+   ]
+  },
+  "file:docs/contracts/flour.docx|text|company": {
+   "thing": {
+    "id": "file:docs/contracts/flour.docx@e4309e439312",
+    "title": "Flour Agreement",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "ways": [
+    {
+     "to": {
+      "id": "file:docs/contracts/amendment-1.docx@e4309e439312",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "through": {
+      "id": "name:morning%20bread%20gmbh",
+      "title": "Morning Bread GmbH",
+      "kind": "name",
+      "there": true
+     },
+     "steps": [
+      {
+       "kind": "names",
+       "from": {
+        "id": "file:docs/contracts/flour.docx@e4309e439312",
+        "title": "Flour Agreement",
+        "kind": "text",
+        "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+        "when": "2027-01-06T09:00:00Z",
+        "there": true
+       },
+       "to": {
+        "id": "name:morning%20bread%20gmbh",
+        "title": "Morning Bread GmbH",
+        "kind": "name",
+        "there": true
+       },
+       "quote": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)",
+       "place": "file:docs/contracts/flour.docx@e4309e439312#p_3",
+       "state": "checked"
+      },
+      {
+       "kind": "names",
+       "from": {
+        "id": "file:docs/contracts/amendment-1.docx@e4309e439312",
+        "title": "Amendment No. 1",
+        "kind": "text",
+        "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/amendment-1.docx",
+        "when": "2027-01-06T09:00:00Z",
+        "there": true
+       },
+       "to": {
+        "id": "name:morning%20bread%20gmbh",
+        "title": "Morning Bread GmbH",
+        "kind": "name",
+        "there": true
+       },
+       "quote": "Morning Bread GmbH and Riverside Mill Ltd. agree:",
+       "place": "file:docs/contracts/amendment-1.docx@e4309e439312#p_3",
+       "state": "checked"
+      }
+     ]
+    },
+    {
+     "to": {
+      "id": "file:docs/contracts/amendment-1.docx@e4309e439312",
+      "title": "Amendment No. 1",
+      "kind": "text",
+      "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/amendment-1.docx",
+      "when": "2027-01-06T09:00:00Z",
+      "there": true
+     },
+     "through": {
+      "id": "name:riverside%20mill%20ltd",
+      "title": "Riverside Mill Ltd.",
+      "kind": "name",
+      "there": true
+     },
+     "steps": [
+      {
+       "kind": "names",
+       "from": {
+        "id": "file:docs/contracts/flour.docx@e4309e439312",
+        "title": "Flour Agreement",
+        "kind": "text",
+        "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+        "when": "2027-01-06T09:00:00Z",
+        "there": true
+       },
+       "to": {
+        "id": "name:riverside%20mill%20ltd",
+        "title": "Riverside Mill Ltd.",
+        "kind": "name",
+        "there": true
+       },
+       "quote": "between Morning Bread GmbH (the “Bakery”) and Riverside Mill Ltd. (the “Mill”)",
+       "place": "file:docs/contracts/flour.docx@e4309e439312#p_3",
+       "state": "checked"
+      },
+      {
+       "kind": "names",
+       "from": {
+        "id": "file:docs/contracts/amendment-1.docx@e4309e439312",
+        "title": "Amendment No. 1",
+        "kind": "text",
+        "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/amendment-1.docx",
+        "when": "2027-01-06T09:00:00Z",
+        "there": true
+       },
+       "to": {
+        "id": "name:riverside%20mill%20ltd",
+        "title": "Riverside Mill Ltd.",
+        "kind": "name",
+        "there": true
+       },
+       "quote": "Morning Bread GmbH and Riverside Mill Ltd. agree:",
+       "place": "file:docs/contracts/amendment-1.docx@e4309e439312#p_3",
+       "state": "checked"
+      }
+     ]
+    }
+   ]
+  },
+  "file:docs/contracts/flour.docx|ticket|": {
+   "thing": {
+    "id": "file:docs/contracts/flour.docx@e4309e439312",
+    "title": "Flour Agreement",
+    "kind": "text",
+    "url": "https://github.com/example/bakery/blob/e4309e439312/docs/contracts/flour.docx",
+    "when": "2027-01-06T09:00:00Z",
+    "there": true
+   },
+   "ways": []
   }
  },
  "places": {

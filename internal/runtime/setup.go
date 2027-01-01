@@ -33,6 +33,8 @@ type Setup struct {
 	Itself *Choice `json:"itself,omitempty"`
 	// ItselfOf is the same for each of the others: it answers each person on what is theirs.
 	ItselfOf map[string]Choice `json:"itself_of,omitempty"`
+	// StarsOf are the projects that each person wants at the top of the page, see stars.go.
+	StarsOf map[string][]string `json:"stars_of,omitempty"`
 }
 
 // SetupRefusal is a choice that cannot be. Its text is for a person.
@@ -204,8 +206,8 @@ func (r *Runtime) EmbeddedGitea() (address, login string) {
 // DefaultGitAccount is the account that is offered first: the one that the person chose, else
 // the one that the installation brings, else the newest of their own, else the built-in Git
 // server, when builtin says that there is one: who connects an account means that one.
-func (r *Runtime) DefaultGitAccount(builtin bool) string {
-	accounts, err := LoadGitProviders(r.stateDir)
+func (r *Runtime) DefaultGitAccount(builtin bool, person string) string {
+	accounts, err := r.GitAccountsOf(person)
 	if err != nil {
 		return ""
 	}

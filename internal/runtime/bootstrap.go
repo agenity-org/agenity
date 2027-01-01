@@ -84,6 +84,7 @@ For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 
 			r.RecordEvent(Event{
 				Kind: "shepherd_kickoff_retry", Actor: "runtime",
 				Body: fmt.Sprintf("shepherd %q didn't tool-call in 90s; resending kickoff", name),
+				Meta: map[string]any{"name": name},
 			})
 			r.Poke(sess, kickoff)
 		}
@@ -146,6 +147,7 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 			r.RecordEvent(Event{
 				Kind: "shepherd_refresh", Actor: "runtime",
 				Body: fmt.Sprintf("shepherd %q hit tick limit (%d); refreshing for anti-rot", name, maxTicksBeforeRefresh),
+				Meta: map[string]any{"name": name},
 			})
 			r.Poke(sess, "FINAL TICK before refresh: write a 5-line summary of the current state of your watch via agenity.record_event(kind='shepherd_handoff', body='<summary>'). I'll spawn a replacement in 15s with this summary as its boot context. Use kind='shepherd_handoff' EXACTLY — your successor's bootstrap looks it up by kind+actor.")
 			go r.respawnShepherd(name, sess)
@@ -160,6 +162,7 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 					r.RecordEvent(Event{
 						Kind: "shepherd_context_respawn", Actor: "runtime",
 						Body: fmt.Sprintf("shepherd %q at %.0f%% context; respawning", name, pct*100),
+						Meta: map[string]any{"name": name},
 					})
 					r.Poke(sess, "CONTEXT LIMIT IMMINENT (≥90%): write a 5-line handoff via agenity.record_event(kind='shepherd_handoff', body='<summary>') NOW before I respawn you.")
 					go r.respawnShepherd(name, sess)
@@ -168,6 +171,7 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 					r.RecordEvent(Event{
 						Kind: "shepherd_context_compact", Actor: "runtime",
 						Body: fmt.Sprintf("shepherd %q at %.0f%% context; requesting compact", name, pct*100),
+						Meta: map[string]any{"name": name},
 					})
 					r.Poke(sess, "Context window at 70%+. Run /compact now to summarise and free space before the next tick.")
 				}
@@ -228,12 +232,14 @@ func (r *Runtime) respawnShepherd(name string, oldSess *session.Session) {
 		r.RecordEvent(Event{
 			Kind: "shepherd_respawn_failed", Actor: "runtime",
 			Body: fmt.Sprintf("respawn of shepherd %q failed: %v", name, err),
+			Meta: map[string]any{"name": name},
 		})
 		return
 	}
 	r.RecordEvent(Event{
 		Kind: "shepherd_respawned", Actor: "runtime",
 		Body: fmt.Sprintf("shepherd %q respawned (id=%s) after anti-rot rotation", name, newInfo.ID),
+		Meta: map[string]any{"name": name},
 	})
 	r.BootstrapShepherd(newSess, name)
 }
@@ -254,15 +260,21 @@ func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionIn
 		if spec, err = r.specAgain(info); err != nil {
 			return nil, nil, err
 		}
-		if err = r.settleFolder(&spec); err == nil {
+		if err = r.couldRead(spec); err == nil {
+			err = r.settleFolder(&spec)
+		}
+		if err == nil {
 			err = r.chooseAccount(&spec)
 		}
 		if err == nil {
 			// Claimed only now: a person may restart it during the wait.
 			if _, release, err = r.claim(name); err == nil {
-				break
-			}
-			if !errors.Is(err, ErrBusy) {
+				if spec.account == "" || r.hasAccount(spec.account) {
+					break
+				}
+				release()
+				err = errors.New("its account was removed just now")
+			} else if !errors.Is(err, ErrBusy) {
 				return nil, nil, err // stopped meanwhile
 			}
 		}
@@ -270,6 +282,7 @@ func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionIn
 			r.RecordEvent(Event{
 				Kind: "shepherd_respawn_failed", Actor: "runtime",
 				Body: fmt.Sprintf("shepherd %q is not replaced yet: %v. It stays, and this is tried again every %v", name, err, r.accountsEvery),
+				Meta: map[string]any{"name": name},
 			})
 		}
 		time.Sleep(r.accountsEvery)
@@ -279,7 +292,7 @@ func (r *Runtime) ReplaceShepherd(name string, old *session.Session) (*SessionIn
 	if err := r.stop(name, old.ID); err != nil && !errors.Is(err, errStillRuns) {
 		return nil, nil, err
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(4 * betweenAgents)
 	info, s, err := r.Spawn(spec)
 	if err != nil {
 		r.notStarted(spec.desired, err)

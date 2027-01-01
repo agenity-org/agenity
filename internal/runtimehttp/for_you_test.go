@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -19,7 +18,6 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/mcpserver"
-	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
 )
@@ -37,6 +35,7 @@ func (h *talkers) gives() {
 	h.t.Helper()
 	tools := mcpserver.NewWithDeliverer(h.rt, h.deliverer)
 	tools.Scribe, tools.Memory = h.person.Scribe, h.person.Memory
+	tools.Readers, tools.Opens = ReadersOf(h.rt, h.person.People), OpensFor(h.rt, h.person.People)
 	tools.SetTaskStore(h.store.Tasks())
 	tools.SetAuthToken("person")
 	if err := tools.StartHTTP("127.0.0.1:0"); err != nil {
@@ -124,10 +123,7 @@ func (h *talkers) waits(when, want string) {
 // note, without a sound. Then they look into the app, and the third one rings again.
 func TestAnHourOfATeam(t *testing.T) {
 	h := aTeam(t)
-	hub := rooms.NewHub()
-	srv := httptest.NewServer(hub)
-	defer srv.Close()
-	h.person.Phones = phonesOf(t, srv.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	link, _, _, err := h.person.Phones.Invite(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -197,10 +193,11 @@ func TestAnHourOfATeam(t *testing.T) {
 	h.rt.HeardPerson(runtime.Caller{ID: info.AgentID, Name: "ann"})
 	h.rt.EndsTurn(runtime.Caller{ID: info.AgentID, Name: "ann"}, "That is all for now. Shall I go on tomorrow?") // no kind
 	h.waits("after the hour", "3 1")
+	b.shows(t, "is quiet: 2 messages for you: ann · shop: May the shop go online under its own name?\nann · shop: That is all for now. Shall I go on tomorrow? []") // they had written to it, and are not there
 
 	time.Sleep(4 * reads) // a bell that comes late
 	if more := b.rest(); len(more) > 0 {
-		t.Errorf("the phone shows more than the three questions:\n  %s", strings.Join(more, "\n  "))
+		t.Errorf("the phone shows more than the three questions and the answer:\n  %s", strings.Join(more, "\n  "))
 	}
 	b.until(t, "the number at the icon is that of the open questions", func() bool { return b.count == 3 })
 	if err := w.Answer(last.Chat, last.Question, "You decide"); err != nil { // a tap on the button of the note
@@ -211,6 +208,7 @@ func TestAnHourOfATeam(t *testing.T) {
 	if chat := h.chat("ann"); chat[len(chat)-1] != "I: You decide" {
 		t.Errorf("the lead reads %q", chat[len(chat)-1])
 	}
+	b.shows(t, "is quiet: ann · shop: That is all for now. Shall I go on tomorrow? []")
 	if more := b.rest(); len(more) > 0 {
 		t.Errorf("after the answer the phone shows\n  %s", strings.Join(more, "\n  "))
 	}
@@ -408,7 +406,7 @@ func TestAgenityDoesNotCallTwiceForOneQuestion(t *testing.T) {
 		}
 		return all
 	}
-	if got := calls(); !slices.Equal(got, []string{"Agenity: The first page of the shop is there."}) {
+	if got := calls(); !slices.Equal(got, []string{"ann: The first page is there."}) {
 		t.Errorf("after the answer: %q", got)
 	}
 	h.says(http.MethodPost, "/"+url.PathEscape(runtime.Itself)+"/read", map[string]any{"at": time.Now()}, 200, nil)
@@ -723,10 +721,15 @@ func TestWhoeverAskedAlwaysHears(t *testing.T) {
 
 	// Somebody closes it at the Git server, or puts it back there. The person has said nothing, and the lead hears that nobody will.
 	n, id := asks()
+	yes, _ := h.rt.AsksPerson("ann", foryou.Item{Kind: foryou.Approval, Text: "May it go online?", Facts: []foryou.Fact{{Name: "It reaches", Text: "everybody"}}, Ticket: n, Repo: git.Repo()})
+	if is := h.one(yes.ID); is.Group != "waits" || is.Holds == nil || *is.Holds != (holds{Tickets: 1, Points: 3}) {
+		t.Errorf("a ticket waits for the yes: %q %+v", is.Group, is.Holds)
+	}
 	git.Edit(n, func(i *boardtest.Issue) { i.Closed = true })
 	h.person.endsWhatIsOver(t.Context())
 	h.person.endsWhatIsOver(t.Context())
 	ends(id, foryou.Closed, "is closed")
+	ends(yes.ID, foryou.Closed, "is closed")
 	hears("when it is closed at the Git server", fmt.Sprintf("ann: Ticket #%d “Piece %d” is closed now, so nobody answers what you asked about it. Go on with what comes next.", n, n))
 	n, id = asks()
 	git.Edit(n, func(i *boardtest.Issue) { i.Labels = []string{"status/in-progress", "points/3"} })
@@ -772,10 +775,7 @@ func TestALeadAsksThePersonWhetherATicketWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hub := rooms.NewHub()
-	srv := httptest.NewServer(hub)
-	defer srv.Close()
-	h.person.Phones = phonesOf(t, srv.URL)
+	h.person.Phones = phonesOf(t, aHub(t))
 	link, _, _, err := h.person.Phones.Invite(t.Context())
 	if err != nil {
 		t.Fatal(err)

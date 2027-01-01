@@ -1,6 +1,7 @@
 ##### in a container, no account, no model
 does not start: runtime.Spawn: agent secrets: no Claude account is signed in. Connect one in the dashboard
 also state/agents-folders.json
+also state/whose-files.json
 
 ##### in a container, every account, a model and a prompt
 arg /usr/bin/claude
@@ -21,7 +22,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env CLAUDE_SECURESTORAGE_CONFIG_DIR=/run/claude-login
-text state/agents/a1/home/.claude/CLAUDE.md (3594 bytes, 5a76568b311dbb12eed01b8cfac)
+text state/agents/a1/home/.claude/CLAUDE.md (4287 bytes, bf910c191848531a5bfe4d3575e)
 file state/agents/a1/secrets/spawn-N/claude-onboarding
 {"bypassPermissionsModeAccepted":true,"hasCompletedOnboarding":true,"projects":{"ROOT/work":{"hasTrustDialogAccepted":true}}}
 also state/agents-folders.json
@@ -48,6 +49,7 @@ file state/sessions/a1/.mcp.json
 }
 file state/sessions/a1/settings.json
 {"env":{"ANTHROPIC_AWS_BASE_URL":"","ANTHROPIC_BASE_URL":"https://api.anthropic.com","ANTHROPIC_BEDROCK_BASE_URL":"","ANTHROPIC_BEDROCK_MANTLE_BASE_URL":"","ANTHROPIC_FOUNDRY_BASE_URL":"","ANTHROPIC_FOUNDRY_RESOURCE":"","ANTHROPIC_GOOGLE_CLOUD_BASE_URL":"","ANTHROPIC_VERTEX_BASE_URL":"","NODE_EXTRA_CA_CERTS":"","NODE_TLS_REJECT_UNAUTHORIZED":""},"hooks":{"SessionStart":[{"hooks":[{"command":"id=$(sed -n 's/.*\"session_id\" *: *\"\\([0-9a-fA-F-]*\\)\".*/\\1/p'); umask 022; [ -n \"$id\" ] \u0026\u0026 mkdir -p '/home/agent/.agenity' \u0026\u0026 ln -sfn UUID/\"$id\" '/home/agent/.agenity/UUID'; exit 0","timeout":60,"type":"command"}]}],"Stop":[{"hooks":[{"input":{"beside":"${background_tasks}","record":"${transcript_path}","text":"${last_assistant_message}"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}],"UserPromptSubmit":[{"hooks":[{"input":{"record":"${transcript_path}","turn":"begins"},"server":"agenity","timeout":20,"tool":"agenity.said","type":"mcp_tool"}]}]},"statusLine":{"command":"in=$(cat); note=$(date +%s); w=$(printf %s \"$in\" | tr -d ' \\t\\r\\n' | sed -n 's/.*\"five_hour\":{\\([^{}]*\\)}.*/\\1/p'); note=\"$note,$(printf '%s\\n' \"$w\" | sed -n 's/.*\"used_percentage\":\\([0-9][0-9.]*\\).*/\\1/p'),$(printf '%s\\n' \"$w\" | sed -n 's/.*\"resets_at\":\\([0-9][0-9.]*\\).*/\\1/p')\"; w=$(printf %s \"$in\" | tr -d ' \\t\\r\\n' | sed -n 's/.*\"seven_day\":{\\([^{}]*\\)}.*/\\1/p'); note=\"$note,$(printf '%s\\n' \"$w\" | sed -n 's/.*\"used_percentage\":\\([0-9][0-9.]*\\).*/\\1/p'),$(printf '%s\\n' \"$w\" | sed -n 's/.*\"resets_at\":\\([0-9][0-9.]*\\).*/\\1/p')\"; note=\"$note,$(printf %s \"$in\" | tr -d ' \\t\\r\\n' | sed -n 's/.*\"total_cost_usd\":\\([0-9][0-9.eE+-]*\\).*/\\1/p')\"; case \"$note\" in *[0-9],,,,,) ;; *) umask 022; mkdir -p '/home/agent/.agenity' \u0026\u0026 ln -sfn UUID/\"$note\" '/home/agent/.agenity/UUID.use' ;; esac 2\u003e/dev/null; exit 0","type":"command"}}
+also state/whose-files.json
 
 ##### in the person's home, no account, no model
 does not start: runtime.Spawn: agent secrets: no Claude account is signed in. Connect one in the dashboard
@@ -60,6 +62,7 @@ env PATH=/nowhere
 env TMPDIR=ROOT
 also state/agents-folders.json
 also state/agents-passwd
+also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
 arg /usr/bin/claude
@@ -67,7 +70,7 @@ arg --dangerously-skip-permissions
 arg --session-id
 arg UUID
 arg --append-system-prompt
-arg (3599 bytes, 10fd6d0efc2a036201c88fce627)
+arg (4292 bytes, 32660009548518c782bb427a92e)
 arg --model
 arg source/model-1
 arg --mcp-config
@@ -113,4 +116,5 @@ file state/sessions/a1/.mcp.json
 }
 file state/sessions/a1/settings.json
 {"env":{"ANTHROPIC_AWS_BASE_URL":"","ANTHROPIC_BASE_URL":"https://api.anthropic.com","ANTHROPIC_BEDROCK_BASE_URL":"","ANTHROPIC_BEDROCK_MANTLE_BASE_URL":"","ANTHROPIC_FOUNDRY_BASE_URL":"","ANTHROPIC_FOUNDRY_RESOURCE":"","ANTHROPIC_GOOGLE_CLOUD_BASE_URL":"","ANTHROPIC_VERTEX_BASE_URL":"","NODE_EXTRA_CA_CERTS":"","NODE_TLS_REJECT_UNAUTHORIZED":""},"hooks":{"SessionStart":[{"hooks":[{"command":"id=$(sed -n 's/.*\"session_id\" *: *\"\\([0-9a-fA-F-]*\\)\".*/\\1/p'); umask 022; [ -n \"$id\" ] \u0026\u0026 mkdir -p 'ROOT/state/talks' \u0026\u0026 ln -sfn UUID/\"$id\" 'ROOT/state/talks/UUID'; exit 0","timeout":60,"type":"command"}]}]},"statusLine":{"command":"in=$(cat); note=$(date +%s); w=$(printf %s \"$in\" | tr -d ' \\t\\r\\n' | sed -n 's/.*\"five_hour\":{\\([^{}]*\\)}.*/\\1/p'); note=\"$note,$(printf '%s\\n' \"$w\" | sed -n 's/.*\"used_percentage\":\\([0-9][0-9.]*\\).*/\\1/p'),$(printf '%s\\n' \"$w\" | sed -n 's/.*\"resets_at\":\\([0-9][0-9.]*\\).*/\\1/p')\"; w=$(printf %s \"$in\" | tr -d ' \\t\\r\\n' | sed -n 's/.*\"seven_day\":{\\([^{}]*\\)}.*/\\1/p'); note=\"$note,$(printf '%s\\n' \"$w\" | sed -n 's/.*\"used_percentage\":\\([0-9][0-9.]*\\).*/\\1/p'),$(printf '%s\\n' \"$w\" | sed -n 's/.*\"resets_at\":\\([0-9][0-9.]*\\).*/\\1/p')\"; note=\"$note,$(printf %s \"$in\" | tr -d ' \\t\\r\\n' | sed -n 's/.*\"total_cost_usd\":\\([0-9][0-9.eE+-]*\\).*/\\1/p')\"; case \"$note\" in *[0-9],,,,,) ;; *) umask 022; mkdir -p 'ROOT/state/talks' \u0026\u0026 ln -sfn UUID/\"$note\" 'ROOT/state/talks/UUID.use' ;; esac 2\u003e/dev/null; exit 0","type":"command"}}
+also state/whose-files.json
 

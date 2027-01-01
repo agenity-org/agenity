@@ -29,8 +29,8 @@ type access int
 const (
 	// anybody needs no sign-in: the route shows nothing of anybody's, or asks for a proof of its own.
 	anybody access = iota + 1
-	// aPerson is everybody who is signed in. The projects are common to all of them. What belongs to one
-	// person alone the route looks up itself, by askedBy. A right for each project belongs here some day.
+	// aPerson is everybody who is signed in. What they may in a project is asked behind this, see whose_project.go.
+	// What belongs to one person alone the route looks up itself, by askedBy.
 	aPerson
 	// theFirst is the person whose Agenity it is: they alone say who comes in.
 	theFirst
@@ -50,13 +50,13 @@ var whoMay = map[string]access{
 	"GET " + gitAppMade:      anybody, // so does GitHub
 	"GET " + gitAppSeen:      anybody, // it only leads to the page
 	"POST " + comeInAt:       anybody, // asks for the code of a link
-	"/webrtc/offer":          aPerson,
-	"/webrtc/ice":            aPerson,
+	"/webrtc/offer":          theFirst,
+	"/webrtc/ice":            theFirst,
 	"/api/v1/runners":        aPerson,
-	"/api/v1/jwt/mint":       aPerson,
-	"/api/v1/federation/jwt": aPerson,
-	// A runner is a program that a person starts with their own token. It speaks for no person.
-	"/api/v1/runners/register": aPerson,
+	"/api/v1/jwt/mint":       theFirst,
+	"/api/v1/federation/jwt": theFirst,
+	// A runner is a program that this Agenity starts with its own token. It speaks for no person, and for any agent.
+	"/api/v1/runners/register": theFirst,
 
 	"GET /api/v1/people":      aPerson,
 	"PATCH /api/v1/people/me": aPerson,
@@ -69,116 +69,170 @@ var whoMay = map[string]access{
 	"GET /api/v1/people/{id}/git":         theFirst,
 	"POST /api/v1/people/{id}/back":       theFirst,
 
-	"/api/v1/sessions":                          aPerson,
-	"/api/v1/sessions/":                         aPerson,
-	"GET /api/v1/sessions/{name}/changes":       aPerson,
-	"GET /api/v1/sessions/{name}/files":         aPerson,
-	"/api/v1/audit/events":                      aPerson,
-	"/api/v1/inbox":                             aPerson,
-	"/api/v1/inbox/":                            aPerson,
-	"/api/v1/inbox/read-all":                    aPerson,
-	"/api/v1/claude-sessions":                   aPerson,
-	"/api/v1/folders/recent":                    aPerson,
-	"/api/v1/folders/trusted":                   aPerson,
-	"/api/v1/folders/git-info":                  aPerson,
-	"/api/v1/folders/git-setup":                 aPerson,
-	"/api/v1/teams":                             aPerson,
-	"/api/v1/teams/":                            aPerson,
-	"/api/v1/teams/saved":                       aPerson,
-	"GET /api/v1/teams/{name}/tickets/{number}": aPerson,
-	"POST /api/v1/teams/{name}/flow":            aPerson,
+	// Documents that lie elsewhere (docs/adr/0050): each only for their own connections.
+	"GET /api/v1/sources":                             aPerson,
+	"PUT /api/v1/sources/registration":                theFirst, // others would sign in at whatever it names
+	"POST /api/v1/sources/sign-in":                    aPerson,
+	"POST /api/v1/sources/code":                       aPerson,
+	"GET /api/v1/sources/code":                        aPerson,
+	"GET /api/v1/sources/{id}/drives":                 aPerson,
+	"GET /api/v1/sources/{id}/folders":                aPerson,
+	"POST /api/v1/sources/{id}/places":                aPerson,
+	"DELETE /api/v1/sources/{id}/places/{place}":      aPerson,
+	"POST /api/v1/sources/{id}/places/{place}/answer": aPerson,
+	"POST /api/v1/sources/{id}/read":                  aPerson,
+	"DELETE /api/v1/sources/{id}":                     aPerson,
+	"GET " + sourcesBack:                              anybody, // the cookie says who began it, and the state that it is the same sign-in
+
+	// The Inbox, see inbox.go: each only for what is for them.
+	"GET /api/v1/inbox":              aPerson,
+	"GET /api/v1/inbox/{id}":         aPerson,
+	"POST /api/v1/inbox/{id}/answer": aPerson,
+	"POST /api/v1/inbox/{id}/say":    aPerson,
+	"POST /api/v1/inbox/{id}/read":   aPerson,
+	"POST /api/v1/inbox/{id}/later":  aPerson,
+	"GET /api/v1/inbox/tells":        aPerson,
+	"PUT /api/v1/inbox/tells":        aPerson,
+	"POST /api/v1/here":              aPerson,
+	// What agents did, and who has changed what (docs/adr/0069). Whether somebody may read it of a project says inWhich.
+	"GET /api/v1/history":                    aPerson,
+	"GET /api/v1/history/{id}":               aPerson,
+	"GET /api/v1/history/{id}/raw":           aPerson,
+	"GET /api/v1/steps/stream":               aPerson,
+	"GET /api/v1/records":                    aPerson,
+	"GET /api/v1/records/export":             aPerson,
+	"GET /api/v1/records/storage":            aPerson,
+	"POST /api/v1/sessions/{name}/interrupt": aPerson,
+
+	"/api/v1/sessions":                                           aPerson,
+	"/api/v1/sessions/":                                          aPerson,
+	"GET /api/v1/sessions/{name}/changes":                        aPerson,
+	"GET /api/v1/sessions/{name}/files":                          aPerson,
+	"/api/v1/audit/events":                                       aPerson,
+	"/api/v1/claude-sessions":                                    aPerson,
+	"/api/v1/folders/recent":                                     aPerson,
+	"/api/v1/folders/trusted":                                    aPerson,
+	"/api/v1/folders/git-info":                                   aPerson,
+	"/api/v1/folders/git-setup":                                  aPerson,
+	"/api/v1/teams":                                              aPerson,
+	"/api/v1/teams/":                                             aPerson,
+	"/api/v1/teams/saved":                                        aPerson,
+	"GET /api/v1/teams/{name}/tickets/{number}":                  aPerson,
+	"POST /api/v1/teams/{name}/flow":                             aPerson,
+	"GET /api/v1/teams/{name}/people":                            aPerson,
+	"POST /api/v1/teams/{name}/people":                           aPerson,
+	"DELETE /api/v1/teams/{name}/people":                         aPerson,
+	"POST /api/v1/teams/{name}/open":                             aPerson,
+	"POST /api/v1/sessions/{name}/take-over":                     aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}": aPerson,
-	"/api/v1/transcript":                 aPerson,
-	"GET /api/v1/chats":                  aPerson,
-	"GET /api/v1/chats/{name}/messages":  aPerson,
-	"POST /api/v1/chats/{name}/messages": aPerson,
-	"POST /api/v1/chats/{name}/read":     aPerson,
-	"GET /api/v1/itself":                 aPerson,
-	"PUT /api/v1/itself":                 aPerson,
-	"/api/v1/memberships":                aPerson,
-	"/api/v1/reviews/":                   aPerson,
-	"/api/v1/workspaces":                 aPerson,
-	"/api/v1/workspaces/":                aPerson,
-	"/api/v1/events":                     aPerson,
-	"/api/v1/events/stream":              aPerson,
-	"/api/v1/templates":                  aPerson,
-	"/api/v1/templates/":                 aPerson,
-	"/api/v1/prompts/":                   aPerson,
-	"/api/v1/runtime/global-md":          aPerson,
-	"/api/v1/git-providers":              aPerson,
-	"/api/v1/git-providers/":             aPerson,
-	"/api/v1/repo-address":               aPerson,
-	"GET /api/v1/setup":                  aPerson,
-	"PUT /api/v1/setup":                  aPerson,
-	"POST /api/v1/setup/models":          aPerson,
-	"DELETE /api/v1/setup/models/{id}":   aPerson,
-	"GET /api/v1/repositories":           aPerson,
-	"POST /api/v1/repositories":          aPerson,
-	"POST /api/v1/git-accounts/sign-in":  aPerson,
-	"GET /api/v1/git-apps":               aPerson,
-	"POST /api/v1/git-apps":              aPerson,
-	"PATCH /api/v1/git-apps":             aPerson,
-	"POST /api/v1/git-apps/look":         aPerson,
-	"/api/v1/kanban":                     aPerson,
-	"/api/v1/kanban/move":                aPerson,
-	"POST /api/v1/kanban/size":           aPerson,
-	"GET /api/v1/register":               aPerson,
-	"GET /api/v1/speech":                 aPerson,
-	"POST /api/v1/speech/listen":         aPerson,
-	"POST /api/v1/speech/say":            aPerson,
-	"POST /api/v1/speech/begin":          aPerson,
-	"GET /api/v1/speech/files/{sum}":     aPerson,
-	"GET /api/v1/voice":                  aPerson,
-	"PUT /api/v1/voice":                  aPerson,
-	"POST /api/v1/voice/connect":         aPerson,
-	"/api/v1/vault":                      aPerson,
-	"/api/v1/vault/":                     aPerson,
-	"/api/v1/vault/providers":            aPerson,
-	"/api/v1/agents":                     aPerson,
-	"/api/v1/agents/":                    aPerson,
-	"/api/v1/agent-types":                aPerson,
-	"/api/v1/grants":                     aPerson,
-	"/api/v1/grants/":                    aPerson,
-	"GET /api/v1/skill-fit":              aPerson,
-	"PUT /api/v1/skill-fit":              aPerson,
-	"POST /api/v1/skill-fit/measure":     aPerson,
-	"/api/v1/skills":                     aPerson,
-	"/api/v1/skills/":                    aPerson,
-	"/api/v1/roles":                      aPerson,
-	"/api/v1/roles/":                     aPerson,
-	"GET /api/v1/economy":                aPerson,
-	"GET /api/v1/rounds":                 aPerson,
-	"GET /api/v1/rounds/{id}/log":        aPerson,
-	"POST /api/v1/rounds/{id}/again":     aPerson,
-	"POST /api/v1/rounds/{id}/allow":     aPerson,
-	"PUT /api/v1/rounds/settings":        aPerson,
-	"GET /api/v1/clusters":               aPerson,
-	"POST /api/v1/clusters":              theFirst, // the code of every project can go there
-	"POST /api/v1/clusters/{id}/again":   theFirst,
-	"DELETE /api/v1/clusters/{id}":       theFirst,
-	"GET " + BuildingPath:                anybody, // asks for a key that Agenity knows, see internal/buildings
-	"GET " + BuildingPath + "/{file}":    anybody, // the chart for such a cluster, with no secret in it
-	"/api/v1/canon":                      aPerson,
-	"/api/v1/canon/history":              aPerson,
-	"/api/v1/canon/rollback":             aPerson,
-	"/api/v1/peers":                      aPerson,
-	"/api/v1/peers/register":             theFirst, // whoever is registered under a name gets what is written to it
-	"/api/v1/peers/":                     theFirst,
-	"/api/v1/tasks":                      aPerson,
-	"/api/v1/tasks/":                     aPerson,
-	"/api/v1/discovery/":                 aPerson,
-	"/api/v1/claude-accounts":            aPerson,
-	"/api/v1/claude-accounts/":           aPerson,
-	"/api/v1/claude-logins":              aPerson,
-	"/api/v1/claude-logins/":             aPerson,
-	"GET /api/v1/phones":                 aPerson,
-	"POST /api/v1/phones":                aPerson,
-	"DELETE /api/v1/phones/{id}":         aPerson,
+	"/api/v1/transcript":                                         aPerson,
+	"GET /api/v1/chats":                                          aPerson,
+	"GET /api/v1/chats/{name}/messages":                          aPerson,
+	"POST /api/v1/chats/{name}/messages":                         aPerson,
+	"POST /api/v1/chats/{name}/read":                             aPerson,
+	"GET /api/v1/itself":                                         aPerson,
+	"PUT /api/v1/itself":                                         aPerson,
+	"GET /api/v1/me":                                             aPerson,
+	"PUT /api/v1/me":                                             aPerson,
+	"/api/v1/memberships":                                        aPerson,
+	"/api/v1/reviews/":                                           aPerson,
+	"/api/v1/workspaces":                                         aPerson,
+	"/api/v1/workspaces/":                                        aPerson,
+	"/api/v1/events":                                             aPerson,
+	"/api/v1/events/stream":                                      aPerson,
+	"/api/v1/templates":                                          aPerson,
+	"/api/v1/templates/":                                         aPerson,
+	"/api/v1/prompts/":                                           aPerson,
+	"/api/v1/runtime/global-md":                                  aPerson,
+	"/api/v1/git-providers":                                      aPerson,
+	"/api/v1/git-providers/":                                     aPerson,
+	"/api/v1/repo-address":                                       aPerson,
+	"GET /api/v1/setup":                                          aPerson,
+	"PUT /api/v1/setup":                                          aPerson,
+	"POST /api/v1/setup/models":                                  aPerson,
+	"DELETE /api/v1/setup/models/{id}":                           aPerson,
+	"GET /api/v1/repositories":                                   aPerson,
+	"POST /api/v1/repositories":                                  aPerson,
+	"POST /api/v1/git-accounts/sign-in":                          aPerson,
+	"GET /api/v1/git-apps":                                       aPerson,
+	"POST /api/v1/git-apps":                                      aPerson,
+	"PATCH /api/v1/git-apps":                                     aPerson,
+	"POST /api/v1/git-apps/look":                                 aPerson,
+	"/api/v1/kanban":                                             aPerson,
+	"/api/v1/kanban/move":                                        aPerson,
+	"POST /api/v1/kanban/size":                                   aPerson,
+	"POST /api/v1/kanban/epic":                                   aPerson,
+	"POST /api/v1/kanban/epics":                                  aPerson,
+	"POST /api/v1/kanban/tickets":                                aPerson,
+	"GET /api/v1/register":                                       aPerson,
+	"GET /api/v1/speech":                                         aPerson,
+	"POST /api/v1/speech/listen":                                 aPerson,
+	"POST /api/v1/speech/say":                                    aPerson,
+	"POST /api/v1/speech/begin":                                  aPerson,
+	"GET /api/v1/speech/files/{sum}":                             aPerson,
+	"GET /api/v1/voice":                                          aPerson,
+	"PUT /api/v1/voice":                                          aPerson,
+	"POST /api/v1/voice/connect":                                 aPerson,
+	"/api/v1/vault":                                              aPerson,
+	"/api/v1/vault/":                                             aPerson,
+	"/api/v1/vault/providers":                                    aPerson,
+	"/api/v1/agents":                                             aPerson,
+	"/api/v1/agents/":                                            aPerson,
+	"/api/v1/agent-types":                                        aPerson,
+	"/api/v1/grants":                                             aPerson,
+	"/api/v1/grants/":                                            aPerson,
+	"GET /api/v1/skill-fit":                                      aPerson,
+	"PUT /api/v1/skill-fit":                                      aPerson,
+	"POST /api/v1/skill-fit/measure":                             aPerson,
+	"/api/v1/skills":                                             aPerson,
+	"/api/v1/skills/":                                            aPerson,
+	"/api/v1/roles":                                              aPerson,
+	"/api/v1/roles/":                                             aPerson,
+	"GET /api/v1/economy":                                        aPerson,
+	"GET /api/v1/rounds":                                         aPerson,
+	"GET /api/v1/rounds/{id}/log":                                aPerson,
+	"POST /api/v1/rounds/{id}/again":                             aPerson,
+	"POST /api/v1/rounds/{id}/allow":                             aPerson,
+	"PUT /api/v1/rounds/settings":                                aPerson,
+	// Who may say yes, and whose key it is, the routes look up themselves (steps.go).
+	"GET /api/v1/steps":                   aPerson,
+	"POST /api/v1/steps":                  aPerson,
+	"POST /api/v1/steps/drop":             aPerson,
+	"POST /api/v1/steps/allow":            aPerson,
+	"POST /api/v1/steps/keys":             aPerson,
+	"POST /api/v1/steps/run":              aPerson,
+	"GET /api/v1/steps/file":              aPerson,
+	"GET /api/v1/steps/runs/{id}":         aPerson,
+	"GET /api/v1/steps/runs/{id}/log":     aPerson,
+	"POST /api/v1/steps/runs/{id}/{what}": aPerson,
+	"GET /api/v1/clusters":                aPerson,
+	"POST /api/v1/clusters":               theFirst, // the code of every project can go there
+	"POST /api/v1/clusters/{id}/again":    theFirst,
+	"DELETE /api/v1/clusters/{id}":        theFirst,
+	"GET " + BuildingPath:                 anybody, // asks for a key that Agenity knows, see internal/buildings
+	"GET " + BuildingPath + "/{file}":     anybody, // the chart for such a cluster, with no secret in it
+	"/api/v1/canon":                       aPerson,
+	"/api/v1/canon/history":               aPerson,
+	"/api/v1/canon/rollback":              aPerson,
+	"/api/v1/peers":                       aPerson,
+	"/api/v1/peers/register":              theFirst, // whoever is registered under a name gets what is written to it
+	"/api/v1/peers/":                      theFirst,
+	"/api/v1/tasks":                       aPerson,
+	"/api/v1/tasks/":                      aPerson,
+	"/api/v1/discovery/":                  aPerson,
+	"/api/v1/claude-accounts":             aPerson,
+	"/api/v1/claude-accounts/":            aPerson,
+	"/api/v1/claude-logins":               aPerson,
+	"/api/v1/claude-logins/":              aPerson,
+	"GET /api/v1/phones":                  aPerson,
+	"POST /api/v1/phones":                 aPerson,
+	"DELETE /api/v1/phones/{id}":          aPerson,
 
 	// What they give and take is that of whoever asks, see for_you.go.
 	"GET /api/v1/home":                    aPerson,
 	"POST /api/v1/home/visit":             aPerson,
 	"GET /api/v1/crew":                    aPerson,
+	"GET /api/v1/progress":                aPerson,
 	"GET /api/v1/for-you":                 aPerson,
 	"GET /api/v1/asks":                    aPerson,
 	"POST /api/v1/for-you/{id}/answer":    aPerson,
@@ -188,6 +242,15 @@ var whoMay = map[string]access{
 	"GET /api/v1/kept":                    aPerson,
 	"GET /api/v1/kept/{id}/files/{n}":     aPerson,
 	"DELETE /api/v1/kept/{id}":            aPerson,
+	// What waits for one person, and what is theirs, artifacts.go tells apart.
+	"GET /api/v1/artifacts":                             aPerson,
+	"GET /api/v1/artifacts/{id}":                        aPerson,
+	"GET /api/v1/artifacts/{id}/versions/{n}/files/{k}": aPerson,
+	"GET /api/v1/artifacts/{id}/versions/{n}/picture":   aPerson,
+	"POST /api/v1/artifacts/{id}/keep":                  aPerson,
+	"POST /api/v1/artifacts/{id}/current":               aPerson,
+	"POST /api/v1/artifacts/{id}/raise":                 aPerson,
+	"DELETE /api/v1/artifacts/{id}":                     aPerson,
 
 	// The same, see mine.go: nobody reads, counts or changes what somebody else has said for themselves.
 	"GET /api/v1/mine":                aPerson,
@@ -199,6 +262,17 @@ var whoMay = map[string]access{
 	"PATCH /api/v1/mine/{id}":         aPerson,
 	"DELETE /api/v1/mine/{id}":        aPerson,
 	"DELETE /api/v1/mine":             aPerson,
+
+	// The same, see arrive.go: what somebody brings along is theirs until they say yes to it.
+	"GET /api/v1/arrivals":                            aPerson,
+	"POST /api/v1/arrivals":                           aPerson,
+	"GET /api/v1/arrivals/along":                      aPerson,
+	"PATCH /api/v1/arrivals/{id}":                     aPerson,
+	"DELETE /api/v1/arrivals/{id}":                    aPerson,
+	"POST /api/v1/arrivals/{id}/sort":                 aPerson,
+	"POST /api/v1/arrivals/{id}/begin":                aPerson,
+	"GET /api/v1/arrivals/{id}/files/{n}":             aPerson,
+	"GET /api/v1/arrivals/{id}/files/{n}/held/{line}": aPerson,
 
 	"GET /api/v1/projects":                       aPerson,
 	"POST /api/v1/projects":                      aPerson,
@@ -235,12 +309,14 @@ type router interface {
 
 type routes struct {
 	*http.ServeMux
+	s   *Server
 	all []string
 }
 
+// Handle puts the question of the project in front of every route.
 func (m *routes) Handle(route string, do http.Handler) {
 	m.all = append(m.all, route)
-	m.ServeMux.Handle(route, do)
+	m.ServeMux.Handle(route, m.s.inProject(route, do))
 }
 
 func (m *routes) HandleFunc(route string, do func(http.ResponseWriter, *http.Request)) {
@@ -267,6 +343,8 @@ type askedByKey struct{}
 type visitor struct {
 	people.Visit
 	first bool
+	later bool   // it happens on their word and not before their eyes: what they have opened to look at does not count
+	agent string // the name of the agent that asks. Then it is nobody, and the right is that of runtime.Asker
 }
 
 // askedBy is who asks. Nobody is somebody whom nothing belongs to.
@@ -281,7 +359,7 @@ func askedBy(ctx context.Context) visitor {
 const noPerson = "-"
 
 func (s *Server) as(ctx context.Context, v people.Visit) context.Context {
-	return context.WithValue(ctx, askedByKey{}, visitor{v, s.People == nil || v.Person == s.People.First()})
+	return context.WithValue(ctx, askedByKey{}, visitor{Visit: v, first: s.People == nil || v.Person == s.People.First()})
 }
 
 // person makes the visit of a person that is known by its ID, "" for the first one.
@@ -360,10 +438,13 @@ func (s *Server) comesFromCompany(r *http.Request) (people.Visit, error) {
 	if s.People == nil {
 		return people.Visit{}, refused{http.StatusServiceUnavailable, "Agenity does not know its people. " + trouble.InTheLog}
 	}
-	v, err := s.People.BySignIn(people.SignIn{Issuer: is.Issuer, Subject: is.Subject, Name: is.Extra["name"], Mail: is.Extra["mail"], MailIsTheirs: is.Extra["mail_is_theirs"] != ""}, s.usedBefore)
+	v, err := s.People.BySignIn(people.SignIn{Issuer: is.Issuer, Subject: is.Subject, Name: is.Extra["name"], Mail: is.Extra["mail"], MailIsTheirs: is.Extra["mail_is_theirs"] != "", Made: is.Made}, s.usedBefore)
 	if err != nil && !errors.Is(err, people.ErrOut) && !errors.Is(err, people.ErrNoFirst) {
 		fmt.Fprintf(os.Stderr, "[people] somebody who signed in cannot be written down: %v\n", err)
 		return people.Visit{}, refused{http.StatusServiceUnavailable, trouble.Says("Agenity cannot write down who you are now.", err)}
+	}
+	if err == nil && is.Extra["mail_is_theirs"] != "" {
+		err = s.came(v, is.Extra["mail"])
 	}
 	return v, err
 }
@@ -437,7 +518,7 @@ func (s *Server) authMiddleware(mux *http.ServeMux) http.Handler {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the person whose Agenity this is can do that."})
 			return
 		}
-		untilOver(w, r.WithContext(ctx), v.Over, mux.ServeHTTP)
+		untilOver(w, r.WithContext(ctx), v.Over, s.writesDown(mux.ServeHTTP))
 	})
 }
 
@@ -528,7 +609,7 @@ func (s *Server) asPhone(next http.Handler) http.Handler {
 			v.Over, stop = context.WithDeadline(cmp.Or(v.Over, context.Background()), until)
 			defer stop()
 		}
-		untilOver(w, r.WithContext(s.as(r.Context(), v)), v.Over, next.ServeHTTP)
+		untilOver(w, r.WithContext(s.as(r.Context(), v)), v.Over, s.writesDown(next.ServeHTTP))
 	})
 }
 
@@ -588,7 +669,18 @@ func (s *Server) inNameOf(ctx context.Context, person string) context.Context {
 	if first && s.People != nil {
 		person = s.People.First()
 	}
-	return context.WithValue(ctx, askedByKey{}, visitor{people.Visit{Person: person}, first})
+	return context.WithValue(ctx, askedByKey{}, visitor{Visit: people.Visit{Person: person}, first: first, later: true})
+}
+
+// asAgent is for what an agent asks. It is none of the people for whom it works: nothing that is for one of them alone is for it.
+func (s *Server) asAgent(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, askedByKey{}, visitor{Visit: people.Visit{Person: noPerson}, later: true, agent: name})
+}
+
+// asker is who asks, for the runtime.
+func (s *Server) asker(ctx context.Context) runtime.Asker {
+	is := askedBy(ctx)
+	return runtime.Asker{Person: s.who(ctx), Looks: !is.later, Agent: is.agent}
 }
 
 // whose is ownerOf, as who gives it.
@@ -611,15 +703,18 @@ func (s *Server) doer(ctx context.Context) runtime.Doer {
 	return runtime.Doer{Actor: "operator", Person: s.me(ctx)}
 }
 
-// eventFor is an event as this person sees it. ok is false when it is for somebody else.
+// eventFor is an event as this person sees it. ok is false when it is for somebody else, or in a project that they are not in.
 func (s *Server) eventFor(ctx context.Context, e runtime.Event) (_ runtime.Event, ok bool) {
 	if e.Kind == "connect" {
 		return e, s.isMine(ctx, e.Person, e.At)
 	}
+	if !s.seesEvent(ctx, e) {
+		return e, false
+	}
 	if e.Person != "" {
 		e.By = s.notMeThen(ctx, e.Person, e.At)
 	}
-	return e, true
+	return e, s.isAmong(ctx, e.Private, e.At)
 }
 
 // mine says whether something belongs to who asks.

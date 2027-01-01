@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -23,13 +24,45 @@ import (
 // buildDaemon compiles the program this repository ships.
 func buildDaemon(t *testing.T) string {
 	t.Helper()
-	bin, err := build(t)
-	if err != nil {
-		t.Fatal(err)
+	if testing.Short() {
+		t.Skip("starts the real program")
 	}
-	return bin
+	root := repository(t)
+	built.once.Do(func() {
+		built.bin = filepath.Join(built.dir, "agenity")
+		cmd := exec.Command("go", "build", "-o", built.bin, ".")
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			built.err = fmt.Errorf("go build: %w\n%s", err, out)
+		}
+	})
+	if built.err != nil {
+		t.Fatal(built.err)
+	}
+	return built.bin
 }
 
+// built is the program as it is, once for all tests: each of them only starts it.
+var built struct {
+	once     sync.Once
+	dir, bin string
+	err      error
+}
+
+func TestMain(m *testing.M) { os.Exit(withProgram(m)) }
+
+func withProgram(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "agenity-e2e-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	built.dir = dir
+	return m.Run()
+}
+
+// build makes the program anew, with what a test puts into it.
 func build(t *testing.T, args ...string) (bin string, err error) {
 	t.Helper()
 	if testing.Short() {

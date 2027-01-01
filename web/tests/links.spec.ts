@@ -2,7 +2,7 @@
 // the page opens the same thing itself: the file under "Changes", the ticket on the Board.
 import { test, expect, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, place, show } from './page';
+import { bar, show } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { ticket } from './tickets';
 

@@ -17,6 +17,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { agentHalt, haltAdvice, restOf, timesHere } from '../../lib/agentHalt.js';
   import { NO_ANSWER } from '../../lib/answer.js';
+  import { dayOf } from '../../lib/day.js';
   import { draft, hasThem, sends, sendsAgain, throwAway, unsent } from '../../lib/written.svelte.js';
   import { aloud } from '../../lib/aloud.svelte.js';
   import { chatAddress, chatOf, fullTitle, loadChats, messageFound, modelOf, ofTheProgram, onNews, page, runsOn, soughtMessage, titleOf, wholeTitle } from '../../lib/chats.svelte.js';
@@ -26,17 +27,17 @@
   import AskFirst from '../ws/AskFirst.svelte';
   import TalkButtons from '../ws/TalkButtons.svelte';
   import { to as address } from '../../lib/here.svelte.js';
-  import { doneWith, inOneLine, onHome, takeBack } from '../../lib/home.svelte.js';
+  import { inOneLine, takeBack } from '../../lib/home.svelte.js';
+  import { hereWith } from '../../lib/inbox.svelte.js';
   import { known } from '../../lib/kept.svelte.js';
   import { isCut, line } from '../../lib/line.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
+  import { mayIn } from '../../lib/rights.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
   import Button from '../../parts/Button.svelte';
   import SayBox from '../../parts/SayBox.svelte';
-  import Look from '../home/Look.svelte';
-  import Proofs from '../home/Proofs.svelte';
-  import Question from '../home/Question.svelte';
+  import TakeOver from '../project/TakeOver.svelte';
   import Rests from '../state/Rests.svelte';
   import Face from './Face.svelte';
   import Noted from './Noted.svelte';
@@ -49,9 +50,11 @@
   const t = w.chat;
   const title = $derived(titleOf(chat)), whole = $derived(wholeTitle(chat));
   const at = (what) => chatAddress(name, what);
+  const comments = $derived(!!chat.team && !chat.itself && !mayIn(chat.team, 'work.order')); // they look at this project, and give nobody work
 
   const OF = `/chats/${encodeURIComponent(name)}/messages`;
-  let rows = $state.raw(known(OF)?.value.messages ?? null); // null before the first answer
+  const inTalk = (got) => got?.filter((m) => !m.apart); // what came by itself, and what was said to it, stands in the Inbox alone (docs/adr/0065)
+  let rows = $state.raw(inTalk(known(OF)?.value.messages) ?? null); // null before the first answer
   const mine = $derived(unsent(name).filter((m) => !rows?.some((r) => r.id === m.id)).map((m) => ({ ...m, by_person: true, answers: m.answers?.[0], unsent: m.why }))); // written here and not in the rows yet
   const said = $derived(aloud.said.filter((s) => s.to === name)); // the same of what the person says aloud
   let trouble = $state(''); // the messages cannot be read: gone as soon as they can
@@ -67,8 +70,8 @@
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
     unnoted = !!all.off;
-    const newer = rows && got.at(-1)?.id !== rows.at(-1)?.id;
-    rows = got;
+    const newer = rows && inTalk(got).at(-1)?.id !== rows.at(-1)?.id;
+    rows = inTalk(got);
     const there = (m) => got.some((g) => g.id === m.id);
     hasThem(got.map((g) => g.id));
     if (said.some(there)) aloud.said = aloud.said.filter((s) => s.to !== name || !there(s));
@@ -83,7 +86,8 @@
     const here = { name, ids: () => new Set(rows?.map((r) => r.id)), load };
     aloud.boxes = [...aloud.boxes, here];
     if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
-    return () => { aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
+    const leaves = hereWith(name, () => aloud.agent === name);
+    return () => { leaves(); aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
   async function notes() {
@@ -102,12 +106,18 @@
 
   // What the person writes can be the answer to a question that is open here. The box says so before it is sent,
   // and one press changes it. While nobody has pressed, it is the only open one, unless they ask something.
-  const open = $derived(chat.open || []);
+  const open = $derived((chat.open || []).filter((q) => rows?.some((m) => isRow(m, q.id)) && !mine.some((m) => m.answers === q.id && !m.unsent)));
+  // The last thing that was asked here. Its answers, where it has some, stand above the box: a tap says one.
+  const asksNow = $derived(open.at(-1)), SAID = ['one', 'text'];
+  const choices = $derived(asksNow?.kind === 'question' && !asksNow.proof && SAID.includes(asksNow.form || 'one') ? asksNow.choices || [] : []);
+  // The one that is answered right here, in words or with a tap. Whatever has a form of its own has it in the Inbox.
+  const inWords = $derived(asksNow?.kind === 'question' && !asksNow.proof && !asksNow.plan && (choices.length || (asksNow.form || 'text') === 'text') ? asksNow.id : '');
   let meant = $state(null); // the ID of the question that they chose, '' for none, null while they chose nothing
   const answers = $derived(open.find((q) => q.id === meant) || (meant === null && open.length === 1 && typed.value.trim() && !typed.value.trim().endsWith('?') ? open[0] : null));
 
   function write(body) {
-    const to = answers ? [answers.id] : open.length && meant === null ? null : []; // null: the box has asked, and they have not said it
+    const is = choices.includes(body.trim()) ? asksNow : answers;
+    const to = is ? [is.id] : open.length && meant === null ? null : []; // null: the box has asked, and they have not said it
     sends({ to: name, body: body.trim(), answers: to });
     meant = null;
     wrong = '';
@@ -167,17 +177,13 @@
     return [{ ...m, day: !p || new Date(p.at).toDateString() !== now.toDateString() ? dayOf(now) : '', first: !same(p), last: !same(q), time: time(m.at) },
       ...(laid.under.get(m.id) || []).map((a) => ({ ...a, first: true, last: true, time: time(a.at) }))];
   }));
-  function dayOf(at) {
-    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
-    return days === 0 ? t.today : days === 1 ? t.yesterday : at.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-  }
   function lookAt(m) {
     const it = document.getElementById(`m-${m.id}`);
     it?.scrollIntoView({ block: 'center' });
     it?.focus({ preventScroll: true });
   }
-  /** The open questions that stand on the card of this message and have none of their own (docs/adr/0057). */
-  const moreOf = (m) => (m.more || []).filter((q) => !q.ended);
+  /** What of this message waits for the person: itself, or the first of those that came with it and have no message of their own (docs/adr/0057). */
+  const waitsOf = (m) => (m.item && !m.item.ended && ['question', 'approval', 'task', 'look'].includes(m.item.kind) ? m.item : (m.more || []).find((q) => !q.ended));
   let undone = $state({}); // the decision that they take back → what came of it
   async function undo(id) {
     undone = { ...undone, [id]: { goes: true } };
@@ -199,7 +205,7 @@
   let asking = $state(null); // a question that stands open, as AskFirst wants it
   async function start(all = {}) {
     starts = t.starting;
-    starts = await callAgent(name, 'start', { anyway: !!all.anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; start({ anyway: true }); } }; } });
+    starts = await callAgent(name, 'start', { anyway: all.anyway, ask: (q) => { asking = { ...q, onyes: () => { asking = null; start({ anyway: q.anyway }); } }; } });
     loadChats();
   }
 
@@ -212,6 +218,7 @@
   // What one would say often. Where a question waits its answers come first, and what was said a moment ago is not offered again.
   const offers = $derived.by(() => {
     const last = words.at(-1), of = t.offers;
+    if (choices.length && !live && !off) return choices;
     if (!last || live || open.length || off || chat.why || ['starts', 'off'].includes(chat.state) || agentHalt(session)) return [];
     const said = words.filter((m) => m.by_person).slice(-2).map((m) => m.body.trim()), ask = [of.how, of.next, of.fresh];
     const answers = !last.by_person && (last.kind ?? 'answer') === 'answer' && said.at(-1)?.endsWith('?') && !ask.includes(said.at(-1));
@@ -253,6 +260,7 @@
         {:else if ofTheProgram(m)}
           <p class="shift" data-testid="shift-line">{timesHere(m.body)}</p>
         {:else}
+          {@const waits = waitsOf(m)}
           <!-- While somebody speaks a reader of the screen is silent: it says the message when it is one. -->
           <article id={`m-${m.id}`} tabindex="-1" class:person={m.by_person} class:other={m.by} class:first={m.first} class:late={m.late !== undefined} class:waits={m.waits || m.says} class:sought={m.id === sought} class:newest={m.id === newest} aria-hidden={m.says || undefined} data-testid={m.says ? 'saying' : 'message'}>
             {#if m.late !== undefined}<p class="by">{t.late(title, m.late)}</p>
@@ -261,19 +269,15 @@
             {#if m.about}<button type="button" class="about" title={t.goTo} onclick={() => lookAt(m.about)}>{inOneLine(m.about.body, 90)}</button>{/if}
             {#if t.kinds[m.kind]}<p class="kind" class:needs={m.kind === 'question' && !m.item?.ended} data-kind={m.kind}>{t.kinds[m.kind]}</p>{/if}
             {#if m.by_person}<div class="bubble">{m.body}</div>{:else}<Words text={m.body} repo={m.repo} by={name} />{/if}
-            {#if m.item && !m.item.ended && ['question', 'look'].includes(m.item.kind) && (onHome.has(m.item.id) || onHome.reads)}
-              <!-- Its card stands beside this, and one of them is enough. -->
-              {#if m.item.kind === 'question' && doneWith(m.item.id)}<p class="over" role="status">{w.home.answered(doneWith(m.item.id))}</p>
-              {:else if onHome.has(m.item.id) && !doneWith(m.item.id)}<Button quiet onclick={() => onHome.leadsTo(m.item.id)}>{m.item.kind === 'look' ? t.lookOnHome : t.onHome}</Button>{/if}
-            {:else if m.item?.kind === 'question' && !m.item.ended}
-              <Question q={m.item} onsent={load} />
-            {:else if m.item?.kind === 'question'}
+            {#if waits}
+              <!-- It is only talked about here: what has a form of its own, and what is not the last that was asked, is answered in the Inbox. -->
+              {#if waits.id !== inWords}<Button quiet href={address('inbox', 'open', waits.id)}>{waits.kind === 'look' ? t.lookOnHome : t.onHome}</Button>{/if}
+            {:else if m.item && ['question', 'approval', 'task'].includes(m.item.kind)}
               <!-- Wherever it was answered, it says so itself, unless the answer stands right under it. -->
               {@const next = all[all.findIndex((o) => o.id === m.id) + 1]}
               {#if !['answered', 'in the chat'].includes(m.item.how)}<p class="over">{m.item.said || t.over}</p>
               {:else if !(next?.answers && isRow(m, next.answers))}<p class="over" data-testid="answered">{w.home.answered(inOneLine(m.item.said || '', 200))}</p>{/if}
-            {:else if m.item?.kind === 'look'}
-              <Look l={m.item} shows={!m.item.ended} onkept={load} />
+            {:else if m.item?.kind === 'look'}<p class="over">{w.inbox.over[m.item.how] ?? w.inbox.over['']}</p>
             {:else if m.item?.kind === 'decision'}
               {#if m.item.ended}<p class="over">{t.tookBack}</p>
               {:else}
@@ -281,9 +285,6 @@
                 {#if undone[m.item.id]?.no}<p class="over" role="alert">{undone[m.item.id].no}</p>{/if}
               {/if}
             {/if}
-            {#if moreOf(m).some((q) => onHome.has(q.id))}
-              {#if m.item.ended}<Button quiet onclick={() => onHome.leadsTo(moreOf(m)[0].id)}>{t.onHome}</Button>{/if}
-            {:else if moreOf(m).length && !onHome.reads}<Proofs first all={moreOf(m)} onsent={load} />{/if}
             {#if m.why}
               <p class="wrong">{t.notSent(m.why)} <Button quiet onclick={() => sendsAgain(m.id)}>{t.again}</Button> <Button quiet onclick={() => without(m.id)}>{t.drop}</Button></p>
             {:else if m.noLine}
@@ -334,7 +335,7 @@
         {#if aloud.live}<Button quiet onclick={() => aloud.start(name, rows, fullTitle(chat), { live: true, goesOn: true })}>{t.speakHere}</Button>{:else}<Button quiet onclick={() => aloud.stop()}>{w.parts.stop}</Button>{/if}</p>
     {/if}
     {#each aloud.lines as l (l.text)}
-      <p class="note" role="status" data-testid="talk-line">{l.text} {#if l.close}<Button quiet onclick={l.close}>{w.parts.close}</Button>{:else if l.voice}<Button quiet href={address('settings', 'voice')}>{w.aloud.toVoice}</Button>{/if}</p>
+      <p class="note" role="status" data-testid="talk-line">{l.text} {#if l.close}<Button quiet onclick={l.close}>{w.parts.close}</Button>{:else if l.voice}<Button quiet href={address('me', 'voice')}>{w.aloud.toVoice}</Button>{/if}</p>
     {/each}
     {#each new Set(aloud.said.filter((s) => s.unsent && s.to !== name).map((s) => s.to)) as to (to)}
       <p class="note" role="status" data-testid="talk-line">{t.notSentTo(fullTitle(chatOf(to) ?? { name: to }))} <Button quiet onclick={() => page.turnsTo(to)}>{t.look}</Button></p>
@@ -345,8 +346,10 @@
       <p class="answers" data-testid="chat-answers"><span>{t.answersWhich}</span> {#each open.slice(0, 3) as q (q.id)}<Button onclick={() => { meant = q.id; box?.focus(); }}>{inOneLine(q.text, 44)}</Button>{/each}</p>
     {/if}
     {#if live}<Wave does={aloud.does} level={aloud.level} />{/if}
-    <SayBox {offers} bind:value={typed.value} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
-      onsend={write} onstop={aloud.speaks ? () => aloud.quiet() : undefined} stopLabel={t.stopReading} stopTitle={t.stopReadingKey} voice={aloud.listens ? voice : undefined} />
+    {#if comments}<p class="note" data-testid="only-looks">{w.people.inProject.onlyLooks} <Button quiet onclick={() => page.showsRoom(chat.team)}>{w.people.inProject.comment}</Button></p>
+    {:else if session?.works_for || session?.works_for_all}<div class="note"><TakeOver agent={name} says={session.works_for_all ? w.people.inProject.worksForAll(title) : w.people.inProject.worksFor(title, session.works_for)} /></div>
+    {:else}<SayBox {offers} bind:value={typed.value} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
+      onsend={write} onstop={aloud.speaks ? () => aloud.quiet() : undefined} stopLabel={t.stopReading} stopTitle={t.stopReadingKey} voice={aloud.listens ? voice : undefined} />{/if}
     {#if !aloud.listens && aloud.reads}<Button quiet aria-pressed={speaks} onclick={talk} data-testid="talk-aloud">{t.readAloud}</Button>{/if}
   </footer>
 </section>
@@ -398,7 +401,7 @@
   .kept > p { margin-bottom: 2px; font-weight: var(--w-strong); }
   .over, .wrong { margin-top: var(--s1); font-size: var(--small); color: var(--soft); }
   .wrong { color: var(--red); }
-  .undo, article > :global(:is([data-testid=question], [data-testid=look])) { margin-top: var(--s2); }
+  .undo { margin-top: var(--s2); }
   .works { display: inline-flex; align-items: center; gap: 5px; min-height: var(--size-tap); margin-top: var(--s2); padding: 0; border: 0; background: none; font-size: var(--small); color: var(--soft); }
   button.works { cursor: pointer; }
   @media (hover: hover) { button.works:hover { color: var(--ink); } }

@@ -52,9 +52,15 @@ type Store interface {
 	Channels() ChannelRepository
 	DesiredAgents() DesiredAgentRepository
 	Ledger() LedgerRepository
+	ProjectPeople() ProjectPeopleRepository
 	Memory() MemoryRepository
 	Conversations() ConversationRepository
 	Automations() AutomationRepository
+	Inbox() InboxRepository
+	Library() LibraryRepository
+	Sources() SourceRepository
+	Plans() PlanRepository
+	History() HistoryRepository
 
 	// Close releases the underlying connection pool.
 	Close() error
@@ -299,6 +305,8 @@ type ConversationRepository interface {
 	Begin(ctx context.Context, c Conversation) error
 	// Get returns nil when there is none.
 	Get(ctx context.Context, id string) (*Conversation, error)
+	// Goes gives a conversation to another agent: one that has moved has a new ID.
+	Goes(ctx context.Context, id, agent string) error
 	// Of are the conversations of an agent, the oldest first.
 	Of(ctx context.Context, agent string) ([]Conversation, error)
 	// Append adds events and notes where the conversation stands then, all in one step or nothing.

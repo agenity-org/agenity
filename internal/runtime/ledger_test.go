@@ -54,6 +54,9 @@ func (l *someLog) has() (words []string) {
 		switch e.Kind {
 		case ledger.TokensUsed:
 			said += fmt.Sprintf(" on %s: %s %d %d %d %d", e.By.Model, d.Activity, d.Calls, d.In, d.Cached, d.Out)
+			if d.Account != "" {
+				said += " with " + d.Account
+			}
 		case ledger.WorkHandedOver:
 			said += fmt.Sprintf(" to %s because %s", d.To, d.Why)
 		case ledger.LimitReached:
@@ -147,7 +150,15 @@ func TestWhatATicketUses(t *testing.T) {
 	r.mu.Unlock()
 	calls(ada.id)
 	r.BookUse()
-	expect(t, "a ticket that was given", log.has(), "#9 tokens by ada on big: build 1 100 40 5", "#9 tokens by ada on big: review 1 100 40 5")
+	r.mu.Lock()
+	ada.spec.ClaudeAccount = "one-of-two" // two subscriptions at one ticket are two lines
+	r.mu.Unlock()
+	calls(ada.id)
+	r.BookUse()
+	expect(t, "a ticket that was given", log.has(), "#9 tokens by ada on big: build 1 100 40 5", "#9 tokens by ada on big: review 1 100 40 5", "#9 tokens by ada on big: review 1 100 40 5 with one-of-two")
+	r.mu.Lock()
+	ada.spec.ClaudeAccount = ""
+	r.mu.Unlock()
 
 	// The next Agenity knows at what they worked.
 	log.events = []ledger.Event{

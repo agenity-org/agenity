@@ -96,7 +96,7 @@ func WriteLine(dir string, want Wanted) (w Written, err error) {
 		name, text = labWorkflow, labText()
 	}
 	if there := p.read(name); there == "" && want.NoWorkflow {
-		w.Notes = append(w.Notes, "Left out: "+name+". GitHub takes no push of an agent with a change of a workflow until the person allows it, under More, Accounts. "+
+		w.Notes = append(w.Notes, "Left out: "+name+". GitHub takes no push of an agent with a change of a workflow until the person allows it, under Connectors. "+
 			"Nothing is missing for the checks: Agenity runs them itself after each push. When it is allowed: agenity commands --workflow")
 	} else if there == "" {
 		err = w.put(p, name, text)
