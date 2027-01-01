@@ -181,9 +181,10 @@
   section { margin-block-start: var(--s5); }
   h2 { margin: 0 0 var(--s2); font-size: 1.0625rem; }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  form > :global(.field) { margin-block-start: 0; }
   .trouble { color: var(--red); font-weight: var(--w-strong); }
   .was { margin: calc(-1 * var(--s2)) 0 0; color: var(--soft); font-size: var(--small); }
-  fieldset { display: grid; margin: 0; padding: 0; border: 0; }
+  fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0 var(--s3); margin: 0; padding: 0; border: 0; }
   legend { padding: 0; font-weight: var(--w-strong); }
   .skill { display: flex; align-items: center; justify-content: space-between; }
   label { display: flex; align-items: center; gap: var(--s3); min-height: var(--size-tap); cursor: pointer; }
@@ -194,7 +195,7 @@
     table, tbody { display: block; }
     tbody tr { display: block; padding-block: var(--s2); border-block-end: 1px solid var(--line); }
     tbody th, td { display: block; width: auto; padding: 0; border: 0; }
-    a { margin-block: 0; }
-    .skills { font-size: var(--small); }
+    a { margin-block: 0 calc(-1 * var(--s2)); }
+    .skills { width: auto; font-size: var(--small); }
   }
 </style>

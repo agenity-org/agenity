@@ -69,7 +69,7 @@ test('a copy begins as the other one is, and a name is there once', async ({ pag
   await button(page, 'Copy').click();
   const makes = page.getByRole('dialog', { name: 'New role' });
   await expect(makes.getByLabel('What its agents are told')).toHaveValue('Write the failing test first, then try to break it.');
-  await expect(makes.getByLabel('Test first')).toBeChecked();
+  await expect(makes.getByRole('checkbox', { name: 'Test first' })).toBeChecked();
   await makes.getByLabel('Name').fill('Architect');
   await makes.getByRole('button', { name: 'Make it' }).click();
   await expect(makes.getByRole('alert')).toHaveText('There is a role Architect already.');
@@ -86,7 +86,7 @@ test('a copy begins as the other one is, and a name is there once', async ({ pag
 test('a role that came with Agenity is changed, and goes back to what it was', async ({ page }) => {
   await open(page, '#/rules/roles/qa-engineer');
   await one(page).getByLabel('What its agents are told').fill('Break it.');
-  await one(page).getByLabel('Test first').uncheck(); // what is being written stays
+  await one(page).getByRole('checkbox', { name: 'Test first' }).uncheck(); // what is being written stays
   await expect(row(page, 'QA Engineer')).not.toContainText('Test first');
   await button(page, 'Save').click();
   await expect(page.getByRole('button', { name: '2 changed' })).toBeVisible();
@@ -96,13 +96,13 @@ test('a role that came with Agenity is changed, and goes back to what it was', a
   const list = page.getByRole('dialog', { name: 'What was changed here' });
   await expect(list.getByRole('listitem')).toHaveText([/QA Engineer: Test first.*Does not come with it.*Without the change: Comes with it.*Ada/s]);
   await list.getByRole('button', { name: 'All back to what it was' }).click();
-  await expect(one(page).getByLabel('Test first')).toBeChecked();
+  await expect(one(page).getByRole('checkbox', { name: 'Test first' })).toBeChecked();
   await expect(list).toHaveCount(0);
 
   api.of.roles.no = 'This could not be written down.';
-  await one(page).getByLabel('Look for holes').click();
+  await one(page).getByRole('checkbox', { name: 'Look for holes' }).click();
   await expect(one(page).getByRole('alert')).toHaveText('This could not be written down.');
-  await expect(one(page).getByLabel('Look for holes'), 'it is as it was').not.toBeChecked();
+  await expect(one(page).getByRole('checkbox', { name: 'Look for holes' }), 'it is as it was').not.toBeChecked();
 });
 
 test('a role that an agent has is only taken away when somebody takes over', async ({ page }) => {
@@ -143,7 +143,7 @@ test('who may not change a role reads it, and the keys alone open and close one'
   await row(page, 'QA Engineer').getByRole('link').focus();
   await page.keyboard.press('Enter');
   await expect(one(page).getByLabel('What its agents are told')).not.toBeEditable();
-  await expect(one(page).getByLabel('Test first')).toBeDisabled();
+  await expect(one(page).getByRole('checkbox', { name: 'Test first' })).toBeDisabled();
   await expect(one(page).getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'New role' })).toHaveCount(0);
   await page.keyboard.press('Escape');
