@@ -68,7 +68,7 @@
   const nameOf = (r) => (r.me ? t.you : r.side === 'agent' ? calledOf(r.who, true) || r.who : r.side === 'agenity' ? t.itself : r.who || t.somebody);
   const saysOf = (r) => [clockOf(r.at), r.side === 'agenity' ? t.itself : '', r.about, project ? '' : r.team ? projectName(r.team) : ''].filter(Boolean).join(' · ');
   // A record of an agent leads to what it did, one of a ticket to the ticket.
-  const leads = (r) => (r.agent ? { href: to('team', 'finished', r.agent) } : r.ticket && r.team ? ticketLink({ number: r.ticket, title: r.about }, r.team) : {});
+  const leads = (r) => (r.agent ? { href: to('agents', 'steps', r.agent) } : r.ticket && r.team ? ticketLink({ number: r.ticket, title: r.about }, r.team) : {});
 
   let wrong = $state(''), takes = $state(false);
   async function out() { takes = true; wrong = ''; const got = await take(`/records/export${asks('', 0)}`, 'agenity-records.csv'); takes = false; wrong = got.trouble ? `${t.outFailed}: ${got.trouble}` : ''; }

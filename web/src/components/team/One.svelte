@@ -1,11 +1,12 @@
 <!--
-  One: one agent beside the list it was opened from, the same while it works and after its end: who ordered it, what it runs on, what it did, made
-  and called, and what its program itself wrote down (GET /api/v1/history/{id}, docs/adr/0069). While it runs, what one says in the field at the
+  One: one agent in the middle of the page Agents, the same while it works and after its end: who ordered it, what it runs on, what it did, made
+  and called, and what its program itself wrote down (GET /api/v1/history/{id}, docs/adr/0069, 0078). While it runs, what one says in the field at the
   bottom goes to it. A run of something that comes by itself stands here too, with the ID "run-…".
 
     id       of the agent
-    tab      the tab of Team it was opened in: what leads on from here stays there
-    onclose
+    view     steps, what it did; results, what it made and what it used for it; record, what its program wrote down and what is known of it
+    files    a snippet: the files that it changed, while it is there
+    about    a snippet: what is known of it, while it is there
 -->
 <script>
   import { untrack } from 'svelte';
@@ -14,8 +15,6 @@
   import Notice from '../../parts/Notice.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
-  import Side from '../../parts/Side.svelte';
-  import Switch from '../../parts/Switch.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { doesNow, placeOf } from '../../lib/agent.js';
@@ -37,10 +36,10 @@
   import { agentOf, automations, followSteps, isAtWork, readAutomations, tabOf, tells, withNews } from './team.svelte.js';
   import { clockOf, forTime, shortly } from './times.js';
 
-  let { id, tab = 'now', onclose = () => {} } = $props();
+  let { id, view = 'steps', files, about } = $props();
   const t = w.team, o = t.one, f = w.frame, RAW = 60_000; // so many letters of the raw record are drawn
 
-  let got = $state.raw(null), steps = $state.raw([]), trouble = $state(''), missing = $state(false), shows = $state('did');
+  let got = $state.raw(null), steps = $state.raw([]), trouble = $state(''), missing = $state(false);
   const session = $derived(agentOf(id)), run = $derived(id.startsWith('run-') ? automations.run(id.slice(4)) : null);
   const goes = $derived(session ? !session.exited && !isStopped(session) : isAtWork(run?.run)); // it runs
   const agent = $derived(session ? !session.exited : false);
@@ -61,11 +60,11 @@
       drawn = mine; got = answer; steps = answer.steps; trouble = ''; missing = false;
     } catch (why) { if (asked === id && mine === turn) { if (why.status === 404) missing = true; else trouble = why.message; } }
   }
-  const soon = () => { late ||= setTimeout(read, shows === 'did' ? 30_000 : 5000); }; // the steps come by themselves, all else is asked now and then
+  const soon = () => { late ||= setTimeout(read, view === 'steps' ? 30_000 : 5000); }; // the steps come by themselves, all else is asked now and then
   let was = '';
   $effect(() => {
     const asked = id, follows = agent, runs = !!ofRun;
-    untrack(() => { if (was !== asked) { was = asked; got = null; steps = []; trouble = ''; missing = false; shows = 'did'; raw = null; } });
+    untrack(() => { if (was !== asked) { was = asked; got = null; steps = []; trouble = ''; missing = false; raw = null; } });
     if (runs) return;
     untrack(read);
     if (!follows) return () => clearTimeout(late);
@@ -113,54 +112,64 @@
     const text = blob ? await blob.slice(Math.max(0, blob.size - RAW)).text() : '';
     if (asked === id) raw = { blob, text: blob?.size > RAW ? text.slice(text.indexOf('\n') + 1) : text, cut: cut || blob?.size > RAW, trouble };
   }
-  const chooses = (what) => { if (what === 'raw' && !raw) readRaw(); if (what === 'made' || what === 'called') { clearTimeout(late); if (goes && !ofRun) read(); } };
-  const views = $derived([
-    { id: 'did', label: o.did }, { id: 'made', label: o.made(say(all?.made?.length ?? 0)) }, { id: 'called', label: o.called(say(all?.called?.length ?? 0)) }, ...(is?.raw ? [{ id: 'raw', label: o.raw }] : []),
-  ]);
+  const written = $derived(!!is?.raw);
+  $effect(() => { if (view === 'record' && written) untrack(() => { if (!raw) readRaw(); }); });
+  // What it made is asked at once, and not with the next step only.
+  $effect(() => { if (view === 'results') untrack(() => { clearTimeout(late); late = 0; if (got && goes && !ofRun) read(); }); });
+  // The tools it used most, each with a bar beside the one that it used most of all.
+  const used = $derived([...(all?.called ?? [])].sort((a, b) => b.count - a.count)), most = $derived(used[0]?.count || 1);
 </script>
 
-<Side open title={name || (missing ? o.gone : f.agentsHere)} kicker={team ? projectName(team) : is && is.kind !== 'agent' ? t.kinds[is.kind] : ''} {onclose}>
-  <div class="one" data-testid="one-agent" data-agent={id}>
-    {#if missing && !session}<p class="soft">{o.goneWhy}</p>
+<div class="one" data-testid="one-agent" data-agent={id}>
+  <header>
+    <div class="who">
+      <h2>{name || (missing ? o.gone : f.agentsHere)}</h2>
+      {#if team || (is && is.kind !== 'agent')}<p class="soft">{[team ? projectName(team) : '', is && is.kind !== 'agent' ? t.kinds[is.kind] : ''].filter(Boolean).join(' · ')}</p>{/if}
+    </div>
+    {#if session}
+      <div class="acts">
+        {#if orders && canContinue(session)}<Button label={o.changeOf(name)} onclick={() => askOnto(session.name)}>{o.change}</Button>{/if}
+        {#if orders && agent && !agentHalt(session)}<Button sign="halt" {busy} disabled={!atWork(session)} onclick={interrupt}>{o.interrupt}</Button>{/if}
+        <Button sign="more" label={f.moreFor(name)} aria-haspopup="menu" onclick={(e) => menuAt(e, agentMenu, session.name)} />
+      </div>
+    {:else if ofRun && run.of.mine}<div class="acts"><Button sign="halt" {busy} onclick={stop}>{t.auto.stop}</Button></div>{/if}
+  </header>
+  {#if missing && !session}<p class="soft">{o.goneWhy}</p>
+  {:else}
+    <p class="state" class:needs={now?.needs}><i class:works={now?.works || (!now && is?.how === 'done')} aria-hidden="true"></i>{now?.says ?? (is ? [t.how[is.how] ?? t.how.ended, is.says && is.how !== 'done' ? is.says : ''].filter(Boolean).join(': ') : '')}</p>
+    {#each tickets.slice(0, 3) as ticket (ticket.number)}<a class="ticket" {...ticketLink(ticket, team, session?.name ?? '')}>{w.home.ticket(ticket.number)} {ticket.title}</a>{/each}
+    {#if tickets.length > 3}<p class="soft">{tickets.slice(3).map((x) => w.home.ticket(x.number)).join(', ')}</p>{/if}
+    {#if said || wrong}<p class:needs={wrong} role={wrong ? 'alert' : 'status'}>{wrong || said}</p>{/if}
+    {#if facts.length}
+      <dl>{#each facts as [label, value] (label)}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}
+        {#if is.from}<div><dt>{o.from}</dt><dd><a href={to('agents', view, is.from)}>{o.before}</a></dd></div>{/if}
+        {#if is.next}<div><dt>{o.next}</dt><dd><a href={to('agents', view, is.next)}>{o.after}</a></dd></div>{/if}
+        {#if is.of && automations.one(is.of)}{@const a = automations.one(is.of)}<div><dt>{o.of}</dt><dd><a href={to('agents', 'steps', a.id)}>{a.name}</a></dd></div>{/if}
+      </dl>
+    {/if}
+    {#if trouble && !all}<Trouble title={o.not} why={trouble} onagain={read} />
+    {:else if !all}<Waiting what={o.the} rows={5} />
+    {:else if is.theirs && view !== 'record'}<p class="soft">{is.theirs}</p>
     {:else}
-      <p class="state" class:needs={now?.needs}><i class:works={now?.works || (!now && is?.how === 'done')} aria-hidden="true"></i>{now?.says ?? (is ? [t.how[is.how] ?? t.how.ended, is.says && is.how !== 'done' ? is.says : ''].filter(Boolean).join(': ') : '')}</p>
-      {#each tickets.slice(0, 3) as ticket (ticket.number)}<a class="ticket" {...ticketLink(ticket, team, session?.name ?? '')}>{w.home.ticket(ticket.number)} {ticket.title}</a>{/each}
-      {#if tickets.length > 3}<p class="soft">{tickets.slice(3).map((x) => w.home.ticket(x.number)).join(', ')}</p>{/if}
-      {#if session}
-        <div class="acts">
-          <Button sign="terminal" href={to('agent', session.name)}>{o.terminal}</Button>
-          {#if orders && canContinue(session)}<Button label={o.changeOf(name)} onclick={() => askOnto(session.name)}>{o.change}</Button>{/if}
-          {#if orders && agent && !agentHalt(session)}<Button sign="halt" {busy} disabled={!atWork(session)} onclick={interrupt}>{o.interrupt}</Button>{/if}
-          {#if !size.beside && chatOf(session.name)}<Button sign="chat" href={to('chat', session.name)}>{o.message}</Button>{/if}
-          <Button sign="more" label={f.moreFor(name)} aria-haspopup="menu" onclick={(e) => menuAt(e, agentMenu, session.name)} />
-        </div>
-      {:else if ofRun && run.of.mine}<div class="acts"><Button sign="halt" {busy} onclick={stop}>{t.auto.stop}</Button></div>{/if}
-      {#if said || wrong}<p class:needs={wrong} role={wrong ? 'alert' : 'status'}>{wrong || said}</p>{/if}
-      {#if facts.length}
-        <dl>{#each facts as [label, value] (label)}<div><dt>{label}</dt><dd>{value}</dd></div>{/each}
-          {#if is.from}<div><dt>{o.from}</dt><dd><a href={to('team', tab, is.from)}>{o.before}</a></dd></div>{/if}
-          {#if is.next}<div><dt>{o.next}</dt><dd><a href={to('team', tab, is.next)}>{o.after}</a></dd></div>{/if}
-          {#if is.of && automations.one(is.of)}{@const a = automations.one(is.of)}<div><dt>{o.of}</dt><dd><a href={to('team', tabOf(a), a.id)}>{a.name}</a></dd></div>{/if}
-        </dl>
-      {/if}
-      {#if trouble && !all}<Trouble title={o.not} why={trouble} onagain={read} />
-      {:else if !all}<Waiting what={o.the} rows={5} />
-      {:else if is.theirs}<p class="soft">{is.theirs}</p>
+      {#if trouble}<Notice trouble={trouble}>{o.not}</Notice>{/if}
+      {#if view === 'steps'}
+        {#if is.silent}<Empty title={t.noStep}>{o.silent}</Empty>
+        {:else if its.length}<Steps steps={its} until={is.ended} left={all.left} />
+        {:else}<Empty title={t.noStep}>{is.ended ? '' : t.noStepsWhy}</Empty>{/if}
+      {:else if view === 'results'}
+        {#if all.made.length}
+          <h3>{o.made(say(all.made.length))}</h3>
+          <Rows label={o.made(all.made.length)}>{#each all.made as m, i (i)}<Row title={o.thing(m)} more={[o.things[m.of] ?? '', o.changed(m), clockOf(m.at)].filter(Boolean).join(' · ')} {...m.ticket && team ? ticketLink({ number: m.ticket, title: m.title }, team) : {}} />{/each}</Rows>
+        {:else}<Empty title={is.ended ? o.madeNoneEnd : o.madeNone} />{/if}
+        {#if session && files}<h3>{w.agents.files}</h3>{@render files()}{/if}
+        <h3>{w.agents.tools}</h3>
+        {#if used.length}
+          <ul class="used" role="list">{#each used as c, i (i)}<li><p><strong>{c.title}</strong><span>{[o.things[c.of] ?? '', c.failed ? o.failed(c.failed) : ''].filter(Boolean).join(' · ')}</span></p><i style:inline-size="{Math.max(2, Math.round((c.count / most) * 100))}%" aria-hidden="true"></i><b>{o.times(c.count)}</b></li>{/each}</ul>
+        {:else}<p class="soft">{is.ended ? o.calledNoneEnd : o.calledNone}</p>{/if}
       {:else}
-        <Switch label={o.shows} options={views} bind:value={shows} onchange={chooses} />
-        {#if trouble}<Notice trouble={trouble}>{o.not}</Notice>{/if}
-        {#if shows === 'did'}
-          {#if is.silent}<Empty title={t.noStep}>{o.silent}</Empty>
-          {:else if its.length}<Steps steps={its} until={is.ended} left={all.left} />
-          {:else}<Empty title={t.noStep}>{is.ended ? '' : t.noStepsWhy}</Empty>{/if}
-        {:else if shows === 'made'}
-          {#if all.made.length}
-            <Rows label={o.made(all.made.length)}>{#each all.made as m, i (i)}<Row title={o.thing(m)} more={[o.things[m.of] ?? '', o.changed(m), clockOf(m.at)].filter(Boolean).join(' · ')} {...m.ticket && team ? ticketLink({ number: m.ticket, title: m.title }, team) : {}} />{/each}</Rows>
-          {:else}<Empty title={is.ended ? o.madeNoneEnd : o.madeNone} />{/if}
-        {:else if shows === 'called'}
-          {#if all.called.length}
-            <Rows label={o.called(all.called.length)}>{#each all.called as c, i (i)}<Row title={c.title} more={[o.things[c.of] ?? '', o.times(c.count), c.failed ? o.failed(c.failed) : '', clockOf(c.at)].filter(Boolean).join(' · ')} />{/each}</Rows>
-          {:else}<Empty title={is.ended ? o.calledNoneEnd : o.calledNone} />{/if}
+        {#if session && about}{@render about()}{/if}
+        <h3>{w.agents.raw}</h3>
+        {#if !is.raw}<p class="soft">{o.rawNone}</p>
         {:else}
           <p class="soft">{o.rawWhy}{raw?.cut ? ` ${o.rawEnd}` : ''}</p>
           {#if !raw}<Waiting what={o.rawThe} rows={4} />
@@ -169,15 +178,25 @@
         {/if}
       {/if}
     {/if}
-  </div>
-</Side>
+  {/if}
+</div>
 
 <style>
   .one { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s3); min-width: 0; }
   .one > :global(*) { max-width: 100%; }
   .one > :global(:is(ul, .parts, .waiting, .trouble, .empty, .notice)) { justify-self: stretch; }
   p { margin: 0; }
+  header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--s2) var(--s3); justify-self: stretch; }
+  .who { min-width: 0; }
+  h2, h3 { margin: 0; font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
+  h2 { font-size: var(--title); }
+  h3 { margin-block-start: var(--s3); font-size: var(--name); }
   .soft { color: var(--soft); font-size: var(--small); }
+  .used { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+  .used li { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto; align-items: center; gap: var(--s3); min-height: 32px; }
+  .used strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .used span, .used b { color: var(--soft); font-size: var(--small); font-weight: inherit; }
+  .used i { block-size: 8px; border-radius: 4px; background: var(--sea); }
   .state { display: flex; align-items: center; gap: var(--s2); color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); }
   .state i { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--edge); box-sizing: border-box; }
   .state .works { border-color: var(--sea); background: var(--sea); }

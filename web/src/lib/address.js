@@ -1,4 +1,4 @@
-// The addresses of the page (docs/adr/0034, 0064). Each place, project, ticket, agent and conversation has one that can be opened, sent and gone back to:
+// The addresses of the page (docs/adr/0034, 0064, 0078). Each place, project, ticket, agent and conversation has one that can be opened, sent and gone back to:
 //
 //   /app/?project=shop&at=2026-12-29T06:30:00Z#/board/pipeline/812
 //
@@ -17,13 +17,12 @@ export const PLACES = {
   projects: { bar: 'home' },
   new: { bar: 'home', over: 'home' }, // new work
   inbox: { bar: 'inbox', tabs: ['open', 'asked', 'done'], parts: 'any' },
-  chat: { bar: 'chat', what: true }, // the conversations, or the one with this agent
-  room: { bar: 'chat', what: true, one: true }, // what the agents of a project write each other, or only what names this ticket
+  // Who works, one thing seen in several ways: the conversation, the terminal, what one did, made and wrote down; `part` is who it is, by name or ID.
+  // room: what the agents of a project write each other, or only what names this ticket. list: all of them with what they use, and the finished ones.
+  agents: { bar: 'agents', tabs: ['chat', 'terminal', 'steps', 'results', 'record', 'room', 'list'], parts: 'any' },
+  watch: { bar: 'agents', what: 'must' }, // terminals and other panes side by side, in the arrangement of this name
   board: { bar: 'board', tabs: ['backlog', 'sprint', 'pipeline', 'estimate'], parts: 'any', one: true },
   ticket: { bar: 'board', what: 'must', over: 'board' },
-  team: { bar: 'team', tabs: ['now', 'agents', 'scheduled', 'events', 'kagent', 'finished'], parts: 'any' },
-  agent: { bar: 'team', what: 'must', parts: ['files', 'about'] }, // its terminal, the files it changed, what is known of it
-  watch: { bar: 'team', what: true }, // terminals and other panes side by side, in the arrangement of this name
   library: { bar: 'library', tabs: ['artifacts', 'files', 'memory', 'relations', 'sources', 'code'], parts: 'any' },
   map: { bar: 'library', what: true, parts: 'any', one: true }, // what was asked, and what stands in the middle of the map; the second one also without the first
   document: { bar: 'library', what: 'must', over: 'map' }, // a source of the library, with the place in it
@@ -49,7 +48,7 @@ export function read(hash) {
   return { place, what: is.tabs?.[0] === what && !part ? '' : what, part };
 }
 
-/** The hash of a place: write('agent', 'tester', 'files') is "#/agent/tester/files". A page and its first tab have the same one. */
+/** The hash of a place: write('agents', 'results', 'tester') is "#/agents/results/tester". A page and its first tab have the same one. */
 export function write(place, what = '', part = '') {
   const tabs = has(place) ? PLACES[place].tabs : undefined;
   const one = part ? [what || tabs?.[0] || '', part] : what && what !== tabs?.[0] ? [what] : [];
@@ -76,24 +75,30 @@ const SETTINGS = {
   people: ['people'], roles: ['people', 'roles'], clusters: ['places', 'all', 'clusters'], checks: ['places', 'all', 'checks'], costs: ['home', 'cost'],
   runtime: ['places', 'agents'], skills: ['places', 'skills'], rules: ['places', 'rules'], about: ['places', 'about'],
 };
+// Chat and Team were two pages until 0.40, and an agent, its team's room and the terminals side by side had pages of their own (docs/adr/0078).
+const TEAM = { scheduled: 'scheduled', events: 'events', kagent: 'elsewhere', finished: 'finished' };
+const team = (tab, id) => (id ? ['agents', 'steps', id] : tab === 'agents' ? ['agents', 'list'] : Object.hasOwn(TEAM, tab) ? ['agents', 'list', '', { state: TEAM[tab] }] : ['agents', 'terminal']);
 const MOVED = {
-  state: () => ['home'], talk: (one) => ['chat', one], mine: (asked) => ['library', 'memory', asked],
+  chat: (one) => ['agents', one && 'chat', one], room: (ticket) => ['agents', 'room', ticket], team, watch: () => ['agents', 'terminal'],
+  agent: (name, of) => (name ? ['agents', { files: 'results', about: 'record' }[of] ?? 'terminal', name] : ['agents']),
+  state: () => ['home'], talk: (one) => ['agents', one && 'chat', one], mine: (asked) => ['library', 'memory', asked],
   library: (asked, middle) => (asked || middle) && ['map', asked, middle],
   inbox: (one) => one && ['inbox', 'open', one],
   settings: (section) => (Object.hasOwn(SETTINGS, section) ? SETTINGS[section] : ['more']),
 };
 // The names that views had until 0.38. A view that a person has made has the address of its own name.
 const BEFORE = {
-  '': 'home', home: 'home', chat: 'chat', project: 'home', 'team-room': 'room', talk: 'room', board: 'board', work: 'watch/agents', mesh: 'team', tasks: 'team', settings: 'more',
+  '': 'home', home: 'home', chat: 'agents', project: 'home', 'team-room': 'agents/room', talk: 'agents/room', board: 'board', work: 'watch/agents', mesh: 'agents/terminal', tasks: 'agents/terminal', settings: 'more',
 };
 
-/** Where an address leads that is not one of today's: an old one, one with a mistake, or none at all. */
+/** Where an address leads that is not one of today's: an old one, one with a mistake, or none at all. `asks`: what the page is searched by there. */
 export function lead(hash) {
   if (hash.startsWith('#/')) {
     const [place, what = '', part = ''] = hash.slice(2).split('/').map(plain);
     const now = Object.hasOwn(MOVED, place) && MOVED[place](what, part);
     // Something is wrong in it: as far as it can be read.
-    return (now && read(write(...now))) || (has(place) && (read(write(place, what)) || read(write(place)))) || { place: has(place) ? PLACES[place].bar : 'home', what: '', part: '' };
+    const there = now && read(write(...now.slice(0, 3)));
+    return (there && { ...there, ...(now[3] && { asks: now[3] }) }) || (has(place) && (read(write(place, what)) || read(write(place)))) || { place: has(place) ? PLACES[place].bar : 'home', what: '', part: '' };
   }
   const name = plain(hash.replace(/^#/, '')).toLowerCase();
   return read(`#/${Object.hasOwn(BEFORE, name) ? BEFORE[name].replace(/^home$/, '') : write('watch', name).slice(2)}`);

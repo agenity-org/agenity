@@ -10,19 +10,21 @@
     strip     below the head, above all else: what waits for this person
     wide      it takes all of the width: a board, a map
     fits      what it holds takes the height that is left and scrolls by itself
+    flush     with fits: what it holds reaches to its edges, and a line stands below the head
     narrow    it is read or filled in: no line is longer than that is good for
+    name      a snippet in place of the title, where more can be done with it than read it
 -->
 <script>
   import { stays } from '../lib/here.svelte.js';
   import Tabs from './Tabs.svelte';
-  let { title, says = '', tabs = [], tab = '', actions, strip, wide = false, fits = false, narrow = false, children, ...rest } = $props();
+  let { title, says = '', tabs = [], tab = '', actions, strip, wide = false, fits = false, flush = false, narrow = false, name, children, ...rest } = $props();
   const key = $derived(`page ${title} ${tab}`);
 </script>
 
-<div class="page" class:wide class:fits class:narrow {@attach stays(key)} {...rest}>
+<div class="page" class:wide class:fits class:flush class:narrow {@attach stays(key)} {...rest}>
   <div class="in">
     <header>
-      <h1>{title}</h1>
+      <h1>{#if name}{@render name()}{:else}{title}{/if}</h1>
       {#if says}<p class="says">{says}</p>{/if}
       {#if tabs.length > 1}<div class="line"><Tabs label={title} {tabs} value={tab} /></div>{/if}
       {#if actions}<div class="actions">{@render actions()}</div>{/if}
@@ -39,6 +41,9 @@
   .narrow > .in { max-width: calc(860px + 2 * var(--side, var(--size-side))); }
   .fits { overflow: clip; }
   .fits > .in { height: 100%; grid-template-rows: auto minmax(0, 1fr); padding-block-end: 0; }
+  .flush > .in { gap: 0; padding: 0; }
+  .flush > .in > header { padding: var(--s3) var(--side, var(--size-side)); border-block-end: 1px solid var(--line); }
+  .flush > .in > .body { grid-row: 2; }
   header { --size-tap: var(--size-hand); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--size-hand); }
   h1 { display: grid; align-content: center; min-width: 0; min-height: var(--size-hand); font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
   .says { color: var(--soft); font-size: var(--small); }
@@ -57,5 +62,5 @@
     .body:has(> :global(.side)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--size-beside)); align-items: start; gap: var(--s5); }
     .body:has(> :global(.side)) > :global(:not(.side)) { grid-column: 1; }
   }
-  @media (max-width: 719px) { .in { gap: var(--s3); padding-block-start: var(--s3); } }
+  @media (max-width: 719px) { .in { gap: var(--s3); padding-block-start: var(--s3); } .flush > .in { gap: 0; padding-block-start: 0; } .flush > .in > header { padding-block: var(--s2); } }
 </style>

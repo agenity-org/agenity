@@ -6,7 +6,8 @@
     team              the one that the address of the page names
     onteam            (name): the person chose another one here
     only              just the messages that name this ticket, until onall()
-    head              (choice): the page has a head of its own, and the choice of the team and who is in it stand in it
+    bare              the page has a head of its own, and its filter says which team and whose messages (here.asks.from)
+    above             a snippet above the messages
 -->
 <script>
   import { notAnswered, timesHere } from '../lib/agentHalt.js';
@@ -18,6 +19,8 @@
   import SayBox from '../parts/SayBox.svelte';
   import { ticketLink } from '../frame/does.svelte.js';
   import { dayOf } from '../lib/day.js';
+  import { offers } from '../lib/filter.svelte.js';
+  import { here } from '../lib/here.svelte.js';
   import { projectName } from '../lib/project.svelte.js';
   import { mayIn } from '../lib/rights.svelte.js';
   import TakeOver from './project/TakeOver.svelte';
@@ -25,7 +28,7 @@
   import { calledOf, chatOf } from '../lib/chats.svelte.js';
   import { answeredAt, draft, goingFrom, idAt, writer } from '../lib/written.svelte.js';
 
-  let { team = '', known = [], sessions = [], onteam = () => {}, only = 0, onall = () => {}, head } = $props();
+  let { team = '', known = [], sessions = [], onteam = () => {}, only = 0, onall = () => {}, bare = false, above } = $props();
 
   const r = w.room;
   // Without a team in the address it opens on the one that the person chose last, kept in this browser.
@@ -158,8 +161,11 @@
     : n.startsWith('team-') ? sessions.filter((s) => s.team === n.slice(5)).map((s) => s.name)
     : inTeam.includes(n) || sessions.some((s) => s.name === n) ? [n] : []))]);
 
+  // The messages of one agent: what it wrote, and what was written to it.
+  const from = $derived(bare ? here.asks.from : '');
+  offers(() => (bare && inTeam.length > 1 ? [{ id: 'from', label: w.filter.agent, every: w.filter.everyAgent, ofProject: true, options: inTeam.map((n) => ({ id: n, label: calledOf(n) })) }] : []));
   const filteredMessages = $derived.by(() => {
-    const all = (transcript.messages || []).slice();
+    const all = (transcript.messages || []).filter((m) => !from || m.author === from || toOf(m).includes(from));
     if (!only) return all;
     // Word-boundary-ish match: #N not followed by another digit
     const re = new RegExp(`#${only}(?!\\d)`);
@@ -450,7 +456,8 @@
 {/snippet}
 
 <section class="transcript" data-testid="team-transcript">
-  {#if head}{@render head(choice)}{:else}<header><h2>{w.frame.room}</h2>{@render choice()}</header>{/if}
+  {#if bare}<h2 class="heard">{w.frame.room}</h2>{:else}<header><h2>{w.frame.room}</h2>{@render choice()}</header>{/if}
+  {@render above?.()}
 
   {#if only}
     <div class="filter" data-testid="transcript-filter-chip"><p>{r.only} <b>#{only}</b></p><Button onclick={onall}>{r.showAll}</Button></div>

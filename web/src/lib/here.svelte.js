@@ -50,7 +50,13 @@ export const here = {
 function look() {
   if (linkIn(location.hash)) return; // lib/live.svelte.js reads it, and then the page begins anew without it
   let is = read(location.hash);
-  if (!is) { is = lead(location.hash); history.replaceState(history.state, '', write(is.place, is.what, is.part)); }
+  if (!is) {
+    const { asks: asked = {}, ...there } = lead(location.hash), at = new URL(location.href);
+    is = there;
+    at.hash = write(is.place, is.what, is.part);
+    for (const [name, value] of Object.entries(asked)) at.searchParams.set(name, value);
+    history.replaceState(history.state, '', at);
+  }
   if (typeof history.state?.entry === 'number') { entry = history.state.entry; last = Math.max(last, entry); }
   else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); if (began) turns(is, false); } // the browser followed a link by itself
   if (JSON.stringify(is) !== JSON.stringify(now)) now = is;
@@ -62,8 +68,10 @@ function look() {
   if (is.place !== 'ticket' || !began) project = of; // what lies below a ticket stays as it was
   const says = sorted(url.searchParams);
   if (JSON.stringify(says) !== JSON.stringify(query)) query = says;
-  if (is.place !== 'chat') before = { ...is, of, agent };
+  if (!talks(is)) before = { ...is, of, agent };
 }
+/** The conversation that fills the page. */
+const talks = (is) => is.place === 'agents' && ['', 'chat'].includes(is.what);
 const FILTERS = new Set(), left = {}; // the names of what the filter holds, and what of it each page had when one left it
 /** These names are there again when one comes back to the page: lib/filter.svelte.js. */
 export const comesBack = (names) => { for (const name of names) FILTERS.add(name); };
@@ -90,23 +98,26 @@ export function sift(asked) {
 
 /**
  * What the person has in front of them, for somebody to whom they say "that": the place, the project where it is about one, the ticket or the agent, and
- * the moment. In a conversation that fills the page it is what they came from. undefined where nobody knows.
+ * the moment. In a conversation that fills the page it is what they came from. undefined where nobody knows. The places have the names that the daemon
+ * knows (internal/runtimehttp/place.go): one agent, those who work, the terminals, the Team room.
  */
 export function inFront() {
-  const is = now.place === 'chat' ? before : { ...now, of, agent };
+  const is = talks(now) ? before : { ...now, of, agent };
   if (!is) return undefined;
+  const one = is.place === 'agents' && is.what !== 'room' ? is.part : '';
+  const place = is.place !== 'agents' ? is.place : one ? 'agent' : { room: 'room', terminal: 'watch' }[is.what] ?? 'team';
   return {
-    place: is.place, before: now.place === 'chat' || undefined, at: seen() ? new Date(seen()).toISOString() : undefined,
-    project: OF_PROJECT.includes(is.place) && is.of || undefined, ticket: is.place === 'ticket' ? Number(is.what) || undefined : undefined,
-    agent: (is.place === 'agent' ? is.what : is.place === 'ticket' && is.agent) || undefined,
+    place, before: talks(now) || undefined, at: seen() ? new Date(seen()).toISOString() : undefined,
+    project: OF_PROJECT.includes(place) && is.of || undefined, ticket: is.place === 'ticket' ? Number(is.what) || undefined : undefined,
+    agent: one || (is.place === 'ticket' && is.agent) || undefined,
   };
 }
-const OF_PROJECT = ['home', 'waits', 'score', 'inbox', 'board', 'ticket', 'room', 'team', 'library', 'map', 'document', 'records'];
+const OF_PROJECT = ['home', 'waits', 'score', 'inbox', 'board', 'ticket', 'room', 'team', 'watch', 'library', 'map', 'document', 'records'];
 
 /** A tap that wants the link here, and not beside or as a file. */
 export const plain = (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;
 
-/** Goes to a place: go(to('agent', 'tester')). replace: the way back does not lead through where one is now. */
+/** Goes to a place: go(to('agents', 'chat', 'tester')). replace: the way back does not lead through where one is now. */
 export function go(address, { replace = false } = {}) {
   if (address === location.hash || new URL(address, location.href).href === location.href) return;
   if (replace) history.replaceState(history.state, '', address);

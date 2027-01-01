@@ -2,7 +2,7 @@
   NewAgent: somebody new. First of what kind: one that stays in the team, one that comes by the clock or with an event, or one of others. Then what
   that kind needs and no more. The same form changes one that is there already.
 
-    kind      'scheduled', 'events', 'kagent': at once the form of this kind. '' asks for the kind first
+    kind      'scheduled', 'events', 'elsewhere': at once the form of this kind. '' asks for the kind first
     project   the project one is in, '' for none in particular
     of        the automation that is changed
     onclose   (id)  the ID of what was made
@@ -23,7 +23,7 @@
   import { begins } from './times.js';
   let { kind = '', project = '', of = undefined, onclose = () => {} } = $props();
   const m = w.team.make, DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], HOURS = [1, 2, 3, 4, 6, 8, 12];
-  const SIGNS = { agent: 'agents', scheduled: 'calendar', events: 'event', kagent: 'plug' };
+  const SIGNS = { agent: 'agents', scheduled: 'calendar', events: 'event', elsewhere: 'plug' };
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   // svelte-ignore state_referenced_locally
@@ -48,16 +48,16 @@
   async function save(e) {
     e?.preventDefault();
     if (busy) return;
-    wrong = { name: name.trim() ? '' : m.needs.Name, does: does.trim() ? '' : m.needs.Does, card: is === 'kagent' && !card.trim() ? m.needs.card : '' };
+    wrong = { name: name.trim() ? '' : m.needs.Name, does: does.trim() ? '' : m.needs.Does, card: is === 'elsewhere' && !card.trim() ? m.needs.card : '' };
     if (Object.values(wrong).some(Boolean)) return;
     busy = true; trouble = '';
     const [program, model] = on.split(' ');
     const body = {
       ...(of ? { project: of.project } : { team: team || all[0] }), name: name.trim(), does: does.trim(), active: of ? of.active : true, may,
       when: { zone: was.when?.zone || here, ...(starts === 'clock' ? { clock: { at, ...(every && { every }), days: days.length === 7 ? [] : days } } : starts === 'event' ? { event } : { call: true }) },
-      on: is === 'kagent' ? { agent: { card: card.trim(), ...(was.on?.agent?.card === card.trim() && was.on.agent.name && { name: was.on.agent.name }) } } : model ? { program, model, ...(was.on?.model === model && was.on.account && { account: was.on.account }) } : {},
+      on: is === 'elsewhere' ? { agent: { card: card.trim(), ...(was.on?.agent?.card === card.trim() && was.on.agent.name && { name: was.on.agent.name }) } } : model ? { program, model, ...(was.on?.model === model && was.on.account && { account: was.on.account }) } : {},
       limits: { ...limits, minutes: Number(minutes) || 0, tokens: Number(tokens) || 0, day_tokens: Number(dayTokens) || 0 },
-      ...(is === 'kagent' && key && { agent_key: key }),
+      ...(is === 'elsewhere' && key && { agent_key: key }),
     };
     try { const got = await tells(of?.id ?? '', '', of ? 'PUT' : 'POST', body); onclose(got.id ?? of?.id ?? ''); } catch (why) { trouble = why.message; }
     busy = false;
@@ -77,7 +77,7 @@
     <form id="new-agent" onsubmit={save}>
       <Field label={m.name} trouble={wrong.name}><input bind:value={name} placeholder={m.nameLike} maxlength="80" /></Field>
       {#if !of && all.length > 1}<Field label={m.project}><select bind:value={team}>{#each all as p (p)}<option value={p}>{projectName(p)}</option>{/each}</select></Field>{/if}
-      {#if is === 'kagent'}
+      {#if is === 'elsewhere'}
         <Field label={m.card} why={m.cardWhy} trouble={wrong.card} code><input type="url" bind:value={card} autocomplete="off" spellcheck="false" /></Field>
         <Field label={m.key} why={was.agent_key ? m.keyStays : m.keyWhy} code><input type="password" bind:value={key} autocomplete="off" /></Field>
       {/if}
@@ -92,7 +92,7 @@
         <Field label={m.happens}><select bind:value={event}>{#each choices.events ?? [] as e (e.event)}<option value={e.event}>{begins(e.words)}</option>{/each}</select></Field>
       {:else}<p class="soft">{m.callWhy}</p>{/if}
       <Field label={m.does} trouble={wrong.does}><textarea rows="4" bind:value={does} placeholder={m.doesLike} maxlength="8000"></textarea></Field>
-      {#if is !== 'kagent'}
+      {#if is !== 'elsewhere'}
         <Field label={m.on} why={m.onWhy}><select bind:value={on}><option value="">{w.team.auto.usual}</option>{#each models as x (x.id)}<option value={x.id}>{x.label}</option>{/each}{#if on && !models.some((x) => x.id === on)}<option value={on}>{was.on.model}</option>{/if}</select></Field>
       {/if}
       <fieldset><legend>{m.may}</legend>{#each choices.may ?? Object.keys(m.mays) as x (x)}<label><input type="checkbox" checked={may.includes(x)} onchange={(e) => (may = toggle(may, x, e.currentTarget.checked))} />{m.mays[x] ?? x}</label>{/each}<p class="soft">{m.mayWhy}</p></fieldset>

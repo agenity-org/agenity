@@ -1,14 +1,13 @@
-// The frame: the names of the places, and what stands in Team, Library, Projects and More.
+// The frame: the names of the places, and what stands in Agents, Library, Projects and More.
 export default {
   agenity: 'Agenity',
   skip: 'To the content',
   home: 'Home',
   state: 'State',
   inbox: 'Inbox',
-  chat: 'Chat',
+  agents: 'Agents',
   board: 'Board',
   talk: 'Talk',
-  team: 'Team',
   library: 'Library',
   mine: 'Library, what is yours',
   map: 'Library',
@@ -41,7 +40,7 @@ export default {
   chooseWhom: 'With whom',
   knowsAll: 'Knows all your work',
   closeTalk: 'Close the conversation',
-  allOfTalk: 'Open it in the Chat',
+  allOfTalk: 'Open it in Agents',
   projects: 'Projects',
   waits: 'Who waits for whom',
   more: 'More',
@@ -73,7 +72,6 @@ export default {
   nobodyToTalk: 'There is nobody to speak with yet.',
 
   // Library
-  toTeam: 'To the team',
 
   // Board, State, Team room
   noWork: 'There is no project yet',
@@ -127,10 +125,8 @@ export default {
 
   // One agent
   files: 'Files',
-  filesOf: (name) => `Files of ${name}`,
   agentsHere: 'Agents',
   about: 'About',
-  screen: 'Terminal',
   gone: (name) => `There is no agent ${name}`,
   goneWhy: 'It was deleted, or it has another name now.',
   asked: 'What other agents wrote to it',

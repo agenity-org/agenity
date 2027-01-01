@@ -3,7 +3,7 @@
   one of the agents. What one sends opens the conversation beside the page, and the page stays; on a phone it leads into the conversation. What was
   begun here goes on there: both keep the same words.
 
-  Chat and Inbox have fields of their own, and the terminals of Side by side need the height, so it does not stand there.
+  A conversation and the Inbox have fields of their own, and the terminals of Side by side need the height, so it does not stand there.
 -->
 <script module>
   import { PLACES } from '../lib/address.js';
@@ -11,8 +11,10 @@
   import { size } from '../lib/size.svelte.js';
   import { nowTalking } from '../lib/chats.svelte.js';
   import { beside } from './leads.svelte.js';
-  /** Whether the page where one is has it. A terminal on a phone has the keyboard and all of the height. */
-  export const hasField = () => !beside() && !!nowTalking() && !['chat', 'inbox'].includes(PLACES[here.under.place].bar) && here.under.place !== 'watch' && (size.rail || here.under.place !== 'agent');
+  /** In Agents the conversation and the Team room have their own. A terminal on a phone has the keyboard and all of the height. */
+  const ofAgents = () => ['chat', 'room'].includes(here.tab) || (!size.rail && here.tab === 'terminal' && !!here.under.part);
+  /** Whether the page where one is has it. */
+  export const hasField = () => !beside() && !!nowTalking() && PLACES[here.under.place].bar !== 'inbox' && here.under.place !== 'watch' && !(here.under.place === 'agents' && ofAgents());
 </script>
 
 <script>
