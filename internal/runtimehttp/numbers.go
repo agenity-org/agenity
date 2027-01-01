@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -38,9 +40,11 @@ type numbers struct {
 	Without  int           `json:"without,omitempty"`  // so many are not in it: nobody has sized a ticket there
 	Waits    *waitsInShort `json:"waits,omitempty"`    // for other projects (docs/adr/0054)
 
-	Price ledger.Price  `json:"price"`          // of all of them
-	Took  []ledger.Took `json:"took,omitempty"` // from when somebody took a ticket to its proof
-	On    []workedOn    `json:"on,omitempty"`   // whose subscription has worked
+	Price ledger.Price  `json:"price"`           // of all of them
+	Once  *ledger.Once  `json:"once,omitempty"`  // what their tokens of the last days went into
+	Looks *looksOf      `json:"looks,omitempty"` // who looked at their work in the last days
+	Took  []ledger.Took `json:"took,omitempty"`  // from when somebody took a ticket to its proof
+	On    []workedOn    `json:"on,omitempty"`    // whose subscription has worked
 	Old   int64         `json:"on_nobody_knows,omitempty"`
 
 	// For one project.
@@ -71,6 +75,7 @@ type numbersOf struct {
 	Came     *ledger.Moved           `json:"came,omitempty"`       // since the first plan
 	Scores   []aScore                `json:"scores,omitempty"`
 	Price    *ledger.Price           `json:"price,omitempty"`
+	Once     *onceOf                 `json:"once,omitempty"`
 
 	// What the sums of several projects are made of.
 	repo   string
@@ -79,6 +84,13 @@ type numbersOf struct {
 	cost   ledger.Tally
 	took   []ledger.Took
 	on     map[string]int64
+	looks  *looksOf
+}
+
+// looksOf is who looks at the work, and how often that finds something (docs/adr/0081).
+type looksOf struct {
+	Days int            `json:"days"` // it is of the last ones
+	By   []ledger.Looks `json:"by"`
 }
 
 const (
@@ -105,9 +117,33 @@ type aPlan struct {
 	Spread  int       `json:"spread,omitempty"` // seconds: so far away an end can be and still be as planned
 }
 
+// onceOf is how much of the work of a project was not done again (docs/adr/0081): in the last days, as its score says it, and in
+// each of the last sprints.
+type onceOf struct {
+	ledger.Once
+	Whole bool             `json:"whole,omitempty"` // nothing was used in the last days: it is that of all days
+	Since time.Time        `json:"since,omitzero"`  // from when on a repair of our own work brings no points, where that was not always so
+	Few   int              `json:"few"`             // of fewer finished tickets a number has no colour
+	Tell  int              `json:"tell"`            // over so many of 100 whoever leads hears it,
+	Stop  int              `json:"stop"`            // and over so many nothing new begins at that place
+	Last  []ledger.Stretch `json:"last"`
+	List  []doneAgain      `json:"list,omitempty"` // for one project: the tickets behind it, the dearest first
+	Many  int              `json:"many,omitempty"` // and so many there are
+	Shut  []checks.Shut    `json:"shut,omitempty"` // the places where nothing new begins now
+
+	since time.Time
+	is    ledger.State
+}
+
+type doneAgain struct {
+	homeTicket
+	ledger.Anew
+}
+
 type aScore struct {
 	Axis  string `json:"axis"`
 	Score *int   `json:"score,omitempty"`
+	Of    *int   `json:"of,omitempty"` // it is made of so many finished tickets, which are too few for a colour
 }
 
 type workedOn struct {
@@ -138,6 +174,7 @@ const (
 	numbersLine  = 48
 	numbersDays  = 14
 	mostFinished = 300
+	mostAgain    = 100
 )
 
 // numbers answers GET /api/v1/progress. ?project= names one, else it is all that whoever asks sees; ?at= is a moment that is
@@ -231,6 +268,17 @@ func (s *Server) numbersOf(ctx context.Context, name string, agents []anAgent, s
 	n.took = is.Course.TookOf(now)
 	price := ledger.PriceOf(is.Cost, now)
 	n.Price, n.on = &price, price.On
+	if is.Course.At(now) >= 0 {
+		most := limits.Reads(s.rt.LimitAt)
+		once := onceOf{Since: is.OnceSince(), Few: most.Of(repo, limits.AgainFew), Tell: most.Of(repo, limits.AgainTell), Stop: most.Of(repo, limits.AgainStop), Last: ledger.OnceOf(is.State, sprints.Flow, sprints.All, now), is: is.State}
+		once.Once, once.since = is.OnceLately(now)
+		once.Whole = once.since.IsZero()
+		if s.Rounds != nil && !past {
+			once.Shut = s.Rounds.Shut(n.repo)
+		}
+		n.Once, n.looks = &once, &looksOf{}
+		n.looks.By, n.looks.Days = is.LooksLately(now)
+	}
 	end := s.Scribe.EndOf(repo, is, plans, now)
 	if at := is.Course.At(now); at >= 0 {
 		l := is.Course.Moments[at].Lines
@@ -270,7 +318,7 @@ func (s *Server) numbersOf(ctx context.Context, name string, agents []anAgent, s
 	}
 	if !past { // those of a day that is over stand in the course
 		for _, axis := range s.Scribe.Scores(repo, is, now).Now {
-			n.Scores = append(n.Scores, aScore{axis.Axis, axis.Score})
+			n.Scores = append(n.Scores, aScore{axis.Axis, axis.Score, axis.Of()})
 		}
 	}
 	return n
@@ -290,6 +338,7 @@ func (s *Server) endsWhen(ctx context.Context, repo string, is board.Known, now 
 func (a *numbers) sum(now time.Time) {
 	together := numbersOf{Unit: "points", Moved: map[string]ledger.Moved{}}
 	var took [][]ledger.Took
+	var looks [][]ledger.Looks
 	var with []*numbersOf
 	seen := map[string]bool{}
 	for i := range a.Projects {
@@ -299,6 +348,16 @@ func (a *numbers) sum(now time.Time) {
 		}
 		seen[p.repo] = true
 		took = append(took, p.took)
+		if p.Once != nil {
+			if a.Once == nil {
+				a.Once = &ledger.Once{}
+			}
+			*a.Once = a.Once.Plus(p.Once.Once)
+		}
+		if p.looks != nil {
+			looks = append(looks, p.looks.By)
+			a.Looks = &looksOf{Days: p.looks.Days, By: ledger.LooksTogether(looks...)}
+		}
 		a.Price.Tokens, a.Price.Points, a.Price.Used = a.Price.Tokens+p.Price.Tokens, a.Price.Points+p.Price.Points, a.Price.Used+p.Price.Used
 		switch {
 		case p.Tickets[1] == 0:
@@ -397,6 +456,17 @@ func (s *Server) inOne(ctx context.Context, a *numbers, now time.Time) {
 	if is, err := s.Scribe.Known(ctx, p.repo, false, now); err == nil {
 		for _, i := range is.Issues {
 			named[i.Number] = homeTicket{i.Number, i.Title, i.URL}
+		}
+	}
+	if p.Once != nil {
+		list := p.Once.is.Dearest(p.Once.since, now)
+		p.Once.Many = len(list)
+		for _, one := range list[:min(len(list), mostAgain)] {
+			ticket, known := named[one.Ticket]
+			if !known {
+				ticket = homeTicket{Number: one.Ticket}
+			}
+			p.Once.List = append(p.Once.List, doneAgain{ticket, one})
 		}
 	}
 	at := map[int]int{}

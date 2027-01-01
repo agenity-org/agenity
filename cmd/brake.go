@@ -15,11 +15,12 @@ import (
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // brakeDesk asks the person what becomes of a ticket that goes round in circles, or that has used far more than usual
-// (docs/adr/0070), and tells whoever leads what they have said.
+// (docs/adr/0070), and tells whoever leads what they have said. It also says where nothing new begins (docs/adr/0081).
 type brakeDesk struct {
 	rt   *runtime.Runtime
 	tell func(agent, text string) error
@@ -43,10 +44,13 @@ type aBrake struct {
 func keepsBrakes(rt *runtime.Runtime, tell func(agent, text string) error, scribe *board.Scribe, rounds *delivery.Rounds) {
 	d := brakeDesk{rt, tell}
 	goesOn := func(context.Context, string, string, string, bool, string, string) error { return delivery.ErrGoes }
+	opens := func(string, string, string) error { return delivery.ErrOpen }
 	if rounds != nil {
-		goesOn = rounds.GoesOn
+		goesOn, opens = rounds.GoesOn, rounds.Opens
+		rounds.Work = scribe
 	}
 	rt.WhenSaid("brake", d.said(goesOn))
+	rt.WhenSaid("anew", d.saidOfPlace(opens))
 	scribe.OnCostly(d.costly)
 }
 
@@ -86,7 +90,7 @@ func (d brakeDesk) Stops(is delivery.Halted) {
 	}
 	d.asks("circle", aBrake{is.Repo, is.Of, is.Agent}, foryou.Item{
 		Title: capitalised(calledHere(is.Of)) + " goes round in circles",
-		Text:  fmt.Sprintf("%d checks in a row were red, the last one at %s. Nothing more is checked for it until you say how it goes on. With yes it gets two more.", is.Reds, last.Step),
+		Text:  fmt.Sprintf("%d checks in a row were red, the last one at %s. Nothing more is checked for it until you say how it goes on. With yes it gets %d more.", is.Reds, last.Step, is.More),
 		Facts: facts,
 	})
 }
@@ -94,23 +98,84 @@ func (d brakeDesk) Stops(is delivery.Halted) {
 // Goes is delivery.Desk.
 func (d brakeDesk) Goes(repo, of, why string) { d.rt.TakesBack(brakeKey("circle", repo, of), why) }
 
+// The answers about a place where nothing new begins. The first one opens it.
+const (
+	beginThere = "Let new work begin there"
+	anewFirst  = "Build it anew first"
+)
+
+// aPlace is what comes back with the answer.
+type aPlace struct {
+	Repo  string `json:"repo"`
+	Place string `json:"place"`
+	Anew  int    `json:"anew"`
+	Agent string `json:"agent"`
+}
+
+// Shuts is delivery.Desk.
+func (d brakeDesk) Shuts(is delivery.Shut) {
+	exactly, err := json.Marshal(aPlace{is.Repo, is.Place, is.Anew, is.Lead})
+	if err != nil {
+		return
+	}
+	var by []string
+	for _, n := range is.By {
+		by = append(by, fmt.Sprintf("#%d", n))
+	}
+	d.rt.Puts(foryou.Item{
+		Kind: foryou.Approval, Team: planDesk{d.rt}.projectAt(is.Repo), Repo: is.Repo, Key: brakeKey("anew", is.Repo, is.Place), Does: "anew", Exactly: exactly, Ticket: is.Anew,
+		Title: "Nothing new begins at " + is.Place,
+		Text: fmt.Sprintf("%d of 100 tokens there went into work that was done again. Ticket #%d builds it anew, and when that is proven new tickets begin there by themselves. What has begun goes on. "+
+			"You can also let new work begin there now. Later you do that by putting ticket #%d aside.", is.Share, is.Anew, is.Anew),
+		Facts:   []foryou.Fact{{Name: "Done again at", Text: strings.Join(by, ", ")}},
+		Choices: []string{beginThere, anewFirst},
+	})
+}
+
+// Opens is delivery.Desk.
+func (d brakeDesk) Opens(repo, place, why string) { d.rt.TakesBack(brakeKey("anew", repo, place), why) }
+
+func (d brakeDesk) saidOfPlace(opens func(repo, place, why string) error) runtime.AfterAnswer {
+	return func(_ context.Context, i foryou.Item) error {
+		var p aPlace
+		if err := json.Unmarshal(i.Exactly, &p); err != nil {
+			return fmt.Errorf("nobody can tell which place that is: %w", err)
+		}
+		_, words, _ := strings.Cut(i.Said, "\n") // after the choice
+		if i.Agreed() {
+			why := "the person lets it go on"
+			if words != "" {
+				why += " (“" + strings.TrimSpace(words) + "”)"
+			}
+			if err := opens(p.Repo, p.Place, why); !errors.Is(err, delivery.ErrOpen) {
+				return err
+			}
+			return nil // somebody was faster
+		}
+		if words == "" || p.Agent == "" { // it stays as it is, and whoever leads knows that already
+			return nil
+		}
+		return d.tell(p.Agent, fmt.Sprintf("The person wants %s built anew before anything new begins there, and says to ticket #%d: %s", p.Place, p.Anew, words))
+	}
+}
+
 // costly hears of a ticket that has used far more than usual. Nothing is stopped for that.
 func (d brakeDesk) costly(repo string, is ledger.Costly) {
 	of := strconv.Itoa(is.Number)
 	agent := cmp.Or(d.rt.TicketHolders(repo)[is.Number], is.Who)
 	used := fmt.Sprintf("has used %s, %s as many as a proven ticket of %s usually does here (%s). %s of that went into repairing what had come back, and %s were read again.",
 		tokens(is.Used), times(is.Used, is.Usual), points(is.Points), number(is.Usual), capitalised(number(is.Repairing)), number(is.Again))
-	if slices.Contains(is.Steps, ledger.TimesLead) && agent != "" {
+	if is.Hears(ledger.ToLead) && agent != "" {
 		text := fmt.Sprintf("Ticket #%s %s Nothing was stopped. Look why before it goes on, and choose:"+
 			"\n- Cut it smaller: write the pieces with agenity.write_ticket, each with a branch of its own, and take this one away with dropped."+
 			"\n- Give it to another agent, or to one with another model (agenity.spawn): agenity.write_ticket with number %s and agent."+
 			"\n- Let it go on, when it is nearly there: then you do nothing."+
-			"\nYou hear this once. At %d times the person decides.", of, used, of, ledger.TimesPerson)
+			"\nYou hear this once. At %d times the person decides.", of, used, of, d.rt.LimitAt(repo, limits.CostlyPerson))
 		if err := d.tell(d.leadOf(agent), text); err != nil {
 			fmt.Fprintf(os.Stderr, "ledger: nobody hears what ticket #%s of %s has used: %v\n", of, repo, err)
 		}
 	}
-	if slices.Contains(is.Steps, ledger.TimesPerson) {
+	if is.Hears(ledger.ToPerson) {
 		d.asks("costly", aBrake{repo, of, agent}, foryou.Item{
 			Title: "Ticket #" + of + " uses far more than usual",
 			Text:  "It " + used + " It goes on while you decide.",

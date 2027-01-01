@@ -45,6 +45,7 @@ export default {
   folder: 'another project in a folder of its own',
   moreFiles: (n) => `And ${count(n, 'more file', 'more files')} that this list leaves out.`,
   allHere: (n) => (n === 1 ? 'The file in this folder' : `All ${n} files in this folder`),
+  showAll: (n) => `Show all ${n} files`,
   moreHere: (n) => `And ${count(n, 'more file', 'more files')} that this list leaves out. “Download all” has them.`,
 
   // The saved versions

@@ -109,7 +109,7 @@
 {:else if !one}
   {#if live.known}<div class="all"><Empty title={f.gone(called || name)}>{f.goneWhy}{#snippet action()}<Button href={to('agents', 'terminal')}>{t.tiles}</Button>{/snippet}</Empty></div>{/if}
 {:else if view === 'files'}
-  <div class="files"><WsChanges agent={name} running={!one.exited && one.live !== false} sessions={live.shown} onpick={(n) => go(to('agents', here.tab, n))} /></div>
+  <div class="files"><WsChanges plain agent={name} running={!one.exited && one.live !== false} sessions={live.shown} onpick={(n) => go(to('agents', here.tab, n))} /></div>
 {:else}
   <div class="large">
     {#snippet begins()}{@render head({ name: called, under: its ? f.knowsAll : [ticketOf(one), now.says, placeOf(one)].filter(Boolean).join(' · '), now })}{/snippet}
@@ -153,6 +153,5 @@
   .tries { flex: 0 0 auto; padding: 0 var(--side); }
   .tries:has(:global(li)) { padding-block: var(--s2); }
   .about { max-width: 40rem; }
-  .files { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: min(36rem, 70vh); border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
-  .files > :global(*) { flex: 1; min-height: 0; }
+  .files { width: 100%; }
 </style>

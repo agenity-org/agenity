@@ -1,4 +1,5 @@
 // The Git accounts of a person and the repositories that they see.
+import { leaves } from './here.svelte.js';
 import { ask, stepOfAddress } from './setup.js';
 import { isHere } from './work.svelte.js';
 import words from '../words/works.js';
@@ -25,6 +26,7 @@ export async function repositoriesOf(account) {
  */
 export async function signInAt(server) {
   const { address } = await ask('/git-accounts/sign-in', 'POST', { server, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
+  leaves();
   location.assign(address);
 }
 /**
@@ -36,6 +38,7 @@ export async function appAt(server, organization) {
   const form = Object.assign(document.createElement('form'), { method: 'post', action, hidden: true });
   form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'manifest', value: manifest }));
   document.body.append(form);
+  leaves();
   form.submit();
   form.remove();
 }
@@ -65,10 +68,12 @@ export function choiceOf(address, recent, accounts) {
   const on = there.find((a) => a.login?.toLowerCase() === owner) || there[0];
   return on ? { account: on.id, on: on.name, full_name, name: full_name.split('/').at(-1), clone_url: address } : null;
 }
+/** Where the code of this agent is, '' for one without a repository. */
+export const codeOf = (s) => s?.repo_url || s?.github_url || '';
 /** The agents that work on this repository already, on whatever account they reach it. A repository of the built-in Git server that
     was made for its lead has only a name here. */
 export const agentsOn = (project, sessions) => (!project || project.create ? [] : sessions.filter((s) => {
-  const at = s.repo_url || s.github_url;
+  const at = codeOf(s);
   if (!at || s.external || ['next', 'before'].includes(s.shift)) return false; // one that takes over, or has given over, is not asked for more
   return project.account === EMBEDDED && isHere(at) ? pathOf(at).split('/').at(-1) === project.name : !!project.clone_url && sameAddress(at, project.clone_url);
 }));

@@ -5,6 +5,7 @@
 
     project, number, agent   whose ticket, see lib/ticket.svelte.js
     title                    what whoever opened it knows already
+    step                     the step of its way that the address names, '' for none
     onclose
 -->
 <script>
@@ -20,11 +21,12 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import Words from '../chat/Words.svelte';
-  import Tries from '../Tries.svelte';
+  import Again from './Again.svelte';
   import Poker from './Poker.svelte';
   import Proof from './Proof.svelte';
+  import Way from './Way.svelte';
   import StepRuns from '../project/StepRuns.svelte';
-  import { askSheet, followSheet, intoEpic, nameOf, put, sheetAt, sheetOf, size, wayOf } from '../../lib/board.svelte.js';
+  import { askSheet, followSheet, intoEpic, nameOf, put, sheetAt, sheetOf, size } from '../../lib/board.svelte.js';
   import { calledOf, page } from '../../lib/chats.svelte.js';
   import { followCrew, triesAt } from '../../lib/crew.svelte.js';
   import { to } from '../../lib/here.svelte.js';
@@ -38,7 +40,7 @@
   import w from '../../words/board.js';
   import { long } from '../../words/state.js';
 
-  let { project, number, agent = '', title = '', onclose = () => {} } = $props();
+  let { project, number, agent = '', title = '', step = '', onclose = () => {} } = $props();
 
   const path = $derived(sheetAt({ project, number, agent }));
   $effect(() => followSheet(path));
@@ -47,15 +49,12 @@
   const model = (id) => sheet.models?.[id] ?? id ?? '';
   const by = (b) => w.by({ ...b, agent: calledOf(b.agent) }, model(b.model), sheet.several);
 
-  const way = $derived(sheet ? wayOf(sheet) : []);
   let ran = $state([]); // the steps with a key that an agent asked for in this ticket
   const stepsOf = $derived(sheet && !isPast() ? sheet.repo : '');
   async function readRuns(repo) {
     try { ran = (await ask(`/steps?repo=${encodeURIComponent(repo)}`)).runs.filter((r) => r.ticket === number); } catch { ran = []; } // the project says why
   }
   $effect(() => { if (stepsOf) readRuns(stepsOf); else ran = []; });
-  const here = $derived(card?.column === 'proven' ? way.length - 1 : way.findIndex((s) => s.now));
-  const next = $derived(here >= 0 ? way[here + 1]?.step : undefined);
   const of = $derived(sheet || project !== 'default' ? nameOf(sheet?.repo ?? '', project) : '');
   const mine = $derived(sheet?.asked?.to === 'person' && !card.waits_for);
   const last = $derived.by(() => {
@@ -168,6 +167,7 @@
     {#if card.held?.test || card.held?.no_test}<p class="gap-top" data-testid="ticket-test">{card.held.test ? w.testFirst(calledOf(card.held.test)) : w.noTest}</p>{/if}
     {#if card.elsewhere?.length}<p class="gap-top" data-testid="ticket-waits"><b>{w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))))}</b> <Button quiet href={to('waits')}>{w.whoWaits}</Button></p>{/if}
     {#if sheet.waited >= 60}<p class="soft">{w.waitedElsewhere(long(sheet.waited * 1000))}</p>{/if}
+    {#if sheet.again || card.held?.place}<Again is={sheet.again} waits={card.held} {project} {agent} />{/if}
     {#if mine}
       <div class="ask"><Card ask title={w.asked} data-testid="ticket-ask">{w.askedBy(calledOf(sheet.asked.by.agent))}{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}</Card></div>
     {:else if sheet.asked}<p class="gap-top">{w.asksOther(calledOf(card.waits_for || sheet.asked.to), calledOf(sheet.asked.by.agent))}</p>{#if sheet.asked.words}<Words text={sheet.asked.words} by={sheet.asked.by.agent} />{/if}{/if}
@@ -175,13 +175,8 @@
     {#if sheet.counts && (card.column === 'built' || mine)}<p class="gap-top" data-testid="ticket-counts">{sheet.counts}</p>{/if}
 
     <h3>{w.way}</h3>
-    <div class="way" style:--many={way.length} aria-hidden="true">
-      {#each way as s (s.step)}<i class:seen={s.seen} class:now={s.now} title={w.step(s.step)}></i>{/each}
-      <!-- The name begins under its part, or before it where there is too little room. -->
-      {#if here >= 0}<p style:--here={here}><b>{way[here].now ? w.isAt(way[here].step) : w.step('proven')}</b>{#if next}<span class="soft">{w.then(next)}</span>{/if}</p>{/if}
-    </div>
-    <p class="heard">{w.wayHeard(way.filter((s) => s.seen).map((s) => w.step(s.step)), way[here]?.now && w.isAt(way[here].step), next && w.step(next))}</p>
-    <p>{w.stands(card, last, calledOf(card.agent), sheet.steps.includes('read'))}</p>
+    <p>{w.stands(card, last, calledOf(card.agent), sheet.steps.includes('read') && !card.passed?.includes('read') && !['spared', 'passed', 'failed'].includes(card.now?.read))}</p>
+    <Way {sheet} {step} {by} tries={isPast() ? [] : triesAt(project, number)} may={orders && !isPast()} onchange={() => askSheet(path)} />
     <details>
       <summary>{w.steps}</summary>
       <ol>{#each sheet.way as m, i (i)}<li><time datetime={m.at}>{at(m.at)}</time><span>{w.mark(m)}{#if by(m.by)}<span class="soft">, {by(m.by)}</span>{/if}</span></li>{/each}</ol>
@@ -201,9 +196,8 @@
 
     <h3>{w.work}</h3>
     {#if hands.length}
-      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you(sheet.several) : calledOf(h.agent)} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent))}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
+      <Rows>{#each hands as h, i (i)}<Row title={h.person ? w.you(sheet.several) : calledOf(h.agent)} more={w.hand(h, model(h.model), card.column === 'work' && !card.handed && card.agent === h.agent && i === hands.findLastIndex((o) => o.agent === h.agent), sheet.roles?.[h.role])}>{#if h.uses?.length > 1}<p class="soft">{w.uses(h.uses)}</p>{/if}</Row>{/each}</Rows>
     {:else}<p class="soft">{['ready', 'wishes', 'parked'].includes(card.column) ? w.noHands : w.noHandsThen}</p>{/if}
-    {#if !isPast()}<Tries tries={triesAt(project, number)} whose />{/if}
 
     {#if sheet.pulls.length || sheet.no_pulls}
       <h3>{w.pulls}</h3>
@@ -243,14 +237,6 @@
   .gap { margin-bottom: var(--s3); }
   .is { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-bottom: var(--s3); }
   .gap-top, .ask { margin-top: var(--s3); }
-  .way { display: grid; grid-template-columns: repeat(var(--many), 1fr); gap: 4px 3px; margin: var(--s2) 0 var(--s1); }
-  .way p { grid-area: 2 / 1 / auto / -1; display: flex; align-items: baseline; white-space: nowrap; }
-  .way p::before { content: ''; flex: 0 1 calc(100% * var(--here) / var(--many)); }
-  .way .soft { margin-inline-start: var(--s2); }
-  /* What nobody saw stays empty, with a border that can be seen; where it is now is on the sun, with one too. */
-  .way i { grid-row: 1; height: 14px; box-shadow: inset 0 0 0 1px var(--edge); }
-  .way .seen { background: var(--ink); box-shadow: none; }
-  .way .now { background: var(--sun); box-shadow: inset 0 0 0 var(--size-stroke) var(--ink); }
   details { margin-top: var(--s1); }
   summary { display: flex; align-items: center; min-height: var(--size-tap); cursor: pointer; font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: 3px; }
   .long summary { font-weight: inherit; }

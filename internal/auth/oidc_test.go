@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,16 @@ func TestATokenOfTheCompanySaysWhoSomebodyIs(t *testing.T) {
 	} {
 		if _, err := p.Validate(t.Context(), first.Sign(t, map[string]any{"typ": nil}, issuer.Says("ada", claims))); err != nil {
 			t.Errorf("%s: %v", what, err)
+		}
+	}
+	// Its groups are a list of names, or one name. Whatever else stands there names none.
+	for _, c := range []struct {
+		says any
+		want []string
+	}{{[]string{"/eng", "/all"}, []string{"/eng", "/all"}}, {"eng", []string{"eng"}}, {nil, nil}, {[]any{"/eng", 1}, nil}, {map[string]any{"eng": true}, nil}, {true, nil}} {
+		is, err := p.Validate(t.Context(), first.Sign(t, nil, issuer.Says("ada", map[string]any{"groups": c.says, "roles": []string{"admin"}})))
+		if err != nil || !slices.Equal(is.Groups, c.want) {
+			t.Errorf("groups %v: %+v, %v", c.says, is, err)
 		}
 	}
 	// An address that the issuer has not checked is not theirs, whatever it says instead of true.

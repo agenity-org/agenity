@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/drive"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
@@ -31,7 +32,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// Agents that run on another computer: in a Pod of their own, or in a container on ioGrid.
+// Agents that run on another computer: in a Pod of their own, or in a container at a place of a connector.
 //
 // Such an agent is an order to a place (internal/places). Its container calls home over one
 // line (internal/line), and over that line it gets all that it has: its terminal, its briefing,
@@ -210,6 +211,14 @@ func (r *Runtime) RunElsewhere(host *line.Host, all map[string]FarPlace) {
 	}
 }
 
+// PlacesElsewhere names the places anew, after a person has added or taken away one. An agent that
+// runs in one that is gone goes on there, and what ends it knows the way.
+func (r *Runtime) PlacesElsewhere(all map[string]FarPlace) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.far.places = all
+}
+
 // knowsAllLocked says whether a container that belongs to no agent here belongs to nobody. It can be
 // that of an agent when the agents could not be read, or one of them. Whoever does not know that turns
 // no container away and stops none: it would end with all that was not pushed.
@@ -369,7 +378,7 @@ func (p FarPlace) offers(ctx context.Context, o places.Order) error {
 	return nil
 }
 
-// sentence makes one of an error. A first word like ioGrid stays as it is.
+// sentence makes one of an error. A first word such as iPhone stays as it is.
 func sentence(err error) string {
 	text := strings.TrimSuffix(err.Error(), ".") + "."
 	if word, _, _ := strings.Cut(text, " "); word == strings.ToLower(word) {
@@ -1239,7 +1248,7 @@ func (r *Runtime) loses(run *farRun, why string, memory bool) (back bool) {
 // onTrial. The caller holds mu.
 func (r *Runtime) lostLocked(run *farRun, why string, memory bool) *lost {
 	d := run.agent
-	back := run.place.Brought && !run.place.Stranger && r.comeBack && !r.stopping && r.desired[d.id] == d && !d.stopped && !d.onTrial() && d.attempts < maxAttempts
+	back := run.place.Brought && !run.place.Stranger && r.comeBack && !r.stopping && r.desired[d.id] == d && !d.stopped && !d.onTrial() && d.attempts < r.Limit("", limits.Starts)
 	return &lost{why: why, memory: memory, back: back}
 }
 

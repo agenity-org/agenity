@@ -12,9 +12,9 @@ export function newsOfArtifacts() { news += 1; }
 export const LEVELS = { mine: 'me', project: 'project', organization: 'org' };
 export const levelOf = (a) => Object.keys(LEVELS).find((l) => LEVELS[l] === a.level) || 'project';
 /** What each level has today. The first one is where another level leads that has no such part. */
-export const PARTS = { mine: ['artifacts', 'memory'], project: ['artifacts', 'files', 'memory', 'relations', 'sources', 'code'], organization: ['artifacts'] };
-/** Whose memory it is without a word in the address: the person's own. All else is of the project. */
-export const usual = (part) => (part === 'memory' ? 'mine' : 'project');
+export const PARTS = { mine: ['artifacts', 'memory', 'loose'], project: ['artifacts', 'files', 'memory', 'relations', 'sources', 'code'], organization: ['artifacts'] };
+/** Whose it is without a word in the address: memory, and what has no project, is the person's own. All else is of the project. */
+export const usual = (part) => (['memory', 'loose'].includes(part) ? 'mine' : 'project');
 
 const text = (asked) => new URLSearchParams(Object.entries(asked).filter(([, v]) => v)).toString();
 export const list = (asked) => `/artifacts?${text(asked)}`;

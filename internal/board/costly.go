@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // OnCostly says who hears it, once for each ticket and step, when a ticket has used far more tokens than one of its size usually
@@ -68,11 +69,12 @@ func (s *Scribe) weighed(project string, k *kept, hears func(string, ledger.Cost
 		return err
 	}
 	stands := s.standing(project)
-	for _, is := range ledger.CostlyOnes(stands.events, stands.tickets, of...) {
+	who := []ledger.Dear{{To: ledger.ToLead, Times: s.Limits.Of(project, limits.CostlyLead)}, {To: ledger.ToPerson, Times: s.Limits.Of(project, limits.CostlyPerson)}}
+	for _, is := range ledger.CostlyOnes(stands.events, stands.tickets, who, of...) {
 		var steps []ledger.Event
 		for _, step := range is.Steps {
-			steps = append(steps, ledger.Event{ID: ledger.ServerID(project, "costly", is.Number, step), At: time.Now(), Project: project, From: ledger.Own, Kind: ledger.TicketCostly,
-				Data: ledger.Data{Nr: int64(is.Number), Times: step}})
+			steps = append(steps, ledger.Event{ID: ledger.ServerID(project, "costly", is.Number, step.To), At: time.Now(), Project: project, From: ledger.Own, Kind: ledger.TicketCostly,
+				Data: ledger.Data{Nr: int64(is.Number), Times: step.Times, To: step.To}})
 		}
 		if err := s.log.Append(ctx, steps...); err != nil {
 			return err

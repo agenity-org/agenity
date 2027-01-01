@@ -6,11 +6,11 @@ const at = (time) => day.format(new Date(time));
 
 export default {
   title: 'Steps with a key',
-  lede: 'What needs a key: a release, a version on a server. An agent asks for it and never sees the key. It runs in a box of its own.',
+  rules: 'Keys and who may ask',
+  toRead: (n) => `${amount(n, 'step is', 'steps are')} proposed. Read ${n === 1 ? 'it' : 'them'} under Rules, Keys.`,
   what: 'the steps',
   notShown: 'The steps could not be shown',
   none: 'There is none yet.',
-  add: 'Add a step',
   addWhat: 'What shall it do?',
   own: 'Something else',
   ownSays: 'With a program of your own',
@@ -28,9 +28,9 @@ export default {
   dropSure: (name) => `Take the step ${name} away? What it did stays, and its log too.`,
   keepIt: 'Keep it',
   who: { ask: 'Asks you each time.', never: 'Only you can run it.' },
-  asksAgain: 'Ask me each time again',
-  onlyMe: 'Let no agent ask',
-  mayAsk: 'Let agents ask',
+  stillAsk: 'Ask me each time',
+  /** A yes from now on: for what, how often and when. */
+  within: (s) => `${Object.keys(s.choices || {}).length ? `for ${Object.entries(s.choices).map(([name, is]) => (/^\d+$/.test(is) ? `${name} ${is}` : is)).join(', ')}, ` : ''}up to ${amount(s.a_day, 'time', 'times')} a day${s.from === s.to ? '' : `, ${s.from}:00 to ${s.to}:00`}`,
   standing: (s) => `By itself${Object.keys(s.choices || {}).length ? ` for ${Object.entries(s.choices).map(([name, is]) => (/^\d+$/.test(is) ? `${name} ${is}` : is)).join(', ')}` : ''}, up to ${amount(s.a_day, 'time', 'times')} a day${s.from === s.to ? '' : `, from ${s.from}:00 to ${s.to}:00`}, since ${at(s.since.wall)}.`,
   nobodys: 'Nobody answers for this step, because Agenity does not know who has accepted it as it is now. Open it with Change, read it, and accept it once more.',
   replaces: (name) => `It replaces the step ${name}.`,

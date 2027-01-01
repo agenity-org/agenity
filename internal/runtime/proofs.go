@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/rules"
 )
 
@@ -165,7 +166,9 @@ func (r *Runtime) NotBuilders(teams []string, repo string, who []ledger.By) (nam
 // ─── somebody is always asked (docs/adr/0057) ────────────────────
 
 // letsPass is how long whoever has to ask about a ticket, or to look at it, can do nothing before Agenity goes on without them.
-const letsPass = 10 * time.Minute
+func (r *Runtime) letsPass(d *desired) time.Duration {
+	return r.limits().Long(d.spec.Team, limits.ProofWaits)
+}
 
 // doesNothingLocked says whether d has done nothing for so long at that moment, or can do nothing now. One that is about to start can. The
 // caller holds mu.
@@ -178,18 +181,18 @@ func (r *Runtime) doesNothingLocked(d *desired, now time.Time) bool {
 		return true
 	default:
 		_, _, _, idle := act.snapshot()
-		return idle+time.Until(now).Seconds() >= letsPass.Seconds()
+		return idle+time.Until(now).Seconds() >= r.letsPass(d).Seconds()
 	}
 }
 
 // cannotLocked says whether d does not run, or cannot go on now. The caller holds mu.
 func (r *Runtime) cannotLocked(d *desired) bool {
-	return d.stopped || d.paused || d.state != stateRuns || d.halt != nil || d.rests != nil || r.spentLocked(d) != nil || r.usedUpLocked(d) != nil
+	return d.stopped || r.pausedLocked(d) || d.state != stateRuns || d.halt != nil || d.rests != nil || r.spentLocked(d) != nil || r.usedUpLocked(d) != nil
 }
 
 // LetPass is who has to ask whether the tickets of a repository work: the one who leads, else one who speaks with the person
 // itself, "" when nobody is there. let says whether its chance is over to ask about this one, see method.Let, and idle whether it
-// has done nothing for ten minutes, in which the ticket has waited too.
+// has done nothing for as long as letsPass says, in which the ticket has waited too.
 func (r *Runtime) LetPass(repo string, number int, since, now time.Time) (who string, let, idle bool) {
 	r.mu.Lock()
 	leads, others := []*desired{}, []*desired{}
@@ -222,7 +225,7 @@ func (r *Runtime) LetPass(repo string, number int, since, now time.Time) (who st
 	slices.SortFunc(all, func(a, b *desired) int {
 		return cmp.Or(rank(a)-rank(b), strings.Compare(a.spec.Name, b.spec.Name))
 	})
-	idle = now.Sub(since) >= letsPass
+	idle = now.Sub(since) >= r.letsPass(all[0])
 	for _, d := range all {
 		let = let || d.method != nil && slices.Contains(d.method.Let, number)
 		idle = idle && r.doesNothingLocked(d, now)
@@ -238,7 +241,7 @@ func (r *Runtime) StillLooks(who ledger.By, since, now time.Time) bool {
 	if who.ID == "" {
 		d = r.wantedLocked(who.Agent)
 	}
-	return d != nil && !d.stopped && d.state != stateOff && (now.Sub(since) < letsPass || !r.doesNothingLocked(d, now))
+	return d != nil && !d.stopped && d.state != stateOff && (now.Sub(since) < r.letsPass(d) || !r.doesNothingLocked(d, now))
 }
 
 // WhoCanLook are the agents that can look now whether a ticket works, in the name of the one who leads: they did not build it and can

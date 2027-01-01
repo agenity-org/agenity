@@ -12,6 +12,7 @@ import (
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/colleague/kagenttest"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
@@ -31,6 +32,8 @@ func (k *kept) Deliver(_ context.Context, _ automations.Automation, r automation
 // An agent of kagent does the run: it gets the words of the ticket, for it cannot look them up, and its answer goes the way
 // that the person has opened. Agenity can end at any moment, and the task is there once.
 func TestARunOnAnAgentOfKagent(t *testing.T) {
+	connectorstest.Brings(t, "version: agenity.org/v1\nkind: connector\nid: crew\nname: Crew\nabout: A made-up provider of agents.\n"+
+		"gives: [{kind: agents, address: \"https://crew.example.com\"}]\nfaults: [{code: KAGENT_SEND_NOT_ACCEPTED, says: Not now., again: true}]\n")
 	k := kagenttest.New(t, func(string) (string, string) { return "", "" })
 	k.Key, k.NotTaken, k.Silent, k.PublicURL = "a-key", 2, 1, "http://kagent-controller.kagent:8083/agents/team/reader"
 	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "a.db"))

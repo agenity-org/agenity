@@ -12,7 +12,7 @@ export default {
   groups: { browser: 'This browser', yours: 'What you have', agents: 'Your agents' },
   places: {
     appearance: 'Appearance', voice: 'Voice', accounts: 'Accounts', phones: 'Phones', people: 'People', clusters: 'Clusters', costs: 'Costs and limits',
-    runtime: 'All agents', roles: 'Roles', skills: 'Skills', rules: 'Project rules', checks: 'Checks', about: 'About',
+    runtime: 'All agents', roles: 'Roles', skills: 'Skills', checks: 'Checks', about: 'About',
   },
 
   appearance: { why: 'It holds in this browser only.' },
@@ -20,23 +20,6 @@ export default {
   accounts: { why: 'Your subscriptions, your Git accounts and the places where agents run.' },
 
   // What holds for all agents
-  runtime: {
-    together: 'Helpers of one lead at the same time, at most',
-    togetherWhy: 'A lead never goes over this number, also not after your yes to its plan.',
-    togetherSaved: 'Saved. It holds from the next start of a helper on.',
-    asks: 'Ask me before bigger work',
-    asksWhy: 'Without it a lead begins at once and tells you its plan and what it has decided. You change that at any time with a word. It asks only when it wants more than you have set: helpers, the money of a day of a source of models, or a sum that you have named. With it, a lead waits for your yes when it needs more than three helpers or more money than it has.',
-    asksOn: 'Saved. A lead asks you before its next plan.',
-    asksOff: 'Saved. The next plan of a lead holds at once.',
-    about: 'What every agent has to know about this place',
-    aboutWhy: 'Every agent reads it, whatever its model is. Never write a password here.',
-    aboutSaved: 'Saved. An agent hears it from its next start on.',
-    aboutExample: 'For example: the test server is staging.example.org. Never write to the production database.',
-    hears: (tools) => `What they hear from this installation${tools?.length ? `, with the tools of ${tools.join(', ')}` : ''}`,
-    house: 'What you wrote for your own Claude Code',
-    houseWhy: 'Only to read here. The agents have instructions of their own.',
-  },
-
   about: {
     why: 'Agenity runs your agents as a team: you say what you want, they share the work, and you stay the one who decides.',
     version: 'Version',
@@ -104,18 +87,6 @@ export default {
     nobodyWorks: 'Nobody works yet.',
     waits: 'the costs',
     failed: 'The costs could not be shown',
-  },
-
-  rules: {
-    none: 'There is no project yet',
-    noneWhy: 'With your first work comes the first project, and its rules stand here.',
-    project: 'Project',
-    of: (project) => `Rules of ${project}`,
-    example: 'Nothing is written yet. For example: write tests first. Ask before you change the prices.',
-    save: 'Save',
-    saving: 'Saving…',
-    undo: 'Undo',
-    saved: 'Saved. The agents of this project read it from now on.',
   },
 
   // The page of a project

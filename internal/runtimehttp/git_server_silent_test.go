@@ -86,7 +86,6 @@ func TestNoPageSaysThatAProjectHasNoneWhileItsServerIsSilent(t *testing.T) {
 		{http.MethodGet, "/teams/shop/progress", nil, 200},
 		{http.MethodGet, "/teams/shop/tickets/1", nil, 503},
 		{http.MethodGet, "/teams/shop/tickets/1?agent=ann", nil, 503},
-		{http.MethodPost, "/teams/shop/flow", map[string]any{"off": true}, 503},
 		{http.MethodGet, "/teams/shop/memory", nil, 503},
 		{http.MethodGet, "/teams/shop/memory/search?q=menu", nil, 503},
 		{http.MethodGet, "/teams/shop/memory/open?id=ticket:1", nil, 503},

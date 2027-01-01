@@ -1,0 +1,40 @@
+version: agenity.org/v1
+kind: connector
+id: anthropic
+name: Anthropic
+about: "The maker of Claude: your subscription, or models that cost per use."
+page: https://www.anthropic.com
+picture: sign.svg
+gives:
+  # Prices are US dollars for a million tokens, read on the maker's page on the day beside them.
+  - kind: models
+    id: claude
+    name: Claude subscription
+    account: claude-oauth
+    form: program
+    models: # the full names: the API refuses short ones such as claude-opus-4
+      - {id: claude-opus-5-6, leads: true}
+      - {id: claude-sonnet-5-6, speaks: true, tried: true}
+      - {id: claude-haiku-5-5, tried: true}
+      - {id: claude-fable-5-2}
+      - {id: claude-opus-4-7}
+      - {id: claude-sonnet-4-6}
+      - {id: claude-haiku-4-5}
+  - kind: models
+    id: anthropic
+    name: Anthropic API
+    account: anthropic-api
+    form: anthropic-messages
+    address: https://api.anthropic.com
+    env: ANTHROPIC_API_KEY
+    models: # 27 December 2026, https://platform.claude.com/docs/en/about-claude/pricing
+      - {id: claude-opus-5-6, leads: true, price: {in: 4, cached: 0.20, out: 20}}
+      - {id: claude-sonnet-5-6, speaks: true, price: {in: 2, cached: 0.10, out: 10}}
+      - {id: claude-haiku-5-5, price: {in: 0.10, cached: 0.01, out: 0.50, long: {over: 100000, in: 0.50, cached: 0.05, out: 2.50}}}
+asks:
+  - id: claude-oauth
+    name: Claude subscription
+    with: program
+  - id: anthropic-api
+    name: Anthropic API
+    get_key: https://console.anthropic.com/settings/keys

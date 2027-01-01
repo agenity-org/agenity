@@ -9,6 +9,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/steps"
 )
 
 // Who may use which tool. This table alone says so: toolCallDirect asks refusal before
@@ -39,6 +40,7 @@ var rights = map[string]right{
 	"try":           {also: inATeam},
 	"step":          {also: mayAskForStep}, // it only asks: who says yes is in internal/steps
 	"change_checks": {also: inATeam},
+	"read_change":   {also: inATeam}, // only who was asked, see internal/delivery
 	"merge":         {also: mayMerge},
 	"sprint":        {also: maySprint},
 	"ask":           {also: inATeam}, // the tool itself knows who speaks for the project
@@ -66,6 +68,7 @@ var rights = map[string]right{
 	"projects": {}, "pass_on": {}, "new_project": {}, "connect": {}, // only Agenity itself, see notItsTool
 	"report":             {}, // only an agent that is there for one task, see notItsTool
 	"propose_automation": {also: inATeam},
+	"propose_connector":  {also: inATeam},
 }
 
 var (
@@ -212,7 +215,7 @@ func (s *Server) whoPassesOn(me runtime.Standing) string {
 	return "What the other one has to know, tell the person with agenity.send_to_session to \"operator\": they pass it on"
 }
 
-// mayMerge and mayAskForStep follow who does what in the project (docs/adr/0075).
+// mayMerge and mayAskForStep follow who does what in the project (docs/adr/0075). For one step a person can have said otherwise (0080).
 func mayMerge(s *Server, me runtime.Standing, a asked) no {
 	if not := inATeam(s, me, a); not.why != "" {
 		return not
@@ -223,6 +226,16 @@ func mayMerge(s *Server, me runtime.Standing, a asked) no {
 func mayAskForStep(s *Server, me runtime.Standing, a asked) no {
 	if not := inATeam(s, me, a); not.why != "" || a.Name == "" { // to look what there is, or to propose one, is free
 		return not
+	}
+	var step steps.Step
+	if s.Steps != nil {
+		step, _ = s.Steps.One(runtime.RepoAddress(s.rt.TicketRepo(me)), a.Name)
+	}
+	switch {
+	case step.Starts == steps.ByEvery || step.Starts == steps.ByLead && me.Leads():
+		return no{}
+	case step.Starts == steps.ByLead:
+		return no{why: "a person has set that only whoever leads the project asks for this step. Say there what is ready"}
 	}
 	return notYours(s, me, rules.PutLive, "putting something live")
 }

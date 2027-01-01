@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { bar, tells } from './page';
+import { asksForCode, bar, tells } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -50,8 +50,6 @@ for (const [size, theme] of [[{ width: 1360, height: 900 }, 'light'], [{ width: 
     await page.setViewportSize(size);
     const look = async (what: string) => { await page.waitForTimeout(150); await page.screenshot({ path: info.outputPath(`github-${what}-${size.width}-${theme}.png`) }); };
     await open(page, theme);
-    await git(page).getByRole('button', { name: 'Add a Git account' }).click();
-    await git(page).getByRole('button', { name: 'GitHub' }).click();
     await expect(git(page).getByRole('button', { name: 'With a few clicks' })).toHaveAttribute('aria-pressed', 'true');
     await expect(git(page).getByLabel('Token', { exact: true })).toHaveCount(0);
     await fits(page);
@@ -76,7 +74,7 @@ for (const [size, theme] of [[{ width: 1360, height: 900 }, 'light'], [{ width: 
     await page.getByRole('link', { name: 'Create' }).click();
     await expect(row(page)).toBeVisible();
     await expect(git(page).getByRole('status')).toHaveText('GitHub is connected.');
-    await expect(page).toHaveURL(api.url + '/app/#/connectors');
+    await expect(page).toHaveURL(api.url + '/app/#/connectors/github');
     await expect(row(page)).toContainText('Agenity may work in 2 repositories of acme.');
     await expect(row(page).getByRole('list', { name: 'Repositories of acme' }).getByRole('listitem').filter({ hasText: 'acme/shop' })).toContainText('a project here');
     await expect(row(page).getByRole('link', { name: 'Add or take away at github.com' })).toHaveAttribute('href', app.choose);
@@ -92,8 +90,6 @@ for (const [size, theme] of [[{ width: 1360, height: 900 }, 'light'], [{ width: 
 
 test('GitHub does not answer when the person comes back, and nothing is lost', async ({ page }, info) => {
   await open(page);
-  await git(page).getByRole('button', { name: 'Add a Git account' }).click();
-  await git(page).getByRole('button', { name: 'GitHub' }).click();
   api.appSilent = true;
   api.appNext = { ...app, account };
   await git(page).getByRole('button', { name: 'Go to GitHub' }).click();
@@ -107,8 +103,6 @@ test('GitHub does not answer when the person comes back, and nothing is lost', a
 
 test('an address over http is refused beside the form', async ({ page }) => {
   await open(page);
-  await git(page).getByRole('button', { name: 'Add a Git account' }).click();
-  await git(page).getByRole('button', { name: 'GitHub' }).click();
   await git(page).getByLabel('Address of your server, if it is not github.com').fill('http://git.example.com');
   await git(page).getByRole('button', { name: 'Go to GitHub' }).click();
   await expect(git(page).getByRole('alert')).toContainText('over https://');
@@ -147,14 +141,12 @@ for (const [name, t] of Object.entries(TROUBLES)) {
 
 test('without a container an agent can read the key, and the page says so before GitHub makes one', async ({ page }, info) => {
   await open(page);
-  await git(page).getByRole('button', { name: 'Add a Git account' }).click();
-  await git(page).getByRole('button', { name: 'GitHub' }).click();
   await expect(git(page).getByText('no container of their own')).toHaveCount(0);
   api.beside = true;
   await page.setViewportSize({ width: 390, height: 780 });
   await page.reload();
-  await git(page).getByRole('button', { name: 'Add a Git account' }).click();
-  await git(page).getByRole('button', { name: 'GitHub' }).click();
+  await page.getByTestId('connector-state').waitFor();
+  await asksForCode(page);
   await expect(git(page)).toContainText('each of them can read the files of Agenity, also the key that GitHub makes now');
   await fits(page);
   await git(page).getByRole('button', { name: 'Go to GitHub' }).scrollIntoViewIfNeeded();
@@ -213,7 +205,7 @@ test('a token at GitHub: something better is said once, and what still needs it'
   await page.screenshot({ path: info.outputPath('github-better.png') });
   await git(page).getByRole('button', { name: 'Change over' }).click();
   await expect(git(page).getByRole('button', { name: 'With a few clicks' })).toHaveAttribute('aria-pressed', 'true');
-  await git(page).getByRole('button', { name: 'Close' }).click();
+  await git(page).getByRole('button', { name: 'Cancel' }).click();
   await git(page).getByRole('button', { name: 'Not now' }).click();
   await expect(better).toHaveCount(0);
   await page.reload();

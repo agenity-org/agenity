@@ -30,6 +30,8 @@ type Service struct {
 	Voice   string // of Speak
 	Sound   string // wav or mp3; empty: wav, and mp3 when it does not know that
 	Near    string // for Listen: names that can come up, and what was said just before
+	// Way is how its address is reached, nil for the usual one.
+	Way http.RoundTripper
 }
 
 // The paths of the two calls.
@@ -44,18 +46,23 @@ type Error struct {
 	After  string // its header Retry-After
 	why    string
 
-	noModel bool // the service is there, and says that it has no such model
+	noModel bool  // the service is there, and says that it has no such model
+	because error // nobody answered
 }
 
 func (e *Error) Error() string { return e.why }
+func (e *Error) Unwrap() error { return e.because }
 
 // ErrKey is in the error of Answers when somebody is there who does not take the key.
 var ErrKey = errors.New("does not take the key")
 
-var client = &http.Client{
-	Timeout: 2 * time.Minute,
-	// The key goes to the address of the service and to no other.
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+func (s Service) client() *http.Client {
+	return &http.Client{
+		Timeout:   2 * time.Minute,
+		Transport: s.Way,
+		// The key goes to the address of the service and to no other.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 // call returns only a good answer. What a service says about a call that it refuses can repeat
@@ -69,7 +76,7 @@ func (s Service) call(ctx context.Context, path, kind string, body io.Reader) (*
 	if s.Key != "" {
 		ask.Header.Set("Authorization", "Bearer "+s.Key)
 	}
-	a, err := client.Do(ask)
+	a, err := s.client().Do(ask)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -78,11 +85,11 @@ func (s Service) call(ctx context.Context, path, kind string, body io.Reader) (*
 		if errors.As(err, &u) {
 			err = u.Err
 		}
-		return nil, &Error{why: err.Error()}
+		return nil, &Error{why: err.Error(), because: err}
 	}
 	if a.StatusCode != http.StatusOK {
 		defer a.Body.Close()
-		return nil, &Error{a.StatusCode, a.Header.Get("Retry-After"), "it answers " + a.Status, lacksModel(a)}
+		return nil, &Error{Status: a.StatusCode, After: a.Header.Get("Retry-After"), why: "it answers " + a.Status, noModel: lacksModel(a)}
 	}
 	return a, nil
 }
@@ -102,6 +109,26 @@ func lacksModel(a *http.Response) bool {
 // down because it is told to, prompt can be the order itself: the server of llama.cpp puts it in
 // place of its own, and then the names are the order. So one with any other name gets none.
 var takesNear = regexp.MustCompile(`(?i)whisper|transcribe`)
+
+// Works lets a service say one word and write it down, each of them only where it has a model for that.
+func (s Service) Works(ctx context.Context) error {
+	sound := Silence
+	if s.Speak != "" {
+		said, _, err := s.ReadOut(ctx, "Hello.")
+		if err != nil {
+			return err
+		}
+		defer said.Close()
+		if sound, err = io.ReadAll(io.LimitReader(said, 8<<20)); err != nil {
+			return errors.New("its sound breaks off")
+		}
+	}
+	if s.Listen == "" {
+		return nil
+	}
+	_, err := s.WriteDown(ctx, sound, "")
+	return err
+}
 
 // WriteDown returns the words in a sound (WAV). language is one such as en, or empty.
 func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (string, error) {

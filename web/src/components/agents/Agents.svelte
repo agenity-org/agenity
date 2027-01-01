@@ -29,7 +29,10 @@
   import { aboutOne, offers } from '../../lib/filter.svelte.js';
   import { go, here, sift, stays, to } from '../../lib/here.svelte.js';
   import { live, onAgents } from '../../lib/live.svelte.js';
+  import { pauseOf, pausedSince, pauses } from '../../lib/pause.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
   import { mayIn } from '../../lib/rights.svelte.js';
+  import { flash } from '../../lib/says.svelte.js';
   import { size } from '../../lib/size.svelte.js';
   import { showAgent } from '../../frame/does.svelte.js';
   import Later from '../../frame/Later.svelte';
@@ -71,6 +74,16 @@
   let makes = $state(null); // { kind, of }
   function made(is) { makes = null; const it = is && automations.one(is); if (it) go(to('agents', 'steps', it.id, {})); }
 
+  // ---- the pause of the project ----
+  const paused = $derived(pauseOf(project));
+  let turning = $state(false);
+  async function turnsPause() {
+    const on = !paused;
+    turning = true;
+    try { await pauses(project, on); flash((on ? t.isPaused : t.goesOn)(projectName(project))); } catch (e) { flash(e.message); }
+    turning = false;
+  }
+
   // ---- the list ----
   const KEY = 'ws-agents-list';
   let fold = $state((() => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } })()), opens = $state(false);
@@ -82,11 +95,17 @@
 </script>
 
 {#snippet name()}<button type="button" class="whom" aria-haspopup="dialog" aria-label={t.choose(tab === 'room' ? f.room : called || f.agents)} onclick={() => (opens = true)}><span>{tab === 'room' ? f.room : called || f.agents}</span><Icon name="down" size={20} /></button>{/snippet}
-{#snippet actions()}{#if mayIn(project, 'work.order')}<Button full sign="plus" label={t.new} onclick={() => (makes = { kind: OVER.includes(state) && state !== 'finished' ? state : '' })}>{size.beside ? t.new : t.newShort}</Button>{/if}{/snippet}
+{#snippet says()}{paused ? t.goOn : t.pause}{/snippet}
+{#snippet actions()}
+  {#if mayIn(project, 'work.order')}
+    {#if project && live.teams.some((one) => one.name === project)}<Button sign={paused ? 'begin' : 'pause'} label={(paused ? t.goOnOf : t.pauseOf)(projectName(project))} busy={turning} onclick={turnsPause} data-testid="pause" children={paused || size.rail ? says : undefined} />{/if}
+    <Button full sign="plus" label={t.new} onclick={() => (makes = { kind: OVER.includes(state) && state !== 'finished' ? state : '' })}>{size.beside ? t.new : t.newShort}</Button>
+  {/if}
+{/snippet}
 {#snippet files()}<Later is="work" view="files" name={who.name} session={who.session} />{/snippet}
 {#snippet about()}<Later is="work" view="about" name={who.name} session={who.session} />{/snippet}
 
-<Page title={f.agents} name={size.rail ? undefined : name} {tabs} tab={tab === 'room' ? 'chat' : tab} {actions} fits wide flush data-testid="agents">
+<Page title={f.agents} name={size.rail ? undefined : name} says={paused && size.rail ? pausedSince(paused) : ''} {tabs} tab={tab === 'room' ? 'chat' : tab} {actions} fits wide flush data-testid="agents">
   <div class="agents" class:aside class:folded>
     <div class="middle" data-testid={tab === 'chat' ? 'chat' : undefined}>
       {#if tab === 'room'}<Room only={Number(id) || 0} />
@@ -120,6 +139,6 @@
   .middle > :global(*) { flex: 1; min-height: 0; }
   .scrolls { overflow-y: auto; padding: var(--s4) var(--side) var(--s6); }
   .reads { max-width: 60rem; margin-inline: auto; }
-  .whom { display: inline-flex; align-items: center; gap: var(--s1); max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  .whom { display: inline-flex; align-items: center; gap: var(--s1); min-width: 0; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
   .whom span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

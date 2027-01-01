@@ -57,5 +57,74 @@
         ]
       }
     ]
+  },
+  {
+    "version": 2,
+    "days": 7,
+    "before": 28,
+    "old": 14,
+    "fell": { "by": 10, "within": 7 },
+    "axes": [
+      {
+        "axis": "plan", "enough": 60,
+        "parts": [
+          { "part": "plan.proof", "weight": 30, "zero": 0, "full": 100 },
+          { "part": "plan.size", "weight": 20, "zero": 0, "full": 100 },
+          { "part": "plan.needs", "weight": 15, "zero": 0, "full": 100 },
+          { "part": "plan.age", "weight": 15, "zero": 0, "full": 100 },
+          { "part": "plan.dates", "weight": 20, "zero": 0, "full": 80, "least": 5 }
+        ]
+      },
+      {
+        "axis": "code", "enough": 60,
+        "parts": [
+          { "part": "quality.coverage", "weight": 40, "zero": 20, "full": 80 },
+          { "part": "quality.complex", "weight": 20, "zero": 10, "full": 1 },
+          { "part": "quality.doubled", "weight": 20, "zero": 15, "full": 3 },
+          { "part": "quality.lint", "weight": 20, "zero": 20, "full": 0, "per": 1000 }
+        ]
+      },
+      {
+        "axis": "security", "enough": 100, "hold": 40,
+        "parts": [
+          { "part": "security.known", "weight": 40, "zero": 100, "full": 0, "each": { "critical": 40, "high": 20, "medium": 5, "low": 1, "unrated": 5 }, "holds": "critical" },
+          { "part": "security.secrets", "weight": 30, "zero": 100, "full": 0, "each": { "found": 50 }, "holds": "found" },
+          { "part": "security.code", "weight": 30, "zero": 100, "full": 0, "each": { "critical": 40, "high": 20, "medium": 5, "low": 1, "unrated": 5 }, "holds": "critical" }
+        ]
+      },
+      {
+        "axis": "pace", "enough": 60,
+        "parts": [
+          { "part": "pace.points", "weight": 60, "zero": 0, "full": 133, "least": 3 },
+          { "part": "pace.time", "weight": 40, "zero": 200, "full": 67, "least": 3 }
+        ]
+      },
+      {
+        "axis": "tokens", "enough": 50,
+        "parts": [
+          { "part": "tokens.point", "weight": 50, "zero": 200, "full": 67 },
+          { "part": "tokens.lost", "weight": 25, "zero": 50, "full": 0 },
+          { "part": "tokens.again", "weight": 25, "zero": 50, "full": 90 }
+        ]
+      },
+      {
+        "axis": "proof", "enough": 40,
+        "parts": [
+          { "part": "proof.first", "weight": 40, "zero": 40, "full": 95, "least": 5 },
+          { "part": "proof.back", "weight": 35, "zero": 25, "full": 0, "least": 5 },
+          { "part": "proof.walks", "weight": 25, "zero": 50, "full": 95, "least": 3 }
+        ]
+      },
+      {
+        "axis": "once", "enough": 100,
+        "parts": [
+          { "part": "once.again", "weight": 100, "zero": 100, "full": 0 },
+          { "part": "once.red", "weight": 0, "zero": 100, "full": 0 },
+          { "part": "once.repairs", "weight": 0, "zero": 100, "full": 0 },
+          { "part": "once.read", "weight": 0, "zero": 100, "full": 0 },
+          { "part": "once.tickets", "weight": 0, "zero": 0, "full": 100 }
+        ]
+      }
+    ]
   }
 ]

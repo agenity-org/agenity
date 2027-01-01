@@ -42,12 +42,14 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Conversations with programs | `internal/drive/` | Built, used for OpenCode ([ADR 0041](adr/0041-agenity-talks-with-a-program-and-does-not-read-its-screen.md)). The daemon talks with the program over ACP: nothing is typed, and no screen is read |
 | Terminals | `internal/ptyhost/session/` | Built and used. The daemon holds the terminal of every agent |
 | Registers: programs, sources of models, places, voices, Git servers | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
+| Connectors: the services that Agenity works with, and the adapters of those with a form of their own | `connectors/` (one folder each), `internal/connectors/`, `internal/delivery/adapters.go`, `web/src/components/connectors/` | Built ([ADR 0077](adr/0077-every-service-is-a-connector.md), [how to write one](PLUGINS.md)). Models, voices, places, Git servers and agents of others are used; a sign-in, tools, documents and events can be connected and tried |
 | Setup: subscriptions, Git accounts, places, voice | `web/src/components/setup/`, `internal/runtimehttp/setup.go`, `internal/runtime/setup.go` | Built and used, before the first agent and in the settings |
 | Talking aloud: the choice, the calls to who listens and speaks, and the programs that Agenity starts for itself | `internal/runtime/voice.go`, `internal/speech/`, `internal/runtime/programs.go` | Built ([ADR 0006](adr/0006-voices-to-choose-from.md)). The program of the small voice was tried outside of a container only |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
 | Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
 | People: who they are, the links that let somebody in, their sessions; the check of a company's sign-in; who may call which route | `internal/people/`, `internal/auth/oidc.go`, `internal/runtimehttp/who_asks.go` | Built, tried with a stand-in for the sign-in of a company, not with a real one ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)) |
 | Who is in which project and what they may do there; whose the files and the Git accounts of a project are | `internal/rights/`, `internal/runtimehttp/whose_project.go`, `project_people.go`, `internal/runtime/whose_files.go`, `whose_accounts.go`, `gitea_rights.go` | Built ([ADR 0062](adr/0062-a-project-belongs-to-people.md)) |
+| Users, groups and roles: who has which role, where and until when; the page for it | `internal/rights/`, `internal/people/prepared.go`, `internal/runtimehttp/access*.go`, `web/src/components/users/` | Built, groups of a sign-in tried with a stand-in ([ADR 0076](adr/0076-users-groups-and-roles.md)) |
 | The address where phones and the Agenities of others come straight to this one | `internal/rooms/front.go`, `cmd/direct.go` | Built, tried on one machine ([ADR 0023](adr/0023-phones-come-straight-to-an-agenity-with-an-address.md), [ADR 0024](adr/0024-others-come-straight-to-a-project.md)) |
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
 | Shifts: the agents of a subscription that is nearly used up hand over to those of the next | `internal/runtime/shifts.go`, `shift_when.go`, `shift_meter.go`, `shift_text.go`, `plans.go`, `internal/quota/`, `internal/mcpserver/shifts.go` | Built, tried with the real Claude Code in containers, two made-up subscriptions and a stand-in for Anthropic's servers, not with real subscriptions. The plans of other makers were tested with made-up answers only ([ADR 0010](adr/0010-a-shift-hands-over-by-ticket-and-note.md)) |
@@ -87,6 +89,9 @@ A start comes from the dashboard, from the tool `agenity.spawn`, or from the dae
 `Spawn` in `internal/runtime/runtime.go` checks the names and the folder, picks the Claude account, writes the tool settings (`.mcp.json`),
 the secret files and the briefing (roles, place, peers, skills, canon), makes a credential, starts the program in a new terminal and saves the
 agent.
+
+**Every service comes from a connector** ([ADR 0077](adr/0077-every-service-is-a-connector.md)): a folder in `connectors/`, one that a person has added (`connectors/` in the state
+folder), or one that the installation brings (`/etc/agenity/connectors`). `internal/connectors` reads them and hands their entries to the registers.
 
 **What can be started comes from registers,** not from the code: which programs there are and how each is started, which sources of models
 with which models and prices, which places, which voices, which Git servers the installation brings. A file `*.yaml` in `/etc/agenity/register` (`AGENITY_REGISTER_DIR` names another folder) adds
@@ -162,20 +167,20 @@ it has said a word and written it down. When it ends it is started again, four t
 After another choice it may finish the sentence under way, for a minute at most. Without containers Agenity starts none; an installation
 names the address of a service that it runs itself.
 
-**A voice on a rented graphics card** (`internal/runtime/rented.go`) runs at ioGrid, over its interface for programs: one program for listening
-and one for reading out, because an order there takes no file with settings. Requests go through ioGrid, which wants the key of the person's
-workspace and does not give it to the program. Only computers that ioGrid has checked get it. It costs by the minute, so no program is left
+**A voice on a rented graphics card** (`internal/runtime/rented.go`) runs at a place that a connector brings: one program for listening
+and one for reading out. The adapter of the connector orders them, and says where they answer. Agenity goes only to hosts that the file of the
+connector names, and shows the person's account there, never the program. The connector that comes with Agenity for this is `connectors/iogrid`. It costs by the minute, so no program is left
 behind: Agenity stops it with the choice and at its own end, before each new start, and at the start of the daemon what an earlier one that
 was killed has left. A program is known by its name, `agenity-voice-<id>-<half>-<made up once>`, whose last part
 is in `programs/rented-as`. While the daemon stays away, it goes on.
 
 **A lead** (`internal/runtime/plan.go`) is an agent that got a goal. It has the role of an orchestrator, sees what is there with
 `agenity.choices`, decides what the person left open, and starts up to three helpers. For more it notes a plan with `agenity.propose_plan`, which holds
-at once as far as it stays inside what the person has set: helpers at the same time (settings, All agents), the money of a day of each source
+at once as far as it stays inside what the person has set: helpers at the same time (Rules, Limits), the money of a day of each source
 (`usd_per_day` in the register; for a source without one 20 dollars more than the person knows of), and what they have named for this work. The rest of a plan waits for
 their yes, and the lead works on inside the limits ([ADR 0028](adr/0028-a-lead-decides-and-goes-on.md)). `agenity.plan_answered` notes what the person said to it: a no and a
 smaller number count at once, a yes only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)). With
-`ask_first` in `PUT /api/v1/setup` ("Ask me before bigger work") every plan waits for a yes. Agenity itself puts a plan that waits before the person, as a question like every other
+the limit `ask-first` ("Ask me before bigger work") every plan waits for a yes. Agenity itself puts a plan that waits before the person, as a question like every other
 one (`internal/runtime/plan_asks.go`), and a yes or a no under it counts at once.
 `reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. The lead writes a decision as a line
 "Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
@@ -189,6 +194,11 @@ role.
 **Who does what** ([ADR 0075](adr/0075-a-person-sets-the-rules.md)). `internal/rules` has the table of the kinds of work and the parts that each role has in them, as shipped and as
 persons have set it for all projects or for one (table `rules`). `internal/runtime/raci.go` asks it for the agents of a project with the roles that they carry now; the briefings say it, and
 `MayDo` and `DoersFirst` decide by it. The page is `web/src/components/rules`, its address `internal/runtimehttp/rules.go`, and `.agenity/rules/who-does-what.md` in the repository the copy to read.
+
+**Nothing that steers the work is hard-coded** ([ADR 0080](adr/0080-nothing-that-steers-is-hard-coded.md)). `internal/limits/register.go` has each number, with its unit, its room, what is shipped and what it
+means to loosen it. `internal/texts` has each text that an agent reads before it works (`shipped/*.md`, with marks). What persons have set is in `internal/rules` (`limits.go`, `texts.go`, and `skills.go` for
+skills of their own). Who needs a limit asks for it at the moment at which it counts, through a field of the type `limits.Reads` that `cmd/` fills; nil is as shipped. A new number with a name is a line in the register or in
+`technical.tsv`: `TestEveryNumberHasItsPlace` is red without one, and `TECHNICAL=write go test ./internal/limits -run EveryNumber` writes the second list anew. The pages are `Limits.svelte`, `Texts.svelte` and `Keys.svelte`.
 
 **How far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). The points of a ticket are a label at the Git server (`internal/board/points.go`).
 
@@ -218,6 +228,15 @@ repository of its own (`changes.sh`, "try", `Runtime.HandsIn`), and hands in a p
 (`try_box.go`, `try_lay.sh`), and the command runs as a step of a round does. The box waits for the next try of the same agent, half an hour on a computer and five minutes in a cluster, and nobody else gets it. Only a command that ended by itself has an exit code. What the agent hears stands in
 `try_words.go`. The log gets with the tokens how long boxes worked at a ticket (`box.used`, `Runtime.UsedBox`), and `GET /api/v1/crew` says what runs and waits now (`Rounds.Busy`).
 
+**The Board shows the whole way of a ticket** ([ADR 0082](adr/0082-the-whole-way-of-a-ticket.md)). What has happened is read from the log: `internal/ledger/onway.go` says which of the eight steps a ticket has gone, and `internal/ledger/release.go` which tickets a release has. That
+is a step with a key that ended well (`cmd/releases.go`) or a new tag (`internal/delivery/releases.go`), and `board.Scribe.Released` writes it as `deploy.done`, once for each run or tag. What goes on now is no event: `internal/runtimehttp/way.go` lays the rounds, tries and runs that wait or run over the
+steps of each card, and `Rounds.OnNews` tells the page that it shall ask again.
+
+**What is costly is read a second time** ([ADR 0085](adr/0085-what-is-costly-is-read-a-second-time.md)). Two lists of the project name it: labels of a ticket, and paths of files (`internal/rules/second_reader.go`). When the round of
+such a branch is green, `internal/delivery/second_reader.go` opens a reading for that commit, in `rounds.json` beside the rounds. It asks through the interface `Readers` who can read, and `internal/runtime/second_reader.go` answers: whoever does this by the
+rules, has nothing to do and has not written at the ticket. `agenity.read_change` gives the difference and takes the answer, a person answers with `POST /api/v1/kanban/read`, and `internal/board/reviews.go` reads the word of a person from the pull request.
+Until it is passed the status at the commit waits and `agenity.merge` refuses. What is given back goes to who built it, and counts for the brake.
+
 **No agent weakens its own judge** ([ADR 0049](adr/0049-no-agent-weakens-its-own-judge.md)). A round also compares the files before and after the change (`guard.go`): a test that is gone or switched off (`tests.go` reads Go, TypeScript,
 JavaScript and Python), and a file that decides about the check. Those files are one list, `decide` in `judge.go`. Then the new tests run without the change and with a program that is broken on purpose (`red.go`, `broken.go`), and one that is
 green in all of it was never red. Any of these makes a green round red until somebody who did not write it says yes: `agenity.change_checks` asks and answers, the page answers with `POST /api/v1/rounds/{id}/allow`, and
@@ -243,16 +262,24 @@ Inbox when the likely end leaves the plan by more than the usual spread (`pace.g
 for an earlier moment: what is left of all of it, what moved since the last visit, today and in seven days, the plans, the end, what came in by kind, the sprints, the tokens for a point. The page (`web/src/components/home/HomePage.svelte`, `web/src/lib/numbers.svelte.js`) adds nothing up;
 only the picture itself (`components/state/Burn.svelte`) comes from the course.
 
-**Six scores say how good a project is** ([ADR 0047](adr/0047-scores-are-looked-up-in-the-log.md)). `State.Scores` (`internal/ledger/scores.go`) makes them from the log, for now and for each day of the last eight weeks, by the
+**Seven scores say how good a project is** ([ADR 0047](adr/0047-scores-are-looked-up-in-the-log.md)). `State.Scores` (`internal/ledger/scores.go`) makes them from the log, for now and for each day of the last eight weeks, by the
 rules in `scores.json`: a new version of these is a new entry, and a day keeps the version that held when it ended. What no line has and only the scores need is counted in `marks.go`; what the checks have measured are events
 (`measure.go`, [ADR 0046](adr/0046-each-change-is-looked-through.md)). `board.Scribe.Scores` keeps them for an hour or until there is news, and the course of the team brings them, with only the days that the page does not have. `web/src/lib/scores.js` unpacks them;
 `components/state/Scores.svelte` shows the shape (`Spider.svelte`) and the list, `ScoreSheet.svelte` the page of one (`#/score/<axis>`), and `Fell.svelte` the line on Home. The phone app does not show them yet.
+
+**How much of the work is done in one go** ([ADR 0081](adr/0081-work-that-is-done-in-one-go.md)). The fold (`internal/ledger/again.go`) puts each token of a ticket into one of three parts: done again, checks, for the first time. What was
+done again is what a ticket uses between a red round, or its coming back, and the next green round or its proof, and all of a bug that repairs our own work. `internal/delivery/trace.go` finds that out of git when the bug is in, and the log gets
+only the number of the ticket (`work.traced`). Such a bug brings no points. `internal/delivery/shut.go` looks every two minutes at the projects in which something new was done again: over the first number whoever leads hears it once in a sprint, over the
+second one a place is shut until the ticket that builds it anew is proven, and `agenity.write_ticket` asks at the door. All the numbers of this are limits, and what the lead hears is a text (ADR 0080). Who looked at the work, and how often that found something, is counted
+in `internal/ledger/looks.go` from the events that are there. The page (`components/home/Once.svelte`, `Looks.svelte`, `Repeats.svelte`, `components/board/Again.svelte`) gets
+them with `GET /api/v1/progress` and with the sheet of a ticket.
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
 and a person changes them, adds others and takes them away on the page Rules ([ADR 0079](adr/0079-a-person-changes-the-roles.md)): what differs from the built-in
 ones are rules in `internal/rules` (`roles.go`), for all projects or for one. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles
-name, as many as help its model. What it may do is another matter, see section 6. A person adds an agent with `POST /api/v1/sessions` and
+name, as many as help its model. What an agent thinks with is chosen by the size of its ticket, or a person has chosen it for the role (`internal/runtime/role_model.go`), and the ticket says so.
+What an agent may do is another matter, see section 6. A person adds an agent with `POST /api/v1/sessions` and
 `roles`, and with `beside`, the name of an agent in whose folder and repository it works.
 
 **What no model can know** stands in the briefing of each agent (`internal/runtime/agent_briefing.go`, `environment.go`): how Agenity works, where
@@ -509,7 +536,8 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |
 | Tool settings of each agent, without its credential | `sessions/<place>/.mcp.json` | Yes |
 | Homes and secret files of agents | `agents/<place>/home`, `agents/<place>/secrets`. The place is the name that the agent was started with, with a number when another agent had it. A rename does not change it. The container has it in its name too | Yes |
-| Skills, roles, general rules | `skills-registry/`, `roles-registry/`, `catalog/`, `canon/` | Yes |
+| General rules of a version before | `catalog/`, `canon/` | Yes |
+| What persons have set of the rules, the limits, the texts, the roles and the skills | table `rules` in `chepherd.db`. What lay in `skills-registry/` and `roles-registry/` was taken over, and is kept as `*.taken` | Yes |
 | Channels from one team to another | `channels.json` | Yes |
 | Settings and briefing of an agent whose program shares its home with others | `sessions/<place>/` | Yes |
 | What each project knows: an index of its texts, commits and tickets, made again from them when it is deleted | tables `memory_*` in `chepherd.db`; a bare copy of each repository in `memory/` | Yes |
@@ -621,6 +649,9 @@ the live state, such as the terminals, is in the memory of one process. A second
   the same book (`internal/rights`), and what somebody may not see is answered like something that is not there. The rows are in the table `project_people`, each change in `project_people_changes`.
   An agent that asks is an agent there and not a person (`runtime.Asker`): what it hears, everybody who reads in its project may hear. The address of a repository, a folder and a message keep their project,
   and are asked for it where they are resolved.
+- **Who has which role, where and until when** ([ADR 0076](adr/0076-users-groups-and-roles.md)) is in the same book. A role is a name and a set of permissions; three are built in and never change.
+  Somebody has one in a project, through a group, or for everything, and a check counts all of it together. The rows of `project_people` stay, and only they make an owner; the rest is in the tables of
+  migration 054. Nobody gives what they do not have themselves. Whoever is blocked or removed is out with the same call, and what they have open ends.
 - **Work runs on what belongs to whoever ordered it** (`internal/runtime/whose_work.go`): their subscriptions and keys, or what the installation pays for. It never goes to
   somebody else's by itself; it waits, and says whose it needs. Somebody else who may order work in the project can take it over, and it goes on with theirs. Whose order a work is, is written with it and goes on
   to all that is started from it.
@@ -725,6 +756,8 @@ and nobody proves a ticket by them.
 - After three red rounds in a row a ticket stands still until somebody decides how it goes on ([adr/0070](adr/0070-a-ticket-does-not-go-round-in-circles.md)). `internal/delivery/circle.go` counts them for each ticket, in the state
   of the rounds, and `GoesOn` there is the only way out but a green round: `agenity.write_ticket` (`go_on`, or another agent), a move of the person on the Board, their answer in the Inbox (`cmd/brake.go`). `internal/ledger/costly.go`
   says which tickets have used three and five times what is usual, and `internal/board/costly.go` asks it when tokens are counted and notes in the log who has heard it.
+- Nothing new begins where too much was done again ([adr/0081](adr/0081-work-that-is-done-in-one-go.md)). `internal/delivery/shut.go` keeps the shut places in the state of the rounds, each with the ticket that opens it. `MayBegin` is asked before an
+  agent gives out or begins a ticket, and never for one that has begun: that one is the matter of the breaker above.
 - An agent begins a new conversation for every ticket ([adr/0071](adr/0071-a-ticket-begins-a-new-conversation.md)). `internal/runtime/anew.go` says when, changes the row of the agent in one step, and holds the messages that
   come after the page; the loop of the shifts drives it. `internal/mcpserver/page.go` writes the page. The old conversation is the way back until the new one works.
 - The test of a story or a bug is written before its code, by somebody else ([adr/0072](adr/0072-the-test-comes-before-the-code.md)). `internal/delivery/test_first.go` keeps how far it is in the state of the rounds, sees it red
@@ -741,7 +774,7 @@ and nobody proves a ticket by them.
   people change from `internal/runtimehttp/deeds.go`, where one table says for each route which sentence it is, or why it is none.
 - A sprint is a stretch of the clock, and no ticket moves because of it (the same record, points 20 to 26). `internal/ledger/sprint.go` says from the log when one begins and ends, what it promises and what it brought.
   `internal/board/sprints.go` looks at the clock every 20 seconds and writes the beginning and the end into the log. Whoever leads says with `agenity.sprint` what one promises, and what is done in another way after it. The person
-  chooses how long they are, or that there are none, with `POST /api/v1/teams/{name}/flow`. The page gets them with the course, after news only when they are others.
+  chooses how long they are, or that there are none, with the limit `sprint-hours` (`PUT /api/v1/rules/limits`), and the log follows it. The page gets them with the course, after news only when they are others.
 No agent needs a token for it: the daemon asks with the account that the person has connected, and a token goes to its own server only.
 - An agent can write any address into the settings of its repository, and the daemon would ask there in the person's name. So an agent gets
   the tickets of the repository that its folder had when a person started an agent there. In a clone that Agenity made it is the address of
@@ -892,7 +925,8 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
 | The address of its Agenity, or a hub | The program that creates Pods, in a cluster somewhere else | Once a person has connected that cluster. It is the only connection out of it, apart from the registry with the images |
 | The address of an Agenity that has invited this one | The daemon | Once a person has opened the invitation |
-| `build.iogrid.org` | The daemon | When a person chose a voice at ioGrid: what they say, what is read out, and the orders for programs on a rented card. Somebody who opens the choice of voices asks it whether it is there |
+| The addresses that a connector names | The daemon; for a connector with an adapter of somebody else the box of that adapter | When a person has connected it, or tries it. For a voice: what they say and what is read out. Somebody who opens the choice of voices asks a public one whether it is there |
+| The repository that a person names under "Your own" | The daemon | Once, to read the folder of a connector |
 | `huggingface.co` and the store that it sends on to | The daemon | When a person chose that this device listens: the model of their language, once. No sound and no word |
 | The API server of the cluster | The program that creates Pods | With `elsewhere.kubernetes.enabled` |
 | A registry of hosts | The daemon | With `--federation-registry-url`: announces itself, reads the cards of others |

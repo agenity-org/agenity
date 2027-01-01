@@ -5,6 +5,7 @@ export default {
 
   model: 'Model',
   program: 'Program',
+  worksAs: 'Works as',
   runsOn: 'Runs on',
   thisOne: 'This installation',
   active: 'Last active',

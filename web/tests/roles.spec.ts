@@ -105,6 +105,29 @@ test('a role that came with Agenity is changed, and goes back to what it was', a
   await expect(one(page).getByRole('checkbox', { name: 'Look for holes' }), 'it is as it was').not.toBeChecked();
 });
 
+test('a person chooses what a role thinks with, and takes it back', async ({ page }) => {
+  await open(page, '#/rules/roles/architect');
+  const thinks = one(page).getByLabel('Thinks with');
+  await expect(thinks.locator('option:checked')).toHaveText('By the size of the ticket');
+  await thinks.selectOption('Opus 5.6 on Claude Code');
+  await expect(row(page, 'Architect')).toContainText('Thinks with Opus 5.6 on Claude Code');
+  expect(api.of.roles.told).toEqual([{ project: '', role: 'architect', model: 'claude-code claude-opus-5-6' }]);
+  await page.getByRole('button', { name: '1 changed' }).click();
+  await expect(page.getByRole('dialog', { name: 'What was changed here' }).getByRole('listitem')).toHaveText([/Architect: Thinks with.*Opus 5\.6 on Claude Code.*Without the change: By the size of the ticket.*Ada/s]);
+  await page.keyboard.press('Escape');
+  await button(page, 'Back to what it was: Thinks with').click();
+  await expect(thinks.locator('option:checked')).toHaveText('By the size of the ticket');
+  await expect(row(page, 'Architect')).not.toContainText('Thinks with');
+
+  api.of.roles.no = 'No subscription here has this model.';
+  await thinks.selectOption('DeepSeek V4.1 Flash on OpenCode');
+  await expect(one(page).getByRole('alert')).toHaveText('No subscription here has this model.');
+  await expect(thinks.locator('option:checked'), 'it is as it was').toHaveText('By the size of the ticket');
+  api.of.roles.no = '';
+  await opens(page, 'Tech Lead');
+  await expect(thinks.locator('option:checked')).toHaveText('What leads best');
+});
+
 test('a role that an agent has is only taken away when somebody takes over', async ({ page }) => {
   await open(page, '#/rules/roles/code-reviewer');
   await button(page, 'Remove').click();
@@ -152,7 +175,7 @@ test('who may not change a role reads it, and the keys alone open and close one'
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const theme of ['light', 'dark']) test(`it fits and can be read, ${width} wide, ${theme}`, async ({ page }, info) => {
-  api.of.roles.set = { '': { 'qa-engineer/what': { is: 'Tries each page as a user would', was: 'x' }, 'qa-engineer/skills/release': { is: 'yes', was: 'no' } } };
+  api.of.roles.set = { '': { 'qa-engineer/what': { is: 'Tries each page as a user would', was: 'x' }, 'qa-engineer/skills/release': { is: 'yes', was: 'no' }, 'qa-engineer/model': { is: 'claude-code claude-opus-5-6', was: 'size' } } };
   api.of.roles.gone = { architect: 'tech-lead' };
   const check = async (name: string) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}: the page itself does not slide`).toBeLessThanOrEqual(width);

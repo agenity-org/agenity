@@ -35,7 +35,7 @@ func TestTheLogHearsOfItSoon(t *testing.T) {
 	h.Clock = func() time.Time { return time.Now().Add(2 * time.Second) } // a server counts in seconds
 	h.Edit(1, func(i *boardtest.Issue) { i.Closed = true })
 	s.Did(h.Repo(), ledger.Event{Ticket: 1, Kind: ledger.ProofPassed, By: ledger.By{Agent: "ada"}})
-	for deadline := time.Now().Add(20 * time.Second); len(s.all()) < 4; time.Sleep(100 * time.Millisecond) {
+	for deadline := time.Now().Add(20 * time.Second); len(s.all()) < 5; time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("nobody looked at the server")
 		}

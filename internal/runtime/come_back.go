@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
@@ -23,10 +24,14 @@ import (
 // BringBack compares what is wanted (desired.go) with what runs, and starts what
 // is missing: one at a time, the next one when the last has settled, and beside
 // others only while there is memory. An agent that ends early or cannot be started
-// is tried again with growing pauses. After maxAttempts it stays down, is shown
+// is tried again with growing pauses. After so many starts (limits.Starts) it stays down, is shown
 // with the reason, and a person can start it. Each start is counted in the row
 // before the process is there, so that an agent that takes the daemon with it does
-// so three times at most.
+// so no more often than that.
+//
+// An agent also stays down when Agenity was told to stop soon after each start of it (limits.Stops). That is
+// mostly a person or an update. But a service manager also does it when Agenity gives no answer, and the
+// agent may be why.
 
 type comingBack string
 
@@ -38,14 +43,6 @@ const (
 	stateFailed   comingBack = "failed"   // a person has to start or remove it
 	stateOff      comingBack = "off"      // agents do not come back by themselves
 	stateStopped  comingBack = "stopped"  // until somebody starts it, or its removal could not be saved; see Stop
-)
-
-const (
-	maxAttempts = 3
-	// maxStops is how often an agent comes back when Agenity is told to stop soon
-	// after each start. That is mostly a person or an update. But a service manager
-	// also does it when Agenity gives no answer, and the agent may be why.
-	maxStops = 10
 )
 
 // ComingBack says what an agent waits for that should run and does not.
@@ -120,23 +117,24 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 	}
 	r.saysItRunsLocked(r.loaded, runsWell)
 	var over changed
+	starts, stops := r.Limit("", limits.Starts), r.Limit("", limits.Stops)
 	for _, row := range rows {
 		d, err := desiredOf(row)
 		if err != nil {
 			d = &desired{id: row.AgentID, spec: SpawnSpec{Name: row.Name}, home: row.Name, created: row.CreatedAt, unread: true,
-				attempts: maxAttempts, lastError: "what was saved of it cannot be read: " + err.Error()}
+				attempts: starts, lastError: "what was saved of it cannot be read: " + err.Error()}
 		}
 		switch {
 		case d.stopped:
 			d.state, d.lastError = stateStopped, ""
 		case !comeBack:
 			d.state = stateOff
-		case d.attempts >= maxAttempts:
+		case d.attempts >= starts:
 			d.state = stateFailed
 			if d.lastError == "" {
 				d.lastError = fmt.Sprintf("it was started %d times, and each time Agenity ended soon after", d.attempts)
 			}
-		case d.stops >= maxStops:
+		case d.stops >= stops:
 			d.state = stateFailed
 			d.lastError = fmt.Sprintf("it was started %d times, and each time Agenity was told to stop soon after", d.stops)
 		default:
@@ -144,8 +142,8 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		}
 		if d.state == stateQueued || d.state == stateFailed {
 			r.cutOffLocked(d, ended)
-			if setup := r.Setup(); !setup.AskFirst { // it is saved when the lead is told
-				d.holdsNow(setup.MostTogether())
+			if is := r.limits().In(d.spec.Team); is(limits.AskFirst) == 0 { // it is saved when the lead is told
+				d.holdsNow(is(limits.Together), r.sums(d.spec.Team))
 			}
 		}
 		if r.desired[d.id] = d; d.led != "" || leftOfItself(d) { // the next lead has all that it wrote down
@@ -324,6 +322,10 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool, said ...Le
 	m := r.memoryNow()
 	r.mu.Lock()
 	d := r.wantedLocked(name)
+	if no := r.pausedNoLocked(d); no != nil && by != itDoes {
+		r.mu.Unlock()
+		return nil, no
+	}
 	if info, err := r.agentLocked(name); err == nil {
 		over := info.Exited
 		r.mu.Unlock()
@@ -465,7 +467,7 @@ func (r *Runtime) notStartedLocked(d *desired, err error, output string) {
 	switch {
 	case !r.comeBack:
 		d.state = stateOff
-	case d.attempts >= maxAttempts && !errors.As(err, new(*NotKept)), errors.Is(err, ErrFolder), errors.Is(err, errUnknownAgent), errors.Is(err, errArgsLost), errors.Is(err, errTwoOnOne), errors.Is(err, errItsOwnIsGone), errors.Is(err, errGetsNoOther):
+	case d.attempts >= r.Limit("", limits.Starts) && !errors.As(err, new(*NotKept)), errors.Is(err, ErrFolder), errors.Is(err, errUnknownAgent), errors.Is(err, errArgsLost), errors.Is(err, errTwoOnOne), errors.Is(err, errItsOwnIsGone), errors.Is(err, errGetsNoOther):
 		d.state = stateFailed
 	default:
 		d.state = stateWaiting
@@ -493,7 +495,7 @@ func (p pace) pause(n int) time.Duration {
 // the daemon ends now, it is known who did it.
 func (r *Runtime) settle(ctx context.Context, id string, s *session.Session, d *desired) {
 	r.mu.Lock()
-	act, last := r.activity[id], d.attempts >= maxAttempts
+	act, last := r.activity[id], d.attempts >= r.Limit("", limits.Starts)
 	r.mu.Unlock()
 	limit := r.pace.settle
 	if last {

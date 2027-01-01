@@ -74,6 +74,15 @@ func keyOfInstallation(kind string) string {
 	return ""
 }
 
+// keyInVariable is the key for a source among the daemon's own variables, "" when an agent would not get it either.
+// Those are of the installation, so a source that somebody has added gets none.
+func (r *Runtime) keyInVariable(s modelSource) string {
+	if s.provider.OfPerson || !inherits(s.env, nil, !r.sharedHome()) {
+		return ""
+	}
+	return strings.TrimSpace(os.Getenv(s.env))
+}
+
 // KeyOf is the key that is stored for a kind of account, "" when there is none. It is for what the
 // installation has once for everybody: a voice, and a place where computers are rented.
 func (r *Runtime) KeyOf(kind string) string {
@@ -139,7 +148,7 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 	if r.gated(p, s, spec) {
 		return nil, nil // it shows its own credential, see model_gate.go
 	}
-	if slices.ContainsFunc(spec.Env, func(kv string) bool { return strings.HasPrefix(kv, s.env+"=") }) || inherits(s.env, nil, !r.sharedHome()) && os.Getenv(s.env) != "" {
+	if slices.ContainsFunc(spec.Env, func(kv string) bool { return strings.HasPrefix(kv, s.env+"=") }) || r.keyInVariable(s) != "" {
 		return nil, nil // it comes with the start, or from the daemon's own variables
 	}
 	return nil, r.noKey(spec.order(), fmt.Errorf("%w for %s, whose model %s was chosen", ErrNoKey, s.provider.Name, s.shownModel()))

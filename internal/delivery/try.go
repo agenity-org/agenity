@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/places"
 )
 
@@ -80,6 +82,17 @@ type Try struct {
 
 func (t *Try) over() bool { return t.State != Waits && t.State != Runs }
 
+// went is how a try ended, "" when that says nothing about the work.
+func (t *Try) went() string {
+	switch {
+	case t.State == Ended && t.Code != nil && *t.Code == 0:
+		return ledger.TryPassed
+	case t.State == Ended && t.Code != nil, t.State == AtLimit:
+		return ledger.TryRed
+	}
+	return ""
+}
+
 // Hands is what a try needs of the agents.
 type Hands interface {
 	// HandsIn writes a pack of git to out with what lies in the folder of an agent and is in none of the commits known. When that is more
@@ -90,8 +103,8 @@ type Hands interface {
 	// Goes is who does now what the agent with that ID did: itself, by the name that it has now, or the one that has taken over from it.
 	// It is "" when nobody does.
 	Goes(id string) (agent, now string)
-	// Used books how long a box worked for an agent, at the ticket at which it works now.
-	Used(agent string, repo string, took time.Duration)
+	// Used books how long a box worked for an agent at this ticket, 0 for the one at which it works now, and how the try went: see ledger.TryPassed.
+	Used(agent string, ticket int, took time.Duration, how string)
 }
 
 // Handed is what lay in the folder of an agent, as one commit. See runtime.Handed.
@@ -116,12 +129,12 @@ type Order struct {
 const (
 	mostTryBoxes = 64
 	mostCores    = 256
-	mostInRow    = 5         // tries of one agent that wait
-	mostTries    = 300       // that are remembered
-	mostOfAgent  = 30        // the same of one agent
-	quickHand    = 4 << 10   // KB. What is more can be there already, at the Git server
-	mostHand     = 200 << 10 // KB
-	mostCommand  = 8 << 10   // bytes
+
+	mostTries   = 300       // that are remembered
+	mostOfAgent = 30        // the same of one agent
+	quickHand   = 4 << 10   // KB. What is more can be there already, at the Git server
+	mostHand    = 200 << 10 // KB
+	mostCommand = 8 << 10   // bytes
 )
 
 // trying is what is known of them beside what is kept. Rounds.mu guards it.
@@ -202,7 +215,7 @@ func (r *Rounds) Try(ctx context.Context, o Order) (Try, error) {
 				n++
 			}
 		}
-		if n >= mostInRow {
+		if n >= r.Limits.Of(o.Repo, limits.TriesWait) {
 			return fmt.Errorf("%d tries of yours wait already, and that is the most. You are told when each is over; stop one that you do not need any more.", n)
 		}
 		return nil
@@ -454,6 +467,7 @@ func (r *Rounds) nextTry(ctx context.Context) (run func()) {
 	box := r.takesWarmLocked(one, where)
 	main := r.projectLocked(one.Repo).Main
 	_ = r.keepLocked()
+	r.tellsLocked(one.Repo)
 	job := *one
 	return func() {
 		defer stop(nil)
@@ -525,10 +539,11 @@ func (r *Rounds) endsTry(ctx, own context.Context, one *Try, did outcome) {
 		r.triedLocked(one, did)
 	}
 	_ = r.keepLocked()
+	r.tellsLocked(one.Repo)
 	job := *one
 	r.mu.Unlock()
 	if did.worked > 0 {
-		r.Hands.Used(job.Agent, job.Repo, did.worked)
+		r.Hands.Used(job.Agent, job.Ticket, did.worked, job.went())
 	}
 }
 

@@ -180,7 +180,7 @@ func TestASignInInTheClusterThatDoesNotCount(t *testing.T) {
 	if _, err := r.StartLoginThere("", "work"); err == nil || !strings.Contains(err.Error(), "The cluster is full.") {
 		t.Errorf("a full cluster says %v", err)
 	}
-	if err := r.ChangeSetup(&[]string{"here"}, nil, nil, nil, nil); err != nil {
+	if err := r.ChangeSetup(&[]string{"here"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.SignInsThere(""); len(got) != 0 {
@@ -219,7 +219,7 @@ func TestAnAgentThatCanOnlyRunInTheCluster(t *testing.T) {
 	a := newAfar(t)
 	r := a.daemon()
 	disks := a.hasFoldersOfItsOwn(r)
-	if err := r.ChangeSetup(&[]string{"kubernetes"}, nil, nil, nil, nil); err != nil {
+	if err := r.ChangeSetup(&[]string{"kubernetes"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	spec := SpawnSpec{Name: "ada", AgentSlug: "claude-code", ClaudeTokenID: "work", RepoURL: a.git}

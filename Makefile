@@ -21,8 +21,9 @@ LDFLAGS := -s -w \
 	-X 'github.com/agenity-org/agenity/cmd.BuildDate=$(BUILDDATE)' \
 	-X 'github.com/agenity-org/agenity/internal/runtime.expectedAgentEntrypointSHA=$(AGENT_ENTRYPOINT_SHA)'
 
-build: ## Build the chepherd binary into ./chepherd
+build: ## Build the chepherd binary into ./chepherd, and the adapters it comes with into ./adapters
 	go build -ldflags "$(LDFLAGS)" -o chepherd .
+	sh scripts/adapters.sh adapters
 
 agent-image: ## Rebuild the chepherd-agent:latest container image (#273 — required after scripts/agent-entrypoint.sh changes)
 	podman build -f Dockerfile.agent -t chepherd-agent:latest .
@@ -50,4 +51,4 @@ install: ## Install to $GOPATH/bin
 
 clean: ## Remove build artifacts
 	rm -f chepherd
-	rm -rf dist/
+	rm -rf dist/ adapters/

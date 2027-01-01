@@ -114,7 +114,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
 
     // It is sent, and then nothing of it is left.
     await field.press('Enter');
-    await expect.poll(bodies).toEqual(['Bread for the weekend']);
+    await expect.poll(bodies, 'its lead has it as the ticket that it is now').toEqual([expect.stringMatching(/^Ticket #\d+: Bread for the weekend$/)]);
     await expect(sheet).toHaveCount(0);
     ({ sheet, field } = await newWork(page));
     await expect(field).toHaveValue('');

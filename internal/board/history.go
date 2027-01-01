@@ -41,6 +41,7 @@ type work struct {
 	title, text, branch string
 	opened, updated     time.Time
 	merged              *time.Time
+	author              string
 }
 
 const typeLabel = "type/"
@@ -266,7 +267,7 @@ func (e hubEvent) of(i Issue) []ledger.Event {
 }
 
 func (p hubPull) work() work {
-	return work{p.Number, p.Title, p.Body, p.Head.Ref, p.CreatedAt, p.UpdatedAt, p.MergedAt}
+	return work{p.Number, p.Title, p.Body, p.Head.Ref, p.CreatedAt, p.UpdatedAt, p.MergedAt, p.User.Login}
 }
 
 func (s *server) hubWorks(ctx context.Context, size int, query string, since time.Time) (all []work, err error) {
@@ -374,7 +375,7 @@ func (g gitlab) works(ctx context.Context, since time.Time) (all []work, err err
 		return some, g.ask(ctx, http.MethodGet, fmt.Sprintf("/merge_requests?state=all&order_by=updated_at&sort=desc&per_page=100&page=%d%s", page, after("updated_after", since)), nil, &some)
 	}, nil)
 	for _, p := range said {
-		all = append(all, work{p.IID, p.Title, p.Description, p.Branch, p.CreatedAt, p.UpdatedAt, p.MergedAt})
+		all = append(all, work{p.IID, p.Title, p.Description, p.Branch, p.CreatedAt, p.UpdatedAt, p.MergedAt, p.Author.Username})
 	}
 	return all, err
 }

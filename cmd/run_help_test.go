@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 )
@@ -38,7 +40,12 @@ func TestTheHubFromTheStart(t *testing.T) {
 		t.Errorf("a person who wants none gets %q", got)
 	}
 	_ = os.Unsetenv("CHEPHERD_HUB_URL")
-	if got := hubFromStart(); got != commonHub {
+	if got := hubFromStart(); got != connectors.Here.Settings().Hub {
 		t.Errorf("without a word about it: %q", got)
+	}
+	connectorstest.Brings(t, "version: agenity.org/v1\nkind: connector\nid: hills\nname: Hills\nabout: A made-up provider.\n"+
+		"gives: [{kind: events, address: \"https://hills.example.com\"}]\nsettings: {hub: \"https://hub.hills.example.com\"}\n")
+	if got := connectors.Here.Settings().Hub; got == "" || hubFromStart() != got {
+		t.Errorf("with a connector that names one: %q", got)
 	}
 }

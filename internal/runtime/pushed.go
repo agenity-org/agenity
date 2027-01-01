@@ -178,6 +178,14 @@ func (r *Runtime) FetchBranches(ctx context.Context, repo, into string, branches
 	})
 }
 
+// FetchTags brings all tags of a repository into a bare one that belongs to Agenity alone.
+func (r *Runtime) FetchTags(ctx context.Context, repo, into string) error {
+	address := strings.TrimSuffix(repo, "/") + ".git"
+	return r.withAccount(address, func(user, password string) error {
+		return r.gitTo(ctx, io.Discard, address, user, password, into, fetchLimit, "-C", into, "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--force", "--no-recurse-submodules", "--no-auto-maintenance", "--no-write-fetch-head", "--", address, "+refs/tags/*:refs/tags/*")
+	})
+}
+
 // withAccount is how the daemon itself reads a repository, for the rounds and for the memory: with the
 // accounts that GitAccounts has for it, so at the built-in Git server with the login of that project and
 // with no other one. do gets that account and hands it to nobody.

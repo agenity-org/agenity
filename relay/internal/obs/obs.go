@@ -41,7 +41,7 @@ type Config struct {
 	Environment    string
 
 	SentryDSN string
-	// E.g. "https://otel-collector.openova.io:4318".
+	// E.g. "https://otel-collector.example.com:4318".
 	OTelEndpoint string
 }
 

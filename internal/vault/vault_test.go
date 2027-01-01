@@ -502,7 +502,7 @@ func TestWhoseAValueIsComesFirst(t *testing.T) {
 	values, _, _ := filled(t)
 	v := open(t, values)
 	noted := ""
-	id, err := v.SetFor("", "custom", "hers", "", "secret", func(id string) error {
+	id, err := v.SetFor("", "custom", "hers", "", "secret", nil, func(id string) error {
 		noted = id
 		if len(open(t, values).List()) != 1 { // what a start after a stop at this moment finds
 			t.Error("it is there before anybody knows whose it is")
@@ -512,10 +512,10 @@ func TestWhoseAValueIsComesFirst(t *testing.T) {
 	if err != nil || id == "" || id != noted {
 		t.Fatalf("noted for %q, stored as %q: %v", noted, id, err)
 	}
-	if _, err := v.SetFor(id, "custom", "hers", "", "another", func(string) error { t.Error("an old one is noted again"); return nil }); err != nil {
+	if _, err := v.SetFor(id, "custom", "hers", "", "another", nil, func(string) error { t.Error("an old one is noted again"); return nil }); err != nil {
 		t.Error(err)
 	}
-	if _, err := v.SetFor("", "custom", "hers", "", "secret", func(string) error { return errors.New("the disk is full") }); err == nil || len(v.List()) != 2 {
+	if _, err := v.SetFor("", "custom", "hers", "", "secret", nil, func(string) error { return errors.New("the disk is full") }); err == nil || len(v.List()) != 2 {
 		t.Errorf("nobody could write down whose it is, and it is there: %v", err)
 	}
 	if n := len(open(t, values).List()); n != 2 {

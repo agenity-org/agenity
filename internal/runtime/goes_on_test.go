@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/rules"
 )
 
 const thePage = "https://git.example.org/ann/page"
@@ -85,10 +86,15 @@ func (*beside) Name() string { return "bare" }
 // next is another Agenity in the same place. Of the one before nothing writes any more, as when its process has ended.
 func (h *workHouse) next() {
 	h.t.Helper()
+	var book *rules.Book
 	if h.r != nil {
+		book = h.r.Rules() // what persons have set is in the database
 		h.r.Close()
 	}
 	r := h.daemon()
+	if book != nil {
+		r.KeepRules(book)
+	}
 	r.containerRuntime = &beside{}
 	r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}
 	r.SetVault(&fakeVault{creds: map[string]fakeCred{"mine": {meta: VaultCredMeta{ID: "mine", Provider: "deepseek-api"}, value: "k-mine"}}})

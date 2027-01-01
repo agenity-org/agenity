@@ -30,6 +30,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // a day and a sprint end by the clock of the person, also where the computer knows no zones
@@ -41,6 +42,7 @@ import (
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/buildings"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/graphify"
@@ -48,6 +50,7 @@ import (
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/lessons"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
@@ -60,6 +63,7 @@ import (
 	"github.com/agenity-org/agenity/internal/prompts"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/rights"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 	"github.com/agenity-org/agenity/internal/scrummaster"
@@ -83,10 +87,9 @@ var (
 	runFlagFederationMTLS           bool   // #487 Wave T3 — enforce mTLS on cross-org federation traffic
 	runFlagFederationOrgID          string // #487 Wave T3 — this daemon's org identifier (CN on its cert)
 	runFlagFederationListen         string // #527 Wave T3.1 — federation-facing mTLS HTTP listener address (separate from dashboard listener)
-	runFlagIOgridEndpoint           string
 	runFlagKeychainBackend          string // #322 H6.1 — keychain backend (default = auto)
 	runFlagOpenBaoAddr              string // #322 H6.1 — OpenBao server URL
-	runFlagOpenBaoTokenFile         string // #322 H6.1 — OpenBao auth token file // #318 (#225 row E1) — iogrid recipe-dispatch endpoint URL
+	runFlagOpenBaoTokenFile         string // #322 H6.1 — OpenBao auth token file
 	runFlagScrumMasterName          string // #225 row F4 — name for the auto-spawned Scrum Master (back-compat default: "shepherd")
 	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
 	runFlagDirectListen             string // where phones and other Agenities come straight in, and nobody else
@@ -153,8 +156,6 @@ func init() {
 		"OpenBao server URL (required when --keychain-backend=openbao).")
 	runCmd.Flags().StringVar(&runFlagOpenBaoTokenFile, "openbao-token-file", "",
 		"File path containing the OpenBao auth token (required when --keychain-backend=openbao).")
-	runCmd.Flags().StringVar(&runFlagIOgridEndpoint, "iogrid-endpoint", "",
-		"iogrid recipe-dispatch endpoint URL (has no effect at present).")
 	runCmd.Flags().StringVar(&runFlagFederationPublicURL, "federation-public-url", "",
 		"this Agenity's public URL announced to peers (default: derived from --listen).")
 	runCmd.Flags().BoolVar(&runFlagFederationMTLS, "federation-mtls", false,
@@ -287,6 +288,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("the people who use this Agenity: %w", err)
 	}
+	known.Limits = rt.Limit
 	rt.KnowPeople(known)
 	// Who may do what in which project, too: without the book all projects would be the first person's.
 	book, err := rights.Open(context.Background(), store.ProjectPeople())
@@ -294,14 +296,16 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("who is in which project: %w", err)
 	}
 	book.Before = func(project string) bool { return isLeftOf(stateDir, store.Channels(), project) }
+	book.Limits = rt.Limit
+	book.KnowsPeople(known.IsHere)
+	book.Awaits(known.Awaits)
 	rt.KnowRights(book)
 	ruled, err := keepsRules(rt, store.Rules(), stateDir)
 	if err != nil {
 		return fmt.Errorf("the rules by which the agents work: %w", err)
 	}
 	ruleFiles := rulesInRepositories(rt, ruled, stateDir)
-	phoneLasts, err := phoneDays(os.Getenv("CHEPHERD_PHONE_DAYS"))
-	if err != nil {
+	if err := phoneDays(os.Getenv("CHEPHERD_PHONE_DAYS"), ruled); err != nil {
 		return err
 	}
 	if runFlagCwd != "" {
@@ -309,6 +313,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
 		}
 	}
+	if err := connectors.Here.Open(filepath.Join(stateDir, "connectors")); err != nil {
+		return err
+	}
+	connectors.Here.Accounts(rt.KeyOf)
+	connectors.Here.Limits(rt.Limit)
 	mcpListen := cmp.Or(runFlagMCPListen, os.Getenv("CHEPHERD_MCP_LISTEN"), mcpserver.DefaultListenAddr)
 	far, room, err := runElsewhere(rt, stateDir, mcpListen)
 	if err != nil {
@@ -328,6 +337,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		readGoesWith(stateDir, was, "")
 	}
 	if loadErr == nil {
+		textsOfProjects(rt, ruled)
 		if err := book.FromBefore(rt.Orderers()); err != nil {
 			return fmt.Errorf("the people of the projects from before: %w", err)
 		}
@@ -473,8 +483,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 
 	// MCP server on HTTP/WebSocket — `chepherd mcp` subprocess (used by
 	// agents) dials this endpoint and proxies JSON-RPC over the WS. One
-	// server per runtime. Works on local Podman, multi-cluster K8s, and
-	// the OpenOvan OpenOva instance without any code change. Closes #124.
+	// server per runtime. Works on local Podman and multi-cluster K8s
+	// without any code change. Closes #124.
 	// #614 — wire A2ADeliverer into MCP server so agenity.send_to_session
 	// routes messages into the target session's PTY. The Wave D5 (#471)
 	// comment that "retired" this was wrong: agents call send_to_session
@@ -513,13 +523,24 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	clusters.Takes(buildings.ForAgents, func(c net.Conn) { _ = far.Serve(c) })
 	rounds = openRounds(rt, daemonDeliverer.TellToGoOn, clusters.Buildings, stateDir, mcpListen, runFlagListen, runFlagDirectListen)
 	if rounds != nil {
+		limitsOfRounds(rounds, ruled)
 		mcpSrv.Rounds, mcpSrv.Tries = rounds, rounds
 		clusters.Takes(buildings.ForBoxes, rounds.Serve)
+		adapters := &delivery.Adapters{Boxes: delivery.StepBoxes{Rounds: rounds}, Limits: rt.Limit}
+		connectors.Here.Boxes(adapters)
+		defer adapters.Close()
 	}
 	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
+	scribe.Limits, scribe.TakesFlow = rt.LimitAt, func(ctx context.Context, repo string, hours int) error {
+		if project := rt.ProjectAt(repo); project != "" {
+			return ruled.TakesLimits(ctx, project, map[limits.ID]int{limits.SprintHours: hours})
+		}
+		return fmt.Errorf("nobody works at %s now", repo)
+	}
 	rt.KeepLog(scribe.Log()) // before anybody works
 	keepsPlans(scribe, store.Plans(), rt)
 	keepsBrakes(rt, daemonDeliverer.TellToGoOn, scribe, rounds)
+	keepsReaders(rt, daemonDeliverer.TellToGoOn, scribe, rounds)
 	if err := rt.KeepHistory(history.Book{Store: store.History()}); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: what agents do is not kept: %v\n", err)
 	}
@@ -527,7 +548,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	keys := stepKeys{rt: rt, stateDir: stateDir, mounted: os.Getenv("CHEPHERD_STEP_KEYS")} // AGENITY_STEP_KEYS
 	rt.KeepsFromAgents(keys.kept)
 	rt.KeepsFromAgents(keys.keptOfPeople(known))
-	withKeys := openSteps(rt, rounds, &keys, daemonDeliverer.TellToGoOn, known, clusters.Buildings, stateDir, authToken != "" || prof.AuthMode != "none")
+	withKeys := openSteps(rt, rounds, &keys, daemonDeliverer.TellToGoOn, known, clusters.Buildings, stateDir, authToken != "" || prof.AuthMode != "none", writesReleases(scribe, rounds))
 	if withKeys != nil {
 		mcpSrv.Steps, mcpSrv.StepFile = withKeys, rounds.FileOnMain
 	}
@@ -546,11 +567,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if loadErr != nil { // then it looks as if nobody was in any of them
 		reposHere = nil
 	}
-	automated := openAutomations(store.Automations(), rt, stateDir, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known, newProjectEvents(scribe.Log(), rounds, librarian), reposHere)
+	automated := openAutomations(store.Automations(), rt, stateDir, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known, newProjectEvents(scribe.Log(), rounds, librarian, rt.LimitAt), reposHere)
 	mcpSrv.Automations = automated
 	knows.Behind(sources.Closed{}) // until the keys to the sources are there, see documentsElsewhere
 	mcpSrv.Readers, mcpSrv.Opens = runtimehttp.ReadersOf(rt, known), runtimehttp.OpensFor(rt, known)
-	learned := lessons.New(lessons.Options{Store: store.Memory(), Memory: knows, Put: board.Puts(stateDir), Remove: board.Removes(stateDir), NeedsPull: board.NeedsPull, Tell: daemonDeliverer.TellToGoOn})
+	learned := lessons.New(lessons.Options{Limits: rt.LimitAt, Store: store.Memory(), Memory: knows, Put: board.Puts(stateDir), Remove: board.Removes(stateDir), NeedsPull: board.NeedsPull, Tell: daemonDeliverer.TellToGoOn})
 	mcpSrv.Lessons = learned
 	if runFlagInvitation != "" {
 		if err := project.CheckInvitation(runFlagInvitation); err != nil {
@@ -662,11 +683,13 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.NewProject = func(ctx context.Context, address string) { rounds.NewProject(ctx, runtime.RepoAddress(address)) }
 		}
 		rs.People = known
+		book.Tells(rs.HasLess)
+		known.ComesBack(rs.AreBack)
 		if withKeys != nil {
 			rs.Steps, rs.StepWork, rs.MountedKeys = withKeys, rounds, keys.names
 		}
 		rs.Company, _ = authProvider.(*auth.OIDCProvider)
-		rs.PhoneLasts = phoneLasts
+
 		if connected, err := phones.New(phones.Options{Dir: stateDir, Hub: runFlagHubURL, Home: runFlagOrgID, Address: runFlagDirectAddress, Front: front}); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: no phone can talk to this Agenity: %v\n", err)
 		} else {
@@ -758,11 +781,17 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			rs.Federation = fed
 		}
 
-		if room != nil {
-			roomCtx, roomCancel := context.WithCancel(context.Background())
-			defer roomCancel()
-			go room.keep(roomCtx)
+		roomCtx, roomCancel := context.WithCancel(context.Background())
+		defer roomCancel()
+		opens := sync.OnceFunc(func() { go room.keep(roomCtx) })
+		places := func() {
+			rt.PlacesElsewhere(farPlaces(rt, mcpListen))
+			if room != nil && callsOverHub() {
+				opens()
+			}
 		}
+		connectors.Here.Tells(places)
+		places()
 
 		// #466 Wave R5 — DAEMON DE-A2A CUTOVER. The A2A surface
 		// (/jsonrpc + /.well-known/agent-card.json + /a2a/stream/) is
@@ -1163,7 +1192,7 @@ func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCre
 	if provider == vault.StepKey { // no agent gets one, whoever asks for it here
 		return nil
 	}
-	src := a.v.ListByProvider(provider)
+	src := a.v.ForUse(provider)
 	out := make([]runtime.VaultCredMeta, len(src))
 	for i, c := range src {
 		out[i] = runtime.VaultCredMeta{
@@ -1183,16 +1212,18 @@ func (a *runtimeVaultAdapter) GetValue(id string) (string, error) {
 
 func (a *runtimeVaultAdapter) Delete(id string) error { return a.v.Delete(id) }
 
-// phoneDays reads for how many days a phone counts after the last sign-in of its person with the company.
-func phoneDays(set string) (time.Duration, error) {
+// phoneDays reads for how many days a phone counts after the last sign-in of its person with the company. It is what the installation
+// brings for that limit, and a person can set another one.
+func phoneDays(set string, book *rules.Book) error {
 	if set == "" {
-		return runtimehttp.DefaultPhoneLasts, nil
+		return nil
 	}
 	days, err := strconv.Atoi(set)
 	if err != nil || days < 1 || days > 90 {
-		return 0, fmt.Errorf("AGENITY_PHONE_DAYS is %q. It has to be a number of days from 1 to 90: for so long a phone goes on after its person has signed in with the company", set)
+		return fmt.Errorf("AGENITY_PHONE_DAYS is %q. It has to be a number of days from 1 to 90: for so long a phone goes on after its person has signed in with the company", set)
 	}
-	return time.Duration(days) * 24 * time.Hour, nil
+	book.Ships(limits.PhoneLasts, days*24)
+	return nil
 }
 
 // bootstrapShepherd brings a freshly-spawned shepherd session into its

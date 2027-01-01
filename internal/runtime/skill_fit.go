@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/skills"
 )
@@ -32,6 +33,16 @@ const trialFolder = "." + trialTeam + "-"
 // know already. What a person wrote, and what is about Agenity, no model knows.
 func isPractice(one skills.Skill) bool {
 	return one.ReadOnly && !one.House && one.OrgOverrideBody == ""
+}
+
+// toldOf is how much of a skill a model is told. Of one that a person has made nothing is known but what they say themselves, and
+// without that each model gets it whole.
+func toldOf(table fit.Table, one skills.Skill, program, model string) fit.Entry {
+	is := table.For(one.ID, program, model)
+	if !one.ReadOnly && is.By != fit.ByPerson {
+		return fit.Entry{Level: fit.Full}
+	}
+	return is
 }
 
 // modelNow is the name of the model that an agent runs on, "" when nobody knows it.
@@ -80,6 +91,7 @@ type SkillText struct {
 	Everybody  bool   `json:"everybody"`  // every model gets the full one
 	Always     bool   `json:"always"`     // and every agent, whatever its roles are
 	Measurable bool   `json:"measurable"` // Agenity has an exercise for it
+	Own        bool   `json:"own"`        // a person has made it: a model gets it whole, or not at all when they say so
 }
 
 // ModelFit is a model on a program.
@@ -120,23 +132,21 @@ func (r *Runtime) SkillFit() SkillFit {
 		f.Trial = new(*r.trials.now)
 	}
 	r.trials.mu.Unlock()
-	var practices []string
-	if library, err := skills.NewStore(r.stateDir); err == nil {
-		all, _ := library.List(skills.ListOpts{})
-		for _, one := range all {
-			text := SkillText{ID: one.ID, Name: one.Name, What: one.Description, Asks: one.Asks, Light: one.Light, Full: one.EffectiveBody(), Everybody: !isPractice(one), Always: one.Everybody}
-			text.Measurable = !text.Everybody && slices.ContainsFunc(fit.Exercises(), func(e fit.Exercise) bool { return e.Skill == one.ID })
-			if f.Skills = append(f.Skills, text); !text.Everybody {
-				practices = append(practices, one.ID)
-			}
+	var choices []skills.Skill
+	for _, one := range r.Rules().Skills() {
+		text := SkillText{ID: one.ID, Name: one.Name, What: one.Description, Asks: one.Asks, Light: one.Light, Full: one.EffectiveBody(), Own: !one.ReadOnly, Always: one.Everybody}
+		text.Everybody = !isPractice(one) && !text.Own
+		text.Measurable = slices.ContainsFunc(fit.Exercises(), func(e fit.Exercise) bool { return e.Skill == one.ID && isPractice(one) })
+		if f.Skills = append(f.Skills, text); !text.Everybody {
+			choices = append(choices, one)
 		}
 	}
 	table := r.fitTable()
 	for _, m := range r.modelsInUse() {
 		one := ModelFit{Program: m.program, Model: m.model, Fits: map[string]fit.Entry{}, States: map[string]fit.State{}, ProgramName: programName(m.program), ModelName: modelName(m.program, m.model)}
-		for _, id := range practices {
-			is := table.For(id, m.program, m.model)
-			one.Fits[id], one.States[id] = is, table.State(is, time.Now())
+		for _, skill := range choices {
+			is := toldOf(table, skill, m.program, m.model)
+			one.Fits[skill.ID], one.States[skill.ID] = is, table.State(is, time.Now())
 		}
 		f.Models = append(f.Models, one)
 	}
@@ -180,8 +190,13 @@ func (r *Runtime) modelsInUse() (all []usedModel) {
 
 // ChooseSkillFit is the word of a person about a skill on a model. "" takes it back.
 func (r *Runtime) ChooseSkillFit(skill, program, model string, level fit.Level) error {
-	if !slices.ContainsFunc(r.SkillFit().Skills, func(s SkillText) bool { return s.ID == skill && !s.Everybody }) {
+	all := r.SkillFit().Skills
+	i := slices.IndexFunc(all, func(s SkillText) bool { return s.ID == skill && !s.Everybody })
+	if i < 0 {
 		return fmt.Errorf("there is no skill %q that some models get and others not", skill)
+	}
+	if level == fit.Light && all[i].Light == "" {
+		return fmt.Errorf("the skill %q has no light text", skill)
 	}
 	if fit.Name(model) == "" {
 		return errors.New("which model?")
@@ -379,12 +394,11 @@ func (r *Runtime) readIn(path string) ([]byte, error) {
 // ---- by itself ----
 
 const (
-	rounds     = 2                   // of each exercise: one alone is too much chance
-	trialUSD   = 0.50                // at most for one agent
-	trialIn    = 3 * rounds * 40_000 // tokens for it, about: three agents in a round
-	trialOut   = 3 * rounds * 8_000  //
-	quietFive  = 50.0                // per cent: a subscription that is fuller is for the work
-	quietWeek  = 70.0                //
+	rounds   = 2                   // of each exercise: one alone is too much chance
+	trialUSD = 0.50                // at most for one agent
+	trialIn  = 3 * rounds * 40_000 // tokens for it, about: three agents in a round
+	trialOut = 3 * rounds * 8_000  //
+
 	trialEvery = time.Minute * 10
 )
 
@@ -462,5 +476,6 @@ func (r *Runtime) cheapNow(m usedModel) bool {
 		return false
 	}
 	s := r.Economy(Everybody(), nil).Subscriptions[i]
-	return !s.Ended && s.Five != nil && s.Five.Used <= quietFive && s.Week != nil && s.Week.Used <= quietWeek
+	most := func(id limits.ID) float64 { return float64(r.Limit("", id)) } // a subscription that is fuller is for the work
+	return !s.Ended && s.Five != nil && s.Five.Used <= most(limits.TrialShort) && s.Week != nil && s.Week.Used <= most(limits.TrialWeek)
 }

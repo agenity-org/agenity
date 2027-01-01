@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -105,7 +106,8 @@ func (s *Scribe) Scores(repo string, is Known, now time.Time) ledger.Scores {
 		j = &scored{}
 		k.scored[where] = j
 	}
-	if of := (scoredOf{now.Unix() / 3600, is.events, is.Of}); j.is == nil || j.of != of {
+	is.State.Few = s.Limits.Of(repo, limits.AgainFew)
+	if of := (scoredOf{now.Unix() / 3600, is.events, is.Of, is.State.Few}); j.is == nil || j.of != of {
 		scores := j.Judge.Scores(is.State, now)
 		j.is, j.of = &scores, of
 	}

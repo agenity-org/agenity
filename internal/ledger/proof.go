@@ -179,21 +179,57 @@ type Mark struct {
 const (
 	Checked   = "checked"       // its checks are green
 	Failing   = "checks_failed" // How: the one that failed
+	Safe      = "safe"          // its commit was looked through for what is not safe, and nothing holds it up
+	Unsafe    = "unsafe"        // that was found, and its checks did not run
+	Unseen    = "unseen"        // a part of it could not be looked through
 	Read      = "read"          // somebody else has read the change
 	Merged    = "merged"
+	Tried     = "tried"      // it was tried in a box of its own, and went
+	TryFailed = "try_failed" // and did not
 	RolledOut = "rolled_out"
-	Returned  = "returned" // it did not hold, and went back into work
+	TakenBack = "taken_back" // what was released
+	Returned  = "returned"   // it did not hold, and went back into work
 )
 
 // Marks are what happened to a ticket, the oldest first: each step at the time of it, and each time
-// again when it came back. What nobody has seen happen is not there.
+// again when it came back. What nobody has seen happen is not there. Of several rounds that end in the same way one
+// after the other the first one stands there.
 func Marks(events []Event, ticket int) (way []Mark) {
+	of := map[string]bool{}
+	for i := range events {
+		if events[i].Ticket == ticket && events[i].Data.Commit != "" {
+			of[events[i].Data.Commit] = true
+		}
+	}
+	last := map[bool]string{} // of the checks, and of what was looked for with them
+	for _, m := range wayWith(events, ticket, looks(events, of)) {
+		if looked := m.Step == Safe || m.Step == Unseen; looked || m.Step == Checked || m.Step == Failing || m.Step == Unsafe {
+			if last[looked] == m.Step {
+				continue
+			}
+			last[looked] = m.Step
+		} else {
+			clear(last)
+		}
+		way = append(way, m)
+	}
+	return way
+}
+
+// wayWith are all of them, each round of checks with what looks says of its commit.
+func wayWith(events []Event, ticket int, looks map[string]string) (way []Mark) {
 	all := slices.DeleteFunc(once(events), func(e *Event) bool {
-		return e.Ticket != ticket && e.Kind != ProofsBegan && !(e.Kind == DeployDone && slices.Contains(e.Data.Tickets, ticket))
+		return e.Ticket != ticket && e.Kind != ProofsBegan && !((e.Kind == DeployDone || e.Kind == DeployRestored) && slices.Contains(e.Data.Tickets, ticket))
 	})
 	slices.SortFunc(all, before)
 	t := Ticket{Number: ticket, proofs: proofsBegan(all)}
-	stood := ""
+	stood, tried := "", ""
+	round := func(step string, e *Event) {
+		way = append(way, Mark{step, e.At, e.By, e.Data.How})
+		if is := looks[e.Data.Commit]; is != "" && step != Unsafe {
+			way = append(way, Mark{is, e.At, e.By, ""})
+		}
+	}
 	add := func(step string, e *Event, how string) {
 		if n := len(way); n > 0 && way[n-1].Step == step {
 			return
@@ -209,20 +245,32 @@ func Marks(events []Event, ticket int) (way []Mark) {
 		now := t.Place()
 		switch {
 		case e.Kind == DeployDone:
-			add(RolledOut, e, "")
+			add(RolledOut, e, e.Data.How)
+			continue
+		case e.Kind == DeployRestored:
+			add(TakenBack, e, "")
 			continue
 		case e.Kind == ReviewPassed:
 			add(Read, e, "")
 			continue
 		case e.Kind == RoundGreen:
-			add(Checked, e, "")
+			round(Checked, e)
+			continue
+		case e.Kind == RoundRed && e.Data.How == Safe:
+			round(Unsafe, e)
 			continue
 		case e.Kind == RoundRed:
-			add(Failing, e, e.Data.How)
+			round(Failing, e)
+			continue
+		case e.Kind == BoxUsed:
+			if is := map[string]string{TryPassed: Tried, TryRed: TryFailed}[e.Data.How]; is != "" && is != tried {
+				add(is, e, "")
+				tried = is
+			}
 			continue
 		case t.Back > was.Back:
 			add(Returned, e, string(e.Kind))
-			stood = now
+			stood, tried = now, ""
 			continue
 		case e.Kind == WorkBuilt && t.merged:
 			if n := len(way); n > 0 && way[n-1].Step == Unproven && way[n-1].At.Equal(e.At) { // the merge has closed it
@@ -240,14 +288,19 @@ func Marks(events []Event, ticket int) (way []Mark) {
 	return way
 }
 
-// Steps are the parts of the way of a ticket in this project, in their order. Between the work and its
+// Steps are the parts of the way of a ticket in this project, in their order. Beside the work and its
 // proof stands what the log has of any of its tickets: where nobody runs checks, nobody waits for them.
 func Steps(events []Event) []string {
-	between, has := []string{Checked, Read, Merged, RolledOut}, map[string]bool{}
-	for _, e := range events {
-		switch e.Kind {
+	has := map[string]bool{Proven: true}
+	for i := range events {
+		switch e := &events[i]; e.Kind {
 		case RoundGreen, RoundRed:
 			has[Checked] = true
+			has[Safe] = has[Safe] || e.Data.How == Safe
+		case Measured:
+			has[Safe] = has[Safe] || slices.Contains(looksFor, e.Data.Measure.Name) && e.Data.Measure.State == Got
+		case BoxUsed:
+			has[Tried] = true
 		case ReviewPassed, ReviewReturned:
 			has[Read] = true
 		case WorkSubmitted, WorkBuilt:
@@ -256,8 +309,17 @@ func Steps(events []Event) []string {
 			has[RolledOut] = true
 		}
 	}
-	return slices.Concat([]string{Wishes, Ready, InWork}, slices.DeleteFunc(between, func(s string) bool { return !has[s] }), []string{Proven})
+	return StepsWith([]string{Wishes, Ready, InWork}, func(step string) bool { return has[step] })
 }
+
+// StepsWith are these steps of a project with those that it has beside them, in the order of the way.
+func StepsWith(steps []string, has func(step string) bool) []string {
+	way := append([]string{Wishes, Ready, InWork}, WayOut...)
+	return slices.DeleteFunc(way, func(s string) bool { return !slices.Contains(steps, s) && !has(s) })
+}
+
+// WayOut is the way that a ticket can go after the work, in its order (docs/adr/0082).
+var WayOut = []string{Checked, Safe, Read, Merged, Tried, Proven, RolledOut}
 
 // Sum is a column of the board: how many tickets stand there, and how many points they have. What
 // nobody has sized has none that a person reads there. The charts count it, and say that it is a guess.
@@ -280,6 +342,11 @@ func (t *Ticket) Column() string {
 	return InWork
 }
 
+// Repairs says that a ticket is there because something is not as it should be.
+func (t Ticket) Repairs() bool {
+	return t.Type == "bug" || t.Type == "incident" || t.Type == TypeSecurity
+}
+
 // Size is how many points a ticket counts, and whether nobody has said so.
 func (t Ticket) Size() (points int, guessed bool) { return cmp.Or(t.Points, t.Guess, 2), t.Points == 0 }
 
@@ -292,7 +359,7 @@ func Sums(tickets []Ticket) []Sum {
 	for _, t := range tickets {
 		if at := slices.Index(Columns, t.Column()); at >= 0 {
 			sums[at].Tickets++
-			if t.Own { // it lies there, and counts apart
+			if t.Own || t.Mends > 0 { // it lies there, and counts apart
 				continue
 			}
 			if size, guessed := t.Size(); guessed {

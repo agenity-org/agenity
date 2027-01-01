@@ -661,7 +661,7 @@ func TestTheFirstAnswerIsForWhoeverAsked(t *testing.T) {
 func TestAQuestionToSomebodyWhoLeft(t *testing.T) {
 	h := theShop(t, "link")
 	id := h.agent("cat", "question", "How sweet is the bread?", "why=You eat it.")
-	answer(t, h.person, h.ada(), "DELETE", "/api/v1/people/"+h.graceID, "", 200, nil)
+	h.sends(h.ada(), "DELETE", "/api/v1/people/"+h.graceID, map[string]any{"owners": map[string]string{"bakery": h.adaID()}}, 200, nil)
 	if is, _ := h.rt.ForYou().One(id); is.Open() || is.How != foryou.Gone {
 		t.Errorf("it waits still: %+v", is)
 	}

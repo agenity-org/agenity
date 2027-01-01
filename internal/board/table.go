@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -26,6 +27,7 @@ type Card struct {
 	Rank      int       `json:"rank,omitempty"` // which one it is of all that are open
 	Points    int       `json:"points"`
 	Guessed   bool      `json:"guessed,omitempty"`   // nobody has said how big it is
+	Dealt     bool      `json:"dealt,omitempty"`     // agents have said how big it is, no person ever has, and nobody has begun it
 	Named     bool      `json:"named,omitempty"`     // its text says when it is proven
 	Own       bool      `json:"own,omitempty"`       // Agenity itself has put it there, and its points are not those of the project
 	Handed    bool      `json:"handed,omitempty"`    // whoever built it says that it is done
@@ -43,17 +45,20 @@ type Card struct {
 	Sprint    bool      `json:"sprint,omitempty"` // that runs now: it has promised the ticket, or somebody has begun with it in between
 	Passed    []string  `json:"passed,omitempty"` // the steps that it has behind it, while it is on its way: see ledger.Passed
 
-	Elsewhere []Elsewhere `json:"elsewhere,omitempty"` // the projects for which it waits
-	Held      *Held       `json:"held,omitempty"`
+	Elsewhere []Elsewhere       `json:"elsewhere,omitempty"` // the projects for which it waits
+	Held      *Held             `json:"held,omitempty"`
+	Now       map[string]string `json:"now,omitempty"` // what goes on for it at this moment: the step of its way, and how it is
 }
 
 // Held is why nothing is checked for a ticket now (docs/adr/0070): so many red rounds in a row, until somebody says how it goes on. Before its
-// code there is its test (docs/adr/0072).
+// code there is its test (docs/adr/0072). Before anybody begins with it, it can wait for the place that it is about (docs/adr/0081).
 type Held struct {
 	Reds   int    `json:"reds"`
 	By     string `json:"by,omitempty"`      // the agent that says it, "" for the person
 	Test   string `json:"test,omitempty"`    // the agent that writes its test now
 	NoTest bool   `json:"no_test,omitempty"` // it is built without one
+	Place  string `json:"place,omitempty"`   // nothing new begins at this file or folder
+	Anew   int    `json:"anew,omitempty"`    // before this ticket is proven, which builds it anew
 }
 
 // Table is the board of a project.
@@ -124,14 +129,15 @@ func (s *Scribe) inOrder(ctx context.Context, repo string, t *Table, tickets []l
 		return err
 	}
 	t.Sprint = ledger.Runs(events, is, now)
-	turns, next := ledger.Turns(events, is, now, t.Sprint, tickets)
+	turns, next := ledger.Turns(events, is, now, t.Sprint, s.Limits.Of(repo, limits.SprintPromise), tickets)
 	t.Next, t.Steps = next, ledger.Steps(events)
-	passed := ledger.Passed(events, tickets)
+	passed, dealt := ledger.Passed(events, tickets, now), ledger.Dealt(events)
 	epics, first := make(map[int]int, len(t.Cards)), map[int]int{}
 	for i := range t.Cards {
 		c := &t.Cards[i]
 		turn := turns[c.Number]
 		c.When, c.Rank, epics[c.Number], c.Passed = turn.When, turn.Rank, c.Epic, passed[c.Number]
+		c.Dealt = !c.Guessed && dealt[c.Number] == c.Points && (c.Column == ledger.Wishes || c.Column == ledger.Ready)
 		c.Sprint = t.Sprint.Has(c.Number)
 		if c.Rank > 0 && (first[c.Epic] == 0 || c.Rank < first[c.Epic]) {
 			first[c.Epic] = c.Rank

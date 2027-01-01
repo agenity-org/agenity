@@ -125,7 +125,7 @@ for (const way of ['a tap on yes', 'a yes in the conversation']) test(`who wants
   const { a, helpers } = await smallWork(page);
   const waits = page.getByLabel(/waits? for you/), talk = page.getByTestId('conversation'), yes = talk.getByRole('button', { name: 'Yes', exact: true });
   await expect(waits).toHaveCount(0);
-  expect((await fetch(`http://127.0.0.1:${a.port}/api/v1/setup`, { method: 'PUT', body: JSON.stringify({ ask_first: true }) })).status).toBe(200);
+  expect((await fetch(`http://127.0.0.1:${a.port}/api/v1/rules/limits`, { method: 'PUT', body: JSON.stringify({ project: '', limit: 'ask-first', value: 1, known: true }) })).status).toBe(200);
   await writes(page, 'Make a big page');
   await expect(says(page, 'No yes:'), 'the lead cannot say yes for the person').toContainText('written nothing', soon);
   await expect(says(page, 'Do you say yes to this plan? At most 5 helpers at the same time.')).toContainText('Five write at the same time.', soon);

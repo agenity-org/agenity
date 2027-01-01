@@ -34,6 +34,7 @@ import (
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
@@ -44,6 +45,7 @@ import (
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/agenity-org/agenity/internal/skills"
+	"github.com/agenity-org/agenity/internal/texts"
 	"github.com/google/uuid"
 )
 
@@ -60,7 +62,7 @@ const (
 // context (name, team, role, etc.).
 type SessionInfo struct {
 	ID        string `json:"id"`    // ptyhost session ID (stable across restart attempts)
-	Name      string `json:"name"`  // canonical @-address (e.g. "iogrid-1")
+	Name      string `json:"name"`  // canonical @-address (e.g. "builder-1")
 	AgentSlug string `json:"agent"` // claude-code, qwen-code, etc.
 
 	// #172 — first-class Agent entity backing this session. AgentID is
@@ -1006,6 +1008,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 		r.desiredRepo = store.DesiredAgents()
 		r.forYou = foryou.In(stateDir, store.Inbox())
 	}
+	r.forYou.Limits, r.asks.Limits = r.Limit, r.Limit
 	r.cond = sync.NewCond(&r.mu)
 	r.shifts.shiftBook, err = readShiftBook(stateDir)
 	if err != nil {
@@ -1106,6 +1109,7 @@ type SpawnSpec struct {
 	// Carries are the roles that it answers for, as IDs of the library. See carries.go.
 	Carries []string
 	roles   []roles.Role
+	because *roleModel // it runs on what a person has chosen for one of them, see role_model.go
 
 	environment string // what its briefing says about where it works, see environment.go
 
@@ -1159,7 +1163,9 @@ type SpawnSpec struct {
 	// Goal makes the agent a lead: it notes a plan for bigger work, and starts others only as that
 	// allows. See plan.go.
 	Goal      string
-	asksFirst bool // it waits for a yes before bigger work, see Setup.AskFirst
+	asksFirst bool       // it waits for a yes before bigger work, see limits.AskFirst
+	says      texts.Says // what it reads, see texts.go
+	forAll    bool       // a person has changed the text for everybody
 
 	does, merges, live string  // what the rules say about it, see whoDoesWhat
 	named              float64 // the money that the person has named for the goal, see Named
@@ -1228,12 +1234,15 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		program, _ := set.Program(spec.AgentSlug)
 		spec.StatSheet.ModelTier = set.OwnName(program, spec.StatSheet.ModelTier)
 	}
+	if spec.desired == nil {
+		spec.because = r.becauseOf(spec)
+	}
 	if spec.ByPerson && spec.desired == nil {
 		spec.Skills = r.skillsThatFit(spec)
 	}
 	if spec.Goal != "" {
 		spec.named = spec.StatSheet.TokenBudgetUSD
-		spec.StatSheet.TokenBudgetUSD = cmp.Or(spec.named, firstUSD)
+		spec.StatSheet.TokenBudgetUSD = cmp.Or(spec.named, r.sums(spec.Team).first)
 	}
 	if spec.Where == "here" {
 		spec.Where = "" // one word for it from here on, also in what is saved
@@ -1966,7 +1975,7 @@ func (r *Runtime) markExited(id string) {
 	}
 	// The start of one that has just moved was cut off by the end of the Agenity before this one. Nothing had begun
 	// there, so that says nothing about its new place, and it is started there once more.
-	info.onceMore = d != nil && d.onTrial() && !r.stopping && code != 0 && info.lost == nil && info.run != nil && info.run.cutOff && !info.run.Begun && !info.run.Asks && d.attempts < maxAttempts
+	info.onceMore = d != nil && d.onTrial() && !r.stopping && code != 0 && info.lost == nil && info.run != nil && info.run.cutOff && !info.run.Begun && !info.run.Asks && d.attempts < r.Limit("", limits.Starts)
 	again = again || info.onceMore
 	left := info.lost
 	if left != nil && d != nil {
@@ -2749,9 +2758,7 @@ func (r *Runtime) PokePrompt(by Doer, name, body string) error {
 		return fmt.Errorf("runtime.PokePrompt: session %q has no live PTY", name)
 	}
 	wrapped := "Your updated working instructions from the operator (please incorporate going forward): " + body
-	if !r.saysOver(sess.ID, wrapped) {
-		_, _ = r.afterStart(sess, wrapped, func() error { sess.Tell(); typeAndEnter(sess, wrapped); return nil }, nil)
-	}
+	r.typeTo(sess.ID, wrapped)
 	r.did(by, "prompt_poke", fmt.Sprintf("operator updated prompt for %q (%d chars)", name, len(body)), map[string]any{"target": name})
 	return nil
 }
@@ -3799,12 +3806,8 @@ func (r *Runtime) writeMCPConfig(sessionName, place, cwd string) ([]string, stri
 	// #4010 — extra MCP servers merge. When CHEPHERD_EXTRA_MCP_JSON holds
 	// a JSON object of {"mcpServers":{...}} (or a bare {<name>:{...}} map),
 	// merge those server entries into every spawned agent's .mcp.json
-	// alongside the chepherd server. This is the seam OpenOva's bp-chepherd
-	// chart uses to inject the `openova` MCP server so the solo-agent can
-	// create Applications in the user's Org via the RBAC-scoped openova MCP
-	// (the bearer is injected per-server in the chart's stanza). chepherd
-	// never has to know about OpenOva specifics — it just merges what the
-	// deployment hands it.
+	// alongside the chepherd server. So a platform gives the agents its own
+	// tools, each with the key that is for them, and nothing here knows it.
 	if sessionName != Itself { // it only speaks
 		mergeExtraMCPServers(cfg, os.Getenv("CHEPHERD_EXTRA_MCP_JSON"))
 	}
@@ -4861,11 +4864,16 @@ func (r *Runtime) LeaveTeam(agentName, teamName string) bool {
 // ListTeams returns all teams (snapshot copy).
 func (r *Runtime) ListTeams() []*Team {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	out := make([]*Team, 0, len(r.teams))
 	for _, t := range r.teams {
 		c := *t
 		out = append(out, &c)
+	}
+	r.mu.Unlock()
+	for _, t := range out {
+		if t.Paused != nil {
+			t.Paused = &Pause{By: t.Paused.By, Name: r.NameOfPerson(t.Paused.By), Since: t.Paused.Since}
+		}
 	}
 	slices.SortFunc(out, func(a, b *Team) int { return strings.Compare(a.Name, b.Name) }) // else each call has them in another order
 	return out

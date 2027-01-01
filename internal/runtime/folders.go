@@ -134,6 +134,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	}
 	spec.Goal = "" // a person gives it
 	spec.Stays = spec.Where == "here"
+	r.onItsRole(&spec)
 	var err error
 	if spec.Where == "" { // nobody named one
 		if spec.Where = cmp.Or(r.PlaceFor(spec.AgentSlug), "here"); spec.Where != "here" && !r.OnlyElsewhere(spec.AgentSlug) {

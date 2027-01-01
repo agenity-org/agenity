@@ -42,7 +42,7 @@ func Hands(events []Event, ticket int) (all []Hand) {
 			if !same || h.Model != "" && b.Model != "" && h.Model != b.Model {
 				continue
 			}
-			h.ID, h.Model, h.Until = cmp.Or(h.ID, b.ID), cmp.Or(h.Model, b.Model), when
+			h.ID, h.Model, h.Role, h.Until = cmp.Or(h.ID, b.ID), cmp.Or(h.Model, b.Model), cmp.Or(h.Role, b.Role), when
 			if b.Agent != "" {
 				h.Agent = b.Agent // as it is called now
 			}

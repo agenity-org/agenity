@@ -34,12 +34,18 @@ test('each tab has an address, and the first one has that of its page', () => {
 test('what lies over a page says over which one, and each name that is lit is one of the menu', () => {
   for (const [place, { over, bar }] of places) {
     if (over) expect(read(write(below(place).place, below(place).what)), place).not.toBeNull();
-    expect(['home', 'inbox', 'agents', 'board', 'library', 'people', 'connectors', 'places', 'rules', 'records', 'me', 'more'], place).toContain(bar);
+    expect(['home', 'inbox', 'agents', 'board', 'library', 'users', 'connectors', 'places', 'rules', 'records', 'me', 'more'], place).toContain(bar);
   }
 });
 
+test('a step of a ticket and a line of the places have an address', () => {
+  expect(read('#/ticket/7/safe')).toEqual(is('ticket', '7', 'safe'));
+  expect(write('ticket', '7', 'rolled_out')).toBe('#/ticket/7/rolled_out');
+  for (const id of ['git', 'agents', 'checks', 'tests', 'release', 'models', 'voice']) expect(read(`#/places/all/${id}`)).toEqual(is('places', 'all', id));
+});
+
 test('an address that names no place is none', () => {
-  for (const wrong of ['', '#board', '#/nothing', '#/watch', '#/ticket', '#/board/7', '#/agents/ann', '#/agents/chat/ann/more', '#/chat', '#/team', '#/room', '#/agent/ann', '#/constructor', '#/toString/x', '#/places/all/x', '#/connectors/x', '#/me/x']) expect(read(wrong), wrong).toBeNull();
+  for (const wrong of ['', '#board', '#/nothing', '#/watch', '#/ticket', '#/ticket/7/x', '#/board/7', '#/agents/ann', '#/agents/chat/ann/more', '#/chat', '#/team', '#/room', '#/agent/ann', '#/constructor', '#/toString/x', '#/places/all/x', '#/connectors/add/voice/x', '#/me/x']) expect(read(wrong), wrong).toBeNull();
   expect(read('#/agents/chat/%E0%A4%A')).toEqual(is('agents', 'chat', '%E0%A4%A')); // cut off in the middle of a letter
 });
 
@@ -49,8 +55,8 @@ const MOVED: [string, object][] = [
   ['#/library', is('library')], ['#/library/why%20rial', is('map', 'why rial')], ['#/library/why%20rial/adr%2F0034', is('map', 'why rial', 'adr/0034')], ['#/library//adr%2F0034', is('map', '', 'adr/0034')],
   ['#/inbox/q7', is('inbox', 'open', 'q7')], ['#/settings', is('more')], ['#/settings/nothing', is('more')], ['#/settings/constructor', is('more')],
   ['#/settings/appearance', is('me', 'appearance')], ['#/settings/voice', is('me', 'voice')], ['#/settings/accounts', is('me', 'subscriptions')], ['#/settings/phones', is('me', 'devices')],
-  ['#/settings/people', is('people')], ['#/settings/roles', is('rules', 'roles')], ['#/people/roles', is('rules', 'roles')], ['#/settings/clusters', is('places', 'all', 'clusters')], ['#/settings/checks', is('places', 'all', 'checks')], ['#/settings/costs', is('home', 'cost')],
-  ['#/settings/runtime', is('places', 'agents')], ['#/settings/skills', is('rules', 'skills')], ['#/places/skills', is('rules', 'skills')], ['#/settings/rules', is('places', 'rules')], ['#/settings/about', is('places', 'about')],
+  ['#/settings/people', is('users')], ['#/people', is('users')], ['#/settings/roles', is('rules', 'roles')], ['#/people/roles', is('rules', 'roles')], ['#/settings/clusters', is('places', 'all', 'clusters')], ['#/settings/checks', is('places', 'all', 'checks')], ['#/settings/costs', is('home', 'cost')],
+  ['#/settings/runtime', is('rules', 'limits')], ['#/places/agents', is('rules', 'limits')], ['#/settings/skills', is('rules', 'skills')], ['#/places/skills', is('rules', 'skills')], ['#/settings/rules', is('rules', 'texts', 'project')], ['#/places/rules', is('rules', 'texts', 'project')], ['#/settings/about', is('places', 'about')],
   // until 0.41: Chat and Team were two pages
   ['#/chat', is('agents')], ['#/chat/ann', is('agents', 'chat', 'ann')], ['#/room', is('agents', 'room')], ['#/room/7', is('agents', 'room', '7')],
   ['#/team', is('agents', 'terminal')], ['#/team/now', is('agents', 'terminal')], ['#/team/now/a1', is('agents', 'steps', 'a1')], ['#/team/now/run-r1', is('agents', 'steps', 'run-r1')], ['#/team/agents', is('agents', 'list')],
@@ -66,8 +72,8 @@ for (const [old, place] of MOVED) test(`an address of before leads to where the 
 
 test('with a mistake in it, it leads as far as it can be read', () => {
   const near: [string, object][] = [
-    ['#/board/7', is('board')], ['#/agent/ann/costs', is('agents', 'terminal', 'ann')], ['#/agent', is('agents')], ['#/agents/nothing', is('agents')], ['#/team/nothing', is('agents', 'terminal')], ['#/ticket', is('board')], ['#/document', is('library')],
-    ['#/nothing/x', is('home')], ['#/constructor', is('home')], ['#/home', is('home')], ['#/people/nobody', is('people')], ['#/me/nothing', is('me')], ['#/records/audit/a/b', is('records')],
+    ['#/board/7', is('board')], ['#/agent/ann/costs', is('agents', 'terminal', 'ann')], ['#/agent', is('agents')], ['#/agents/nothing', is('agents')], ['#/team/nothing', { ...is('agents', 'list'), asks: { state: 'elsewhere' } }], ['#/ticket', is('board')], ['#/document', is('library')],
+    ['#/nothing/x', is('home')], ['#/constructor', is('home')], ['#/home', is('home')], ['#/people/nobody', is('users')], ['#/me/nothing', is('me')], ['#/records/audit/a/b', is('records')],
   ];
   for (const [wrong, place] of near) expect(lead(wrong), wrong).toEqual(place);
 });

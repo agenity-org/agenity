@@ -95,7 +95,7 @@ type runnerConfig struct {
 	// non-agent transport (audit / monitoring / legacy consumers).
 	mcpTCPListen string
 
-	// Name is the operator-visible @-handle (e.g. "iogrid-1"). Empty
+	// Name is the operator-visible @-handle (e.g. "builder-1"). Empty
 	// at register-time is allowed — daemon may echo back from spawn
 	// intent in a later Wave. Set via --name or CHEPHERD_RUNNER_NAME.
 	name string
@@ -187,7 +187,7 @@ func run() error {
 
 	// #499 Wave H1 — headless / per-task ephemeral lifecycle.
 	// Branch BEFORE the daemon-WS register + MCP socket setup
-	// because headless mode needs neither + the iogrid HTTP API
+	// because headless mode needs neither + an HTTP API
 	// (Wave H2) spawns one --headless invocation per request.
 	if cfg.headless.enabled {
 		hc := cfg.headless
@@ -404,7 +404,7 @@ func parseFlags() (*runnerConfig, error) {
 	fs.StringVar(&cfg.mcpTCPListen, "mcp-tcp-listen", envOr("CHEPHERD_MCP_TCP_LISTEN", "127.0.0.1:0"),
 		"localhost-only TCP bind for the agent-facing MCP HTTP transport (#478 Wave M2). Empty = Unix socket only. 127.0.0.1:0 picks a free port + the runner discovers it for .mcp.json templating.")
 	fs.StringVar(&cfg.name, "name", envOr("CHEPHERD_RUNNER_NAME", ""),
-		"operator-visible @-handle for this runner (e.g. \"iogrid-1\"). Empty fine; daemon may echo back from spawn intent.")
+		"operator-visible @-handle for this runner (e.g. \"builder-1\"). Empty fine; daemon may echo back from spawn intent.")
 	fs.StringVar(&cfg.a2aBaseURL, "a2a-base-url", envOr("CHEPHERD_A2A_BASE_URL", ""),
 		"scheme://host:port the runner serves its A2A endpoint on. Daemon templates the §12.1 well-known URI off this. Empty for R1; Wave R2 lights it.")
 	fs.StringVar(&cfg.a2aListen, "a2a-listen", envOr("CHEPHERD_A2A_LISTEN", ""),

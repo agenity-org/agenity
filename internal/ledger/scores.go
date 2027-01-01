@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// Scores say how good a project is, on six axes from 0 to 100 (docs/adr/0047). They are made of what the log holds, by the
-// fixed rules in scores.json, and there is no number over all of them. What is not measured is a gap with its reason, never
-// a zero and never a guess.
+// Scores say how good a project is, on seven axes from 0 to 100 (docs/adr/0047, docs/adr/0081). They are made of what the log
+// holds, by the fixed rules in scores.json, and there is no number over all of them. What is not measured is a gap with its
+// reason, never a zero and never a guess.
 //
 // Those of a day that is over are made of what was known when it ended, by the rules of that day. So they never change.
 type Scores struct {
@@ -28,7 +28,7 @@ type Scores struct {
 // for the days that they made.
 type Rules struct {
 	Version int        `json:"version"`
-	Days    int        `json:"days"`   // Pace and Tokens look at so many of the last days, and in a young project at the last quarter of its time,
+	Days    int        `json:"days"`   // Pace, Tokens and Once look at so many of the last days, the first two in a young project at the last quarter of its time,
 	Before  int        `json:"before"` // and compare that with so many days before
 	Old     int        `json:"old"`    // a ticket is old that is open for more days
 	Fell    FellRule   `json:"fell"`
@@ -62,7 +62,7 @@ type PartRule struct {
 	Least  int                `json:"least,omitempty"` // of fewer nothing is said
 }
 
-// Axis is one of the six.
+// Axis is one of the seven.
 type Axis struct {
 	Axis  string `json:"axis"`
 	Score *int   `json:"score,omitempty"`
@@ -104,6 +104,7 @@ const (
 	WhyNoTokens = "no_tokens" // nobody has told of any
 	WhyNoCache  = "no_cache"  // nobody has told what was read again
 	WhyNotYet   = "not_yet"   // no round has measured it
+	WhyUnread   = "unread"    // no program has told which files it read
 )
 
 // AFind is what a finding is called that has no severity.
@@ -138,6 +139,16 @@ const (
 	oneDay     = 24 * time.Hour
 	weakSpot   = "security" // the type of a ticket for a weak spot in a library
 	security   = "security" // the axis that a person hears of first
+)
+
+// The parts of the axis that says how many of 100 tokens went into work that was not done again (docs/adr/0081). The first one is
+// the score. Those after it have no weight: they say what it is made of.
+const (
+	onceAgain   = "once.again"
+	onceRed     = "once.red"     // after a red round, or when a ticket came back
+	onceRepairs = "once.repairs" // repairs of our own work
+	onceRead    = "once.read"    // files that an agent read again. Nobody knows the tokens of that
+	onceTickets = "once.tickets" // so many were finished in that time, and so many it takes until the number says something
 )
 
 //go:embed scores.json
@@ -186,6 +197,7 @@ func (s *State) rulesAt(t time.Time) *Rules {
 // Judge makes the scores of one project again and again, and keeps those of the days that are over.
 type Judge struct {
 	of    string // State.Of
+	few   int
 	days  map[string]ScoredDay
 	draws map[[2]int]int // see Course.when
 }
@@ -198,8 +210,8 @@ func (j *Judge) Scores(s State, now time.Time) Scores {
 	if len(s.Course.Moments) == 0 {
 		return Scores{}
 	}
-	if j.days == nil || s.Of == "" || s.Of != j.of { // it is counted anew
-		j.of, j.days, j.draws = s.Of, map[string]ScoredDay{}, map[[2]int]int{}
+	if j.days == nil || s.Of == "" || s.Of != j.of || s.Few != j.few { // it is counted anew
+		j.of, j.few, j.days, j.draws = s.Of, s.Few, map[string]ScoredDay{}, map[[2]int]int{}
 	}
 	var over []string
 	var ends []time.Time
@@ -254,7 +266,7 @@ func (s *State) scored(times []time.Time, draws map[[2]int]int) (all [][]Axis) {
 		a := &scoring{s: s, rules: r, t: t, i: c.At(t), life: t.Sub(from)}
 		a.last = min(max(a.life/4, oneDay), time.Duration(r.Days)*oneDay)
 		a.before = min(a.life-a.last, time.Duration(r.Before)*oneDay)
-		asks = append(asks, t.Add(-a.last-max(0, a.before)), t.Add(-a.last), t)
+		asks = append(asks, t.Add(-a.last-max(0, a.before)), t.Add(-a.last), a.week(), t)
 		of = append(of, a)
 	}
 	slices.SortFunc(asks, time.Time.Compare)
@@ -270,7 +282,7 @@ func (s *State) scored(times []time.Time, draws map[[2]int]int) (all [][]Axis) {
 	}
 	for n, a := range of {
 		a.cost = [3]costs{cost[at(a.t.Add(-a.last-max(0, a.before)))], cost[at(a.t.Add(-a.last))], cost[at(a.t)]}
-		a.marks, a.measures, a.draws = marked[at(a.t)], measures, draws
+		a.onceBefore, a.marks, a.measures, a.draws = cost[at(a.week())], marked[at(a.t)], measures, draws
 		if n == len(of)-1 {
 			a.tickets = make([]Ticket, 0, len(s.Tickets))
 			for _, number := range slices.Sorted(maps.Keys(s.Tickets)) {
@@ -288,14 +300,18 @@ func (s *State) scored(times []time.Time, draws map[[2]int]int) (all [][]Axis) {
 }
 
 // costs are the sums of State.Cost of which the scores are made.
-type costs struct{ proven, points, dropped, open, none, cached int64 }
+type costs struct {
+	proven, points, dropped, open, none, cached int64
+	checks, again, repairs, read, reread        int64 // see Once
+}
 
 func (c *costs) all() int64 { return c.proven + c.dropped + c.open + c.none }
 
 // costAt are they at several times in one go, the earliest first.
 func (s *State) costAt(times []time.Time) (all []costs) {
 	var sum costs
-	names := map[string]*int64{OnProven: &sum.proven, Points: &sum.points, OnDropped: &sum.dropped, OnOpen: &sum.open, OnNone: &sum.none, FromCache: &sum.cached}
+	names := map[string]*int64{OnProven: &sum.proven, Points: &sum.points, OnDropped: &sum.dropped, OnOpen: &sum.open, OnNone: &sum.none, FromCache: &sum.cached,
+		Checking: &sum.checks, DoneAgain: &sum.again, Mending: &sum.repairs, WholeRead: &sum.read, ReadAgain: &sum.reread}
 	row := 0
 	for _, t := range times {
 		for ; row < len(s.Cost.At) && !s.Cost.At[row].After(t); row++ {
@@ -328,6 +344,21 @@ type scoring struct {
 	young          int   // so many open tickets are not old
 	old            []int // and these are
 	took, tookThen []took
+
+	onceBefore costs // before week
+	once       *Once // what the tokens since then went into, and the tickets of which something was done again
+	anew       []Anew
+}
+
+// week is when the last Rules.Days days began, also where the project is younger.
+func (a *scoring) week() time.Time { return a.t.Add(-time.Duration(a.rules.Days) * oneDay) }
+
+// twice fills once and anew.
+func (a *scoring) twice() {
+	is, since := a.s.lately(&a.onceBefore, &a.cost[2], a.week(), a.i)
+	if a.once = &is; a.tickets != nil {
+		a.anew = a.s.Dearest(since, a.t)
+	}
 }
 
 // took is how long a ticket took that was proven at a time.
@@ -404,6 +435,11 @@ func (a *scoring) axis(r *AxisRule) Axis {
 	score := int(math.Round(float64(sum) / float64(got)))
 	if is.Held != "" {
 		score, is.Low = min(score, r.Hold), is.Held
+	}
+	if is.Low == onceAgain { // it says which of the two it was
+		if is.Low = onceRed; 2*a.once.Repairs > a.once.Again {
+			is.Low = onceRepairs
+		}
 	}
 	is.Score, is.Gap = &score, ""
 	return is
@@ -528,6 +564,40 @@ func (a *scoring) count(p *Part, r *PartRule) {
 	case "tokens.again":
 		if share(float64(now.cached), float64(now.all()), WhyNoTokens, nil); p.Why == "" && p.N == 0 {
 			p.Why = WhyNoCache
+		}
+
+	case onceAgain, onceRed, onceRepairs, onceRead, onceTickets:
+		if a.once == nil {
+			a.twice()
+		}
+		o := a.once
+		dearest := func(tokens func(Anew) int64) {
+			for _, one := range a.anew {
+				if tokens(one) <= 0 {
+					continue
+				}
+				if p.Many++; p.Many <= mostBehind {
+					p.Tickets = append(p.Tickets, one.Ticket)
+				}
+			}
+			p.Doing = a.working(func(t *Ticket) bool {
+				return slices.ContainsFunc(a.anew, func(one Anew) bool { return one.Ticket == t.Number && tokens(one) > 0 })
+			})
+		}
+		switch p.Part {
+		case onceAgain:
+			share(float64(o.Again), float64(o.All()), WhyNoTokens, nil)
+			dearest(Anew.Cost)
+		case onceRed:
+			share(float64(o.Again-o.Repairs), float64(o.All()), WhyNoTokens, nil)
+			dearest(func(one Anew) int64 { return one.Tokens })
+		case onceRepairs:
+			share(float64(o.Repairs), float64(o.All()), WhyNoTokens, nil)
+			dearest(func(one Anew) int64 { return one.Price })
+		case onceRead:
+			share(float64(o.Reread), float64(o.Read), WhyUnread, nil)
+		case onceTickets:
+			share(float64(o.Tickets), float64(a.s.few()), "", nil)
 		}
 
 	case "proof.first":
@@ -697,12 +767,12 @@ func (s *State) changes(days []string, ends []time.Time, now time.Time) (all []C
 func (is *Scores) fell(r *Rules) (worst *Fell) {
 	for i := range is.Now {
 		now := &is.Now[i]
-		if now.Score == nil {
+		if now.Score == nil || now.few() {
 			continue
 		}
 		for back := min(r.Fell.Within, len(is.Days)); back > 0; back-- {
 			d := &is.Days[len(is.Days)-back]
-			if d.Rules != r.Version || d.Axes[i].Score == nil || !alike(&d.Axes[i], now) || slices.ContainsFunc(is.Changes, func(c Change) bool { return c.Day > d.Day && now.has(c.Part) }) {
+			if d.Rules != r.Version || d.Axes[i].Score == nil || d.Axes[i].few() || !alike(&d.Axes[i], now) || slices.ContainsFunc(is.Changes, func(c Change) bool { return c.Day > d.Day && now.has(c.Part) }) {
 				continue
 			}
 			f := &Fell{now.Axis, *d.Axes[i].Score, *now.Score, back, now.Held}
@@ -726,6 +796,21 @@ func (is *Scores) fell(r *Rules) (worst *Fell) {
 // alike says that the same parts of both are measured.
 func alike(a, b *Axis) bool {
 	return slices.EqualFunc(a.Parts, b.Parts, func(x, y Part) bool { return x.Part == y.Part && (x.Score == nil) == (y.Score == nil) })
+}
+
+// few says that an axis is made of too few finished tickets to judge a project by it. Its number stands there and says of how
+// many it is, has no colour, and nobody hears that it fell.
+func (a *Axis) few() bool { return a.Of() != nil }
+
+// Of is of how many finished tickets an axis is made when these are too few, and nil else.
+func (a *Axis) Of() *int {
+	for i := range a.Parts {
+		if p := &a.Parts[i]; p.Part == onceTickets && a.Score != nil && p.N < p.Of {
+			many := int(p.N)
+			return &many
+		}
+	}
+	return nil
 }
 
 // has says whether a part, or "" for any, is one of it.

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -15,11 +16,13 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/deploy"
+	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/runtimehttp"
 	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/safety/standin"
 )
@@ -174,6 +177,19 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 		t.Errorf("a cluster that has not called: %v", err)
 	}
 
+	// What the agent begins and uses goes into the log at its ticket, as the board and the runtime write it there.
+	notes := func(kind ledger.Kind, data ledger.Data) {
+		t.Helper()
+		if err := log.Append(ctx, ledger.Event{ID: ledger.NewID(), At: time.Now(), Project: runtime.RepoAddress(h.Repo()), Ticket: 1, By: rt.By("ben"), Kind: kind, From: ledger.Own, Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uses := func(tokens int64) {
+		t.Helper()
+		notes(ledger.TokensUsed, ledger.Data{Activity: ledger.Build, Calls: 1, In: tokens})
+	}
+	notes(ledger.WorkStarted, ledger.Data{})
+	uses(600)
 	bad := push("feat/greet", "another word (#1)", map[string]string{"main.go": "say Bye\n"})
 	if got := hears(bad); !strings.HasPrefix(got, "ben: The round of your push is red.") || !strings.Contains(got, `"first_error":"main.go:1:1: it does not say Hello"`) || !strings.Contains(got, `"ticket":1`) {
 		t.Errorf("it hears %s", got)
@@ -181,12 +197,60 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	if got := rounds.MayClose(ctx, h.Repo(), ticket.Number); !strings.Contains(got, "is red at check") {
 		t.Errorf("its ticket: %q", got)
 	}
+	uses(300)
+	worse := push("feat/greet", "a third word (#1)", map[string]string{"main.go": "say Hallo\n"})
+	if got := hears(worse); !strings.HasPrefix(got, "ben: The round of your push is red.") {
+		t.Errorf("it hears %s", got)
+	}
+	uses(100)
 	good := push("feat/greet", "the right word (#1)", map[string]string{"main.go": "say Hello\n", "more": "x\n"})
 	if got := hears(good); !strings.HasPrefix(got, "ben: The round of your push is green") {
 		t.Errorf("it hears %s", got)
 	}
 	if got := rounds.MayClose(ctx, h.Repo(), ticket.Number); got != "" {
 		t.Errorf("its ticket: %q", got)
+	}
+
+	// Red twice, then green: the number of the project, its sprint and the ticket say the same (docs/adr/0081).
+	uses(1000)
+	scribe := board.NewScribe(state, log, rt.Holding)
+	if err := scribe.Read(ctx, h.Repo()); err != nil {
+		t.Fatal(err)
+	}
+	pages := runtimehttp.New(rt)
+	pages.Scribe, pages.Rounds, pages.ChannelStore = scribe, rounds, store.Channels()
+	page := httptest.NewServer(pages.Handler())
+	defer page.Close()
+	shows := func(path string, in any) {
+		t.Helper()
+		r, err := http.Get(page.URL + "/api/v1/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		if err := json.NewDecoder(r.Body).Decode(in); err != nil || r.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %s %v", path, r.Status, err)
+		}
+	}
+	type number struct {
+		ledger.Once
+		Last []ledger.Stretch
+		List []ledger.Anew
+	}
+	var project struct{ Projects []struct{ Once number } }
+	shows("progress?project=shop", &project)
+	var its struct{ Again ledger.Anew }
+	shows("teams/shop/tickets/1", &its)
+	want := ledger.Once{First: 1600, Again: 400}
+	if len(project.Projects) != 1 || project.Projects[0].Once.Once != want {
+		t.Errorf("the number of the project is made of %+v", project)
+	} else if once := project.Projects[0].Once; len(once.Last) == 0 || once.Last[len(once.Last)-1].Once != want || len(once.List) != 1 || once.List[0].Ticket != 1 || once.List[0].Cost() != 400 {
+		t.Errorf("its sprint and its list: %+v", once)
+	} else if share, _ := once.Share(); share != 80 {
+		t.Errorf("of 100 tokens %d were not used twice", share)
+	}
+	if its.Again.Times != 3 || its.Again.Tokens != 400 {
+		t.Errorf("the ticket: %+v", its.Again)
 	}
 
 	changes := strings.Join(h.Changes(), "\n")
@@ -209,7 +273,7 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	}) {
 		t.Errorf("the log has no measurement: %+v", events)
 	}
-	if is := h.See(ticket.Number); len(is.Comments) != 3 || !strings.Contains(is.Comments[0], "red at check") {
+	if is := h.See(ticket.Number); len(is.Comments) != 4 || !strings.Contains(is.Comments[0], "red at check") {
 		t.Errorf("at the ticket: %q", is.Comments)
 	}
 	for _, one := range rounds.Show(h.Repo()).Rounds {

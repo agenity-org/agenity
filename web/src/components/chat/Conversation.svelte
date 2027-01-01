@@ -32,6 +32,7 @@
   import { hereWith } from '../../lib/inbox.svelte.js';
   import { known } from '../../lib/kept.svelte.js';
   import { isCut, line } from '../../lib/line.svelte.js';
+  import { pauseOf, pausedSince } from '../../lib/pause.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { mayIn } from '../../lib/rights.svelte.js';
   import { ask } from '../../lib/setup.js';
@@ -51,6 +52,7 @@
   const t = w.chat;
   const title = $derived(titleOf(chat)), whole = $derived(wholeTitle(chat));
   const at = (what) => chatAddress(name, what);
+  const paused = $derived(chat.itself ? null : pauseOf(chat.team));
   const comments = $derived(!!chat.team && !chat.itself && !mayIn(chat.team, 'work.order')); // they look at this project, and give nobody work
 
   const OF = `/chats/${encodeURIComponent(name)}/messages`;
@@ -93,9 +95,12 @@
     return () => { left = true; leaves(); aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
-  async function notes() {
+  let turning = $state(false); // Agenity has not said yet that it is on, or over
+  async function offRecord(off) {
     wrong = '';
-    try { await ask('/mine/off-the-record', 'PUT', { off: false }); await load(); } catch (e) { wrong = e.message; }
+    turning = true;
+    try { await ask('/mine/off-the-record', 'PUT', { off }); await load(); } catch (e) { wrong = e.message; }
+    turning = false;
   }
 
   // What the person has in front of them is read, on every device of theirs.
@@ -330,7 +335,8 @@
     {:else if off}<p class="note">{t.stopped(title)} <Button quiet onclick={start}>{t.start}</Button> {starts}</p>
     {:else if rest}{#if !lastIsTheirs}<div class="note"><Rests {rests} /></div>{/if}
     {:else if agentHalt(session)}<p class="note">{haltAdvice(session)}</p>{/if}
-    {#if unnoted}<p class="note" role="status" data-testid="off-the-record">{w.mine.offHere} <Button quiet onclick={notes}>{w.mine.offEnds}</Button></p>{/if}
+    {#if paused && !comments}<p class="note" role="status" data-testid="paused">{pausedSince(paused)}. {w.agents.waitsFor}</p>{/if}
+    {#if unnoted}<p class="note" role="status" data-testid="off-the-record">{w.mine.offHere} <Button quiet onclick={() => offRecord(false)}>{w.mine.offEnds}</Button></p>{/if}
     {#if asking}<AskFirst {...asking} onno={() => (asking = null)} />{/if}
     {#if trouble || wrong}<p class="wrong" role="status">{trouble || wrong}</p>{/if}
     {#if aloud.agent && aloud.agent !== name}
@@ -352,12 +358,15 @@
     {#if comments}<p class="note" data-testid="only-looks">{w.people.inProject.onlyLooks} <Button quiet onclick={() => page.showsRoom(chat.team)}>{w.people.inProject.comment}</Button></p>
     {:else if session?.works_for || session?.works_for_all}<div class="note"><TakeOver agent={name} says={session.works_for_all ? w.people.inProject.worksForAll(title) : w.people.inProject.worksFor(title, session.works_for)} /></div>
     {:else}<SayBox {offers} bind:value={typed.value} bind:element={box} label={t.to(whole)} placeholder={(aloud.agent === name && aloud.says) || t.write} testid="chat"
-      onsend={write} onstop={aloud.speaks ? () => aloud.quiet() : undefined} stopLabel={t.stopReading} stopTitle={t.stopReadingKey} voice={aloud.listens ? voice : undefined} />{/if}
+      onsend={write} onstop={aloud.speaks ? () => aloud.quiet() : undefined} stopLabel={t.stopReading} stopTitle={t.stopReadingKey} {voice} />{/if}
     {#if !aloud.listens && aloud.reads}<Button quiet aria-pressed={speaks} onclick={talk} data-testid="talk-aloud">{t.readAloud}</Button>{/if}
   </footer>
 </section>
 
-{#snippet voice()}<TalkButtons {chat} {rows} />{/snippet}
+{#snippet voice()}
+  <Button sign="unseen" label={w.mine.off} title={unnoted ? w.mine.offEnds : `${w.mine.off}. ${w.mine.offHow}`} aria-pressed={unnoted} busy={turning} onclick={() => offRecord(!unnoted)} data-testid="unseen" />
+  {#if aloud.listens}<TalkButtons {chat} {rows} />{/if}
+{/snippet}
 
 <style>
   .conversation { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--ground); }

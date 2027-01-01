@@ -76,10 +76,8 @@ export default {
   rules: {
     title: 'The rules of its team',
     ofTeam: 'Its rules',
-    label: (team) => `What every agent of ${team} reads`,
     none: 'Nothing is written yet.',
-    example: 'For example: write tests first. Ask before you change the prices.',
-    saved: 'Saved. Its agents read it from now on.',
+    change: 'Change it under Rules',
   },
 
   // One team

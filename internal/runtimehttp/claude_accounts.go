@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -155,8 +156,13 @@ func (s *Server) owns(ctx context.Context, id string) error {
 // stores keeps a key of who asks, in the place of the one with this ID or as a new one. Whose a new one is, is written down
 // before it is there: one of which nobody has said it is the first person's, also after a stop between the two.
 func (s *Server) stores(ctx context.Context, id, provider, label, envVar, value string) (string, error) {
+	return s.storesFor(ctx, id, provider, label, envVar, value, connectors.Here.GoesTo(provider))
+}
+
+// storesFor is the same for an account that its person gives for these hosts.
+func (s *Server) storesFor(ctx context.Context, id, provider, label, envVar, value string, hosts []string) (string, error) {
 	noted := ""
-	is, err := s.Vault.SetFor(id, provider, label, envVar, value, func(id string) error {
+	is, err := s.Vault.SetFor(id, provider, label, envVar, value, hosts, func(id string) error {
 		noted = id
 		return s.owns(ctx, id)
 	})

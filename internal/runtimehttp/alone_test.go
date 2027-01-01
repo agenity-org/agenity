@@ -11,6 +11,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -67,7 +68,7 @@ func TestWhyAnAgentDoesNothing(t *testing.T) {
 			i.Halt, i.Continues = &runtime.Halt{Kind: runtime.HaltDay, Until: &later}, &runtime.Continues{Step: "starts"}
 		}), known: true},
 	} {
-		if got := whyNot(c.is, c.known, c.busy, now); !reflect.DeepEqual(got, c.want) {
+		if got := whyNot(c.is, c.known, c.busy, limits.Reads(nil).Long("", limits.QuietAgent), now); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v, and not %+v", name, got, c.want)
 		}
 	}

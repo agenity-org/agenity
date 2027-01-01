@@ -207,6 +207,14 @@ test('while they speak off the record each conversation says so where they write
   await line.getByRole('button', { name: t.offEnds }).click();
   await expect(line).toHaveCount(0);
   expect(agenity.state.mineSent.at(-1)).toEqual(['PUT', 'off-the-record', { off: false }]);
+  // The sign in the field begins it, and a second tap ends it.
+  const sign = page.getByRole('button', { name: t.off, exact: true }).filter({ visible: true });
+  await sign.click();
+  await expect(line).toContainText(t.offHere);
+  await expect(sign).toHaveAttribute('aria-pressed', 'true');
+  await sign.click();
+  await expect(line).toHaveCount(0);
+  expect(agenity.state.mineSent.slice(-2)).toEqual([['PUT', 'off-the-record', { off: true }], ['PUT', 'off-the-record', { off: false }]]);
   // They begin it on this phone: the place where they speak with Agenity itself says it as well.
   await app('/library?whose=mine');
   await page.getByRole('button', { name: t.off, exact: true }).click();

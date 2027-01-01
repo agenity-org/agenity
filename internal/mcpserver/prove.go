@@ -204,7 +204,7 @@ func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, r
 		s.changed(w, "ticket_changed", "the person is asked to look: ticket #%d in %s", number, repo)
 		return map[string]any{"number": number, "url": issue.URL, "did": "it waits for the person under what waits for them, with what you wrote. Their answer is the proof, and you get it as a message. Go on with what needs no answer"}, nil
 	}
-	if no := s.tells(w, by, board.AsksToLook(issue, why)); no != nil {
+	if no := s.tells(w, by, board.AsksToLook(s.rt.TextAt, repo, issue, why)); no != nil {
 		return nil, no
 	}
 	s.changed(w, "ticket_changed", "%s is asked to look: ticket #%d in %s", by, number, repo)

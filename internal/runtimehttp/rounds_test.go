@@ -29,7 +29,17 @@ func (s someRounds) Busy() checks.Busy {
 
 func (someRounds) Open(string) bool { return false }
 
+func (someRounds) SecondReads(string) (map[int]checks.Reading, map[int]checks.Need) { return nil, nil }
+
+func (someRounds) NeedsReader(context.Context, string, int, string, *bool) error { return nil }
+
+func (someRounds) HasRead(context.Context, string, int, string, checks.Reader, string, bool, []checks.Point) (string, error) {
+	return "", nil
+}
+
 func (someRounds) Stands(string) map[int]board.Held { return nil }
+
+func (someRounds) Shut(string) []checks.Shut { return nil }
 
 func (someRounds) GoesOn(context.Context, string, string, string, bool, string, string) error {
 	return checks.ErrGoes

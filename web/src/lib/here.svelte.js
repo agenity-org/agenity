@@ -161,12 +161,21 @@ export function chooseProject(name, { replace = false } = {}) {
   project = name;
 }
 
+const LEFT = 'ws-left';
+/** The person goes to a Git server now, and comes back to the one address that it knows: here stands where they were. */
+export function leaves() { try { sessionStorage.setItem(LEFT, location.hash); } catch {} }
+function wasAt() {
+  let was = '';
+  try { was = sessionStorage.getItem(LEFT) ?? ''; sessionStorage.removeItem(LEFT); } catch {}
+  return read(was)?.place === 'connectors' ? was : write('connectors');
+}
+
 /** Follows the address of the browser. Returns what ends that. */
 export function followAddress() {
   const url = new URL(location.href);
   // What opened something before 0.38: the way back from a sign-in at a Git server (lib/git.js).
   const settings = url.searchParams.get('settings');
-  if (settings) { url.searchParams.delete('settings'); url.hash = url.searchParams.has('git') ? write('connectors') : `#/settings/${encodeURIComponent(settings)}`; history.replaceState(history.state, '', url); }
+  if (settings) { url.searchParams.delete('settings'); url.hash = url.searchParams.has('git') ? wasAt() : `#/settings/${encodeURIComponent(settings)}`; history.replaceState(history.state, '', url); }
   last = Math.max(0, ...Object.keys(places).map((k) => parseInt(k, 10)).filter(Number.isFinite), history.state?.entry ?? 0);
   look();
   began = true;

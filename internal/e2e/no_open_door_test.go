@@ -28,6 +28,9 @@ func buildDaemon(t *testing.T) string {
 	if testing.Short() {
 		t.Skip("starts the real program")
 	}
+	if bin := os.Getenv("AGENITY_TEST_PROGRAM"); bin != "" { // the one with the dashboard, for a browser
+		return bin
+	}
 	root := repository(t)
 	built.once.Do(func() {
 		built.bin = filepath.Join(built.dir, "agenity")

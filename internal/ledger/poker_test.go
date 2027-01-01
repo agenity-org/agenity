@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"maps"
 	"testing"
 	"time"
 )
@@ -71,6 +72,18 @@ func TestWhatThePersonSaid(t *testing.T) {
 		if got := PersonSaid(c.events, 1); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
+	}
+}
+
+func TestWhatOnlyAgentsHaveSized(t *testing.T) {
+	now := time.Now()
+	vote := func(ticket, points, minute int) Event {
+		at := now.Add(time.Duration(minute) * time.Minute)
+		return Event{Ticket: ticket, Kind: TicketVoted, At: at, Learned: at, Data: Data{Points: points}}
+	}
+	got := Dealt([]Event{{Ticket: 2, Kind: TicketSized, Data: Data{Points: 3, How: Person}}, vote(1, 5, 2), vote(1, 3, 1), vote(2, 5, 1), vote(3, 0, 1), {Ticket: 1, Kind: TicketSized, Data: Data{Points: 5}}})
+	if want := map[int]int{1: 5, 3: 0}; !maps.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
 	}
 }
 

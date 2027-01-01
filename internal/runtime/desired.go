@@ -172,6 +172,7 @@ type savedSpec struct {
 	SystemPrompt  string          `json:"system_prompt,omitempty"`
 	Skills        []string        `json:"skills,omitempty"`
 	Carries       []string        `json:"carries,omitempty"`
+	Because       *roleModel      `json:"because,omitempty"` // see SpawnSpec.because
 	StatSheet     AgentStatSheet  `json:"stat_sheet"`
 	RepoURL       string          `json:"repo_url,omitempty"`
 	GitAccess     bool            `json:"git_access,omitempty"`
@@ -279,7 +280,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 	s := savedSpec{
 		Agent: d.spec.AgentSlug, Team: d.spec.Team, Role: d.spec.Role, Out: new(d.out),
 		Cwd: d.spec.Cwd, FolderAt: d.spec.folder.at, FolderReal: d.spec.folder.real,
-		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, StatSheet: d.spec.StatSheet,
+		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, Because: d.spec.because, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
 		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
 		Named: d.named, Moved: d.moved,
@@ -389,7 +390,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
-			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, StatSheet: s.StatSheet,
+			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, because: s.Because, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
 			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
 			For: s.For, words: s.Words, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
@@ -627,6 +628,9 @@ func (r *Runtime) giveMembershipsLocked(d *desired) {
 func (r *Runtime) loadTeamsLocked(rows []*persistence.Team) {
 	for _, row := range rows {
 		t := &Team{Name: row.Name, CanonPath: row.CanonPath, Topology: Topology(row.Topology), CreatedAt: row.CreatedAt}
+		if row.PausedAt != 0 {
+			t.Paused = &Pause{By: row.PausedBy, Since: time.UnixMilli(row.PausedAt).UTC()}
+		}
 		if !filepath.IsAbs(t.CanonPath) {
 			t.CanonPath = filepath.Join(r.stateDir, t.CanonPath)
 		}
@@ -664,7 +668,11 @@ func (r *Runtime) teamRow(t *Team) *persistence.Team {
 	if in, err := filepath.Rel(r.stateDir, path); err == nil && filepath.IsLocal(in) {
 		path = in
 	}
-	return &persistence.Team{Name: t.Name, Topology: string(t.Topology), CanonPath: path, CreatedAt: t.CreatedAt}
+	row := &persistence.Team{Name: t.Name, Topology: string(t.Topology), CanonPath: path, CreatedAt: t.CreatedAt}
+	if t.Paused != nil {
+		row.PausedBy, row.PausedAt = t.Paused.By, t.Paused.Since.UnixMilli()
+	}
+	return row
 }
 
 // errStopping is the error of a start while the daemon ends.

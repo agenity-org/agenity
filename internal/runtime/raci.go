@@ -46,6 +46,7 @@ type RaciRow struct {
 func (r *Runtime) KeepRules(b *rules.Book) {
 	b.Tells(r.rulesChanged)
 	r.rules.Store(b)
+	r.shipsLimits()
 }
 
 // Rules are what persons have set.
@@ -213,6 +214,12 @@ func (r *Runtime) MayDo(me Standing, work string) (may bool, who string) {
 	}
 	row := r.Rules().Of(me.Team, crew, work)
 	return row.May(me.id), calledIn(crew, row.Doers(), "")
+}
+
+// DoneBy is who does a kind of work in a project by the rules, as somebody reads it, "nobody" when no agent is there.
+func (r *Runtime) DoneBy(project, work string) string {
+	crew := r.Crew(project)
+	return calledIn(crew, r.Rules().Of(project, crew, work).Doers(), "")
 }
 
 // Has says whether one of these works is an agent's by the rules: it does it, or has the last word.

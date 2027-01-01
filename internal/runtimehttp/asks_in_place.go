@@ -16,6 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -164,13 +165,10 @@ func (s *Server) whoLooks(ctx context.Context, repo string, now time.Time) (all 
 	return all
 }
 
-// mergeTakes is how long the lead has to take in the change of a ticket, once Agenity has said that it is not in the main branch.
-const mergeTakes = 10 * time.Minute
-
 // asksSomebody asks an agent, and returns the question when it is one for the person. nil and no error: nobody can be asked.
 func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve, next asksNext, now time.Time) (*foryou.Item, error) {
 	ticket := fmt.Sprint(repo, "#", t.Number)
-	if said, is := s.toMerge.Load(ticket); is && now.Sub(said.(time.Time)) < mergeTakes {
+	if said, is := s.toMerge.Load(ticket); is && now.Sub(said.(time.Time)) < limits.Reads(s.rt.LimitAt).Long(repo, limits.MergeWaits) {
 		return nil, nil // the lead can still take it in
 	}
 	b, err := board.Open(s.rt.StateDir(), repo)
@@ -203,7 +201,7 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 			if len(opens) > 0 {
 				why = whatToOpen(opens)
 			}
-			return nil, s.fromItself(ctx, name, board.AsksToLook(is, why), forEverybody)
+			return nil, s.fromItself(ctx, name, board.AsksToLook(s.rt.TextAt, repo, is, why), forEverybody)
 		}
 	}
 	if !next.person {

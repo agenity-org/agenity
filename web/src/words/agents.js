@@ -5,6 +5,15 @@ export default {
   tabs: { chat: 'Chat', terminal: 'Terminal', steps: 'Steps', results: 'Results', record: 'Record' },
   new: 'New agent', newShort: 'New',
 
+  // A project that is paused (docs/adr/0083)
+  pause: 'Pause', pauseOf: (project) => `Pause ${project}`,
+  goOn: 'Go on', goOnOf: (project) => `Let ${project} go on`,
+  isPaused: (project) => `${project} is paused. Who is at work finishes the step.`,
+  goesOn: (project) => `${project} goes on.`,
+  paused: (by, since) => (by ? `Paused by ${by}, since ${since}` : `Paused since ${since}`),
+  inWords: (says) => says[0].toLowerCase() + says.slice(1),
+  waitsFor: 'What you write waits, and is answered when the project goes on.',
+
   // The list at the right
   list: 'Your agents',
   many: (n) => (n === 1 ? '1 agent' : `${say(n)} agents`),

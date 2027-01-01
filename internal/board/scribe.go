@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -30,8 +31,16 @@ type Scribe struct {
 	// Outside is the branch that has the change of a ticket while the main branch does not have it, "" for none or when nobody
 	// knows. What was pushed before merged is in. Nil where no work is checked. See internal/delivery.
 	Outside func(ctx context.Context, repo string, number int, merged time.Time) string
-	Plans   persistence.PlanRepository // see KeepPlans
-	Desk    PlanDesk
+	// ReadsAgain is the commit of a branch that is read a second time, "" for none, and Reviewed hears what a person has said about that one at
+	// the Git server: it must not wait for the Scribe. Nil where no work is checked. See internal/delivery.
+	ReadsAgain func(project, branch string) (commit string)
+	Reviewed   func(project, branch, commit string, is Review)
+	Plans      persistence.PlanRepository // see KeepPlans
+	Desk       PlanDesk
+	Limits     limits.Reads // of the work, by the repository
+	// TakesFlow gets how long a person has chosen the sprints of a project before that was a limit, 0 for none of them. Without it the
+	// log alone says how long they are, see follows.
+	TakesFlow func(ctx context.Context, repo string, hours int) error
 
 	mu    sync.Mutex
 	repos map[string]*kept
@@ -43,16 +52,17 @@ type Scribe struct {
 
 // kept is what the Scribe knows of a repository. Scribe.mu guards what has no lock of its own.
 type kept struct {
-	reading sync.Mutex    // held while the server is asked
-	asked   time.Time     // when that was the last time
-	answers chan struct{} // closed when the one that a page began is over, see Known
-	did     []ledger.Event
-	soon    *time.Timer
-	wished  time.Time             // since when somebody waits for it, zero when nobody does
-	turns   map[int]chan struct{} // by ticket, see turn
-	whole   time.Time             // when each ticket was looked at; reading guards it, and these two
-	read    time.Time             // when the last reading of the project began that went well
-	marks   map[int]mark          // see unread
+	reading  sync.Mutex    // held while the server is asked
+	asked    time.Time     // when that was the last time
+	answers  chan struct{} // closed when the one that a page began is over, see Known
+	did      []ledger.Event
+	soon     *time.Timer
+	wished   time.Time             // since when somebody waits for it, zero when nobody does
+	turns    map[int]chan struct{} // by ticket, see turn
+	whole    time.Time             // when each ticket was looked at; reading guards it, and these two
+	read     time.Time             // when the last reading of the project began that went well
+	marks    map[int]mark          // see unread
+	reviewed map[int]time.Time     // when a pull request had changed whose reviews were read; reading guards it
 
 	adds sync.Mutex // held by whoever looks what the log has and then adds to it
 
@@ -93,6 +103,7 @@ type scoredOf struct {
 	hour   int64
 	events int
 	counts string // State.Of
+	few    int    // State.Few
 }
 
 const (
@@ -380,7 +391,7 @@ func attribute(e *ledger.Event, did []ledger.Event, holders map[int]ledger.By) {
 	}
 	if e.Kind == ledger.WorkStarted || e.Kind == ledger.WorkSubmitted {
 		by := holders[e.Ticket]
-		e.By.Agent, e.By.ID, e.By.Model = by.Agent, by.ID, by.Model
+		e.By.Agent, e.By.ID, e.By.Model, e.By.Role = by.Agent, by.ID, by.Model, by.Role
 	}
 }
 

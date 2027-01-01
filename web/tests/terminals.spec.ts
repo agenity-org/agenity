@@ -48,7 +48,7 @@ test('the terminals are those of the project that is chosen, and the program has
   await expect(page.locator('.term-pane')).toHaveCount(0);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${api.url}/app/#/agents/record/ann`);
-  await expect(page.locator('.inspector .fact').filter({ hasText: 'Program' })).toHaveText(/Program\s*Claude Code/);
+  await expect(page.getByTestId('one-agent').locator('dl > div').filter({ hasText: 'Program' })).toHaveText(/Program\s*Claude Code/);
   await api.close();
 });
 

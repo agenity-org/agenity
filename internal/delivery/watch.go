@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/quality"
 	"github.com/agenity-org/agenity/internal/safety"
 )
@@ -36,18 +37,15 @@ type watched struct {
 	Seen   string    `json:"day,omitempty"` // of the data
 }
 
-// watches is how often somebody looks at a main branch that has not moved, and again how soon when it did not work.
-const (
-	watches    = 20 * time.Hour
-	watchAgain = 15 * time.Minute
-)
+// watchAgain is how soon somebody looks at a main branch again when it did not work.
+const watchAgain = 15 * time.Minute
 
 func searchRules() string {
 	return quality.Version + " " + safety.RulesVersion() + " " + safety.VersionOf(safety.Libraries) + " " + safety.VersionOf(safety.Leaks) + " " + safety.VersionOf(safety.Code)
 }
 
-// dueWatch says whether the main branch of a project has to be looked at.
-func (p *project) dueWatch(now time.Time) bool {
+// dueWatch says whether the main branch of a project has to be looked at. One that has not moved is after so long.
+func (p *project) dueWatch(now time.Time, watches time.Duration) bool {
 	head := p.Heads[p.Main]
 	if !p.Seen || p.Main == "" || head == "" {
 		return false
@@ -73,7 +71,9 @@ func (r *Rounds) nextWatch(ctx context.Context) (run func()) {
 	}
 	repos := r.Agents.Repos()
 	r.mu.Lock()
-	at := slices.IndexFunc(repos, func(repo string) bool { return r.projectLocked(repo).dueWatch(time.Now()) })
+	at := slices.IndexFunc(repos, func(repo string) bool {
+		return r.projectLocked(repo).dueWatch(time.Now(), r.Limits.Long(repo, limits.MainAgain))
+	})
 	if at < 0 || len(r.stock)+len(r.running) > 0 {
 		r.mu.Unlock()
 		return nil
@@ -271,9 +271,6 @@ func (r *Rounds) keepFound(repo string, is Found) error {
 
 // ─── a ticket for what is old ────────────────────────────────────
 
-// mostTickets is how many of them are open at once.
-const mostTickets = 10
-
 // knownTicket is one that Agenity has made for something that is not safe.
 type knownTicket struct {
 	Number int      `json:"number"`
@@ -334,7 +331,7 @@ func (r *Rounds) tickets(ctx context.Context, repo, commit string, result *safet
 		}
 	}
 	// First what is gone: it makes room.
-	open := 0
+	open, most := 0, r.Limits.Of(repo, limits.MainOpen)
 	for _, key := range slices.Sorted(maps.Keys(known)) {
 		one, kind := known[key], key[:strings.IndexByte(key, ' ')]
 		program := map[string]string{safety.Library: safety.Libraries, safety.Secret: safety.Leaks, safety.Insecure: safety.Code}[kind]
@@ -387,7 +384,7 @@ func (r *Rounds) tickets(ctx context.Context, repo, commit string, result *safet
 				one.Past = true
 				keep(key, one)
 			}
-		case !there && open < mostTickets:
+		case !there && open < most:
 			title, text, points := ticketFor(all)
 			number, err := r.Server.Ticket(ctx, repo, title, text, ledger.TypeSecurity, points)
 			if err != nil {

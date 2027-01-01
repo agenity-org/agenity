@@ -61,13 +61,24 @@ func (r *Runtime) TestIsThere(name string, t Ticket) bool {
 // that were asked before.
 func (r *Runtime) WhoTests(builder string, t Ticket, not []string) (name string, busy bool) {
 	lead := r.LeadOf(builder)
+	names, busy := r.freeOf(lead, t.Repo, false, func(o *desired) bool { return o.spec.Name == builder || slices.Contains(not, o.spec.Name) })
+	if len(names) == 0 {
+		return "", busy
+	}
+	is, _ := r.Standing(lead)
+	return r.DoersFirst(is.Team, rules.TestFirst, names)[0], false
+}
+
+// freeOf are the agents of a lead in a repository that have nothing to do and no ticket in their hands but those that wait for a test, the oldest
+// first, without those that not names. busy says that there are others that work now. Those that a person works with count when persons is set.
+func (r *Runtime) freeOf(lead, repo string, persons bool, not func(o *desired) bool) (names []string, busy bool) {
 	now := time.Now()
 	var idle []*desired
 	r.mu.Lock()
 	if d := r.wantedLocked(lead); d != nil {
 		for _, o := range r.agentsOfLocked(d) {
 			does, only := r.beginsLocked(o)
-			if !does || only || !o.hearsOfLocked() || o.spec.Name == builder || o.stopped || o.state == stateFailed || o.state == stateOff || slices.Contains(not, o.spec.Name) {
+			if !does || only && !persons || !o.hearsOfLocked() || o.stopped || o.state == stateFailed || o.state == stateOff || not(o) {
 				continue
 			}
 			free := r.hasNothingToDoLocked(o, now) && !r.talksWithPersonLocked(o, now) && !r.isDueLocked(o, now) && !o.begunLocked()
@@ -79,17 +90,12 @@ func (r *Runtime) WhoTests(builder string, t Ticket, not []string) (name string,
 		}
 	}
 	r.mu.Unlock()
-	var names []string
 	for _, d := range idle {
-		if repo, err := r.whichRepo(d); err == nil && repo == t.Repo {
+		if at, err := r.whichRepo(d); err == nil && at == repo {
 			names = append(names, d.spec.Name)
 		}
 	}
-	if len(names) == 0 {
-		return "", busy
-	}
-	is, _ := r.Standing(lead)
-	return r.DoersFirst(is.Team, rules.TestFirst, names)[0], false
+	return names, busy
 }
 
 // WritesTest lets an agent write the test of a ticket in a new conversation, before its own next ticket. It is false when it cannot begin one.

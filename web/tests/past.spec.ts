@@ -1,7 +1,8 @@
 // An earlier moment on Home and on State (docs/adr/0037): each part of the page is of that moment, or it is not there.
 import { test, expect, type Page } from '@playwright/test';
 import { courseOf, scoresOf } from './courses';
-import { bar, tab } from './page';
+import { paleTexts } from './contrast';
+import { bar, ofProject, tab, tooSmall } from './page';
 import { endAll, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 
@@ -131,7 +132,7 @@ const PAGES: Record<string, { hash: string; others?: boolean; says: Record<strin
   'the quality of a project': {
     hash: '#/home/quality', says: {
       'home-page': 'shop 15 of 30 points left shop Progress Quality Speed and cost', numbers: '', 'project-page': '', questions: '', 'waits-for-you': null, checks: null,
-      'q-scores': /^How good is it\? Six scores .* As it was when Wed 13 Jan ended\. The six scores\. .* 77 63 95 no score 87 no score The numbers as a table$/, spider: /^(Plan|Code|Security|Pace|Tokens|Proof|no score|[\d ])+$/,
+      'q-scores': /^How good is it\? Each score .* As it was when Wed 13 Jan ended\. The scores\. .* 77 63 95 no score 87 no score The numbers as a table$/, spider: /^(Plan|Code|Security|Pace|Tokens|Proof|no score|[\d ])+$/,
       'score-plan': 'Plan: 77 of 100. Plan', 'score-code': 'Code: 63 of 100. Code', 'score-security': 'Security: 95 of 100. Security', 'score-tokens': 'Tokens: 87 of 100. Tokens',
       'score-pace': 'Pace: no score. Too early. Pace Too early.', 'score-proof': 'Proof: no score. Too few yet. Proof Too few yet.',
       'q-good': /^Is it right at the first try\? 3 of 4 proven tickets were right at the first try\. .* 5 of 6 were right at the first try\. .* Check 1$/,
@@ -284,6 +285,48 @@ test('the sheet of a ticket says what is now, and the way back leads to the earl
   const links = page.getByTestId('home-page').locator('a[href*="/ticket/"]');
   await expect(links.first()).toBeVisible();
   expect(await links.evaluateAll((all) => all.map((a) => new URL((a as HTMLAnchorElement).href).searchParams.get('at')).filter(Boolean)), 'also in a new tab').toEqual([]);
+});
+
+for (const phone of [false, true]) test.describe(phone ? 'on a phone' : 'at a computer', () => {
+  test.use(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'dark' } : { viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+  test('the clock of a project goes back a day, and the bar goes on from day to day, with the keyboard alone', async ({ page }, info) => {
+    await shop(page, true);
+    await page.goto(`${api.url}/app/?project=shop#/`);
+    const clock = page.getByTestId('home-page').getByRole('button', { name: 'Back in time' }), past = page.getByTestId('past'), earlier = past.getByRole('button', { name: 'A day earlier' });
+    for (const name of ['Quality', 'Progress']) {
+      await tab(page, name).click();
+      await clock.focus();
+      await page.keyboard.press('Enter');
+      await expect(past).toContainText('Fri 15 Jan, 16:00');
+      await expect(clock).toHaveCount(0);
+      await expect(earlier).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(past).toContainText('Thu 14 Jan, 16:00');
+      if (name === 'Progress') await expect(work(page)).toContainText(`Decision of ${iso(at(14, 16))}`);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await expect(past).toContainText('Fri 15 Jan, 16:00');
+      await page.keyboard.press('Enter'); // the day after it is today: that is now
+      await expect(past).toHaveCount(0);
+      await expect(clock).toBeFocused();
+    }
+    await clock.click();
+    await expect(past).toBeVisible();
+    const ring = await past.locator('.day').evaluate((e) => { const s = getComputedStyle(document.activeElement!), [back, day, on] = [...e.children].map((c) => c.getBoundingClientRect()); return { out: parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset), before: day.left - back.right, after: on.left - day.right }; });
+    expect(Math.min(ring.before, ring.after), 'the ring of the keyboard leaves the day free').toBeGreaterThanOrEqual(Math.max(5, ring.out));
+    expect(await paleTexts(page, '[data-testid="past"]')).toEqual([]);
+    if (phone) expect(await tooSmall(past)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'nothing is wider than the page').toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath('past-clock.png') });
+    for (let n = 0; n < 12 && (await earlier.isEnabled()); n++) await earlier.click();
+    await expect(earlier, 'before a project began there is nothing to see').toBeDisabled();
+    await expect(page.getByTestId('hero')).toBeVisible();
+    await past.getByRole('button', { name: 'Back to now' }).click();
+    await expect(clock).toBeVisible();
+    await ofProject(page);
+    await expect(page.getByTestId('portfolio')).toBeVisible();
+    await expect(clock, 'it is the clock of one project').toHaveCount(0);
+  });
 });
 
 /** What was new then, on the page. In the conversation beside it stands what is of now, and the red bar says so. */

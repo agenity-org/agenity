@@ -64,6 +64,9 @@ func (l *someLog) has() (words []string) {
 		case ledger.RoundRed:
 			said += " at " + d.How
 		}
+		if d.Why == ledger.Walked {
+			said += " " + d.Why
+		}
 		words = append(words, said)
 	}
 	l.events = nil
@@ -192,18 +195,18 @@ func TestTheBoxesOfAnAgentStandAtItsTicket(t *testing.T) {
 	r.mu.Unlock()
 	log := &someLog{}
 	r.KeepLog(log)
-	r.UsedBox("ada", 2*time.Minute)
+	r.UsedBox("ada", 0, 2*time.Minute, "")
 	r.WorksAt("ada", 7, false)
 	if n := r.TicketNow("ada"); n != 7 {
 		t.Errorf("it works at #%d", n)
 	}
-	r.UsedBox("ada", time.Minute)
-	r.UsedBox("ada", 30*time.Second)
-	r.UsedBox("nobody", time.Hour)
+	r.UsedBox("ada", 0, time.Minute, "")
+	r.UsedBox("ada", 0, 30*time.Second, "")
+	r.UsedBox("nobody", 0, time.Hour, "")
 	log.broken = true
 	r.BookUse()
 	log.broken = false
-	r.UsedBox("ada", 200*time.Millisecond) // it is counted, and no box works for no time
+	r.UsedBox("ada", 0, 200*time.Millisecond, "") // it is counted, and no box works for no time
 	r.BookUse()
 	r.BookUse()
 	var got []string
@@ -215,6 +218,107 @@ func TestTheBoxesOfAnAgentStandAtItsTicket(t *testing.T) {
 	}
 	slices.Sort(got)
 	expect(t, "the log", got, "#0 1 in 120 s", "#7 3 in 91 s")
+}
+
+// A file that an agent reads whole for the third time at one ticket was read again. The log says how often, and never which one.
+func TestWhatIsReadAgain(t *testing.T) {
+	r := planHouse(t)
+	if _, err := startsOne(t, r, someLead(t, r), "ada", "house/big"); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	r.mu.Lock()
+	repo := thePageOfAnn
+	r.wantedLocked("ada").repo = &repo
+	info := r.info[r.byName["ada"]]
+	info.AgentSlug, info.ClaudeUUID, info.claudeHome = "claude-code", "the-talk", home
+	folder := talkDirs(info.talksIn(), info.Cwd, info.folder)[0]
+	r.mu.Unlock()
+	log := &someLog{}
+	r.KeepLog(log)
+	r.WorksAt("ada", 7, false)
+	n := 0
+	reads := func(talk string, parts ...string) {
+		t.Helper()
+		path := filepath.Join(folder, talk+".jsonl")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		for _, part := range parts {
+			n++
+			fmt.Fprintf(f, `{"type":"assistant","timestamp":%q,"message":{"id":"m%d","model":"claude","content":[%s],"usage":{"input_tokens":1}}}`+"\n", time.Now().Add(time.Second).UTC().Format(time.RFC3339Nano), n, part)
+		}
+	}
+	use := func(name, input string) string {
+		return fmt.Sprintf(`{"type":"text","text":"now"},{"type":"tool_use","id":"t","name":%q,"input":%s}`, name, input)
+	}
+	whole, part := use("Read", `{"file_path":"/w/secret.go"}`), use("Read", `{"file_path":"/w/secret.go","offset":5,"limit":9}`)
+	is := func(what string, want ...string) {
+		t.Helper()
+		r.BookUse()
+		var got []string
+		for _, e := range log.events {
+			if e.Kind != ledger.FilesRead {
+				continue
+			}
+			if err := ledger.Check(e); err != nil || e.Project != thePageOfAnn || e.By.Agent != "ada" {
+				t.Errorf("it notes %+v: %v", e, err)
+			}
+			got = append(got, fmt.Sprintf("#%d %d of %d again", e.Ticket, e.Data.Times, e.Data.Tries))
+		}
+		log.events = nil
+		expect(t, what, got, want...)
+	}
+	reads("the-talk", part, use("Edit", `{"file_path":"/w/secret.go"}`), use("Read", `"a word"`), `{"type":"text","text":"\"Read\""}`)
+	is("none of them whole")
+	reads("the-talk", whole, whole, use("Read", `{"file_path":"/w/other.go"}`), part)
+	is("twice is no more than one needs", "#7 0 of 3 again")
+	reads("the-talk", whole, whole)
+	reads("the-talk/subagents/agent-1", whole) // it knows nothing of what the other one has read
+	is("the third time and the fourth", "#7 2 of 3 again")
+	r.WorksAt("ada", 8, false)
+	reads("the-talk", whole)
+	is("another ticket", "#8 0 of 1 again")
+}
+
+// What an agent has used before its round was red is in the log before that, so nothing of it counts as done again.
+func TestWhatWasUsedBeforeARoundStandsBeforeIt(t *testing.T) {
+	r := planHouse(t)
+	lead := someLead(t, r)
+	for _, name := range []string{"ada", "ben"} {
+		if _, err := startsOne(t, r, lead, name, "house/big"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, log := thePageOfAnn, &someLog{}
+	r.mu.Lock()
+	ada, ben := r.wantedLocked("ada"), r.wantedLocked("ben")
+	ada.repo, ben.repo = &repo, &repo
+	r.mu.Unlock()
+	r.KeepLog(log)
+	uses := func(d *desired, in int64) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.usesLocked(d, "m", ledger.Tokens{Calls: 1, In: in})
+	}
+	r.WorksAt("ada", 7, false)
+	r.WorksAt("ben", 7, false)
+	uses(ada, 10)
+	uses(ben, 20)
+	r.Checked("ada", thePageOfAnn, 7, "", "check", false)
+	uses(ada, 30)
+	r.BookUse()
+	var got []string
+	for _, e := range log.events {
+		got = append(got, fmt.Sprintf("%s %d", e.Kind, e.Data.In))
+	}
+	slices.Sort(got[:min(2, len(got))])
+	expect(t, "the log", got, "tokens 10", "tokens 20", "round.red 0", "tokens 30")
 }
 
 // Whoever has another name or goes on for one that is gone gets what was tried for it.
@@ -350,8 +454,9 @@ func TestTheLogOfAHandOver(t *testing.T) {
 	}
 	expect(t, "it has it already", log.has())
 
-	h.r.Checked("lead", thePageOfAnn, 7, "walk")
-	h.r.Checked("lead", thePageOfAnn, 7, "")
-	h.r.Checked("gone", thePageOfAnn, 0, "")
-	expect(t, "three pushes are checked", log.has(), "#0 round.green by gone", "#7 round.green by lead", "#7 round.red by lead at walk")
+	h.r.Checked("lead", thePageOfAnn, 7, "", "walk", true)
+	h.r.Checked("lead", thePageOfAnn, 7, "", "", true)
+	h.r.Checked("lead", thePageOfAnn, 7, "", "its test", false) // the name of a step can have several words
+	h.r.Checked("gone", thePageOfAnn, 0, "", "", false)
+	expect(t, "four pushes are checked", log.has(), "#0 round.green by gone", "#7 round.green by lead walked", "#7 round.red by lead at its_test", "#7 round.red by lead at walk walked")
 }

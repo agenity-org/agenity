@@ -238,7 +238,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 				}
 			} else if source := (modelSource{provider: s.Provider, via: via, env: cmp.Or(s.Env, "AGENITY_MODEL_KEY")}); len(s.Accounts) > 0 || via != register.Own && r.gateKey(source, "", by) != "" {
 				one := AgentOption{From: cmp.Or(s.Name, s.ID), Paid: via != register.Own}
-				if err := r.today.spent(s.Provider); err != nil {
+				if err := r.today.spent(s.Provider, r.perDay(s.Provider)); err != nil {
 					one.Why = "All that it may cost today is used up."
 				}
 				whose = append(whose, one)
@@ -301,9 +301,9 @@ func (r *Runtime) whyNotOn(s room, is Onto, all []room, past *took, now time.Tim
 		return "Its maker does not let agents use it."
 	case s.alone && (is.Account != "" && was.maker == s.maker || past != nil && !slices.Contains([]string{"", s.id}, past.Stays[s.maker])):
 		return "Work that began on one ChatGPT subscription does not go to another one."
-	case s.used >= r.shifts.rules.From && s.reset.After(now):
+	case s.used >= r.shiftRules().From && s.reset.After(now):
 		return "It is nearly used up, and is fresh again " + timeFor(s.reset) + "."
-	case s.used >= r.shifts.rules.From:
+	case s.used >= r.shiftRules().From:
 		return "It is nearly used up."
 	}
 	return ""
@@ -350,6 +350,12 @@ func (r *Runtime) asRole(role, is Onto, all []AgentOption) Onto {
 // now ends a change that is on its way. The error is CouldRead where the next one could read what no agent may, and nobody
 // has said that it can.
 func (r *Runtime) ContinueWith(name string, to Onto, asRole bool, said ...Lets) error {
+	r.mu.Lock()
+	no := r.pausedNoLocked(r.wantedLocked(name))
+	r.mu.Unlock()
+	if no != nil {
+		return no
+	}
 	all, err := r.ContinueOptions(name)
 	if err != nil {
 		return err

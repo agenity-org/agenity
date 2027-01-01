@@ -13,7 +13,7 @@
 export const PLACES = {
   home: { bar: 'home', tabs: ['progress', 'quality', 'cost'] },
   waits: { bar: 'home' }, // which project waits for which other one
-  score: { bar: 'home', what: 'must', over: 'home/quality' }, // one of the six scores: what it is made of
+  score: { bar: 'home', what: 'must', over: 'home/quality' }, // one of the scores: what it is made of
   projects: { bar: 'home' },
   new: { bar: 'home', over: 'home' }, // new work
   inbox: { bar: 'inbox', tabs: ['open', 'asked', 'done'], parts: 'any' },
@@ -22,15 +22,15 @@ export const PLACES = {
   agents: { bar: 'agents', tabs: ['chat', 'terminal', 'steps', 'results', 'record', 'room', 'list'], parts: 'any' },
   watch: { bar: 'agents', what: 'must' }, // terminals and other panes side by side, in the arrangement of this name
   board: { bar: 'board', tabs: ['backlog', 'sprint', 'pipeline', 'estimate'], parts: 'any', one: true },
-  ticket: { bar: 'board', what: 'must', over: 'board' },
-  library: { bar: 'library', tabs: ['artifacts', 'files', 'memory', 'relations', 'sources', 'code'], parts: 'any' },
+  ticket: { bar: 'board', what: 'must', parts: ['work', 'checked', 'safe', 'read', 'merged', 'tried', 'proven', 'rolled_out'], over: 'board' }, // also one step of its way
+  library: { bar: 'library', tabs: ['artifacts', 'files', 'memory', 'relations', 'sources', 'code', 'loose'], parts: 'any' },
   map: { bar: 'library', what: true, parts: 'any', one: true }, // what was asked, and what stands in the middle of the map; the second one also without the first
   document: { bar: 'library', what: 'must', over: 'map' }, // a source of the library, with the place in it
   own: { bar: 'library', what: 'must', over: 'library/memory' }, // one of the things that Agenity knows about the person who looks
-  people: { bar: 'people', tabs: ['people', 'who'], parts: 'any' },
-  connectors: { bar: 'connectors' },
-  places: { bar: 'places', tabs: ['all', 'agents', 'rules', 'about'], parts: ['checks', 'clusters'] },
-  rules: { bar: 'rules', tabs: ['who', 'roles', 'skills'], parts: 'any' }, // by what the agents work, in all projects or in the chosen one; also one role or one skill
+  users: { bar: 'users', tabs: ['users', 'groups', 'roles'], parts: 'any' }, // who may do what here (docs/adr/0076); also one user, group or role
+  connectors: { bar: 'connectors', what: true, parts: 'any' }, // one of them, or 'add' with a kind, or 'own'
+  places: { bar: 'places', tabs: ['all', 'about'], parts: ['git', 'agents', 'checks', 'tests', 'release', 'models', 'voice', 'clusters'] },
+  rules: { bar: 'rules', tabs: ['who', 'roles', 'skills', 'limits', 'texts', 'keys'], parts: 'any' }, // by what the agents work, in all projects or in the chosen one; also one role, skill, text or step
   records: { bar: 'records', tabs: ['audit', 'storage'], parts: 'any' },
   me: { bar: 'me', tabs: ['profile', 'subscriptions', 'tell', 'appearance', 'voice', 'devices'] }, // the person's own pages
   more: { bar: 'more' }, // a phone: all that has no name in its bar
@@ -62,30 +62,32 @@ export function below(place) {
   return { place: name, what, part: '' };
 }
 
-/** What a link that lets somebody in ends with, and one that signs in one more browser of a person. */
-export const LINK = { isNew: 'come-in', mine: 'sign-in' };
-/** Such a link: { code, isNew }, or null. It is no place: the page asks what to do with it before it shows any. */
+/** What a link that lets somebody in ends with: of whom nothing is known yet, who stands in the list already, and one that signs in one more browser of a person. */
+export const LINK = { isNew: 'come-in', awaited: 'welcome', mine: 'sign-in' };
+/** Such a link: { code, isNew, named }, or null; named: somebody has written down already what they are called. It is no place: the page asks what to do with it before it shows any. */
 export function linkIn(hash) {
-  const [, what, code] = hash.match(/^#(come-in|sign-in)=([\w-]+)$/) ?? [];
-  return code ? { code, isNew: what === LINK.isNew } : null;
+  const [, what, code] = hash.match(/^#(come-in|welcome|sign-in)=([\w-]+)$/) ?? [];
+  return code ? { code, isNew: what !== LINK.mine, named: what !== LINK.isNew } : null;
 }
 
 // Where the places stood until 0.38.1, and where the same stands now (docs/adr/0064). What one asked or opened there goes along.
 const SETTINGS = {
   appearance: ['me', 'appearance'], voice: ['me', 'voice'], accounts: ['me', 'subscriptions'], phones: ['me', 'devices'],
-  people: ['people'], roles: ['rules', 'roles'], clusters: ['places', 'all', 'clusters'], checks: ['places', 'all', 'checks'], costs: ['home', 'cost'],
-  runtime: ['places', 'agents'], skills: ['rules', 'skills'], rules: ['places', 'rules'], about: ['places', 'about'],
+  people: ['users'], roles: ['rules', 'roles'], clusters: ['places', 'all', 'clusters'], checks: ['places', 'all', 'checks'], costs: ['home', 'cost'],
+  runtime: ['rules', 'limits'], skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], about: ['places', 'about'],
 };
 // Chat and Team were two pages until 0.40, and an agent, its team's room and the terminals side by side had pages of their own (docs/adr/0078).
-const TEAM = { scheduled: 'scheduled', events: 'events', kagent: 'elsewhere', finished: 'finished' };
-const team = (tab, id) => (id ? ['agents', 'steps', id] : tab === 'agents' ? ['agents', 'list'] : Object.hasOwn(TEAM, tab) ? ['agents', 'list', '', { state: TEAM[tab] }] : ['agents', 'terminal']);
+// Any other word there named the agents of others.
+const TEAM = { scheduled: 'scheduled', events: 'events', finished: 'finished' };
+const team = (tab, id) => (id ? ['agents', 'steps', id] : tab === 'agents' ? ['agents', 'list'] : !tab || tab === 'now' ? ['agents', 'terminal'] : ['agents', 'list', '', { state: Object.hasOwn(TEAM, tab) ? TEAM[tab] : 'elsewhere' }]);
 const MOVED = {
   chat: (one) => ['agents', one && 'chat', one], room: (ticket) => ['agents', 'room', ticket], team, watch: () => ['agents', 'terminal'],
   agent: (name, of) => (name ? ['agents', { files: 'results', about: 'record' }[of] ?? 'terminal', name] : ['agents']),
   state: () => ['home'], talk: (one) => ['agents', one && 'chat', one], mine: (asked) => ['library', 'memory', asked],
   library: (asked, middle) => (asked || middle) && ['map', asked, middle],
   inbox: (one) => one && ['inbox', 'open', one],
-  people: (tab) => tab === 'roles' && ['rules', 'roles'], places: (tab) => tab === 'skills' && ['rules', 'skills'], // until 0.45
+  people: (tab) => (tab === 'roles' ? ['rules', 'roles'] : ['users']),
+  places: (tab) => ({ skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], agents: ['rules', 'limits'] })[tab], // until 0.45 and 0.51
   settings: (section) => (Object.hasOwn(SETTINGS, section) ? SETTINGS[section] : ['more']),
 };
 // The names that views had until 0.38. A view that a person has made has the address of its own name.

@@ -18,15 +18,13 @@ func builtinSet() []Skill {
 		order++
 		return Skill{
 			ID: id, Name: name, Icon: icon, Description: desc,
-			PromptOverride:  text,
-			DefaultTools:    []string{},
-			AgentTypeCompat: []string{"any"},
-			Source:          "chepherd",
-			UpstreamSource:  upstream,
-			Tags:            tags,
-			ReadOnly:        true,
-			SortOrder:       order,
-			CreatedAt:       now, UpdatedAt: now,
+			PromptOverride: text,
+			Source:         "chepherd",
+			UpstreamSource: upstream,
+			Tags:           tags,
+			ReadOnly:       true,
+			SortOrder:      order,
+			CreatedAt:      now, UpdatedAt: now,
 		}
 	}
 	house := func(s Skill) Skill { s.House = true; return s }

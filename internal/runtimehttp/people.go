@@ -1,17 +1,19 @@
 package runtimehttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/people"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
@@ -61,8 +63,8 @@ func (s *Server) peopleRoutes(mux router) {
 	})
 	handle("POST "+at+"/links", s.letIn)
 	handle("DELETE "+at+"/links/{id}", func(w http.ResponseWriter, r *http.Request) error {
-		is, id := askedBy(r.Context()), r.PathValue("id")
-		if !is.first && !slices.ContainsFunc(s.People.Links(), func(l people.Link) bool { return l.ID == id && l.For == is.Person }) {
+		id := r.PathValue("id")
+		if !slices.ContainsFunc(s.People.Links(), func(l people.Link) bool { return l.ID == id && s.mayLink(r.Context(), l.For) }) {
 			return people.ErrNobody
 		}
 		if was, err := s.People.TakeBack(id); err != nil {
@@ -81,16 +83,42 @@ func (s *Server) peopleRoutes(mux router) {
 		return nil
 	})
 	handle("DELETE "+at+"/{id}", s.takeOut)
-	handle("POST "+at+"/{id}/back", func(w http.ResponseWriter, r *http.Request) error {
-		if err := s.People.LetBack(r.PathValue("id")); err != nil {
-			return err
+	handle("POST "+at+"/{id}/block", s.block)
+	handle("POST "+at+"/{id}/back", s.letsBack)
+}
+
+// letsBack lets somebody in again. Who was taken out has nothing any more that was given to them, but for what a version before this one
+// has kept of them: that is given to them anew, so it takes the right to give it. Who was blocked had it all the time.
+func (s *Server) letsBack(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	was, _ := s.People.Get(r.PathValue("id"))
+	back := func() error { return s.People.LetBack(was.ID) }
+	if s.rt != nil && s.rt.Rights() != nil && !was.Blocked {
+		their := back
+		back = func() error {
+			return s.plainly(ctx, s.rt.Rights().AsThem(s.whoIs(was.ID, time.Time{}), s.who(ctx), s.projectsHere(), their, s.changesUsers(ctx)))
 		}
-		if s.rt != nil {
-			s.rt.TriesWaiting() // their work goes on
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-		return nil
-	})
+	}
+	if err := back(); err != nil {
+		return err
+	}
+	hasDone(ctx, fmt.Sprintf("has let %s in again, who was %s", s.nameOf(was.ID), isOut(was)))
+	if s.rt != nil {
+		s.rt.TriesWaiting() // their work goes on
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+// isOut is in which way somebody is not here, in the words of the records.
+func isOut(one people.Person) string {
+	switch {
+	case !one.Blocked:
+		return "taken out"
+	case one.Until.IsZero():
+		return "blocked"
+	}
+	return "blocked until " + one.Until.Local().Format("2 January 2006, 15:04")
 }
 
 var errPeopleOff error = refused{http.StatusServiceUnavailable, "Agenity does not know its people. " + trouble.InTheLog}
@@ -123,15 +151,30 @@ func (s *Server) peopleList(w http.ResponseWriter, r *http.Request) error {
 	for _, one := range s.People.List() {
 		all = append(all, s.seen(is, one))
 	}
-	links := slices.DeleteFunc(s.People.Links(), func(l people.Link) bool { return !is.first && l.For != is.Person })
+	links := []seenLink{}
+	for _, l := range s.People.Links() {
+		if s.mayLink(r.Context(), l.For) {
+			links = append(links, seenLink{l.ID, l.For, l.Until, s.byLink(l, func() error { return nil }) != nil})
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"how": how, "me": s.seen(is, me), "people": all, "links": links, "address": s.PublicURL,
 		"found": s.People.Found(is.Person), // see people.People.Found
 		"token": is.Session == "" && how == "link",
+		// They may make a link for somebody who has not come yet, and see which one waits.
+		"lets_in": how == "link" && (is.first || s.rightHere(r.Context()).Has(rights.ChangeUsers)),
 		// Where they are signed in themselves. A company knows that better, and a link lets nobody in there.
 		"browsers": s.browsers(is, how),
 	})
 	return nil
+}
+
+// seenLink is one that waits for somebody.
+type seenLink struct {
+	ID    string    `json:"id"`
+	For   string    `json:"for,omitempty"`
+	Until time.Time `json:"until"`
+	Stale bool      `json:"stale,omitempty"` // it lets nobody in any more, see byLink
 }
 
 // seenBrowser is one of the browsers of who asks.
@@ -188,13 +231,49 @@ func (s *Server) comeIn(w http.ResponseWriter, r *http.Request) error {
 	if s.Company != nil || s.AuthToken == "" {
 		return people.ErrLink // none was made
 	}
-	token, person, err := s.People.ComeIn(a.Code, a.Name, calledBrowser(r.UserAgent()))
+	l, known := s.People.LinkOf(a.Code)
+	if !known {
+		return people.ErrLink
+	}
+	var token, person string
+	tried := false
+	err := s.byLink(l, func() (err error) {
+		tried = true
+		token, person, err = s.People.ComeIn(a.Code, a.Name, calledBrowser(r.UserAgent()))
+		return err
+	})
+	if err != nil && !tried {
+		if _, err := s.People.TakeBack(l.ID); err != nil {
+			fmt.Fprintf(os.Stderr, "[people] a link that lets nobody in any more cannot be taken back: %v\n", err)
+		}
+		return people.ErrLink // why, is nothing for whoever holds it
+	}
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, map[string]any{"token": token, "id": person})
 	return nil
+}
+
+// byLink lets then use a link. Whoever holds it is the person it is for, so it is asked when it is used whether its maker could make it
+// now: the first person can make any, everybody one for themselves, and whoever may change the users one for somebody who has not come yet
+// and has nothing that they could not give them.
+func (s *Server) byLink(l people.Link, then func() error) error {
+	by := s.whoIs(l.By, time.Time{})
+	switch {
+	case by == "", l.For == l.By:
+		return then()
+	case s.rt == nil || s.rt.Rights() == nil || !s.People.Awaits(l.For):
+		return people.ErrLink
+	}
+	book := s.rt.Rights()
+	return book.AsThem(s.whoIs(l.For, time.Time{}), by, s.projectsHere(), then, func() error {
+		if !book.Here(by).Has(rights.ChangeUsers) {
+			return people.ErrLink
+		}
+		return nil
+	})
 }
 
 func (s *Server) aboutMe(w http.ResponseWriter, r *http.Request) error {
@@ -227,8 +306,14 @@ func (s *Server) aboutMe(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// letIn makes a link: for somebody new, or for one more browser of a person. The first person makes it for
-// everybody, the others for themselves.
+// mayLink says whether a link for this person is the affair of whoever asks. The first person makes one for everybody, the others for
+// themselves, and whoever may change the users for somebody who has not come in yet.
+func (s *Server) mayLink(ctx context.Context, whom string) bool {
+	is := askedBy(ctx)
+	return is.first || whom == is.Person || s.People.Awaits(whom) && s.rightHere(ctx).Has(rights.ChangeUsers)
+}
+
+// letIn makes a link: for somebody new, or for one more browser of a person, see mayLink.
 func (s *Server) letIn(w http.ResponseWriter, r *http.Request) error {
 	var a struct{ For string } // the ID of a person, "me", or "" for somebody new
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&a) != nil {
@@ -242,11 +327,15 @@ func (s *Server) letIn(w http.ResponseWriter, r *http.Request) error {
 	case s.Company != nil:
 		return refused{http.StatusConflict, "Whoever may sign in with your company comes in. There is no link here."}
 	case s.AuthToken == "":
-		return refused{http.StatusConflict, "Agenity asks nobody here who they are, so it cannot tell people apart. Start it without AGENITY_AUTH_MODE=none, and then you can let somebody in."}
-	case !is.first && a.For != is.Person:
+		return errAlone
+	case !s.mayLink(r.Context(), a.For):
 		return refused{http.StatusForbidden, "Only the person whose Agenity this is can let somebody in."}
 	}
-	code, l, err := s.People.Invite(a.For, is.Person)
+	invite := s.People.Invite
+	if !is.first && a.For != is.Person { // they may have come in since the question above
+		invite = s.invitesAwaited(r.Context())
+	}
+	code, l, err := invite(a.For, is.Person)
 	if err != nil {
 		return err
 	}
@@ -277,15 +366,116 @@ func (s *Server) afterwards(id string) {
 	}
 }
 
-func (s *Server) takeOut(w http.ResponseWriter, r *http.Request) error {
-	id := r.PathValue("id")
-	var req struct{ Git map[string]string }
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-		return refused{http.StatusBadRequest, err.Error()}
+// goes lets somebody in no more: for good, or stays is set and they are blocked. owners are who owns the projects that are theirs
+// alone, by project, each by the ID that the page has. kept is why it cannot be written down that they are out: they are all the
+// same. Else nothing has changed.
+func (s *Server) goes(ctx context.Context, id string, stays bool, owners map[string]string, out func(id string) error) (kept, err error) {
+	one, known := s.People.Get(id)
+	switch {
+	case id == "" || !known:
+		return nil, people.ErrNobody
+	case one.ID == s.People.First():
+		return nil, people.ErrFirst
+	case one.ID == s.me(ctx):
+		return nil, refused{http.StatusConflict, "That is you. Ask somebody else who may change the users."}
 	}
-	err := s.People.TakeOut(id)
-	if errors.Is(err, people.ErrNobody) || errors.Is(err, people.ErrFirst) {
+	leaves := func() error {
+		err := out(one.ID)
+		if errors.Is(err, people.ErrNobody) || errors.Is(err, people.ErrFirst) || errors.Is(err, people.ErrAwaited) || errors.Is(err, people.ErrBefore) {
+			return err
+		}
+		kept = err
+		return nil
+	}
+	if s.rt == nil || s.rt.Rights() == nil {
+		err := leaves()
+		return kept, err
+	}
+	book, projects, now := s.rt.Rights(), s.projectsHere(), time.Time{}
+	sees := func(project, person string) bool { return book.In(project, person).Has(rights.SeeProject) }
+	saw := map[[2]string]bool{}
+	for project, owner := range owners {
+		saw[[2]string{project, owner}] = sees(project, s.whoIs(owner, now))
+	}
+	heirs, err := book.Leaves(s.whoIs(one.ID, now), s.who(ctx), stays, projects, func(project string) string {
+		owner, known := s.People.Get(owners[project])
+		if owners[project] == "" || !known {
+			return rights.Nobody
+		}
+		return s.whoIs(owner.ID, now)
+	}, leaves, s.changesUsers(ctx))
+	if err != nil && !errors.Is(err, rights.ErrNotKept) {
+		return nil, s.onlyOwner(ctx, err)
+	}
+	by := s.nameOf(s.me(ctx))
+	for project, owner := range heirs {
+		says := fmt.Sprintf("has given %s the role Owner in the project %s", s.nameOf(owner), project)
+		s.saysInProject(ctx, project, says)
+		if owner != s.who(ctx) {
+			s.saysRight(owner, project, by, !saw[[2]string{project, owners[project]}])
+		}
+	}
+	return errors.Join(kept, err), nil
+}
+
+// onlyOwner says of which projects they are the only owner, as far as whoever asks sees them. The first person knows all names.
+func (s *Server) onlyOwner(ctx context.Context, err error) error {
+	only := (*rights.OnlyOwner)(nil)
+	if !errors.As(err, &only) {
+		return s.plainly(ctx, err)
+	}
+	return refused{http.StatusConflict, "They are the only owner of " + s.theseProjects(ctx, only.Projects) + ". Say who owns it from now on."}
+}
+
+// block lets somebody in no more until a time, or until somebody lets them in again. All that is given to them stays.
+func (s *Server) block(w http.ResponseWriter, r *http.Request) error {
+	var a struct {
+		Until  time.Time
+		Owners map[string]string
+	}
+	if err := readsBody(w, r, &a); err != nil {
 		return err
+	}
+	kept, err := s.goes(r.Context(), r.PathValue("id"), true, a.Owners, func(id string) error { return s.People.Block(id, a.Until) })
+	if err != nil {
+		return err
+	}
+	is, _ := s.People.Get(r.PathValue("id"))
+	hasDone(r.Context(), "has "+strings.Replace(isOut(is), "blocked", "blocked "+s.nameOf(is.ID), 1))
+	if s.rt != nil {
+		s.tellsWaiting(s.rt.PersonPauses(s.whoIs(is.ID, time.Time{})))
+	}
+	if kept != nil {
+		fmt.Fprintf(os.Stderr, "[people] one is blocked, but it cannot be written down: %v\n", kept)
+		return refused{http.StatusInternalServerError, "They are blocked, but only until Agenity starts again. " + trouble.NotKept(kept)}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	return nil
+}
+
+// AreBack is for those whose block has ended by itself: their work goes on.
+func (s *Server) AreBack(ids []string) {
+	if s.rt == nil {
+		return
+	}
+	for _, id := range ids {
+		s.rt.Keeps("", history.Act{Kind: history.OfPeople, Does: "The block of " + s.nameOf(id) + " is over"})
+	}
+	s.rt.TriesWaiting()
+}
+
+func (s *Server) takeOut(w http.ResponseWriter, r *http.Request) error {
+	var req struct{ Git, Owners map[string]string }
+	if err := readsBody(w, r, &req); err != nil {
+		return err
+	}
+	id := r.PathValue("id")
+	err, no := s.goes(r.Context(), id, false, req.Owners, s.People.TakeOut)
+	if no != nil {
+		return no
+	}
+	if !askedBy(r.Context()).first { // what stays here is the first person's then, so only they choose it
+		req.Git = nil
 	}
 	left := s.leavesGit(id, req.Git)
 	s.afterwards(id)

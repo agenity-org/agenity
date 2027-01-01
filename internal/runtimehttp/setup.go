@@ -82,14 +82,10 @@ type setupPlace struct {
 }
 
 type setupView struct {
-	Done          bool     `json:"done"`         // a lead can begin
-	Finished      bool     `json:"finished"`     // the person went through the steps
-	About         string   `json:"about"`        // what the person wrote for every agent about this place
-	Installation  string   `json:"installation"` // what the installation says about itself to every agent
-	Tools         []string `json:"tools"`        // its tool servers, beside ours
-	Together      int      `json:"together"`     // helpers of one lead at the same time
-	AskFirst      bool     `json:"ask_first"`    // a lead waits for a yes before bigger work
-	Missing       []string `json:"missing"`      // the steps without which no lead can begin
+	Done          bool     `json:"done"`     // a lead can begin
+	Finished      bool     `json:"finished"` // the person went through the steps
+	Tools         []string `json:"tools"`    // the tool servers of the place, beside ours
+	Missing       []string `json:"missing"`  // the steps without which no lead can begin
 	Subscriptions struct {
 		Done     bool          `json:"done"`
 		Accounts []setupModels `json:"accounts"`
@@ -121,8 +117,8 @@ type setupView struct {
 func (s *Server) setupNow(who string) (v setupView, err error) {
 	chosen, choices := s.rt.Setup(), s.rt.Choices(runtime.Order{Person: who})
 	can := choices.ForAgents()
-	v.Finished, v.Missing, v.Together, v.AskFirst, v.About = chosen.Finished, []string{}, chosen.MostTogether(), chosen.AskFirst, chosen.About
-	v.Installation, v.Tools = s.rt.EnvironmentOf()
+	v.Finished, v.Missing = chosen.Finished, []string{}
+	_, v.Tools = s.rt.EnvironmentOf()
 	v.Git.Beside = s.rt.AgentsBeside()
 
 	v.Subscriptions.Accounts = []setupModels{}
@@ -202,19 +198,13 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		Places     *[]string `json:"places"`
 		GitAccount *string   `json:"git_account"`
 		Finished   *bool     `json:"finished"`
-		Together   *int      `json:"together"`
-		AskFirst   *bool     `json:"ask_first"`
-		About      *string   `json:"about"`
 		Moves      *bool     `json:"moves"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished, req.Together, req.About)
-	if err == nil && req.AskFirst != nil {
-		err = s.rt.AskFirst(*req.AskFirst)
-	}
+	err := s.rt.ChangeSetup(req.Places, req.GitAccount, req.Finished)
 	if err == nil && req.Moves != nil {
 		err = s.rt.MoveByThemselves(*req.Moves)
 	}

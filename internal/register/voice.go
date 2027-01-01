@@ -38,17 +38,19 @@ type VoiceHalf struct {
 	Languages []string `yaml:"languages" json:"languages,omitempty"`
 }
 
-// The places where a voice can run.
+// The places where a voice can run. Any other is the id of a connector (internal/connectors).
 const (
 	InBrowser    = "browser"
 	OnDevice     = "device" // in the page too, with a model that Agenity brings
 	Here         = "here"
 	OnKubernetes = "kubernetes"
-	OnIoGrid     = "iogrid"
 	AtService    = "service" // of the person or of the installation, by its address
 )
 
-var voicePlaces = []string{InBrowser, OnDevice, Here, OnKubernetes, OnIoGrid, AtService}
+var voicePlaces = []string{InBrowser, OnDevice, Here, OnKubernetes, AtService}
+
+// AtConnector says that it is a service of a connector, which has its name and its sentences.
+func (p VoicePlace) AtConnector() bool { return !slices.Contains(voicePlaces, p.Place) }
 
 // VoicePlace is a place with what is there: a service that runs already, by its address, or a
 // program that Agenity starts.
@@ -65,10 +67,12 @@ type VoicePlace struct {
 	Connect string        `yaml:"connect" json:"-"`
 	Scope   string        `yaml:"scope" json:"-"`
 	Program *ProgramOrder `yaml:"program" json:"-"`
-	// Listens and Speaks, only at ioGrid: a program for each half, on a computer that the person
-	// rents. Address is then where it is ordered, and Account who pays.
+	// Listens and Speaks, only at a connector that gives a place: a program for each half, on a
+	// computer that the person rents there. Address is then where it is ordered, Account who pays,
+	// and On the id of the place, "" for the first one of the connector.
 	Listens *ProgramOrder `yaml:"listens" json:"-"`
 	Speaks  *ProgramOrder `yaml:"speaks" json:"-"`
+	On      string        `yaml:"-" json:"-"`
 	// From and Files, only OnDevice: the folder on the web with the model, and its files. The
 	// program for them is in the page (web/src/lib/ear).
 	From  string      `yaml:"from" json:"-"`
@@ -90,7 +94,7 @@ func (p VoicePlace) Rents() bool { return p.Listens != nil || p.Speaks != nil }
 
 // Rented is a program with where it is ordered.
 func (p VoicePlace) Rented(o ProgramOrder) ProgramOrder {
-	o.From, o.Account = p.Address, p.Account
+	o.At, o.On, o.From, o.Account = p.Place, p.On, p.Address, p.Account
 	return o
 }
 
@@ -111,9 +115,12 @@ type ProgramOrder struct {
 	MemoryMiB  int          `yaml:"memory_mib"` // it gets no more
 	Cores      int          `yaml:"cores"`      // likewise
 	// On a rented computer: the memory of its graphics card, and a path that answers once the
-	// program can work. From and Account come from the VoicePlace.
+	// program can work. The rest comes from the VoicePlace: the connector, its place, where it is
+	// ordered and who pays.
 	CardMemoryMiB int    `yaml:"card_memory_mib"`
 	Ready         string `yaml:"ready"`
+	At            string `yaml:"-"`
+	On            string `yaml:"-"`
 	From          string `yaml:"-"`
 	Account       string `yaml:"-"`
 }
@@ -203,10 +210,17 @@ func (v Voice) checkFiles(p VoicePlace) error {
 	return nil
 }
 
-func (p VoicePlace) check() error {
-	if !slices.Contains(voicePlaces, p.Place) {
-		return fmt.Errorf("want one of %s", strings.Join(voicePlaces, ", "))
+// isAt says what is wrong with a place that is none of ours and no connector.
+func (v Voice) isAt(connectors map[string]Brief) error {
+	for _, p := range v.At {
+		if _, is := connectors[p.Place]; !is && p.AtConnector() {
+			return fmt.Errorf("%s: %s: want one of %s, or the id of a connector", v.ID, p.Place, strings.Join(voicePlaces, ", "))
+		}
 	}
+	return nil
+}
+
+func (p VoicePlace) check() error {
 	for _, address := range []string{p.Address, p.Connect} {
 		if address == "" {
 			continue
@@ -225,11 +239,11 @@ func (p VoicePlace) check() error {
 	switch {
 	case p.Program != nil && !starts:
 		return errors.New("a program: Agenity starts no program there")
-	case p.Rents() && (p.Place != OnIoGrid || p.Address == "" || p.Account == "" || p.Program != nil):
-		return errors.New("a rented computer: only at iogrid, with the address where it is ordered and the account that pays")
+	case p.Rents() && (!p.AtConnector() || p.Address == "" || p.Account == "" || p.Program != nil):
+		return errors.New("a rented computer: only at a connector, with the address where it is ordered and the account that pays")
 	case p.Program != nil && p.Address != "":
 		return errors.New("want an address or a program, not both")
-	case p.Program == nil && p.Address == "" && (starts || p.Place == OnIoGrid):
+	case p.Program == nil && p.Address == "" && (starts || p.AtConnector()):
 		return errors.New("an address is missing")
 	case (p.Place == InBrowser || p.Place == OnDevice) && p.Address != "":
 		return errors.New("the browser has no address")
@@ -246,7 +260,7 @@ func (p VoicePlace) check() error {
 			return errors.New("a rented computer: it takes no key_env, no settings and keeps nothing")
 		}
 		rented := *o
-		rented.KeyEnv = "NONE" // only ioGrid leads to it, and that asks for the key
+		rented.KeyEnv = "NONE" // only the place leads to it, and that asks for the key
 		if err := rented.check(); err != nil {
 			return err
 		}

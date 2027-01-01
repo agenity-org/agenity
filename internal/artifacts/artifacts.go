@@ -28,6 +28,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
@@ -52,19 +53,16 @@ const (
 )
 
 const (
-	MostFiles    = 12
-	MostOne      = 10 << 20
-	MostAll      = 30 << 20
-	mostVersions = 50
-	mostTitle    = 120
-	mostSays     = 2000
+	MostFiles = 12
+	MostOne   = 10 << 20
+	MostAll   = 30 << 20
+
+	mostTitle = 120
+	mostSays  = 2000
 
 	// Of one project. A library that is full says so, and nothing is thrown out for it.
 	mostArtifacts = 2000
 	mostBytes     = 2 << 30
-
-	// leavesAfter is how long the files of what somebody took out still lie here.
-	leavesAfter = 7 * 24 * time.Hour
 )
 
 var (
@@ -94,7 +92,7 @@ type Version struct {
 	At      time.Time `json:"at"`
 	By      string    `json:"by,omitempty"` // the lasting ID of the agent
 	From    string    `json:"from"`         // its name then
-	Program string    `json:"program"`      // claude-code, codex, opencode, kagent, …
+	Program string    `json:"program"`      // claude-code, codex, opencode, …
 	How     How       `json:"how"`
 	Path    string    `json:"path,omitempty"` // where its first file lay at the agent
 	Says    string    `json:"says,omitempty"` // what the agent said about it
@@ -139,6 +137,8 @@ type Artifact struct {
 	Where    string    `json:"where,omitempty"` // in its repository, once it was kept for the project
 	Link     string    `json:"link,omitempty"`
 	Wants    *Wants    `json:"wants,omitempty"`
+	Away     bool      `json:"away,omitempty"`   // put away by its person: a search still finds it
+	Sorted   string    `json:"sorted,omitempty"` // the last yes that has moved it, see Yes
 	Look     Look      `json:"look"`
 
 	bytes int64
@@ -209,6 +209,7 @@ type Library struct {
 	private Private
 	news    func()
 	now     func() time.Time
+	Limits  limits.Reads // of the work. It is set before anybody uses the library
 
 	mu sync.Mutex // one change at a time
 }
@@ -347,7 +348,7 @@ func (l *Library) Add(ctx context.Context, n New) (a Artifact, came Came, err er
 		a.Asked, a.Person = true, n.Person
 	}
 	a.Closed = a.Waits() && (a.Closed || n.Closed)
-	a.Repo, a.Ticket = cmp.Or(a.Repo, n.Repo), cmp.Or(n.Ticket, a.Ticket)
+	a.Repo, a.Ticket, a.Away = cmp.Or(a.Repo, n.Repo), cmp.Or(n.Ticket, a.Ticket), false // somebody works on it again
 	a.Versions++
 	if a.Level == Organization { // everybody goes on with the one that they have, until the owner has seen this one too
 		a.Wants = &Wants{To: Organization, Person: n.Person, At: now, Version: v.N}
@@ -363,7 +364,7 @@ func (l *Library) Add(ctx context.Context, n New) (a Artifact, came Came, err er
 	}
 	change := persistence.LibraryChange{Versions: []persistence.LibraryVersionRow{{Artifact: a.ID, N: v.N, Sum: sum, Body: inJSON(v)}}}
 	oldest := 0
-	if a.Versions > mostVersions {
+	if a.Versions > l.Limits.Of("", limits.Versions) {
 		if oldest, err = l.makesRoom(ctx, &a, &change); err != nil {
 			return a, "", err
 		}
@@ -398,6 +399,9 @@ func (n New) again(a *Artifact) (changed bool) {
 	}
 	if n.Asked && !a.Asked {
 		a.Asked, a.Person, changed = true, n.Person, true
+	}
+	if a.Away {
+		a.Away, changed = false, true
 	}
 	if n.Ticket > 0 && n.Ticket != a.Ticket {
 		a.Ticket, changed = n.Ticket, true
@@ -554,6 +558,7 @@ func (a Artifact) row() persistence.LibraryRow {
 	if !a.left.IsZero() {
 		r.Left = a.left.UnixNano()
 	}
+	r.Away = a.Away
 	return r
 }
 
@@ -898,7 +903,7 @@ func (l *Library) Renamed(ctx context.Context, from, to string) error {
 
 // Becomes is for a person who has another ID from now on.
 func (l *Library) Becomes(ctx context.Context, was, now string) error {
-	return l.all(ctx, Query{Whose: &was, Any: true}, func(a *Artifact) (changed bool) {
+	return l.sorts(ctx, Query{Whose: &was, Any: true}, func(a *Artifact) (changed bool) {
 		if a.Person == was {
 			a.Person, changed = now, true
 		}
@@ -906,7 +911,7 @@ func (l *Library) Becomes(ctx context.Context, was, now string) error {
 			a.Wants.Person, changed = now, true
 		}
 		return changed
-	})
+	}, func(c *persistence.LibraryChange) error { return l.yesesBecome(ctx, was, now, c) })
 }
 
 // NobodySays is for a person who is not in some projects any more. What they were asked about stays with the project, and
@@ -926,6 +931,11 @@ func (l *Library) NobodySays(ctx context.Context, person string, in func(team st
 
 // all changes those that a question picks out in one step. When they were changed last stays as it is.
 func (l *Library) all(ctx context.Context, q Query, how func(*Artifact) bool) error {
+	return l.sorts(ctx, q, how, func(*persistence.LibraryChange) error { return nil })
+}
+
+// sorts is all with what is written in the same step.
+func (l *Library) sorts(ctx context.Context, q Query, how func(*Artifact) bool, also func(*persistence.LibraryChange) error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	rows, err := l.store.Artifacts(ctx, q)
@@ -942,7 +952,10 @@ func (l *Library) all(ctx context.Context, q Query, how func(*Artifact) bool) er
 			c.Artifacts = append(c.Artifacts, a.row())
 		}
 	}
-	if len(c.Artifacts) == 0 {
+	if err := also(&c); err != nil {
+		return err
+	}
+	if len(c.Artifacts)+len(c.Yeses)+len(c.Undone) == 0 {
 		return nil
 	}
 	if err := l.store.Change(ctx, c); err != nil {
@@ -962,7 +975,7 @@ func (l *Library) Sweep(ctx context.Context) error {
 	}
 	stays := map[string]bool{}
 	for _, r := range rows {
-		stays[r.ID] = r.Left == 0 || l.now().Sub(time.Unix(0, r.Left)) < leavesAfter
+		stays[r.ID] = r.Left == 0 || l.now().Sub(time.Unix(0, r.Left)) < l.Limits.Long("", limits.LibraryKept)
 		if stays[r.ID] || r.Title == "" {
 			continue
 		}

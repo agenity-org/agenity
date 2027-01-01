@@ -1,0 +1,12 @@
+version: agenity.org/v1
+kind: connector
+id: bitbucket
+name: Bitbucket
+about: Repositories and pull requests. It has no tickets any more, so those stay in Agenity.
+page: https://bitbucket.org
+picture: sign.svg
+gives:
+  - {kind: code, form: bitbucket, address: "https://bitbucket.org"}
+asks:
+  - id: bitbucket-token
+    name: A token of Bitbucket

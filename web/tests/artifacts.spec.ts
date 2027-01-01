@@ -90,7 +90,7 @@ test('mine, of the projects, of the organization: each has its own, and the chos
   await level('Mine').click();
   await expect(chosen(page, 'of')).toContainText('Mine');
   await expect(tiles(page).locator('b')).toHaveText(['What I say at the opening']);
-  await expect(page.locator('#content').getByRole('navigation', { name: 'Library' }).getByRole('link')).toHaveText(['Artifacts', 'Memory']);
+  await expect(page.locator('#content').getByRole('navigation', { name: 'Library' }).getByRole('link')).toHaveText(['Artifacts', 'Memory', 'Without a project']);
   await whose(page, 'Organization');
   await expect(page).toHaveURL(/\?of=organization#\/library/);
   await expect(tiles(page).locator('b')).toHaveText(['How an order goes through the shop']);
@@ -479,6 +479,7 @@ test('with the keyboard alone', async ({ page }) => {
   await expect(page.locator('#content'), 'as after every way in Agenity').toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.locator('#content').getByRole('link', { name: 'All artifacts' })).toBeFocused();
+  await expect(one(page).getByRole('region', { name: 'flour.csv' }), 'its file has come').toBeVisible();
   await page.keyboard.press('Tab');
   await expect(one(page).getByRole('region', { name: 'flour.csv' }), 'a wide table is moved with the arrows').toBeFocused();
   await page.goBack();

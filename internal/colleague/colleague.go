@@ -1,5 +1,4 @@
-// Package colleague speaks with an agent that belongs to others, over A2A 1.0 (JSON-RPC over HTTP), in the form in which
-// kagent serves its agents. Nothing of A2A gets further than this package: whoever calls it has words and errors.
+// Package colleague speaks with an agent that belongs to others, over A2A 1.0 (JSON-RPC over HTTP). Nothing of A2A gets further than this package: whoever calls it has words and errors.
 package colleague
 
 import (
@@ -109,8 +108,9 @@ func (r Refused) Error() string {
 	return "it answers: " + cmp.Or(r.Words, fmt.Sprint("error ", r.Code))
 }
 
-// notTaken is the reason with which kagent says that nothing has begun, and that the same message can come again.
-const notTaken = "KAGENT_SEND_NOT_ACCEPTED"
+// NotBegun are the reasons with which an agent says that nothing has begun, and that the same message can come again. A2A
+// has no word of its own for that. The connectors name them (docs/adr/0077).
+var NotBegun = func() []string { return nil }
 
 func (a *Agent) asks(ctx context.Context, method, address string, body []byte, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, oneCall)
@@ -170,8 +170,10 @@ func (a *Agent) calls(ctx context.Context, method string, params, into any) erro
 	}
 	if is.Error != nil {
 		no := Refused{Code: is.Error.Code, Words: is.Error.Message}
-		if bytes.Contains(is.Error.Data, []byte(notTaken)) {
-			no.Reason = notTaken
+		for _, one := range NotBegun() {
+			if bytes.Contains(is.Error.Data, []byte(one)) {
+				no.Reason = one
+			}
 		}
 		return no
 	}
@@ -251,7 +253,7 @@ func (t task) over() (is bool, err error) {
 }
 
 // Send gives it a task, and says what the task is called there, or its answer when it answers at once. The same id is the
-// same message: kagent runs it once, however often it comes.
+// same message: it runs once, however often it comes.
 func (a *Agent) Send(ctx context.Context, id, text string) (task string, says Answer, err error) {
 	params := map[string]any{"message": message{ID: id, Role: "ROLE_USER", Parts: []part{{Text: text}}}, "configuration": map[string]any{"returnImmediately": true, "acceptedOutputModes": mayCome}}
 	for tries := 0; ; tries++ {
@@ -273,7 +275,7 @@ func (a *Agent) Send(ctx context.Context, id, text string) (task string, says An
 			return "", says, nil
 		case err == nil:
 			return "", says, errors.New("it answers with no task and no message")
-		case tries < 5 && errors.As(err, &no) && no.Reason == notTaken:
+		case tries < 5 && errors.As(err, &no) && no.Reason != "":
 			if !rests(ctx, time.Duration(tries+1)*200*time.Millisecond) {
 				return "", says, ctx.Err()
 			}

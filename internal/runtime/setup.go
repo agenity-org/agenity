@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -22,11 +23,11 @@ type Setup struct {
 	Places     []string `json:"places,omitempty"`      // where agents may run; none: nobody chose yet
 	GitAccount string   `json:"git_account,omitempty"` // the account that is offered first
 	Finished   bool     `json:"finished,omitempty"`
-	Together   int      `json:"together,omitempty"` // helpers of one lead at the same time; 0: nobody set it
-	// AskFirst: a person wants to say yes before each bigger work. Else a plan holds at once as far
-	// as it stays inside what they have set, see plan.go.
-	AskFirst bool   `json:"ask_first,omitempty"`
-	About    string `json:"about,omitempty"` // what every agent has to know about this place, see environment.go
+	// Together and AskFirst are of a version before these two were limits. LimitsOfBefore gives them to the rules.
+	Together int  `json:"together,omitempty"`
+	AskFirst bool `json:"ask_first,omitempty"`
+	// About is of a version before that was a text among the rules. TextsOfBefore gives it to them.
+	About string `json:"about,omitempty"`
 	// NoSkillChecks: a person does not want that a new model is measured by itself, see skill_fit.go.
 	NoSkillChecks bool `json:"no_skill_checks,omitempty"`
 	// Itself is on what Agenity itself answers, nil while nobody has chosen. See itself_choice.go.
@@ -59,13 +60,28 @@ func readSetup(stateDir string) (s Setup, err error) {
 
 // ChangeSetup stores what a person chose. What is not in a change stays: nil for the
 // places and for the others.
-func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool, together *int, about *string) error {
-	return r.changeSetup(func(s *Setup) error { return r.setupWith(s, places, gitAccount, finished, together, about) })
+func (r *Runtime) ChangeSetup(places *[]string, gitAccount *string, finished *bool) error {
+	return r.changeSetup(func(s *Setup) error { return r.setupWith(s, places, gitAccount, finished) })
 }
 
-// AskFirst says whether a lead waits for a yes before bigger work.
-func (r *Runtime) AskFirst(on bool) error {
-	return r.changeSetup(func(s *Setup) error { s.AskFirst = on; return nil })
+// LimitsOfBefore are the limits that persons have set here before there were rules for them. take gets them once: when it has them,
+// they are here no more.
+func (r *Runtime) LimitsOfBefore(take func(map[limits.ID]int) error) error {
+	s, err := readSetup(r.stateDir)
+	if err != nil || s.Together == 0 && !s.AskFirst {
+		return err
+	}
+	set := map[limits.ID]int{}
+	if s.Together > 0 {
+		set[limits.Together] = s.Together
+	}
+	if s.AskFirst {
+		set[limits.AskFirst] = 1
+	}
+	if err := take(set); err != nil {
+		return err
+	}
+	return r.changeSetup(func(s *Setup) error { s.Together, s.AskFirst = 0, false; return nil })
 }
 
 // CheckSkills says whether a new model is measured by itself.
@@ -73,7 +89,7 @@ func (r *Runtime) CheckSkills(on bool) error {
 	return r.changeSetup(func(s *Setup) error { s.NoSkillChecks = !on; return nil })
 }
 
-func (r *Runtime) setupWith(s *Setup, places *[]string, gitAccount *string, finished *bool, together *int, about *string) error {
+func (r *Runtime) setupWith(s *Setup, places *[]string, gitAccount *string, finished *bool) error {
 	if places != nil {
 		s.Places = []string{}
 		for _, id := range *places {
@@ -97,18 +113,6 @@ func (r *Runtime) setupWith(s *Setup, places *[]string, gitAccount *string, fini
 			return SetupRefusal("This Git account is not connected any more.")
 		}
 		s.GitAccount = *gitAccount
-	}
-	if together != nil {
-		if *together < 1 || *together > mostTogether {
-			return SetupRefusal(fmt.Sprintf("Between 1 and %d helpers can work at the same time.", mostTogether))
-		}
-		s.Together = *together
-	}
-	if about != nil {
-		if len(*about) > mostAbout {
-			return SetupRefusal(fmt.Sprintf("This text can have %d characters. Every agent reads it at each start.", mostAbout))
-		}
-		s.About = strings.TrimSpace(*about)
 	}
 	if finished != nil {
 		s.Finished = *finished

@@ -96,6 +96,7 @@
       <p class="hint">{w.drag}</p>
     {/if}
     {@render foot?.()}
+    {#if planned && course.onceSince > course.at[0]}<p class="small" data-testid="counts-since">{words.once.since(course.onceSince)}</p>{/if}
     {#if tile}<p class="small">{place < 0 ? '' : w.stands(lines, unit, !at)}</p>{/if}
     {#if event}
       <button class="event" data-leads data-testid="happened" disabled={!ticket || !onticket} onclick={() => onticket(event.ticket)}>

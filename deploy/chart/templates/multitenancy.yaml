@@ -26,7 +26,7 @@ kind: Namespace
 metadata:
   name: chepherd-org-{{ $org.name }}
   labels:
-    chepherd.openova.io/org: {{ $org.name }}
+    {{ $.Values.multitenancy.label }}: {{ $org.name }}
     {{- include "chepherd.labels" $ | nindent 4 }}
 ---
 {{- if $.Values.multitenancy.vcluster.enabled }}
@@ -65,7 +65,7 @@ metadata:
   name: chepherd-org-{{ $org.name }}-nats
   namespace: chepherd-org-{{ $org.name }}
   labels:
-    chepherd.openova.io/org: {{ $org.name }}
+    {{ $.Values.multitenancy.label }}: {{ $org.name }}
 data:
   account.conf: |
     # Per-Org NATS account — events isolated by allow/deny ACL.
@@ -94,12 +94,12 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
-      chepherd.openova.io/org: {{ $org.name }}
+      {{ $.Values.multitenancy.label }}: {{ $org.name }}
   ingress:
     # Allow ingress only from pods labeled with same org
     - fromEndpoints:
         - matchLabels:
-            chepherd.openova.io/org: {{ $org.name }}
+            {{ $.Values.multitenancy.label }}: {{ $org.name }}
     # Plus from the chepherd-system namespace (control plane reaches all Orgs)
     - fromEndpoints:
         - matchLabels:
@@ -108,7 +108,7 @@ spec:
     # Allow egress to same-org pods + control plane + DNS
     - toEndpoints:
         - matchLabels:
-            chepherd.openova.io/org: {{ $org.name }}
+            {{ $.Values.multitenancy.label }}: {{ $org.name }}
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: {{ $.Release.Namespace }}

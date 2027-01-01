@@ -1,0 +1,9 @@
+version: agenity.org/v1
+kind: voice
+id: ours
+name: Voice of the house
+about: Ours.
+speaks: {model: m, voices: [a], languages: [en]}
+sound: wav
+at:
+  - {place: iogrid, about: Ours., address: "https://build.iogrid.org/v1/ai", account: iogrid-api, connect: "https://build.iogrid.org/v1/device", scope: ai}

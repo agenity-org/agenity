@@ -64,9 +64,10 @@ func parsePort(text string) (n int, bad bool) {
 
 // gate is the way out of one box.
 type gate struct {
-	own   []string                              // the hosts that the person has added
-	only  bool                                  // it reaches no others: not the usual ones either
-	proxy func(*http.Request) (*url.URL, error) // that Agenity itself uses
+	own    []string                              // the hosts that the person has added
+	abroad []string                              // those of them that are never in the network here
+	only   bool                                  // it reaches no others: not the usual ones either
+	proxy  func(*http.Request) (*url.URL, error) // that Agenity itself uses
 
 	dialer dialers // nil for the one of the system
 
@@ -74,6 +75,7 @@ type gate struct {
 
 	mu      sync.Mutex
 	refused []string // hosts that are not on the list, once each
+	inside  []string // those of abroad that lead into the network here
 	failed  []string // hosts that are, and that nobody reached
 	bytes   int64
 }
@@ -96,6 +98,7 @@ var (
 	errPrivate = errors.New("this address is in the network here, and not on the internet")
 )
 
+// allows says whether a host is on the list, and whether it is one of the person, which can be in the network here.
 func (g *gate) allows(hostport string) (own, ok bool) {
 	host, port, err := net.SplitHostPort(strings.ToLower(hostport))
 	if err != nil {
@@ -104,11 +107,12 @@ func (g *gate) allows(hostport string) (own, ok bool) {
 	host = strings.TrimSuffix(host, ".")
 	if port == "443" {
 		if slices.Contains(g.own, host) {
-			return true, true
+			return !slices.Contains(g.abroad, host), true
 		}
 		return false, !g.only && slices.Contains(usualHosts, host)
 	}
-	return true, slices.Contains(g.own, net.JoinHostPort(host, port))
+	host = net.JoinHostPort(host, port)
+	return !slices.Contains(g.abroad, host), slices.Contains(g.own, host)
 }
 
 // ServeHTTP takes `CONNECT host:443` and carries the bytes. What is in them is between the program
@@ -137,6 +141,9 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if r.Context().Err() == nil { // else the program did not wait
 			g.note(&g.failed, r.Host)
+			if len(g.abroad) > 0 && (errors.Is(err, errPrivate) || errors.Is(err, errOwn)) {
+				g.note(&g.inside, r.Host)
+			}
 		}
 		http.Error(w, r.Host+" was not reached: "+err.Error(), http.StatusBadGateway)
 		return
@@ -200,6 +207,14 @@ func (g *gate) seen() (refused, failed []string, bytes int64) {
 	refused, failed, bytes = g.refused, g.failed, g.bytes
 	g.refused, g.failed, g.bytes = nil, nil, 0
 	return refused, failed, bytes
+}
+
+// led are the hosts of abroad that lead into the network here, since the last time.
+func (g *gate) led() (inside []string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	inside, g.inside = g.inside, nil
+	return inside
 }
 
 // reach opens a connection to a host: directly, or through the proxy that Agenity itself has.

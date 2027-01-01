@@ -29,7 +29,7 @@ const listed = (all) => (all.length < 2 ? all.join('') : `${all.slice(0, -1).joi
 const ACTIVITIES = { build: 'Building', rework: 'Repairing', review: 'Reading', proof: 'Looking whether it works', poker: 'Saying how big it is', planning: 'Planning and talking' };
 const HANDED = { limit: 'because a subscription was used up', chosen: 'because you chose another model', given: 'because the lead gave it to another one' };
 const usd = (n) => `$${n < 10 ? n.toFixed(2) : say(Math.round(n))}`;
-const STEPS = { safe: 'Safety', setup: 'Setup', check: 'Check', walk: 'Walk' };
+const STEPS = { safe: 'Safety', setup: 'Setup', check: 'Check', walk: 'Walk', its_test: 'Its own test', tests: 'New tests' };
 
 /** How often the safe date held until now. Under five nobody can say that. */
 function kept({ held, of }) {
@@ -261,7 +261,10 @@ const words = {
   past: 'Earlier moment',
   pastBar: (at) => DATE.format(at),
   pastReadOnly: 'You look at the past. Nothing changes in it.',
-  onlyNow: 'Team, Library and the conversations show now.',
+  onlyNow: 'Agents, Library and the conversations show now.',
+  goBack: 'Back in time',
+  earlier: 'A day earlier',
+  later: 'A day later',
   backToNow: 'Back to now',
   nothingActs: 'Nothing can be changed at an earlier moment. “Back to now” leads back.',
   notDrawnThen: 'This moment could not be shown',

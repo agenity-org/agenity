@@ -774,7 +774,7 @@ func (p *Projects) Take(ctx context.Context, w Writer, project string, number in
 	if !j.Self && !w.person() && !has {
 		defer p.mu.Unlock()
 		if !slices.ContainsFunc(j.Wishes, func(o Wish) bool { return o.Number == number }) {
-			if len(j.Wishes) >= 4*mostTaken {
+			if len(j.Wishes) >= mostWishes {
 				return Taken{}, no(http.StatusTooManyRequests, "Your person has %d tickets to decide about already.", len(j.Wishes))
 			}
 			j.Wishes = append(j.Wishes, Wish{Number: number, Agent: w.Agent, At: time.Now().UTC()})

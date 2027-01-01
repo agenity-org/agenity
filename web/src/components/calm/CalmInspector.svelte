@@ -3,7 +3,8 @@
 
     boundSession   the agent, as the workspace told it last
     sessions       all of them: one of the others can take over its work
-    named          false where its name stands above it
+    named          false where components/team/One.svelte stands above it: that one has its name, its project, how it is, its ticket, its program and
+                   model and the place where it runs elsewhere, and nothing of it is said a second time
 -->
 <script>
   import Bar from '../../parts/Bar.svelte';
@@ -19,7 +20,7 @@
   import { askOnto, canContinue, stepOf } from '../../lib/continue.svelte.js';
   import AskFirst from '../ws/AskFirst.svelte';
   import { ticketLink } from '../../frame/does.svelte.js';
-  import { forWhat } from '../../lib/agent.js';
+  import { doesNow, forWhat } from '../../lib/agent.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { crewOf, followCrew } from '../../lib/crew.svelte.js';
@@ -50,6 +51,8 @@
   // How it is, in one word. Red only where this person has to do something.
   const is = $derived(!s ? '' : s.exited ? 'exited' : isStopped(s) ? 'stopped' : agentHalt(s) ? 'halted' : s.live === false ? 'offline' : s.unknown ? 'unknown' : 'live');
   const note = $derived(!s ? '' : s.continues ? `${stepOf(s)}.` : s.coming_back ? comingBack(s) : agentHalt(s) ? haltAdvice(s, calledOf) : s.far?.says && !s.exited ? s.far.says : s.note || '');
+
+  const noted = $derived(note && (named || note !== `${doesNow(s, w.frame).says}.`)); // it is not said above already
 
   let asking = $state(null);   // { title, text, yes, danger?, onyes }: a question that stands open
 
@@ -84,23 +87,24 @@
 <div class="inspector" class:named>
   {#if !s}<Empty title={a.choose} />
   {:else}
-    <div class="who">
-      {#if named}<Face chat={chatOf(s.name) || s} size={44} />{/if}
+    {#if named}<div class="who">
+      <Face chat={chatOf(s.name) || s} size={44} />
       <div>
-        {#if named}<h3>{calledOf(s.name, true)}</h3>{/if}
+        <h3>{calledOf(s.name, true)}</h3>
         <p class="soft">{[forWhat(s), projectName(s.team)].filter(Boolean).join(' · ') || w.frame.helper}</p>
       </div>
       <span class="state {is}" class:needs={needsYou(s)}>{is === 'halted' ? agentHalt(s).split(',')[0] : a.is[is]}</span>
-    </div>
-    {#if note}<p class="note" class:needs={needsYou(s)} role="status">{note}</p>{/if}
+    </div>{/if}
+    {#if noted}<p class="note" class:needs={needsYou(s)} role="status">{note}</p>{/if}
 
     <dl>
-      {#if ticket}<div class="fact"><dt>{w.frame.itsTicket}</dt><dd><a {...ticketLink(ticket, s.team, s.name)}>{w.home.ticket(ticket.number)} {ticket.title}</a></dd></div>{/if}
+      {#if !named && forWhat(s)}<div class="fact"><dt>{a.worksAs}</dt><dd>{forWhat(s)}</dd></div>{/if}
+      {#if named && ticket}<div class="fact"><dt>{w.frame.itsTicket}</dt><dd><a {...ticketLink(ticket, s.team, s.name)}>{w.home.ticket(ticket.number)} {ticket.title}</a></dd></div>{/if}
       {#if calledOf(s.name) !== s.name}<div class="fact"><dt>{w.frame.handle}</dt><dd>@{s.name}</dd></div>{/if}
-      {#if modelOf(s)}<div class="fact"><dt>{a.model}</dt><dd>{modelOf(s)}</dd></div>{/if}
-      {#if s.program_name || s.agent}<div class="fact"><dt>{a.program}</dt><dd>{s.program_name || s.agent}</dd></div>{/if}
-      <div class="fact"><dt>{a.runsOn}</dt><dd>{s.where ? s.far?.place ?? s.where : a.thisOne}</dd></div>
-      <div class="fact"><dt>{a.active}</dt><dd>{s.idle_seconds == null || s.idle_seconds < 0 ? a.notYet : s.idle_seconds < 6 ? a.now : a.ago(s.idle_seconds)}</dd></div>
+      {#if named && modelOf(s)}<div class="fact"><dt>{a.model}</dt><dd>{modelOf(s)}</dd></div>{/if}
+      {#if named && (s.program_name || s.agent)}<div class="fact"><dt>{a.program}</dt><dd>{s.program_name || s.agent}</dd></div>{/if}
+      {#if named || !s.where}<div class="fact"><dt>{a.runsOn}</dt><dd>{s.where ? s.far?.place ?? s.where : a.thisOne}</dd></div>{/if}
+      {#if named || is !== 'live'}<div class="fact"><dt>{a.active}</dt><dd>{s.idle_seconds == null || s.idle_seconds < 0 ? a.notYet : s.idle_seconds < 6 ? a.now : a.ago(s.idle_seconds)}</dd></div>{/if}
       {#if !repo && !s.where && s.cwd}<div class="fact"><dt>{a.folder}</dt><dd>{s.cwd}</dd></div>{/if}
       {#if s.branch}<div class="fact"><dt>{a.branch}</dt><dd>{s.branch}</dd></div>{/if}
       {#if repo}<div class="fact"><dt>{a.repository}</dt><dd>{#if opens}<a href={repo} target="_blank" rel="noreferrer noopener" title={repo}>{hostOf(repo)}/<wbr />{pathOf(repo)}</a>{:else}{pathOf(repo)}{/if}</dd></div>{/if}
@@ -116,7 +120,7 @@
     {/if}
 
     <div class="actions">
-      <Button disabled={!!busy || !canContinue(s)} onclick={() => askOnto(s.name)}>{a.goOnWith}</Button>
+      {#if named}<Button disabled={!!busy || !canContinue(s)} onclick={() => askOnto(s.name)}>{a.goOnWith}</Button>{/if}
       {#each lifecycle(s) as it (it.kind)}<Button danger={it.danger} busy={busy === it.kind} disabled={!!busy && busy !== it.kind || it.disabled} onclick={() => pick(it.kind)}>{it.label}</Button>{/each}
       {#if !s.coming_back}<Button disabled={!!busy || !handoffOptions.length} aria-expanded={handoffOpen} onclick={() => (handoffOpen = !handoffOpen)}>{a.handOver}</Button>{/if}
     </div>

@@ -41,7 +41,7 @@ func (w *looked) looks(now time.Time) {
 	} else {
 		is = w.counts.Show(w.events, now)
 	}
-	for _, e := range Due(w.events, is, now, w.in) {
+	for _, e := range Due(w.events, is, now, w.in, 80) {
 		if err := Check(e); err != nil {
 			w.t.Fatalf("%s: %v", now, err)
 		}
@@ -124,17 +124,17 @@ func TestWhatASprintBrings(t *testing.T) {
 		t.Errorf("the second one: %+v", s)
 	}
 	for why, choice := range map[string][]int{"are 9 points": {4, 5, 6}, "one of the promised": {}, "#2 is not open": {2, 5}, "does not say when it is proven": {5, 20}, "no ticket #99": {5, 99}} {
-		if _, err := Promises(w.events, Show(w.events, at("12:05")), at("12:05"), choice, slices.Max(append(choice, 0))); err == nil || !strings.Contains(err.Error(), why) {
+		if _, err := Promises(w.events, Show(w.events, at("12:05")), at("12:05"), 15*time.Minute, choice, slices.Max(append(choice, 0))); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%v can be promised: %v, and not %q", choice, err, why)
 		}
 	}
-	chosen, err := Promises(w.events, Show(w.events, at("12:05")), at("12:05"), []int{14, 3, 3}, 14)
+	chosen, err := Promises(w.events, Show(w.events, at("12:05")), at("12:05"), 15*time.Minute, []int{14, 3, 3}, 14)
 	if err != nil || Check(chosen) != nil {
 		t.Fatal(err, Check(chosen))
 	}
 	chosen.Learned = chosen.At
 	w.events = append(w.events, chosen)
-	if _, err = Promises(w.events, Show(w.events, at("12:20")), at("12:20"), []int{4, 5}, 4); err == nil || !strings.Contains(err.Error(), "first 15 minutes") {
+	if _, err = Promises(w.events, Show(w.events, at("12:20")), at("12:20"), 15*time.Minute, []int{4, 5}, 4); err == nil || !strings.Contains(err.Error(), "first 15 minutes") {
 		t.Errorf("after twenty minutes: %v", err)
 	}
 	w.did(at("13:00"), 5, WorkStarted, Data{}) // nobody has promised that

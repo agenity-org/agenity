@@ -59,7 +59,7 @@ func TestATurnThatHangsIsNotMixedWithTheNext(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	r := houseWith(t, filepath.Join(bin, "coder"))
 	finished := true
-	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "coder", "small", true }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {}}
@@ -106,7 +106,7 @@ func itselfAt(t *testing.T, p *place) *Runtime {
 	r := p.daemon()
 	loop(t, r)
 	finished := true
-	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	r.itself.hooks = spokenBy("claude-code")

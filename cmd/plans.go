@@ -76,14 +76,7 @@ func (d planDesk) TakeBackPlan(project, why string) { d.rt.TakesBack(planKey(pro
 func planKey(repo string) string { return "plan/" + repo }
 
 // projectAt is the name of the project whose tickets stand in a repository, "" when nobody works there now.
-func (d planDesk) projectAt(repo string) string {
-	for _, name := range d.rt.ProjectNames() {
-		if at := d.rt.RepoOf(name); at != "" && runtime.RepoAddress(at) == repo {
-			return name
-		}
-	}
-	return ""
-}
+func (d planDesk) projectAt(repo string) string { return d.rt.ProjectAt(repo) }
 
 func nameOr(name, repo string) string {
 	if name != "" {

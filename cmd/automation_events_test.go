@@ -52,7 +52,7 @@ func TestWhatHappensStartsAnAutomation(t *testing.T) {
 			var rounds []delivery.Round
 			var e *automations.Engine
 			opens := func() {
-				events := newProjectEvents(log, nil, librarian)
+				events := newProjectEvents(log, nil, librarian, nil)
 				events.now, events.reds = func() time.Time { return clock }, func(string) []delivery.Round { return rounds }
 				if e, err = automations.New(t.Context(), automations.Options{Store: store.Automations(), Here: noRoom{}, Events: events, Now: func() time.Time { return clock }}); err != nil {
 					t.Fatal(err)
@@ -95,7 +95,7 @@ func TestWhatHappensStartsAnAutomation(t *testing.T) {
 			number := fmt.Sprintf
 			want := map[automations.Event][]string{
 				automations.TicketMade:   {number("ticket #%d was made", first), number("ticket #%d was made", first+1), number("ticket #%d was made", first+2)},
-				automations.TicketMerged: {"ticket #7 was merged"}, automations.TicketProven: {"ticket #7 is proven"}, automations.TicketWaits: {"nothing has happened at ticket #1 for two days"},
+				automations.TicketMerged: {"ticket #7 was merged"}, automations.TicketProven: {"ticket #7 is proven"}, automations.TicketWaits: {"nothing has happened at ticket #1 for 48 hours"},
 				automations.RoundRed: {"the checks are red on the main branch"}, automations.PlanFull: {"a plan is nearly used up"},
 				automations.IssueOpened: {number("issue #%d was opened", first)}, automations.PullOpened: {number("pull request #%d was opened", pull)},
 			}

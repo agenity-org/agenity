@@ -1,15 +1,15 @@
 <!--
-  Pipeline: what somebody has begun and nobody has proven yet: each ticket with the steps that are behind it and the one at which it is. Below it the checks after
-  each push, with all that a person can do there, and the steps that need a key (docs/adr/0059). A project has only the steps that somebody does there (internal/ledger).
+  Pipeline: what somebody has begun and no release has yet: each ticket with the eight steps of its way, and how each of them is (docs/adr/0082). A step leads to
+  what happened there, in the sheet of the ticket. Above it where each part runs, below it the checks after each push, with all that a person can do there, and the
+  steps that need a key (docs/adr/0059). A step that the project does not have says so, and stands at no ticket.
 
     repo, of, table, onopen   see Backlog
 -->
 <script>
   import Empty from '../../parts/Empty.svelte';
-  import Icon from '../Icon.svelte';
   import KindSign from '../../parts/KindSign.svelte';
   import Trouble from '../../parts/Trouble.svelte';
-  import { chosen, standsAt } from '../../lib/backlog.js';
+  import { WAY, chosen, standsAt } from '../../lib/backlog.js';
   import { shown, waitsForMe } from '../../lib/board.svelte.js';
   import { plain } from '../../lib/here.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
@@ -19,9 +19,10 @@
   import { w as words } from '../../words/index.js';
   import Checks from '../project/Checks.svelte';
   import Steps from '../project/Steps.svelte';
+  import StepSign from './StepSign.svelte';
+  import WhereRuns from './WhereRuns.svelte';
 
   let { repo, of, table, onopen = () => {} } = $props();
-  const SIGN = { passed: 'check', failed: 'close', runs: 'reload', asks: 'question' };
 
   // What the checks say now: with each news of the board, every minute, and when the line is back.
   const path = $derived(of.project === 'default' ? '' : `/teams/${encodeURIComponent(of.project)}/progress`);
@@ -32,62 +33,88 @@
   }
   $effect(() => { table.cards; reads(path); });
   $effect(() => { const at = path, timer = setInterval(() => reads(at), 60_000), end = onBack(() => reads(at)); return () => { clearInterval(timer); end(); }; });
-  const checked = $derived(new Set((checks?.rounds ?? []).filter((r) => ['waits', 'runs'].includes(r.state)).flatMap((r) => r.tickets ?? [])));
+  let keyed = $state.raw(null); // the steps with a key, which the part below reads
 
-  const cards = $derived(chosen(shown(repo, table).cards, {}).filter((c) => ['work', 'built'].includes(c.column)).sort((a, b) => waitsForMe(b) - waitsForMe(a)));
-  const steps = $derived(table.steps.filter((s) => !['wishes', 'ready'].includes(s)));
+  const cards = $derived.by(() => {
+    const all = chosen(shown(repo, table).cards, { show: 'all' });
+    return [...all.filter((c) => ['work', 'built'].includes(c.column)).sort((a, b) => waitsForMe(b) - waitsForMe(a)), ...all.filter((c) => c.column === 'proven' && c.passed)]; // the log says of a proven one what is behind it as long as it waits for its release
+  });
+  const lacks = $derived(WAY.filter((s) => !table.steps.includes(s)));
+  const has = $derived(new Set(cards.flatMap((c) => standsAt(c, table.steps).map((s) => s.is))));
+
+  function opens(e, c, step) {
+    if (!plain(e)) return;
+    e.preventDefault();
+    onopen(c.number, c.title, step);
+  }
+  /** The arrow keys go along the steps of a ticket; the tab key goes from ticket to ticket, and everything stands in its sheet too. */
+  function along(e) {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!by) return;
+    const its = [...e.currentTarget.closest('[data-ticket]').querySelectorAll('a')], next = its[its.indexOf(e.currentTarget) + by];
+    if (next) { e.preventDefault(); next.focus(); }
+  }
 </script>
 
-<div class="all" data-testid="pipeline" style:--n={steps.length}>
+<div class="all" data-testid="pipeline">
+  <WhereRuns {table} {checks} {keyed} />
   {#if cards.length}
-    <div class="line head" aria-hidden="true"><span></span>{#each steps as step (step)}<span>{w.stepShort[step]}</span>{/each}</div>
+    <div class="line head" aria-hidden="true"><span></span>{#each WAY as step (step)}<span class:soft={lacks.includes(step)}>{lacks.includes(step) ? w.noStep[step] : w.stepShort[step]}</span>{/each}</div>
     <ul role="list" aria-label={w.onWay}>
       {#each cards as c (c.number)}
+        {@const at = addressOf({ ...of, number: c.number })}
         <li class="line" data-ticket={c.number}>
-          <a href={addressOf({ ...of, number: c.number })} onclick={(e) => { if (!plain(e)) return; e.preventDefault(); onopen(c.number, c.title); }}><KindSign kind={c.kind} type={w.type(c.type)} /><span><b>{c.title || w.ticket(c.number)}</b> <span class="no">#{c.number}</span></span></a>
+          <a class="name" href={at} onkeydown={along} onclick={(e) => opens(e, c)}><KindSign kind={c.kind} type={w.type(c.type)} /><span><b>{c.title || w.ticket(c.number)}</b> <span class="no">#{c.number}</span></span></a>
           <ol role="list">
-            {#each standsAt(c, table.steps, checked.has(c.number)) as { step, is } (step)}
-              <li class={is || 'none'} data-step={step} title="{w.stepShort[step]}: {w.stepIs[is]}"><span class="cell">{#if SIGN[is]}<Icon name={SIGN[is]} size={16} />{/if}</span><span class="step">{w.stepShort[step]}</span><span class="heard">: {w.stepIs[is]}</span></li>
+            {#each standsAt(c, table.steps) as { step, is } (step)}
+              <li class={is || 'none'} data-step={step}>
+                {#if is === 'lacks'}<span class="step">{w.noStep[step]}</span>
+                {:else}<a href="{at}/{step}" tabindex="-1" title="{w.stepShort[step]}: {w.stepIs[is]}" onkeydown={along} onclick={(e) => opens(e, c, step)}><StepSign {is} /><span class="step">{w.stepShort[step]}</span><span class="heard">: {w.stepIs[is]}</span></a>{/if}
+              </li>
             {/each}
           </ol>
         </li>
       {/each}
     </ul>
+    <p class="legend" aria-hidden="true">{#each Object.keys(w.stepIs).filter((is) => has.has(is)) as is (is)}<span><StepSign {is} />{w.stepIs[is]}</span>{/each}</p>
   {:else}<Empty title={w.noneOnWay}>{w.noneOnWayWhy}</Empty>{/if}
   {#if failed && !checks}<Trouble title={w.checksFailed} why={failed} onagain={() => reads(path)} />{/if}
   <Checks {checks} onchange={() => reads(path)} />
-  <section aria-label={words.steps.title}><Steps {repo} /></section>
+  <section aria-label={words.steps.title}><Steps {repo} bind:all={keyed} /></section>
 </div>
 
 <style>
   .all { container: way / inline-size; }
   ul, ol { margin: 0; padding: 0; list-style: none; }
   section { margin-top: var(--s5); }
-  .line { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--n) * 6.5rem); align-items: center; gap: 0 var(--s4); min-height: 52px; padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); }
-  .head { grid-template-columns: minmax(0, 1fr) repeat(var(--n), 6.5rem); gap: 0; min-height: 36px; color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); text-align: center; }
-  a { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: var(--size-tap); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-  @media (hover: hover) { a:hover b { text-decoration: underline; text-underline-offset: 3px; } }
+  .line { --step: 5.5rem; display: grid; grid-template-columns: minmax(0, 1fr) calc(8 * var(--step)); align-items: center; gap: 0 var(--s4); min-height: 52px; padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); }
+  .head { grid-template-columns: minmax(0, 1fr) repeat(8, var(--step)); align-items: end; gap: 0; min-height: 36px; font-size: var(--small); font-weight: var(--w-strong); line-height: 1.2; text-align: center; }
+  .soft { color: var(--soft); font-weight: var(--w-text); }
+  a { color: inherit; text-decoration: none; }
+  .name { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: var(--size-tap); overflow-wrap: anywhere; }
+  @media (hover: hover) { .name:hover b { text-decoration: underline; text-underline-offset: 3px; } ol a:hover { background: var(--tint); } }
   .no { color: var(--soft); font-size: var(--small); white-space: nowrap; }
-  ol { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+  ol { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  ol li { position: relative; display: grid; }
+  ol a { display: grid; align-content: center; justify-items: center; min-height: var(--size-tap); border-radius: var(--round); }
   /* The line between two steps is full where the ticket has gone. */
-  ol li { position: relative; display: grid; justify-items: center; }
-  ol li + li::before { content: ''; position: absolute; top: 13px; inset-inline: calc(-50% + 17px) calc(50% + 17px); height: 2px; background: var(--line); }
-  ol li:is(.passed, .now, .asks, .runs, .failed) + li:is(.passed, .now, .asks, .runs, .failed)::before { background: var(--sun); }
-  .cell { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--round-full); }
-  .passed .cell { background: var(--sun); color: var(--on-sun); }
-  .now .cell { box-shadow: inset 0 0 0 3px var(--sun); }
-  .now .cell::after { content: ''; width: 10px; height: 10px; border-radius: inherit; background: var(--sun); }
-  .runs .cell { box-shadow: inset 0 0 0 2px var(--sun); color: var(--sun); }
-  .failed .cell { box-shadow: inset 0 0 0 2px var(--warn); color: var(--warn); }
-  .asks .cell { background: var(--red); color: var(--ground); }
-  .none .cell::after { content: ''; width: 8px; height: 8px; border-radius: inherit; background: var(--edge); }
+  ol li + li::before { content: ''; position: absolute; top: 21px; inset-inline: calc(-50% + 17px) calc(50% + 17px); height: 2px; background: var(--line); pointer-events: none; }
+  ol li:is(.passed, .now, .asks, .runs, .waits, .failed) + li:is(.passed, .now, .asks, .runs, .waits, .failed)::before { background: var(--sun); }
+  ol li:is(.lacks, .lacks + li)::before { content: none; }
   .step { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  @media (prefers-reduced-motion: no-preference) { .runs .cell :global(svg) { animation: turns 1.6s linear infinite; } @keyframes turns { to { transform: rotate(360deg); } } }
-  @container way (max-width: 859px) {
+  .legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin-top: var(--s2); color: var(--soft); font-size: var(--small); }
+  .legend span { display: flex; align-items: center; gap: var(--s1); }
+  @container way (max-width: 979px) {
     .head { display: none; }
     .line { grid-template-columns: minmax(0, 1fr); padding: var(--s2) 0 var(--s3); }
-    .step { position: static; width: auto; height: auto; clip-path: none; color: var(--soft); font-size: 0.75rem; line-height: 1.2; text-align: center; hyphens: auto; }
-    .now .step, .asks .step { color: var(--ink); font-weight: var(--w-strong); }
+    ol a { align-content: start; gap: 2px; padding: 4px 0; }
+    ol li + li::before { top: 17px; }
+    .step { position: static; width: auto; height: auto; clip-path: none; color: var(--soft); font-size: 0.75rem; line-height: 1.2; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
+    .lacks .step { align-self: center; padding: 0 2px; }
+    :is(.now, .asks, .failed) .step { color: var(--ink); font-weight: var(--w-strong); }
   }
-  @media (forced-colors: active) { .cell { forced-color-adjust: none; } }
+  @container way (max-width: 599px) {
+    ol { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: var(--s1); }
+    ol li:nth-child(5)::before { content: none; }
+  }
 </style>

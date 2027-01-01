@@ -29,8 +29,8 @@ type Turn struct {
 }
 
 // Turns are those of the tickets of a project, by their numbers. runs is the sprint that runs now, see Runs. begins is when
-// the next one does, zero where none will.
-func Turns(events []Event, is State, now time.Time, runs *Sprint, tickets []Ticket) (turns map[int]Turn, begins time.Time) {
+// the next one does, zero where none will. share is as for Due.
+func Turns(events []Event, is State, now time.Time, runs *Sprint, share int, tickets []Ticket) (turns map[int]Turn, begins time.Time) {
 	flow, all := noted(events)
 	waits := map[int]bool{} // for another project
 	for _, t := range tickets {
@@ -41,7 +41,7 @@ func Turns(events []Event, is State, now time.Time, runs *Sprint, tickets []Tick
 		if !flow.Off {
 			begins = runs.Until
 			lasts := flow.ends(begins.In(flow.Clock(now.Location()))).Sub(begins)
-			next, _ = promise(is.Course, now, all[:len(all)-1], lasts, func(w *Way, place string) bool { return place == Ready && !runs.Has(w.Number) && !waits[w.Number] })
+			next, _ = promise(is.Course, now, all[:len(all)-1], lasts, share, func(w *Way, place string) bool { return place == Ready && !runs.Has(w.Number) && !waits[w.Number] })
 		}
 	}
 	turns = make(map[int]Turn, len(tickets))
@@ -115,6 +115,9 @@ func (w *Whole) takes(t Ticket, when string) {
 		return
 	}
 	size, _ := t.Size()
+	if t.Mends > 0 { // it has to be done, and brings nothing new
+		size = 0
+	}
 	part := &w.Parts[slices.Index(Comes, when)]
 	part.Tickets, part.Points = part.Tickets+1, part.Points+size
 	if when == Parked {

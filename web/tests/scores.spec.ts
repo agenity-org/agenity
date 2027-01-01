@@ -317,7 +317,7 @@ test('a project whose Agenity knows no scores has no such part, and an address t
   await expect(page.getByTestId('questions')).toBeVisible();
   await expect(part(page)).toHaveCount(0);
   await page.goto(`${api.url}/app/?project=shop#/score/beauty`);
-  await expect(sheet(page)).toContainText('There is no score of this name. Home has all six, under Quality.');
+  await expect(sheet(page)).toContainText('There is no score of this name. Home has all of them, under Quality.');
   await page.goto(`${api.url}/app/?project=shop#/score/plan`);
   await expect(sheet(page)).toContainText('There is no score yet.');
 });
@@ -341,17 +341,62 @@ test('a server that is slow, and one that does not answer: the page of a score w
 
 test('the answer goes on: new days come behind the old ones, and an answer without scores changes none', () => {
   const all = scoresOf('long'), days = all.days;
-  const first = unpackScores({ ...all, days: days.slice(0, 50), rules: all.rules.slice(0, 1).concat(all.rules[1]) });
+  const first = unpackScores({ ...all, days: days.slice(0, 50) });
   const more = unpackScores({ ...all, days: days.slice(49), rules: undefined }, first);
   expect(more!.days.map((d: any) => d.day)).toEqual(days.map(([d]: [string]) => d));
   expect(unpackScores(undefined, more)).toBe(more);
   expect(unpackScores(undefined)).toBeNull();
   // Each day has the rules by which it was made.
-  expect(more!.days.find((d: any) => d.day === '2027-03-10')!.version).toBe(1);
-  expect(more!.days.find((d: any) => d.day === '2027-03-11')!.version).toBe(2);
-  expect(scoresAt(more, day(5, 12, 2))!.rule.version).toBe(1);
+  expect(more!.days.find((d: any) => d.day === '2027-03-10')!.version).toBe(2);
+  expect(more!.days.find((d: any) => d.day === '2027-03-11')!.version).toBe(3);
+  expect(scoresAt(more, day(5, 12, 2))!.rule.version).toBe(2);
   expect(changesOf(more, 'code', 0).map((c: any) => [c.day, c.parts, c.all])).toEqual([['2027-03-03', ['quality.lint'], false], ['2027-03-11', [], true]]);
   expect(changesOf(more, 'plan', day(5, 12, 2))).toEqual([]);
+});
+
+test('In one go is a score like the others: the number, what it is made of, the tickets behind it, and no colour while too few are finished', async ({ page }) => {
+  await open(page, 'long');
+  await expect(row(page, 'once')).toHaveAttribute('aria-label', 'In one go: 77 of 100. Loses most through work that went on after a red check or came back.');
+  await expect(part(page).getByTestId('spider').locator('circle.few')).toHaveCount(0);
+  await row(page, 'once').click();
+  await expect(page).toHaveURL(/#\/score\/once$/);
+  await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('In one go');
+  // 1,197,167 of 5,306,265 tokens are 22.6 of 100.
+  await expect(made(page, 'once.again')).toContainText('1.2 million of 5.3 million tokens');
+  await expect(made(page, 'once.again')).toContainText('Weight 100 of 100. None is 100, 100 % is 0.');
+  await expect(made(page, 'once.again').locator('.tickets li')).toHaveCount(3);
+  await expect(made(page, 'once.repairs')).toContainText('It explains the number and does not count itself.');
+  await expect(made(page, 'once.repairs').locator('.score, .track')).toHaveCount(0);
+  await expect(made(page, 'once.read')).toContainText('Not measured: no agent here has told which files it reads.');
+  await expect(made(page, 'once.tickets')).toContainText('9. Of fewer than 5 it has no colour');
+
+  // Two finished tickets are too few to judge by.
+  const answer = scoredOf('long') as any, is = answer.scores.now[6].parts.find((p: any) => p.part === 'once.tickets');
+  Object.assign(is, { n: 2, score: 40 });
+  api.course.shop = answer;
+  await page.goto(`${api.url}/app/?project=shop#/home/quality`);
+  await page.reload();
+  await expect(row(page, 'once')).toHaveAttribute('aria-label', /^In one go: 77 of 100, 2 tickets finished\./);
+  await expect(row(page, 'once')).toContainText('In one go');
+  await expect(part(page)).toContainText('of 2 tickets');
+  await expect(part(page).getByTestId('spider').locator('circle.few')).toHaveAttribute('data-axis', 'once');
+  await row(page, 'once').click();
+  await expect(sheet(page).locator('.is')).toHaveText('77 of 100, of 2 tickets');
+});
+
+test('a day of before the score "In one go" says that it has none of it', async ({ page }) => {
+  const answer = scoredOf('long') as any, rules = answer.scores.rules, older = structuredClone(rules[0]);
+  Object.assign(older, { version: 1, axes: older.axes.slice(0, 6) });
+  rules.unshift(older);
+  const gone = rules[1].axes[6].parts.length;
+  for (const day of answer.scores.days.slice(0, 10)) { day[1] = 1; day[2] = day[2].slice(0, 6); day[3] = day[3].slice(0, -gone); }
+  await open(page, 'long', { answer });
+  await part(page).getByText('The numbers as a table').click();
+  await expect(part(page).getByRole('row').last().locator('td')).toHaveCount(7);
+  await expect(part(page).getByRole('row').last().locator('td').last()).toHaveText('no score');
+  await page.goto(`${api.url}/app/?project=shop#/score/once`);
+  await expect(sheet(page).getByRole('group', { name: /^In one go on each day/ })).toBeVisible();
+  await expect(sheet(page)).not.toContainText(/NaN|undefined/);
 });
 
 test('a line stops at a gap and begins behind it', () => {
@@ -372,7 +417,7 @@ test('every part, every reason and every axis has its words', () => {
       expect(words.scale(p), p.part).not.toMatch(/undefined|NaN/);
     }
   }
-  const whys = ['none_open', 'all_done', 'unsaid', 'few', 'young', 'no_usual', 'idle', 'too_far', 'no_tokens', 'no_cache', 'not_yet', 'nothing_here', 'no_tests', 'no_linter', 'no_coverage', 'no_report', 'not_run', 'no_program', 'no_data', 'old_data', 'took_too_long', 'too_little_space', 'broke'];
+  const whys = ['none_open', 'all_done', 'unsaid', 'few', 'young', 'no_usual', 'idle', 'too_far', 'no_tokens', 'no_cache', 'not_yet', 'nothing_here', 'no_tests', 'no_linter', 'no_coverage', 'no_report', 'not_run', 'no_program', 'no_data', 'old_data', 'took_too_long', 'too_little_space', 'broke', 'unread'];
   for (const why of whys) expect(words.why({ why, part: 'proof.first', need: 3, have: 1 }), why).not.toMatch(/Nobody has measured|undefined/);
 });
 

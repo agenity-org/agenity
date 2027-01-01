@@ -1,0 +1,854 @@
+{
+ "asks": "Please write a connector for this: {what}\n\nLet one agent do it. \"agenity connector new \u003cfolder\u003e\" lays a working example there, and \"agenity connector try \u003cfolder\u003e\" tries it. When it works, hand it in with the tool propose_connector, and I say yes to it under Connectors.",
+ "connectors": [
+  {
+   "about": "The maker of Claude: your subscription, or models that cost per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "id": "claude-oauth",
+     "name": "Claude subscription",
+     "with": "program"
+    },
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://console.anthropic.com/settings/keys",
+     "id": "anthropic-api",
+     "name": "Anthropic API",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "Who connects it begins with a model of it for the lead.",
+    "A model of it can answer as Agenity itself."
+   ],
+   "gives": [
+    {
+     "ask": "claude-oauth",
+     "form": "program",
+     "id": "claude",
+     "kind": "models",
+     "name": "Claude subscription",
+     "on": true
+    },
+    {
+     "ask": "anthropic-api",
+     "form": "anthropic-messages",
+     "id": "anthropic",
+     "kind": "models",
+     "name": "Anthropic API",
+     "on": true,
+     "per_use": true
+    }
+   ],
+   "id": "anthropic",
+   "name": "Anthropic",
+   "origin": "built-in",
+   "page": "https://www.anthropic.com",
+   "sign": true,
+   "talks": [
+    "api.anthropic.com"
+   ]
+  },
+  {
+   "about": "Repositories and pull requests. It has no tickets any more, so those stay in Agenity.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "id": "bitbucket-token",
+     "name": "A token of Bitbucket",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "bitbucket-token",
+     "fixed": true,
+     "form": "bitbucket",
+     "id": "bitbucket",
+     "kind": "code",
+     "name": "Bitbucket",
+     "on": true
+    }
+   ],
+   "id": "bitbucket",
+   "name": "Bitbucket",
+   "origin": "built-in",
+   "page": "https://bitbucket.org",
+   "sign": true,
+   "talks": [
+    "bitbucket.org"
+   ]
+  },
+  {
+   "about": "Open models that answer very fast and cost per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://cloud.cerebras.ai",
+     "id": "cerebras-api",
+     "name": "Cerebras",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "cerebras-api",
+     "form": "openai-chat",
+     "id": "cerebras",
+     "kind": "models",
+     "name": "Cerebras",
+     "on": true,
+     "per_use": true
+    }
+   ],
+   "id": "cerebras",
+   "name": "Cerebras",
+   "origin": "built-in",
+   "page": "https://www.cerebras.ai",
+   "sign": true,
+   "talks": [
+    "api.cerebras.ai"
+   ]
+  },
+  {
+   "about": "Strong models that cost little per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://platform.deepseek.com/api_keys",
+     "id": "deepseek-api",
+     "name": "DeepSeek",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "It says itself how good its models are."
+   ],
+   "gives": [
+    {
+     "ask": "deepseek-api",
+     "form": "openai-chat",
+     "id": "deepseek",
+     "kind": "models",
+     "name": "DeepSeek",
+     "on": true,
+     "per_use": true
+    }
+   ],
+   "id": "deepseek",
+   "name": "DeepSeek",
+   "origin": "built-in",
+   "page": "https://www.deepseek.com",
+   "sign": true,
+   "talks": [
+    "api.deepseek.com"
+   ]
+  },
+  {
+   "about": "Repositories, tickets and pull requests on a server of your own. Forgejo and Codeberg speak the same form.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "https://git.example.com",
+       "id": "address",
+       "name": "Address of your server"
+      },
+      {
+       "id": "key",
+       "name": "Token",
+       "secret": true
+      }
+     ],
+     "id": "gitea",
+     "name": "A token of Gitea",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "gitea",
+     "fixed": true,
+     "form": "gitea",
+     "id": "gitea",
+     "kind": "code",
+     "name": "Gitea",
+     "on": true
+    }
+   ],
+   "id": "gitea",
+   "name": "Gitea",
+   "origin": "built-in",
+   "page": "https://about.gitea.com",
+   "sign": true,
+   "talks": [
+    "{address}"
+   ]
+  },
+  {
+   "about": "Repositories, tickets and pull requests, and the models of Copilot.",
+   "accounts": [],
+   "asks": [
+    {
+     "get_key": "https://github.com/settings/copilot",
+     "id": "copilot-oauth",
+     "name": "GitHub Copilot sign-in",
+     "with": "program"
+    },
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://github.com/settings/personal-access-tokens",
+     "id": "github-pat",
+     "name": "A token of GitHub",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "To sign in, it tells people to type this on their computer: gh auth login"
+   ],
+   "gives": [
+    {
+     "ask": "github-pat",
+     "fixed": true,
+     "form": "github",
+     "id": "github",
+     "kind": "code",
+     "name": "GitHub",
+     "on": true
+    },
+    {
+     "ask": "copilot-oauth",
+     "form": "program",
+     "id": "copilot-login",
+     "kind": "models",
+     "name": "GitHub Copilot sign-in",
+     "on": true
+    },
+    {
+     "ask": "github-pat",
+     "form": "program",
+     "id": "copilot-token",
+     "kind": "models",
+     "name": "GitHub token with the account permission \"Copilot Requests\"",
+     "on": true
+    }
+   ],
+   "id": "github",
+   "name": "GitHub",
+   "origin": "built-in",
+   "page": "https://github.com",
+   "sign": true,
+   "talks": [
+    "github.com"
+   ]
+  },
+  {
+   "about": "Repositories, tickets and merge requests, at gitlab.com or on a server of your own.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "id": "gitlab-pat",
+     "name": "A token of GitLab",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "gitlab-pat",
+     "fixed": true,
+     "form": "gitlab",
+     "id": "gitlab",
+     "kind": "code",
+     "name": "GitLab",
+     "on": true
+    }
+   ],
+   "id": "gitlab",
+   "name": "GitLab",
+   "origin": "built-in",
+   "page": "https://gitlab.com",
+   "sign": true,
+   "talks": [
+    "gitlab.com"
+   ]
+  },
+  {
+   "about": "The maker of Gemini: its own sign-in, or models that cost per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://aistudio.google.com/app/apikey",
+     "id": "google-api",
+     "name": "Google Gemini API",
+     "with": "fields"
+    },
+    {
+     "id": "gemini-oauth",
+     "name": "Google sign-in (Gemini CLI)",
+     "with": "program"
+    }
+   ],
+   "does": [
+    "To sign in, it tells people to type this on their computer: gemini"
+   ],
+   "gives": [
+    {
+     "ask": "google-api",
+     "form": "gemini",
+     "id": "google",
+     "kind": "models",
+     "name": "Google Gemini API",
+     "on": true,
+     "per_use": true
+    },
+    {
+     "ask": "gemini-oauth",
+     "form": "program",
+     "id": "google-login",
+     "kind": "models",
+     "name": "Google sign-in (Gemini CLI)",
+     "on": true
+    }
+   ],
+   "id": "google",
+   "name": "Google",
+   "origin": "built-in",
+   "page": "https://ai.google.dev",
+   "sign": true,
+   "talks": [
+    "generativelanguage.googleapis.com"
+   ]
+  },
+  {
+   "about": "Open models that answer very fast and cost per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://console.groq.com/keys",
+     "id": "groq-api",
+     "name": "Groq",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "groq-api",
+     "form": "openai-chat",
+     "id": "groq",
+     "kind": "models",
+     "name": "Groq",
+     "on": true,
+     "per_use": true
+    }
+   ],
+   "id": "groq",
+   "name": "Groq",
+   "origin": "built-in",
+   "page": "https://groq.com",
+   "sign": true,
+   "talks": [
+    "api.groq.com"
+   ]
+  },
+  {
+   "about": "Computers of other people, checked and paid by use. They speak and listen for you, and run programs.",
+   "accounts": [],
+   "adapter": true,
+   "asks": [
+    {
+     "id": "iogrid-api",
+     "name": "The voice of ioGrid",
+     "with": "browser"
+    },
+    {
+     "id": "iogrid-programs",
+     "name": "Programs at ioGrid",
+     "with": "browser"
+    }
+   ],
+   "does": [
+    "Natural voice costs: About 1 GRID for an hour of talking, from your credit at ioGrid.",
+    "Natural voice stands before other voices, where people choose one.",
+    "It hears what people say, and writes it down.",
+    "It reads aloud, so it gets what agents write to people.",
+    "Who hears you with Natural voice: What you say goes to ioGrid. It says that it keeps nothing of it.",
+    "Natural voice on a rented card needs: Each start takes some minutes.",
+    "Natural voice on a rented card costs: About 4 GRID for every hour that it is on, also when nobody talks, from your credit at ioGrid.",
+    "Who hears you with Natural voice on a rented card: What you say goes to a computer that ioGrid has checked. It belongs to somebody else.",
+    "For it Agenity starts the program ghcr.io/ggml-org/llama.cpp@sha256:e338e717d16dca5cfcfc65164fa480004429a414af71eff50e3acab935da4274 at its computers.",
+    "Its computers belong to strangers.",
+    "No agent runs on its computers, only programs such as that of a voice.",
+    "What runs there reaches the whole internet.",
+    "It says how much it keeps from the owners of its computers: standard.",
+    "The sign-in for The voice of ioGrid asks for these rights: ai.",
+    "The sign-in for Programs at ioGrid asks for these rights: programs.",
+    "When something fails, it can send you to build.iogrid.org.",
+    "A program of its own speaks for it. It runs apart from Agenity and gets only the account that you give it."
+   ],
+   "gives": [
+    {
+     "about": "Sounds like a person, and understands you better.",
+     "ask": "iogrid-api",
+     "form": "openai-audio",
+     "id": "better",
+     "kind": "voice",
+     "name": "Natural voice",
+     "on": true
+    },
+    {
+     "about": "The natural voice on graphics cards that you rent at ioGrid. Nobody else uses them meanwhile.",
+     "form": "openai-audio",
+     "id": "card",
+     "kind": "voice",
+     "name": "Natural voice on a rented card",
+     "on": true
+    },
+    {
+     "about": "Computers with a graphics card, one for each program. They belong to other people.",
+     "ask": "iogrid-programs",
+     "form": "places",
+     "id": "iogrid",
+     "kind": "place",
+     "name": "ioGrid",
+     "on": true
+    }
+   ],
+   "id": "iogrid",
+   "name": "ioGrid",
+   "origin": "built-in",
+   "page": "https://iogrid.org",
+   "sign": true,
+   "talks": [
+    "build.iogrid.org"
+   ]
+  },
+  {
+   "about": "Agents that work on your own Kubernetes.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "https://kagent.example.com/api/a2a/kagent/helm-agent",
+       "id": "address",
+       "name": "Address of the agent"
+      },
+      {
+       "hint": "Only when it asks for one",
+       "id": "key",
+       "name": "Key",
+       "optional": true,
+       "secret": true
+      }
+     ],
+     "id": "kagent",
+     "name": "An agent of kagent",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "When it says that it has not begun, agents call again."
+   ],
+   "gives": [
+    {
+     "ask": "kagent",
+     "form": "a2a",
+     "id": "kagent",
+     "kind": "agents",
+     "name": "kagent",
+     "on": true
+    }
+   ],
+   "id": "kagent",
+   "name": "kagent",
+   "origin": "built-in",
+   "page": "https://kagent.dev",
+   "sign": true,
+   "talks": [
+    "{address}"
+   ]
+  },
+  {
+   "about": "A coding subscription with a key.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://www.kimi.com/code",
+     "id": "kimi-plan",
+     "name": "Kimi Code",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "Who connects it begins with a model of it for the lead."
+   ],
+   "gives": [
+    {
+     "about": "The coding subscription of Kimi, outside of China. Your agents use it with OpenCode, for which Kimi has a guide.",
+     "ask": "kimi-plan",
+     "form": "anthropic-messages",
+     "id": "kimi-plan",
+     "kind": "models",
+     "name": "Kimi Code",
+     "on": true
+    }
+   ],
+   "id": "kimi",
+   "name": "Kimi",
+   "origin": "built-in",
+   "page": "https://www.kimi.com",
+   "sign": true,
+   "talks": [
+    "api.kimi.ai"
+   ]
+  },
+  {
+   "about": "The maker of ChatGPT: your subscription, or models that cost per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "id": "chatgpt",
+     "name": "ChatGPT subscription",
+     "with": "program"
+    },
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://platform.openai.com/api-keys",
+     "id": "openai-api",
+     "name": "OpenAI API",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "Who connects it begins with a model of it for the lead."
+   ],
+   "gives": [
+    {
+     "about": "The subscription of OpenAI. Your agents use it with Codex, OpenAI's own program, which signs in itself.",
+     "ask": "chatgpt",
+     "form": "program",
+     "id": "chatgpt",
+     "kind": "models",
+     "name": "ChatGPT subscription",
+     "on": true
+    },
+    {
+     "ask": "openai-api",
+     "form": "openai-chat",
+     "id": "openai",
+     "kind": "models",
+     "name": "OpenAI API",
+     "on": true,
+     "per_use": true
+    }
+   ],
+   "id": "openai",
+   "name": "OpenAI",
+   "origin": "built-in",
+   "page": "https://openai.com",
+   "sign": true,
+   "talks": [
+    "api.openai.com"
+   ]
+  },
+  {
+   "about": "A cloud of your own. It brings the sign-in, the models and the Git server of an installation there.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "https://sign-in.example.com/realms/ours",
+       "id": "sign_in",
+       "name": "Address of its sign-in"
+      }
+     ],
+     "id": "openova",
+     "name": "Your organization at OpenOva",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "openova",
+     "form": "openid-connect",
+     "id": "openova",
+     "kind": "sign-in",
+     "name": "OpenOva",
+     "on": true
+    }
+   ],
+   "id": "openova",
+   "name": "OpenOva",
+   "origin": "built-in",
+   "page": "https://openova.io",
+   "sign": true,
+   "talks": [
+    "{sign_in}"
+   ]
+  },
+  {
+   "about": "Models of many makers with one account. They cost per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://openrouter.ai/keys",
+     "id": "openrouter",
+     "name": "OpenRouter",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "openrouter",
+     "form": "openai-chat",
+     "id": "openrouter",
+     "kind": "models",
+     "name": "OpenRouter",
+     "on": true,
+     "per_use": true
+    }
+   ],
+   "id": "openrouter",
+   "name": "OpenRouter",
+   "origin": "built-in",
+   "page": "https://openrouter.ai",
+   "sign": true,
+   "talks": [
+    "openrouter.ai"
+   ]
+  },
+  {
+   "about": "The models of Alibaba: their own sign-in, or models that cost per use.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://dashscope.console.aliyun.com",
+     "id": "dashscope-api",
+     "name": "Alibaba DashScope (Qwen)",
+     "with": "fields"
+    },
+    {
+     "get_key": "https://chat.qwen.ai",
+     "id": "qwen-oauth",
+     "name": "Qwen sign-in",
+     "with": "program"
+    }
+   ],
+   "does": [
+    "To sign in, it tells people to type this on their computer: qwen"
+   ],
+   "gives": [
+    {
+     "ask": "dashscope-api",
+     "form": "openai-chat",
+     "id": "dashscope",
+     "kind": "models",
+     "name": "Alibaba DashScope (Qwen)",
+     "on": true,
+     "per_use": true
+    },
+    {
+     "ask": "qwen-oauth",
+     "form": "program",
+     "id": "qwen-login",
+     "kind": "models",
+     "name": "Qwen sign-in",
+     "on": true
+    }
+   ],
+   "id": "qwen",
+   "name": "Qwen",
+   "origin": "built-in",
+   "page": "https://qwen.ai",
+   "sign": true,
+   "talks": [
+    "dashscope-intl.aliyuncs.com"
+   ]
+  },
+  {
+   "about": "The maker of GLM, by a subscription with a key.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "key",
+       "name": "Key",
+       "secret": true
+      }
+     ],
+     "get_key": "https://z.ai/manage-apikey/apikey-list",
+     "id": "glm-plan",
+     "name": "GLM Coding Plan",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "Who connects it begins with a model of it for the lead."
+   ],
+   "gives": [
+    {
+     "about": "The subscription of Z.AI. Its key works only for the plan, and your agents use it with OpenCode, which Z.AI names as a tool for it.",
+     "ask": "glm-plan",
+     "form": "openai-chat",
+     "id": "glm-plan",
+     "kind": "models",
+     "name": "GLM Coding Plan",
+     "on": true
+    }
+   ],
+   "id": "zai",
+   "name": "Z.AI",
+   "origin": "built-in",
+   "page": "https://z.ai",
+   "sign": true,
+   "talks": [
+    "api.z.ai"
+   ]
+  }
+ ],
+ "included": [
+  {
+   "about": "Free, and ready at once.",
+   "id": "browser",
+   "kind": "voice",
+   "name": "Your browser's voice"
+  },
+  {
+   "about": "Private, and works without a graphics card. It fetches about 35 MB once for each language.",
+   "id": "device",
+   "kind": "voice",
+   "name": "This device"
+  },
+  {
+   "about": "Any speech service with the interface of OpenAI's audio API.",
+   "id": "own",
+   "kind": "voice",
+   "name": "Your own service"
+  },
+  {
+   "about": "Runs beside Agenity, so nobody else hears you. It understands clear speech.",
+   "id": "small",
+   "kind": "voice",
+   "name": "Private voice"
+  },
+  {
+   "about": "Beside Agenity, or in a container on the same machine.",
+   "id": "here",
+   "kind": "place",
+   "name": "This installation"
+  },
+  {
+   "about": "Each agent gets a Pod of its own in the cluster of this installation.",
+   "id": "kubernetes",
+   "kind": "place",
+   "name": "Kubernetes"
+  }
+ ],
+ "kinds": [
+  "models",
+  "code",
+  "voice",
+  "place",
+  "agents",
+  "tools",
+  "documents",
+  "sign-in",
+  "events"
+ ],
+ "may_account": true,
+ "may_change": true,
+ "problems": null,
+ "proposed": []
+}

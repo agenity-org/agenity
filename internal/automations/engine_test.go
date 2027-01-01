@@ -36,6 +36,7 @@ type world struct {
 	happens []Happened
 	asked   int
 	out     []string          // "ann in shop": she orders no work there any more
+	rests   string            // the project that is paused
 	owners  map[string]string // who has made which
 	left    map[string]bool   // who was taken out
 	over    map[string]Run    // by its ID: what is told of the runs that are over
@@ -186,6 +187,11 @@ func (w *world) opens() {
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			return !slices.Contains(w.out, person+" in "+project)
+		},
+		Paused: func(_, project string) bool {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return project == w.rests
 		}})
 	if err != nil {
 		w.t.Fatal(err)
@@ -1055,7 +1061,7 @@ func TestAnAgentOnlyProposes(t *testing.T) {
 	a := Automation{Name: "Morning look", Project: shop, Does: "Look.", When: When{Clock: &Clock{At: "08:00"}, Zone: "Asia/Muscat"}, Active: true,
 		Owner: "ann", On: On{Program: "claude-code", Model: "x"}, Limits: Limits{Tokens: mostTokens, DayTokens: mostTokens}}
 	v, err := w.e.Propose(w.ctx, a, "mira", "zoe")
-	if err != nil || v.Active || v.Owner != "zoe" || v.On != (On{}) || v.Limits != usual || v.Proposed != "mira" {
+	if err != nil || v.Active || v.Owner != "zoe" || v.On != (On{}) || v.Limits != Usual(nil) || v.Proposed != "mira" {
 		t.Fatalf("it is %+v, %v", v.Automation, err)
 	}
 	if _, err := w.e.Propose(w.ctx, a, "mira", "zoe"); err == nil {
@@ -1203,6 +1209,47 @@ func TestTheOwnerOrdersNoWorkThereAnyMore(t *testing.T) {
 	}
 }
 
+// In a project that is paused nothing begins. What works there ends its work, what would have begun says why it did not, and afterwards all is as before.
+func TestItsProjectIsPaused(t *testing.T) {
+	w := newWorld(t)
+	works, clock := w.make(Automation{Name: "Works", Owner: "ann", When: When{Call: true}, Limits: Limits{Minutes: 60}}), w.make(Automation{Name: "Clock", Owner: "ann"}) // at 08:00, and it is 07:00
+	elsewhere := w.make(Automation{Name: "Elsewhere", Owner: "ann", Project: shop + "-two", When: When{Call: true}})
+	who := Who{Person: "ann"}
+	_, err := w.e.Now(w.ctx, works, who)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.once()
+	w.is(works, "runs")
+	pauses := func(project string) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.rests = project
+	}
+	pauses(shop)
+	if _, err := w.e.Now(w.ctx, clock, who); err == nil || !strings.Contains(err.Error(), "The project is paused") {
+		t.Errorf("it is started in a project that is paused: %v", err)
+	}
+	if _, err := w.e.Now(w.ctx, elsewhere, who); err != nil {
+		t.Errorf("another project is not paused: %v", err)
+	}
+	w.goes(50 * time.Minute)
+	w.goes(11 * time.Minute)
+	w.once()
+	w.is(clock, "dropped")
+	if v := w.one(clock); len(v.Runs) != 1 || v.Runs[0].Says != "Skipped: the project is paused." {
+		t.Errorf("it says %+v", v.Runs)
+	}
+	if w.states(works) == "dropped" {
+		t.Error("what worked already is thrown away")
+	}
+
+	pauses("")
+	w.goes(24 * time.Hour)
+	w.once()
+	w.is(clock, "dropped runs")
+}
+
 // What belongs to somebody else is taken away by its owner and by those who own the project. On which subscription it runs is
 // not shown.
 func TestWhatIsOfSomebodyElse(t *testing.T) {
@@ -1265,7 +1312,7 @@ func TestTheOldRunsGo(t *testing.T) {
 
 func TestWhatIsNotTaken(t *testing.T) {
 	good := Automation{Name: "A", Project: shop, Does: "Look.", When: When{Call: true}}
-	if _, err := checked(good); err != nil {
+	if _, err := checked(good, Usual(nil)); err != nil {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*Automation){
@@ -1291,7 +1338,7 @@ func TestWhatIsNotTaken(t *testing.T) {
 	} {
 		a := good
 		change(&a)
-		if _, err := checked(a); !errors.As(err, new(ErrNo)) {
+		if _, err := checked(a, Usual(nil)); !errors.As(err, new(ErrNo)) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

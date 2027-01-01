@@ -58,6 +58,7 @@ type Ticket struct {
 	Handed                 bool   // its work was handed in, and nobody gave it back
 	Parked, Gone           bool   // Gone: it was dropped or cut into others
 	Own                    bool   // Agenity itself has put it there. It counts apart, see counts
+	Mends                  int    // it repairs what this ticket had built a few days before. Then it brings no points, see counts
 	Again                  bool   // it was handed in or closed before
 	Proof                  string // How it was proven
 	Asked                  string // who was asked to look whether it works: an agent, or Person
@@ -244,6 +245,8 @@ func (t *Ticket) hears(e *Event) {
 		t.Needs = !d.Back
 	case TicketOwn:
 		t.Own = true
+	case WorkTraced:
+		t.Mends = cmp.Or(d.CausedBy, t.Mends) // another pull request of it can touch something else
 	case TicketWaits:
 		if t.Waits++; d.Back {
 			t.Waits -= 2

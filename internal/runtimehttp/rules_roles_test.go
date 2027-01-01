@@ -9,7 +9,6 @@ import (
 	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rules"
-	"github.com/agenity-org/agenity/internal/skills"
 )
 
 func (r theRoles) one(t *testing.T, id string) roleSays {
@@ -29,8 +28,6 @@ func TestAPersonChangesTheRoles(t *testing.T) {
 	book, err := rules.Open(t.Context(), h.store.Rules())
 	h.works("the rules", err)
 	h.rt.KeepRules(book)
-	h.person.skills, err = skills.NewStore(t.TempDir())
-	h.works("the skills", err)
 	h.begins("shop", "ann", "Sell starfish")
 	h.itsOwn("ann")
 	h.asked("eve", "shop", "code-reviewer")

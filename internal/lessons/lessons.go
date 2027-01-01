@@ -20,6 +20,7 @@ import (
 	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
@@ -53,11 +54,7 @@ const (
 	mostWords   = 120
 	mostTitle   = 100 // letters
 	mostSource  = 8
-	mostDrafts  = 30 // that wait in one project
-	mostGiven   = 5  // with one ticket
-	quietAfter  = 90 * 24 * time.Hour
-	comesWithin = 10 * time.Minute    // so long after it was confirmed the repository may still be read as it was
-	tellFor     = 14 * 24 * time.Hour // so long an agent may still work by what it got
+	comesWithin = 10 * time.Minute // so long after it was confirmed the repository may still be read as it was
 )
 
 // Refusal is an error whose words are for the one who asked.
@@ -77,6 +74,8 @@ type Options struct {
 	// Tell gives an agent a line that stands in no chat. nil tells nobody.
 	Tell func(agent, text string) error
 	Now  func() time.Time
+	// Limits are those of the work, by the project.
+	Limits limits.Reads
 }
 
 // Lessons are those of all projects.
@@ -174,7 +173,7 @@ func (l *Lessons) Learn(ctx context.Context, project string, by By, title, text 
 			waits++
 		}
 	}
-	if waits >= mostDrafts {
+	if waits >= l.o.Limits.Of(project, limits.LessonsWait) {
 		return is, false, Refusal(fmt.Sprintf("%d lessons of this project wait for somebody who confirms them, so no more are taken. Tell the lead", waits))
 	}
 	is = persistence.MemoryLesson{ID: uuid.NewString(), State: Draft, Title: title, Text: text, RestsOn: sources, Strange: strange, By: by.Agent, Model: by.Model, Ticket: by.Ticket, Made: l.o.Now().UTC().Truncate(time.Millisecond)}
@@ -374,7 +373,7 @@ func (l *Lessons) takeAway(ctx context.Context, project string, by By, is memory
 	if l.o.Tell != nil {
 		told := map[string]bool{by.Agent: true}
 		for _, w := range words {
-			if w.Lesson != file || w.Word != Given || told[w.Who] || l.o.Now().Sub(w.At) > tellFor {
+			if w.Lesson != file || w.Word != Given || told[w.Who] || l.o.Now().Sub(w.At) > l.o.Limits.Long(project, limits.LessonsTold) { // nobody works by it any more
 				continue
 			}
 			told[w.Who] = true
@@ -395,7 +394,7 @@ type Title struct {
 
 // For gives the lessons that fit a ticket, and notes who got them.
 func (l *Lessons) For(ctx context.Context, project string, by By, ticket int, text string) ([]Title, error) {
-	fit, err := l.o.Memory.LessonsFor(ctx, memory.Reader{Project: project}, text, mostGiven)
+	fit, err := l.o.Memory.LessonsFor(ctx, memory.Reader{Project: project}, text, l.o.Limits.Of(project, limits.LessonsGiven))
 	if err != nil || len(fit) == 0 {
 		return nil, err
 	}
@@ -585,7 +584,7 @@ func (l *Lessons) All(ctx context.Context, project string) ([]Lesson, error) {
 				last = later(last, w.At)
 			}
 		}
-		one.Given, one.Quiet = len(tickets), l.o.Now().Sub(last) > quietAfter
+		one.Given, one.Quiet = len(tickets), l.o.Now().Sub(last) > l.o.Limits.Long(project, limits.LessonsQuiet)
 		all = append(all, one)
 	}
 	return all, nil

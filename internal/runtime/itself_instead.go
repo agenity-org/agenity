@@ -94,7 +94,7 @@ func (r *Runtime) InsteadCall() (ModelCall, error) {
 	if !ok {
 		return ModelCall{}, fmt.Errorf("%w that can answer in place of a subscription", ErrNoModel)
 	}
-	if err := r.today.spent(s.provider); err != nil {
+	if err := r.today.spent(s.provider, r.perDay(s.provider)); err != nil {
 		return ModelCall{}, err
 	}
 	_, address := s.kit()

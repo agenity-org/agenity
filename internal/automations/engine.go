@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -51,8 +52,12 @@ type Options struct {
 	Owners Owners // without them an automation is that of the ID in it
 	// Orders says whether this person orders work in this project.
 	Orders func(person, project string) bool
+	// Paused says whether the project of somebody rests, so that nothing begins in it.
+	Paused func(person, project string) bool
 	// Projects are the addresses of those in which there are agents. known is false when nobody can say it now.
 	Projects func() (here map[string]bool, known bool)
+	// Limits are those of the work, by the address of the project.
+	Limits limits.Reads
 
 	Now  func() time.Time
 	Look time.Duration // how often a run is looked at while it works
@@ -155,7 +160,6 @@ type working struct {
 }
 
 const (
-	mostAtOnce  = 3
 	usualLook   = 2 * time.Second
 	usualStep   = 15 * time.Second
 	overlap     = time.Minute // what somebody else has written into the log a moment later is not missed
@@ -348,6 +352,18 @@ func (e *Engine) saveLocked(ctx context.Context, a *Automation, runs ...*Run) er
 	return nil
 }
 
+// skipped is what a run says that did not begin, because its project was paused.
+const skipped = "Skipped: the project is paused."
+
+// pausedNow is whether the project of an automation is paused.
+func (e *Engine) pausedNow(a Automation) bool {
+	if e.o.Paused == nil || a.Project == "" {
+		return false
+	}
+	a, here := e.ownedNow(a)
+	return here && e.o.Paused(a.Owner, a.Project)
+}
+
 // addLocked notes causes that start an automation, each as a run that waits or as one that is dropped. All of them are
 // written in one step, together with the place up to which the clock or the events were looked at.
 func (e *Engine) addLocked(ctx context.Context, a Automation, runs ...Run) ([]*Run, error) {
@@ -364,6 +380,9 @@ func (e *Engine) addLocked(ctx context.Context, a Automation, runs ...Run) ([]*R
 		}
 		if waits && r.Says == "" {
 			r.Says = "Dropped: one run waited already."
+		}
+		if r.Says == "" && e.pausedNow(a) {
+			r.Says = skipped
 		}
 		if r.Says != "" {
 			r.State, r.Ended = Dropped, r.At
@@ -682,7 +701,7 @@ func (e *Engine) circleLocked(a Automation, chain []string) string {
 	if at := slices.Index(chain, a.ID); at >= 0 {
 		return "Dropped: it would start itself in a circle: " + names(append(slices.Clone(chain[at:]), a.ID)) + "."
 	}
-	if len(chain) >= mostChain {
+	if len(chain) >= e.o.Limits.Of(a.Project, limits.RunsChain) {
 		return fmt.Sprintf("Dropped: %d automations have started each other already: %s.", len(chain), names(chain))
 	}
 	return ""
@@ -842,11 +861,11 @@ func says(r Result) string {
 	return words
 }
 
-// failLocked ends a run that did not work, and switches its automation off after the third one.
+// failLocked ends a run that did not work, and switches its automation off after some of them in a row, see limits.RunsFail.
 func (e *Engine) failLocked(ctx context.Context, a Automation, r Run, why string) error {
 	r.State, r.Says, r.Ended = Failed, line(why), e.o.Now().UTC()
 	a.Fails++
-	if a.Fails >= mostFails && a.Active {
+	if a.Fails >= e.o.Limits.Of("", limits.RunsFail) && a.Active {
 		a.Active, a.Off = false, fmt.Sprintf("It failed %d times in a row. The last time: %s", a.Fails, r.Says)
 		a.Tell = fmt.Sprintf("The automation “%s” is switched off now. %s", a.Name, a.Off)
 	}

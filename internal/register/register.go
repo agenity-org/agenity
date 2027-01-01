@@ -2,9 +2,9 @@
 // are, which sources of models, which places an agent can run in, which voices, and which Git
 // servers the installation brings. See docs/adr/0002-registers-instead-of-lists-in-the-code.md.
 //
-// The entries that come with the program lie beside this file. A folder of the installation
-// (AGENITY_REGISTER_DIR, else /etc/agenity/register) adds entries and replaces them by their
-// id. A change there counts without a restart. An entry that is wrong is left out with its
+// The entries that come with the program lie beside this file, and those of each provider in the
+// folder of its connector (Plug). A folder of the installation (AGENITY_REGISTER_DIR, else
+// /etc/agenity/register) adds entries and replaces them by their id. A change there counts without a restart. An entry that is wrong is left out with its
 // reason, and the last good one of that file stays. A second folder (Added) holds the sources
 // of models that people added on the page.
 package register
@@ -138,6 +138,9 @@ type Provider struct {
 	// maker signs in and says how full it is (FormCodex). Its limits fill up and are fresh
 	// again, and its agents hand over as those on Claude do (docs/adr/0017).
 	Plan *Plan `yaml:"plan" json:"plan,omitempty"`
+	// OfPerson: somebody here has added it, see internal/connectors. What the installation has for itself, its variables
+	// and its files, never goes there. No file can say it.
+	OfPerson bool `yaml:"-" json:"-"`
 }
 
 // Plan is where the maker of a subscription says how full its limits are.
@@ -286,7 +289,9 @@ type Set struct {
 	Places    []Place
 	Git       []Git
 	Voices    []Voice
-	Problems  []string // what was left out, and why
+	// Connectors are those that give something here, by their id.
+	Connectors map[string]Brief
+	Problems   []string // what was left out, and why
 }
 
 // Program finds a program by its id.
@@ -398,10 +403,37 @@ func Current() *Set {
 		theirs, theirState, theirWhy := list(addedIn)
 		added, state, why = theirs, state+theirState, cmp.Or(why, theirWhy)
 	}
+	var plugs Entries
+	if plugged != nil {
+		var theirs string
+		plugs, theirs = plugged()
+		state += theirs
+	}
 	if current == nil || state != seen {
-		current, seen = build(added, files, why), state
+		current, seen = build(plugs, added, files, why), state
 	}
 	return current
+}
+
+// IDs are those of everything in it.
+func (s *Set) IDs() map[string]bool {
+	all := map[string]bool{}
+	for _, p := range s.Programs {
+		all[p.ID] = true
+	}
+	for _, p := range s.Providers {
+		all[p.ID] = true
+	}
+	for _, p := range s.Places {
+		all[p.ID] = true
+	}
+	for _, g := range s.Git {
+		all[g.ID] = true
+	}
+	for _, v := range s.Voices {
+		all[v.ID] = true
+	}
+	return all
 }
 
 // Changed makes the next Current look at the folders at once.
@@ -452,10 +484,10 @@ type entry struct {
 }
 
 // build puts the entries together. Those that people added go before those of the
-// installation, which replace them by their id.
-func build(added, files []string, why string) *Set {
+// installation, which replace them by their id. What a connector gives replaces nothing.
+func build(plugs Entries, added, files []string, why string) *Set {
 	programs, providers, places, servers, voices := map[string]Program{}, map[string]Provider{}, map[string]Place{}, map[string]Git{}, map[string]Voice{}
-	s := &Set{}
+	s := &Set{Connectors: plugs.Connectors, Problems: plugs.Problems}
 	if why != "" {
 		s.Problems = append(s.Problems, why)
 	}
@@ -479,19 +511,24 @@ func build(added, files []string, why string) *Set {
 		}
 		b, err := shipped.ReadFile(p)
 		if err == nil {
-			err = parse(b, take)
+			err = parse(b, nil, take)
 		}
 		if err != nil {
 			panic(path.Join("internal/register", p) + ": " + err.Error()) // a test reads them all
 		}
 		return nil
 	})
+	s.Problems = append(s.Problems, slices.Concat(
+		plug(providers, plugs.Providers, func(p Provider) string { return p.ID }),
+		plug(places, plugs.Places, func(p Place) string { return p.ID }),
+		plug(servers, plugs.Git, func(g Git) string { return g.ID }),
+		plug(voices, plugs.Voices, func(v Voice) string { return v.ID }))...)
 	for i, f := range append(slices.Clone(added), files...) {
 		theirs := i < len(added)
 		var all []entry
 		b, err := os.ReadFile(f)
 		if err == nil {
-			err = parse(b, func(e entry) { all = append(all, e) })
+			err = parse(b, plugs.Connectors, func(e entry) { all = append(all, e) })
 		}
 		if err != nil {
 			s.Problems = append(s.Problems, fmt.Sprintf("%s: %v", f, err))
@@ -560,9 +597,21 @@ func inOrder[T any](m map[string]T) []T {
 	return out
 }
 
+// plug adds the entries of connectors. One whose id is taken already is left out.
+func plug[T any](all map[string]T, those []T, of func(T) string) (problems []string) {
+	for _, one := range those {
+		if _, taken := all[of(one)]; taken {
+			problems = append(problems, fmt.Sprintf("%s: this id is taken, so what a connector gives under it is left out", of(one)))
+			continue
+		}
+		all[of(one)] = one
+	}
+	return problems
+}
+
 // parse reads the entries of one file, apart from each other by a line "---". It stops at
-// the first that is wrong.
-func parse(b []byte, take func(entry)) error {
+// the first that is wrong. known are the connectors, at which a voice can be.
+func parse(b []byte, known map[string]Brief, take func(entry)) error {
 	d := yaml.NewDecoder(bytes.NewReader(b))
 	for n := 1; ; n++ {
 		var node yaml.Node
@@ -572,6 +621,9 @@ func parse(b []byte, take func(entry)) error {
 			return err
 		}
 		e, err := one(&node)
+		if err == nil && e.voice != nil {
+			err = e.voice.isAt(known)
+		}
 		if err != nil {
 			return fmt.Errorf("entry %d: %w", n, err)
 		}
@@ -770,7 +822,7 @@ func (p Provider) check() error {
 		if !own || p.Plan.Ask != "" || p.Env != "" {
 			return fmt.Errorf("%s: a plan of the form %s needs offers: {own: \"\"}, and neither ask nor env", p.ID, FormCodex)
 		}
-	} else if p.Plan != nil && (!isAddress(p.Plan.Ask) || quota.Forms[p.Plan.Form] == nil || own || p.Env == "") {
+	} else if p.Plan != nil && (!isAddress(p.Plan.Ask) || quota.Forms[p.Plan.Form] == nil || own) {
 		return fmt.Errorf("%s: plan needs ask, an address, and form, one of %s, and a source that takes a key", p.ID, strings.Join(slices.Sorted(maps.Keys(quota.Forms)), ", "))
 	}
 	for _, m := range p.Models {

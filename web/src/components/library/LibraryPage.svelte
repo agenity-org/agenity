@@ -17,6 +17,7 @@
   import Artifacts from './Artifacts.svelte';
   import Code from './Code.svelte';
   import Lessons from './Lessons.svelte';
+  import Loose from './Loose.svelte';
   import MapPage from './MapPage.svelte';
   import Mine from './Mine.svelte';
   let { project = '', tab = 'artifacts', id = '', onopen = () => {}, onwork = () => {} } = $props();
@@ -38,9 +39,11 @@
   const ofOne = $derived(level === 'project' && is !== 'artifacts'); // it is about one repository, also when all projects are chosen
   aboutOne(() => ofOne);
   let comes = $state(false); // how artifacts come in is asked
+  let loose = $state(false); // some of what is shown belongs to no project
 </script>
 
 {#snippet actions()}
+  {#if is === 'artifacts' && loose}<Button quiet href={to('library', 'loose')}>{w.loose.sort}</Button>{/if}
   {#if is === 'artifacts'}<Button quiet sign="question" label={t.comes} onclick={() => (comes = true)} />{/if}
 {/snippet}
 
@@ -49,7 +52,9 @@
 {:else}
   <Page title={t.title} tabs={parts} tab={is} {actions} data-testid="library-page">
     {#if is === 'artifacts'}
-      {#key level}<Artifacts {level} {project} bind:comes />{/key}
+      {#key level}<Artifacts {level} {project} bind:comes bind:loose />{/key}
+    {:else if is === 'loose'}
+      <Loose {onwork} />
     {:else if level === 'mine'}
       <Mine bind:question={() => id, (q) => go(to('library', 'memory', q))} bind:opened={() => own, (one) => { if (one) open(to('own', one), { replace: !!own }); else if (own) away(); }} />
     {:else if !now.now}

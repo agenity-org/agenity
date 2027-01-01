@@ -139,7 +139,7 @@
 
     <section>
       <h2>Switch</h2>
-      <Switch label="Where it runs" bind:value={place} options={[{ id: 'a', label: 'OpenOva' }, { id: 'b', label: 'My computer' }, { id: 'c', label: 'Company' }]} />
+      <Switch label="Where it runs" bind:value={place} options={[{ id: 'a', label: 'The cluster' }, { id: 'b', label: 'My computer' }, { id: 'c', label: 'Company' }]} />
       <p><small data-testid="place">Chosen: {place}</small></p>
       <h2>Bar</h2>
       <Bar label="Memory" part={1.1 / 4} says="1.1 of 4 GB" />

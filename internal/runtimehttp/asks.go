@@ -80,7 +80,7 @@ func (s *Server) bringsAsks(ctx context.Context, now time.Time) {
 		if first, _ := list.One(a.With); a.Silent.IsZero() && !first.Silent.IsZero() && leadOf(a.From).Hears() { // both wait for the same
 			words[a.From] = append(words[a.From], aWord{a.ID, a.SaysSilent(lead.Why, now), func(a *asks.Ask) { a.Silent = now }})
 		}
-		switch step := a.Next(lead, s.began, now); step {
+		switch step := a.Next(lead, s.began, now, s.rt.Limit); step {
 		case asks.TellsLead, asks.TellsAgain, asks.TellsLate:
 			words[a.To] = append(words[a.To], aWord{a.ID, a.ForLead(step, circleOf(open, a, lead), now), func(a *asks.Ask) { a.Told = append(slices.Clip(a.Told), asks.Told{By: lead.ID, At: now}) }})
 		case asks.SaysSilent:

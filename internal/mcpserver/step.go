@@ -117,6 +117,12 @@ func (s *Server) stepsFor(ctx context.Context, repo string) map[string]any {
 		if one.Undoes != "" {
 			is["undoes"] = one.Undoes
 		}
+		switch one.Starts {
+		case steps.ByEvery:
+			is["who_asks"] = "every agent of the project"
+		case steps.ByLead:
+			is["who_asks"] = "only whoever leads the project"
+		}
 		some = append(some, is)
 	}
 	for _, r := range all.Runs[:min(len(all.Runs), 10)] {

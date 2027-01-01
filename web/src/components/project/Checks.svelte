@@ -3,6 +3,7 @@
   branch: how it ended, where it ran and why there. One that waits says what for and for how long.
 
     checks     what the daemon says of them (delivery.Shown)
+    alone      only the rounds, for a place that says of what they are
     onchange   something was asked for: look again
 -->
 <script>
@@ -10,7 +11,7 @@
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
-  let { checks, onchange = () => {} } = $props();
+  let { checks, alone = false, onchange = () => {} } = $props();
   const t = w.checks;
 
   const rows = $derived.by(() => {
@@ -36,8 +37,10 @@
   async function again(r, hosts = []) {
     at = r.id; trouble = {};
     try {
-      const of = checks.settings?.hosts_of || {};
-      if (hosts.length) await ask('/rounds/settings', 'PUT', { ...checks.settings, hosts_of: { ...of, [r.repo]: [...(of[r.repo] || []), ...hosts] } });
+      if (hosts.length) {
+        const settings = checks.settings ?? (await ask('/rounds')).settings, of = settings.hosts_of || {};
+        await ask('/rounds/settings', 'PUT', { ...settings, hosts_of: { ...of, [r.repo]: [...(of[r.repo] || []), ...hosts] } });
+      }
       await ask(`/rounds/${r.id}/again`, 'POST');
       await onchange();
     } catch (e) { trouble = { [r.id]: e?.message || String(e) }; }
@@ -51,11 +54,11 @@
 </script>
 
 {#if rows.length || checks?.off}
-  <h3>{t.title}</h3>
+  {#if !alone}<h3>{t.title}</h3>{/if}
   {#if checks.off}<p class="hint">{checks.off}</p>{:else if checks.where?.words}<p class="hint">{checks.where.words}</p>{/if}
   {#if mute}<p class="hint">{t.mute(mute)}</p>{/if}
   {#if rows.length && checks.open?.length}<p class="hint">{box ? t.notLimited(checks.open, t.clusters.includes(checks.where.kind)) : t.open(checks.open)}</p>{/if}
-  <ul data-testid="checks">
+  <ul data-testid={alone ? 'round' : 'checks'}>
     {#each rows as r (r.id)}
       <li>
         <b class={held(r) ? 'waits' : r.state}>{t.state[held(r) ? 'waits' : r.state]}</b> {r.branch} <span class="hint">{r.commit.slice(0, 8)}, {r.agent}{#each r.tickets || [] as n (n)}, #{n}{/each}</span>

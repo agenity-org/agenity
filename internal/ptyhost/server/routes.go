@@ -91,7 +91,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // idleDTO is the wire shape returned by GET /idle. The sandbox-controller
 // IdleScaler polls this endpoint every 60s and stamps the StatefulSet
-// annotation `openova.io/sandbox-last-activity-at` so a subsequent
+// annotation `sandbox-last-activity-at` so a subsequent
 // scaler tick can scale the StatefulSet to 0 once the configured idle
 // window has elapsed (architecture.md §1, PR #1641).
 type idleDTO struct {

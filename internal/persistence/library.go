@@ -15,6 +15,8 @@ type LibraryRepository interface {
 	Teams(ctx context.Context) ([]string, error)
 	// SameFiles returns the newest version in this project whose files have this sum, first of those that have not left. ok is false when there is none.
 	SameFiles(ctx context.Context, team, sum string) (v LibraryVersionRow, ok bool, err error)
+	// Yeses are what a person has said to what lay in no project, the newest first.
+	Yeses(ctx context.Context, person string) ([]LibraryYesRow, error)
 	// Change writes all of it in one step, or nothing.
 	Change(ctx context.Context, c LibraryChange) error
 }
@@ -30,6 +32,7 @@ type LibraryRow struct {
 	Waits   bool   // that person has not said yet where it shall stay, and nobody else sees it
 	Wants   string // the level to which somebody wants it to go, "" for none
 	Left    int64  // when it left the library, 0 while it is there. Its files go some days later
+	Away    bool   // it was put away: a search still finds it
 	Ticket  int
 	Agent   string // the lasting ID of who made its last version
 	Program string
@@ -69,6 +72,7 @@ type LibraryQuery struct {
 	Waits   bool
 	Left    bool  // those that have left, and else those that are there
 	Any     bool  // both
+	Here    bool  // not what was put away
 	Before  int64 // changed before this
 	Limit   int   // 0 for all
 }
@@ -85,4 +89,14 @@ type LibraryChange struct {
 	Versions  []LibraryVersionRow
 	Forget    []LibraryVersionRow // by artifact and number; N 0 is all of that artifact
 	Remove    []string            // artifacts, each with all its versions
+	Yeses     []LibraryYesRow
+	Undone    []string // yeses that were taken back
+}
+
+// LibraryYesRow is what a person has said to some things at once (docs/adr/0083).
+type LibraryYesRow struct {
+	ID     string
+	Person string // "" for the first person
+	At     int64  // in nanoseconds
+	Body   []byte // JSON
 }

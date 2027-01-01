@@ -29,11 +29,12 @@ import (
 // are those with agents, see automations.Options.
 func openAutomations(store persistence.AutomationRepository, rt *runtime.Runtime, stateDir string,
 	tell func(agent, text string) error, sent func(agent string, since time.Time) []runtime.SentMessage, known *people.People, events automations.Source, projects func() (map[string]bool, bool)) *automations.Engine {
-	e, err := automations.New(context.Background(), automations.Options{Store: store, Over: func(a automations.Automation, r automations.Run) { keepsRun(rt, a, r) }, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, Owners: ownersOfAutomations{known}, Events: events, Projects: projects, Ticket: ticketWords(stateDir),
+	e, err := automations.New(context.Background(), automations.Options{Store: store, Limits: rt.LimitAt, Over: func(a automations.Automation, r automations.Run) { keepsRun(rt, a, r) }, Here: programsHere{rt}, Post: automationPost{rt, stateDir, tell, sent}, Owners: ownersOfAutomations{known}, Events: events, Projects: projects, Ticket: ticketWords(stateDir),
 		Orders: func(person, project string) bool {
 			may, _, sure := rt.RightAt(project, runtime.Asker{Person: person})
 			return may.Has(rights.OrderWork) || !sure || rt.Rights() == nil
 		},
+		Paused: func(person, project string) bool { return rt.PauseOf(rt.ProjectOf(project, person)) != nil },
 		Others: agentsOfOthers{colleague.Client(), func(id string) string { key, _ := keychain.Get(runtimehttp.AgentKey(id)); return key }, time.Second, intoTheLibrary(rt)},
 		Tell:   func(a automations.Automation, line string) { rt.ItselfTells(a.Owner, line) }})
 	if err != nil {

@@ -219,6 +219,110 @@ test('the Team room says who waits for whom and since when, and the filter choos
   await expect(chosen(page, 'from')).toContainText('ben');
 });
 
+for (const [width, height] of [[1440, 900], [390, 844]]) test(`the last message of the Team room stays in sight when something comes above it, ${width} wide`, async ({ page }) => {
+  const at = new Date(Date.now() - 42 * 60_000).toISOString();
+  api.messages = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, team: 'shop', author: 'ann', body: `Cake number ${i} is baked.`, created_at: new Date(Date.now() - (41 - i) * 60_000).toISOString(), delivered: ['lead'] }));
+  api.asksOf.shop = { ...api.asks, open: ['The times', 'The songs', 'The poster'].map((what, i) => ({ id: `w${i}`, from: 'shop', to: 'band', what, at })) };
+  let lets = () => {};
+  const held = new Promise<void>((done) => { lets = done; });
+  await page.route(/\/api\/v1\/asks/, async (way) => { await held; await way.continue(); });
+  await open(page, '?project=shop#/agents/room', { width, height });
+  const room = page.getByTestId('team-transcript'), last = room.getByText('Cake number 39 is baked.'), box = room.locator('.messages');
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(200); // the room has gone to its end by now
+  const high = (await box.boundingBox())!.height;
+  lets();
+  await expect(page.getByTestId('room-waits')).toContainText('The poster');
+  expect((await box.boundingBox())!.height, 'there is less room for the messages').toBeLessThan(high - 60);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width, height: height - 200 });
+  await expect(last, 'also with less height').toBeInViewport({ ratio: 1 });
+  // Who reads further up stays there.
+  await box.evaluate((e) => { e.scrollTop = 0; });
+  await expect(last).not.toBeInViewport();
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(300);
+  expect(await box.evaluate((e) => e.scrollTop)).toBe(0);
+});
+
+test('Record says nothing twice: what stands above the list is not in it', async ({ page }) => {
+  const ticket = { number: 7, title: 'The order page' };
+  api.sessions[1] = agent('ann', { ...SHOP, model: 'claude-opus-5-6', idle_seconds: 1, bytes_5m: 9, branch: 'ticket-7', crew: { roles: ['Frontend Developer'], ticket } });
+  await open(page, '#/agents/record/ann');
+  const one = page.getByTestId('one-agent'), facts = one.locator('dt');
+  await expect(facts.filter({ hasText: 'Branch' })).toBeVisible();
+  for (const says of ['The order page', 'Works now', 'Frontend Developer', 'Claude Code', 'ticket-7']) await expect(one.getByText(says), says).toHaveCount(1);
+  await expect(one.getByText('live', { exact: true })).toHaveCount(0);
+  const names = await facts.allTextContents();
+  expect(new Set(names).size, names.join(', ')).toBe(names.length);
+  expect(names).toEqual(expect.arrayContaining(['Ordered by', 'Program', 'Works as', 'Runs on', 'Branch', 'Repository']));
+  await expect(one.getByRole('button', { name: 'Hand over' })).toBeVisible();
+  await expect(one.getByRole('button', { name: /^(Continue with|Change)/ }), 'one button for another program or model').toHaveCount(1);
+  // At rest it says since when, once.
+  api.sessions[1] = agent('ann', { ...SHOP, idle_seconds: 600, live: false, coming_back: { state: 'stopped' } });
+  await expect(one.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect(facts.filter({ hasText: 'Last active' })).toHaveCount(1);
+  await expect(one).toContainText('10m ago');
+});
+
+for (const [width, height, theme] of [[1440, 900, 'light'], [1440, 900, 'dark'], [390, 844, 'light'], [390, 844, 'dark']] as const) test(`the files under Results are rows of the page, which alone scrolls, ${width} wide, ${theme}, with the keyboard alone`, async ({ page }) => {
+  const lying = Array.from({ length: 45 }, (_, i) => ({ id: `f${i}`, path: `notes/${i}.txt` }));
+  api.changes.ann = {
+    list: { repository: true, branch: 'main', files: [], remote: true, unsent: 0, commits: [], agents: ['ann'], lying },
+    whole: { f30: { parts: [{ from: 1, lines: Array.from({ length: 200 }, (_, i) => `+This is line ${i}`) }] } },
+  };
+  await open(page, '#/agents/results/ann', { width, height, theme });
+  const files = page.locator('.changes'), all = files.locator('button.file'), at30 = files.getByRole('button', { name: 'notes/30.txt' });
+  const scrolls = () => files.evaluate((top) => [top, ...top.querySelectorAll('*')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => e.className));
+  const reads = async (what: string) => {
+    expect(await scrolls(), what).toEqual([]);
+    expect(await paleTexts(page, '.changes'), what).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), what).toBeLessThanOrEqual(0);
+    if (width < 720) expect(await tooSmall(files), what).toEqual([]);
+  };
+  await expect(all, 'a long list begins with its first rows').toHaveCount(20);
+  await expect(page.getByRole('heading', { name: 'What it used' })).toHaveCount(1);
+  await reads('the list');
+  await files.getByRole('button', { name: 'Show all 45 files' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(all).toHaveCount(45);
+  await expect(files.getByRole('button', { name: 'notes/20.txt' }), 'on with the next row').toBeFocused();
+  for (let i = 0; i < 10; i++) await page.keyboard.press('Tab');
+  await expect(at30).toBeFocused();
+  await page.keyboard.press('Enter');
+  const back = files.getByRole('button', { name: 'All files' });
+  await expect(back, 'the file stands in the place of the list').toBeFocused();
+  await expect(all.first()).toBeHidden();
+  await expect(files.getByText('This is line 199')).toBeAttached();
+  await expect(files.getByRole('heading', { name: 'notes/30.txt' })).toBeInViewport();
+  await reads('a file');
+  await page.keyboard.press('Enter');
+  await expect(at30, 'back to the row it came from').toBeFocused();
+  await expect(at30).toBeInViewport();
+});
+
+test('a file that somebody reads under Results stays open while the list of the agents comes anew', async ({ page }) => {
+  const lying = Array.from({ length: 45 }, (_, i) => ({ id: `f${i}`, path: `notes/${i}.txt` }));
+  api.changes.ann = {
+    list: { repository: true, branch: 'main', files: [], remote: true, unsent: 0, commits: [], agents: ['ann'], lying },
+    whole: { f30: { parts: [{ from: 1, lines: ['+This is the line'] }] } },
+  };
+  await open(page, '#/agents/results/ann');
+  const files = page.locator('.changes'), all = files.locator('button.file');
+  const comesAnew = async () => { for (let i = 0; i < 2; i++) await page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/sessions'); await page.waitForTimeout(300); };
+  await files.getByRole('button', { name: 'Show all 45 files' }).click();
+  await comesAnew();
+  await expect(all, 'all of them stay').toHaveCount(45);
+  await files.getByRole('button', { name: 'notes/30.txt' }).click();
+  await expect(files.getByText('This is the line')).toBeVisible();
+  await comesAnew();
+  await expect(files.getByText('This is the line'), 'the file stays').toBeVisible();
+  // What did change is asked anew: the agent stops.
+  const asked = page.waitForRequest((r) => r.url().endsWith('/sessions/ann/changes'));
+  api.sessions[1] = agent('ann', { ...SHOP, idle_seconds: 600, live: false, coming_back: { state: 'stopped' } });
+  await asked;
+});
+
 for (const theme of ['light', 'dark']) test(`what is read and hit on the page, at every width, ${theme}`, async ({ page }) => {
   test.slow();
   for (const [width, height] of [[1440, 900], [1000, 760], [390, 844], [320, 640]]) for (const to of ['#/agents/chat/ann', '#/agents/terminal', '#/agents/terminal/ann', '#/agents/steps/ann', '#/agents/record/ann', '#/agents/room', '#/agents/list']) {

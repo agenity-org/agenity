@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // Why the agent of a run has to go before it is done.
@@ -68,6 +70,12 @@ func (e *Engine) beginLocked(ctx context.Context, a Automation, r Run) error {
 	if !here {
 		return over(Dropped, "Dropped: its owner is not here any more.")
 	}
+	if e.pausedNow(a) {
+		if r.Tries > 0 { // it was at work when Agenity ended, and finishes that afterwards
+			return nil
+		}
+		return over(Dropped, skipped)
+	}
 	if e.restsYet(r.ID, now) {
 		return nil
 	}
@@ -76,10 +84,10 @@ func (e *Engine) beginLocked(ctx context.Context, a Automation, r Run) error {
 			return nil // one at a time
 		}
 	}
-	if len(e.work) >= mostAtOnce {
+	if len(e.work) >= e.o.Limits.Of("", limits.RunsAtOnce) {
 		return nil
 	}
-	if r.Tries >= mostTries {
+	if r.Tries >= e.o.Limits.Of("", limits.RunsTries) {
 		return e.failLocked(ctx, a, r, fmt.Sprintf("Agenity ended %d times while it worked.", r.Tries))
 	}
 	switch day := a.today(now); {

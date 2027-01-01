@@ -8,14 +8,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // When the agents of a subscription hand over to those of another one.
 //
 // Too early wastes what the person has paid for, and too late there is nothing left to hand
-// over with. So nothing happens below 90 per cent. From there it is the last safe moment: how
-// fast the last minutes used the subscription up, against how long a hand-over takes. All
-// numbers of that decision are in this file.
+// over with. So nothing happens below a number of per cent (limits.HandOver). From there it is the last
+// safe moment: how fast the last minutes used the subscription up, against how long a hand-over takes.
 
 // ShiftRules are the numbers. An installation sets others with AGENITY_SHIFT_RULES, for
 // example "from=92 takes=8m".
@@ -28,7 +29,9 @@ type ShiftRules struct {
 	Look  time.Duration // how far back the speed is measured
 }
 
-var usualShiftRules = ShiftRules{From: 90, Full: 98, Takes: 4 * time.Minute, Care: 1.5, Each: 0.5, Look: 10 * time.Minute}
+var usualShiftRules = ShiftRules{From: shipped(limits.HandOver), Full: shipped(limits.HandedOver), Takes: 4 * time.Minute, Care: 1.5, Each: 0.5, Look: 10 * time.Minute}
+
+func shipped(id limits.ID) float64 { return float64(limits.Reads(nil).Of("", id)) }
 
 // shiftRules reads the numbers of the installation. One that cannot be is left out, with a
 // word about it.

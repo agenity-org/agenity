@@ -13,11 +13,11 @@
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
-  let { open = false } = $props(); // a link leads to what a box may use
-  const t = w.checks;
+  // open: a link leads to what a box may use. is: what the daemon says, for who shows it too
+  let { open = false, is = $bindable(null) } = $props();
+  const t = w.checks, TIME = to('rules', 'limits', 'check-time', { project: '' }); // how long one may take is a limit for all projects
   let size = $state(false), reach = $state(false);
   $effect(() => { if (open) size = true; });
-  let is = $state(null); // what the daemon says
   let error = $state('');
   let says = $state({}); // { of, text, bad }: at what the person has just changed
   let host = $state('');
@@ -89,8 +89,7 @@
   </div>
 {/snippet}
 
-<h2 id="places-checks">{t.settings}</h2>
-<p class="lede">{t.lede}</p>
+<div class="checks">
 {#if error}<Trouble title={t.notShown} why={error} onagain={load} />
 {:else if !is}<Waiting what={t.what} />
 {:else if is.off}<p>{is.off}</p>
@@ -114,19 +113,18 @@
   </section>
   {#if is.where.minutes}
     {#if !box}
-      <section class="fields">{@render field('minutes', t.minutes, 1, t.minutesSay)}</section>
+      <p>{t.takes(is.where.minutes)} <a href={TIME}>{t.underRules}</a></p>
     {:else if is.where.memory_mib}
       <Fold title={t.size} says={t.sizeNow(is.where.cores, Math.round(is.where.memory_mib / GB), is.where.minutes, is.where.at_once)} open={size} onopen={(on) => (size = on)}>
-        <p>{t.sizes}</p>
+        <p>{t.sizes} {t.takes(is.where.minutes)} <a href={TIME}>{t.underRules}</a></p>
         <div class="fields">
-          {@render field('minutes', t.minutes, 1, t.minutesSay)}
           {@render field('cores', t.cores, 1, is.where.most_cores ? t.coresOf(is.where.most_cores, far) : '')}
           {@render field('memory_mib', t.memory, GB, is.where.most_mib ? t.memoryOf(Math.round(is.where.most_mib / GB), far) : '')}
           {@render field('disk_mib', t.disk, GB, t.diskSays(Math.round((is.where.most_disk_mib || 0) / GB)))}
           {@render field('at_once', t.atOnce, 1, t.atOnceSays)}
           {@render field('tries', t.triesAtOnce, 1, t.triesAtOnceSays)}
         </div>
-        {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.minutes || mine.cores || mine.tries}<Button onclick={() => save('memory_mib', () => ({ memory_mib: 0, disk_mib: 0, at_once: 0, minutes: 0, cores: 0, tries: 0 }))}>{t.choose}</Button>{/if}
+        {#if mine.memory_mib || mine.disk_mib || mine.at_once || mine.cores || mine.tries}<Button onclick={() => save('memory_mib', () => ({ memory_mib: 0, disk_mib: 0, at_once: 0, cores: 0, tries: 0 }))}>{t.choose}</Button>{/if}
       </Fold>
     {/if}
   {/if}
@@ -154,10 +152,11 @@
     </Fold>
   {/if}
 {/if}
+</div>
 
 <style>
-  section, :global(#places-checks ~ .fold) { max-width: 40rem; margin-bottom: var(--s5); }
-  :global(#places-checks ~ .fold + .fold) { margin-top: calc(-1 * var(--s5)); }
+  section, .checks > :global(.fold) { max-width: 40rem; margin-bottom: var(--s5); }
+  .checks > :global(.fold + .fold) { margin-top: calc(-1 * var(--s5)); }
   h3 { margin: 0 0 var(--s2); font-size: 1rem; }
   h4 { margin: var(--s3) 0 var(--s1); font-size: var(--small); }
   .says { margin-top: var(--s1); color: var(--soft); font-size: var(--small); }

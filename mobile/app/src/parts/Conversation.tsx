@@ -57,7 +57,7 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
   const above = useApp((a) => itself(a.chats)?.name), others = useApp((a) => (a.chats ?? []).reduce((n, c) => n + (c.name === name ? 0 : c.unread), 0));
   const [text, write] = useState(drafts.get(name) ?? '');
   const [away, setAway] = useState(false); // the newest message is not in sight
-  const list = useRef<FlatList<Shown>>(null), field = useRef<Field>(null);
+  const list = useRef<FlatList<Shown>>(null), field = useRef<Field>(null), unnoted = useUnnoted(name);
   useEffect(() => look(name), [name]);
   useEffect(() => { if (text) drafts.set(name, text); else drafts.delete(name); }, [text]);
 
@@ -126,28 +126,32 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
         <View style={[s.foot, { paddingBottom: low }]}>
           {at && said && sought < 0 ? <Text of="small" role="alert" style={s.note}>{c.notThere}</Text> : null}
           {note ? <Text of="small" soft role="status" style={s.note}>{note}</Text> : null}
-          <Unnoted name={name} />
+          <Unnoted {...unnoted} />
           <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={title === w.head.lead ? w.chat.messageLead : w.chat.message(title)}
-            voice={name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />} />
+            voice={<><Button sign="unseen" label={own.off} on={unnoted.off} busy={unnoted.busy} onPress={() => unnoted.turn(!unnoted.off)} />{name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />}</>} />
         </View>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-/** They speak off the record, here and everywhere: it stands where they write, and one tap ends it. */
-function Unnoted({ name }: { name: string }) {
-  const s = useStyles(), off = useApp((a) => a.off), [busy, setBusy] = useState(false), [wrong, setWrong] = useState('');
-  async function ends() {
+/** They speak off the record, here and everywhere. The sign in the field begins and ends it, and while it is on a line above the field says so. */
+function useUnnoted(name: string) {
+  const off = useApp((a) => a.off), [busy, setBusy] = useState(false), [wrong, setWrong] = useState('');
+  async function turn(to: boolean) {
     if (busy) return;
     setBusy(true); setWrong('');
-    try { await offTheRecord(false); await loadChat(name); } catch (e) { setWrong(wordsOf(e)); }
+    try { await offTheRecord(to); await loadChat(name); } catch (e) { setWrong(wordsOf(e)); }
     setBusy(false);
   }
-  if (!off) return null;
+  return { off, busy, wrong, turn };
+}
+function Unnoted({ off, busy, wrong, turn }: ReturnType<typeof useUnnoted>) {
+  const s = useStyles();
+  if (!off && !wrong) return null;
   return (
     <View style={s.note} testID="off-the-record">
-      <Text of="small" soft role="status">{own.offHere}</Text><Tap busy={busy} onPress={ends}>{own.offEnds}</Tap>
+      {off ? <><Text of="small" soft role="status">{own.offHere}</Text><Tap busy={busy} onPress={() => turn(false)}>{own.offEnds}</Tap></> : null}
       {wrong ? <Text of="small" role="alert" style={s.red}>{wrong}</Text> : null}
     </View>
   );

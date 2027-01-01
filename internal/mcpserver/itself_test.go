@@ -56,7 +56,7 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	finished := true
-	if err := rt.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := rt.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	go rt.KeepItself(t.Context(), runtime.ItselfHooks{

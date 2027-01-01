@@ -183,8 +183,8 @@ func TestTheFirstPersonLooksIntoAProject(t *testing.T) {
 		t.Errorf("it is noted as %+v", got)
 	}
 
-	// When Grace does not use this Agenity any more, Ada makes somebody else its owner, herself too.
-	answer(t, h.person, h.ada(), "DELETE", "/api/v1/people/"+h.graceID, "", 200, nil)
+	// A version from before took somebody out without a new owner. Then Ada makes somebody else its owner, herself too.
+	h.works("Grace goes", h.person.People.TakeOut(h.graceID))
 	h.asksToLet(h.ada(), "bakery", map[string]string{"who": h.adaID(), "may": "orders"}, 409)
 	h.asksToLet(h.ada(), "bakery", map[string]string{"who": h.adaID(), "may": "owns"}, 200)
 	if got := h.projects(h.ada()); got["bakery"] != "owns" {

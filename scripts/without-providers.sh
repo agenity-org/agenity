@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# The program knows kinds of service and never a name (docs/adr/0077). This takes the folders of those providers away that
+# have a name nowhere else, and then the program has to build, to start and to pass its tests.
+#
+#   scripts/without-providers.sh [go package ...]     all packages when none is named
+#
+# It works in a copy of this tree and changes nothing here.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+copy=$(mktemp -d)
+daemon=
+cleanup() {
+  [ -z "$daemon" ] || { kill "$daemon" 2>/dev/null || true; wait "$daemon" 2>/dev/null || true; }
+  chmod -R u+w "$copy" && rm -rf "$copy"
+}
+trap cleanup EXIT
+tar --exclude=./.git --exclude=node_modules --exclude=./web/dist -cf - . | tar -xf - -C "$copy"
+cd "$copy"
+mkdir -p web/dist && [ -e web/dist/index.html ] || echo '<!doctype html>' > web/dist/index.html
+
+left=internal/connectors/testdata/names-left.txt
+gone=()
+for folder in connectors/*/; do
+  name=$(basename "$folder")
+  grep -q "^$name " "$left" && continue
+  rm -r "$folder"
+  gone+=("$name")
+done
+[ ${#gone[@]} -gt 0 ] || { echo "every provider still has its name somewhere in the program"; exit 1; }
+echo "without: ${gone[*]}"
+
+go build ./...
+echo "it builds"
+
+go build -o "$copy/agenity" .
+mkdir -p "$copy/home"
+port=$((20000 + RANDOM % 10000 * 2))
+HOME="$copy/home" "$copy/agenity" run --listen "127.0.0.1:$port" --mcp-listen "127.0.0.1:$((port + 1))" --state-dir "$copy/state" --cwd "$copy/home" > "$copy/says" 2>&1 &
+daemon=$!
+for _ in $(seq 120); do
+  if curl -fsS "http://127.0.0.1:$port/healthz" > /dev/null 2>&1; then
+    echo "it starts"
+    break
+  fi
+  kill -0 "$daemon" 2>/dev/null || { cat "$copy/says"; echo "it does not start"; exit 1; }
+  sleep 1
+done
+curl -fsS "http://127.0.0.1:$port/healthz" > /dev/null || { tail -40 "$copy/says"; echo "it does not answer"; exit 1; }
+kill "$daemon" && wait "$daemon" 2>/dev/null || true
+daemon=
+
+go test -count=1 -timeout 60m "${@:-./...}"
+echo "its tests pass"

@@ -1,0 +1,20 @@
+version: agenity.org/v1
+kind: connector
+id: openova
+name: OpenOva
+about: A cloud of your own. It brings the sign-in, the models and the Git server of an installation there.
+page: https://openova.io
+picture: sign.svg
+gives:
+  # Each installation there has an address of its own. What it brings by itself it names in the folder of the
+  # register (docs/PLUGINS.md), so there is nothing to type.
+  - {kind: sign-in, form: openid-connect, address: "{sign_in}"}
+asks:
+  - id: openova
+    name: Your organization at OpenOva
+    with: fields
+    fields:
+      - {id: sign_in, name: Address of its sign-in, hint: "https://sign-in.example.com/realms/ours"}
+settings:
+  hub: https://signal.openova.io
+  programs_file: /etc/openova/sandbox-agents.json

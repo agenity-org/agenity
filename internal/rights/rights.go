@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -31,6 +32,18 @@ type Who struct {
 	May    Set       `json:"may"`
 	By     string    `json:"by"` // who let them in, Nobody for whoever has begun it
 	Since  time.Time `json:"since"`
+
+	// Can is all that they have been given there, and Also what of it does not come from May: see People.
+	Can  Can    `json:"can"`
+	Also []Also `json:"also,omitempty"`
+}
+
+// Also is a role that somebody has in a project in another way than by being let into it with a built-in set.
+type Also struct {
+	Role  string    `json:"role"`
+	Group string    `json:"group,omitempty"` // the name of the group through which they have it
+	All   bool      `json:"all,omitempty"`   // it is for everything
+	Until time.Time `json:"until,omitzero"`
 }
 
 func (w Who) kind() (kind, who string) {
@@ -44,7 +57,8 @@ func (w Who) kind() (kind, who string) {
 type Change struct {
 	Person string    `json:"person"` // whom it is about
 	Mail   string    `json:"mail,omitempty"`
-	Was    Set       `json:"was"`
+	Group  string    `json:"group,omitempty"` // the name of a group, when it is about one
+	Was    Set       `json:"was"`             // or the name of a role, with its end
 	Now    Set       `json:"now"`
 	By     string    `json:"by"`
 	Why    string    `json:"why"` // one of the words below
@@ -60,6 +74,9 @@ const (
 	cameIn    = "came"       // the address they were asked in with is theirs
 	ended     = "ended"      // the project is gone
 	isAnother = "is another" // one person goes on under the ID of another one
+	over      = "over"       // its time is up
+	signedIn  = "signed in"  // their sign-in says in which groups they are
+	left      = "left"       // somebody has taken them out of this Agenity
 )
 
 // Look is a look into a project by somebody who is not in it.
@@ -72,9 +89,6 @@ type Look struct {
 	id string
 }
 
-// Lasts is how long such a look is open.
-const Lasts = time.Hour
-
 var (
 	// ErrTaken says no more than the caller may know: whose the name is, and whether the project is still there, is not theirs.
 	ErrTaken = errors.New("This name cannot be used here. Choose another one.")
@@ -84,8 +98,10 @@ var (
 	ErrNotIn = errors.New("They are not in this project (any more).")
 	// ErrIn is for whoever wants to look into a project that they are in.
 	ErrIn = errors.New("You are in this project.")
-	// ErrNotKept says that what was taken away is away, and would be back after a restart.
-	ErrNotKept = errors.New("This holds, but only until Agenity starts again, because it cannot be written down now.")
+	// ErrNoLook is for whoever may not look into projects that they are not in.
+	ErrNoLook = errors.New("You may not look into a project that you are not in.")
+	// ErrNotKept says that what was taken away is away, and would be back after a restart that comes before it is written down.
+	ErrNotKept = errors.New("This holds, but it cannot be written down now. Agenity tries it again every minute. If Agenity starts again before that, it holds no more.")
 )
 
 // Book is who is in which project.
@@ -93,8 +109,9 @@ type Book struct {
 	// Before says whether something of a project of this name is left from a version that had no book. That is the first
 	// person's, and so is the name. It is set before anybody asks.
 	Before func(project string) bool
-
-	repo persistence.ProjectPeopleRepository
+	repo   persistence.ProjectPeopleRepository
+	// Limits says how long a look lasts. It is set before anybody asks too.
+	Limits limits.Reads
 
 	// change is held by whoever changes something, from the question whether they may to after mu. Whoever calls Again gives it
 	// back first: a check can wait for a lock whose holder changes something too.
@@ -104,7 +121,16 @@ type Book struct {
 	in      map[string][]Who
 	looks   map[string][]Look // those that are not over
 	waiting map[string]int    // how many projects wait for an address
+	access  access
 	open    map[*open]struct{}
+	isHere  func(person string) bool // see KnowsPeople
+	awaited func(person string) bool // see Awaits
+	lost    func(person string)      // see Tells
+
+	// These belong to whoever has change.
+	clock     *time.Timer // for the next end, see nextEnd
+	unwritten *unwritten  // nil while the database has all that holds
+	again     *time.Timer // for the next time that it is tried, see misses
 }
 
 type open struct {
@@ -138,8 +164,33 @@ func Open(ctx context.Context, repo persistence.ProjectPeopleRepository) (*Book,
 		b.looks[l.Project] = append(b.looks[l.Project], Look{l.Person, l.Why, l.At, l.Until, l.ID})
 		b.over(l.Until)
 	}
+	all, err := repo.Access(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if b.access, err = readAccess(all); err != nil {
+		return nil, err
+	}
 	b.countLocked()
+	b.change.Lock()
+	defer b.change.Unlock()
+	b.nextEnd() // what was over while Agenity did not run ends now
 	return b, nil
+}
+
+// KnowsPeople tells the book whom to ask whether a person uses this Agenity now: whoever does not has no right, and counts as
+// no owner. isHere takes no lock whose holder asks the book. Without it all are here.
+func (b *Book) KnowsPeople(isHere func(person string) bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.isHere = isHere
+}
+
+// Tells lets lost hear of everybody who may have less than before, after that holds and without a lock: also when an end has come.
+func (b *Book) Tells(lost func(person string)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lost = lost
 }
 
 func (b *Book) countLocked() {
@@ -153,25 +204,32 @@ func (b *Book) countLocked() {
 	}
 }
 
-// Of is what a person may do in a project. One that nobody has written down is the first person's.
+// Of is what a person may do in a project. One that nobody has written down is the first person's. A look counts as long as they may
+// open one.
 func (b *Book) Of(project, person string) Can {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if may := b.setLocked(project, person); may != None || person == Nobody {
-		return may.Can()
+	can := b.canLocked(project, person, time.Now())
+	if can.Has(Reading) || len(b.looks[project]) == 0 || !b.hereLocked(person, time.Now()).Has(OpenProject) {
+		return can
 	}
 	for _, l := range b.looks[project] {
 		if l.Person == person && time.Now().Before(l.Until) {
-			return Reading
+			return can | Reading
 		}
 	}
-	return 0
+	return can
 }
 
-// In is the same without a look that is open: what somebody has in it for good.
-func (b *Book) In(project, person string) Can { return b.Set(project, person).Can() }
+// In is the same without a look that is open: what somebody was given there.
+func (b *Book) In(project, person string) Can {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.canLocked(project, person, time.Now())
+}
 
-// Set is the name of that, for the page and for whoever changes it. A check asks In or Of.
+// Set is the built-in set with which somebody was let into it, for the page and for whoever changes it. They can have more in
+// another way, so a check asks In or Of.
 func (b *Book) Set(project, person string) Set {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -194,17 +252,55 @@ func (b *Book) setLocked(project, person string) Set {
 	return None
 }
 
-// People are all who are in a project or were asked into it, the owners first.
+// rows are those who were let into a project with a built-in set.
+func (b *Book) rows(project string) []Who {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.rowsLocked(project)
+}
+
+func (b *Book) rowsLocked(project string) []Who {
+	if all, known := b.in[project]; known {
+		return slices.Clone(all)
+	}
+	return []Who{{May: Owns, By: Nobody}}
+}
+
+// People are all who have a right in a project or were asked into it, in whatever way, whoever has most first. Somebody who was
+// taken out of this Agenity can be among them.
 func (b *Book) People(project string) []Who {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	all, known := b.in[project]
-	if !known {
-		return []Who{{May: Owns, By: Nobody}}
+	all, now := b.rowsLocked(project), time.Now()
+	for i := range all {
+		all[i].Can = all[i].May.Can()
 	}
-	return slices.SortedStableFunc(slices.Values(all), func(a, c Who) int {
-		return cmp.Or(cmp.Compare(len(c.May.Can().Names()), len(a.May.Can().Names())), a.Since.Compare(c.Since))
+	_, known := b.in[project]
+	also := func(person, mail string, reach []reach) {
+		for _, one := range reach {
+			if one.all && !known || !one.all && one.project != project || !one.lasts(now) || one.can&InProject == 0 {
+				continue
+			}
+			i := at(all, person, mail)
+			if i < 0 {
+				grant := b.access.grants[one.grant]
+				i, all = len(all), append(all, Who{Person: person, Mail: mail, By: grant.By, Since: grant.Since})
+			}
+			role, _ := b.access.role(one.role)
+			all[i].Can |= one.can & InProject
+			all[i].Also = append(all[i].Also, Also{role.Name, b.access.groups[one.group].Name, one.all, one.until})
+		}
+	}
+	for person, reach := range b.access.reach {
+		also(person, "", reach)
+	}
+	for mail, reach := range b.access.waiting {
+		also("", mail, reach)
+	}
+	slices.SortFunc(all, func(a, c Who) int {
+		return cmp.Or(cmp.Compare(len(c.Can.Names()), len(a.Can.Names())), a.Since.Compare(c.Since), strings.Compare(a.Person+a.Mail, c.Person+c.Mail))
 	})
+	return all
 }
 
 // Owners are the IDs of those who own a project: they say who is in it.
@@ -226,12 +322,27 @@ func (b *Book) Known(project string) bool {
 	return known
 }
 
+// former are the names that the book knows and none of these projects has. Such a one belongs to the last owners of its project, and with it
+// what was said there, see Free: so it is something that somebody has, like a project.
+func (b *Book) former(projects []string) (names []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for name := range b.in {
+		if !slices.Contains(projects, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // Free says whether this person can give a project this name, when there is none that has it. One under which somebody else
 // had a project is refused: what was said in that one is still written down under it.
 func (b *Book) Free(project, person string) error {
 	switch known := b.Known(project); {
-	case person == Nobody, known && !b.In(project, person).Has(ChangePeople):
+	case person == Nobody, known && !b.Set(project, person).Can().Has(ChangePeople):
 		return ErrTaken
+	case b.away(person):
+		return ErrAway
 	case !known && person != "" && b.Before != nil && b.Before(project):
 		return ErrTaken
 	}
@@ -258,7 +369,7 @@ func (b *Book) Begins(project, person string) error {
 	if err := b.Free(project, person); err != nil {
 		return err
 	}
-	return b.put(map[string][]Who{project: {{Person: person, May: Owns, By: Nobody, Since: time.Now().UTC()}}}, person, begun)
+	return b.gives(b.access.withoutProject(project), map[string][]Who{project: {{Person: person, May: Owns, By: Nobody, Since: time.Now().UTC()}}}, person, begun, false)
 }
 
 // FromBefore lets those go on who had work in a project when a version without a book ran: it is the first person's, and
@@ -295,7 +406,7 @@ func (b *Book) Ends(project, by string) error {
 	defer b.change.Unlock()
 	defer func() { go b.Again() }()
 	return errors.Join(b.looksEnd(func(at string, _ Look) bool { return at == project }),
-		b.putAtOnce(map[string][]Who{project: owners(b.People(project))}, by, ended))
+		b.gives(b.access.withoutProject(project), map[string][]Who{project: owners(b.rows(project))}, by, ended, true))
 }
 
 // Renamed gives a project another name, with all who are in it, or changes nothing. The old name stays with its owners, as
@@ -306,7 +417,11 @@ func (b *Book) Renamed(was, now string) error {
 	}
 	b.change.Lock()
 	defer b.change.Unlock()
+	if err := b.catchesUp(); err != nil { // Rename works on the rows that the database has
+		return err
+	}
 	if err := b.repo.Rename(context.Background(), was, now); err != nil {
+		b.misses(slices.Values([]string{was, now}), nil)
 		return err
 	}
 	b.mu.Lock()
@@ -314,6 +429,15 @@ func (b *Book) Renamed(was, now string) error {
 	if all, known := b.in[was]; known {
 		b.in[now], b.in[was] = all, owners(all)
 	}
+	next := b.access.withoutProject(now)
+	for id, one := range next.grants {
+		if one.Scope == ForProject && one.Project == was {
+			one.Project = now
+			next.grants[id] = one
+		}
+	}
+	next.counts()
+	b.access = next
 	b.looks[now] = b.looks[was]
 	delete(b.looks, was)
 	b.countLocked()
@@ -339,10 +463,13 @@ func (b *Book) Let(project string, who Who, may ...If) error {
 	if err := asked(may); err != nil {
 		return err
 	}
-	was := b.People(project)
+	if who.Mail == "" && b.away(who.Person) {
+		return ErrAway
+	}
+	was := b.rows(project)
 	all := without(was, who.Person, who.Mail)
-	if !who.May.Can().Has(ChangePeople) && !slices.ContainsFunc(all, owns) {
-		return ErrLast
+	if err := b.stillOwned(map[string][]Who{project: append(all, who)}); err != nil {
+		return err
 	}
 	who.Since = time.Now().UTC()
 	if at := at(was, who.Person, who.Mail); at >= 0 {
@@ -369,13 +496,13 @@ func (b *Book) LetGo(project, person, mail, by string, may ...If) error {
 		return err
 	}
 	mail = Address(mail)
-	was := b.People(project)
+	was := b.rows(project)
 	if at(was, person, mail) < 0 {
 		return ErrNotIn
 	}
 	all := without(was, person, mail)
-	if !slices.ContainsFunc(all, owns) {
-		return ErrLast
+	if err := b.stillOwned(map[string][]Who{project: all}); err != nil {
+		return err
 	}
 	gone = true
 	return b.putAtOnce(map[string][]Who{project: all}, by, taken)
@@ -385,11 +512,14 @@ func (b *Book) LetGo(project, person, mail, by string, may ...If) error {
 // no look.
 func (b *Book) Look(project, person, why string) (Look, error) {
 	now := time.Now().UTC()
-	l := Look{person, why, now, now.Add(Lasts), uuid.NewString()}
+	l := Look{person, why, now, now.Add(b.Limits.Long("", limits.LookLasts)), uuid.NewString()}
 	b.change.Lock()
 	defer b.change.Unlock()
-	if b.Set(project, person) != None {
+	if b.In(project, person).Has(Reading) {
 		return Look{}, ErrIn
+	}
+	if !b.Here(person).Has(OpenProject) {
+		return Look{}, ErrNoLook
 	}
 	if err := b.repo.Look(context.Background(), persistence.ProjectLook{ID: l.id, Project: project, Person: person, Why: why, At: l.At, Until: l.Until}); err != nil {
 		return Look{}, err
@@ -418,7 +548,15 @@ func (b *Book) looksEnd(which func(project string, l Look) bool) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return isKept(b.repo.LooksEnd(context.Background(), ids, time.Now().UTC()))
+	at := time.Now().UTC()
+	err := b.repo.LooksEnd(context.Background(), ids, at)
+	if err != nil {
+		b.misses(nil, nil)
+		for _, id := range ids {
+			b.unwritten.looks[id] = at
+		}
+	}
+	return isKept(err)
 }
 
 // Looked are all looks into a project, the newest first.
@@ -437,8 +575,13 @@ func (b *Book) Changes(project string) ([]Change, error) {
 	all := make([]Change, len(rows))
 	for i, c := range rows {
 		all[i] = Change{Person: c.Who, Was: Set(c.Was), Now: Set(c.Now), By: c.By, Why: c.Why, At: c.At}
-		if c.Kind == persistence.ByMail {
+		switch c.Kind {
+		case persistence.ByMail:
 			all[i].Person, all[i].Mail = Nobody, c.Who
+		case persistence.ByGroup:
+			b.mu.Lock()
+			all[i].Person, all[i].Group = Nobody, cmp.Or(b.access.groups[c.Who].Name, "a group that is gone")
+			b.mu.Unlock()
 		}
 	}
 	return all, err
@@ -446,13 +589,14 @@ func (b *Book) Changes(project string) ([]Change, error) {
 
 func (b *Book) over(until time.Time) { time.AfterFunc(time.Until(until)+time.Millisecond, b.Again) }
 
-// Came gives somebody the projects into which their address was asked. The sign-in has checked that it is theirs.
+// Came gives somebody the projects into which their address was asked. The sign-in has checked that it is theirs. What they have given to
+// that address themselves ends here: nobody gives themselves something.
 func (b *Book) Came(person, mail string) (into []string, err error) {
 	if mail = Address(mail); mail == "" {
 		return nil, nil
 	}
 	b.mu.Lock()
-	waits := b.waiting[mail] > 0
+	waits := b.waiting[mail] > 0 || len(b.access.waiting[mail]) > 0
 	b.mu.Unlock()
 	if !waits {
 		return nil, nil
@@ -469,7 +613,7 @@ func (b *Book) Came(person, mail string) (into []string, err error) {
 		is := all[i]
 		is.Person, is.Mail = person, ""
 		rest := without(all, "", mail)
-		if j := at(rest, person, ""); j >= 0 && rest[j].May.Can().Has(is.May.Can()) {
+		if j := at(rest, person, ""); is.By == person || j >= 0 && rest[j].May.Can().Has(is.May.Can()) {
 			now[project] = rest
 			continue
 		}
@@ -477,8 +621,21 @@ func (b *Book) Came(person, mail string) (into []string, err error) {
 		into = append(into, project)
 	}
 	b.mu.Unlock()
+	next := b.access.clone()
+	for id, one := range next.grants {
+		if one.Kind != ToMail || one.Who != mail {
+			continue
+		}
+		delete(next.grants, id)
+		if one.Kind, one.Who = ToPerson, person; one.By != person && !next.hasSuch(one) {
+			next.grants[id] = one
+			if one.Scope == ForProject && !slices.Contains(into, one.Project) {
+				into = append(into, one.Project)
+			}
+		}
+	}
 	slices.Sort(into)
-	return into, b.put(now, person, cameIn)
+	return into, b.gives(next, now, person, cameIn, false)
 }
 
 // Becomes gives all that one ID has to another one, see people.Change. A look is no part of that: it was open to whoever this
@@ -492,6 +649,15 @@ func (b *Book) Becomes(was, now string) error {
 	changed := map[string][]Who{}
 	b.mu.Lock()
 	for project, all := range b.in {
+		if slices.ContainsFunc(all, func(one Who) bool { return one.By == was }) { // who has given something stays the one who has
+			all = slices.Clone(all)
+			for i := range all {
+				if all[i].By == was {
+					all[i].By = now
+				}
+			}
+			changed[project] = all
+		}
 		i := at(all, was, "")
 		if i < 0 {
 			continue
@@ -509,7 +675,7 @@ func (b *Book) Becomes(was, now string) error {
 	}
 	b.mu.Unlock()
 	defer func() { go b.Again() }()
-	return errors.Join(b.looksEnd(func(_ string, l Look) bool { return l.Person == was }), b.putAtOnce(changed, now, isAnother))
+	return errors.Join(b.looksEnd(func(_ string, l Look) bool { return l.Person == was }), b.gives(b.access.renamed(was, now), changed, now, isAnother, true))
 }
 
 // Address is how an address is compared.
@@ -528,11 +694,7 @@ func (b *Book) put(projects map[string][]Who, by, why string) error {
 	if len(projects) == 0 {
 		return nil
 	}
-	if err := b.write(projects, by, why); err != nil {
-		return err
-	}
-	b.holds(projects)
-	return nil
+	return b.gives(b.access.clone(), projects, by, why, false)
 }
 
 // putAtOnce is put for what takes something away: it holds in any case. The caller calls Again.
@@ -540,9 +702,7 @@ func (b *Book) putAtOnce(projects map[string][]Who, by, why string) error {
 	if len(projects) == 0 {
 		return nil
 	}
-	err := b.write(projects, by, why)
-	b.holds(projects)
-	return isKept(err)
+	return b.gives(b.access.clone(), projects, by, why, true)
 }
 
 func isKept(err error) error {
@@ -553,22 +713,21 @@ func isKept(err error) error {
 	return nil
 }
 
-func (b *Book) write(projects map[string][]Who, by, why string) error {
-	rows, changes, at := map[string][]persistence.ProjectPerson{}, []persistence.ProjectChange{}, time.Now().UTC()
+// rowsOf are these projects as the database has them, and what changes with that.
+func (b *Book) rowsOf(projects map[string][]Who, by, why string) (rows map[string][]persistence.ProjectPerson, changes []persistence.ProjectChange) {
+	rows, at := map[string][]persistence.ProjectPerson{}, time.Now().UTC()
 	for project, all := range projects {
 		b.mu.Lock()
 		before := b.in[project]
 		b.mu.Unlock()
-		rows[project] = make([]persistence.ProjectPerson, len(all))
+		rows[project] = asRows(project, all)
 		change := func(one Who, was, now Set) {
 			if was != now {
 				kind, who := one.kind()
 				changes = append(changes, persistence.ProjectChange{ID: uuid.NewString(), Project: project, Kind: kind, Who: who, Was: string(was), Now: string(now), By: by, Why: why, At: at})
 			}
 		}
-		for i, one := range all {
-			kind, who := one.kind()
-			rows[project][i] = persistence.ProjectPerson{Project: project, Kind: kind, Who: who, May: string(one.May), By: one.By, Since: one.Since}
+		for _, one := range all {
 			change(one, setOf(before, one), one.May)
 		}
 		for _, one := range before {
@@ -577,7 +736,16 @@ func (b *Book) write(projects map[string][]Who, by, why string) error {
 			}
 		}
 	}
-	return b.repo.Put(context.Background(), rows, changes)
+	return rows, changes
+}
+
+func asRows(project string, all []Who) []persistence.ProjectPerson {
+	rows := make([]persistence.ProjectPerson, len(all))
+	for i, one := range all {
+		kind, who := one.kind()
+		rows[i] = persistence.ProjectPerson{Project: project, Kind: kind, Who: who, May: string(one.May), By: one.By, Since: one.Since}
+	}
+	return rows
 }
 
 // setOf is what the person or the address of one has in a project with these people.
@@ -588,9 +756,7 @@ func setOf(all []Who, one Who) Set {
 	return None
 }
 
-func (b *Book) holds(projects map[string][]Who) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+func (b *Book) holdsLocked(projects map[string][]Who) {
 	for project, all := range projects {
 		b.in[project] = all
 	}

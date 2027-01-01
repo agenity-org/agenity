@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // What a run says can do nothing by itself where it is shown, and the words are all there.
@@ -111,7 +113,7 @@ func keys(of map[string]int) (all []string) {
 func TestAReasonGoesThroughTheWall(t *testing.T) {
 	w := newWorld(t)
 	id := w.make(Automation{Name: "Morning look"})
-	for n := 1; n <= mostFails; n++ {
+	for n := 1; n <= limits.Reads(nil).Of("", limits.RunsFail); n++ {
 		w.goes(24 * time.Hour)
 		w.once()
 		j, _ := w.agent(n)

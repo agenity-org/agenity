@@ -19,7 +19,6 @@ const TYPES = {
 };
 const type = (t) => TYPES[t || 'story'] ?? t;
 const COLUMNS = { wishes: 'Wishes', ready: 'Ready', work: 'In work', built: 'Waits for proof', proven: 'Proven', parked: 'Set aside' };
-const STEPS = { wishes: 'Wish', ready: 'Ready', work: 'In work', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' };
 const LOOKED = { count: 'How much changes?', compare: 'Which proven ticket is like it?', risk: 'What can go wrong?' };
 const named = (title, number) => (title ? `“${title}”` : `Ticket ${number}`);
 
@@ -121,14 +120,47 @@ export default {
   // The way of what is on its way
   onWay: 'On their way',
   noneOnWay: 'Nothing is on its way',
-  noneOnWayWhy: 'What somebody has begun stands here, with each step to its proof.',
+  noneOnWayWhy: 'What somebody has begun stands here, with each step to its release.',
   checksFailed: 'The checks could not be shown',
-  stepShort: { work: 'Built', checked: 'Checks', read: 'Second reader', merged: 'Merged', rolled_out: 'Rolled out', proven: 'Proven' },
-  stepIs: { passed: 'done', failed: 'failed', runs: 'runs', now: 'now', asks: 'waits for you', '': 'not yet' },
+  whereRuns: 'Where each part runs',
+  stepShort: { work: 'Built', checked: 'Checks', safe: 'Security', read: 'Second reader', merged: 'Merged', tried: 'Test place', proven: 'Proven', rolled_out: 'Released' },
+  stepIs: { passed: 'done', now: 'now', runs: 'runs', waits: 'waits for its turn', failed: 'failed', asks: 'waits for you', unseen: 'nobody could look', skipped: 'went on without it', spared: 'not needed for this kind', '': 'not yet' },
+  /** What stands there where a project does not have the step. */
+  noStep: { checked: 'no checks yet', safe: 'no security yet', read: 'no reader yet', merged: 'no merge yet', tried: 'no test place yet', proven: 'no proof yet', rolled_out: 'no release yet' },
+  /** What a step is, as long as nothing has happened there. */
+  stepSays: {
+    work: 'An agent builds it.', checked: 'The checks of the project run after each push.', safe: 'Programs look for passwords, for libraries with known weak spots and for unsafe code.',
+    read: 'Somebody reads it who has not built it.', merged: 'It goes into the main branch.', tried: 'What its agent runs, runs in a box of its own.', proven: 'Somebody who has not built it sees it work.',
+    rolled_out: 'A step with a key or a tag of the repository brings it to those who use it.',
+  },
+  /** The step “Second reader” at a ticket (docs/adr/0085). */
+  second: {
+    by: (who) => `${who || 'somebody'} reads it`, givenBack: 'given back',
+    spared: 'This ticket does not need it: none of its labels asks for it.',
+    later: 'Whether its change touches a path that does is seen once its checks are green.',
+    soon: 'Somebody reads it who has not worked at it, once its checks are green.',
+    waits: 'It waits for somebody who has not worked at it.',
+    reads: (who) => `${who || 'Somebody'} reads it now.`,
+    yours: 'None of the agents can read it, so it waits for you.',
+    because: (why) => `Because ${why}.`,
+    passed: (who, at) => `${who || 'Somebody'} has read it${at ? `, ${when(new Date(at))}` : ''}. Nothing stands against it.`,
+    commit: (commit) => `It holds for ${commit.slice(0, 8)}. What comes after that is read again.`,
+    returned: (who, at) => `${who || 'Somebody'} has given it back${at ? `, ${when(new Date(at))}` : ''}:`,
+    again: 'Whoever built it repairs that, and then it is read again.',
+    wanted: (who) => `${who} wants it read.`, unwanted: (who) => `${who} has said that nobody has to read it.`,
+    need: 'Have it read', noNeed: 'Nobody has to read it', asRules: 'As the rules say',
+    change: 'See the change', fine: 'Nothing stands against it', giveBack: 'Give it back', wrong: 'What is wrong?', wrongWhy: 'One on each line, five at most. Whoever repairs it reads this.',
+  },
+  foundIn: (n) => (n ? `${say(n)} found` : 'nothing found'),
+  releaseIs: { asks: 'A step with a key waits for your yes.', waits: 'A step with a key waits for its turn.', runs: 'A step with a key brings it out now.', failed: 'The step with a key has not ended well. What it printed stands below.' },
+  outBy: (o) => (o.how === 'tag' ? `In ${o.run}, a tag of the repository, since ${when(new Date(o.at))}.` : `By ${o.step ? `the step ${o.step}` : 'a step with a key'}${o.place ? `, into ${o.place}` : ''}, since ${when(new Date(o.at))}.`),
+  outCommit: (commit) => `With the code of ${commit}.`,
 
   // Estimates
-  estimate: (n) => (n === 1 ? 'One ticket has no points yet.' : `${say(n)} tickets have no points yet. The next ones in the order come first.`),
-  waitsForPoints: 'Waits for its points',
+  say,
+  waitsForPoints: 'Waits for its points', sizedByAgents: 'Sized by agents alone',
+  turnOver: 'Turn the cards over', agree: (p) => `Agree on ${p}`, takeMine: (p) => `Take my ${p}`, onceMore: 'Once more',
+  faceDown: 'A card, face down', yourCard: 'Your card', youMay: 'You, if you like',
   atIt: 'now',
   allSized: 'Every open ticket has its points',
   allSizedWhy: 'A new one gets them from the agents, and stands here until then.',
@@ -180,11 +212,6 @@ export default {
   cancel: 'Cancel',
 
   way: 'Way',
-  step: (s) => STEPS[s],
-  /** Where it is, over all of its steps. */
-  isAt: (s) => ({ proven: 'Waits for proof' })[s] ?? STEPS[s],
-  then: (s) => `then ${STEPS[s]}`,
-  wayHeard: (seen, now, next) => [seen.length ? `Done: ${seen.join(', ')}.` : '', now ? `Now: ${now}.` : '', next ? `Next: ${next}.` : ''].filter(Boolean).join(' '),
   /** Where it is, in one or two sentences. `last` is the last proof that passed, `who` has it now, `reads` says that this
    *  project has second readers. */
   stands: (card, last, who, reads) => {
@@ -207,7 +234,8 @@ export default {
     const failed = m.how ? `: ${m.how}` : '';
     return ({
       wishes: 'It came on the board', ready: 'It was ready', work: 'The work began', review: 'It was handed in', checked: 'Its checks were green', checks_failed: `A check failed${failed}`,
-      read: 'Somebody else had read it', merged: 'It was merged', built: 'It waited for its proof', rolled_out: 'It was rolled out', proven: m.how === 'closed' ? 'It was closed, and counted as proven' : 'It was proven',
+      safe: 'Programs found nothing that holds it up', unsafe: 'Security held it up', unseen: 'Nobody could look whether it is safe', tried: 'It ran in the test place', try_failed: 'It failed in the test place',
+      read: 'Somebody else had read it', merged: 'It was merged', built: 'It waited for its proof', rolled_out: 'A release had it', taken_back: 'The release was taken back', proven: m.how === 'closed' ? 'It was closed, and counted as proven' : 'It was proven',
       returned: m.how === 'ticket.reopened' ? 'It was opened again' : m.how === 'review.returned' ? 'It came back from its review' : 'It did not work, and came back', parked: 'It was set aside',
     })[m.step] ?? m.step;
   },
@@ -267,7 +295,7 @@ export default {
 
   work: 'Work',
   noHands: 'Nobody has begun.', noHandsThen: 'Agenity knows of no agent that worked at it.',
-  hand: (h, model, now) => [model, h.tokens ? `${tokens(h.tokens)} tokens` : h.person ? '' : 'nobody knows how many tokens', h.tries ? inBoxes(h.tries, h.box_seconds) : '', `${h.built ? 'begun' : 'looked at it'} ${when(new Date(h.since))}`, now ? 'at it now' : ''].filter(Boolean).join(', '),
+  hand: (h, model, now, role) => [role ? `${model} because of the role ${role}` : model, h.tokens ? `${tokens(h.tokens)} tokens` : h.person ? '' : 'nobody knows how many tokens', h.tries ? inBoxes(h.tries, h.box_seconds) : '', `${h.built ? 'begun' : 'looked at it'} ${when(new Date(h.since))}`, now ? 'at it now' : ''].filter(Boolean).join(', '),
   uses: (all) => all.map((u) => `${{ build: 'building', rework: 'repairing', review: 'reading', proof: 'looking whether it works', poker: 'saying how big it is', planning: 'planning' }[u.activity] ?? u.activity}: ${tokens(u.in + u.out)}`).join(', '),
 
   pulls: 'What it changes',

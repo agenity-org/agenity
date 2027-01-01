@@ -11,6 +11,7 @@ import (
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -21,6 +22,9 @@ import (
 type Rounds interface {
 	// MayClose says why a ticket is not done yet, "" when nothing speaks against it.
 	MayClose(ctx context.Context, repo string, ticket int) string
+	// MayBegin says why nobody begins with a ticket now, "" when nothing speaks against it, and where nothing new begins, for a ticket
+	// that does not say which place it is about (docs/adr/0081). 0 is one that is not there yet, and text is all that it says.
+	MayBegin(repo string, ticket int, text string) (no, hint string)
 	// Judged is the newest check of a branch that needs a yes, and who has pushed there.
 	Judged(ctx context.Context, repo, branch, agent string) (delivery.Round, []delivery.Pushed, error)
 	// Asks notes the question about it, and Says its answer.
@@ -34,6 +38,14 @@ type Rounds interface {
 	Test(repo string, ticket int) (delivery.Test, bool)
 	HowToTest(repo string, ticket int) string
 	ByEye(repo string, ticket int, agent, why string) bool
+	// ToRead is a change that is read a second time, for the one who was asked to, and HasRead its answer (docs/adr/0085). HowToRead is what
+	// that one reads first. MayMerge says why a commit may not be merged before that, "" when it may, and Reviewed takes what a person has
+	// said at the Git server: false when that changes nothing.
+	ToRead(ctx context.Context, repo string, ticket int, branch string, who delivery.Reader, file string) (text string, first bool, err error)
+	HasRead(ctx context.Context, repo string, ticket int, branch string, who delivery.Reader, commit string, passed bool, points []delivery.Point) (string, error)
+	HowToRead(repo string, ticket int) string
+	MayMerge(ctx context.Context, repo, branch, commit string) string
+	Reviewed(ctx context.Context, repo, branch, commit, by string, passed bool, said string, at time.Time) bool
 }
 
 func checksTool() map[string]any {
@@ -96,6 +108,9 @@ func (s *Server) wrote(repo string, one delivery.Round, pushed []delivery.Pushed
 
 func (s *Server) saysToChecks(w who, me runtime.Standing, repo string, one delivery.Round, wrote []ledger.By, yes bool, said string) (any, *rpcErr) {
 	by := s.by(w)
+	if yes && !by.Person && s.onlyThePerson(me) {
+		return nil, &rpcErr{Code: -32000, Message: "Your yes does not count: in this project only the person allows that a test is changed. Agenity asks them when whoever has pushed it says why."}
+	}
 	if yes && !by.Person && ledger.Built(wrote, by) {
 		words := "You have pushed this, asked for it or built its ticket, so your yes does not count: somebody else has to say it."
 		if others := s.rt.NotBuilders(me.Teams, repo, wrote); len(others) > 0 {
@@ -121,9 +136,17 @@ func (s *Server) saysToChecks(w who, me runtime.Standing, repo string, one deliv
 	return answer, nil
 }
 
+// onlyThePerson says whether a person has set for a project that no agent allows a change of its tests (limits.TestChanges).
+func (s *Server) onlyThePerson(me runtime.Standing) bool {
+	return s.rt.Limit(me.Team, limits.TestChanges) == limits.ByThePerson
+}
+
 func (s *Server) asksAboutChecks(w who, me runtime.Standing, repo string, one delivery.Round, wrote []ledger.By, by, why string) (any, *rpcErr) {
 	if !w.agent {
 		return nil, &rpcErr{Code: -32602, Message: "You are the person: say yes or no yourself. Nobody was asked."}
+	}
+	if s.onlyThePerson(me) {
+		by = "operator"
 	}
 	others, lead := s.rt.NotBuilders(me.Teams, repo, wrote), s.rt.LeadFor(w.Name)
 	if i := slices.Index(others, lead); i > 0 {

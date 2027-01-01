@@ -3,6 +3,7 @@ package ledger
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"reflect"
 	"slices"
@@ -313,6 +314,11 @@ func TestThePastKeepsItsScores(t *testing.T) {
 	for seed := range uint64(12) {
 		all[fmt.Sprint("judged ", seed)] = asLearned(judged(seed))
 	}
+	for name, events := range maps.Clone(all) { // and by the newest rules
+		rules := event("rules", 0, ScoresRuled, events[0].At, Data{Version: allRules[len(allRules)-1].Version})
+		rules.Learned = events[0].Learned
+		all[name+" now"] = append([]Event{rules}, events...)
+	}
 	for name, events := range all {
 		if err := slices.IndexFunc(events, func(e Event) bool { return Check(e) != nil }); err >= 0 {
 			t.Fatalf("%s: %v", name, Check(events[err]))
@@ -330,7 +336,7 @@ func TestThePastKeepsItsScores(t *testing.T) {
 			if in := s.Days[len(s.Days)-1].InTickets(); in != inTickets { // then all of it is drawn anew, see Show
 				inTickets, seen = in, map[string]string{}
 			}
-			seen[end.Format(time.DateOnly)] = text(ScoredDay{end.Format(time.DateOnly), 1, s.Scores(end).Now})
+			seen[end.Format(time.DateOnly)] = text(ScoredDay{end.Format(time.DateOnly), s.rulesAt(end).Version, s.Scores(end).Now})
 			at := end.Add(5 * time.Hour)
 			then = events[:slices.IndexFunc(append(slices.Clone(events), Event{Learned: at.Add(time.Hour)}), func(e Event) bool { return e.Learned.After(at) })]
 			anew, on := Show(then, at).Scores(at), judge.Scores(counting.Show(then, at), at)
@@ -358,6 +364,7 @@ func asText(v any) string { s, _ := json.Marshal(v); return string(s) }
 func TestNewRulesLeaveTheOldScores(t *testing.T) {
 	was := allRules
 	defer func() { allRules = was }()
+	allRules = slices.Clone(was[:1])
 	l := bakery(t)
 	before := l.scores(8)
 	if n := NewRules(l.events); n != 0 {
@@ -369,7 +376,7 @@ func TestNewRulesLeaveTheOldScores(t *testing.T) {
 	}
 	next.Version = 2
 	next.Axes[1].Parts[0].Full = 100 // who tests 80 of 100 lines has no longer all
-	allRules = append(slices.Clone(was), next)
+	allRules = append(slices.Clone(was[:1]), next)
 	if n := NewRules(l.events); n != 2 {
 		t.Errorf("the log has to know of the rules %d", n)
 	}
@@ -468,7 +475,8 @@ func TestTheScoresOfABigProject(t *testing.T) {
 	}
 }
 
-// The rules can be read: all axes are there in the order of the chart, and all weights add up to 100.
+// The rules can be read: all axes are there in the order of the chart, and all weights add up to 100. From the second version on
+// there is one more.
 func TestTheRulesOfTheScores(t *testing.T) {
 	for i, r := range allRules {
 		if r.Version != i+1 {
@@ -487,7 +495,11 @@ func TestTheRulesOfTheScores(t *testing.T) {
 				t.Errorf("%d: the parts of %s add up to %d", r.Version, a.Axis, sum)
 			}
 		}
-		if strings.Join(axes, " ") != "plan code security pace tokens proof" {
+		want := "plan code security pace tokens proof"
+		if r.Version >= onceRules {
+			want += " once"
+		}
+		if strings.Join(axes, " ") != want {
 			t.Errorf("%d has the axes %v", r.Version, axes)
 		}
 	}

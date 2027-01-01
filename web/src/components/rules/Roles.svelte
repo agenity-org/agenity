@@ -1,7 +1,7 @@
 <!--
   Roles (docs/adr/0079): what an agent can be given to answer for. Each one opens beside the list, and there a person changes what it is called, what it
-  answers for, what its agents are told and which skills come with it. They make one of their own, also as a copy, and take one away: its agents and its
-  part in the work go to who takes over. What was taken away stands below the list and comes back as it was.
+  answers for, what its agents are told, what it thinks with (docs/adr/0080) and which skills come with it. They make one of their own, also as a copy, and
+  take one away: its agents and its part in the work go to who takes over. What was taken away stands below the list and comes back as it was.
 
     all       as the daemon says it (GET /api/v1/rules/roles)
     project   '' for all of them. In a project the names of who has a role stand with it, and no role is made, called otherwise or taken away
@@ -14,14 +14,14 @@
 <script>
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
-  import Row from '../../parts/Row.svelte';
-  import Rows from '../../parts/Rows.svelte';
   import Sheet from '../../parts/Sheet.svelte';
   import Side from '../../parts/Side.svelte';
   import { calledOf } from '../../lib/chats.svelte.js';
   import { go, to } from '../../lib/here.svelte.js';
   import { w } from '../../words/index.js';
   import { clockOf } from '../team/times.js';
+  import { modelSays } from './called.js';
+  import Gone from './Gone.svelte';
   import { tick } from './tick.js';
   let { all, project = '', id = '', may = false, busy = false, no = '', does, making = $bindable(null) } = $props();
   const t = w.rules, r = t.role, AT = '/rules/roles', FIELDS = ['name', 'what', 'text'];
@@ -45,11 +45,18 @@
     if (!field) delete drafts[mine]; else if (drafts[mine]) delete drafts[mine][field];
   }
 
+  /** What it thinks with holds at once, as a tick does. */
+  async function thinks(e) {
+    const box = e.currentTarget, was = one.model;
+    if (!await does(AT, 'PUT', { role: id, model: box.value })) box.value = was;
+  }
+
   /** The new one begins as this one is. What was written already stays. */
   function like(from) {
     const was = all.roles.find((x) => x.id === making.from), next = all.roles.find((x) => x.id === from);
     for (const f of ['what', 'text']) if (!making[f] || making[f] === was?.[f]) making[f] = next?.[f] ?? '';
     if (!making.skills.length || making.skills.join() === was?.skills.join()) making.skills = [...(next?.skills ?? [])];
+    if (making.model === (was?.model ?? SIZE)) making.model = next?.model ?? SIZE;
     making.from = from;
   }
   async function make(e) {
@@ -65,6 +72,7 @@
 
 {#snippet trouble()}{#if no}<p class="trouble" role="alert">{no}</p>{/if}{/snippet}
 {#snippet wayBack(field, label)}{#if may && one.set?.[field]}<p class="was">{t.by(one.set[field].by, clockOf(one.set[field].at))} <Button quiet label={`${t.back}: ${label}`} {busy} onclick={() => back(field)}>{t.back}</Button></p>{/if}{/snippet}
+{#snippet models(lead)}<option value={SIZE}>{modelSays(all, SIZE, lead)}</option>{#each all.models ?? [] as m (m.is)}<option value={m.is}>{modelSays(all, m.is)}</option>{/each}{/snippet}
 
 <div>
   {#if !one && !making && !leaves}{@render trouble()}{/if}
@@ -74,24 +82,14 @@
       {#each all.roles as role (role.id)}
         {@const has = names(role.skills)}{@const set = Object.keys(role.set ?? {})}
         <tr class:current={role.id === id}>
-          <th scope="row"><a href={to('rules', 'roles', role.id)} aria-current={role.id === id ? 'true' : undefined}>{role.name}</a>{#if project}<small>{role.who?.map(calledOf).join(', ') || r.nobody}</small>{:else if role.own}<small>{r.own}</small>{/if}{#if set.length}<i class="dot"></i><span class="heard">{t.changed(set.length)}</span>{/if}</th>
+          <th scope="row"><a href={to('rules', 'roles', role.id)} aria-current={role.id === id ? 'true' : undefined}>{role.name}</a>{#if set.length}<i class="dot"></i><span class="heard">{t.changed(set.length)}</span>{/if}{#if project}<small>{role.who?.map(calledOf).join(', ') || r.nobody}</small>{:else if role.own}<small>{r.own}</small>{/if}{#if role.model !== SIZE}<small>{r.thinks(modelSays(all, role.model))}</small>{/if}</th>
           <td>{role.what}</td>
           <td class="skills">{#if has.length}{has.slice(0, 3).join(', ')}{#if has.length > 3}{' '}<span title={has.slice(3).join(', ')}>{r.more(has.length - 3)}</span>{/if}{:else}{r.noSkill}{/if}</td>
         </tr>
       {/each}
     </tbody>
   </table>
-  {#if all.gone?.length}
-    <section aria-labelledby="gone">
-      <h2 id="gone">{r.gone}</h2>
-      <Rows label={r.gone}>
-        {#each all.gone as was (was.id)}
-          {#snippet again()}{#if makes}<Button sign="reply" label={r.again(was.name)} {busy} onclick={() => does(`${AT}/back`, 'POST', { role: was.id, field: 'removed' })} />{/if}{/snippet}
-          <Row title={was.name} says={r.goneTo(was.heir)} more={t.by(was.by, clockOf(was.at))} tail={again} />
-        {/each}
-      </Rows>
-    </section>
-  {/if}
+  <Gone all={all.gone} says={(was) => r.goneTo(was.heir)} may={makes} {busy} onagain={(was) => does(`${AT}/back`, 'POST', { role: was, field: 'removed' })} />
 </div>
 
 {#if one}
@@ -103,6 +101,7 @@
         <Field label={r.what}><textarea rows="2" value={draft.what} maxlength="160" readonly={!may} oninput={writes('what')}></textarea></Field>{@render wayBack('what', r.what)}
         <Field label={r.text}><textarea rows="9" value={draft.text} maxlength="4000" readonly={!may} oninput={writes('text')}></textarea></Field>{@render wayBack('text', r.text)}
         {#if may}<div class="do"><Button full={!!edits.length} disabled={!edits.length} {busy} type="submit" onclick={save}>{r.save}</Button></div>{/if}
+        <Field label={r.model} why={one.stays ? r.leadWhy : r.modelWhy}><select value={one.model} disabled={!may} onchange={thinks}>{@render models(one.stays)}</select></Field>{@render wayBack('model', r.model)}
         <fieldset disabled={!may}>
           <legend>{r.skills}</legend>
           {#each all.skills as s (s.id)}
@@ -135,6 +134,7 @@
       </Field>
       <Field label={r.what}><textarea rows="2" bind:value={making.what} maxlength="160"></textarea></Field>
       <Field label={r.text}><textarea rows="6" bind:value={making.text} maxlength="4000"></textarea></Field>
+      <Field label={r.model}><select bind:value={making.model}>{@render models(false)}</select></Field>
       <fieldset>
         <legend>{r.skills}</legend>
         {#each all.skills as s (s.id)}<label><input type="checkbox" value={s.id} bind:group={making.skills} /> {s.name}</label>{/each}
@@ -154,8 +154,9 @@
 {/if}
 
 <script module>
+  const SIZE = 'size'; // nobody has chosen
   /** What a new role begins with: nothing, or what another one has. */
-  export const blank = (from) => ({ from: from?.id ?? '', name: '', what: from?.what ?? '', text: from?.text ?? '', skills: [...(from?.skills ?? [])] });
+  export const blank = (from) => ({ from: from?.id ?? '', name: '', what: from?.what ?? '', text: from?.text ?? '', model: from?.model ?? SIZE, skills: [...(from?.skills ?? [])] });
 </script>
 
 <style>
@@ -173,8 +174,6 @@
   small { display: block; color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
   .skills { width: 32%; color: var(--soft); }
   .dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: var(--s2); border-radius: 50%; background: var(--warn); }
-  section { margin-block-start: var(--s5); }
-  h2 { margin: 0 0 var(--s2); font-size: 1.0625rem; }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   form > :global(.field) { margin-block-start: 0; }
   .trouble { color: var(--red); font-weight: var(--w-strong); }

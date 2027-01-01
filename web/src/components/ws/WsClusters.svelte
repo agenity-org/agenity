@@ -2,6 +2,8 @@
   WsClusters: the clusters somewhere else that call this Agenity (docs/adr/0045). A new one gets one command, which
   stands here once; from its first call on it has a key of its own, and the list says how its line is. Which one runs
   the checks a person chooses at the checks (WsChecks).
+
+    onchange   one came, went or has another line now
 -->
 <script>
   import { onMount, tick } from 'svelte';
@@ -13,7 +15,8 @@
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
-  const t = w.clusters;
+  let { onchange = () => {} } = $props();
+  const t = w.clusters, lines = (all) => JSON.stringify(all.clusters.map((c) => [c.id, c.name, c.state]));
   let is = $state(null); // what the daemon says
   let error = $state('');
   let name = $state('');
@@ -37,6 +40,7 @@
         said = came ? t.connected(its.name) : Date.now() < Date.parse(one.until) ? '' : t.over;
         one = null;
       }
+      if (is && lines(is) !== lines(now)) onchange();
       is = now; error = '';
     } catch (e) { error = e?.message || String(e); }
   }
@@ -74,7 +78,6 @@
 
 {#snippet choose()}<Button href={to('places', 'all', 'checks')}>{t.choose}</Button>{/snippet}
 
-<h2 id="places-clusters">{t.title}</h2>
 <p class="lede">{t.lede}</p>
 {#if error}<Trouble title={t.notShown} why={error} onagain={load} />
 {:else if !is}<Waiting what={t.what} />

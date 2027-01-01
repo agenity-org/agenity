@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   # The image of agents that run on another computer (docs/adr/0007): in a Pod of their own, or
-  # on ioGrid, whose computers have processors of both kinds. Its tools are an image of their own, by far the
+  # at a place with computers of others, which have processors of both kinds. Its tools are an image of their own, by far the
   # largest part, and made here only when they are not at the registry yet (docs/adr/0055). So a computer that has
   # the last version fetches the program and not the tools.
   agent-image:

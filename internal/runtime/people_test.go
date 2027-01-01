@@ -143,7 +143,7 @@ func TestAModelWithoutAProgramAnswersEachPersonAlone(t *testing.T) {
 	loop(t, r)
 	r.KnowPeople(theyAre{"": "Ada", "p-1": "Grace"})
 	finished := true
-	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	asked, all := make(chan string, 9), make(chan struct{})

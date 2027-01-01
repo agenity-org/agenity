@@ -17,7 +17,7 @@ func TestWhatBoxesWorkedForAnAgent(t *testing.T) {
 	}
 	boxes := []Event{
 		by(event("x1", 7, BoxUsed, noon.Add(90*time.Minute), Data{Tries: 2, Seconds: 100}), By{Agent: "ben", ID: "1"}),
-		by(event("x2", 7, BoxUsed, noon.Add(100*time.Minute), Data{Tries: 1, Seconds: 20}), By{Agent: "ben", ID: "1"}),
+		by(event("x2", 7, BoxUsed, noon.Add(100*time.Minute), Data{Tries: 1, Seconds: 20}), By{Agent: "ben", ID: "1", Role: "architect"}),
 		by(event("x3", 7, BoxUsed, noon.Add(3*time.Hour), Data{Tries: 1, Seconds: 5}), eva),
 		by(event("x4", 8, BoxUsed, noon.Add(3*time.Hour), Data{Tries: 9, Seconds: 9}), ben),
 		by(event("x5", 0, BoxUsed, noon.Add(3*time.Hour), Data{Tries: 9, Seconds: 9}), ben),
@@ -29,7 +29,7 @@ func TestWhatBoxesWorkedForAnAgent(t *testing.T) {
 	}
 	all := append(append([]Event{}, work...), boxes...)
 	hands := Hands(all, 7)
-	if len(hands) != 2 || hands[0].Agent != "ben" || hands[0].Tries != 3 || hands[0].Seconds != 120 || !hands[0].Built || hands[1].Agent != "eva" || hands[1].Tries != 1 || hands[1].Seconds != 5 || hands[1].Built {
+	if len(hands) != 2 || hands[0].Agent != "ben" || hands[0].Tries != 3 || hands[0].Seconds != 120 || !hands[0].Built || hands[0].Role != "architect" || hands[1].Role != "" || hands[1].Agent != "eva" || hands[1].Tries != 1 || hands[1].Seconds != 5 || hands[1].Built {
 		t.Errorf("at the ticket stand %+v", hands)
 	}
 	until := noon.Add(5 * time.Hour)

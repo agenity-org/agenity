@@ -6,7 +6,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.config/opencode/AGENTS.md (4637 bytes, 0a41f0e95899101c831a98ba7e8)
+text state/agents/a1/home/.config/opencode/AGENTS.md (4630 bytes, a5dcdde09e1fbbe9553dbc9a7dc)
 also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
@@ -72,7 +72,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env OPENCODE_MODEL=source/model-1
-text state/agents/a1/home/.config/opencode/AGENTS.md (4637 bytes, 0a41f0e95899101c831a98ba7e8)
+text state/agents/a1/home/.config/opencode/AGENTS.md (4630 bytes, a5dcdde09e1fbbe9553dbc9a7dc)
 also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
@@ -165,7 +165,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
-text state/sessions/a1/AGENTS.md (4631 bytes, 746c7c7c3452c083ab6cde14ea0)
+text state/sessions/a1/AGENTS.md (4624 bytes, 6b85f6e4663fb3d4cccae3921d0)
 also state/sessions/a1/agenity/index.js
 file state/sessions/a1/opencode.json
 {
@@ -240,7 +240,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
-text state/sessions/a1/AGENTS.md (4631 bytes, 746c7c7c3452c083ab6cde14ea0)
+text state/sessions/a1/AGENTS.md (4624 bytes, 6b85f6e4663fb3d4cccae3921d0)
 also state/sessions/a1/agenity/index.js
 file state/sessions/a1/opencode.json
 {

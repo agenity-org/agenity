@@ -35,7 +35,7 @@ func TestHowOftenAnAgentLooks(t *testing.T) {
 				now = now.Add(one.after)
 				got := ""
 				who, with, _ := strings.Cut(one.who, " ")
-				if wait, ends := l.counts("lead", who, with, runtime.Look{Turn: one.turn, Mark: one.mark}, now); ends {
+				if wait, ends := l.counts("lead", who, with, runtime.Look{Turn: one.turn, Mark: one.mark}, now, asShipped); ends {
 					got = "ends"
 				} else if wait {
 					got = "waits"

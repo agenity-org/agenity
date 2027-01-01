@@ -5,7 +5,7 @@
 //
 //	minimal     — hobby Podman (local container, local JWT auth)
 //	standard    — generic K8s (local JWT auth, PVC)
-//	enterprise  — OpenOvan OpenOva instance (Keycloak OIDC, Cilium)
+//	enterprise  — a platform with its own sign-in (Keycloak OIDC, Cilium)
 //
 // enterprise needs CHEPHERD_OIDC_ISSUER, CHEPHERD_OIDC_AUDIENCE and a sign-in
 // gate in front that passes the ID token on (docs/adr/0029).

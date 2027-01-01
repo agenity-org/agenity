@@ -124,7 +124,7 @@ func TestTheUpdateLiftsNoSumOfThePerson(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.cutOffLocked(again, time.Now()) // as LoadAgents does
-			again.holdsNow(4)
+			again.holdsNow(4, shippedSums)
 			d.plan, d.spec.StatSheet, d.spent, d.below, d.work.Cut = again.plan, again.spec.StatSheet, again.spent, again.below, nil
 			r.info[r.byName["lead"]].StatSheet = d.spec.StatSheet
 			r.mu.Unlock()
@@ -178,7 +178,7 @@ func TestNoLeadOfTheVersionBeforeIsWithoutALimit(t *testing.T) {
 				return // it goes on to what needs no yes, see TestALeadWithoutAPlanIsNotStuck
 			}
 			if _, err := r.ModelFor(ada, "house"); !errors.Is(err, ErrSpent) {
-				t.Errorf("$%.0f later its helper goes on: %v", float64(firstUSD), err)
+				t.Errorf("$%.0f later its helper goes on: %v", firstUSD, err)
 			}
 		})
 	}
@@ -272,7 +272,7 @@ func TestAPlanThatWaitedGetsNoMoreThanAnyOther(t *testing.T) {
 		"many helpers": {Plan{State: PlanWaits, USD: 4, Together: 9, Agents: aPlan(9, 4).Agents}, 5, 4},
 	} {
 		d := &desired{plan: &c.plan, work: work{Cut: &cut{}}, spec: SpawnSpec{AgentSlug: "coder", StatSheet: AgentStatSheet{ModelTier: "house/small", TokenBudgetUSD: firstUSD}}}
-		d.holdsNow(5)
+		d.holdsNow(5, shippedSums)
 		if p := d.plan.holds(); p == nil || p.Together != c.together || p.USD != c.usd || d.spec.StatSheet.TokenBudgetUSD != c.usd {
 			t.Errorf("%s: %+v holds, with $%v", what, p, d.spec.StatSheet.TokenBudgetUSD)
 		}

@@ -15,6 +15,7 @@ const (
 	Proven     = "proven"
 	Reopened   = "reopened"
 	Apart      = "apart" // it was counted until the log knew that Agenity itself has put it there
+	Mended     = "mends" // it was counted until its repair was in, and that changes what we had just built ourselves
 )
 
 // State is a project at one moment, with the way that led there.
@@ -30,11 +31,14 @@ type State struct {
 	Checks     Tally          `json:"checks"` // how the checks of the pushes ended, see Pushes
 	Cost       Tally          `json:"cost"`   // in tokens, see OnProven
 	Took       Tally          `json:"took"`   // how long the proven tickets took, and how often one went over to another agent, see Within
+	Few        int            `json:"-"`      // of so many finished tickets what was done again is judged (limits.AgainFew), 0 as shipped
 
 	// What only the scores are made of (scores.go). The page gets those and not this.
 	marks    []marked
 	measured []measured
+	looked   []aLook // who looked at the work, see Looks
 	ruled    []ruled
+	redone   []redone // and the list of what was done again (again.go)
 }
 
 // Lines is how much stands where. All are points but Tickets, Done and First.
@@ -58,6 +62,7 @@ type Lines struct {
 	Usual   int `json:"usual"`    // and 85 of 100 after so many
 	Own     int `json:"own"`      // what Agenity itself has put there. Nobody asked for it, so it is in none of the others
 	OwnLeft int `json:"own_left"` // of that, what is not proven
+	Mends   int `json:"mends"`    // what repairs our own work of the last days. It brings nothing new, so it is in none of the others
 }
 
 // Day is how things stood when it ended, and what moved in it.
@@ -148,7 +153,7 @@ func (c *Counting) Show(events []Event, until time.Time) State {
 // count begins to count a project, with all that was known of it at a time.
 func count(events []Event, until time.Time, tickets bool) *fold {
 	all := slices.DeleteFunc(once(events), func(e *Event) bool { return e.Learned.After(until) })
-	f := &fold{tickets: map[int]*known{}, ways: map[int]*Way{}, each: tickets, red: map[try]bool{}, proofs: proofsBegan(all), in: until.Location()}
+	f := &fold{tickets: map[int]*known{}, ways: map[int]*Way{}, each: tickets, red: map[try]bool{}, safe: map[[2]string]bool{}, proofs: proofsBegan(all), in: until.Location()}
 	for _, e := range all {
 		if e.Kind == TicketCreated && (f.Opened.IsZero() || e.Learned.Before(f.Opened)) {
 			f.Opened = e.Learned
@@ -204,12 +209,16 @@ func (f *fold) takesIn(events []*Event) {
 		if f.each && e.Kind == TicketSized || e.Kind == BoxUsed { // that stands with whoever worked at the ticket, see Hands
 			continue
 		}
+		f.look(e.Event, e.on)
 		if e.Kind == RoundGreen || e.Kind == RoundRed {
 			f.check(e.Event, e.on)
+			f.round(e.Event, e.on)
+		} else if e.Kind == FilesRead {
+			f.Cost.add(e.on, map[string]int64{WholeRead: int64(e.Data.Tries), ReadAgain: int64(e.Data.Times)})
 		} else if e.Ticket > 0 {
 			f.add(e.Event, e.on.In(f.in))
 		} else if e.Kind == TokensUsed {
-			f.cost(e.on, nil, map[string]int64{OnNone: spent(&e.Data)}, e.Event)
+			f.cost(e.on, nil, map[string]int64{OnNone: spent(&e.Data), Checking: checksOf(&e.Data)}, e.Event)
 		} else if e.Kind == Measured {
 			if e.Data.Measure.Main { // the others say what a change would bring
 				f.measured = append(f.measured, measured{e.on, e.Data.Measure})
@@ -236,7 +245,7 @@ func (f *fold) state(until time.Time) State {
 	s.reach(until.In(f.in))
 	s.end()
 	s.Checks, s.Cost, s.Took = f.Checks.clip(), f.Cost.clip(), f.Took.clip()
-	s.marks, s.measured, s.ruled = slices.Clip(f.marks), slices.Clip(f.measured), slices.Clip(f.ruled)
+	s.marks, s.measured, s.ruled, s.redone, s.looked = slices.Clip(f.marks), slices.Clip(f.measured), slices.Clip(f.ruled), slices.Clip(f.redone), slices.Clip(f.looked)
 	ways := make([]Way, 0, len(f.ways))
 	s.Course = Course{Moments: slices.Clip(f.Course.Moments), Ways: make([]*Way, len(f.ways)), Begun: -1}
 	for n, w := range f.ways {
@@ -273,10 +282,11 @@ type fold struct {
 	moves   map[why]int // where they stand in today
 	begun   bool        // somebody works
 	sizes   [MostPoints + 1]int
-	each    bool          // is 1, see Show
-	took    []int         // seconds from the beginning to the proof, of each proven ticket of which that is known, in order
-	sized   map[int][]int // the same of those with a size, for each size
-	red     map[try]bool  // the last push was, see check
+	each    bool               // is 1, see Show
+	took    []int              // seconds from the beginning to the proof, of each proven ticket of which that is known, in order
+	sized   map[int][]int      // the same of those with a size, for each size
+	red     map[try]bool       // the last push was, see check
+	safe    map[[2]string]bool // the pushes that were searched, by their commit and the one they were joined with, and whether that found something
 }
 
 type why struct {
@@ -296,19 +306,33 @@ type known struct {
 	took   int              // in fold.took, -1 when it is not there
 	size   int              // in points when it was proven, 0 when nobody had said that; it is in fold.sized with it
 	used   map[string]int64 // tokens by model, see Cost
+	all    int64            // of them together,
+	checks int64            // of these, what went into looking at it,
+	again  int64            // and into doing it again, see redone
+
+	redoing bool      // that goes on now
+	turned  time.Time // since then, or not since then
+}
+
+// ticket is what is known of one.
+func (f *fold) ticket(number int) *known {
+	k := f.tickets[number]
+	if k == nil {
+		k = &known{Ticket: Ticket{Number: number, proofs: f.proofs}, took: -1}
+		f.tickets[number] = k
+	}
+	return k
 }
 
 // add takes in one event on the day on which it counts.
 func (f *fold) add(e *Event, on time.Time) {
-	k := f.tickets[e.Ticket]
-	if k == nil {
-		k = &known{Ticket: Ticket{Number: e.Ticket, proofs: f.proofs}, took: -1}
-		f.tickets[e.Ticket] = k
-	}
+	k := f.ticket(e.Ticket)
 	cost := k.costs()
+	mends, redone := k.redone()
 	if e.Kind == TokensUsed { // a sum has no order
 		k.apply(e)
 		k.uses(e)
+		f.redoes(k, mends, redone, on, 0)
 		f.cost(on, cost, k.costs(), e)
 		return
 	}
@@ -330,6 +354,8 @@ func (f *fold) add(e *Event, on time.Time) {
 	if k.Come && !was.Come {
 		k.came, k.wish, k.Guess = f.date, k.person && f.begun, f.middle()
 	}
+	k.returns(&was, e)
+	f.redoes(k, mends, redone, on, 0)
 	f.mark(&was, &k.Ticket, on)
 	f.begun = f.begun || k.Started && !k.Own
 	f.count(was.counts(), -1)
@@ -424,7 +450,7 @@ func changed(list []int, n int, by int64) []int {
 type counted struct {
 	place                  string
 	scope, proven, guessed int
-	own                    int // for the lines Own and OwnLeft, and nothing for the others
+	own, mends             int // for the lines Own and OwnLeft, or for Mends, and nothing for the others
 	colour                 string
 	back                   bool
 }
@@ -436,6 +462,9 @@ func (t *Ticket) counts() counted {
 	}
 	if t.Own {
 		return counted{place: place, own: cmp.Or(t.Points, t.Guess)}
+	}
+	if t.Mends > 0 {
+		return counted{place: place, mends: cmp.Or(t.Points, t.Guess)}
 	}
 	c := counted{place: place, scope: cmp.Or(t.Points, t.Guess), colour: Colour(t.Type), back: t.Back > 0}
 	if t.Points == 0 {
@@ -456,6 +485,10 @@ func (f *fold) count(c counted, times int) {
 		if n.Own += times * c.own; c.place != Proven {
 			n.OwnLeft += times * c.own
 		}
+		return
+	}
+	if c.mends > 0 {
+		n.Mends += times * c.mends
 		return
 	}
 	n.Scope += points
@@ -518,6 +551,8 @@ func (f *fold) move(e *Event, k *known, was Ticket, on time.Time) {
 		cause = Parked
 	case e.Kind == TicketOwn:
 		cause = Apart
+	case e.Kind == WorkTraced:
+		cause = Mended
 	}
 	i, there := f.moves[why{k.Number, cause}]
 	if !there {
@@ -539,7 +574,7 @@ func (k *known) comes() string {
 	switch {
 	case k.Cause != "":
 		return k.Cause
-	case k.Type == "bug", k.Type == "incident", k.Type == TypeSecurity:
+	case k.Repairs():
 		return Found
 	case k.wish:
 		return Wish

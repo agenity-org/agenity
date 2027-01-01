@@ -21,6 +21,7 @@ WORKDIR /build/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --prefer-offline
 COPY web/ ./
+COPY connectors/ /build/connectors/
 # Build with production API path (no proxy prefix needed — same-origin)
 RUN npm run build
 
@@ -38,7 +39,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
       -X 'github.com/agenity-org/agenity/cmd.Version=${VERSION}' \
       -X 'github.com/agenity-org/agenity/cmd.Commit=${COMMIT}' \
       -X 'github.com/agenity-org/agenity/cmd.BuildDate=${BUILDDATE}'" \
-    -o /usr/local/bin/chepherd .
+    -o /usr/local/bin/chepherd . \
+ && sh scripts/adapters.sh /usr/local/lib/agenity/adapters
 # The licences of what is in the program and in the dashboard.
 COPY --from=web-builder /build/web ./web
 RUN go run ./scripts/third-party-notices
@@ -111,6 +113,7 @@ RUN useradd -m -u 1000 -s /bin/bash chepherd \
     && chown -R chepherd:chepherd /home/chepherd/.local
 
 COPY --from=go-builder  /usr/local/bin/chepherd /usr/local/bin/chepherd
+COPY --from=go-builder  /usr/local/lib/agenity/adapters /usr/local/lib/agenity/adapters
 COPY --from=web-builder /build/web/dist          /app/web/dist
 COPY --from=go-builder  /build/catalog            /app/catalog
 COPY --from=go-builder  /build/LICENSE /build/THIRD_PARTY_NOTICES /app/

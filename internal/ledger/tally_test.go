@@ -276,9 +276,9 @@ func TestWhatAPointCosts(t *testing.T) {
 	}
 	s := Fold(events, at(20))
 	for hours, want := range map[int]map[string]int64{
-		5: {OnOpen: 40_000, OnNone: 10_000, FromCache: 40_000, ByActivity + Build: 20_000, ByActivity + Rework: 10_000, ByActivity + Review: 10_000, ByActivity + Planning: 10_000},
+		5: {Checking: 10_000, OnOpen: 40_000, OnNone: 10_000, FromCache: 40_000, ByActivity + Build: 20_000, ByActivity + Rework: 10_000, ByActivity + Review: 10_000, ByActivity + Planning: 10_000},
 		// The third ticket has no tokens, so nobody says what its points cost.
-		8: {OnProven: 40_000, Points: 8, OnNone: 10_000, FromCache: 40_000, ByModel + "one": 20_000, PointsByModel + "one": 5, ByModel: 20_000, PointsByModel: 3,
+		8: {Checking: 10_000, OnProven: 40_000, Points: 8, OnNone: 10_000, FromCache: 40_000, ByModel + "one": 20_000, PointsByModel + "one": 5, ByModel: 20_000, PointsByModel: 3,
 			ByActivity + Build: 20_000, ByActivity + Rework: 10_000, ByActivity + Review: 10_000, ByActivity + Planning: 10_000},
 	} {
 		got := s.Cost.Until(at(hours))

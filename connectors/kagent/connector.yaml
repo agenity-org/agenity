@@ -1,0 +1,17 @@
+version: agenity.org/v1
+kind: connector
+id: kagent
+name: kagent
+about: Agents that work on your own Kubernetes.
+page: https://kagent.dev
+picture: sign.svg
+gives:
+  - {kind: agents, form: a2a, address: "{address}"}
+asks:
+  - id: kagent
+    name: An agent of kagent
+    fields:
+      - {id: address, name: Address of the agent, hint: "https://kagent.example.com/api/a2a/kagent/helm-agent"}
+      - {id: key, name: Key, hint: Only when it asks for one, secret: true, optional: true}
+faults:
+  - {code: KAGENT_SEND_NOT_ACCEPTED, says: The agent does not take it now., again: true}

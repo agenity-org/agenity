@@ -2,7 +2,8 @@
   Skills (docs/adr/0079): a row for each skill, a column for each role, and a tick where it comes with that role. How much of it a model is told is measured
   (GET /api/v1/skill-fit, docs/adr/0016): the line below the name says it for one model, which the filter chooses. A skill opens beside the grid with its
   texts, what was measured, and the choice of a person. The arrow keys go through the ticks, and Space sets one. Above the grid stands the life of a skill:
-  how many are tried, in use, at rest and retired, with the number that decides it.
+  how many are tried, in use, at rest and retired, with the number that decides it. A person makes skills of their own (docs/adr/0080): name, when it helps and
+  its text, for the roles that are ticked. Theirs they write in and remove; one that Agenity brings they can only take from the roles.
 
     all       the roles with their skills, as the daemon says them (GET /api/v1/rules/roles)
     project   the one that is looked at, '' for all: the numbers hold in all of them
@@ -11,19 +12,24 @@
     busy      a change is on its way
     no        why the last one was not taken
     does(path, method, body)   gives the new state, or null
+    making    the new one while it is written, else null
 -->
 <script>
   import { onMount } from 'svelte';
   import Button from '../../parts/Button.svelte';
+  import Field from '../../parts/Field.svelte';
+  import Sheet from '../../parts/Sheet.svelte';
   import Side from '../../parts/Side.svelte';
   import Switch from '../../parts/Switch.svelte';
   import { offers } from '../../lib/filter.svelte.js';
   import { go, here, to } from '../../lib/here.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
+  import { clockOf } from '../team/times.js';
   import { calledIn } from './called.js';
+  import Gone from './Gone.svelte';
   import { tick } from './tick.js';
-  let { all, project = '', id = '', may = false, busy = false, no = '', does } = $props();
+  let { all, project = '', id = '', may = false, busy = false, no = '', does, making = $bindable(null) } = $props();
   const t = w.rules, s = t.skill, LEVELS = Object.entries(s.levels).map(([level, label]) => ({ id: level, label }));
 
   // What is known of the models. A measurement takes minutes, and its steps are seen here.
@@ -37,9 +43,9 @@
     const again = setInterval(() => { if (!waits) call('/skill-fit'); }, 5_000);
     return () => clearInterval(again);
   });
-  // Another number moves the skills at once.
-  const numbers = $derived((all.life ?? []).map((n) => n.is).join());
-  $effect(() => { void numbers; call('/skill-fit'); });
+  // Another number moves the skills at once, and so does another skill.
+  const signs = $derived(JSON.stringify([(all.life ?? []).map((n) => n.is), all.skills]));
+  $effect(() => { void signs; call('/skill-fit'); });
 
   const key = (m) => `${m.model} ${m.program}`, called = (m) => s.modelOn(m.model_name, m.program_name);
   const models = $derived(fit?.models ?? []), model = $derived(models.find((m) => key(m) === here.asks.model) ?? models[0] ?? null);
@@ -49,7 +55,7 @@
   function told(skill) {
     const text = textOf(skill), is = model?.fits[skill], counts = is?.counts;
     const state = stateOf(skill);
-    if (!state || state === 'retired') return '';
+    if (!state || state === 'retired' || (!is && !text.everybody)) return '';
     if (text.everybody) return `, ${text.always ? s.always : s.everybody}`;
     const had = is.level === 'none' ? counts?.full ?? counts?.light : counts?.[is.level];
     return `${is.level === 'none' ? '' : `, ${s.levels[is.level].toLowerCase()}`}${had && counts.none ? `, ${s.counted(had.found, counts.none.found, had.of)}` : ''}`;
@@ -59,7 +65,7 @@
     const text = textOf(skill);
     if (!text) return '';
     if (!text.always && !all.roles.some((role) => role.skills.includes(skill))) return 'retired';
-    return text.everybody ? 'use' : model?.states?.[skill] ?? '';
+    return text.everybody ? 'use' : model?.states?.[skill] ?? (text.own ? 'tried' : '');
   }
   const lives = $derived(Object.keys(s.states).map((state) => ({ state, n: model ? all.skills.filter((skill) => stateOf(skill.id) === state).length : null })));
   async function setNumber(e, n) {
@@ -72,11 +78,32 @@
       case 'person': return s.chosen(is.on);
       case 'here': return model.states?.[id] === 'tried' ? `${s.here(is.on)} ${s.again(all.life?.find((n) => n.id === 'days')?.is)}` : s.here(is.on);
       case 'agenity': return is.why || s.byAgenity(is.on);
-      default: return text.measurable ? s.unmeasured : s.noExercise;
+      default: return text.measurable ? s.unmeasured : one.own ? s.ownWhy : s.noExercise;
     }
   }
   const tells = (level) => act('/skill-fit', 'PUT', { skill: id, program: model.program, model: model.model, level });
   async function byItself(e) { const box = e.currentTarget, on = box.checked; if (!await act('/skill-fit', 'PUT', { checks: on })) box.checked = !on; }
+
+  // A skill of a person is the same in all projects: it is written and removed where one looks at all of them. What is not saved yet stays while the page is open.
+  const LIBRARY = '/rules/library', FIELDS = ['name', 'what', 'text'], makes = $derived(sets && !project);
+  let drafts = $state({}), leaves = $state(false);
+  const draft = $derived({ ...one, ...drafts[id] }), edits = $derived(one?.own ? FIELDS.filter((f) => draft[f].trim() !== one[f]) : []);
+  const carriers = (skill) => all.roles.filter((role) => role.skills.includes(skill)).map((role) => role.name);
+  const writes = (field) => (e) => { drafts[id] = { ...drafts[id], [field]: e.currentTarget.value }; };
+  async function save(e) {
+    e.preventDefault();
+    const mine = id;
+    if (edits.length && !busy && await does(LIBRARY, 'PUT', { skill: mine, ...Object.fromEntries(edits.map((f) => [f, draft[f].trim()])) })) delete drafts[mine];
+  }
+  async function make(e) {
+    e.preventDefault();
+    if (busy || !making.name.trim()) return;
+    const got = await does(LIBRARY, 'POST', $state.snapshot(making));
+    if (got) { making = null; go(to('rules', 'skills', got.made)); }
+  }
+  async function remove() {
+    if (await does(`${LIBRARY}/remove`, 'POST', { skill: id })) { leaves = false; go(to('rules', 'skills')); }
+  }
 
   // One stop of the Tab key for all ticks.
   let at = $state([0, 0]), grid = $state();
@@ -96,7 +123,7 @@
   {#if n}{#if may && !project}<input class="n" class:set={n.set} type="number" inputmode="numeric" min={n.least} max={n.most} step="1" value={n.is} title={s.numbers[id]} aria-label={n.set ? `${s.numbers[id]}, ${s.changed}` : s.numbers[id]} onchange={(e) => setNumber(e, n)} />{:else}<b>{n.is}</b>{/if}{/if}
 {/snippet}
 
-{@render bad(no)}
+{#if !making && !leaves}{@render bad(no)}{/if}
 {#if !one}{@render bad(trouble)}{/if}
 <div>
   <div class="life" class:short={one} role="group" aria-label={s.life} data-testid="life">
@@ -117,7 +144,7 @@
         {#each all.skills as skill, i (skill.id)}
           {@const state = stateOf(skill.id)}
           <tr class:current={skill.id === id}>
-            <th scope="row"><a href={to('rules', 'skills', skill.id)} aria-current={skill.id === id ? 'true' : undefined}>{skill.name}{#if state}<small><b class={state}>{s.states[state]}</b>{told(skill.id)}</small>{/if}</a></th>
+            <th scope="row"><a href={to('rules', 'skills', skill.id)} aria-current={skill.id === id ? 'true' : undefined}>{skill.name}{#if state}<small><b class={state}>{s.states[state]}</b>{told(skill.id)}</small>{/if}{#if skill.own}<small>{t.role.own}</small>{/if}</a></th>
             {#each all.roles as role, j (role.id)}
               <td>
                 <label>
@@ -142,6 +169,7 @@
     </div>
     <p class={fit.trial?.failed ? 'bad' : 'soft'} role="status">{!model ? s.noModel : !fit.trial ? '' : fit.trial.failed ? s.failed(fit.trial.model_name, fit.trial.failed) : s.trial(fit.trial.model_name, fit.trial.step, fit.trial.of)}</p>
   {/if}
+  <Gone all={all.skillsGone} may={makes} {busy} onagain={(skill) => does(`${LIBRARY}/back`, 'POST', { skill })} />
 </div>
 
 {#if one}
@@ -149,11 +177,20 @@
     <Side open title={one.name} kicker={text && !text.everybody && model ? called(model) : t.holds('')} onclose={() => go(to('rules', 'skills'))}>
       <div class="one" data-testid="skill">
         {@render bad(trouble)}
+        {#if one.own}
+          <form onsubmit={save}>
+            <Field label={t.role.name}><input value={draft.name} maxlength="60" readonly={!makes} oninput={writes('name')} /></Field>
+            <Field label={s.what}><textarea rows="2" value={draft.what} maxlength="160" readonly={!makes} oninput={writes('what')}></textarea></Field>
+            <Field label={s.text}><textarea rows="9" value={draft.text} maxlength="12000" readonly={!makes} oninput={writes('text')}></textarea></Field>
+            <p class="soft">{t.by(one.by, clockOf(one.at))}</p>
+            {#if makes}<div class="do"><Button full={!!edits.length} disabled={!edits.length} {busy} type="submit" onclick={save}>{t.role.save}</Button><Button danger onclick={() => { leaves = true; }}>{t.role.remove}</Button></div>{/if}
+          </form>
+        {/if}
         {#if text}
-          <p>{text.asks || text.what}</p>
+          {#if !one.own}<p>{text.asks || text.what}</p>{/if}
           {#if text.everybody}<p class="soft">{s.everybodyWhy}</p>
           {:else if is}
-            {#key refused}<Switch label={s.told(one.name, model.model_name)} options={LEVELS} value={is.level} disabled={!sets || waits} onchange={tells} />{/key}
+            {#key refused}<Switch label={s.told(one.name, model.model_name)} options={LEVELS.filter((level) => level.id !== 'light' || text.light)} value={is.level} disabled={!sets || waits} onchange={tells} />{/key}
             <p class="soft">{why()}{#if is.by === 'person' && sets}{' '}<Button quiet disabled={waits} onclick={() => tells('')}>{s.back}</Button>{/if}</p>
             {#if is.counts}
               <table>
@@ -164,12 +201,39 @@
             {/if}
           {:else}<p class="soft">{s.noModel}</p>{/if}
           {#if text.light}<h3>{s.levels.light}</h3><pre>{text.light}</pre>{/if}
-          <h3>{s.levels.full}</h3><pre>{text.full}</pre>
+          {#if !one.own}<h3>{s.levels.full}</h3><pre>{text.full}</pre>{/if}
+          {#if one.theirs}<p class="soft">{t.by(one.by, clockOf(one.at))} {#if makes}<Button quiet {busy} onclick={() => does(`${LIBRARY}/back`, 'POST', { skill: id })}>{t.text.back.shipped}</Button>{/if}</p>{/if}
         {/if}
       </div>
     </Side>
   {/key}
 {/if}
+
+{#if making}
+  {#snippet foot()}<Button full {busy} disabled={!making.name.trim()} onclick={make}>{t.role.make}</Button>{/snippet}
+  <Sheet title={s.new} fixed onclose={() => { making = null; }} actions={foot}>
+    <form onsubmit={make} data-testid="new-skill">
+      {@render bad(no)}
+      <Field label={t.role.name}><input bind:value={making.name} maxlength="60" /></Field>
+      <Field label={s.what}><textarea rows="2" bind:value={making.what} maxlength="160"></textarea></Field>
+      <Field label={s.text}><textarea rows="8" bind:value={making.text} maxlength="12000"></textarea></Field>
+      <fieldset>
+        <legend>{s.for}</legend>
+        {#each all.roles as role (role.id)}<label><input type="checkbox" value={role.id} bind:group={making.to} /> {role.name}</label>{/each}
+      </fieldset>
+    </form>
+  </Sheet>
+{/if}
+
+{#if leaves && one}
+  {#snippet foot()}<Button danger {busy} onclick={remove}>{t.role.remove}</Button><Button onclick={() => { leaves = false; }}>{t.role.keep}</Button>{/snippet}
+  <Sheet small title={`${t.role.removes(one.name)}?`} onclose={() => { leaves = false; }} actions={foot}>{@render bad(no)}<p>{s.leaves(carriers(id))}</p></Sheet>
+{/if}
+
+<script module>
+  /** What a new skill begins with. `to` are the roles that it comes with. */
+  export const noSkill = () => ({ name: '', what: '', text: '', to: [] });
+</script>
 
 <style>
   p { margin: 0; }
@@ -212,6 +276,12 @@
   .one th { color: var(--soft); font-size: var(--small); }
   .one :is(th, td):not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; }
   h3 { margin: 0; font-size: 1.0625rem; }
+  form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  form > :global(.field) { margin-block-start: 0; }
+  fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0 var(--s3); margin: 0; padding: 0; border: 0; }
+  legend { padding: 0; font-weight: var(--w-strong); }
+  fieldset label { display: flex; align-items: center; gap: var(--s3); min-height: var(--size-tap); cursor: pointer; }
+  .do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
   pre { margin: 0; padding: var(--s3); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tint); }
   @media (max-width: 959px) { .wide, .beside { --first: 9.5rem; } .wide thead th:not(:first-child) { min-width: 4.25rem; } }
   @media (max-width: 1199px) { .why { display: none; } }

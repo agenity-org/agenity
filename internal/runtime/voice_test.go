@@ -1,10 +1,10 @@
 package runtime
 
 import (
-	"maps"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,8 +15,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/speech"
 )
@@ -55,7 +57,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("CHEPHERD_REGISTER_DIR", nobodyThere(t))
+	nobodyThere(t, r)
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	e.takes(r, name)
 	over := make(chan struct{})
@@ -69,16 +71,32 @@ func (e *engine) takes(r *Runtime, name string) {
 	r.voice.pace = voicePace{look: 10 * time.Millisecond, still: 10 * time.Second, pause: 10 * time.Millisecond, unseen: 10 * time.Second, settled: time.Hour, lastWord: 10 * time.Second}
 }
 
-// nobodyThere is a register in which no test asks a service outside.
-func nobodyThere(t *testing.T) string {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "better.yaml"), betterAt("http://127.0.0.1:1/v1"))
-	write(t, filepath.Join(dir, "card.yaml"), cardAt("http://127.0.0.1:1"))
-	return dir
+// nobodyThere is an Agenity without any connector, so that no test asks a service outside.
+func nobodyThere(t *testing.T, r *Runtime) {
+	t.Helper()
+	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
+	t.Setenv("CHEPHERD_CONNECTORS_DIR", t.TempDir())
+	if err := connectors.Here.ComesWith(fstest.MapFS{}); err != nil {
+		t.Fatal(err)
+	}
+	connectors.Here.Accounts(r.KeyOf)
+	t.Cleanup(func() { _ = connectors.Here.ComesWith(nil); connectors.Here.Accounts(nil) })
 }
 
-func betterAt(address string) string {
-	return "version: agenity.org/v1\nkind: voice\nid: better\nname: Natural voice\nabout: Better.\nlistens: {model: ear}\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"" + address + "\", account: iogrid-api}]\n"
+// betterAt is the file of Hills, a made-up provider, with a voice at an address. ask is the account for it.
+func betterAt(address, ask string) string {
+	return `version: agenity.org/v1
+kind: connector
+id: hills
+name: Hills
+about: A made-up provider of a voice.
+gives:
+  - {kind: voice, id: hills-natural, name: Natural voice, about: Better., address: "` + address + `", listens: {model: ear}, speaks: {model: mouth, voices: [anna]}, try: true}
+asks:
+  - {id: account, name: Hills` + ask + `}
+faults:
+  - {status: 503, says: No computer at Hills has this voice at the moment.}
+`
 }
 
 func (e *engine) file(name string) string { return filepath.Join(e.dir, name) }
@@ -144,7 +162,7 @@ func listensAndSpeaks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// asksOnly says whether a call has nothing to say or to write down, as when Agenity asks who is there. ioGrid
+// asksOnly says whether a call has nothing to say or to write down, as when Agenity asks who is there. A service
 // answers such a call as answersTheQuestion does.
 func asksOnly(body []byte) bool {
 	var q struct{ Input string }
@@ -207,7 +225,7 @@ func TestTheVoicesToChoose(t *testing.T) {
 	for _, v := range st.Voices {
 		ids = append(ids, v.ID)
 	}
-	if !slices.Equal(ids, []string{"better", "browser", "card", "device", "own", "small"}) || st.Chosen || st.Listen.VoicePick != inBrowser || how(r) != "ready ready" {
+	if !slices.Equal(ids, []string{"browser", "device", "own", "small"}) || st.Chosen || st.Listen.VoicePick != inBrowser || how(r) != "ready ready" {
 		t.Errorf("at first: %v %+v", ids, st)
 	}
 	if o, ok := option(t, r, "small", register.Here); !ok || o.Missing != "" {
@@ -256,10 +274,12 @@ func TestTheVoicesToChoose(t *testing.T) {
 //	go test ./internal/runtime -run TestThePagesVoices -update
 func TestThePagesVoices(t *testing.T) {
 	r, _ := voiceEngine(t, "podman")
-	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir()) // what is shipped, and nobody asks ioGrid
-	time.Sleep(1100 * time.Millisecond)
+	_ = connectors.Here.ComesWith(nil) // what is shipped, and nobody asks a service
+	if _, is := connectors.Here.Get("iogrid"); !is {
+		t.Skip("the page's voices are those with the folder iogrid, and it is not here")
+	}
 	for _, half := range []string{speech.Listens, speech.Speaks} {
-		better, at, _ := VoicePick{"better", register.OnIoGrid}.found(half)
+		better, at, _ := VoicePick{"better", "iogrid"}.found(half)
 		if better.ID == "" {
 			t.Fatal("the better voice is gone")
 		}
@@ -269,7 +289,7 @@ func TestThePagesVoices(t *testing.T) {
 		}
 		r.voice.asked[at.Address+half+"\n"+model+"\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
 	}
-	r.voice.asked["https://build.iogrid.org\nprograms\n"] = voiceAnswer{at: time.Now().Add(time.Hour), why: "Who are you?", key: true}
+	r.voice.asked["iogrid\nhttps://build.iogrid.org\nprograms\n"] = voiceAnswer{at: time.Now().Add(time.Hour), why: "Who are you?", key: true}
 	r.voice.asked["https://build.iogrid.org/v1/device\n"] = voiceAnswer{at: time.Now().Add(time.Hour)}
 	known := len(r.voice.asked)
 	b, err := json.MarshalIndent(r.Voice(), "", " ")
@@ -290,7 +310,7 @@ func TestThePagesVoices(t *testing.T) {
 	}
 }
 
-// ioGrid: the choice says that nobody is there until the address answers, then that a key is
+// A voice of a connector: the choice says that nobody is there until the address answers, then that a key is
 // needed, and with both nothing is started.
 func TestAVoiceAtAnAddress(t *testing.T) {
 	r, e := voiceEngine(t, "podman")
@@ -311,10 +331,9 @@ func TestAVoiceAtAnAddress(t *testing.T) {
 		}
 	}))
 	defer grid.Close()
-	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "better.yaml"), betterAt(grid.URL+"/v1"))
-	time.Sleep(1100 * time.Millisecond) // a change of the register counts after a second
-	better := VoicePick{"better", register.OnIoGrid}
-	if o, _ := option(t, r, "better", register.OnIoGrid); o.Missing != "ioGrid does not answer." || o.NeedsKey != "" {
+	plugsIn(t, betterAt(grid.URL+"/v1", ""))
+	better := VoicePick{"hills-natural", "hills"}
+	if o, _ := option(t, r, "hills-natural", "hills"); o.Missing != "Hills does not answer." || o.NeedsKey != "" {
 		t.Errorf("not live: %+v", o)
 	}
 	if err := r.ChooseVoice(VoiceChoice{Speak: better}); err == nil {
@@ -322,17 +341,17 @@ func TestAVoiceAtAnAddress(t *testing.T) {
 	}
 	live.Store(true)
 	clear(r.voice.asked)
-	if o, _ := option(t, r, "better", register.OnIoGrid); o.Missing != "" || o.NeedsKey != "iogrid-api" || o.KeyFor != "ioGrid" {
+	if o, _ := option(t, r, "hills-natural", "hills"); o.Missing != "" || o.NeedsKey != "hills.account" || o.KeyFor != "Hills" {
 		t.Errorf("without a key: %+v", o)
 	}
-	if err := r.ChooseVoice(VoiceChoice{Speak: better}); err == nil || !strings.Contains(err.Error(), "your key for ioGrid") {
+	if err := r.ChooseVoice(VoiceChoice{Speak: better}); err == nil || !strings.Contains(err.Error(), "your key for Hills") {
 		t.Errorf("without a key: %v", err)
 	}
-	r.SetVault(&fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "iogrid-api"}, value: "wrong"}}})
-	if o, _ := option(t, r, "better", register.OnIoGrid); o.Missing != "ioGrid does not take the key." || o.NeedsKey != "iogrid-api" {
+	r.SetVault(&fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "hills.account"}, value: "wrong"}}})
+	if o, _ := option(t, r, "hills-natural", "hills"); o.Missing != "Hills does not take the key." || o.NeedsKey != "hills.account" {
 		t.Errorf("with a wrong key: %+v", o)
 	}
-	r.SetVault(&fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "iogrid-api"}, value: "grid-key"}}})
+	r.SetVault(&fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "hills.account"}, value: "grid-key"}}})
 	takeVoice(t, r, VoiceChoice{Listen: inBrowser, Speak: better})
 	if _, s, _ := r.Speech(speech.Speaks); s.Address != grid.URL+"/v1" || s.Key != "grid-key" || s.Voice != "anna" || s.Speak != "mouth" || how(r) != "ready ready" {
 		t.Errorf("%+v, %s", s, how(r))
@@ -345,7 +364,7 @@ func TestAVoiceAtAnAddress(t *testing.T) {
 	if st := r.Voice().Speak; st.State != VoiceStarting {
 		t.Errorf("before the first word: %+v", st)
 	}
-	shows(VoiceFailed, "No computer at ioGrid has this voice at the moment.")
+	shows(VoiceFailed, "No computer at Hills has this voice at the moment.")
 	computer.Store(true)
 	clear(r.voice.asked)
 	shows(VoiceReady, "")
@@ -636,7 +655,7 @@ func TestTheRealSmallVoice(t *testing.T) {
 	inContainer := engine != nil
 	r, _ := sharedHomeRuntime(t)
 	t.Cleanup(r.Close)
-	t.Setenv("CHEPHERD_REGISTER_DIR", nobodyThere(t))
+	nobodyThere(t, r)
 	bin, dir := t.TempDir(), t.TempDir()
 	if inContainer {
 		t.Setenv("HOME", home) // the images lie there

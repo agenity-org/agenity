@@ -77,6 +77,9 @@ func (s *Server) mergeCall(args json.RawMessage, w who) (any, *rpcErr) {
 	case pull.Into != from.Branch:
 		return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("%sgoes into %s, and Agenity merges only into the main branch, %s. Into another one you merge yourself.", about, pull.Into, from.Branch)}
 	}
+	if why := s.notRead(ctx, agenity, repo, pull); why != "" {
+		return nil, &rpcErr{Code: -32000, Message: why}
+	}
 	if err := agenity.Merge(ctx, pull.Number, pull.Commit); err != nil {
 		return nil, &rpcErr{Code: -32000, Message: err.Error()}
 	}

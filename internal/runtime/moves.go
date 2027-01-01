@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
@@ -76,7 +77,6 @@ type moved struct {
 const (
 	here = "here" // this installation, as a place
 
-	mostFailed   = 2                // moves by itself that came to nothing; then it is said, and not tried again
 	waitsForRoom = 2 * time.Minute  // for a free computer, until the order is taken back
 	keepsReady   = 10 * time.Minute // a computer for an agent that got something to do meanwhile
 	mostAlong    = 64 << 20         // of a conversation: in the container it lies in memory
@@ -384,13 +384,14 @@ func (r *Runtime) movesByItself(now time.Time) {
 		return
 	}
 	var all []*desired
+	tries := r.Limit("", limits.MoveFails) // by itself that came to nothing; then it is said, and not tried again
 	for _, d := range r.desired {
 		if d.movesNow() {
 			r.mu.Unlock()
 			return
 		}
-		if d.spec.Where == "" && !d.spec.itself && d.spec.Role != RoleShepherd && !d.moves.Stays && d.moves.Failed < mostFailed && !d.moves.Later.After(now) &&
-			d.state == stateRuns && !d.paused && d.rests == nil && d.halt == nil && d.shift == nil && d.inShift() == "" && (d.took == nil || d.took.Worked) {
+		if d.spec.Where == "" && !d.spec.itself && d.spec.Role != RoleShepherd && !d.moves.Stays && d.moves.Failed < tries && !d.moves.Later.After(now) &&
+			d.state == stateRuns && !r.pausedLocked(d) && d.rests == nil && d.halt == nil && d.shift == nil && d.inShift() == "" && (d.took == nil || d.took.Worked) {
 			all = append(all, d)
 		}
 	}
@@ -892,7 +893,7 @@ func (r *Runtime) countsLocked(d *desired, where string, err error, now time.Tim
 	if later := (notNowError{}); where == here || errors.As(err, &later) {
 		return ""
 	}
-	if d.moves.Failed++; d.moves.Failed < mostFailed {
+	if d.moves.Failed++; d.moves.Failed < r.Limit("", limits.MoveFails) {
 		return ""
 	}
 	return fmt.Sprintf("%s stays in this installation. It did not get a container of its own: %s. Agenity does not try that again by itself.", d.spec.Name, strings.TrimSuffix(err.Error(), "."))
@@ -1721,7 +1722,7 @@ func (r *Runtime) containerStays(d *desired, sh *shift, err error, now time.Time
 		return
 	}
 	used, reset, _ := r.shifts.meterOf(d.spec.ClaudeAccount).used(now)
-	said, rests := d.moves.Said == why, used >= r.shifts.rules.From && reset.After(now)
+	said, rests := d.moves.Said == why, used >= r.shiftRules().From && reset.After(now)
 	if d.moves.Said = why; rests && d.rests == nil {
 		d.rests = &reset
 	} else if !rests { // it has room on its subscription, so it can go on, and make right what is wrong

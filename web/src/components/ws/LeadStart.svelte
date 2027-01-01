@@ -1,15 +1,17 @@
 <!--
-  LeadStart: work begins with a conversation. The person writes what they want to one agent,
-  the lead. It asks, and starts others when the work needs them (docs/adr/0013, 0014). Without agents it stands in place of the empty panes; later the
-  button in the top bar opens it.
+  LeadStart: work begins with a sentence. The person writes what they want, and below it stands what becomes of that: a small task, which Agenity itself
+  does in its chat, a ticket in the project, a new project, or a routine (docs/adr/0083). lib/sentence.js takes it from the words, and a tap says it better.
+
+  Work in a project goes to one agent, the lead. It asks, and starts others when the work needs them (docs/adr/0013, 0014). Without agents this stands in
+  place of the empty panes; later the button in the top bar opens it.
 
   What the lead runs on, its account and the project have defaults. A person sees them in two
   lines and can change them. The project is the one that the page is about, never another one; while there
   is none, the one of their last work. It is a repository on one of the Git accounts, or a new one that is
   made there when the message is sent.
 
-  When a lead works on that repository already, the wish goes to it as one more message, and nothing new begins. A second
-  project on the same repository exists only when the person says so.
+  When a lead works on that repository already, the wish is a ticket there at once and goes to it as one more message, and nothing new begins. Where no
+  ticket can be made it is the message alone. A second project on the same repository exists only when the person says so.
 
   The words stay until they are sent, also when this is closed. Without a line they wait: a lead that is there gets them as a
   message that waits in its chat, and work that has to begin first does so when the line is back, as long as this is open.
@@ -29,10 +31,18 @@
   import { EMPTY, leadOn, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
-  import { here } from '../../lib/here.svelte.js';
+  import { go, here, to } from '../../lib/here.svelte.js';
   import { AT_ONCE, free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
   import { haltAdvice } from '../../lib/agentHalt.js';
-  import { calledOf } from '../../lib/chats.svelte.js';
+  import { calledOf, itself } from '../../lib/chats.svelte.js';
+  import { ITSELF } from '../../lib/itself.svelte.js';
+  import { becomes, nameIn, ticketOf, timesIn } from '../../lib/sentence.js';
+  import { newTicket } from '../../lib/board.svelte.js';
+  import { goesAlong, puts, staysHere } from '../../lib/loose.svelte.js';
+  import { flash } from '../../lib/says.svelte.js';
+  import { automations, readAutomations } from '../team/team.svelte.js';
+  import NewAgent from '../team/NewAgent.svelte';
+  import Switch from '../../parts/Switch.svelte';
   import { NO_ANSWER } from '../../lib/answer.js';
   import { isCut, line } from '../../lib/line.svelte.js';
   import { answeredAt, draft, idAt, sends } from '../../lib/written.svelte.js';
@@ -69,7 +79,8 @@
 
   let git = $state(null);     // the accounts, as the setup says them
   let recent = $state([]);    // the projects of earlier work, the last one first
-  let project = $state(null); // the choice of the person, see ProjectPicker
+  let old = $state(null);     // the project that is there already, as ProjectPicker says one
+  let fresh = $state(null);   // the new one
   let picks = $state(false);
   let gitError = $state('');
   async function readGit() {
@@ -82,17 +93,34 @@
         return { account: p.account, on: on(p.account).name, full_name, name: full_name.split('/').at(-1), clone_url: p.address };
       });
       const its = standing.first, there = standing.now ? its && choiceOf(its.repo_url || its.github_url, recent, git.accounts) : recent[0] && { ...recent[0] };
-      if (!project || !on(project.account)) project = there || { create: true, account: git.default, name: '', private: true };
+      if (!old || !on(old.account)) old = there || null;
+      if (!fresh || !on(fresh.account)) fresh = { create: true, account: git.default, name: nameOfThese(), private: true };
       gitError = '';
     } catch (e) { gitError = e?.message || String(e); }
   }
   onMount(() => { readGit(); return onSetupChanged(() => { readGit(); readRegister(); }); });
+
+  // What becomes of it: what the person has said, else what the words say, else a ticket where there is a project, and a project where there is none.
+  let own = $state(goesAlong() ? 'project' : '');
+  const can = $derived(['task', 'ticket', 'project', 'routine'].filter((one) => ({ task: !!itself(), ticket: !!old, project: true, routine: standing.all.some((p) => p !== 'default') })[one]));
+  const kind = $derived([own, becomes(wish.value, !!here.project), 'ticket'].find((one) => can.includes(one)) ?? 'project');
+  const begins = $derived(kind === 'ticket' || kind === 'project'); // for the others nobody has to know which project it is, nor who leads it
+  const project = $derived(kind === 'project' ? fresh : old ?? fresh);
+  function picked(p) { if (p.create) fresh = p; else old = p; own = p.create ? 'project' : 'ticket'; }
 
   // A phone begins a line with a capital letter, and people write spaces.
   const asName = (typed) => typed.trim().toLowerCase().replace(/[\s_]+/g, '-');
   const NAME = /^[a-z0-9][a-z0-9-]{2,39}$/;
   const newName = $derived(asName(project?.name || '') || nameFor(wish.value));
   const named = $derived(!!project && (!project.create || NAME.test(newName)));
+  // What belongs to no project can go along (Library, Without a project). It moves when there is a project that it can lie in.
+  const nameOfThese = () => { const name = asName(goesAlong()?.name || ''); return NAME.test(name) ? name : ''; };
+  onDestroy(staysHere);
+  async function bringsAlong(team) {
+    const these = goesAlong()?.things;
+    staysHere();
+    if (these) try { await puts(these, { project: team }); } catch (e) { flash(w.loose.notAlong(e.message), { stays: true }); }
+  }
 
   // Who has the project already. Several leads can be there: that of the project where one is goes first, then one that runs.
   const leadsOn = (all) => agentsOn(project, all).filter((s) => s.plan)
@@ -105,7 +133,7 @@
   $effect(() => { which; untrack(() => { who = ''; second = asks = false; }); }); // it was about that project, not about the next one
   const nameOf = (s) => (w.home.agent(s.name, true) === s.name ? s.name : ''); // "lead-2" is no name that a person gave
   const goesTo = $derived(second ? undefined : leads.find((s) => s.name === who) || leads[0]);
-  const ready = $derived(!!wish.value.trim() && (!!goesTo || (runs && named)));
+  const ready = $derived(!!wish.value.trim() && (!begins || !!goesTo || (runs && named)));
 
   const mine = $derived(sessions.filter((s) => s.plan && s !== goesTo && (!here.project || s.team === here.project)).sort((a, b) => (b.team === standing.now) - (a.team === standing.now)));
 
@@ -129,7 +157,7 @@
   // Who is quicker than the page: what is sent before the accounts and the project are known
   // goes out as soon as they are.
   let waits = $state(false);
-  const looks = $derived(!gitError && (!project || (!goesTo && !registerError && (!read || (!!leadOn(register) && !settled)))));
+  const looks = $derived(begins && !gitError && (!project || (!goesTo && !registerError && (!read || (!!leadOn(register) && !settled)))));
   $effect(() => {
     if (!waits || (looks && !ready)) return;
     waits = false;
@@ -140,10 +168,52 @@
   $effect(() => { if (held && !line.cut && ready && !busy && !writes) untrack(start); });
   const isSent = () => { wish.value = ''; answeredAt(HERE); };
 
+  /** The wish as its lead hears it: with the number of the ticket that it is now. A second try makes no second ticket. */
+  let made = { of: '', body: '' };
+  async function asTicket(lead, words) {
+    const of = `${lead.name} ${words}`;
+    if (made.of === of) return made.body;
+    try {
+      const { number, error: lacks } = await newTicket(lead.repo_url || lead.github_url, ticketOf(words));
+      made = { of, body: b.ticket(number, words) };
+      flash(lacks || b.isTicket(number), { stays: !!lacks });
+    } catch (e) {
+      if (e.message === NO_ANSWER) throw e;
+      made = { of, body: words };
+      flash(b.noTicket(e.message), { stays: true });
+    }
+    return made.body;
+  }
+
+  /** It comes back: the form of a routine opens over this with what the words say, and they are gone from here when there is one. */
+  let routine = $state(null);
+  async function asRoutine(words) {
+    busy = true; error = '';
+    await readAutomations(); // what the form lets one choose
+    busy = false;
+    if (automations.trouble) { error = automations.trouble; return; }
+    routine = { ...timesIn(words), does: words, name: nameIn(words) };
+  }
+  function hasRoutine(id) {
+    routine = null;
+    if (!id) return;
+    isSent();
+    go(to('agents', 'steps', id, {}));
+  }
+
   async function start(all = {}) {
     if (!ready && looks && wish.value.trim()) waits = true;
     if (!ready || busy || writes) return;
     held = false;
+    if (!begins) {
+      const words = wish.value.trim(), spoken = !!ear;
+      quiet();
+      if (kind === 'routine') return asRoutine(words);
+      sends({ to: ITSELF, body: words }, idAt(HERE, words));
+      isSent();
+      if (spoken) aloud.start(ITSELF, [], ITSELF);
+      return onstarted(ITSELF, '');
+    }
     busy = true;
     error = trust = '';
     anyway = false;
@@ -155,23 +225,25 @@
       const has = second ? [] : leadsOn(now), lead = goesTo ? has.find((s) => s.name === goesTo.name) : has[0];
       if (goesTo && !lead) throw new Error(b.gone(nameOf(goesTo)));
       if (lead) {
-        await tellLead(lead, words, { anyway: all.anyway, id });
+        await tellLead(lead, await asTicket(lead, words), { anyway: all.anyway, id });
         isSent();
+        await bringsAlong(lead.team);
         if (spoke) aloud.start(lead.name, [], b.leadSpoken(lead.team));
         return onstarted(lead.name, lead.team);
       }
-      if (project.create) project = await make(used); // a second try goes on in it
+      if (project.create) fresh = await make(used); // a second try goes on in it
       // Agents without a lead get one. Nobody meant a second project.
       const team = (!second && agentsOn(project, now).find((s) => s.team && s.team !== 'default')?.team) || free(nameFor(project.name), used);
       const name = free(ME, (n) => names.includes(n));
       await startLead({ name, team, goal: words, said: id, project, program, model, account, anyway: all.anyway });
       isSent();
+      await bringsAlong(team);
       if (spoke) aloud.start(name, [], b.leadSpoken(team)); // the conversation goes on as it began
       onstarted(name, team);
     } catch (e) {
       if (e?.message === NO_ANSWER && await isCut()) {
         if (!goesTo || takes(goesTo) === 'starts') { held = true; return; }
-        sends({ to: goesTo.name, body: words }, id);
+        sends({ to: goesTo.name, body: made.of === `${goesTo.name} ${words}` ? made.body : words }, id);
         isSent();
         return onstarted(goesTo.name, goesTo.team);
       }
@@ -239,7 +311,6 @@
 
 <section class="start" class:inside aria-labelledby="ws-start-title" data-testid="ws-start">
   <svelte:element this={inside ? 'h3' : 'h1'} id="ws-start-title">{b.ask}</svelte:element>
-  <p class="why">{b.why}</p>
 
   <div class="say">
     <textarea bind:this={field} rows="4" aria-labelledby="ws-start-title" bind:value={wish.value} oninput={() => (held = false)} {onkeydown} disabled={busy || waits} placeholder={b.example}></textarea>
@@ -247,7 +318,14 @@
   </div>
   {#if canSpeak}<p class="tells" role="status">{deafWhy} {#if ear}{hearing === 'hears' ? b.hears : hearing === 'writes' ? b.writes : b.listens} {listenerSays(listener)}{/if}</p>{/if}
 
-  {#if gitError}
+  {#if project || gitError}
+    {#if can.length > 1}<div class="becomes"><Switch quiet label={b.becomes} options={can.map((id) => ({ id, label: b.kinds[id] }))} value={kind} disabled={busy || waits} onchange={(id) => { own = id; picks = false; held = false; }} data-testid="becomes" /></div>{/if}
+    <p class="why" role="status" data-testid="as">{kind === 'task' ? b.asTask : kind === 'routine' ? b.asRoutine(timesIn(wish.value)) : kind === 'ticket' && goesTo ? b.asTicket(w.parts.kinds[ticketOf(wish.value).kind]) : b.why}</p>
+  {/if}
+
+  {#if !begins}
+    <!-- It is for no project, or its form asks for which one. -->
+  {:else if gitError}
     <p class="bad" role="alert">{b.gitUnknown(gitError)} <Button quiet onclick={readGit}>{w.parts.tryAgain}</Button></p>
   {:else if project}
     <p class="project">
@@ -259,10 +337,11 @@
       <Button quiet aria-expanded={picks} label={picks ? b.doneProject : b.changeProject} onclick={() => (picks = !picks)} disabled={busy}>{picks ? w.begin.done : w.begin.change}</Button>
     </p>
     {#if !named}<p class="bad" role="status">{b.nameFault}</p>{/if}
-    {#if picks}<ProjectPicker {git} {recent} bind:choice={project} suggested={nameFor(wish.value)} onaccounts={readGit} />{/if}
+    {#if goesAlong()}<p class="goes" data-testid="along"><span>{w.loose.along(goesAlong().things.length)}</span><Button quiet onclick={() => { staysHere(); field.focus(); }} disabled={busy}>{w.loose.leave}</Button></p>{/if}
+    {#if picks}<ProjectPicker {git} {recent} bind:choice={() => project, picked} suggested={nameFor(wish.value)} onaccounts={readGit} />{/if}
   {/if}
 
-  {#if leads.length}
+  {#if begins && leads.length}
     <p class="goes" data-testid="goes-to">
       <span role="status">{goesTo ? b.goesTo(nameOf(goesTo), goesTo.team) : b.second(leads[0].team)}
         {goesTo && (haltAdvice(goesTo, calledOf) || { starts: b.startsAgain(nameOf(goesTo)), later: b.readsLater(nameOf(goesTo)) }[takes(goesTo)] || '')}</span>
@@ -278,7 +357,7 @@
       </fieldset>
     {/if}
   {/if}
-  {#if goesTo}
+  {#if goesTo || !begins}
     <!-- What it runs on is settled. -->
   {:else if registerError}
     <p class="bad" role="alert">{w.begin.notSaid(registerError)} <Button quiet onclick={readRegister}>{w.parts.tryAgain}</Button></p>
@@ -292,7 +371,7 @@
   {#if error}
     <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
   {/if}
-  <div class="go"><Button full onclick={() => start()} disabled={!ready || writes} busy={busy || waits}>{busy || waits ? (goesTo ? b.sending : b.starting) : b.send}</Button></div>
+  <div class="go"><Button full onclick={() => start()} disabled={!ready || writes} busy={busy || waits}>{kind === 'routine' ? b.further : busy || waits ? (goesTo ? b.sending : b.starting) : b.send}</Button></div>
 
   {#if onbring}<Rows label={w.bring.offer}><Row title={w.bring.offer} more={w.bring.offerWhy} onclick={onbring} data-testid="bring-offer" /></Rows>{/if}
 
@@ -302,6 +381,7 @@
       {#each mine as s (s.name)}<Row title={b.goOn(nameOf(s), projectName(s.team))} onclick={() => onstarted(s.name, s.team)}>{#snippet lead()}<Face chat={{ ...s, lead: true }} size={32} />{/snippet}</Row>{/each}
     </Rows>
   {/if}
+  {#if routine}<NewAgent kind="scheduled" project={here.project} from={routine} onclose={hasRoutine} />{/if}
 </section>
 
 <style>
@@ -309,7 +389,9 @@
   .inside { padding: 0; }
   h1 { font-size: var(--title); }
   h2, h4 { margin: var(--s5) 0 var(--s1); font-size: 1rem; }
-  .why { margin: var(--s2) 0 var(--s4); color: var(--soft); }
+  #ws-start-title { margin-bottom: var(--s3); }
+  .becomes { margin-top: var(--s3); }
+  .why { margin: var(--s2) 0 0; color: var(--soft); }
   /* The microphone lies in the corner of the field. */
   .say { position: relative; }
   textarea { display: block; width: 100%; padding: var(--s3); border: var(--size-stroke) solid var(--ink); border-radius: 0; resize: vertical; background: var(--ground); color: var(--ink); font-size: max(1rem, 16px); line-height: 1.45; }

@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -26,24 +27,27 @@ type shortWords struct {
 
 const (
 	shortWord    = 90 // characters: "Thanks, I will let you know if anything else is needed."
-	mostShort    = 2  // to and fro between two agents: one word and its answer
 	shortForgets = 10 * time.Minute
-
-	mostToItself = 4  // messages of one agent to Agenity itself, which answers each of them
-	mostToAndFro = 30 // between two agents, each answer counts too
 )
+
+// limitsFor are the limits in the project of an agent.
+func (s *Server) limitsFor(name string) func(limits.ID) int {
+	is, _ := s.rt.Standing(name)
+	return limits.Reads(s.rt.Limit).In(is.Team)
+}
 
 // goesInCircles says that these two have written to each other so often without a pause that this
 // message is not sent. An answer wakes the other one, who answers it, and some models never end that:
 // a lead and Agenity itself used up the money of a day in twelve minutes. It ends here, for whoever
-// is not answered has nothing to answer.
-func (t *smallTalk) goesInCircles(from, to string, now time.Time) bool {
+// is not answered has nothing to answer. Between two agents each answer counts too (limits.ToAndFro), and Agenity itself answers each
+// message (limits.ToItself).
+func (t *smallTalk) goesInCircles(from, to string, now time.Time, of func(limits.ID) int) bool {
 	if from == "" || from == to {
 		return false
 	}
-	pair, most := [2]string{min(from, to), max(from, to)}, mostToAndFro
+	pair, most := [2]string{min(from, to), max(from, to)}, of(limits.ToAndFro)
 	if to == runtime.Itself {
-		most = mostToItself
+		most = of(limits.ToItself)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -83,9 +87,9 @@ func (s *Server) oneLeads(names ...string) bool {
 	return false
 }
 
-// stops says that this message is one short word too many between the two. A question, more
-// than one line, a number or a name of something in code (`x`, a/b, a_b, a.py) is never small talk.
-func (t *smallTalk) stops(from, to, text string, now time.Time) bool {
+// stops says that this message is one short word too many between the two (most is limits.ShortWords: one word and its answer). A
+// question, more than one line, a number or a name of something in code (`x`, a/b, a_b, a.py) is never small talk.
+func (t *smallTalk) stops(from, to, text string, now time.Time, most int) bool {
 	if from == "" || from == to {
 		return false
 	}
@@ -107,7 +111,7 @@ func (t *smallTalk) stops(from, to, text string, now time.Time) bool {
 	if run.from != from { // who writes several in a row waits for no answer
 		run.many++
 	}
-	if run.many > mostShort {
+	if run.many > most {
 		return true
 	}
 	run.from, run.last = from, now

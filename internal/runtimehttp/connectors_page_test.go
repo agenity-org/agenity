@@ -1,0 +1,44 @@
+package runtimehttp
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+var writesPage = flag.Bool("update", false, "write web/tests/connectors.json as the daemon answers now")
+
+// The tests of the page answer /api/v1/connectors with a file. It is what the daemon says where nothing is connected.
+//
+//	go test ./internal/runtimehttp -run TestThePagesConnectors -update
+func TestThePagesConnectors(t *testing.T) {
+	h, _ := connecting(t)
+	var is map[string]any
+	answer(t, h.person, h.ada(), "GET", "/api/v1/connectors", "", 200, &is)
+	path := filepath.Join("..", "..", "web", "tests", "connectors.json")
+	if *writesPage {
+		b, err := json.MarshalIndent(is, "", " ")
+		h.works("the answer", err)
+		fmt.Printf("GOLDEN %s\n%s\nGOLDEN-END\n", path, b)
+		return
+	}
+	b, err := os.ReadFile(path)
+	h.works("the file", err)
+	var want map[string]any
+	h.works("what it holds", json.Unmarshal(b, &want))
+	// Each of them is a folder that somebody can take away. What is left is the same.
+	there := []any{}
+	for _, c := range want["connectors"].([]any) {
+		if _, err := os.Stat(filepath.Join("..", "..", "connectors", c.(map[string]any)["id"].(string))); err == nil {
+			there = append(there, c)
+		}
+	}
+	want["connectors"] = there
+	if !reflect.DeepEqual(is, want) {
+		t.Errorf("%s is not what the daemon says any more: run this test with -update", path)
+	}
+}

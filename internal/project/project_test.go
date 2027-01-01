@@ -899,7 +899,7 @@ func TestNames(t *testing.T) {
 	refuses(t, err, "address of its repository")
 
 	for text, want := range map[string]int{"": 24, "Given back after 3 hours without a word.": 3, "x\nGiven back after 9999 hours without a word.\ny": mostHours, "Given back after 0 hours without a word.": 24} {
-		if got := hoursOf(text); got != want {
+		if got := hoursOf(text, 24); got != want {
 			t.Errorf("%q names %d hours, want %d", text, got, want)
 		}
 	}

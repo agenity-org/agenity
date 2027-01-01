@@ -1,7 +1,7 @@
 # 0029: People sign in as themselves
 
 - Status: accepted, 30 December 2026. What it said about projects that are common to all, about lending a subscription and about writing to a lead of somebody else is replaced by
-  [0062](0062-a-project-belongs-to-people.md): a project belongs to people
+  [0062](0062-a-project-belongs-to-people.md): a project belongs to people. Who lets somebody in, blocks and removes them stands in [0076](0076-users-groups-and-roles.md)
 - Patterns: token verification at the resource (the signature of the issuer counts, on each request); default deny (a table says who may call each
   route); capability link (a random code, once, for a day); server-side sessions that can be ended; anti-corruption layer (a person is an ID of
   Agenity, whatever the way in calls them); additive schema change; CP on one machine (what cannot be written down does not count)

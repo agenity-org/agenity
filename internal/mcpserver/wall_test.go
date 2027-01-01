@@ -150,6 +150,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"tickets":        "of the caller's own repository",
 		"epics":          "of the caller's own repository, and name is that of an epic",
 		"merge":          "of the caller's own repository",
+		"read_change":    "of the caller's own repository, and only for who was asked",
 		"sprint":         "of the caller's own repository",
 		"ask":            "it names a project and none of its agents, and what gets there says internal/asks",
 		"step":           "of the caller's own repository",
@@ -183,6 +184,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"report":         "what came out of its own task",
 
 		"propose_automation": "of the caller's own repository",
+		"propose_connector":  "for the installation, and only a person adds it",
 	}
 	for tool := range rights {
 		if _, is := wall[tool]; is == (free[tool] != "") {

@@ -14,6 +14,7 @@ import (
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/colleague"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -34,11 +35,23 @@ type asksAnother struct {
 }
 
 func (o agentsOfOthers) Begin(ctx context.Context, j automations.Job) (automations.Worker, error) {
-	agent, err := colleague.Find(ctx, o.client, j.Automation.On.Agent.Card, o.key(j.Automation.ID))
+	agent, err := o.find(ctx, j.Automation)
 	if err != nil {
 		return nil, err
 	}
 	return &asksAnother{o, agent, j}, nil
+}
+
+// find looks for it with the key that the owner of the automation gave, else with the account of the connector whose agent
+// it is.
+func (o agentsOfOthers) find(ctx context.Context, a automations.Automation) (*colleague.Agent, error) {
+	card, key := a.On.Agent.Card, o.key(a.ID)
+	if key == "" {
+		if agent, is, err := connectors.Here.Agent(ctx, card); is {
+			return agent, err
+		}
+	}
+	return colleague.Find(ctx, o.client, card, key)
 }
 
 func (w *asksAnother) On() string {

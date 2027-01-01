@@ -1,0 +1,31 @@
+version: agenity.org/v1
+kind: connector
+id: github
+name: GitHub
+about: Repositories, tickets and pull requests, and the models of Copilot.
+page: https://github.com
+picture: sign.svg
+gives:
+  - {kind: code, form: github, address: "https://github.com", account: github-pat}
+  - kind: models
+    id: copilot-login
+    name: GitHub Copilot sign-in
+    account: copilot-oauth
+    login: gh auth login
+    form: program
+    models: []
+  - kind: models
+    id: copilot-token
+    name: GitHub token with the account permission "Copilot Requests"
+    account: github-pat
+    form: program
+    env: GITHUB_TOKEN
+    models: []
+asks:
+  - id: copilot-oauth
+    name: GitHub Copilot sign-in
+    with: program
+    get_key: https://github.com/settings/copilot
+  - id: github-pat
+    name: A token of GitHub
+    get_key: https://github.com/settings/personal-access-tokens

@@ -2,24 +2,40 @@ package runtimehttp
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/rules"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// asksFirst is the setting of a person who wants to say yes before bigger work, as the page changes it.
+// asksFirst is the setting of a person who wants to say yes before bigger work.
 func asksFirst(t *testing.T, h *household, on bool) {
 	t.Helper()
-	rec := h.ask(h.person.changeSetup, http.MethodPut, "/api/v1/setup", map[string]any{"ask_first": on})
-	var is struct {
-		AskFirst bool `json:"ask_first"`
+	limitIs(t, h.rt, limits.AskFirst, map[bool]int{true: 1}[on])
+}
+
+// limitIs sets a limit for all projects, as a person does under Rules. It opens the rules when nobody has yet.
+func limitIs(t *testing.T, rt *runtime.Runtime, id limits.ID, value int) {
+	t.Helper()
+	if rt.Rules() == nil {
+		store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "agenity.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.Close() })
+		book, err := rules.Open(t.Context(), store.Rules())
+		if err != nil {
+			t.Fatal(err)
+		}
+		rt.KeepRules(book)
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &is); err != nil || rec.Code != http.StatusOK || is.AskFirst != on {
-		t.Fatalf("ask first %v: %d %s", on, rec.Code, rec.Body)
+	if err := rt.Rules().ChangeLimit(t.Context(), "", "", string(id), value, true); err != nil {
+		t.Fatal(err)
 	}
 }
 

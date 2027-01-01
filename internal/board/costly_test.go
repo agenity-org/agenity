@@ -59,7 +59,7 @@ func TestACostlyTicketIsSaidOnce(t *testing.T) {
 	if said := uses(s.Scribe, 290); len(said) != 0 {
 		t.Errorf("2.9 times: %q", said)
 	}
-	if said := strings.Join(uses(s.Scribe, 10), "; "); said != "#6 300 of 100, steps [3]" {
+	if said := strings.Join(uses(s.Scribe, 10), "; "); said != "#6 300 of 100, steps [{lead 3}]" {
 		t.Errorf("3 times: %q", said)
 	}
 	if said := uses(s.Scribe, 100); len(said) != 0 {
@@ -67,7 +67,7 @@ func TestACostlyTicketIsSaidOnce(t *testing.T) {
 	}
 	again := NewScribe(s.stateDir, s.log, nil)
 	again.OnCostly(hears)
-	if said := strings.Join(uses(again, 150), "; "); said != "#6 550 of 100, steps [5]" {
+	if said := strings.Join(uses(again, 150), "; "); said != "#6 550 of 100, steps [{person 5}]" {
 		t.Errorf("5.5 times, after a start: %q", said)
 	}
 	if said := uses(again, 5000); len(said) != 0 {

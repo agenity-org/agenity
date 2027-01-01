@@ -1,0 +1,15 @@
+version: agenity.org/v1
+kind: connector
+id: gitea
+name: Gitea
+about: Repositories, tickets and pull requests on a server of your own. Forgejo and Codeberg speak the same form.
+page: https://about.gitea.com
+picture: sign.svg
+gives:
+  - {kind: code, form: gitea, address: "{address}"}
+asks:
+  - id: gitea
+    name: A token of Gitea
+    fields:
+      - {id: address, name: Address of your server, hint: "https://git.example.com"}
+      - {id: key, name: Token, secret: true}

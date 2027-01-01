@@ -18,6 +18,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/own"
 )
 
@@ -136,9 +137,6 @@ const (
 	OpenOrDone = "done"    // A is open here, and done says B or the ticket
 )
 
-// MostAsks is how many questions a person gets.
-const MostAsks = 5
-
 // The states of an arrival.
 const (
 	Reads = "reads" // somebody sorts the texts
@@ -197,6 +195,8 @@ type Arrival struct {
 	// Tried are the words with which each thing was taken since the last end, as their sums. An answer of the Git server can have been lost, so each of
 	// them can stand there.
 	Tried map[string][]string `json:"tried,omitempty"`
+
+	Limits limits.Reads `json:"-"` // of the work, from whoever has read it
 
 	Used ledger.Tokens `json:"used"`
 	Sent int           `json:"sent"` // letters that went to a model
@@ -667,7 +667,7 @@ func (a *Arrival) asks() {
 	for _, q := range all {
 		a.answers(q)
 	}
-	a.Asks = all[:min(len(all), MostAsks)]
+	a.Asks = all[:min(len(all), a.Limits.Of("", limits.ArrivalAsks))]
 }
 
 func (a *Arrival) answers(q Ask) {

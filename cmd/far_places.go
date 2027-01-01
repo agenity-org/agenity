@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
@@ -24,8 +25,8 @@ import (
 )
 
 // runElsewhere makes the places of the register that this Agenity has a way to. What comes back
-// is where their containers call home, and the room for those that come over the hub, nil when
-// there are none. listen is where Agenity hears those that call without a hub.
+// is where their containers call home, and the room for those that come over the hub, nil without
+// one. listen is where Agenity hears those that call without a hub.
 func runElsewhere(rt *runtime.Runtime, stateDir, listen string) (*line.Host, *hubRoom, error) {
 	key, err := lineKey(filepath.Join(stateDir, "line.key"))
 	if err != nil {
@@ -35,6 +36,16 @@ func runElsewhere(rt *runtime.Runtime, stateDir, listen string) (*line.Host, *hu
 	if err != nil {
 		return nil, nil, err
 	}
+	var room *hubRoom
+	if runFlagHubURL != "" { // it hears from the first container on who may come in
+		room = newHubRoom(rooms.Room{Hub: runFlagHubURL, Key: key, Home: runFlagOrgID}, host)
+	}
+	rt.RunElsewhere(host, farPlaces(rt, listen))
+	return host, room, nil
+}
+
+// farPlaces are the places that are not this installation: its cluster, and what connectors give.
+func farPlaces(rt *runtime.Runtime, listen string) map[string]runtime.FarPlace {
 	client := &http.Client{Timeout: 5 * time.Minute} // a question about a Pod waits up to 4 for news
 	hub := ""
 	if runFlagHubURL != "" {
@@ -44,7 +55,9 @@ func runElsewhere(rt *runtime.Runtime, stateDir, listen string) (*line.Host, *hu
 	for _, p := range register.Current().Places {
 		far := runtime.FarPlace{Image: withTag(p.Image, Version), Stranger: p.Trust == "stranger"}
 		switch p.ID {
-		case "kubernetes":
+		case register.Here:
+			continue
+		case register.OnKubernetes:
 			far.Door = os.Getenv("CHEPHERD_LINE_URL")
 			far.Brought = far.Door != ""
 			if far.Deaf = hearsNobody(far.Door, listen); far.Deaf != "" {
@@ -54,27 +67,33 @@ func runElsewhere(rt *runtime.Runtime, stateDir, listen string) (*line.Host, *hu
 				far.SignIns, far.Apart = signInsThere(os.Getenv("CHEPHERD_PODS_SIGN_INS"))
 			}
 			far.Place = &places.Kubernetes{Address: os.Getenv("CHEPHERD_PODS_URL"), TokenFile: os.Getenv("CHEPHERD_PODS_TOKEN_FILE"), Client: client}
-		case "iogrid":
-			levels := make([]places.Level, len(p.Levels))
-			for i, l := range p.Levels {
-				levels[i] = places.Level(l)
-			}
-			far.Door = hub
-			far.Place = &places.IoGrid{
-				Address: p.Address, Key: func() string { return rt.KeyOf(p.Account) }, USD: p.PerHour,
-				Internet: p.Internet, Levels: levels, Client: client, Pause: 5 * time.Second,
-			}
 		default:
-			continue
+			far.Door = hub
+			far.Place = placeOf(rt, p)
 		}
 		all[p.ID] = far
 	}
-	var room *hubRoom
-	if hub != "" && callsOverHub() { // it hears from the first container on who may come in
-		room = newHubRoom(rooms.Room{Hub: runFlagHubURL, Key: key, Home: runFlagOrgID}, host)
+	return all
+}
+
+// placeOf is a place of a connector, or one that the installation itself has in its register.
+func placeOf(rt *runtime.Runtime, p register.Place) places.Place {
+	is := &places.Remote{Name: p.Name, Address: p.Address, Key: func() string { return rt.KeyOf(p.Account) }}
+	at, err := connectors.Here.PlaceOf(p.ID, p.Address)
+	if err == nil {
+		remote, speaks := at.Place.(*places.Remote)
+		if !speaks { // the interface of a cluster
+			return at.Place
+		}
+		is = remote
+	} else if !errors.Is(err, connectors.ErrNoPlace) { // its connector does not go there with its account
+		is.Key = nil
 	}
-	rt.RunElsewhere(host, all)
-	return host, room, nil
+	is.USD, is.Internet, is.Pause, is.Levels = p.PerHour, p.Internet, 5*time.Second, nil // as the register says it
+	for _, l := range p.Levels {
+		is.Levels = append(is.Levels, places.Level(l))
+	}
+	return is
 }
 
 var isRelease = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
@@ -93,7 +112,9 @@ func withTag(image, version string) string {
 // callsOverHub says whether a place is open whose containers reach this Agenity only over the
 // hub. Without one nobody has to listen there.
 func callsOverHub() bool {
-	return slices.ContainsFunc(register.Current().Places, func(p register.Place) bool { return p.ID == "iogrid" && p.Ready })
+	return slices.ContainsFunc(register.Current().Places, func(p register.Place) bool {
+		return p.ID != register.Here && p.ID != register.OnKubernetes && p.Ready
+	})
 }
 
 // lineKey is the key by which containers know this Agenity again. It is made once.

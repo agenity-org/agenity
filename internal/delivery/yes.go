@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 // The way for an honest change of the judge (docs/adr/0049): whoever pushed says why, and somebody who has
@@ -112,8 +114,9 @@ func (r *Rounds) Asks(id string, a Ask) error {
 		return nil
 	}
 	m := message{Event: "checks.asked", Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch}
-	return r.Agents.Tell(a.Of, fmt.Sprintf("%s asks you for a yes or a no. What %s pushed on %s changes what says whether the work is good:\n%s\nWhy: %s\nYou have not written it, so your word counts. Look at the change (git fetch, then git diff origin/HEAD...origin/%s). Say yes only when the project is checked as well as before, or when what was checked is gone for good. "+
-		"Then call agenity.change_checks with branch %q, yes (true or false) and said (one sentence why).\n%s", a.By, job.Agent, job.Branch, Listed(job.Changes), plain(a.Why), job.Branch, job.Branch, m))
+	return r.Agents.Tell(a.Of, fmt.Sprint(r.Texts.Of(job.Repo, texts.Judge, map[string]string{
+		"who": a.By, "agent": job.Agent, "branch": job.Branch, "changes": Listed(job.Changes), "why": plain(a.Why),
+	}), "\n", m))
 }
 
 // askedLocked is the question that waits already and that is about all changes of this round too.

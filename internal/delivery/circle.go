@@ -13,19 +13,16 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
-// A ticket does not go round in circles (docs/adr/0070). After the third red round in a row it stands still: what is pushed for it
-// waits, and nobody hears of it, until somebody has decided how it goes on. Each word that lets it go on gives two more rounds, and
-// after the first one the next word is the person's.
+// A ticket does not go round in circles (docs/adr/0070). After some red rounds in a row (limits.RedChecks) it stands still: what is pushed
+// for it waits, and nobody hears of it, until somebody has decided how it goes on. Each word that lets it go on gives a few more
+// (limits.MoreChecks), and after the first one the next word is the person's.
 //
 // Patterns: a circuit breaker for each ticket, which only a word closes again; its state lies with the rounds on the disk.
 
-const (
-	mostReds = 3
-	moreReds = 2
-	forgets  = 60 * 24 * time.Hour // so long after its last red round nobody counts on
-)
+const forgets = 60 * 24 * time.Hour // so long after its last red round nobody counts on
 
 // thePerson is how the one who has set Agenity up is called where somebody says a word.
 const thePerson = "the person"
@@ -39,7 +36,7 @@ const (
 // circle is a ticket whose rounds are red one after the other. A branch that names no ticket is one of its own.
 type circle struct {
 	Reds   int        `json:"reds"`
-	Most   int        `json:"most"`             // with so many it stands still
+	Most   int        `json:"most,omitempty"`   // with so many it stands still again, since somebody has let it go on
 	First  []RedRound `json:"first"`            // the last ones, the newest last
 	At     time.Time  `json:"at"`               // the last one was over
 	Since  *time.Time `json:"since,omitempty"`  // it stands still
@@ -76,6 +73,7 @@ type Halted struct {
 	First  []RedRound // the last ones, the newest last
 	Went   []Word
 	Person bool // nobody else lets it go on
+	More   int  // so many more it gets when somebody does
 }
 
 // Desk lies before the person.
@@ -84,6 +82,9 @@ type Desk interface {
 	Stops(Halted)
 	// Goes takes that question back, and says why nobody has to answer it any more.
 	Goes(repo, of, why string)
+	// Shuts says that nothing new begins at a place, and asks nothing that has to be answered. Opens takes that back. See shut.go.
+	Shuts(Shut)
+	Opens(repo, place, why string)
 }
 
 // of is what the red rounds are counted by: the ticket, whatever the branch, and else the branch.
@@ -121,12 +122,9 @@ func (c *circle) notChecked(of string) string {
 func (r *Rounds) countsLocked(one *Round, now time.Time) {
 	p := r.projectLocked(one.Repo)
 	if one.State == Green {
-		for _, n := range one.Tickets {
-			if of := strconv.Itoa(n); p.Circles[of] != nil && p.Circles[of].Since == nil {
-				delete(p.Circles, of)
-			}
+		if is := p.Reads[one.Branch]; is == nil || !is.givenBack() { // else it counts on until the second reader has nothing against it
+			p.goodLocked(*one)
 		}
-		delete(p.Circles, one.of()) // also one that stands still: this one had begun before, and it is good
 		return
 	}
 	if one.State != Red || one.ForStep {
@@ -134,7 +132,7 @@ func (r *Rounds) countsLocked(one *Round, now time.Time) {
 	}
 	c := p.Circles[one.of()]
 	if c == nil {
-		c = &circle{Most: mostReds}
+		c = &circle{}
 		if p.Circles == nil {
 			p.Circles = map[string]*circle{}
 		}
@@ -144,14 +142,28 @@ func (r *Rounds) countsLocked(one *Round, now time.Time) {
 	c.Reds++
 	c.At = now
 	c.First = append(c.First, RedRound{Agent: one.Agent, Branch: one.Branch, Commit: one.Commit, Step: one.Step, First: cmp.Or(one.First, one.Words)})
-	c.First = slices.Clone(c.First[max(len(c.First)-mostReds, 0):])
+	most := r.Limits.Of(one.Repo, limits.RedChecks) // as it holds now, also when it was another one at the first
+	c.First = slices.Clone(c.First[max(len(c.First)-most, 0):])
+	if len(c.Went) > 0 {
+		most = c.Most
+	}
 	one.Reds = c.Reds
 	switch {
 	case c.Since != nil:
 		one.Stop = stillStands
-	case c.Reds >= c.Most:
+	case c.Reds >= most:
 		one.Stop, c.Since, c.Person = stopsHere, &now, len(c.Went) > 0
 	}
+}
+
+// goodLocked ends the count of what was red. That of the round itself ends also when it stands still: this one had begun before, and it is good.
+func (p *project) goodLocked(one Round) {
+	for _, n := range one.Tickets {
+		if of := strconv.Itoa(n); p.Circles[of] != nil && p.Circles[of].Since == nil {
+			delete(p.Circles, of)
+		}
+	}
+	delete(p.Circles, one.of())
 }
 
 // haltedLocked is what others get to see of a circle, false when it goes round no more.
@@ -160,7 +172,7 @@ func (r *Rounds) haltedLocked(repo, of string) (is Halted, stands bool) {
 	if c == nil || c.Since == nil {
 		return is, false
 	}
-	is = Halted{Repo: repo, Of: of, Reds: c.Reds, First: slices.Clone(c.First), Went: slices.Clone(c.Went), Person: c.Person}
+	is = Halted{Repo: repo, Of: of, Reds: c.Reds, First: slices.Clone(c.First), Went: slices.Clone(c.Went), Person: c.Person, More: r.Limits.Of(repo, limits.MoreChecks)}
 	is.Ticket, _ = strconv.Atoi(of)
 	last := c.First[len(c.First)-1]
 	is.Agent, is.Branch = last.Agent, last.Branch
@@ -288,7 +300,7 @@ func (r *Rounds) GoesOn(ctx context.Context, repo, of, by string, person bool, w
 	}
 	was, word := *c, Word{By: by, Why: plain(why), At: time.Now()}
 	c.Went = append(slices.Clone(c.Went), word)
-	c.Most, c.Since, c.Person, c.Asked, c.Said = c.Reds+moreReds, nil, false, false, false
+	c.Most, c.Since, c.Person, c.Asked, c.Said = c.Reds+is.More, nil, false, false, false
 	if r.keepLocked() != nil {
 		*c = was
 		r.mu.Unlock()
@@ -301,7 +313,7 @@ func (r *Rounds) GoesOn(ctx context.Context, repo, of, by string, person bool, w
 		r.Desk.Goes(repo, of, by+" has let it go on.")
 	}
 	if is.Ticket > 0 {
-		r.comments(ctx, repo, is.Ticket, fmt.Sprintf("**Agenity: it goes on.** %s says: %s\n\nThat gives it %d more rounds.", code(by), word.Why, moreReds))
+		r.comments(ctx, repo, is.Ticket, fmt.Sprintf("**Agenity: it goes on.** %s says: %s\n\nThat gives it %s.", code(by), word.Why, is.more()))
 	}
 	agent, text := cmp.Or(to, is.Agent), toGoOn(is, word, waits)
 	err := r.Agents.Tell(agent, text)
@@ -333,10 +345,19 @@ func (r *Rounds) Stands(repo string) map[int]board.Held {
 			}
 		}
 	}
+	if p := r.kept.Projects[repo]; p != nil {
+		for place, is := range p.Shut {
+			for _, ticket := range is.Held {
+				one := held[ticket]
+				one.Place, one.Anew = place, is.Anew
+				held[ticket] = one
+			}
+		}
+	}
 	r.mu.Unlock()
 	for _, is := range all {
 		one := held[is.Ticket]
-		one.Reds = is.Reds
+		one.Reds, one.Place, one.Anew = is.Reds, "", 0 // somebody has begun with it all the same
 		if !is.Person {
 			one.By = r.Agents.Lead(is.Agent)
 		}
@@ -363,7 +384,11 @@ func (is Halted) message(event string) message {
 
 // toStopped is for the agent that pushed.
 func toStopped(job Round, is Halted, lead string) string {
-	text := fmt.Sprintf("The round of your push is red, and that makes %d in a row for %s. Stop here: change nothing more for it and push nothing, because what is pushed for it is not checked now. ", is.Reds, calledOf(is.Of))
+	what := "The round of your push is red"
+	if job.Step == stepRead {
+		what = "Your push was read a second time and given back (" + job.First + ")"
+	}
+	text := fmt.Sprintf("%s, and that makes %d in a row for %s. Stop here: change nothing more for it and push nothing, because what is pushed for it is not checked now. ", what, is.Reds, calledOf(is.Of))
 	switch {
 	case lead == "" || lead == job.Agent: // it decides nothing alone, and it can prepare something
 		text += "Nobody leads you, so the person decides how it goes on, and it lies in their Inbox. You hear it. " + is.listed() +
@@ -381,13 +406,28 @@ func toDecide(job Round, is Halted) string {
 	ways := fmt.Sprintf("\n- Cut it smaller: write the pieces with agenity.write_ticket, each with a branch of its own, and take this one away with dropped."+
 		"\n- Give it to another agent, or to one with another model (agenity.spawn): agenity.write_ticket with number %d and agent."+
 		"\n- Let %s go on: agenity.write_ticket with number %d and go_on, which says what is different now."+
-		"\nThe last two give it %d more rounds, and when they are red the person decides.", is.Ticket, job.Agent, is.Ticket, moreReds)
+		"\nThe last two give it %s, and when that is red the person decides.", is.Ticket, job.Agent, is.Ticket, is.more())
 	if is.Ticket == 0 {
 		ways = "\n- It names no ticket. Write one with agenity.write_ticket, cut so small that it can be done, and let it begin on a new branch with that number in the message of each commit." +
 			"\n- Or let it be."
 	}
-	return fmt.Sprintf("%d rounds in a row were red for %s. %s was told to stop, what is pushed for it is not checked now, and it waits for you. %s\nLook why it goes round in circles before you choose:%s You hear this once.\n%s",
-		is.Reds, calledOf(is.Of), job.Agent, is.listed(), ways, is.message("round.stopped"))
+	return fmt.Sprintf("%s red for %s. %s was told to stop, what is pushed for it is not checked now, and it waits for you. %s\nLook why it goes round in circles before you choose:%s You hear this once.\n%s",
+		inARow(is.Reds), calledOf(is.Of), job.Agent, is.listed(), ways, is.message("round.stopped"))
+}
+
+// inARow and more are numbers of rounds in a sentence.
+func inARow(n int) string {
+	if n == 1 {
+		return "1 round was"
+	}
+	return fmt.Sprintf("%d rounds in a row were", n)
+}
+
+func (is Halted) more() string {
+	if is.More == 1 {
+		return "1 more round"
+	}
+	return fmt.Sprintf("%d more rounds", is.More)
 }
 
 // toLeadAsWell is for the lead when the person decides.
@@ -398,7 +438,7 @@ func toLeadAsWell(job Round, is Halted) string {
 
 // toGoOn is for the agent with which it goes on.
 func toGoOn(is Halted, word Word, waits bool) string {
-	text := fmt.Sprintf("%s goes on. %s says: %s\nIt has %d more rounds, and stands still again when they are red. %d were red in a row, so do not try the same once more. %s", capital(calledOf(is.Of)), capital(word.By), word.Why, moreReds, is.Reds, is.listed())
+	text := fmt.Sprintf("%s goes on. %s says: %s\nIt has %s, and stands still again when that is red. %d were red in a row, so do not try the same once more. %s", capital(calledOf(is.Of)), capital(word.By), word.Why, is.more(), is.Reds, is.listed())
 	if waits {
 		text += "\nWhat was pushed meanwhile is checked now, by itself: push nothing for that, you hear what came out."
 	}

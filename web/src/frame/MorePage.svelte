@@ -11,7 +11,7 @@
   import OwnPages from './OwnPages.svelte';
   const f = w.frame;
   const WORK = $derived([['projects', 'project', f.projects], ...(project.all.length > 1 ? [['waits', 'reload', f.waits]] : [])]);
-  const ORGANIZATION = [['people', 'person', f.people], ['connectors', 'plug', f.connectors], ['places', 'cluster', f.places], ['rules', 'settings', f.rules], ['records', 'records', f.records]];
+  const ORGANIZATION = [['users', 'person', f.users], ['connectors', 'plug', f.connectors], ['places', 'cluster', f.places], ['rules', 'settings', f.rules], ['records', 'records', f.records]];
 </script>
 
 {#snippet list(of)}<ul>{#each of as [id, icon, name] (id)}<li><a href={to(id)}><Icon name={icon} size={22} /><span>{name}</span><Icon name="next" size={16} /></a></li>{/each}</ul>{/snippet}

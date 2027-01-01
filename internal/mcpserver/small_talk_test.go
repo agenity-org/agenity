@@ -30,14 +30,14 @@ func TestTwoAgentsDoNotThankEachOtherForEver(t *testing.T) {
 		{"glm", "qwen", "ok", true},
 	} {
 		now = now.Add(5 * time.Second)
-		if got := talk.stops(one.from, one.to, one.text, now); got != one.stops {
+		if got := talk.stops(one.from, one.to, one.text, now, mostShort); got != one.stops {
 			t.Errorf("%s to %s, %q: stopped is %v", one.from, one.to, one.text, got)
 		}
 	}
-	if talk.stops("glm", "qwen", "ok", now.Add(time.Hour)) {
+	if talk.stops("glm", "qwen", "ok", now.Add(time.Hour), mostShort) {
 		t.Error("an hour later it is still small talk")
 	}
-	if talk.stops("", "qwen", "ok", now) || talk.stops("", "qwen", "ok", now) || talk.stops("", "qwen", "ok", now) {
+	if talk.stops("", "qwen", "ok", now, mostShort) || talk.stops("", "qwen", "ok", now, mostShort) || talk.stops("", "qwen", "ok", now, mostShort) {
 		t.Error("a person may write what they like")
 	}
 }
@@ -49,7 +49,7 @@ func TestTwoAgentsDoNotAnswerEachOtherForEver(t *testing.T) {
 	now := time.Date(2026, 12, 31, 9, 33, 0, 0, time.UTC)
 	sends := func(from, to string) bool {
 		now = now.Add(10 * time.Second)
-		return !talk.goesInCircles(from, to, now)
+		return !talk.goesInCircles(from, to, now, asShipped)
 	}
 	for n := 1; n <= 9; n++ { // what Agenity answers does not come by here
 		if got := sends("lead", runtime.Itself); got != (n <= mostToItself) {

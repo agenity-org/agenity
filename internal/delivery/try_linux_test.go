@@ -32,6 +32,7 @@ type hand struct {
 	named map[string]string // another name than at first, by the ID
 	clone map[string]string // where another one than ben works
 	slow  time.Duration
+	went  []string // how each try went
 }
 
 func (h *hand) Known(agent string) string {
@@ -58,10 +59,11 @@ func (h *hand) Goes(id string) (string, string) {
 	return name, id
 }
 
-func (h *hand) Used(agent, _ string, took time.Duration) {
+func (h *hand) Used(agent string, _ int, took time.Duration, how string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.used[agent] += took
+	h.went = append(h.went, how)
 }
 
 func (h *hand) HandsIn(ctx context.Context, agent string, known []string, most int, out io.Writer) (is Handed, err error) {

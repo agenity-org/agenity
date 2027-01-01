@@ -30,7 +30,7 @@ func (r *Runtime) usedUpLocked(d *desired) *noMoney {
 	if no := r.spentLocked(d); no != nil && !r.getsMoreLocked(d) {
 		return no
 	}
-	return r.today.spent(source)
+	return r.today.spent(source, r.perDay(source))
 }
 
 // getsMoreLocked says whether the next call of d brings money without a yes, see planGoesOnLocked. The caller holds mu.
@@ -116,7 +116,7 @@ func (r *Runtime) goOnWithMoney(halted map[string]*Halt) {
 	r.mu.Lock()
 	tell := r.workHooks.Tell
 	for _, d := range r.desired {
-		if !d.owed || halted[d.id] != nil || d.paused || d.rests != nil || d.shift != nil || d.led != "" || d.state != stateRuns || r.sessions[r.byName[d.spec.Name]] == nil {
+		if !d.owed || halted[d.id] != nil || r.pausedLocked(d) || d.rests != nil || d.shift != nil || d.led != "" || d.state != stateRuns || r.sessions[r.byName[d.spec.Name]] == nil {
 			continue
 		}
 		d.owed = false

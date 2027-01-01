@@ -7,7 +7,6 @@ const when = (at) => {
 };
 
 export default {
-  title: 'Clusters',
   lede: 'A Kubernetes cluster of your own, in your building or anywhere else, can run the checks of your projects. It calls this Agenity: nobody opens a port there, and no key of it leaves it.',
   what: 'your clusters',
   notShown: 'Your clusters could not be shown',

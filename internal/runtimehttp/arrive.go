@@ -103,7 +103,7 @@ func (s *Server) loads(person, id string, texts bool) (*arrive.Arrival, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	a := &arrive.Arrival{}
+	a := &arrive.Arrival{Limits: s.rt.Limit}
 	if err := json.Unmarshal(b, a); err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func (s *Server) arrives(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a == nil {
-		a = &arrive.Arrival{Repo: repo, Key: rand.Text()}
+		a = &arrive.Arrival{Repo: repo, Key: rand.Text(), Limits: s.rt.Limit}
 	}
 	a.OpenTo(public)
 	a.Brings(files, left, time.Now().UTC())

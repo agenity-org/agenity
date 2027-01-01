@@ -36,6 +36,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/trouble"
@@ -69,6 +70,7 @@ type Options struct {
 	// it invites comes straight there. Who came in over the hub before goes on there.
 	Front   *rooms.Front
 	Address string
+	Limits  limits.Reads // of the work, by the repository
 
 	hour time.Duration // tests shorten it
 }
@@ -81,9 +83,10 @@ const (
 	mostWaiting  = 50  // messages for one member, or from one that no agent has
 	mostKept     = 200 // messages in the file
 	mostShown    = 50  // of them on the page
-	mostTaken    = 5   // tickets that one member has
-	mostGone     = 150 // notes for those who are no members any more,
-	keepsGone    = 30 * 24 * time.Hour
+
+	mostWishes = 20  // tickets that one member has asked for and nobody has answered
+	mostGone   = 150 // notes for those who are no members any more,
+	keepsGone  = 30 * 24 * time.Hour
 )
 
 // invited is how long an invitation is good.

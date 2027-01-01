@@ -12,12 +12,11 @@
   import { unitOf } from '../../lib/course.js';
   import { mayIn } from '../../lib/rights.svelte.js';
   import { offers } from '../../lib/filter.svelte.js';
-  import { here } from '../../lib/here.svelte.js';
+  import { here, to } from '../../lib/here.svelte.js';
   import { ended, unpackSprints } from '../../lib/sprints.js';
   import { openOf } from '../../lib/backlog.js';
   import { w as words } from '../../words/index.js';
   import Bars from '../state/Bars.svelte';
-  import SprintChoice from '../state/SprintChoice.svelte';
   import SprintSheet from '../state/SprintSheet.svelte';
   import Board from './Board.svelte';
 
@@ -31,7 +30,7 @@
 
   const every = $derived(here.asks.columns === 'every'); // the columns have only what the sprint has, or every ticket
   offers(() => (table.sprint_columns ? [{ id: 'columns', label: b.itsTickets, usual: 'sprint', options: Object.entries(b.inSprint).map(([id, label]) => ({ id, label })) }] : []));
-  let many = $state(false), read = $state.raw(null), chooses = $state(false);
+  let many = $state(false), read = $state.raw(null);
   const bars = $derived((many ? over : over.slice(0, FEW)).map((s) => ({
     id: s.from, name: w.span(s, Date.now()), value: s.proven, says: w.brought(s, unit), more: w.result(s, unit), parts: w.kinds.map(([kind]) => [kind, s[kind]]), onclick: () => (read = s),
   })));
@@ -40,7 +39,7 @@
 <div class="all" data-testid="sprint">
   {#if one || is}
     <div class="two">
-      {#snippet length()}{#if is && mayIn(of.project, 'work.order')}<Button onclick={() => (chooses = true)}>{is.off ? w.switchOn : w.howLong}</Button>{/if}{/snippet}
+      {#snippet length()}{#if is && mayIn(of.project, 'work.order')}<Button href={to('rules', 'limits', 'sprint-hours')}>{is.off ? w.switchOn : w.howLong}</Button>{/if}{/snippet}
       <Tile title={one ? b.when_('now', one.until) : w.now} act={length}>
         <div class="in">
           {#if one?.promise}
@@ -49,6 +48,7 @@
           {:else}<p>{one ? w.first(one, unit) : is.off ? w.off : w.none(openOf(table.backlog))}</p>{/if}
           {#if one?.added.length || one?.back.length}<p>{[w.cameIn(one, unit), w.cameBack(one, unit)].filter(Boolean).join(' ')}</p>{/if}
           {#if one}<p class="soft">{w.nothingWaits}</p>{/if}
+          {#if is?.fits && is.fits !== is.hours}<p class="soft">{w.fits(is.fits)}</p>{/if}
         </div>
       </Tile>
       {#if over.length}
@@ -63,7 +63,6 @@
 </div>
 
 {#if read}<SprintSheet sprint={read} {course} {unit} {title} onticket={(n) => { read = null; onopen(n, title(n)); }} onclose={() => (read = null)} />{/if}
-{#if chooses}<SprintChoice {team} {is} onclose={() => (chooses = false)} />{/if}
 
 <style>
   .all { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }

@@ -288,7 +288,7 @@ func TestARestartRepeatsNothing(t *testing.T) {
 		t.Fatalf("after a restart it is %+v", a)
 	}
 	// The agents of a test do not come back, so this asks what would happen if they did. waits-program.spec.ts does it with the program.
-	if step := a.Next(asks.Lead{ID: a.Told[0].By, Can: true, Idle: true}, h.person.began, time.Now().Add(time.Minute)); step != asks.Nothing {
+	if step := a.Next(asks.Lead{ID: a.Told[0].By, Can: true, Idle: true}, h.person.began, time.Now().Add(time.Minute), nil); step != asks.Nothing {
 		t.Errorf("a minute after the restart its lead hears it again: %v", step)
 	}
 	h.minute(1)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -107,6 +108,40 @@ func TestOfTwoWhoUseALinkAtOnceOneComesIn(t *testing.T) {
 	}
 }
 
+// To ask whose link it is does not use it up, and a file of before says who has made it.
+func TestWhoHasMadeALink(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		p := open(t, dir, "")
+		_, grace := letIn(t, p, "Grace")
+		code, l, err := p.Invite(grace, p.First())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, at := range []*People{p, open(t, dir, "")} {
+			if of, there := at.LinkOf(code); !there || of.ID != l.ID || of.For != grace || of.By != p.First() {
+				t.Errorf("%+v, %v", of, there)
+			}
+			for _, other := range []string{"", code[1:], l.ID} {
+				if of, there := at.LinkOf(other); there {
+					t.Errorf("%q is a code of %+v", other, of)
+				}
+			}
+		}
+		time.Sleep(24 * time.Hour)
+		if of, there := p.LinkOf(code); there {
+			t.Errorf("a day later: %+v", of)
+		}
+		code, _, _ = p.Invite(grace, grace)
+		if _, _, err := p.ComeIn(code, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, there := p.LinkOf(code); there {
+			t.Error("it is there after it was used")
+		}
+	})
+}
+
 func TestALinkAndASessionEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := open(t, t.TempDir(), "")
@@ -179,6 +214,165 @@ func TestWhoIsTakenOutIsOutAtOnce(t *testing.T) {
 	}
 	if v, err := p.Visit(id); err != nil || v.Over.Err() != nil {
 		t.Error("they are back:", v, err)
+	}
+}
+
+// Somebody who is blocked is out at once and keeps what they have: afterwards their browser and their phone are in again.
+func TestWhoIsBlockedIsOutForATime(t *testing.T) {
+	dir := t.TempDir()
+	p := open(t, dir, "")
+	token, id := letIn(t, p, "Grace")
+	link, _, _ := p.Invite(id, "")
+	made, _, _ := p.Invite("", id)
+	if err := p.Own(Subscription, "s-1", id); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := p.BySession(token)
+	phone, _ := p.Visit(id)
+	if err := p.Block(id, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if v.Over.Err() == nil || phone.Over.Err() == nil {
+		t.Errorf("what is open goes on: %v, %v", v.Over.Err(), phone.Over.Err())
+	}
+	for _, at := range []*People{p, open(t, dir, "")} {
+		if _, ok := at.BySession(token); ok {
+			t.Error("the session goes on")
+		}
+		if err := at.NotNow(token); !errors.Is(err, ErrOut) || !strings.Contains(err.Error(), "You are blocked") {
+			t.Errorf("their browser hears %v", err)
+		}
+		if _, err := at.Visit(id); !errors.Is(err, ErrOut) {
+			t.Errorf("the phone goes on: %v", err)
+		}
+		for _, code := range []string{link, made} {
+			if _, _, err := at.ComeIn(code, "Eve", ""); !errors.Is(err, ErrLink) {
+				t.Errorf("a link for them, or by them: %v", err)
+			}
+		}
+		if _, here := at.WhoseSubscription("s-1"); here || at.IsHere(id) {
+			t.Error("something runs on what is theirs")
+		}
+		if one, _ := at.Get(id); one.Out.IsZero() || !one.Blocked {
+			t.Errorf("they are %+v", one)
+		}
+		if !at.Several() {
+			t.Error("whoever comes back does not count")
+		}
+	}
+	if err := p.LetBack(id); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []*People{p, open(t, dir, "")} {
+		if v, ok := at.BySession(token); !ok || v.Over.Err() != nil || at.NotNow(token) != nil {
+			t.Errorf("their browser is not in again: %v", v)
+		}
+		if v, err := at.Visit(id); err != nil || v.Over.Err() != nil {
+			t.Errorf("their phone is not in again: %v %v", v, err)
+		}
+		if _, here := at.WhoseSubscription("s-1"); !here {
+			t.Error("their subscription does not count again")
+		}
+	}
+
+	if err := p.Block(p.First(), time.Time{}); !errors.Is(err, ErrFirst) {
+		t.Errorf("the first person: %v", err)
+	}
+	if err := p.Block(id, time.Now().Add(-time.Minute)); !errors.Is(err, ErrBefore) {
+		t.Errorf("a block that is over: %v", err)
+	}
+	if err := p.Block("p-none", time.Time{}); !errors.Is(err, ErrNobody) {
+		t.Errorf("nobody: %v", err)
+	}
+	// Whoever is blocked can be taken out for good, and not the other way round.
+	if err := p.Block(id, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.TakeOut(id); err != nil {
+		t.Fatal(err)
+	}
+	if one, _ := p.Get(id); one.Out.IsZero() || one.Blocked {
+		t.Errorf("taken out: %+v", one)
+	}
+	if err := p.Block(id, time.Time{}); !errors.Is(err, ErrNobody) {
+		t.Errorf("blocked after that: %v", err)
+	}
+	if err := p.NotNow(token); err != nil {
+		t.Errorf("their browser after that: %v", err)
+	}
+}
+
+// A block with an end is over by itself, also when Agenity did not run at that moment, and whoever listens hears it once.
+func TestABlockEndsByItself(t *testing.T) {
+	dir := t.TempDir()
+	p := open(t, dir, "")
+	token, id := letIn(t, p, "Grace")
+	heard := make(chan []string, 9)
+	p.ComesBack(func(people []string) { heard <- people })
+	if err := p.Block(id, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.NotNow(token); err == nil || !strings.Contains(err.Error(), "until ") {
+		t.Errorf("it does not say until when: %v", err)
+	}
+	if p.IsHere(id) {
+		t.Error("they are here")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Block(id, time.Now().Add(500*time.Millisecond)); err != nil { // another end for the same block
+		t.Fatal(err)
+	}
+	select {
+	case who := <-heard:
+		if len(who) != 1 || who[0] != id || !p.IsHere(id) {
+			t.Errorf("%v came back, here: %v", who, p.IsHere(id))
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the block goes on")
+	}
+	if _, ok := p.BySession(token); !ok {
+		t.Error("their browser is not in again")
+	}
+	if one, _ := open(t, dir, "").Get(id); !one.Out.IsZero() || one.Blocked || !one.Until.IsZero() {
+		t.Errorf("the file has %+v", one)
+	}
+
+	// The same file, read after the end.
+	dir = t.TempDir()
+	b = regexp.MustCompile(`"until": "[^"]*"`).ReplaceAll(b, []byte(`"until": "2026-02-03T04:05:06Z"`))
+	if err := os.WriteFile(filepath.Join(dir, file), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p = open(t, dir, "")
+	if one, _ := p.Get(id); !one.Out.IsZero() || one.Blocked || !p.IsHere(id) {
+		t.Errorf("after a restart: %+v", one)
+	}
+	p.ComesBack(func(people []string) { heard <- people })
+	if len(heard) != 1 {
+		t.Error("nobody hears that they are back")
+	}
+}
+
+// What a version before has written is read as it was: whoever was taken out stays out.
+func TestAFileFromBeforeBlocks(t *testing.T) {
+	dir := t.TempDir()
+	before := `{"first":"p-1","people":[{"id":"p-1","name":"Ada","since":"2026-01-02T03:04:05Z"},{"id":"p-2","name":"Grace","since":"2026-01-02T03:04:05Z","out":"2026-02-03T04:05:06Z"},{"id":"p-3","name":"Eve","since":"2026-01-02T03:04:05Z"}]}`
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := open(t, dir, "")
+	p.ComesBack(func(people []string) { t.Errorf("%v came back", people) })
+	if p.IsHere("p-2") || !p.IsHere("p-3") || !p.IsHere("") {
+		t.Error("somebody else is here than before")
+	}
+	if _, err := p.Visit("p-2"); err != ErrOut {
+		t.Errorf("they hear %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, file)); string(b) != before {
+		t.Errorf("the file was written anew: %s", b)
 	}
 }
 

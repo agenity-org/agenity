@@ -219,7 +219,7 @@ func TestAgenityItselfWithoutASubscription(t *testing.T) {
 			}
 			r := p.daemon()
 			loop(t, r)
-			if err := r.ChangeSetup(nil, nil, &c.finished, nil, nil); err != nil {
+			if err := r.ChangeSetup(nil, nil, &c.finished); err != nil {
 				t.Fatal(err)
 			}
 			r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
@@ -249,7 +249,7 @@ func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
 	r := newPlace(t).daemon()
 	loop(t, r)
 	finished := true
-	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	refuse, asked := map[string]bool{"big": true}, make(chan string, 9)

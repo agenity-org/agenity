@@ -179,6 +179,7 @@
   {
    "id": "anthropic",
    "name": "Anthropic API",
+   "about": "The maker of Claude: your subscription, or models that cost per use.",
    "account": "anthropic-api",
    "offers": {
     "anthropic-messages": "https://api.anthropic.com"
@@ -230,6 +231,7 @@
   {
    "id": "cerebras",
    "name": "Cerebras",
+   "about": "Open models that answer very fast and cost per use.",
    "account": "cerebras-api",
    "offers": {
     "openai-chat": "https://api.cerebras.ai/v1"
@@ -284,6 +286,7 @@
   {
    "id": "claude",
    "name": "Claude subscription",
+   "about": "The maker of Claude: your subscription, or models that cost per use.",
    "account": "claude-oauth",
    "offers": {
     "own": ""
@@ -332,6 +335,7 @@
   {
    "id": "copilot-login",
    "name": "GitHub Copilot sign-in",
+   "about": "Repositories, tickets and pull requests, and the models of Copilot.",
    "account": "copilot-oauth",
    "offers": {
     "own": ""
@@ -344,6 +348,7 @@
   {
    "id": "copilot-token",
    "name": "GitHub token with the account permission \"Copilot Requests\"",
+   "about": "Repositories, tickets and pull requests, and the models of Copilot.",
    "account": "github-pat",
    "offers": {
     "own": ""
@@ -356,6 +361,7 @@
   {
    "id": "dashscope",
    "name": "Alibaba DashScope (Qwen)",
+   "about": "The models of Alibaba: their own sign-in, or models that cost per use.",
    "account": "dashscope-api",
    "offers": {
     "openai-chat": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
@@ -379,6 +385,7 @@
   {
    "id": "deepseek",
    "name": "DeepSeek",
+   "about": "Strong models that cost little per use.",
    "account": "deepseek-api",
    "offers": {
     "anthropic-messages": "https://api.deepseek.com/anthropic",
@@ -486,6 +493,7 @@
   {
    "id": "google",
    "name": "Google Gemini API",
+   "about": "The maker of Gemini: its own sign-in, or models that cost per use.",
    "account": "google-api",
    "offers": {
     "gemini": "https://generativelanguage.googleapis.com"
@@ -509,6 +517,7 @@
   {
    "id": "google-login",
    "name": "Google sign-in (Gemini CLI)",
+   "about": "The maker of Gemini: its own sign-in, or models that cost per use.",
    "account": "gemini-oauth",
    "offers": {
     "own": ""
@@ -520,6 +529,7 @@
   {
    "id": "groq",
    "name": "Groq",
+   "about": "Open models that answer very fast and cost per use.",
    "account": "groq-api",
    "offers": {
     "openai-chat": "https://api.groq.com/openai/v1"
@@ -571,6 +581,7 @@
   {
    "id": "openai",
    "name": "OpenAI API",
+   "about": "The maker of ChatGPT: your subscription, or models that cost per use.",
    "account": "openai-api",
    "offers": {
     "openai-chat": "https://api.openai.com/v1"
@@ -589,6 +600,7 @@
   {
    "id": "openrouter",
    "name": "OpenRouter",
+   "about": "Models of many makers with one account. They cost per use.",
    "account": "openrouter",
    "offers": {
     "openai-chat": "https://openrouter.ai/api/v1"
@@ -601,6 +613,7 @@
   {
    "id": "qwen-login",
    "name": "Qwen sign-in",
+   "about": "The models of Alibaba: their own sign-in, or models that cost per use.",
    "account": "qwen-oauth",
    "offers": {
     "own": ""

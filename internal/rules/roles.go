@@ -25,11 +25,14 @@ const (
 
 // The fields of a role. Only a role of a person has Kind, and Removed has who took over, or Nobody.
 const (
-	RoleName = "name"
-	RoleWhat = "what" // what it answers for, in one line
-	RoleText = "text" // what an agent with it reads
-	RoleKind = "kind"
-	Removed  = "removed"
+	RoleName  = "name"
+	RoleWhat  = "what"  // what it answers for, in one line
+	RoleText  = "text"  // what an agent with it reads
+	RoleModel = "model" // what an agent with it thinks with: BySize, or a program and a model with a space between them
+	RoleKind  = "kind"
+	Removed   = "removed"
+
+	BySize = "size" // whoever starts the agent chooses, by the size of the ticket
 
 	Nobody    = "-"
 	AllSkills = "skills" // no field: what goes back when all skills do
@@ -54,6 +57,7 @@ type Setting struct {
 // RoleIn is a role as it holds in a layer, with what was changed there.
 type RoleIn struct {
 	roles.Role
+	Model  string             // see RoleModel
 	Own    bool               // a person has made it
 	Set    map[string]Setting // by the field
 	Skills map[string]Setting // by the skill
@@ -73,13 +77,13 @@ func (b *Book) rolesBelow(project string) []RoleIn {
 		return all
 	}
 	for _, one := range roles.Shipped() {
-		all = append(all, RoleIn{Role: one, Set: map[string]Setting{}, Skills: map[string]Setting{}})
+		all = append(all, RoleIn{Role: one, Model: BySize, Set: map[string]Setting{}, Skills: map[string]Setting{}})
 	}
 	var own []RoleIn
 	for key, rule := range b.own(InRoles, "") {
 		id, field, _ := strings.Cut(key, "/")
 		if field == RoleKind {
-			own = append(own, RoleIn{Own: true, Set: map[string]Setting{}, Skills: map[string]Setting{}, Role: roles.Role{
+			own = append(own, RoleIn{Own: true, Model: BySize, Set: map[string]Setting{}, Skills: map[string]Setting{}, Role: roles.Role{
 				ID: id, Source: id, Icon: "Sparkles", Category: rule.Value, SortOrder: 1000, DefaultSkills: []string{}, CreatedAt: rule.At, UpdatedAt: rule.At,
 			}})
 		}
@@ -97,7 +101,7 @@ func (b *Book) RolesIn(project string) []RoleIn {
 	fields, skills := b.own(InRoles, project), b.own(InSkills, project)
 	for i := range all {
 		r := &all[i]
-		for field, at := range map[string]*string{RoleName: &r.Name, RoleWhat: &r.Description, RoleText: &r.PrimaryPrompt} {
+		for field, at := range map[string]*string{RoleName: &r.Name, RoleWhat: &r.Description, RoleText: &r.PrimaryPrompt, RoleModel: &r.Model} {
 			if rule, set := fields[inRole(r.ID, field)]; set {
 				r.Set[field] = Setting{Is: rule.Value, Base: *at, Rule: rule}
 				*at, r.UpdatedAt = rule.Value, rule.At
@@ -109,10 +113,11 @@ func (b *Book) RolesIn(project string) []RoleIn {
 			}
 		}
 	}
+	away := b.skillsGone()
 	for key, rule := range skills {
 		role, skill, _ := strings.Cut(key, "/")
 		i := slices.IndexFunc(all, func(r RoleIn) bool { return r.ID == role })
-		if i < 0 {
+		if i < 0 || away[skill] {
 			continue
 		}
 		r := &all[i]
@@ -142,6 +147,19 @@ func (b *Book) Library(project string) (all []roles.Role) {
 		}
 	}
 	return all
+}
+
+// RunsOn is what a person has chosen for the first of these roles that has a choice, in a project: the role, the program and the
+// model. All of it is "" when whoever starts the agent chooses.
+func (b *Book) RunsOn(project string, ids []string) (role, program, model string) {
+	all := b.RolesIn(project)
+	for _, id := range b.Carried(ids) {
+		if i := slices.IndexFunc(all, func(r RoleIn) bool { return r.ID == id && r.Gone == nil && r.Model != BySize }); i >= 0 {
+			program, model, _ = strings.Cut(all[i].Model, " ")
+			return id, program, model
+		}
+	}
+	return "", "", ""
 }
 
 // heirs are the roles that were removed, each with who has its work now: a role that there is, or "" for nobody.
@@ -185,18 +203,22 @@ func (b *Book) Carried(ids []string) []string {
 // ARole is what a person writes of a role. What is nil stays as it is.
 type ARole struct {
 	Name, What, Text *string
+	Model            *string  // see RoleModel, "" is BySize
 	Skills           []string // all that come with it, nil as it is
 }
 
-// written checks what a person has written, for a role with this ID.
-func (b *Book) written(id string, a ARole, project string) (map[string]string, error) {
+// typed is what somebody has written into a field: how it is called in a sentence, how long it may be, and whether it is one line.
+type typed struct {
+	field, called string
+	is            *string
+	most          int
+	line          bool
+}
+
+// clean are the fields that somebody has written, without spaces that say nothing. A field that is nil is not in it.
+func clean(all []typed) (map[string]string, error) {
 	fields := map[string]string{}
-	for _, one := range []struct {
-		field, called string
-		is            *string
-		most          int
-		line          bool
-	}{{RoleName, "The name", a.Name, mostName, true}, {RoleWhat, "What it answers for", a.What, mostWhat, true}, {RoleText, "The text", a.Text, mostText, false}} {
+	for _, one := range all {
 		if one.is == nil {
 			continue
 		}
@@ -211,6 +233,20 @@ func (b *Book) written(id string, a ARole, project string) (map[string]string, e
 			return nil, Refusal(fmt.Sprintf("%s has %d characters, and %d is the most.", one.called, n, one.most))
 		}
 		fields[one.field] = value
+	}
+	return fields, nil
+}
+
+// written checks what a person has written, for a role with this ID.
+func (b *Book) written(id string, a ARole, project string) (map[string]string, error) {
+	fields, err := clean([]typed{
+		{RoleName, "The name", a.Name, mostName, true}, {RoleWhat, "What it answers for", a.What, mostWhat, true}, {RoleText, "The text", a.Text, mostText, false},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if a.Model != nil {
+		fields[RoleModel] = cmp.Or(strings.Join(strings.Fields(*a.Model), " "), BySize)
 	}
 	if name, has := fields[RoleName]; has {
 		if project != "" {
@@ -248,7 +284,7 @@ func (b *Book) ChangeRole(ctx context.Context, by, project, id string, a ARole) 
 	if err != nil {
 		return err
 	}
-	now := map[string]string{RoleName: r.Name, RoleWhat: r.Description, RoleText: r.PrimaryPrompt}
+	now := map[string]string{RoleName: r.Name, RoleWhat: r.Description, RoleText: r.PrimaryPrompt, RoleModel: r.Model}
 	c := b.changes(by, project)
 	shipped := shippedRole(id)
 	for field, value := range fields {
@@ -287,7 +323,7 @@ func (c *changes) skills(r RoleIn, want []string) {
 func shippedRole(id string) map[string]string {
 	for _, one := range roles.Shipped() {
 		if one.ID == id {
-			is := map[string]string{RoleName: one.Name, RoleWhat: one.Description, RoleText: one.PrimaryPrompt}
+			is := map[string]string{RoleName: one.Name, RoleWhat: one.Description, RoleText: one.PrimaryPrompt, RoleModel: BySize}
 			for _, skill := range one.DefaultSkills {
 				is[skill] = yes
 			}
@@ -329,7 +365,9 @@ func (b *Book) NewRole(ctx context.Context, by, from string, a ARole) (id string
 func (c *changes) role(id, kind string, fields map[string]string, skills []string) {
 	c.set(InRoles, inRole(id, RoleKind), kind, "", "")
 	for field, value := range fields {
-		c.set(InRoles, inRole(id, field), value, "", "")
+		if field != RoleModel || value != BySize {
+			c.set(InRoles, inRole(id, field), value, "", "")
+		}
 	}
 	c.skills(RoleIn{Role: roles.Role{ID: id}}, skills)
 }

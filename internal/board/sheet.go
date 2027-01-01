@@ -14,28 +14,41 @@ import (
 // Sheet is all that there is to say about one ticket: from the log what happened, and from its Git
 // server the words. What the server does not say now is missing, and Said says why.
 type Sheet struct {
-	Repo   string        `json:"repo"`
-	Server string        `json:"server"`
-	Card   Card          `json:"card"`
-	Epic   *Epic         `json:"epic,omitempty"` // that it belongs to
-	Epics  []EpicName    `json:"epics"`          // the open ones of the project, by their names: it can be put into each
-	Text   string        `json:"text,omitempty"` // without the line below
-	Proven string        `json:"proven_when,omitempty"`
-	Rule   string        `json:"rule"` // what a ticket of this type needs
-	Way    []ledger.Mark `json:"way"`
-	Steps  []string      `json:"steps"` // that a ticket of this project can go through, in their order
-	Hands  []ledger.Hand `json:"hands"`
-	Proofs []Proof       `json:"proofs"` // the newest first
-	Asked  *Ask          `json:"asked,omitempty"`
-	Counts string        `json:"counts,omitempty"` // what happens when the person says that it works, where that is not all: see CountsOutside
-	Poker  *Poker        `json:"poker,omitempty"`  // how it got its size, nil when nobody has voted
-	Yours  bool          `json:"yours,omitempty"`  // its size is the word of the person
-	Pulls  []Pull        `json:"pulls"`
-	Waited int           `json:"waited,omitempty"`   // so many seconds for other projects, which are no work at it
-	Talk   []Remark      `json:"talk"`               // the comments, the oldest first, without those of the proofs and the cards
-	Older  int           `json:"older,omitempty"`    // so many older ones are only at the server
-	Said   string        `json:"error,omitempty"`    // why the words are not here
-	NoPull string        `json:"no_pulls,omitempty"` // why the pull requests are not
+	Repo   string           `json:"repo"`
+	Server string           `json:"server"`
+	Card   Card             `json:"card"`
+	Epic   *Epic            `json:"epic,omitempty"` // that it belongs to
+	Epics  []EpicName       `json:"epics"`          // the open ones of the project, by their names: it can be put into each
+	Text   string           `json:"text,omitempty"` // without the line below
+	Proven string           `json:"proven_when,omitempty"`
+	Rule   string           `json:"rule"` // what a ticket of this type needs
+	Way    []ledger.Mark    `json:"way"`
+	Looked []ledger.Measure `json:"looked,omitempty"` // what its last commit has that is not safe, see ledger.Looked
+	Out    *Out             `json:"out,omitempty"`    // the release that has it
+	Steps  []string         `json:"steps"`            // that a ticket of this project can go through, in their order
+	Hands  []ledger.Hand    `json:"hands"`
+	Proofs []Proof          `json:"proofs"` // the newest first
+	Asked  *Ask             `json:"asked,omitempty"`
+	Counts string           `json:"counts,omitempty"` // what happens when the person says that it works, where that is not all: see CountsOutside
+	Poker  *Poker           `json:"poker,omitempty"`  // how it got its size, nil when nobody has voted
+	Yours  bool             `json:"yours,omitempty"`  // its size is the word of the person
+	Pulls  []Pull           `json:"pulls"`
+	Again  *ledger.Anew     `json:"again,omitempty"`    // for the so manieth time it is done, and what that has cost. nil while nobody has begun
+	Waited int              `json:"waited,omitempty"`   // so many seconds for other projects, which are no work at it
+	Talk   []Remark         `json:"talk"`               // the comments, the oldest first, without those of the proofs and the cards
+	Older  int              `json:"older,omitempty"`    // so many older ones are only at the server
+	Said   string           `json:"error,omitempty"`    // why the words are not here
+	NoPull string           `json:"no_pulls,omitempty"` // why the pull requests are not
+}
+
+// Out is a release that has the ticket.
+type Out struct {
+	How    string    `json:"how"`            // ledger.ByStep or ledger.ByTag
+	Run    string    `json:"run,omitempty"`  // of the step, or the name of the tag
+	Step   string    `json:"step,omitempty"` // its name, and its place, where somebody still knows them
+	Place  string    `json:"place,omitempty"`
+	Commit string    `json:"commit,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // Proof is what somebody saw who has looked.
@@ -146,8 +159,19 @@ func (s *Scribe) Sheet(ctx context.Context, repo string, number int) (Sheet, err
 	sheet.Epic, sheet.Epics = issue.Epic, k.openEpics()
 	sheet.Text, sheet.Proven, sheet.Rule = WithProvenWhen(issue.Text, ""), issue.Proven, ledger.RuleOf(is.Type).Says
 	sheet.Way, sheet.Steps = append(sheet.Way, ledger.Marks(log, number)...), ledger.Steps(log)
+	sheet.Card.Passed = ledger.Behind(sheet.Way)
+	sheet.Looked = ledger.Looked(log, number)
+	if e, out := ledger.OutWith(log, number); out {
+		sheet.Out = &Out{How: e.Data.How, Run: e.Data.Run, Commit: e.Data.Commit, At: e.At}
+	}
 	sheet.Hands = append(sheet.Hands, ledger.Hands(log, number)...)
 	sheet.Waited = int(ledger.Waited(log, number, time.Now()).Truncate(time.Minute) / time.Second) // the same answer for a minute
+	k.book.Lock()
+	if state := k.fold(time.Now()); state.Tickets[number].Started {
+		again := state.AnewOf(number, time.Now())
+		sheet.Again = &again
+	}
+	k.book.Unlock()
 	for i, err := range refused {
 		if err != nil {
 			sheet.NoPull = err.Error()

@@ -23,6 +23,37 @@ type Pull struct {
 	Comments     []string
 
 	Opened, Ended time.Time // with a Clock
+
+	Reviews  []Review
+	Reviewed time.Time // the last time
+	Looked   int       // so often somebody wanted to see them
+}
+
+// Review is what somebody has said about a pull request.
+type Review struct {
+	By, State, Text, Commit string
+	Stranger                bool // who may not write there
+	At                      time.Time
+}
+
+// Review says it, about the newest commit. State is as the server of this kind calls it.
+func (h *Host) Review(number int, by, state, text string, stranger bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.pulls {
+		if p.Number == number {
+			p.Reviewed = time.Now()
+			p.Reviews = append(p.Reviews, Review{by, state, text, p.Commit, stranger, p.Reviewed})
+		}
+	}
+}
+
+func (r Review) json() map[string]any {
+	place := "COLLABORATOR"
+	if r.Stranger {
+		place = "NONE"
+	}
+	return map[string]any{"user": map[string]any{"login": r.By}, "state": r.State, "body": r.Text, "commit_id": r.Commit, "submitted_at": r.At.UTC().Format(time.RFC3339Nano), "author_association": place, "official": !r.Stranger}
 }
 
 // fork is a copy of the repository: its branches with the newest commit of each.
@@ -214,6 +245,9 @@ func (h *Host) pullJSON(p *Pull) map[string]any {
 	}
 	opened, merged := when(p.Opened, "2026-12-01T10:00:00Z"), any(nil)
 	updated := opened
+	if !p.Reviewed.IsZero() {
+		updated = p.Reviewed.UTC().Format(time.RFC3339Nano)
+	}
 	if p.Merged != "" {
 		updated = when(p.Ended, closedAt)
 		merged = updated
@@ -233,7 +267,7 @@ func (h *Host) pullJSON(p *Pull) map[string]any {
 		"user": map[string]any{"login": p.Owner}, "head": head, "base": map[string]any{"ref": p.Into}, "mergeable": !h.Clash}
 }
 
-var pullPath = regexp.MustCompile(`^/(?:pulls|merge_requests)(?:/(\d+))?(/merge|/notes)?$`)
+var pullPath = regexp.MustCompile(`^/(?:pulls|merge_requests)(?:/(\d+))?(/merge|/notes|/reviews)?$`)
 
 // answerPull answers what is about forks and pull requests, and says whether it did.
 // https://docs.github.com/en/rest/repos/forks, https://docs.github.com/en/rest/pulls/pulls,
@@ -316,6 +350,13 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 	switch {
 	case m[2] == "" && r.Method == http.MethodGet:
 		a.say(200, h.pullJSON(p))
+	case m[2] == "/reviews" && !post && h.Kind != "gitlab":
+		p.Looked++
+		all := []any{}
+		for _, one := range p.Reviews {
+			all = append(all, one.json())
+		}
+		a.say(200, page(r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
 	case m[2] == "/notes" && post:
 		p.Comments = append(p.Comments, text("body"))
 		a.say(201, map[string]any{"id": 1})

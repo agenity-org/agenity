@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -12,13 +13,15 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/lessons"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 const (
-	mostOnPage    = 5700 // characters of a page: its frame, see runtime.WorkHooks, needs the rest
-	leastOfTicket = 800  // of them for the text of the ticket, whatever else there is
+	frameOfPage   = 300 // characters of a page that its frame needs, see runtime.WorkHooks
+	leastOfTicket = 800 // for the text of the ticket, whatever else there is
 	mostNeeds     = 8
 	mostFiles     = 12
 )
@@ -27,6 +30,9 @@ const (
 // that it names, the rules of the project, and what others have learned about such work. back is why it came back. It is "" when nobody can read the
 // ticket now.
 func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back string) string {
+	if s.Rounds != nil && s.rt.ReadsNow(name, t) { // it gets the ticket with the change (docs/adr/0085)
+		return s.Rounds.HowToRead(t.Repo, t.Number) + "\n"
+	}
 	writes := s.writesTest(name, t) // and somebody else builds it (docs/adr/0072)
 	issue, now := board.Issue{}, false
 	if b, err := board.OpenForAgent(s.rt.StateDir(), t.Repo); err == nil {
@@ -72,11 +78,12 @@ func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back s
 		}
 		part("What others have learned here about such work (agenity.fetch gives the whole of one)", lines)
 	}
-	head := fmt.Sprintf("Your ticket is #%d “%s”, and this conversation is about that one alone. Begin with it now. Look at `git status` and `git log` first: a part of it may be there.\n", t.Number, cut(issue.Title, 200))
+	proven := ""
 	if issue.Proven != "" {
-		head += "\n**Proven when:** " + issue.Proven + "\n"
+		proven = "**Proven when:** " + issue.Proven
 	}
-	head += "\n" + runtime.HandIn(t.Number) + "\n"
+	head := fmt.Sprintf("Your ticket is #%d “%s”, and this conversation is about that one alone. ", t.Number, cut(issue.Title, 200)) +
+		s.rt.TextAt(t.Repo, texts.Builder, map[string]string{"number": strconv.Itoa(t.Number), "proven": proven}) + "\n"
 	if test, _ := s.testOf(t); test.Red() {
 		head += "\n" + test.ForBuilder(t.Number) + "\n"
 	}
@@ -90,7 +97,8 @@ func (s *Server) Page(ctx context.Context, name string, t runtime.Ticket, back s
 	} else if issue.Comments > 0 {
 		after = fmt.Sprintf("It has %d comments, and `agenity.ticket` shows the newest.\n", issue.Comments)
 	}
-	if room := max(mostOnPage-utf8.RuneCountInString(head+after+rest.String())-len(fromOthers)-60, leastOfTicket); text != "" {
+	most := s.rt.LimitAt(t.Repo, limits.FirstPage) - frameOfPage
+	if room := max(most-utf8.RuneCountInString(head+after+rest.String())-len(fromOthers)-60, leastOfTicket); text != "" {
 		if short := quoted(text); utf8.RuneCountInString(short) > room {
 			text = string([]rune(text)[:room*9/10]) + " …"
 			after = "That is not all of it. `agenity.ticket` has the rest, and its comments.\n"

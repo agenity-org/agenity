@@ -15,7 +15,7 @@
   import Sheet from '../../parts/Sheet.svelte';
   import { to } from '../../lib/here.svelte.js';
   import { say, w } from '../../words/index.js';
-  import { isAtWork, readAutomations, tells } from './team.svelte.js';
+  import { automations, isAtWork, readAutomations, tells } from './team.svelte.js';
   import { clockOf, shortly, startOf } from './times.js';
   let { of, onedit = () => {}, onclose = () => {} } = $props();
   const t = w.team, a = t.auto;
@@ -30,10 +30,10 @@
     busy = '';
   }
   const at = $derived(of?.runs?.find(isAtWork) ?? of?.runs?.find((r) => r.state === 'waits'));
-  const limits = $derived(of?.limits ?? {});
+  const limits = $derived(of?.limits ?? {}), agents = $derived(automations.choices?.agents ?? []); // those of a connector have a name that says enough
   const facts = $derived(!of ? [] : [
     [a.at, startOf(of)],
-    [a.on, of.on.agent ? [of.on.agent.name, of.on.agent.card].filter(Boolean).join(', ') : of.on.model || of.on.program || a.usual],
+    [a.on, of.on.agent ? [of.on.agent.name, !agents.some((x) => x.card === of.on.agent.card) && of.on.agent.card].filter(Boolean).join(', ') : of.on.model || of.on.program || a.usual],
     [a.owner, of.mine ? t.one.you : of.owner_name],
     [a.next, of.active && of.next ? clockOf(of.next) : ''],
     [a.lets, of.may?.length ? of.may.map((m) => t.make.mays[m] ?? m).join(', ') : a.onlyLog],

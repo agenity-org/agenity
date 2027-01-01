@@ -109,7 +109,7 @@ test('who may not change it reads it', async ({ page }) => {
   api.of.rules.may = false;
   await open(page);
   await expect(table(page).getByRole('row', { name: /^Merge it/ })).toContainText('Merge it, Tech Lead: Does it and has the last word');
-  await expect(table(page).getByRole('button')).toHaveCount(0);
+  await expect(table(page).getByRole('button'), 'nothing but what is read a second time, to look at').toHaveText([/^Read it a second time/]);
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const theme of ['light', 'dark']) test(`it fits and can be read, ${width} wide, ${theme}`, async ({ page }, info) => {

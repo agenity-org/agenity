@@ -41,7 +41,14 @@ type Rounds interface {
 	Found(repo string) (checks.Found, bool)
 	// Stands are the tickets that stand still after red rounds, and GoesOn is the word that lets one go on (docs/adr/0070).
 	Stands(repo string) map[int]board.Held
+	// Shut are the places where nothing new begins (docs/adr/0081).
+	Shut(repo string) []checks.Shut
 	GoesOn(ctx context.Context, repo, of, by string, person bool, why, to string) error
+	// SecondReads are the changes of a repository that are read a second time, and what persons have said about that, by the ticket (docs/adr/0085).
+	SecondReads(repo string) (now map[int]checks.Reading, words map[int]checks.Need)
+	// NeedsReader and HasRead are what a person says there.
+	NeedsReader(ctx context.Context, repo string, ticket int, by string, need *bool) error
+	HasRead(ctx context.Context, repo string, ticket int, branch string, who checks.Reader, commit string, passed bool, points []checks.Point) (string, error)
 }
 
 // standsStill says it at a card, while somebody still wants the ticket built.
@@ -52,7 +59,12 @@ func (s *Server) standsStill(repo string, cards ...*board.Card) {
 	held := s.Rounds.Stands(runtime.RepoAddress(repo))
 	for _, c := range cards {
 		if is, stands := held[c.Number]; stands && c.Column != ledger.Proven && c.Column != ledger.Parked {
-			c.Held = &is
+			if is.Place != "" && c.Column != ledger.Wishes && c.Column != ledger.Ready { // the person has let it begin all the same
+				is.Place, is.Anew = "", 0
+			}
+			if is != (board.Held{}) {
+				c.Held = &is
+			}
 		}
 	}
 }

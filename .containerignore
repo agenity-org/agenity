@@ -1,6 +1,7 @@
 # host-built binaries — Containerfile rebuilds these fresh
 chepherd
 chepherd-v0?
+/adapters
 
 # all screenshot artifacts
 *.png

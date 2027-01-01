@@ -20,11 +20,14 @@ export const rules = () => ({
   by: 'Ada',
   file: null as any, // how the file in the repository of a project stands
   no: '', // why nothing of this can be read or changed
+  costly: {} as Record<string, Record<string, string[]>>, // the lists of what is read a second time that were changed, by project
 });
+const COSTLY: Record<string, string[]> = { labels: ['security', 'access', 'payments', 'migration'], paths: ['auth/', 'login/', 'permissions/', 'rights/', 'secrets/', 'payments/', 'billing/', 'migrations/'] };
 const stronger = ['', 'I', 'C', 'R', 'A', 'AR'];
 
 export function rulesSays(s: any, { method, path, query, body }: Call): Says {
-  if (!path.startsWith('/rules/who-does-what')) return undefined;
+  const lists = path === '/rules/second-reader';
+  if (!lists && !path.startsWith('/rules/who-does-what')) return undefined;
   const is = s.of.rules as ReturnType<typeof rules>, project = (method === 'GET' ? query.get('project') : body.project) ?? '';
   if (is.no) return [{ error: is.no }, method === 'GET' ? 500 : 409];
   const agents = is.agents[project] ?? [], columns: Column[] = [{ id: 'person', name: '' }, ...(agents.length ? agents : ROLES.map(([id, name]) => ({ id, name })))];
@@ -39,13 +42,21 @@ export function rulesSays(s: any, { method, path, query, body }: Call): Says {
     }
     return { id, name, ...(id === 'live' && { persons: true }), cells };
   });
-  const answer = (): Says => [{ project, columns, rows: table(), changed: Object.keys(is.set[project] ?? {}).length, may: is.may, ...(project && { file: is.file ?? { path: '.agenity/rules/who-does-what.md', waits: !!Object.keys(is.set[project] ?? {}).length } }) }];
+  const base = (id: string) => (project && is.costly['']?.[id]) || COSTLY[id];
+  const costly = () => Object.keys(COSTLY).map((id) => { const own = is.costly[project]?.[id]; return { id, is: own ?? base(id), base: base(id), ...(own && { set: true, by: is.by, at: new Date().toISOString() }) }; });
+  const answer = (): Says => [{ project, columns, rows: table(), costly: costly(), changed: Object.keys(is.set[project] ?? {}).length + Object.keys(is.costly[project] ?? {}).length, may: is.may, ...(project && { file: is.file ?? { path: '.agenity/rules/who-does-what.md', waits: !!Object.keys(is.set[project] ?? {}).length } }) }];
   if (method === 'GET') return answer();
   is.told.push(body);
+  if (lists) {
+    if (body.entries.includes('**')) return [{ error: '“**” is every file. Name a folder, like payments/, or files, like *.sql.' }, 409];
+    const mine = (is.costly[project] ??= {});
+    if (body.entries.join() === base(body.list).join()) delete mine[body.list]; else mine[body.list] = body.entries;
+    return answer();
+  }
   const own = (is.set[project] ??= {}), cells = table().find((row) => row.id === body.work)?.cells ?? {};
   const put = (who: string, part: string) => { const cell = cells[who] ?? { part: '', base: '' }; if (part === cell.base) delete own[`${body.work}/${who}`]; else own[`${body.work}/${who}`] = { part, was: cell.part }; };
   if (path.endsWith('/back')) {
-    if (!body.work) is.set[project] = {};
+    if (!body.work) { is.set[project] = {}; is.costly[project] = {}; }
     else for (const [who, cell] of Object.entries(cells)) if (who === body.who || (cell.set && cells[body.who].part.includes('A') !== cells[body.who].base.includes('A') && cell.part.includes('A') !== cell.base.includes('A'))) put(who, cell.base);
     return answer();
   }

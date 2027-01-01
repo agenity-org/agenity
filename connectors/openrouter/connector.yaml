@@ -1,0 +1,20 @@
+version: agenity.org/v1
+kind: connector
+id: openrouter
+name: OpenRouter
+about: Models of many makers with one account. They cost per use.
+page: https://openrouter.ai
+picture: sign.svg
+gives:
+  - kind: models
+    id: openrouter
+    name: OpenRouter
+    account: openrouter
+    form: openai-chat
+    address: https://openrouter.ai/api/v1
+    env: OPENROUTER_API_KEY
+    models: []
+asks:
+  - id: openrouter
+    name: OpenRouter
+    get_key: https://openrouter.ai/keys

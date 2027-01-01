@@ -13,12 +13,14 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // projectEvents tells the automations what has happened in a project. It asks nobody: the log, the rounds and the pull
 // requests are there anyway. What somebody outside has written is not in its words, only the number to look it up with.
 type projectEvents struct {
 	log   ledger.Log
+	holds limits.Reads // by the address of the repository
 	reds  func(repo string) []delivery.Round
 	pulls func(project string, since time.Time) []board.NewPull
 	now   func() time.Time
@@ -42,16 +44,15 @@ type pullFor struct {
 	agent   bool // that has one of these tickets here
 }
 
-func newProjectEvents(log ledger.Log, rounds *delivery.Rounds, librarian *board.Librarian) *projectEvents {
+func newProjectEvents(log ledger.Log, rounds *delivery.Rounds, librarian *board.Librarian, holds limits.Reads) *projectEvents {
 	reds := func(string) []delivery.Round { return nil }
 	if rounds != nil {
 		reds = func(repo string) []delivery.Round { return rounds.Show(repo).Rounds }
 	}
-	return &projectEvents{log: log, reds: reds, pulls: librarian.Opened, now: time.Now, first: map[string]time.Time{}, looked: map[string]time.Time{}, from: map[string]*origins{}}
+	return &projectEvents{log: log, holds: holds, reds: reds, pulls: librarian.Opened, now: time.Now, first: map[string]time.Time{}, looked: map[string]time.Time{}, from: map[string]*origins{}}
 }
 
 const (
-	waitsTooLong  = 48 * time.Hour  // nothing has happened at a ticket
 	eachLook      = 5 * time.Minute // for tickets that wait: it reads the whole log
 	rememberFirst = 48 * time.Hour  // twice as long as an event can be learned late
 	readTicket    = "Read it with agenity.ticket."
@@ -197,16 +198,17 @@ func (p *projectEvents) waits(ctx context.Context, project string) (all []automa
 			last[e.Ticket] = e
 		}
 	}
-	tickets := ledger.Tickets(events)
+	tickets, still := ledger.Tickets(events), p.holds.Long(project, limits.QuietTicket)
+	long := "for " + p.holds.Says(project, limits.QuietTicket)
 	for _, n := range slices.Sorted(maps.Keys(tickets)) {
 		is, e := tickets[n], last[n]
 		place := map[string]string{ledger.Ready: "nobody has begun it", ledger.InWork: "it is in work", ledger.InReview: "it was handed in", ledger.Unproven: "it is in, and nobody has seen it work"}[is.Place()]
-		at := e.At.Add(waitsTooLong)
+		at := e.At.Add(still)
 		if place == "" || at.After(now) {
 			continue
 		}
-		all = append(all, automations.Happened{Key: "waits " + e.ID, Event: automations.TicketWaits, At: at, Learned: now, Ticket: n, Why: fmt.Sprintf("nothing has happened at ticket #%d for two days", n),
-			What: fmt.Sprintf("Nothing has happened at ticket #%d for two days: %s.", n, place), Look: readTicket})
+		all = append(all, automations.Happened{Key: "waits " + e.ID, Event: automations.TicketWaits, At: at, Learned: now, Ticket: n, Why: fmt.Sprintf("nothing has happened at ticket #%d %s", n, long),
+			What: fmt.Sprintf("Nothing has happened at ticket #%d %s: %s.", n, long, place), Look: readTicket})
 	}
 	p.mu.Lock()
 	p.looked[project] = now

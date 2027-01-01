@@ -14,7 +14,7 @@ import (
 // An agent that goes on after a restart can be the reason for the next one: it begins the same
 // large build, the memory is used up, the system ends all of them, and so on through the night.
 // Each round costs a turn of each agent, and nobody sees it. So an agent that was told to go on
-// mostInVain times within an hour is told no more: it stands still. The person reads that once,
+// so many times in vain within an hour (limits.InVain) is told no more: it stands still. The person reads that once,
 // with what is known of the last end. The work goes on as soon as they do something for it: they
 // write to one of the team, type into its terminal, start it or change its model.
 //
@@ -24,22 +24,18 @@ import (
 // commit do not count, and no words: a build that is cut off leaves files too.
 //
 // But agents commit at the end of each step because Agenity asks for it (method.go), and one that
-// brings all down each time may do so before. So nobody is told more than mostInAnHour times
-// within an hour, whatever went forward.
+// brings all down each time may do so before. So there is a number that nobody is told more often
+// within an hour (limits.AnHour), whatever went forward.
 //
 // The same holds for an agent whose own container ends again and again, as when each try of a build
 // uses up its memory (lost in elsewhere.go). Then the others go on, and the line names that agent.
 // Such ends can lie so far apart that three never fall into one hour, and go on all night. Each
 // costs a turn of the agent, which reads everything again, and one of its lead. So such an agent is
-// not told more than mostInAnHour times within aNight either. Its lead hears it once.
+// not told more often than that within aNight either. Its lead hears it once.
 //
 // A program that ends by itself soon after each start needs none of this: it is not started any
-// more after maxAttempts.
-const (
-	mostInVain   = 3
-	mostInAnHour = 6
-	aNight       = 12 * time.Hour
-)
+// more after some tries (limits.Starts).
+const aNight = 12 * time.Hour
 
 // told is when an agent was told to go on within the last hour, since the person did something
 // for it last.
@@ -50,13 +46,13 @@ func (w *work) since(all []time.Time, begin time.Time) []time.Time {
 }
 
 // allNight is whether its container has ended again now, after so many times within aNight.
-func (w *work) allNight(now time.Time) bool {
-	return w.Cut != nil && w.Cut.ofItsContainer() && len(w.since(w.Lost, now.Add(-aNight))) >= mostInAnHour
+func (w *work) allNight(now time.Time, most patience) bool {
+	return w.Cut != nil && w.Cut.ofItsContainer() && len(w.since(w.Lost, now.Add(-aNight))) >= most.hour
 }
 
 // within is in how much time an agent was told so often that it stands still.
-func (w *work) within(now time.Time) string {
-	if len(w.told(now)) < mostInVain && w.allNight(now) {
+func (w *work) within(now time.Time, most patience) string {
+	if len(w.told(now)) < most.vain && w.allNight(now, most) {
 		return "12 hours"
 	}
 	return "an hour"
@@ -85,17 +81,17 @@ func (r *Runtime) goesOnForPersonLocked(d *desired) {
 // stands still then.
 func (r *Runtime) leadsNowhere(ctx context.Context, d *desired, info *SessionInfo, is Standing, o open, hooks WorkHooks) bool {
 	r.mu.Lock()
-	now := time.Now()
-	told, allNight := d.work.told(now), d.work.allNight(now)
+	now, most := time.Now(), r.patience(d)
+	told, allNight := d.work.told(now), d.work.allNight(now, most)
 	r.mu.Unlock()
 	n := len(told)
-	if !allNight && (n < mostInVain || n < mostInAnHour && r.wentForward(ctx, d, info, is, o, hooks, told[n-mostInVain])) {
+	if !allNight && (n < most.vain || n < most.hour && r.wentForward(ctx, d, info, is, o, hooks, told[n-most.vain])) {
 		return false
 	}
 	r.mu.Lock()
 	now = time.Now()
-	stands := r.desired[d.id] == d && !r.stopping && d.work.Cut != nil && (len(d.work.told(now)) >= mostInVain || d.work.allNight(now)) // else the person has just written
-	within, own := d.work.within(now), stands && d.work.Cut.ofItsContainer()
+	stands := r.desired[d.id] == d && !r.stopping && d.work.Cut != nil && (len(d.work.told(now)) >= most.vain || d.work.allNight(now, most)) // else the person has just written
+	within, own := d.work.within(now, most), stands && d.work.Cut.ofItsContainer()
 	if stands {
 		d.work.Stands = true
 		_ = r.saveLocked(d)
@@ -173,7 +169,7 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 			if c := d.work.Cut; c != nil && c.Own { // that is of this one alone
 				stand, why, own = []*desired{d}, c.Why, "program"
 				if why != "" {
-					own, within = "container", d.work.within(now)
+					own, within = "container", d.work.within(now, r.patience(d))
 				}
 				if c.Memory {
 					does += " Say how it can do that in smaller steps, or it ends the same way."

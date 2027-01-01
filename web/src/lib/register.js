@@ -71,18 +71,19 @@ export const roleName = (id) => id.replaceAll('-', ' ').replace(/^./, (c) => c.t
 /** The command that signs a program in on the machine itself. With it an account is no must. */
 export const loginOf = (reg, program) => sources(reg, program).find((s) => s.login)?.login ?? '';
 
-/** The program and the model that a lead begins with: of those with an account the one that the
-    register names for it, else the one that did best at leading, of two alike the cheaper one.
-    Without any account it is the one to connect first. */
-export function leadOn(reg) {
+/** The program and the model that a lead begins with: of those with an account the one that a person
+    has chosen for its role (`first`), else the one that the register names for it, else the one that
+    did best at leading, of two alike the cheaper one. Without any account it is the one to connect first. */
+export function leadOn(reg, first = reg.lead) {
   const all = [];
   for (const p of offered(reg)) {
     for (const s of sources(reg, p.id)) {
       for (const m of s.models ?? []) {
+        const model = s.own ? m.id : `${s.id}/${m.id}`;
         all.push({
-          program: p.id, model: s.own ? m.id : `${s.id}/${m.id}`, name: m.name || m.id,
+          program: p.id, model, name: m.name || m.id,
           account: s.accounts[0]?.id ?? '',
-          rank: [s.accounts.length > 0, !!m.leads, m.measured?.lead ?? 0, s.own, -(m.price?.out ?? 0)],
+          rank: [s.accounts.length > 0, first?.program === p.id && first.model === model, !!m.leads, m.measured?.lead ?? 0, s.own, -(m.price?.out ?? 0)],
         });
       }
     }

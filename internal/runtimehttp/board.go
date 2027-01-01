@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/board"
+	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -58,6 +59,7 @@ func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 		s.waitForOthers(address, cards[i])
 	}
 	s.standsStill(address, cards...)
+	table.Steps = s.wayNow(r.Context(), address).at(table.Steps, cards...)
 	writePacked(w, r, table)
 }
 
@@ -348,21 +350,38 @@ func (s *Server) teamTicket(w http.ResponseWriter, r *http.Request) {
 	waitsFor(&sheet.Card, s.askedOthers(r.Context(), repo))
 	s.waitForOthers(repo, &sheet.Card)
 	s.standsStill(repo, &sheet.Card)
+	now := s.wayNow(r.Context(), repo)
+	sheet.Steps = now.at(sheet.Steps, &sheet.Card)
+	if sheet.Out != nil && sheet.Out.How == ledger.ByStep && s.Steps != nil {
+		if run, there := s.Steps.RunOf(sheet.Out.Run); there {
+			sheet.Out.Step, sheet.Out.Place = run.Step, run.Place
+		}
+	}
 	answer := struct {
 		board.Sheet
-		Models map[string]string `json:"models"` // what a person reads for each
+		Round  *checks.Round     `json:"round,omitempty"` // the newest one of its checks
+		Models map[string]string `json:"models"`          // what a person reads for each
+		// Roles are the names of those because of which somebody ran on a model, by their IDs.
+		Roles map[string]string `json:"roles,omitempty"`
 		// Several people have been here, and the log says of a person only that it was one (docs/adr/0032). So nobody
 		// may read "you" there.
-		Several bool `json:"several,omitempty"`
-		Voices  *int `json:"voices,omitempty"` // how many can say how big it is, when nobody has said it
-	}{Sheet: sheet, Models: map[string]string{}, Several: s.People != nil && len(s.People.List()) > 1}
+		Several bool          `json:"several,omitempty"`
+		Voices  *int          `json:"voices,omitempty"` // how many can say how big it is, when nobody has said it
+		Second  *secondReader `json:"second_reader,omitempty"`
+	}{Sheet: sheet, Second: now.reads.of(number), Models: map[string]string{}, Roles: map[string]string{}, Several: !s.alone()}
 	if sheet.Poker == nil && sheet.Card.Guessed && s.rt != nil {
 		most := min(len(s.rt.SeatsFree(repo, time.Now())), 2)
 		answer.Voices = &most
 	}
+	if round, there := now.round[number]; there {
+		answer.Round = &round
+	}
 	name := func(by ledger.By) {
 		if by.Model != "" {
 			answer.Models[by.Model] = runtime.ShownModel(by.Model)
+		}
+		if by.Role != "" && s.rt != nil {
+			answer.Roles[by.Role] = s.rt.RoleName(by.Role)
 		}
 	}
 	for _, h := range sheet.Hands {

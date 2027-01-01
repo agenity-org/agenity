@@ -11,7 +11,7 @@ export default {
   library: 'Library',
   mine: 'Library, what is yours',
   map: 'Library',
-  people: 'People',
+  users: 'Users',
   connectors: 'Connectors',
   places: 'Places',
   rules: 'Rules',

@@ -9,6 +9,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -36,11 +37,13 @@ const (
 	isHalted    = "halted"  // its model does not answer before a person does something
 	isResting   = "rests"   // until its subscription is fresh again, or the next day of a source of models begins
 	startsAgain = "again"   // it did not start, and Agenity tries again at a known time
-	isQuiet     = "quiet"   // it runs and has done nothing for longer than aRest
+	isQuiet     = "quiet"   // it runs and has done nothing for longer than rest
 )
 
-// aRest is how long an agent can do nothing before anybody says so: between two steps it is still for minutes.
-const aRest = 10 * time.Minute
+// rest is how long an agent of a project can do nothing before anybody says so: between two steps it is still for minutes.
+func (s *Server) rest(project string) time.Duration {
+	return limits.Reads(s.rt.Limit).Long(project, limits.QuietAgent)
+}
 
 // rests is whether an agent cannot go on now, whatever somebody tells it.
 func (a alone) rests() bool { return a.Why == isResting || a.Why == isHalted }
@@ -61,9 +64,9 @@ func (a alone) inWords(when func(time.Time) string) string {
 	return "cannot go on now: " + says
 }
 
-// whyNot says why an agent does nothing now, with an empty Why while it works. One whose model is refused does not work,
-// whatever its screen does: it prints the refusal.
-func whyNot(is *runtime.SessionInfo, known, inAStep bool, now time.Time) alone {
+// whyNot says why an agent does nothing now, with an empty Why while it works, and until it was still for as long as rest. One whose model
+// is refused does not work, whatever its screen does: it prints the refusal.
+func whyNot(is *runtime.SessionInfo, known, inAStep bool, rest time.Duration, now time.Time) alone {
 	if is != nil && whichSignIn(is) != "" { // also before it runs, and where it runs elsewhere
 		return alone{Why: isHalted, Halt: whichSignIn(is)}
 	}
@@ -105,7 +108,7 @@ func whyNot(is *runtime.SessionInfo, known, inAStep bool, now time.Time) alone {
 	if is.Rests != nil {
 		return alone{Why: isResting, Until: is.Rests}
 	}
-	if still := time.Duration(is.IdleSeconds * float64(time.Second)); still >= aRest {
+	if still := time.Duration(is.IdleSeconds * float64(time.Second)); still >= rest {
 		since := now.Add(-still).Truncate(time.Minute) // the same answer until something changes
 		return alone{Why: isQuiet, Since: &since}
 	}
@@ -147,8 +150,8 @@ func (s *Server) doing(now time.Time) func(agent string) alone {
 		infos[info.Name] = info
 	}
 	return func(agent string) alone {
-		_, known := s.rt.Standing(agent)
-		return whyNot(infos[agent], known, busy[agent], now)
+		standing, known := s.rt.Standing(agent)
+		return whyNot(infos[agent], known, busy[agent], s.rest(standing.Team), now)
 	}
 }
 

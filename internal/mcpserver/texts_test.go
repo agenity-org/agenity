@@ -76,18 +76,15 @@ func TestNoTextNamesAToolThatItsReaderLacks(t *testing.T) {
 	}
 
 	// The wizard: a role with its skills, as they are usual for it and in each template.
-	allSkills, err := skills.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	library := skills.Shipped()
 	with := func(where, role string, has []string) {
 		t.Helper()
 		for _, id := range has {
-			skill, err := allSkills.Get(id)
-			if err != nil || skill == nil {
-				t.Fatalf("%s: no skill %q: %v", where, id, err)
+			i := slices.IndexFunc(library, func(one skills.Skill) bool { return one.ID == id })
+			if i < 0 {
+				t.Fatalf("%s: no skill %q", where, id)
 			}
-			reads(where+" with the skill "+id, runtime.Role(role), strings.Join(append(skill.DefaultTools, skill.PromptOverride), "\n"))
+			reads(where+" with the skill "+id, runtime.Role(role), library[i].PromptOverride)
 		}
 	}
 	for _, role := range roles.Shipped() {

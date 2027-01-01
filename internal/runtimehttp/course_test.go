@@ -247,7 +247,7 @@ func TestAPageGetsWhatIsNew(t *testing.T) {
 	if all.After != "" || len(all.Cards) != 3 || len(all.Course.Ways) != 3 || len(all.Days) != 4 {
 		t.Fatalf("all of it: %+v", all)
 	}
-	if s := all.Scores; s == nil || len(s.Now) != 6 || len(s.Days) != 3 || len(s.Rules) != 1 || s.Now[0].Score == nil {
+	if s := all.Scores; s == nil || len(s.Now) != 7 || len(s.Days) != 3 || len(s.Rules) != 1 || s.Now[0].Score == nil {
 		t.Fatalf("and all scores: %+v", s)
 	}
 	if again := asks(all.Mark, all.tag); again.After != "the same" {
@@ -262,7 +262,7 @@ func TestAPageGetsWhatIsNew(t *testing.T) {
 	if begun.After != all.Mark || begun.Mark == all.Mark || len(begun.Course.At) != 1 || len(begun.Course.Ways) != 1 || begun.Course.Ways[0][0] != 3 || len(begun.Cards) != 0 || len(begun.Days) != 1 || len(begun.Alone) != 1 || begun.size > 4<<10 {
 		t.Errorf("one has begun, in %d bytes: %+v", begun.size, begun)
 	}
-	if s := begun.Scores; s == nil || len(s.Now) != 6 || len(s.Days) != 0 || s.Rules != nil || !slices.Equal(s.Now[0].Parts[0].Doing, []int{3}) {
+	if s := begun.Scores; s == nil || len(s.Now) != 7 || len(s.Days) != 0 || s.Rules != nil || !slices.Equal(s.Now[0].Parts[0].Doing, []int{3}) {
 		t.Errorf("the scores of now are other ones, and those of the days before are there: %+v", s)
 	}
 	if whole := asks("", begun.tag); whole.After != "the same" {

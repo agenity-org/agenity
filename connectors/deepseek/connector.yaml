@@ -1,0 +1,35 @@
+version: agenity.org/v1
+kind: connector
+id: deepseek
+name: DeepSeek
+about: Strong models that cost little per use.
+page: https://www.deepseek.com
+picture: sign.svg
+gives:
+  - kind: models
+    id: deepseek
+    name: DeepSeek
+    account: deepseek-api
+    offers:
+      openai-chat: https://api.deepseek.com/v1
+      anthropic-messages: https://api.deepseek.com/anthropic
+    env: DEEPSEEK_API_KEY
+    models: # 27 December 2026. measured: our own tasks, three runs each (docs/adr/0002)
+      - id: deepseek-flash
+        name: DeepSeek V4.1 Flash
+        context: 1000000
+        answer: 384000
+        price: {in: 0.15, cached: 0.003, out: 0.60, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
+        measured: {feature: 1, fix: 1, review: 0.96, lead: 1, analysis: 1, architecture: 1, planning: 0.93}
+        limits: {together: 2500}
+      - id: deepseek-v4-pro
+        name: DeepSeek V4 Pro
+        context: 1000000
+        answer: 384000
+        price: {in: 0.66, cached: 0.022, out: 1.98, peak: {times: 2, utc: ["01:00-04:00", "06:00-10:00"]}}
+        measured: {feature: 1, fix: 1, review: 0.96, lead: 0.95, analysis: 1, architecture: 1, planning: 1}
+        limits: {together: 500}
+asks:
+  - id: deepseek-api
+    name: DeepSeek
+    get_key: https://platform.deepseek.com/api_keys

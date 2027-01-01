@@ -29,7 +29,7 @@ func (s *Server) projectPeopleRoutes(mux router) {
 				err = do(w, r)
 			}
 			if err != nil {
-				refuse(w, err, "")
+				refuse(w, s.lacking(r.Context(), err), "")
 			}
 		})
 	}
@@ -51,14 +51,17 @@ func (s *Server) projectPeopleRoutes(mux router) {
 
 // inTheProject is one of its people as the page shows them.
 type inTheProject struct {
-	ID    string     `json:"id"`
-	Name  string     `json:"name"`
-	Mail  string     `json:"mail,omitempty"`
-	May   rights.Set `json:"may"`
-	Since time.Time  `json:"since"`
-	By    string     `json:"by,omitempty"` // who has let them in
-	You   bool       `json:"you,omitempty"`
-	Gone  bool       `json:"gone,omitempty"` // they do not use this Agenity any more
+	ID      string        `json:"id"`
+	Name    string        `json:"name"`
+	Mail    string        `json:"mail,omitempty"`
+	May     rights.Set    `json:"may"`
+	Can     rights.Can    `json:"can"` // all that they have there, and also where it comes from besides May
+	Also    []rights.Also `json:"also,omitempty"`
+	Since   time.Time     `json:"since"`
+	By      string        `json:"by,omitempty"` // who has let them in
+	You     bool          `json:"you,omitempty"`
+	Gone    bool          `json:"gone,omitempty"`    // they do not use this Agenity any more
+	Awaited bool          `json:"awaited,omitempty"` // or not yet: then Gone is false
 }
 
 // lookedInto is one time that somebody has looked into it who is not in it.
@@ -83,7 +86,7 @@ func (s *Server) peopleOf(w http.ResponseWriter, r *http.Request) error {
 	may := s.right(ctx, project)
 	in, asked, others, looks := []inTheProject{}, []inTheProject{}, []inTheProject{}, []lookedInto{}
 	for _, who := range book.People(project) {
-		one := inTheProject{Mail: who.Mail, May: who.May, Since: who.Since}
+		one := inTheProject{Mail: who.Mail, May: who.May, Can: who.Can, Also: who.Also, Since: who.Since}
 		if who.By != rights.Nobody {
 			one.By = s.nameOf(who.By)
 		}
@@ -93,7 +96,7 @@ func (s *Server) peopleOf(w http.ResponseWriter, r *http.Request) error {
 		}
 		is, _ := s.People.Get(who.Person)
 		one.ID, one.Name, one.Mail = is.ID, s.nameOf(who.Person), is.Mail
-		one.You, one.Gone = who.Person == s.who(ctx), !s.isHere(who.Person)
+		one.You, one.Gone, one.Awaited = who.Person == s.who(ctx), !is.Awaited && !s.isHere(who.Person), is.Awaited
 		in = append(in, one)
 	}
 	answer := map[string]any{"may": book.Set(project, s.who(ctx)), "can": may, "people": in, "asked": asked, "how": "choose"}
@@ -125,7 +128,7 @@ func (s *Server) peopleOf(w http.ResponseWriter, r *http.Request) error {
 		}
 		changed := []changedThere{}
 		for _, c := range changes {
-			changed = append(changed, changedThere{cmp.Or(c.Mail, then(c.Person, c.At)), then(c.By, c.At), c})
+			changed = append(changed, changedThere{cmp.Or(c.Mail, c.Group, then(c.Person, c.At)), then(c.By, c.At), c})
 		}
 		answer["others"], answer["looks"], answer["changes"] = others, looks, changed
 	}
@@ -153,7 +156,7 @@ func (s *Server) letsIn(w http.ResponseWriter, r *http.Request) error {
 	case !s.rt.Exists(project):
 		return refused{http.StatusNotFound, "There is no such project."}
 	}
-	allowed := func() error {
+	decides := func() error { // whether they say here who is in it
 		switch {
 		case book.In(project, s.who(ctx)).Has(rights.ChangePeople):
 		case !s.nobodysNow(project): // the first person, who does not own it, or somebody who owned it until now
@@ -163,7 +166,7 @@ func (s *Server) letsIn(w http.ResponseWriter, r *http.Request) error {
 		}
 		return nil
 	}
-	if err := allowed(); err != nil {
+	if err := decides(); err != nil {
 		return err
 	}
 	who := rights.Who{Mail: rights.Address(a.Mail), May: may, By: s.who(ctx)}
@@ -185,16 +188,31 @@ func (s *Server) letsIn(w http.ResponseWriter, r *http.Request) error {
 	if who.Mail == "" {
 		was = book.Set(project, who.Person)
 	}
-	err := book.Let(project, who, allowed)
+	err := book.Let(project, who, func() error {
+		if err := decides(); err != nil {
+			return err
+		}
+		more := may.Can()
+		if who.Mail == "" {
+			more &^= book.Set(project, who.Person).Can()
+		}
+		switch {
+		case more == 0, s.who(ctx) == "" && s.nobodysNow(project): // the first person passes on what is nobody's
+			return nil
+		case who.Mail == "" && who.Person == s.who(ctx):
+			return refused{http.StatusForbidden, rights.ErrSelf.Error()}
+		}
+		return book.MayGive(s.who(ctx), more, project)
+	})
 	if err != nil && !errors.Is(err, rights.ErrNotKept) {
 		return err
 	}
 	name := cmp.Or(who.Mail, s.nameOf(who.Person))
 	if who.Mail == "" && was != may {
 		if who.Person != s.who(ctx) {
-			s.saysRight(who.Person, project, may, s.nameOf(s.me(ctx)), was)
+			s.saysRight(who.Person, project, s.nameOf(s.me(ctx)), was == rights.None)
 		}
-		if !may.Can().Has(rights.OrderWork) {
+		if !book.In(project, who.Person).Has(rights.OrderWork) {
 			s.ordersNoMore(project, who.Person)
 		} else {
 			s.rt.CameToProject()
@@ -215,10 +233,10 @@ var mays = map[rights.Set]string{rights.Looks: "looks and comments", rights.Orde
 
 // address makes of an address the person who has it, when the company has said here that it is theirs. Else it waits for them.
 func (s *Server) address(who *rights.Who) error {
-	switch before, after, _ := strings.Cut(who.Mail, "@"); {
+	switch {
 	case s.Company == nil:
 		return refused{http.StatusConflict, "Nobody signs in with an address here. Let them into this Agenity first, and choose them then."}
-	case before == "" || after == "" || len(who.Mail) > 254 || strings.ContainsAny(who.Mail, " \t\r\n<>,;\""):
+	case !people.IsAddress(who.Mail):
 		return refused{http.StatusBadRequest, "This is no address."}
 	}
 	one, known := s.People.ByAddress(who.Mail)
@@ -271,9 +289,15 @@ func (s *Server) letsGo(w http.ResponseWriter, r *http.Request) error {
 		says = name + " is not asked into the project " + project + " any more"
 	}
 	s.record(ctx, runtime.Event{Kind: "project_people", Body: says, Meta: map[string]any{"team": project}})
-	if mail == "" {
-		s.ordersNoMore(project, person)
-		if id != s.me(ctx) {
+	if left := book.In(project, person); mail == "" {
+		if !left.Has(rights.OrderWork) {
+			s.ordersNoMore(project, person)
+		}
+		switch {
+		case id == s.me(ctx):
+		case left.Has(rights.SeeProject): // they have a role there in another way too
+			s.saysRight(person, project, "", false)
+		default:
 			s.notes(person, "You are not in the project "+project+" any more.")
 		}
 	}
@@ -302,21 +326,25 @@ func (s *Server) tellsWaiting(all []runtime.Unanswered) {
 // notes is a line of the program in the conversation of one person with Agenity: no message, and no answer to theirs.
 func (s *Server) notes(person, text string) { s.rt.ItselfTells(person, "["+passed+"] "+text) }
 
-// saysRight tells somebody what they may do in a project from now on.
-func (s *Server) saysRight(person, project string, may rights.Set, by string, was rights.Set) {
-	does := map[rights.Set]string{
-		rights.Looks:  "You see all of it and can comment.",
-		rights.Orders: "You can order work there. It runs on what you have connected yourself.",
-		rights.Owns:   "It is yours too: you order work there and let others in.",
-	}[may]
-	if was == rights.None {
+// saysRight tells somebody what they may do in a project from now on. isNew is for somebody who had nothing there.
+func (s *Server) saysRight(person, project, by string, isNew bool) {
+	can, does := s.rt.Rights().In(project, person), "You see it."
+	switch {
+	case can.Has(rights.InProject):
+		does = "It is yours too: you order work there and let others in."
+	case can.Has(rights.OrderWork):
+		does = "You can order work there. It runs on what you have connected yourself."
+	case can.Has(rights.CommentProject):
+		does = "You see all of it and can comment."
+	}
+	if isNew {
 		s.notes(person, fmt.Sprintf("%s has let you into the project %s. %s", cmp.Or(by, "Somebody"), project, does))
 		return
 	}
 	s.notes(person, fmt.Sprintf("In the project %s something has changed for you. %s", project, does))
 }
 
-// looksInto lets the first person look into a project that they are not in, for a while. Those who own it hear of it.
+// looksInto lets somebody who may open projects look into one that they are not in, for a while. Those who own it hear of it.
 func (s *Server) looksInto(w http.ResponseWriter, r *http.Request) error {
 	var a struct{ Why string }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&a) != nil {
@@ -327,7 +355,7 @@ func (s *Server) looksInto(w http.ResponseWriter, r *http.Request) error {
 	switch {
 	case !s.rt.Exists(project):
 		return refused{http.StatusNotFound, "There is no such project."}
-	case book.Set(project, s.who(ctx)) != rights.None:
+	case book.In(project, s.who(ctx)).Has(rights.Reading):
 		return rights.ErrIn
 	case a.Why == "":
 		return refused{http.StatusBadRequest, "Say why. Those who own the project read it."}
@@ -339,10 +367,13 @@ func (s *Server) looksInto(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	name := s.nameOf(s.me(ctx))
+	if s.who(ctx) == "" {
+		name += ", whose Agenity this is,"
+	}
 	s.record(ctx, runtime.Event{Kind: "project_looked", Body: fmt.Sprintf("looks into the project %s: %s", project, a.Why), Meta: map[string]any{"team": project}})
 	for _, id := range book.Owners(project) {
 		if s.isHere(id) {
-			s.notes(id, fmt.Sprintf("%s, whose Agenity this is, looks into your project %s for an hour. Why: %s", name, project, a.Why))
+			s.notes(id, fmt.Sprintf("%s looks into your project %s for an hour. Why: %s", name, project, a.Why))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "until": l.Until})
@@ -371,7 +402,7 @@ func (s *Server) came(v people.Visit, mail string) error {
 		if at := slices.IndexFunc(s.rt.Rights().People(project), func(one rights.Who) bool { return one.Mail == "" && one.Person == person }); at >= 0 {
 			by = s.nameOf(s.rt.Rights().People(project)[at].By)
 		}
-		s.saysRight(person, project, s.rt.Rights().Set(project, person), by, rights.None)
+		s.saysRight(person, project, by, true)
 	}
 	return nil
 }

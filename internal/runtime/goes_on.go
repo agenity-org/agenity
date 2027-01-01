@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 )
 
@@ -33,7 +34,7 @@ type work struct {
 	Unread []string    `json:"unread,omitempty"` // the messages that were typed for it and that it has not read
 	Waits  []string    `json:"waits,omitempty"`  // those that its program on another computer does not have yet: that one runs on without Agenity, and nothing is cut off
 	Cut    *cut        `json:"cut,omitempty"`    // what a restart cut off, until it is told
-	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, the last mostInAnHour times
+	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, as often as that counts in an hour, see patience
 	Lost   []time.Time `json:"lost,omitempty"`   // the same, but only because its own container had ended
 	Again  string      `json:"again,omitempty"`  // the order that it was told once more. That one alone is no reason to tell it again
 	Word   time.Time   `json:"word,omitzero"`    // then the person did something for it last, after it was told to go on
@@ -444,6 +445,8 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 		return "Agenity ended again and again within an hour in the middle of its work. It goes on when the person writes"
 	case d.paused:
 		return "it is paused"
+	case r.itsPauseLocked(d) != nil:
+		return "its project is paused"
 	case d.rests != nil:
 		return "the limit of its subscription is reached. It goes on by itself at " + clock(*d.rests)
 	case d.shift != nil:
@@ -547,7 +550,7 @@ type open struct {
 	agents []agentNow // of a lead
 	board  []TicketNow
 	plan   *Plan
-	asks   bool // the person wants to be asked first, see Setup.AskFirst
+	asks   bool // the person wants to be asked first, see limits.AskFirst
 }
 
 // agentNow is one of the agents of a lead.
@@ -572,7 +575,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	anew := d.work.Cut.Empty || d.work.Cut.Why != "" && !brought
 	o := open{cut: *d.work.Cut, whole: d.far != nil && d.far.Whole, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
-	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.Setup().AskFirst
+	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.limits().Is(d.spec.Team, limits.AskFirst)
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
 	before := d.wasOn
 	r.mu.Unlock()
@@ -866,9 +869,10 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	lost, whole := r.newFoldersLocked(speaker)
 	names := theirNames(lost)
 	d.folderIsTold()
-	d.work = work{Turn: now, Unread: before.Unread, Waits: before.Waits, Told: newest(append(slices.Clone(before.Told), now), mostInAnHour), Lost: before.Lost, Again: before.Again, Word: before.Word}
+	keeps := r.patience(d).hour
+	d.work = work{Turn: now, Unread: before.Unread, Waits: before.Waits, Told: newest(append(slices.Clone(before.Told), now), keeps), Lost: before.Lost, Again: before.Again, Word: before.Word}
 	if o.cut.ofItsContainer() {
-		d.work.Lost = newest(append(slices.Clone(before.Lost), now), mostInAnHour)
+		d.work.Lost = newest(append(slices.Clone(before.Lost), now), keeps)
 	}
 	if o.order != nil {
 		d.work.Again = o.order.ID

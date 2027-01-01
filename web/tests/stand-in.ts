@@ -13,10 +13,17 @@ import { plan, planSays } from './stand-in/plan';
 import { epics, epicsSays } from './stand-in/epics';
 import { artifacts, artifactsSays } from './stand-in/artifacts';
 import { history, historySays } from './stand-in/history';
-import { roles, rolesSays } from './stand-in/roles';
+import { keys, keysSays } from './stand-in/keys';
+import { limits, limitsSays } from './stand-in/limits';
+import { texts, textsSays } from './stand-in/texts';
+import { roles, rolesSays, runsOn } from './stand-in/roles';
+import { loose, looseSays } from './stand-in/loose';
+import { reader, readerSays } from './stand-in/reader';
 import { rules, rulesSays } from './stand-in/rules';
+import { connectors, connectorsSays } from './stand-in/connectors';
+import { users, usersSays } from './stand-in/users';
 
-const PARTS = [inboxSays, planSays, epicsSays, artifactsSays, historySays, rulesSays, rolesSays];
+const PARTS = [inboxSays, planSays, epicsSays, artifactsSays, historySays, rulesSays, rolesSays, limitsSays, textsSays, keysSays, looseSays, connectorsSays, usersSays, readerSays];
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES: Record<string, string> = {
@@ -53,7 +60,7 @@ export const inCluster = ({ name, away }: { name: string; away?: string }) => (a
 export async function standIn() {
   const s = {
     url: '',
-    of: { inbox: inbox(), plan: plan(), epics: epics(), artifacts: artifacts(), history: history(), rules: rules(), roles: roles() }, // the state of the parts, each in stand-in/<part>.ts
+    of: { inbox: inbox(), plan: plan(), epics: epics(), artifacts: artifacts(), history: history(), rules: rules(), roles: roles(), limits: limits(), texts: texts(), keys: keys(), loose: loose(), connectors: connectors(), users: users(), reader: reader() }, // the state of the parts, each in stand-in/<part>.ts
     stars: null as string[] | null, // the projects that this person keeps at the top; null: never chosen
     starsNo: '', // why they cannot be kept
     calls: [] as string[], // "METHOD /path" of every call to the API
@@ -132,6 +139,8 @@ export async function standIn() {
     left: [] as string[], // of somebody who was taken out
     rules: true, // who looks may change what holds for everybody
     rights: null as Record<string, { may: string; can: string[]; people: any[] }> | null, // who is in which project, and what whoever asks may do there; null = one person
+    paused: {} as Record<string, { by?: string; since: string }>, // the projects that are paused
+    pauseNo: '', // why one cannot be
     elsewhere: [] as any[], // the projects of others, for the first person: { name, owners, pass_on }
     inProject: {} as Record<string, any>, // the answer of GET /teams/{name}/people
     refused: [] as any[], // the agents that do not get what is written in the team room: { agent, says, take_over }
@@ -199,11 +208,8 @@ export async function standIn() {
     stepSaid: [] as any[], // [path, body] of what the person did there
     stepNo: '', // why that is not taken
     course: {} as Record<string, any>, // how it stood at each moment; or a function that gives what is new since a mark
-    flows: [] as any[], // what somebody has said of the sprints
-    flowNo: '', // why that is not taken
     found: {} as Record<string, any>, // what is not safe, by the project
     waited: (_at: string | null): any => ({ open: 0, days: [] }), // the questions to the person, at a moment
-    place: { installation: '', tools: [] as string[] }, // what the installation says to every agent
     projects: [] as any[], // with other Agenities
     projectCalls: [] as any[], // what was asked to change there
     invitation: '', // with which it was started
@@ -288,7 +294,7 @@ export async function standIn() {
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
-      done: !missing.length, finished: s.chosen.finished, together: s.chosen.together ?? 5, ask_first: !!(s.chosen as any).ask_first, about: (s.chosen as any).about ?? '', ...s.place, missing,
+      done: !missing.length, finished: s.chosen.finished, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { ...(s.beside ? { beside: true } : {}), done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}), ...(s.moves ? { moves: s.moves } : {}) },
@@ -353,7 +359,6 @@ export async function standIn() {
     if (path === '/api/v1/setup') {
       if (method === 'PUT') {
         if (body.places && !body.places.length) return json({ error: 'One place has to stay ticked, because an agent has to run somewhere. To leave this one, tick another one first.' }, 422);
-        if (body.together > 50) return json({ error: 'Between 1 and 50 helpers can work at the same time.' }, 422);
         if (s.moves && body.moves !== undefined) s.moves.on = body.moves;
         Object.assign(s.chosen, body);
       }
@@ -610,6 +615,7 @@ export async function standIn() {
       const card = s.board.cards.find((c: any) => c.number === body.number);
       card.points = body.points;
       delete card.guessed;
+      delete card.dealt;
       if (card.column === 'wishes' && card.named) card.column = 'ready';
       s.sheets[body.number] = { ...s.sheets[body.number], yours: true };
       s.news();
@@ -630,7 +636,7 @@ export async function standIn() {
       const may = (a: any) => !s.owners[a.id]; // theirs
       const accounts = (kind: string) => (kind === 'claude-oauth' ? s.claude.filter((a) => !a.maker) : kind === 'chatgpt' ? s.claude.filter((a) => a.maker === kind) : s.vault.filter((v) => v.provider === kind)).filter(may).map(({ id, label }) => ({ id, label }));
       const programs = REGISTER.programs.map((p: any) => (p.id === 'opencode' ? { ...p, providers: { ...p.providers, ...Object.fromEntries([...s.installed, ...s.ownModels].map((i) => [i.id, 'openai-chat'])) } } : p));
-      return json({ ...REGISTER, programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
+      return json({ ...REGISTER, lead: runsOn(s.of.roles, 'tech-lead'), roles: REGISTER.roles.map((r: any) => ({ ...r, runs_on: runsOn(s.of.roles, r.id) })), programs, providers: [...[...REGISTER.providers, ...s.ownModels].map((p: any) => ({ ...p, accounts: accounts(p.account) })), ...s.installed.map((p) => ({ ...p, accounts: [...accounts(p.account), { id: 'installation:' + p.account, label: 'The key of this installation' }] }))], places: [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ ...p, accounts: accounts(p.account) })) });
     }
     if (path === '/api/v1/vault' && method === 'POST') {
       if (body.value !== 'good') return text('the key was refused', 400);
@@ -734,12 +740,11 @@ export async function standIn() {
       else if (method === 'POST') s.skillFit.trial = { program: body.program, model: body.model, since: '2026-03-10T12:00:00Z', step: 1, of: 3, skill: 'code-review' };
       return json(called(s.skillFit));
     }
-    const [, flows] = path.match(/^\/api\/v1\/teams\/([^/]+)\/flow$/) ?? [];
-    if (flows && method === 'POST') {
-      if (s.flowNo) return json({ error: s.flowNo }, 500);
-      s.flows.push(body);
-      Object.assign(s.course[flows].sprints, { off: !!body.off }, body.off ? {} : body);
-      return json({ ok: true });
+    const [, rests] = path.match(/^\/api\/v1\/teams\/([^/]+)\/pause$/) ?? [];
+    if (rests && method === 'POST') {
+      if (s.pauseNo) return json({ error: s.pauseNo }, 403);
+      if (body.paused) s.paused[rests] ??= { by: 'Ada', since: new Date().toISOString() }; else delete s.paused[rests];
+      return json({ paused: s.paused[rests] ?? null });
     }
     const [, run] = path.match(/^\/api\/v1\/teams\/([^/]+)\/course$/) ?? [];
     const [, waits] = path.match(/^\/api\/v1\/teams\/([^/]+)\/waited$/) ?? [];
@@ -769,7 +774,7 @@ export async function standIn() {
         }
         return json({ ok: true });
       }
-      if (!step) return json(s.steps);
+      if (!step) return json({ sums: Object.fromEntries(s.steps.steps.map((one: any) => [one.name, `sum-${one.name}`])), ...s.steps });
       if (step === '/file') return json({ text: 'echo from the file\n', commit: 'c'.repeat(40) });
       const [, id, log] = step.match(/^\/runs\/([^/]+)(\/log)?$/) ?? [];
       if (log) return s.roundLogs[id] ? json({ log: s.roundLogs[id] }) : json({ error: 'There is no log of this run.' }, 404);
@@ -814,7 +819,7 @@ export async function standIn() {
     }
     const fixed: Record<string, unknown> = {
       '/api/v1/sessions': { sessions: called(s.sessions.map((a) => ({ rest: restOf(a), ...a }))), ...(s.memoryLow ? { memory_is_low: s.memoryLow } : {}), ...(s.asksThere.length ? { sign_ins_there: s.asksThere } : {}), ...(s.itself ? { itself: seen() } : {}) },
-      '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name })), ...(s.rights ? { rights: s.rights, elsewhere: s.elsewhere } : {}) },
+      '/api/v1/teams': { teams: [...new Set(['default', ...s.sessions.map((x) => x.team).filter(Boolean)])].map((name) => ({ name, ...(s.paused[name as string] ? { paused: s.paused[name as string] } : {}) })), ...(s.rights ? { rights: s.rights, elsewhere: s.elsewhere } : {}) },
       '/api/v1/economy': called(s.economy),
       '/api/v1/phones': { phones: s.phones, hub: s.hub, trouble: '' },
       '/api/v1/skills': { skills: SKILLS },

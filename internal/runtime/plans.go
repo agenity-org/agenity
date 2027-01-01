@@ -163,9 +163,6 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 
 // ─── who goes on there ───────────────────────────────────────────
 
-// leadsWell is the share of points from which a measured model counts as one that can lead.
-const leadsWell = 0.9
-
 type worker struct {
 	Program string `json:"program"`
 	Model   string `json:"model,omitempty"`
@@ -201,7 +198,7 @@ func (r *Runtime) ableAt(maker string, told bool) (a able) {
 			if via := register.Fits(p, s); via == "" || p.Hidden || (via == register.Own) != own || !r.installed(p) {
 				continue
 			}
-			return able{ableOn(p, s, true, told), ableOn(p, s, false, told)}
+			return able{ableOn(p, s, true, told, r.leadsFrom()), ableOn(p, s, false, told, r.leadsFrom())}
 		}
 	}
 	return a
@@ -210,7 +207,7 @@ func (r *Runtime) ableAt(maker string, told bool) (a able) {
 // ableOn is the model of s with which an agent goes on. A lead goes only to one that can lead,
 // but for a plan of which a person said that it is for leads. For a helper the best one counts
 // that was measured, and where none was, the first one that is not there for leads.
-func ableOn(p register.Program, s register.Provider, lead, told bool) worker {
+func ableOn(p register.Program, s register.Provider, lead, told bool, leadsFrom float64) worker {
 	if len(s.Models) == 0 {
 		return worker{}
 	}
@@ -229,7 +226,7 @@ func ableOn(p register.Program, s register.Provider, lead, told bool) worker {
 			best = m
 		}
 	}
-	if lead && points(best) < leadsWell && !told {
+	if lead && points(best) < leadsFrom && !told {
 		return worker{}
 	}
 	if !lead && points(best) == 0 {
@@ -297,7 +294,7 @@ func (r *Runtime) takesAgent(account string, now time.Time) bool {
 	defer r.mu.Unlock()
 	_, refused := r.shifts.plans.refused[account]
 	used, _, _ := r.shifts.meterOf(account).used(now)
-	return !refused && used < r.shifts.rules.From
+	return !refused && used < r.shiftRules().From
 }
 
 // ─── how full a plan is ──────────────────────────────────────────

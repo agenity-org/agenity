@@ -70,7 +70,7 @@
   <div class="body" class:within={!!part}>
     {#if !part && (inIt(team).length || looksIn(team))}
       <div class="in">
-        <Faces people={inIt(team)} onclick={isPast() ? undefined : () => go(to('people', '', '', { project: team }))} />
+        <Faces people={inIt(team)} onclick={isPast() ? undefined : () => go(to('users', '', '', { project: team }))} />
         {#if looksIn(team)}<p class="hint" role="status">{words.people.inProject.until}</p>{/if}
       </div>
     {/if}

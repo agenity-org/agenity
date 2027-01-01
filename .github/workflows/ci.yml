@@ -26,6 +26,9 @@ jobs:
         # without naming them in this workflow file (so the workflow
         # itself doesn't trip the very check it enforces).
         run: bash scripts/banned-vocab-212.sh
+      - name: It builds, starts and connects without the folders of any provider
+        # A name of a provider stands only in its own folder (docs/adr/0077).
+        run: bash scripts/without-providers.sh ./internal/connectors/... ./internal/register/... ./internal/delivery
       - name: Agent entrypoint refresh-on-spawn guard (#254)
         # Asserts agent-entrypoint.sh ALWAYS overwrites the sign-ins
         # in $HOME from /run/secrets/ and puts the daemon's note into

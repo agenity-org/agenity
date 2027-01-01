@@ -17,7 +17,7 @@ import (
 )
 
 // Gateway is a model that somebody else runs, behind an address that takes POST …/embeddings in the form of OpenAI, as the model
-// gateway of the OpenOva platform does. An installation there has no model of its own.
+// gateway of a platform does. An installation there has no model of its own.
 type Gateway struct {
 	at, model, token string
 	client           *http.Client

@@ -132,7 +132,7 @@ export default {
     on: 'Runs on', onWhy: 'On your own subscription. A run works alone, reads and never changes the code.',
     may: 'What may come of it', mays: { ticket: 'A ticket', page: 'A page to look at', lead: 'A word to the lead', question: 'A question to you' }, mayWhy: 'Without one of these its answer stands in its record only.',
     limits: 'Limits', minutes: 'Minutes for one run', tokens: 'Tokens for one run', dayTokens: 'Tokens for one day',
-    card: 'Address of its card', cardWhy: 'Where the agent runs, it stands with the agent. It ends in agent-card.json, or is the address of the agent.', key: 'Its key', keyWhy: 'Only where it asks for one. It is kept like a password and never shown again.', keyStays: 'One is kept. Leave it empty to keep that one.',
+    which: 'Which agent', another: 'Another one, by its address', card: 'Address of its card', cardWhy: 'Where the agent runs, it stands with the agent. It ends in agent-card.json, or is the address of the agent.', key: 'Its key', keyWhy: 'Only where it asks for one. It is kept like a password and never shown again.', keyStays: 'One is kept. Leave it empty to keep that one.',
     cancel: 'Cancel', create: 'Create', save: 'Save', back: 'Back',
     needs: { Name: 'Give it a name.', Does: 'Say what it does.', card: 'It needs the address of the card.' },
   },

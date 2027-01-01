@@ -1,5 +1,12 @@
 // New work, one more agent, what an agent runs on, and the first steps of a person.
-import { within } from './lang.js';
+import { lang, within } from './lang.js';
+
+/** "every Monday, Thursday at 08:00", as the daemon says it of a routine that is there: { at, every, days } */
+function comesAt({ at, every, days }) {
+  const WEEK = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], name = (day) => new Date(Date.UTC(2024, 0, 1 + WEEK.indexOf(day))).toLocaleDateString(lang, { weekday: 'long', timeZone: 'UTC' });
+  const on = days.length === 7 ? 'every day' : days.join() === WEEK.slice(0, 5).join() ? 'every working day' : `every ${days.map(name).join(', ')}`;
+  return every ? `every ${every === 1 ? 'hour' : `${every} hours`}, counted from ${at}${days.length === 7 ? '' : `, ${on}`}` : `${on} at ${at}`;
+}
 
 export default {
   /** One button does two things after another, or the page waits for one. */
@@ -14,6 +21,16 @@ export default {
   lead: {
     ask: 'What do you want to get done?',
     why: 'Your lead asks what it needs to know and begins. It starts more agents when the work needs them.',
+    // What becomes of what somebody has written
+    becomes: 'What it becomes',
+    kinds: { task: 'Small task', ticket: 'Ticket', project: 'New project', routine: 'Routine' },
+    asTask: 'Agenity itself does it now and answers in its chat. It belongs to no project.',
+    asTicket: (kind) => `It is on the Board at once, as a ticket of the kind ${kind}.`,
+    asRoutine: (when) => `It comes back by itself: ${comesAt(when)}. You see its form before it begins.`,
+    ticket: (number, words) => `Ticket #${number}: ${words}`,
+    isTicket: (number) => `Ticket #${number} is on the Board.`,
+    noTicket: (why) => `No ticket was made, and the lead has it as a message: ${why}`,
+    further: 'Go on',
     example: 'For example: a website for my coffee shop, with the menu and the opening hours',
     send: 'Send',
     starting: 'Your lead is starting…',

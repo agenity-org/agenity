@@ -9,22 +9,20 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/project"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// commonHub is where Agenities find each other when nobody names another hub. It cannot read
-// what they say to each other.
-const commonHub = "https://signal.openova.io"
-
-// hubFromStart is the hub without a flag. Whoever sets the variable to nothing has none.
+// hubFromStart is the hub without a flag, where Agenities find each other. It cannot read what they say to each other.
+// Whoever sets the variable to nothing has none, and without the variable it is the one that a connector names.
 func hubFromStart() string {
 	if hub, set := os.LookupEnv("CHEPHERD_HUB_URL"); set {
 		return hub
 	}
-	return commonHub
+	return connectors.Here.Settings().Hub
 }
 
 // openProjects opens the projects that this Agenity shares with others. home is how a hub
@@ -37,7 +35,8 @@ func openProjects(rt *runtime.Runtime, to a2a.Deliverer, tasks persistence.TaskR
 		}
 	}
 	p, err := project.New(project.Options{
-		Dir: filepath.Join(stateDir, "projects"), Hub: hub, Home: home, Here: here{rt, to, tasks},
+		Limits: rt.LimitAt,
+		Dir:    filepath.Join(stateDir, "projects"), Hub: hub, Home: home, Here: here{rt, to, tasks},
 		Front: front, Address: address,
 		Board: func(repo string) (*board.Board, error) { return board.Open(stateDir, repo) },
 	})

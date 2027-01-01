@@ -11,17 +11,18 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/browsers"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 // Where an agent works no model can know, so each one is told, on every model: the place, the
 // repository, the tool servers, what the installation says about itself, and what the person
-// wrote (docs/adr/0014).
+// wrote about the place (docs/adr/0014 and 0080).
 
 // environmentFile is where an installation puts what agents have to know about it. Whoever
 // builds the image or runs the daemon writes it; AGENITY_ENVIRONMENT_FILE names another place.
 const environmentFile = "/etc/agenity/environment.md"
 
-// mostAbout is how long each of the two texts can be: every agent reads them at each start.
+// mostAbout is how long that text can be: every agent reads it at each start.
 const mostAbout = 6000
 
 // aboutInstallation is the text of the installation, "" without one.
@@ -148,7 +149,7 @@ func (r *Runtime) environmentText(spec SpawnSpec) string {
 	if text := aboutInstallation(); text != "" {
 		b.WriteString("\n### About this installation\n\n" + withoutHeadings(text) + "\n")
 	}
-	if text := strings.TrimSpace(r.Setup().About); text != "" {
+	if text := r.TextFor("", texts.Place, nil); text != "" {
 		b.WriteString("\n### What the person wrote about it\n\n" + withoutHeadings(text) + "\n")
 	}
 	return b.String() + "\n"

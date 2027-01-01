@@ -6,7 +6,7 @@ export default {
   title: 'Agenity: say what you want, and your agents build it',
   description: 'One page and a phone app for all your AI agents. They work on your own computer or in your own cluster, on your subscriptions. Open source.',
   nav: { docs: 'The first hour', get: 'Get it', github: 'GitHub' },
-  footer: { open: 'Agenity is open source, under the MIT licence.', beside: 'Beside other tools', brand: 'The look', openova: 'OpenOva packages it for its platform' },
+  footer: { open: 'Agenity is open source, under the MIT licence.', beside: 'Beside other tools', brand: 'The look' },
 
   home: {
     title: 'Say what you want. Your agents build it, and somebody else sees that it works.',
