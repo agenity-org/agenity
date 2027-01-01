@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // State is how far an ask is.
@@ -107,7 +108,6 @@ const (
 )
 
 const (
-	keeps      = 30 * 24 * time.Hour // so long after its end
 	most       = 2000
 	stillKnown = 7 * 24 * time.Hour // so long the answer that another project got counts
 	justNow    = time.Hour          // and the one that this project got itself
@@ -116,7 +116,8 @@ const (
 
 // List is all of them, in one small file.
 type List struct {
-	path string
+	path   string
+	Limits limits.Reads // of the work. It is set before anybody uses the list
 
 	mu    sync.Mutex
 	known bool
@@ -208,7 +209,7 @@ func (l *List) addLocked(a Ask) Ask {
 	l.kept.Last++
 	a.ID, a.What, a.Why, a.Meanwhile = fmt.Sprintf("ask-%d", l.kept.Last), cut(a.What), cut(a.Why), cut(a.Meanwhile)
 	over := func(o Ask) bool { return !o.Open() && !o.Heard.IsZero() } // what somebody still has to hear stays
-	l.kept.Asks = append(slices.DeleteFunc(l.kept.Asks, func(o Ask) bool { return over(o) && a.At.Sub(o.Ended) > keeps }), a)
+	l.kept.Asks = append(slices.DeleteFunc(l.kept.Asks, func(o Ask) bool { return over(o) && a.At.Sub(o.Ended) > l.Limits.Long("", limits.AsksKept) }), a)
 	for n := len(l.kept.Asks) - most; n > 0; n-- {
 		i := slices.IndexFunc(l.kept.Asks, over)
 		if i < 0 {

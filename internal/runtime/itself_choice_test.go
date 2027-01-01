@@ -23,7 +23,7 @@ func choosing(t *testing.T, p *place, instead func(ctx context.Context, heard st
 	r, begun = p.daemon(), &atomic.Int32{}
 	loop(t, r)
 	finished := true
-	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	r.itself.hooks = ItselfHooks{Answer: func(string, string) {}, Briefing: func(string) string { begun.Add(1); return "x" }, Instead: withoutPerson(instead),
@@ -268,7 +268,7 @@ func TestAChosenModelFailsAndNothingElseIsThere(t *testing.T) {
 	r := newPlace(t).daemon()
 	loop(t, r)
 	finished := true
-	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	fails := errors.New("it answered 500")

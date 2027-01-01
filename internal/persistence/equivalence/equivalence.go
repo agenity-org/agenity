@@ -479,7 +479,11 @@ func desiredAgents(t *testing.T, r persistence.DesiredAgentRepository) {
 		}
 		got := ""
 		for _, team := range all {
-			got += fmt.Sprintf("%s %s %s %s;", team.Name, team.Topology, team.CanonPath, team.CreatedAt.UTC().Format("15:04"))
+			got += fmt.Sprintf("%s %s %s %s", team.Name, team.Topology, team.CanonPath, team.CreatedAt.UTC().Format("15:04"))
+			if team.PausedAt != 0 || team.PausedBy != "" {
+				got += fmt.Sprintf(" paused by %q at %d", team.PausedBy, team.PausedAt)
+			}
+			got += ";"
 		}
 		if got != want {
 			t.Errorf("Teams = %q, want %q", got, want)
@@ -493,6 +497,7 @@ func desiredAgents(t *testing.T, r persistence.DesiredAgentRepository) {
 	}
 	teams("a team hub /else/where.md 11:00;crew mesh teams/crew/CLAUDE.md 10:00;")
 	crew.Topology, crew.CreatedAt = "custom", at.Add(9*time.Hour) // when it was created does not change
+	crew.PausedAt, crew.PausedBy = 1_798_000_000_123, "ada"
 	renamed := other
 	renamed.Name = "b team"
 	two := persistence.DesiredChange{
@@ -506,6 +511,11 @@ func desiredAgents(t *testing.T, r persistence.DesiredAgentRepository) {
 	is("2 c qwen-code talk 2 why;4 a claude-code  0 ;")
 	two.RemoveAgents = []string{"2", "4"}
 	if err := r.Change(ctx, two); err != nil {
+		t.Fatal(err)
+	}
+	teams(`b team hub /else/where.md 11:00;crew custom teams/crew/CLAUDE.md 10:00 paused by "ada" at 1798000000123;`)
+	crew.PausedAt, crew.PausedBy = 0, ""
+	if err := r.Change(ctx, persistence.DesiredChange{SaveTeams: []*persistence.Team{&crew}}); err != nil {
 		t.Fatal(err)
 	}
 	teams("b team hub /else/where.md 11:00;crew custom teams/crew/CLAUDE.md 10:00;")

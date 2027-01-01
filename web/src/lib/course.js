@@ -44,6 +44,8 @@ export function unpack(answer, had = null) {
     alone: (answer?.alone ?? []).map((a) => ({ ...a, since: a.since ? +new Date(a.since) : 0, until: a.until ? +new Date(a.until) : 0 })),
     /** How good it is (lib/scores.js), null while nobody knows. */
     scores: unpackScores(answer?.scores, old?.scores),
+    /** From when on repairs of our own work bring no points, 0 where that was always so (docs/adr/0081). */
+    onceSince: answer?.once_since ? +new Date(answer.once_since) : old?.onceSince ?? 0,
     sprints: answer?.sprints ? unpackSprints(answer.sprints) : old?.sprints ?? null,
     /** What moves no line (internal/ledger/tally.go), for tallyAt; and what a person reads for a model. */
     checks: tally(answer?.checks, old?.checks), cost: tally(answer?.cost, old?.cost), took: tally(answer?.took, old?.took), models: { ...old?.models, ...answer?.models },

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // Run begins what may run, one at a time for each place, until ctx ends.
@@ -92,7 +94,7 @@ func (s *Steps) next(ctx context.Context) bool {
 	now := s.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.running) >= mostAtOnce || ctx.Err() != nil {
+	if len(s.running) >= s.Limits.Of("", limits.StepsAtOnce) || ctx.Err() != nil {
 		return false
 	}
 	busy := map[string]bool{}

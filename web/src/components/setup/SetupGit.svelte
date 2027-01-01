@@ -4,7 +4,11 @@
   for a new project.
 
   Props:
-    onchange()   an account came, went or is offered first now
+    onchange(words)  an account came or went; without words another one is offered first now
+    within       { use, rows, label, oncancel }: it stands in the page of one connector, which has the heading (label is its ID) and the button. `use` says
+                 what these accounts are for, `rows` are the other accounts of the same list
+    adding       the form of a new account is open
+    only         { kinds, others }: only the servers of these kinds, as on the page of one connector; others are the IDs of accounts that stand elsewhere
 -->
 <script>
   import { tick } from 'svelte';
@@ -18,13 +22,15 @@
   import Waiting from '../../parts/Waiting.svelte';
   import w from '../../words/setup.js';
 
-  let { onchange = () => {} } = $props();
+  let { onchange = () => {}, only = null, within = null, adding: open = $bindable(false) } = $props();
 
   const g = w.git;
-  const KINDS = Object.entries(g.kinds).map(([kind, [name, about]]) => ({ kind, name, about }));
+  const may = (kind) => !only || only.kinds.includes(kind);
+  const KINDS = $derived(Object.entries(g.kinds).filter(([kind]) => may(kind)).map(([kind, [name, about]]) => ({ kind, name, about })));
   const named = (kind) => g.kinds[kind]?.[0] ?? kind;
 
   let git = $state(null);
+  const accounts = $derived((git?.accounts ?? []).filter((a) => may(a.kind) && !only?.others.includes(a.id))), servers = $derived((git?.servers ?? []).filter((s) => may(s.kind)));
   let error = $state('');
   const back = howItWas(); // from a sign-in at a Git server
   let news = $state(back?.good ? back.words : '');
@@ -33,9 +39,9 @@
     error = '';
     try {
       git = (await ask('/setup')).git;
-      if (!what && (trouble || !git.accounts.length)) what = brought();
+      if (!what && (trouble || !accounts.length)) what = brought();
       if (trouble && what) open = true;
-      if (git.accounts.some((a) => a.app) && !looking) look(false);
+      if (accounts.some((a) => a.app) && !looking) look(false);
     } catch (e) { error = e?.message || String(e); }
   }
   // What GitHub says of the Apps: first what is known here, then what it answers.
@@ -54,7 +60,7 @@
   // Once, beside a token of GitHub that sees everything: there is something better.
   const BETTER = 'agenity-github-better';
   let better = $state((() => { try { return !localStorage.getItem(BETTER); } catch { return false; } })());
-  const old = $derived(better && !open && git?.accounts.some((a) => a.kind === 'github' && !a.app && !a.installation && !git.accounts.some((b) => b.app && hostOf(b.address) === hostOf(a.address))));
+  const old = $derived(better && !open && accounts.some((a) => a.kind === 'github' && !a.app && !a.installation && !git.accounts.some((b) => b.app && hostOf(b.address) === hostOf(a.address))));
   function notNow() {
     better = false;
     try { localStorage.setItem(BETTER, 'no'); } catch { /* then it says it again */ }
@@ -63,12 +69,11 @@
   let words = $state(null);
   $effect(() => { load().then(tick).then(() => { if (back) words?.focus(); }); }); // it can be far down in the settings
 
-  let open = $state(false);
   let what = $state(null); // { kind, address, signIn } of the account to connect
   // The server that the installation brings is chosen already, until there is an account on it.
   const brought = () => {
-    const s = git.servers.find((s) => !git.accounts.some((a) => hostOf(a.address) === hostOf(s.address)));
-    return s ? of(s) : null;
+    const s = servers.find((s) => !git.accounts.some((a) => hostOf(a.address) === hostOf(s.address)));
+    return s ? of(s) : servers.length + KINDS.length === 1 ? (servers.length ? of(servers[0]) : { kind: KINDS[0].kind, address: '' }) : null;
   };
   const of = (s) => ({ kind: s.kind, address: s.address, signIn: s.sign_in ? s.id : '' });
   // Where the person of an account signs in again, for an account that began so.
@@ -77,7 +82,9 @@
     news = trouble = '';
     try { await signInAt(server.id); } catch (e) { trouble = e?.message || String(e); }
   }
-  const adding = $derived(open || (!!git && !git.accounts.length));
+  const shows = $derived(open || (!within && !!git && !accounts.length));
+  // The page of the connector opens the form and closes it.
+  $effect(() => { if (within && git) { if (!open) what = null; else what ??= brought(); } });
   let adder = $state(null);
 
   async function changed(words) {
@@ -86,7 +93,7 @@
     trouble = '';
     news = words;
     await load();
-    onchange();
+    onchange(words);
     await tick();
     adder?.focus();
   }
@@ -113,10 +120,10 @@
     <Waiting what={w.git.waits} rows={2} />
   {/if}
 
-  {#if git?.accounts.length}
-    <ul class="entries" aria-label={g.list}>
-      {#each git.accounts as a (a.id)}
-        <Entry name={a.name} about={a.id === EMBEDDED ? '' : a.app ? g.app.is : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
+  {#if accounts.length || within?.rows}
+    <ul class="entries" aria-label={within ? undefined : g.list} aria-labelledby={within?.label}>
+      {#each accounts as a (a.id)}
+        <Entry name={a.name} about={a.id === EMBEDDED ? '' : [within?.use, a.app ? g.app.is : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))].filter(Boolean).join(', ')} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
           {#if git.accounts.length > 1}
             <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={g.forNewOn(a.name)} /> {g.forNew}</label>
           {/if}
@@ -134,6 +141,7 @@
           {/if}
         </Entry>
       {/each}
+      {@render within?.rows?.()}
     </ul>
   {/if}
   <div class="told" bind:this={words} tabindex="-1">
@@ -148,23 +156,23 @@
     </div>
   {/if}
 
-  {#if git?.accounts.length}
-    <p><Button bind:element={adder} quiet aria-expanded={adding} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{adding ? w.close : g.add}</Button></p>
+  {#if !within && accounts.length && servers.length + KINDS.length}
+    <p><Button bind:element={adder} quiet aria-expanded={shows} onclick={() => { open = !open; what = open ? brought() : null; news = ''; }}>{shows ? w.close : g.add}</Button></p>
   {/if}
-  {#if git && adding}
-    <div class="choices" role="group" aria-label={g.where}>
-      {#each git.servers as s (s.id)}
+  {#if git && shows}
+    {#if servers.length + KINDS.length > 1}<div class="choices" role="group" aria-label={g.where}>
+      {#each servers as s (s.id)}
         <button class="choice" type="button" aria-pressed={!!what && what.address === s.address} onclick={() => (what = of(s))}>{s.name} <small>{w.fromInstallation}</small></button>
       {/each}
       {#each KINDS as k (k.kind)}
         <button class="choice" type="button" aria-pressed={what?.kind === k.kind && !what.address} onclick={() => (what = { kind: k.kind, address: '' })}>{k.name} <small>{k.about}</small></button>
       {/each}
-    </div>
+    </div>{/if}
     {#if what}
       {#key what}
-        <GitAccountForm kind={what.kind} beside={git.beside} address={what.address} signIn={what.signIn} owner={what.owner} token={what.token} onconnected={(a) => (a.left ? load().then(onchange) : changed(w.isConnected(a.name)))} />
+        <GitAccountForm kind={what.kind} beside={git.beside} address={what.address} signIn={what.signIn} owner={what.owner} token={what.token} oncancel={within?.oncancel} onconnected={(a) => (a.left ? load().then(onchange) : changed(w.isConnected(a.name)))} />
       {/key}
-    {/if}
+    {:else if within?.oncancel}<p><Button quiet onclick={within.oncancel}>{w.cancel}</Button></p>{/if}
   {/if}
 </div>
 

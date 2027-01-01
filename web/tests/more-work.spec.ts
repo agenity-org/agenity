@@ -60,7 +60,7 @@ test.describe('with answers that are made up', () => {
       await expect(page).toHaveURL(/project=bakery/);
       await page.screenshot({ path: info.outputPath('there.png') });
       expect(api.launched, 'nothing new begins').toEqual([]);
-      expect(api.sent).toMatchObject([{ body: 'Print the allergens on the bag' }]);
+      expect(api.sent, 'it is a ticket already').toMatchObject([{ body: expect.stringMatching(/^Ticket #\d+: Print the allergens on the bag$/) }]);
       expect(new Set(api.sessions.map((s) => s.team))).toEqual(new Set(['bakery', 'band']));
     });
 

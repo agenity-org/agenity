@@ -1,6 +1,6 @@
 // Package agentcatalog says which command an agent of a type is. The types are the programs of
-// internal/register. A file of the older form (/etc/openova/sandbox-agents.json, or the one
-// that CHEPHERD_AGENTS_PATH names) still adds types and replaces them.
+// internal/register. A file of the older form (the one that CHEPHERD_AGENTS_PATH or a
+// connector names) still adds types and replaces them.
 package agentcatalog
 
 import (
@@ -10,16 +10,13 @@ import (
 	"sort"
 	"sync"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
 // ErrUnknownAgent is returned by Lookup when the slug is not present
 // in either the builtin table or the override file.
 var ErrUnknownAgent = errors.New("agentcatalog: unknown agent slug")
-
-// defaultOverridePath is where the optional JSON override is read
-// from. Operators can re-point it via CHEPHERD_AGENTS_PATH.
-const defaultOverridePath = "/etc/openova/sandbox-agents.json"
 
 // Agent is one row in the catalogue — the canonical record of how to
 // spawn a particular agent slug.
@@ -69,8 +66,7 @@ var (
 	overrideRead  bool
 	overridesFrom string // the file they are from
 	// overridePathOverride lets tests point at a temp file without
-	// touching the real /etc/openova path. Empty = use env var or
-	// default.
+	// touching the real one. Empty = use env var or the connectors.
 	overridePathOverride string
 )
 
@@ -90,7 +86,7 @@ func reset() {
 }
 
 // overridePath returns the effective override file path: explicit test
-// override > CHEPHERD_AGENTS_PATH env > defaultOverridePath.
+// override > CHEPHERD_AGENTS_PATH env > what a connector names.
 func overridePath() string {
 	if overridePathOverride != "" {
 		return overridePathOverride
@@ -98,7 +94,7 @@ func overridePath() string {
 	if p := os.Getenv("CHEPHERD_AGENTS_PATH"); p != "" {
 		return p
 	}
-	return defaultOverridePath
+	return connectors.Here.Settings().ProgramsFile
 }
 
 // load is the table of now: what the register says, and above it the file of the older form.
@@ -169,10 +165,10 @@ func AllSlugs() []string {
 func (a Agent) Resolve(extraArgs []string, envOverride map[string]string) ([]string, []string) {
 	argv := make([]string, 0, 1+len(a.DefaultArgs)+len(extraArgs))
 	// Resolve the binary path. The Builtin table uses /usr/local/bin/<cli>
-	// per openova's StatefulSet convention; chepherd's local installs may
+	// as the image has them; chepherd's local installs may
 	// have the agent in /usr/bin or ~/.local/bin instead. Fall back to
 	// exec.LookPath using the binary's basename when the configured path
-	// doesn't exist — keeps openova's Sandbox compat AND lets chepherd
+	// doesn't exist, which lets chepherd
 	// work on any laptop without env-var-tuning.
 	bin := a.Binary
 	if _, err := os.Stat(bin); err != nil {

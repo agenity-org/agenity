@@ -182,7 +182,7 @@ func TestASourceThatSaysNothingIsLeft(t *testing.T) {
 // The page listens itself, so nothing is asked of a service, and nothing has to run.
 func TestAVoiceThatListensInThePage(t *testing.T) {
 	r, _ := sharedHomeRuntime(t)
-	t.Setenv("CHEPHERD_REGISTER_DIR", nobodyThere(t))
+	nobodyThere(t, r)
 	earFrom(t, "http://127.0.0.1:1", map[string]string{"voices": "finds speech", "model": "knows English"})
 	device, browser := VoicePick{"device", register.OnDevice}, VoicePick{register.InBrowser, register.InBrowser}
 	if now, _, done := r.Speech(speech.Listens); now.VoicePick != browser || now.Files != nil {

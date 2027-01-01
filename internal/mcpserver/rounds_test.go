@@ -8,9 +8,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // notDone says no to one ticket.
@@ -28,6 +30,8 @@ func (n *notDone) MayClose(_ context.Context, _ string, ticket int) string {
 	return ""
 }
 
+func (n *notDone) MayBegin(string, int, string) (string, string) { return "", "" }
+
 // halts holds one ticket until somebody lets it go on.
 type halts struct {
 	Rounds
@@ -36,8 +40,9 @@ type halts struct {
 	no    error
 }
 
-func (n *halts) MayClose(context.Context, string, int) string { return "" }
-func (n *halts) Test(string, int) (delivery.Test, bool)       { return delivery.Test{}, false }
+func (n *halts) MayClose(context.Context, string, int) string  { return "" }
+func (n *halts) Test(string, int) (delivery.Test, bool)        { return delivery.Test{}, false }
+func (n *halts) MayBegin(string, int, string) (string, string) { return "", "" }
 
 func (n *halts) GoesOn(_ context.Context, _, of, by string, person bool, why, to string) error {
 	if of != n.of {
@@ -79,6 +84,66 @@ func TestALeadLetsATicketGoOn(t *testing.T) {
 	ok(t, lead, "write_ticket", map[string]any{"number": still.Number, "agent": "lead"}, &answer) // it has the ticket, and hears that this alone does not do it
 	if !strings.Contains(answer.Note, "Only the person") {
 		t.Errorf("%q", answer.Note)
+	}
+}
+
+// shuts holds what names a place, and says that place for all else.
+type shuts struct {
+	halts
+	asked []string
+}
+
+func (n *shuts) MayBegin(_ string, ticket int, text string) (no, hint string) {
+	n.asked = append(n.asked, fmt.Sprint(ticket, " ", text))
+	if strings.Contains(text, "internal/door") {
+		return "It is about internal/door, and nothing new begins there.", ""
+	}
+	return "", "Nothing new begins at internal/door."
+}
+
+func (n *shuts) TestFirst(_ string, _ int, _ string, give func(time.Time) (bool, error)) (delivery.Test, bool, error) {
+	waits, err := give(time.Time{})
+	return delivery.Test{}, waits, err
+}
+
+// Where too much was done again no agent begins with something new. What has begun goes on, and the person begins what they want.
+func TestNoAgentBeginsWhereNothingNewBegins(t *testing.T) {
+	p := proving(t, "github")
+	is := &shuts{}
+	p.server.Rounds = is
+	var made struct {
+		Number int
+		Note   string
+	}
+	text := "**Proven when:** the bell of internal/door/bell.go rings."
+	for _, args := range []map[string]any{{"agent": "hand"}, {"column": "in-progress"}} {
+		args["title"], args["text"] = "A bell", text
+		fails(t, p.lead, "write_ticket", args, "nothing new begins there. So it was not made. Make it without agent and without column")
+	}
+	if all := p.h.Titles(); len(all) != 0 {
+		t.Fatalf("%q", all)
+	}
+	asked := len(is.asked)
+	ok(t, p.lead, "write_ticket", map[string]any{"title": "A bell", "text": text}, &made)
+	ok(t, p.lead, "write_ticket", map[string]any{"number": made.Number, "points": 2, "comment": "It can wait."}, nil)
+	if len(is.asked) != asked {
+		t.Errorf("nobody begins, and it is asked: %q", is.asked[asked:])
+	}
+	n := made.Number
+	fails(t, p.lead, "write_ticket", map[string]any{"number": n, "agent": "hand", "title": "A loud bell"}, "nothing new begins there. Nothing was changed")
+	fails(t, p.lead, "write_ticket", map[string]any{"number": n, "column": "in-progress"}, "nothing new begins there. Nothing was changed")
+	if got := p.h.See(n); got.Title != "A bell" || len(p.rt.TicketHolders(runtime.RepoAddress(p.h.Repo()))) != 0 {
+		t.Errorf("something was changed all the same: %+v", got)
+	}
+	// It is about something else now, or it was begun before.
+	ok(t, p.lead, "write_ticket", map[string]any{"number": n, "text": "**Proven when:** a bell rings.", "agent": "hand", "column": "in-progress"}, &made)
+	if !strings.Contains(made.Note, "Nothing new begins at internal/door.") {
+		t.Errorf("%q", made.Note)
+	}
+	asked = len(is.asked)
+	ok(t, p.lead, "write_ticket", map[string]any{"number": n, "text": text + " Loud.", "agent": "eyes"}, nil)
+	if len(is.asked) != asked {
+		t.Errorf("it has begun, and it is asked: %q", is.asked[asked:])
 	}
 }
 

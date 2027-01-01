@@ -8,6 +8,8 @@ import (
 	"time"
 
 	guard "github.com/agenity-org/agenity/internal/credential"
+	"github.com/agenity-org/agenity/internal/limits"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 // KindOf is what a role counts as where somebody asks what an agent may do. Roles have
@@ -219,6 +221,7 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 		c.Team, c.Role = is.Team, is.Role
 		_, c.OwnFolder = r.ownFolder(c.Cwd)
 		if d := r.desired[c.AgentID]; d != nil {
+			c.Paused = c.Paused || d.work.Turn.IsZero() && r.itsPauseLocked(d) != nil // one that is in a step finishes that first
 			if c.Roles, c.Skills = r.rolesGiven(d), d.spec.Skills; d.loaded != nil {
 				c.Skills = d.loaded
 			}
@@ -269,7 +272,8 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		r.mu.Unlock()
 	}
 	spec.brought = r.broughtFor(spec)
-	spec.roles, spec.asksFirst = r.rolesOf(spec), r.Setup().AskFirst
+	spec.roles, spec.asksFirst, spec.says = r.rolesOf(spec), r.limits().Is(spec.Team, limits.AskFirst), r.TextFor
+	spec.forAll = r.Rules().Text(spec.Team, texts.Everybody) != texts.Everybody.Shipped()
 	spec.does, spec.merges, spec.live = r.whoDoesWhat(spec)
 	spec.skills, spec.asks = r.skillsOf(spec)
 	loaded := make([]string, len(spec.skills))

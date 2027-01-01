@@ -114,7 +114,7 @@ const daemonRunnerVersion = "0.9.4-R1"
 // (#467) lands.
 //
 // Field shape locked with chepherd-worker2 (Wave D1) 2026-05-31:
-//   - Name is the operator-visible @-handle (e.g. "iogrid-1"); empty
+//   - Name is the operator-visible @-handle (e.g. "builder-1"); empty
 //     at register-time is fine, daemon may echo back from spawn intent
 //     in a future Wave.
 //   - A2ABaseURL is scheme://host:port (NOT host:port) so D1's

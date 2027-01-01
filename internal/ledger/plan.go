@@ -14,7 +14,7 @@ import (
 type Moved struct {
 	Done    int    `json:"done"`              // proven, without what came back
 	Came    int    `json:"came"`              // of tickets that were not there
-	Out     int    `json:"out"`               // of tickets that were dropped or set aside
+	Out     int    `json:"out"`               // of tickets that were dropped or set aside, or turned out to repair our own work
 	Sized   int    `json:"sized"`             // more points for the same work, or fewer: another size, or a ticket that was cut
 	Left    int    `json:"left"`              // how much more is left
 	Tickets int    `json:"tickets"`           // that many came
@@ -32,10 +32,15 @@ type Came struct {
 // stood is what a ticket was for the lines at a moment, nothing while it was in none of them.
 func (w *Way) stood(moment int) (points int, proven, there bool) {
 	is := w.At(moment)
-	if is.Place == "" || is.Place == Parked || w.apart >= 0 && moment >= w.apart {
+	if is.Place == "" || is.Place == Parked || is.Mends || w.apart >= 0 && moment >= w.apart {
 		return 0, false, false
 	}
 	return is.Points, is.Place == Proven, true
+}
+
+// proven says whether somebody has seen it work at a moment, also when it repairs our own work and is in no line for that.
+func (w *Way) proven(moment int) bool {
+	return w.At(moment).Place == Proven && (w.apart < 0 || moment < w.apart)
 }
 
 // Between is what happened from one time to another, as it was known at the second one.
@@ -114,12 +119,11 @@ type Done struct {
 }
 
 // Finished are the tickets that were not proven at one time and are at another, the last one first. Their points are not
-// always Moved.Done: something can have come back.
+// always Moved.Done: something can have come back. One that repairs our own work has none.
 func (c Course) Finished(from, to time.Time) (all []Done) {
 	was, is := c.At(from), c.At(to)
 	for _, w := range c.Ways {
-		_, before, _ := w.stood(was)
-		if points, now, _ := w.stood(is); now && !before {
+		if points, _, _ := w.stood(is); w.proven(is) && !w.proven(was) {
 			by, at := w.provenAt(is)
 			all = append(all, Done{Ticket: w.Number, Kind: SignOf(w.Type), Points: points, By: by, At: c.Moments[at].At})
 		}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // An agent works at one ticket in one conversation (docs/adr/0071). When it gets its next ticket, it keeps its name, role, place, work and
@@ -38,6 +39,7 @@ type about struct {
 	Person time.Time     `json:"person,omitzero"` // a person wrote to it last then
 	Used   ledger.Tokens `json:"used,omitzero"`   // by its model
 	Test   bool          `json:"test,omitempty"`  // it writes the test of that ticket, which somebody else builds, see test_first.go
+	Reads  bool          `json:"reads,omitempty"` // it reads what somebody else has built for that ticket, see second_reader.go
 
 	// Goes is the conversation that it goes on with although a newer one was begun, of a program that is spoken with.
 	Goes drive.Conversation `json:"goes,omitempty"`
@@ -49,6 +51,7 @@ type nextOne struct {
 	Said   string    `json:"said,omitempty"`
 	Until  time.Time `json:"until,omitzero"` // its test is written first, until then at the latest
 	Test   bool      `json:"test,omitempty"` // as in about
+	Reads  bool      `json:"reads,omitempty"`
 }
 
 // anew is the beginning of a new conversation, until that works.
@@ -63,10 +66,8 @@ type anew struct {
 }
 
 const (
-	mostPage   = 6000             // characters of a page
 	shortTalk  = 2                // turns without a ticket, and
 	shortCalls = 12               // calls of its model: that is the first exchange with an agent, and its ticket goes on with it
-	talksFor   = 5 * time.Minute  // after the last message of a person it still talks with them
 	mostSaid   = 2500             // characters of what it was told when a ticket came back last,
 	lessSaid   = 700              // and of each time before
 	tellsAfter = 10 * time.Second // then a page that did not go out is tried again,
@@ -79,7 +80,7 @@ func (a *about) waitsFor(t Ticket) bool {
 
 // takes makes a ticket the one that this conversation is about.
 func (a *about) takes(t Ticket) {
-	a.Ticket, a.In, a.Back, a.Said, a.Test = t, false, 0, nil, false
+	a.Ticket, a.In, a.Back, a.Said, a.Test, a.Reads = t, false, 0, nil, false, false
 	a.drops(t)
 }
 
@@ -136,7 +137,7 @@ func (r *Runtime) talksWithPersonLocked(d *desired, now time.Time) bool {
 			last = at
 		}
 	}
-	return d.wish.Owes || !last.IsZero() && now.Sub(last) < talksFor
+	return d.wish.Owes || !last.IsZero() && now.Sub(last) < r.limits().Long(d.spec.Team, limits.TalkLasts)
 }
 
 // getsTicketLocked notes that an agent was given a ticket: it goes on with its conversation, or begins anew for it. Until then, unless that is
@@ -144,10 +145,10 @@ func (r *Runtime) talksWithPersonLocked(d *desired, now time.Time) bool {
 func (r *Runtime) getsTicketLocked(d *desired, t Ticket, until, now time.Time) {
 	a := &d.about
 	if a.Ticket == t {
-		a.In, a.Test = false, false
+		a.In, a.Test, a.Reads = false, false, false
 		return
 	}
-	a.Next = slices.DeleteFunc(slices.Clone(a.Next), func(b nextOne) bool { return b.Test && b.Ticket == t })
+	a.Next = slices.DeleteFunc(slices.Clone(a.Next), func(b nextOne) bool { return b.helps() && b.Ticket == t })
 	if a.waitsFor(t) {
 		return
 	}
@@ -190,7 +191,7 @@ func (r *Runtime) comesNextLocked(d *desired, now time.Time) bool {
 	if len(a.Next) == 0 || !a.In && a.Ticket != (Ticket{}) && a.Next[0].Ticket != a.Ticket {
 		return false
 	}
-	if d.stopped || d.paused || d.rests != nil || d.halt != nil || d.shift != nil || d.hearsFirst() || d.took != nil && !d.took.Worked {
+	if d.stopped || r.pausedLocked(d) || d.rests != nil || d.halt != nil || d.shift != nil || d.hearsFirst() || d.took != nil && !d.took.Worked {
 		return false
 	}
 	does, _ := r.beginsLocked(d)
@@ -238,7 +239,7 @@ func (r *Runtime) GivenTo(name string, t Ticket) (g Given) {
 		return g
 	}
 	g.Anew = true
-	if a := &d.about; !a.In && !a.Test && a.Ticket != t {
+	if a := &d.about; !a.In && !a.helps() && a.Ticket != t {
 		g.After = a.Ticket.Number
 	}
 	return g
@@ -361,14 +362,17 @@ func (r *Runtime) beginsForLocked(to, from string) (d *desired, begins bool) {
 		return nil, false
 	}
 	now := time.Now()
-	return d, d.begunLocked() || r.comesNextLocked(d, now) && (!IsPerson(from) || d.work.Turn.IsZero() && !d.about.Next[0].held(now))
+	if ofDaemon(from) { // what Agenity itself says comes at once, but in a project that is paused
+		return d, r.holdsLocked(d, from)
+	}
+	return d, r.holdsLocked(d, from) || d.begunLocked() || r.comesNextLocked(d, now) && (!IsPerson(from) || d.work.Turn.IsZero() && !d.about.Next[0].held(now))
 }
 
 // willBegin is for a message that is not stored yet, see keepsForNew: the name of its agent, when it may have to wait.
 func (r *Runtime) willBegin(to, from string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if d, begins := r.beginsForLocked(to, from); d != nil && (begins || d.gives) {
+	if d, begins := r.beginsForLocked(to, from); d != nil && (begins || d.gives && !ofDaemon(from)) {
 		return d.spec.Name
 	}
 	return ""
@@ -384,12 +388,14 @@ func (r *Runtime) keepsForNew(to, from, message string) bool {
 		return false
 	}
 	waits := slices.Contains(d.about.Waits, message)
-	if !begins && (waits || !d.gives || len(d.about.Waits) == 0) {
+	if !begins && (waits || !d.gives || len(d.about.Waits) == 0 || ofDaemon(from)) {
 		return false
 	}
 	if d.waitsOn = waits; !waits {
-		d.about.Waits = newest(append(slices.Clone(d.about.Waits), message), mostUnread)
-		r.wroteLocked(from, d)
+		d.about.Waits = newest(append(slices.Clone(d.about.Waits), message), r.Limit(d.spec.Team, limits.MessagesWait))
+		if !ofDaemon(from) {
+			r.wroteLocked(from, d)
+		}
 		_ = r.saveLocked(d)
 	}
 	return true
@@ -407,7 +413,7 @@ func (r *Runtime) givesWaiting(d *desired) {
 	for {
 		r.mu.Lock()
 		info := r.info[r.byName[d.spec.Name]]
-		if len(d.about.Waits) == 0 || d.state != stateRuns || info == nil || info.Exited || d.begunLocked() {
+		if len(d.about.Waits) == 0 || d.state != stateRuns || info == nil || info.Exited || d.begunLocked() || r.itsPauseLocked(d) != nil {
 			d.gives = false
 			r.mu.Unlock()
 			return
@@ -448,6 +454,7 @@ func (r *Runtime) beginsAll(now time.Time) {
 		switch a := &d.about; {
 		case r.stopping:
 		case d.begunLocked():
+		case r.itsPauseLocked(d) != nil:
 		case r.isDueLocked(d, now):
 			if r.hasNothingToDoLocked(d, now) {
 				due = append(due, d)
@@ -500,9 +507,11 @@ func (r *Runtime) asksWhetherIn(d *desired) {
 func (r *Runtime) pageFor(name string, b nextOne) string {
 	r.mu.Lock()
 	hooks := r.workHooks
-	before := ""
-	if d := r.wantedLocked(name); d != nil && (d.conversation != "" || slices.ContainsFunc(d.before, func(e earlier) bool { return e.Talk != "" })) {
-		before = "\nWhat you did for earlier tickets is not in this conversation. `agenity.look_back` finds it there with a few words.\n"
+	before, team := "", ""
+	if d := r.wantedLocked(name); d != nil {
+		if team = d.spec.Team; d.conversation != "" || slices.ContainsFunc(d.before, func(e earlier) bool { return e.Talk != "" }) {
+			before = "\nWhat you did for earlier tickets is not in this conversation. `agenity.look_back` finds it there with a few words.\n"
+		}
 	}
 	r.mu.Unlock()
 	page := ""
@@ -517,7 +526,7 @@ func (r *Runtime) pageFor(name string, b nextOne) string {
 			page += "\nIt came back twice. What was said:\n" + b.Said + "\n"
 		}
 	}
-	return cutTo(page, mostPage-1-len(before)) + before
+	return cutTo(page, r.Limit(team, limits.FirstPage)-1-len(before)) + before
 }
 
 // beginsAnew ends the program of an agent that has nothing to do, and lets it begin a new conversation for its next ticket.
@@ -605,8 +614,8 @@ func (r *Runtime) anewLocked(d *desired, b nextOne, old, page string, now time.T
 	d.before = d.before[:min(len(d.before), mostBefore)]
 	d.forgetsTalkLocked()
 	d.conversation, d.start, d.took, d.work = "", "", t, work{}
-	d.about, d.promise = about{Ticket: b.Ticket, Next: slices.Clone(a.Next[1:]), Waits: newest(waits, mostUnread), Test: b.Test}, d.promise.anew(now)
-	if b.Test { // Agenity has asked for it, and looks at it itself
+	d.about, d.promise = about{Ticket: b.Ticket, Next: slices.Clone(a.Next[1:]), Waits: newest(waits, r.Limit(d.spec.Team, limits.MessagesWait)), Test: b.Test, Reads: b.Reads}, d.promise.anew(now)
+	if b.helps() { // Agenity has asked for it, and looks at it itself
 		d.promise.Gave = ""
 	}
 	d.startsOverLocked()

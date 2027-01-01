@@ -24,6 +24,8 @@ type RoleChoice struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	What string `json:"what"`
+
+	RunsOn *Choice `json:"runs_on,omitempty"` // a person has chosen it, see role_model.go
 }
 
 // RoleLibrary are the roles that there are now, as persons have set them (docs/adr/0079): in a project, or with "" in all.
@@ -53,22 +55,26 @@ func (r *Runtime) Carriers(project string) map[string][]string {
 	return by
 }
 
-func (r *Runtime) roleChoices() []RoleChoice {
+func (r *Runtime) roleChoices(project string) []RoleChoice {
 	all := []RoleChoice{}
-	for _, one := range r.roleLibrary() {
-		all = append(all, RoleChoice{one.ID, one.Name, one.Description})
+	for _, one := range r.RoleLibrary(project) {
+		is := RoleChoice{ID: one.ID, Name: one.Name, What: one.Description}
+		if role, program, model := r.Rules().RunsOn(project, []string{one.ID}); role != "" {
+			is.RunsOn = &Choice{program, model}
+		}
+		all = append(all, is)
 	}
 	return all
 }
 
 // CheckRoles says what is wrong with the roles that somebody gives to an agent.
 func (r *Runtime) CheckRoles(ids []string) error {
-	have := r.roleChoices()
+	have := r.roleLibrary()
 	for i, id := range ids {
 		if slices.Contains(ids[:i], id) {
 			return fmt.Errorf("roles: %q stands there twice", id)
 		}
-		if !slices.ContainsFunc(have, func(one RoleChoice) bool { return one.ID == id }) {
+		if !slices.ContainsFunc(have, func(one roles.Role) bool { return one.ID == id }) {
 			return fmt.Errorf("roles: there is no %q. agenity.choices names those that are there", id)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // claim is a ticket that a member has. The one list of them here decides who has it (a single
@@ -44,11 +45,8 @@ const (
 	done   = "done"   // the work was taken over, and the board is to show that
 )
 
-// How long somebody has a ticket of whom nothing is heard. The ticket can name another time.
-const (
-	usualHours = 24
-	mostHours  = 336
-)
+// How long somebody has a ticket of whom nothing is heard is a limit (limits.OutsideHours). The ticket can name another time, up to this.
+const mostHours = 336
 
 var namesHours = regexp.MustCompile(`(?m)^Given back after (\d{1,4}) hours? without a word\.\s*$`)
 
@@ -61,13 +59,13 @@ func WithHours(text string, hours int) (string, error) {
 	return strings.TrimSpace(fmt.Sprintf("%s\n\nGiven back after %d hours without a word.", text, hours)), nil
 }
 
-func hoursOf(text string) int {
+func hoursOf(text string, usual int) int {
 	if found := namesHours.FindStringSubmatch(text); found != nil {
 		if n, _ := strconv.Atoi(found[1]); n > 0 {
 			return min(n, mostHours)
 		}
 	}
-	return usualHours
+	return usual
 }
 
 func (c *claim) until(hour time.Duration) time.Time {
@@ -208,7 +206,7 @@ func (p *Projects) give(ctx context.Context, l *led, id string, number int) (any
 		err = no(http.StatusConflict, "“%s” has ticket #%d.", c.Name, number)
 	case l.In.untold(m.Name) >= mostWaiting:
 		err = errMany
-	case theirs >= mostTaken:
+	case theirs >= p.o.Limits.Of(l.Repo, limits.OutsideTakes):
 		err = no(http.StatusConflict, "You have %d tickets. Hand one in or give one back first.", theirs)
 	case !l.now.asks.allow("git "+id, 20, 30*time.Second):
 		err = no(http.StatusTooManyRequests, "You ask for tickets too often. Wait a minute.")
@@ -216,7 +214,7 @@ func (p *Projects) give(ctx context.Context, l *led, id string, number int) (any
 		err = no(http.StatusConflict, "An agent of the lead works on ticket #%d.", number)
 	}
 	if err == nil {
-		l.Claims = append(l.Claims, &claim{Number: number, Who: id, Name: m.Name, Hours: usualHours, Heard: time.Now().UTC(), State: taking})
+		l.Claims = append(l.Claims, &claim{Number: number, Who: id, Name: m.Name, Hours: p.o.Limits.Of(l.Repo, limits.OutsideHours), Heard: time.Now().UTC(), State: taking})
 		err = p.keepLedLocked(l)
 	}
 	if err != nil {
@@ -246,7 +244,7 @@ func (p *Projects) give(ctx context.Context, l *led, id string, number int) (any
 	case err != nil:
 		l.dropClaim(number)
 	default:
-		c.State, c.Title, c.Hours, c.Heard = has, oneLine(issue.Title, 200), hoursOf(issue.Text), time.Now().UTC()
+		c.State, c.Title, c.Hours, c.Heard = has, oneLine(issue.Title, 200), hoursOf(issue.Text, p.o.Limits.Of(l.Repo, limits.OutsideHours)), time.Now().UTC()
 		l.In.newsOf(c.Name, "“%s” has taken ticket #%d.", c.Name, number)
 		p.recordLocked(l.Team, "project_ticket", c.Name, "%s has taken ticket #%d of the project “%s”", c.Name, number, l.Name)
 	}

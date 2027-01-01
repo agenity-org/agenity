@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -32,9 +33,6 @@ func unseen(info *SessionInfo) bool { return info.AgentID == itselfID || isSeat(
 
 // seatFolder is the name of the empty folder that they run in.
 const seatFolder = "agenity-seats"
-
-// mostSeats is how many can sit at the same time.
-const mostSeats = 3
 
 // Seat is where somebody can sit: a model, and the subscription that it answers on.
 type Seat struct {
@@ -106,7 +104,7 @@ func (r *Runtime) orderedIn(repo string) (by Order, known bool) {
 	return by, known
 }
 
-func (r *Runtime) seatsFor(by Order, now time.Time) []Seat { return r.seatsUpTo(by, now, roomy) }
+func (r *Runtime) seatsFor(by Order, now time.Time) []Seat { return r.seatsUpTo(by, now, r.roomy()) }
 
 // seatsUpTo are those on subscriptions of which less than so many per cent are used.
 func (r *Runtime) seatsUpTo(by Order, now time.Time, most float64) (all []Seat) {
@@ -146,7 +144,7 @@ func (r *Runtime) sitDown(named string, s Seat, one *seated, usd float64) (*Sitt
 		return nil, err
 	}
 	err := ErrBusy
-	for n := range 2 * mostSeats { // the last one can still be on its way out
+	for n := range 2 * r.Limit("", limits.PokerSeats) { // the last one can still be on its way out
 		name := fmt.Sprint(named, n+1)
 		if r.sits(name) {
 			continue

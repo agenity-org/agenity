@@ -15,6 +15,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/safety/standin"
 )
@@ -506,7 +507,7 @@ func TestALookThatCannotSeeAllComesLaterAndLater(t *testing.T) {
 		b.rounds.mu.Lock()
 		defer b.rounds.mu.Unlock()
 		p := b.rounds.projectLocked(b.repo)
-		return p.dueWatch(p.Watched.At.Add(after))
+		return p.dueWatch(p.Watched.At.Add(after), limits.Reads(nil).Long("", limits.MainAgain))
 	}
 	b.waits(looked(1))
 	if due(10*time.Minute) || !due(16*time.Minute) {

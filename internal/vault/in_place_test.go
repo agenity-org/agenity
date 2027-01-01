@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/connectors"
 )
 
 // A file that is a mount of its own cannot be replaced, and a folder may refuse
@@ -73,7 +75,7 @@ func TestAFileThatCannotBeReplacedIsWrittenInPlace(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got, err := again.GetValue(id); err != nil || got != want {
+				if got, err := again.GetValue(id, connectors.InHand()); err != nil || got != want {
 					t.Errorf("after a restart the value is %q (%v), want %q", got, err, want)
 				}
 				if left, err := os.ReadDir(filepath.Dir(path)); err != nil || len(left) != 2 {

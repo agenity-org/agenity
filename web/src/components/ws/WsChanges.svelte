@@ -9,6 +9,9 @@
   It asks when it is opened, when another agent is chosen or the agent starts or stops, and
   with the button. The names and the lines are written by an agent: they are shown as text,
   never as HTML. How a web page, a picture or Markdown looks shows WsPreview, which can do nothing here.
+
+  It fills the pane in which it stands. With `plain` it is rows of a page that scrolls itself: as high as what is in it, a long list with its first
+  rows, and a file in the place of the list.
 -->
 <script>
   import { onDestroy, tick, untrack } from 'svelte';
@@ -29,9 +32,10 @@
     running = true,
     sessions = [],   // all agents
     onpick = () => {}, // the person wants to see the changes of this one
+    plain = false,   // rows of a page, and no pane
   } = $props();
 
-  const API = '/api/v1', t = w.changes;
+  const API = '/api/v1', t = w.changes, FIRST = 20; // so many rows of a long list stand on a page at once
 
   let list = $state.raw(null);
   let trouble = $state('');       // why there is no list
@@ -48,6 +52,9 @@
   let noDownload = $state('');    // why there was none
 
   let unfolds = $state(null);     // the person opened or closed the list of all files
+
+  let every = $state(false);      // the person wants all rows of the list of all files
+  const shown = $derived(plain && !every ? list?.lying?.slice(0, FIRST) : list?.lying);
 
   let root = $state(null);
   let back = $state(null);
@@ -153,18 +160,27 @@
     await tick();
     if (back?.offsetParent) back.focus();
   }
+  async function showAll() {
+    every = true;
+    await tick();
+    root?.querySelectorAll('.fold .file')[FIRST]?.focus(); // the button is gone: who works with the keyboard goes on with the next row
+  }
   async function close() {
     const id = chosen?.id;
+    every ||= !!chosen?.whole && !shown?.some((f) => f.id === id); // a link led to it
     leave();
     await tick();
     root?.querySelector(`[data-file="${id}"]`)?.focus();
   }
 
+  // The list of the agents comes anew every few seconds and mostly says the same: only what has changed in it begins here anew, or a file would close while one reads it.
+  const whose = $derived(agent), runs = $derived(running);
   $effect(() => {
-    void agent; void running;
+    void whose; void runs;
     untrack(() => {
       leave();
       missing = unfolds = null;
+      every = false;
       download?.abort();
       loading = false;
       list = null; trouble = ''; at = '';
@@ -235,7 +251,7 @@
   </button>
 {/snippet}
 
-<div class="changes" class:with-file={chosen} bind:this={root}>
+<div class="changes" class:plain class:with-file={chosen} bind:this={root}>
   {#if !agent}<div class="says"><Empty title={sessions.length ? t.choose : t.noAgent} /></div>
   {:else}
     <div class="bar">
@@ -279,7 +295,8 @@
           {#if lying}
             <!-- What an agent has committed is in no list above, and a person still looks for it. -->
             <Fold title={t.allHere(lying)} open={unfolds ?? (!files || !!list.own)} onopen={(open) => (unfolds = open)}>
-              <ul>{#each list.lying as f (f.id)}<li>{@render row(f, true)}</li>{/each}</ul>
+              <ul>{#each shown as f (f.id)}<li>{@render row(f, true)}</li>{/each}</ul>
+              {#if shown.length < list.lying.length}<Button quiet onclick={showAll}>{t.showAll(list.lying.length)}</Button>{/if}
               {#if list.more_lying}<p>{t.moreHere(list.more_lying)}</p>{/if}
             </Fold>
           {/if}
@@ -371,4 +388,14 @@
     .with-file .back { display: inline-flex; }
     .with-file .list { display: none; }
   }
+
+  /* Rows of a page: the same, at each width, and nothing here scrolls but the page. */
+  .plain { height: auto; }
+  .plain .both { display: block; }
+  .plain .list, .plain .one { overflow: visible; padding: 0; border: 0; }
+  .plain .bar { padding: 0 0 var(--s2); border: 0; }
+  .plain .bad, .plain .says { padding-inline: 0; }
+  .plain .nothing, .plain.with-file .list { display: none; }
+  .plain.with-file .back { display: inline-flex; }
+  .plain .one.seen > :global(iframe) { flex-basis: 70vh; }
 </style>

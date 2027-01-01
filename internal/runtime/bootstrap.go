@@ -141,6 +141,8 @@ func (r *Runtime) watchTeam(sess *session.Session, name string) {
 		live, _ := r.Get(name)
 		if live == nil || live != sess {
 			return
+		} else if r.restsInPause(sess.ID) {
+			continue
 		}
 		tickCount++
 		if tickCount >= maxTicksBeforeRefresh {
@@ -203,9 +205,9 @@ func (r *Runtime) AwaitStart(sess *session.Session, name string) bool {
 }
 
 // Poke types body into the terminal of the agent and sends it, as soon as nothing of a
-// person is in the way there.
+// person is in the way there. It is for what comes again by itself: in a project that is paused nobody hears it.
 func (r *Runtime) Poke(sess *session.Session, body string) {
-	if r.saysOver(sess.ID, body) {
+	if r.restsInPause(sess.ID) || r.saysOver(sess.ID, body) {
 		return
 	}
 	_ = r.typeWhenFree(sess, body, func() error { typeAndEnter(sess, body); return nil })

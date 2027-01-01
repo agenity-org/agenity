@@ -110,7 +110,7 @@ func TestTheNumbersOfAProject(t *testing.T) {
 	if p.Came == nil || p.Plans[0].Of+p.Came.Came-p.Came.Out+p.Came.Sized != p.Of || p.Came.Out != 3 || !slices.ContainsFunc(p.Came.Kinds, func(k ledger.Came) bool { return k.Kind == "bug" && k.Tickets == 2 }) {
 		t.Errorf("since the first plan came in %+v, of %d now", p.Came, p.Of)
 	}
-	if p.Velocity == nil || p.End == nil || p.End.Is == "" || len(p.Scores) != 6 {
+	if p.Velocity == nil || p.End == nil || p.End.Is == "" || len(p.Scores) != 7 || p.Once == nil || p.Once.Again != 0 {
 		t.Errorf("how fast, when it ends and the scores: %+v %+v %+v", p.Velocity, p.End, p.Scores)
 	}
 	week := 0
@@ -156,6 +156,89 @@ func TestTheNumbersOfAProject(t *testing.T) {
 	}
 	if all := h.numbers(""); len(all.Projects) != 1 || all.Together != nil || len(all.Days) > 0 || len(all.Finished) > 0 {
 		t.Errorf("all projects, and there is one: %+v", all)
+	}
+}
+
+// What was done again says the same on the page of one project, in the sum of several, for its sprint and at its ticket.
+func TestTheNumbersOfWorkDoneAgain(t *testing.T) {
+	h, git, log := aShop(t)
+	h.home(h.firstPage(), "")
+	for range 10 { // up to #13
+		git.Add(boardtest.Issue{Title: "Socks"})
+	}
+	git.Fail(503)
+	now := time.Now().UTC()
+	y := &pastLog{project: runtime.RepoAddress(git.Repo())}
+	ago := func(hours float64) time.Time { return now.Add(-time.Duration(hours * float64(time.Hour))) }
+	uses := func(hours float64, n int, what string, thousand int64) {
+		y.add(ago(hours), n, ledger.TokensUsed, ledger.Data{Activity: what, Calls: 1, In: thousand * 900, Out: thousand * 100})
+	}
+	for n := 11; n <= 13; n++ {
+		y.add(ago(30), n, ledger.TicketCreated, ledger.Data{Type: "story"})
+		y.add(ago(30), n, ledger.TicketSized, ledger.Data{Points: 5})
+		y.add(ago(29), n, ledger.WorkStarted, ledger.Data{})
+		uses(28, n, ledger.Build, 20)
+	}
+	y.add(ago(27), 11, ledger.RoundRed, ledger.Data{How: "check"})
+	uses(26, 11, ledger.Build, 10)
+	y.add(ago(25), 11, ledger.RoundRed, ledger.Data{How: "check"})
+	uses(24, 11, ledger.Build, 15)
+	y.add(ago(23), 11, ledger.RoundGreen, ledger.Data{})
+	uses(22, 11, ledger.Review, 15)
+	y.add(ago(21.5), 11, ledger.ReviewPassed, ledger.Data{})
+	for n := 11; n <= 12; n++ {
+		y.add(ago(21), n, ledger.ProofPassed, ledger.Data{How: ledger.Closed})
+	}
+	h.wrote(log, y) // and the shop has one that was done before
+
+	h.person.Rounds = itWaits{}
+	got := h.numbers("?project=shop&zone=UTC")
+	p := got.Projects[0]
+	if p.Once != nil && (len(p.Once.Shut) != 1 || p.Once.Shut[0].Place != "internal/door" || p.Once.Shut[0].Anew != 9) {
+		t.Errorf("where nothing new begins: %+v", p.Once.Shut)
+	}
+	if p.Once == nil {
+		t.Fatalf("there is no number: %+v", p)
+	}
+	if o := p.Once; o.Again != 25000 || o.First != 60000 || o.Checks != 15000 || o.Tickets != 3 || o.Few != 5 || o.Tell != 20 || o.Stop != 35 || o.Many != 1 || len(o.List) != 1 || o.List[0].Ticket != 11 || o.List[0].Number != 11 || o.List[0].Times != 3 || o.List[0].Tokens != 25000 {
+		t.Errorf("what was done again: %+v", o)
+	}
+	var sprints ledger.Once
+	for _, s := range p.Once.Last {
+		sprints = sprints.Plus(s.Once)
+	}
+	if sprints.All() != 100000 || sprints.Again != 25000 {
+		t.Errorf("its days, as it has no sprints yet: %+v", p.Once.Last)
+	}
+	if i := slices.IndexFunc(p.Scores, func(s aScore) bool { return s.Axis == "once" }); i < 0 || p.Scores[i].Score == nil || *p.Scores[i].Score != 75 || p.Scores[i].Of == nil || *p.Scores[i].Of != 3 {
+		t.Errorf("its score: %+v", p.Scores)
+	}
+	if got.Once == nil || got.Once.Again != 25000 {
+		t.Errorf("the sum of it: %+v", got.Once)
+	}
+	said := func(of numbers) string {
+		if of.Looks == nil {
+			return "nothing"
+		}
+		text, err := json.Marshal(of.Looks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	if is, want := said(got), `{"days":7,"by":[{"who":"tests","times":3,"found":2},{"who":"reader","times":1,"found":0,"each":15000}]}`; is != want || said(h.numbers("")) != want {
+		t.Errorf("who has looked at the work, for one project and for all:\n got %s\nwant %s\n all %s", is, want, said(h.numbers("")))
+	}
+	if all := h.numbers(""); all.Projects[0].Once == nil || len(all.Projects[0].Once.List) > 0 || all.Once.Again != 25000 {
+		t.Errorf("among all projects: %+v", all.Projects[0].Once)
+	}
+	git.Fail(0)
+	sheet, err := h.person.Scribe.Sheet(t.Context(), git.Repo(), 11)
+	if err != nil || sheet.Again == nil || sheet.Again.Times != 3 || sheet.Again.Tokens != 25000 {
+		t.Errorf("its ticket: %+v, %v", sheet.Again, err)
+	}
+	if sheet, err = h.person.Scribe.Sheet(t.Context(), git.Repo(), 12); err != nil || sheet.Again == nil || sheet.Again.Times != 1 || sheet.Again.Cost() != 0 {
+		t.Errorf("one that was done once: %+v, %v", sheet.Again, err)
 	}
 }
 

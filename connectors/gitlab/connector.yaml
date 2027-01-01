@@ -1,0 +1,12 @@
+version: agenity.org/v1
+kind: connector
+id: gitlab
+name: GitLab
+about: Repositories, tickets and merge requests, at gitlab.com or on a server of your own.
+page: https://gitlab.com
+picture: sign.svg
+gives:
+  - {kind: code, form: gitlab, address: "https://gitlab.com"}
+asks:
+  - id: gitlab-pat
+    name: A token of GitLab

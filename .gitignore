@@ -1,6 +1,7 @@
 # Build outputs (root-only so cmd/chepherd-hub/* source isn't ignored)
 /chepherd
 /chepherd-hub
+/adapters/
 chepherd-v0?
 *.tar
 /build/

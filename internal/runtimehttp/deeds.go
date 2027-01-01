@@ -47,36 +47,48 @@ var deeds = map[string]deed{
 	"POST /api/v1/sessions/{agent}/pause": {kind: history.OfAgents, says: "has {it} {agent}", named: func(_ *Server, _ *http.Request, of func(string) string) string {
 		return either(of("paused") == "true", "paused", "woken up")
 	}},
-	"POST /api/v1/sessions/{agent}/rename":       {kind: history.OfAgents, says: "has renamed {agent} to {new_name}"},
-	"POST /api/v1/sessions/{agent}/handoff":      {kind: history.OfAgents, says: "has given the work of {agent} to {target}"},
-	"POST /api/v1/sessions/{agent}/money":        {kind: history.OfAgents, says: "has let {agent} use up to ${usd}"},
-	"POST /api/v1/sessions/{agent}/poke-prompt":  {kind: history.OfAgents, says: "has told {agent} its task again"},
-	"PATCH /api/v1/sessions/{agent}/stat-sheet":  {kind: history.OfAgents, says: "has changed the settings of {agent}"},
-	"POST /api/v1/sessions/{agent}/take-over":    {kind: history.OfAgents, says: "has taken over {agent}: it works on their word now"},
-	"POST /api/v1/sessions/{agent}/continue":     {kind: history.OfAgents, says: "has let {agent} go on with another program, model or subscription"},
-	"POST /api/v1/sessions/_cleanup-orphans":     {kind: history.OfAgents, says: "has cleaned up after agents that are gone"},
-	"POST /api/v1/agents":                        {kind: history.OfAgents, says: "has written down the agent {name}", other: "has written down an agent"},
-	"PATCH /api/v1/agents/{it}":                  {kind: history.OfAgents, says: "has changed the agent {it}"},
-	"DELETE /api/v1/agents/{it}":                 {kind: history.OfAgents, says: "has removed the agent {it}"},
-	"POST /api/v1/memberships":                   {kind: history.OfAgents, says: "has put {agent} into the project {team}", other: "has put an agent into a project"},
-	"DELETE /api/v1/memberships":                 {kind: history.OfAgents, says: "has taken an agent out of a project"},
-	"POST /api/v1/templates/{it}/apply":          {kind: history.OfAgents, says: "has started the team of the template {it}"},
-	"POST /api/v1/teams/{team}/resurrect":        {kind: history.OfAgents, says: "has started the agents of {team} again"},
-	"POST /api/v1/teams":                         {kind: history.OfSettings, says: "has made the project {name}"},
-	"DELETE /api/v1/teams/{team}":                {kind: history.OfSettings, says: "has removed the project {team}"},
-	"PATCH /api/v1/teams/{team}":                 {kind: history.OfSettings, says: "has changed the project {team}"},
-	"PUT /api/v1/teams/{team}/canon":             {kind: history.OfSettings, says: "has changed what all agents of {team} are told"},
-	"POST /api/v1/teams/{team}/people":           {kind: history.OfPeople, says: "has decided: {it} in the project {team}", other: "has decided who is in the project", named: theRight},
-	"DELETE /api/v1/teams/{team}/people":         {kind: history.OfPeople, says: "has taken {it} out of the project {team}", other: "has taken back that somebody was asked into the project", named: theOne},
-	"POST /api/v1/teams/{team}/open":             {kind: history.OfPeople, says: "looks into the project {team} for an hour, in which they are not"},
-	"POST /api/v1/teams/{team}/flow":             {kind: history.OfSettings, says: "has changed the sprints of {team}"},
-	"POST /api/v1/teams/{team}/memory/lesson":    {kind: history.OfAnswers, says: "has judged a lesson: {word}", other: "has judged a lesson"},
-	"POST /api/v1/for-you/{item}/answer":         {kind: history.OfAnswers, says: "has answered {it}", other: "has answered a question", named: whatWasAsked},
-	"POST /api/v1/for-you/{item}/take-back":      {kind: history.OfAnswers, says: "has taken an answer back"},
-	"POST /api/v1/inbox/{item}/answer":           {kind: history.OfAnswers, says: "has answered {it}", other: "has answered a question", named: whatWasAsked},
-	"POST /api/v1/artifacts/{artifact}/keep":     {kind: history.OfAnswers, says: "has kept “{it}” for the project", other: "has said where something stays that an agent has made", named: theArtifact},
-	"POST /api/v1/artifacts/{artifact}/current":  {kind: history.OfAnswers, says: "has said which version of “{it}” counts", other: "has said which version of something counts that an agent has made", named: theArtifact},
-	"POST /api/v1/artifacts/{artifact}/raise":    {kind: history.OfAnswers, says: "has {it}", named: theRaise},
+	"POST /api/v1/sessions/{agent}/rename":      {kind: history.OfAgents, says: "has renamed {agent} to {new_name}"},
+	"POST /api/v1/sessions/{agent}/handoff":     {kind: history.OfAgents, says: "has given the work of {agent} to {target}"},
+	"POST /api/v1/sessions/{agent}/money":       {kind: history.OfAgents, says: "has let {agent} use up to ${usd}"},
+	"POST /api/v1/sessions/{agent}/poke-prompt": {kind: history.OfAgents, says: "has told {agent} its task again"},
+	"PATCH /api/v1/sessions/{agent}/stat-sheet": {kind: history.OfAgents, says: "has changed the settings of {agent}"},
+	"POST /api/v1/sessions/{agent}/take-over":   {kind: history.OfAgents, says: "has taken over {agent}: it works on their word now"},
+	"POST /api/v1/sessions/{agent}/continue":    {kind: history.OfAgents, says: "has let {agent} go on with another program, model or subscription"},
+	"POST /api/v1/sessions/_cleanup-orphans":    {kind: history.OfAgents, says: "has cleaned up after agents that are gone"},
+	"POST /api/v1/agents":                       {kind: history.OfAgents, says: "has written down the agent {name}", other: "has written down an agent"},
+	"PATCH /api/v1/agents/{it}":                 {kind: history.OfAgents, says: "has changed the agent {it}"},
+	"DELETE /api/v1/agents/{it}":                {kind: history.OfAgents, says: "has removed the agent {it}"},
+	"POST /api/v1/memberships":                  {kind: history.OfAgents, says: "has put {agent} into the project {team}", other: "has put an agent into a project"},
+	"DELETE /api/v1/memberships":                {kind: history.OfAgents, says: "has taken an agent out of a project"},
+	"POST /api/v1/templates/{it}/apply":         {kind: history.OfAgents, says: "has started the team of the template {it}"},
+	"POST /api/v1/teams/{team}/resurrect":       {kind: history.OfAgents, says: "has started the agents of {team} again"},
+	"POST /api/v1/teams":                        {kind: history.OfSettings, says: "has made the project {name}"},
+	"DELETE /api/v1/teams/{team}":               {kind: history.OfSettings, says: "has removed the project {team}"},
+	"PATCH /api/v1/teams/{team}":                {kind: history.OfSettings, says: "has changed the project {team}"},
+	"PUT /api/v1/teams/{team}/canon":            {kind: history.OfSettings, says: "has changed what all agents of {team} are told"},
+	"POST /api/v1/teams/{team}/people":          {kind: history.OfPeople, says: "has decided: {it} in the project {team}", other: "has decided who is in the project", named: theRight},
+	"DELETE /api/v1/teams/{team}/people":        {kind: history.OfPeople, says: "has taken {it} out of the project {team}", other: "has taken back that somebody was asked into the project", named: theOne},
+	"POST /api/v1/teams/{team}/open":            {kind: history.OfPeople, says: "looks into the project {team} for an hour, in which they are not"},
+	"POST /api/v1/teams/{team}/pause": {kind: history.OfSettings, says: "has {it} the project {team}", named: func(_ *Server, _ *http.Request, of func(string) string) string {
+		return either(of("paused") == "true", "paused", "let go on")
+	}},
+	"POST /api/v1/teams/{team}/memory/lesson":   {kind: history.OfAnswers, says: "has judged a lesson: {word}", other: "has judged a lesson"},
+	"POST /api/v1/for-you/{item}/answer":        {kind: history.OfAnswers, says: "has answered {it}", other: "has answered a question", named: whatWasAsked},
+	"POST /api/v1/for-you/{item}/take-back":     {kind: history.OfAnswers, says: "has taken an answer back"},
+	"POST /api/v1/inbox/{item}/answer":          {kind: history.OfAnswers, says: "has answered {it}", other: "has answered a question", named: whatWasAsked},
+	"POST /api/v1/artifacts/{artifact}/keep":    {kind: history.OfAnswers, says: "has kept “{it}” for the project", other: "has said where something stays that an agent has made", named: theArtifact},
+	"POST /api/v1/artifacts/{artifact}/current": {kind: history.OfAnswers, says: "has said which version of “{it}” counts", other: "has said which version of something counts that an agent has made", named: theArtifact},
+	"POST /api/v1/artifacts/{artifact}/raise":   {kind: history.OfAnswers, says: "has {it}", named: theRaise},
+	"POST /api/v1/loose": {kind: history.OfAnswers, says: "has {it}", named: func(_ *Server, _ *http.Request, of func(string) string) string {
+		switch {
+		case of("project") != "":
+			return "put into this project what lay in none"
+		case of("away") == "true":
+			return "put away what lay in no project"
+		}
+		return "given to a person what lay in no project"
+	}},
+	"POST /api/v1/loose/{id}/back":               {kind: history.OfAnswers, says: "has taken back how they had sorted what lay in no project"},
 	"POST /api/v1/kanban/epic":                   {kind: history.OfWork, says: "has moved a ticket into another epic"},
 	"POST /api/v1/kanban/epics":                  {kind: history.OfWork, says: "has written down the epic {name}", other: "has changed an epic"},
 	"DELETE /api/v1/artifacts/{artifact}":        {kind: history.OfAnswers, says: "has thrown out “{it}”", other: "has thrown out something that an agent has made", named: theArtifact, first: true},
@@ -87,6 +99,8 @@ var deeds = map[string]deed{
 	"POST /api/v1/steps":                         {kind: history.OfSettings, says: "has read and accepted the step {name}, which gets a key"},
 	"POST /api/v1/steps/drop":                    {kind: history.OfSettings, says: "has taken the step {name} away"},
 	"POST /api/v1/steps/allow":                   {kind: history.OfSettings, says: "has changed who may ask for the step {name}"},
+	"POST " + stepStarts:                         {kind: history.OfSettings, says: "has changed who may ask for the step {name}"},
+	"POST " + stepStands:                         {kind: history.OfSettings, says: "has said yes from now on to the step {name}"},
 	"POST /api/v1/steps/keys":                    {kind: history.OfSettings, says: "has stored a key for steps"},
 	"POST /api/v1/steps/run":                     {kind: history.OfAnswers, says: "has run the step {name}"},
 	"POST /api/v1/steps/runs/{id}/{what}": {kind: history.OfAnswers, says: "has {it}", named: func(s *Server, r *http.Request, of func(string) string) string {
@@ -99,10 +113,22 @@ var deeds = map[string]deed{
 		return either(of("what") == "stop", "stopped "+step, "said yes to "+step+" from now on, within limits")
 	}},
 	"PATCH /api/v1/people/me":                               {kind: history.OfPeople, says: "goes by the name {name} now", other: "has changed their name"},
+	"POST " + accessAt + "/roles":                           {kind: history.OfPeople, says: "has made a role"}, // these say more by hasDone
+	"PATCH " + accessAt + "/roles/{it}":                     {kind: history.OfPeople, says: "has changed a role"},
+	"DELETE " + accessAt + "/roles/{it}":                    {kind: history.OfPeople, says: "has removed a role"},
+	"POST " + accessAt + "/grants":                          {kind: history.OfPeople, says: "has given somebody a role"},
+	"DELETE " + accessAt + "/grants/{it}":                   {kind: history.OfPeople, says: "has taken a role from somebody"},
+	"POST " + accessAt + "/groups":                          {kind: history.OfPeople, says: "has made a group"},
+	"PATCH " + accessAt + "/groups/{it}":                    {kind: history.OfPeople, says: "has changed a group"},
+	"DELETE " + accessAt + "/groups/{it}":                   {kind: history.OfPeople, says: "has removed a group"},
+	"DELETE " + accessAt + "/mail/{it}":                     {kind: history.OfPeople, says: "has taken back what waited for somebody"},
+	"POST /api/v1/people":                                   {kind: history.OfPeople, says: "has made a user"},
+	"PATCH /api/v1/people/{person}":                         {kind: history.OfPeople, says: "has changed a user"},
 	"POST /api/v1/people/links":                             {kind: history.OfPeople, says: "has made a link to come in"},
 	"DELETE /api/v1/people/links/{it}":                      {kind: history.OfPeople, says: "has taken a link to come in back"},
 	"DELETE /api/v1/people/{person}":                        {kind: history.OfPeople, says: "has taken {it} out", other: "has taken somebody out", named: thePerson, first: true},
-	"POST /api/v1/people/{person}/back":                     {kind: history.OfPeople, says: "has let {it} in again", other: "has let somebody in again", named: thePerson},
+	"POST /api/v1/people/{person}/block":                    {kind: history.OfPeople, says: "has blocked somebody"}, // these two say more by hasDone
+	"POST /api/v1/people/{person}/back":                     {kind: history.OfPeople, says: "has let somebody in again"},
 	"POST /api/v1/grants":                                   {kind: history.OfPeople, says: "has let agents of others in"},
 	"DELETE /api/v1/grants/{it}":                            {kind: history.OfPeople, says: "has shut agents of others out"},
 	"POST /api/v1/peers/register":                           {kind: history.OfPeople, says: "has connected the agent {name} of others", other: "has connected an agent of others"},
@@ -138,13 +164,23 @@ var deeds = map[string]deed{
 	"PUT " + lifeAt:                               {kind: history.OfSettings, says: "has changed the life of a skill: {it}", named: lifeSays, first: true},
 	"POST " + rolesAt + "/back":                   {kind: history.OfSettings, says: "{it}", named: roleSaysBack, first: true},
 	"POST " + rolesAt + "/remove":                 {kind: history.OfSettings, says: "has removed the role {it}", named: roleSaysGone, first: true},
-	"POST /api/v1/skills":                         {kind: history.OfSettings, says: "has added the skill {name}", other: "has added a skill"},
-	"POST /api/v1/skills/import":                  {kind: history.OfSettings, says: "has taken skills in"},
-	"PATCH /api/v1/skills/{it}":                   {kind: history.OfSettings, says: "has changed the skill {it}"},
-	"DELETE /api/v1/skills/{it}":                  {kind: history.OfSettings, says: "has removed the skill {it}"},
+	"POST " + libraryAt:                           {kind: history.OfSettings, says: "has made the skill {it}", named: newSkillSays},
+	"PUT " + libraryAt:                            {kind: history.OfSettings, says: "has changed the skill {it}", named: skillSaysChange, first: true},
+	"POST " + libraryAt + "/remove":               {kind: history.OfSettings, says: "has removed the skill {it}", named: skillSaysGone, first: true},
+	"POST " + libraryAt + "/back":                 {kind: history.OfSettings, says: "{it}", named: skillSaysBack, first: true},
+	"PUT /api/v1/connectors/{id}":                 {kind: history.OfSettings, says: "{it}", named: connectorSwitched, first: true},
+	"DELETE /api/v1/connectors/{id}":              {kind: history.OfSettings, says: "has taken the connector {it} away", named: (*Server).connectorName, first: true},
+	"POST /api/v1/connectors/{id}/account":        {kind: history.OfSettings, says: "has connected an account of {it}", named: (*Server).connectorName},
+	"POST /api/v1/connectors":                     {kind: history.OfSettings, says: "has added the connector {it}", other: "has added a connector", named: connectorBrought, first: true},
 	"PUT /api/v1/skill-fit":                       {kind: history.OfSettings, says: "has changed which skills go to whom"},
 	"PUT " + whoDoesWhatAt:                        {kind: history.OfSettings, says: "has changed who does what: {it}", named: theCell, first: true},
+	"PUT " + costlyAt:                             {kind: history.OfSettings, says: "has changed what is read a second time {it}", named: theList},
+	"POST " + needsAt:                             {kind: history.OfWork, says: "has said of ticket {it}", named: theNeed},
 	"POST " + whoDoesWhatAt + "/back":             {kind: history.OfSettings, says: "has set back {it}", named: theCellBack, first: true},
+	"PUT " + limitsAt:                             {kind: history.OfSettings, says: "has changed the limit {it}", named: limitSaysChange, first: true},
+	"POST " + limitsAt + "/back":                  {kind: history.OfSettings, says: "has set back {it}", named: limitSaysBack, first: true},
+	"PUT " + textsAt:                              {kind: history.OfSettings, says: "has changed the text {it}", named: textSaysChange, first: true},
+	"POST " + textsAt + "/back":                   {kind: history.OfSettings, says: "has set back {it}", named: textSaysBack, first: true},
 	"POST /api/v1/git-providers":                  {kind: history.OfSettings, says: "has connected a Git account"},
 	"PATCH /api/v1/git-providers/{it}":            {kind: history.OfSettings, says: "has changed a Git account"},
 	"PUT /api/v1/git-providers/{it}":              {kind: history.OfSettings, says: "has changed a Git account"},
@@ -191,8 +227,9 @@ var notDeeds = map[string]string{
 	"/api/v1/reviews/": "only a list", "/api/v1/workspaces": "a name for a view", "/api/v1/workspaces/": "a name for a view", "/api/v1/events": "programs that tell of themselves", "/api/v1/events/stream": "only a list",
 	"/api/v1/repo-address": "only a look", "POST /api/v1/git-apps/look": "only a look",
 	"/api/v1/kanban": "only a list", "/api/v1/kanban/move": "it stands in the ledger", "POST /api/v1/kanban/size": "it stands in the ledger",
-	"POST /api/v1/kanban/tickets": "it stands in the ledger",
-	"POST /api/v1/speech/listen":  "their own voice", "POST /api/v1/speech/say": "their own voice", "POST /api/v1/speech/begin": "their own voice", "POST /api/v1/voice/connect": "a line",
+	"POST /api/v1/kanban/tickets": "it stands in the ledger", "POST " + hasReadAt: "it stands in the ledger",
+	"POST /api/v1/speech/listen": "their own voice", "POST /api/v1/speech/say": "their own voice", "POST /api/v1/speech/begin": "their own voice", "POST /api/v1/voice/connect": "a line",
+	"POST /api/v1/connectors/{id}/try": "only a look", "POST /api/v1/connectors/read": "only a look", "POST /api/v1/connectors/trial": "only a look",
 	"/api/v1/vault/providers": "only a list", "/api/v1/agent-types": "only a list", "POST /api/v1/skill-fit/measure": "only a look",
 	"/api/v1/canon/history": "only a list", "/api/v1/peers": "only a list", "/api/v1/tasks": "only a list", "/api/v1/tasks/": "work of agents, in their steps", "/api/v1/discovery/": "only a look",
 	"/api/v1/claude-logins/": "steps of a sign-in that has begun", "POST /api/v1/phones": "their own phones", "DELETE /api/v1/phones/{id}": "their own phones",
@@ -323,8 +360,8 @@ func (s *Server) writesDown(next http.HandlerFunc) http.HandlerFunc {
 		case "PATCH /api/v1/teams/{team}":
 			team = cmp.Or(of("new_name"), team) // all that is written of it has gone there
 		}
-		at := &runtime.Place{} // the check of the rights fills it in, before anything is gone
-		ctx, ok := context.WithValue(r.Context(), placeKey{}, at), &withStatus{ResponseWriter: w}
+		at, done := &runtime.Place{}, new(string) // the check of the rights fills in the place, before anything is gone
+		ctx, ok := context.WithValue(context.WithValue(r.Context(), placeKey{}, at), doneKey{}, done), &withStatus{ResponseWriter: w}
 		r = r.WithContext(ctx)
 		next(ok, r)
 		if ok.status >= 300 {
@@ -340,12 +377,21 @@ func (s *Server) writesDown(next http.HandlerFunc) http.HandlerFunc {
 			at.Team, at.Project, at.Also = team, "", nil
 		}
 		s.rt.Keeps(s.nameOf(s.me(ctx)), history.Act{Kind: d.kind, Who: history.ByPerson(s.who(ctx)), Team: at.Team, Project: at.Project, Agent: at.ID, Also: at.Also,
-			Does: d.sentence(func(name string) string {
+			Does: cmp.Or(*done, d.sentence(func(name string) string {
 				if name == "it" && d.named != nil { // no request says it in its place
 					return it
 				}
 				return of(name)
-			})})
+			}))})
+	}
+}
+
+type doneKey struct{}
+
+// hasDone is for a route that knows better than the request what somebody has done with it: from what, to what.
+func hasDone(ctx context.Context, says string) {
+	if done, asks := ctx.Value(doneKey{}).(*string); asks {
+		*done = says
 	}
 }
 

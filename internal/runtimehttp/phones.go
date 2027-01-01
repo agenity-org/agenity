@@ -87,7 +87,7 @@ func (s *Server) RingPhones(ctx context.Context) {
 		case <-time.After(reads):
 		}
 		for person := range s.withPhones() {
-			if until, ends := s.phonesUntil(person); ends && !time.Now().Before(until) {
+			if until, ends := s.phonesUntil(person); ends && !time.Now().Before(until) || s.People != nil && !s.People.IsHere(person) {
 				continue // it would ring for something that it cannot show
 			}
 			before := last[person]

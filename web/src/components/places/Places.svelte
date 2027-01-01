@@ -1,43 +1,16 @@
-<!-- Places: where the parts of the work run, and what holds for all of the agents there. -->
+<!-- Places: where the parts of the work run. -->
 <script>
   import Page from '../../parts/Page.svelte';
-  import { aboutOne } from '../../lib/filter.svelte.js';
   import { to } from '../../lib/here.svelte.js';
-  import { project as now } from '../../lib/project.svelte.js';
-  import { setupChanged } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
-  import Set from '../settings/Set.svelte';
-  import SetupPlaces from '../setup/SetupPlaces.svelte';
-  import WsChecks from '../ws/WsChecks.svelte';
-  import WsClusters from '../ws/WsClusters.svelte';
-  import WsTeamText from '../ws/WsTeamText.svelte';
   import About from './About.svelte';
-  import Agents from './Agents.svelte';
+  import Where from './Where.svelte';
   let { tab = 'all', id = '' } = $props();
-  const t = w.places, TABS = ['all', 'agents', 'rules', 'about'].map((id) => ({ id, label: t.tabs[id], href: to('places', id) }));
-  aboutOne(() => tab === 'rules');
-  let parts = $state({});
-  // What a link leads to comes into sight, also when what stands above it is still on its way and pushes it down.
-  $effect(() => {
-    const it = tab === 'all' && parts[id];
-    if (!it) return;
-    const show = () => it.scrollIntoView({ block: 'start' }), grows = new ResizeObserver(show), ends = () => { grows.disconnect(); clearTimeout(late); };
-    for (const above of it.parentElement.children) grows.observe(above);
-    const late = setTimeout(ends, 3000);
-    window.addEventListener('wheel', ends, { once: true, passive: true }); window.addEventListener('touchmove', ends, { once: true, passive: true }); window.addEventListener('keydown', ends, { once: true });
-    return () => { ends(); window.removeEventListener('wheel', ends); window.removeEventListener('touchmove', ends); window.removeEventListener('keydown', ends); };
-  });
+  const t = w.places, TABS = ['all', 'about'].map((id) => ({ id, label: t.tabs[id], href: to('places', id) }));
 </script>
 
 <Page title={t.title} tabs={TABS} {tab} data-testid="places">
-  {#if tab === 'agents'}<Agents />
-  {:else if tab === 'rules'}<Set>{#key now.now}<WsTeamText name={now.now} />{/key}</Set>
-  {:else if tab === 'about'}<About />
-  {:else}
-    <Set>
-      <section class="part" aria-labelledby="places-agents"><h2 id="places-agents">{t.agents}</h2><SetupPlaces onchange={setupChanged} /></section>
-      <section class="part" aria-labelledby="places-checks" bind:this={parts.checks}><WsChecks open={id === 'checks'} /></section>
-      <section class="part" aria-labelledby="places-clusters" bind:this={parts.clusters}><WsClusters /></section>
-    </Set>
+  {#if tab === 'about'}<About />
+  {:else}<Where {id} />
   {/if}
 </Page>

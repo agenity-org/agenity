@@ -43,12 +43,16 @@ export function tableOf(repo: string, board: any, all: boolean) {
   return { repo: repo.replace(/\.git$/, ''), server, ...extra, columns: sums(cards), cards: shown.map((c: any) => ({ ...c, url: c.url ?? `${repo.replace(/\.git$/, '')}/issues/${c.number}` })), left_out: left_out + cards.length - shown.length, ...rest };
 }
 
+/** As ledger.Behind: what a way says of its steps since the ticket came back the last time. */
+const PASSED = ['checked', 'checks_failed', 'safe', 'unsafe', 'unseen', 'read', 'merged', 'tried', 'try_failed', 'proven', 'rolled_out'];
+const behind = (way: any[]) => way.slice(way.findLastIndex((m) => m.step === 'returned') + 1).map((m) => m.step).filter((s, i, all) => PASSED.includes(s) && all.indexOf(s) === i);
+
 /** GET /api/v1/teams/{name}/tickets/{number}. */
 export function sheetOf(repo: string, plain: any, extra: any = {}, server = 'GitHub', named: any[] = []) {
   const [card] = ranked([plain]), epics = named.filter((e) => !e.closed).map(({ number, name }) => ({ number, name })), epic = named.find((e) => e.number === card.epic);
   const way = [{ step: 'wishes', at: card.created, by: {} }, ...(card.column === 'wishes' ? [] : [{ step: 'ready', at: card.created, by: {} }])];
   const url = card.url ?? `${repo.replace(/\.git$/, '')}/issues/${card.number}`;
-  return { repo: repo.replace(/\.git$/, ''), server, card: { ...card, url }, text: '', proven_when: card.named ? 'Somebody sees it' : '', rule: RULES[card.type] ?? 'Somebody has used it as the one it is made for, and it worked.', way, steps: STEPS, hands: [], proofs: [], pulls: [], talk: [], models: {}, epics, ...(epic ? { epic } : {}), ...(card.asked ? { asked: { to: card.asked, by: {}, at: card.updated } } : {}), ...extra };
+  return { repo: repo.replace(/\.git$/, ''), server, card: { ...card, url, ...(extra.way ? { passed: behind(extra.way) } : {}) }, text: '', proven_when: card.named ? 'Somebody sees it' : '', rule: RULES[card.type] ?? 'Somebody has used it as the one it is made for, and it worked.', way, steps: STEPS, hands: [], proofs: [], pulls: [], talk: [], models: {}, epics, ...(epic ? { epic } : {}), ...(card.asked ? { asked: { to: card.asked, by: {}, at: card.updated } } : {}), ...extra };
 }
 
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');

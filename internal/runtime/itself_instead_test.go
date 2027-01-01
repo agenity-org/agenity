@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -219,7 +220,7 @@ func TestAgenityItselfWithoutASubscription(t *testing.T) {
 			}
 			r := p.daemon()
 			loop(t, r)
-			if err := r.ChangeSetup(nil, nil, &c.finished, nil, nil); err != nil {
+			if err := r.ChangeSetup(nil, nil, &c.finished); err != nil {
 				t.Fatal(err)
 			}
 			r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
@@ -249,7 +250,7 @@ func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
 	r := newPlace(t).daemon()
 	loop(t, r)
 	finished := true
-	if err := r.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	refuse, asked := map[string]bool{"big": true}, make(chan string, 9)
@@ -283,6 +284,40 @@ func TestAModelThatCannotUseToolsIsPassedBy(t *testing.T) {
 	}
 	refuse["quick"] = true
 	says(5, "[failure] I cannot answer: no subscription answers me, and the model that is paid by use does not either: it answered 400: tools are not supported")
+}
+
+// A model can refuse while the next turn is being prepared. Then that turn is for the one after it.
+func TestAModelThatHasJustRefusedIsNotAskedAgain(t *testing.T) {
+	openModels(t, "")
+	r := newPlace(t).daemon()
+	loop(t, r)
+	finished := true
+	if err := r.ChangeSetup(nil, nil, &finished); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	asked := make(chan string, 9)
+	r.itself.mu.Lock()
+	r.itself.hooks = ItselfHooks{Runs: func(string) (string, string, bool) { return "", "", false }, Briefing: func(string) string { return "x" }, Answer: func(string, string) {},
+		Projects: func(string) string { // after the choice of the model, and before it is asked
+			once.Do(func() {
+				r.itself.mu.Lock()
+				defer r.itself.mu.Unlock()
+				r.itself.instead.refuses = append(r.itself.instead.refuses, Choice{Model: "house/big"})
+			})
+			return ""
+		},
+		Instead: func(context.Context, string, string) (string, error) {
+			on, err := r.InsteadCall()
+			asked <- on.Model.ID
+			return "Hello.", err
+		}}
+	r.itself.mu.Unlock()
+	r.HearsItself(Heard{Text: "Hello?"})
+	until(t, "an answer", func() bool { r.keepItself(); return len(asked) > 0 })
+	if got := <-asked; got != "quick" {
+		t.Errorf("asked is %q, which has just refused", got)
+	}
 }
 
 // A subscription that is connected and full is no reason to spend money on a model that nobody has

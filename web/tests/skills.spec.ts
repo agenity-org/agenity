@@ -1,5 +1,5 @@
-// The skills on the page Rules (docs/adr/0079): which ones come with which role, and how much a model is told of each one: what was measured, what a
-// person chooses, a measurement. The answers of the daemon are made up.
+// The skills on the page Rules (docs/adr/0079, 0080): which ones come with which role, and how much a model is told of each one: what was measured, what a
+// person chooses, a measurement, and the skills that a person makes. The answers of the daemon are made up.
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
@@ -51,7 +51,7 @@ const one = (page: Page) => page.getByTestId('skill');
 
 test('a person ticks which skills come with a role, and takes it back', async ({ page }) => {
   await open(page);
-  await tells(page, 'People');
+  await tells(page, 'Users');
   await tells(page, 'Skills');
   await expect(cell(page, 'Test first: QA Engineer')).toBeChecked();
   await cell(page, 'Test first: QA Engineer').uncheck();
@@ -165,10 +165,62 @@ test('a person chooses, takes it back, and lets Agenity measure', async ({ page 
   await expect(page.getByRole('status').filter({ hasText: /./ })).toContainText('was not measured: the agent', { timeout: 10_000 });
 });
 
+test('a person writes a skill for some roles, changes it and takes it away', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'New skill' }).click();
+  const makes = page.getByRole('dialog', { name: 'New skill' }), make = makes.getByRole('button', { name: 'Make it' });
+  await expect(make).toBeDisabled();
+  await makes.getByLabel('Name').fill('Accounts');
+  await makes.getByLabel('When it helps').fill('Money is counted');
+  await makes.getByLabel('Its text').fill('Count twice.');
+  await make.click();
+  await expect(makes.getByRole('alert')).toContainText('Tick a role that it comes with.');
+  await makes.getByRole('checkbox', { name: 'QA Engineer' }).check();
+  await make.click();
+  await expect(makes).toHaveCount(0);
+  expect(api.of.roles.told.at(-1)).toEqual({ project: '', name: 'Accounts', what: 'Money is counted', text: 'Count twice.', to: ['qa-engineer'] });
+  await expect(page).toHaveURL(/#\/rules\/skills\/user-1$/);
+  await expect(row(page, 'Accounts')).toContainText('Tried, whole text');
+  await expect(row(page, 'Accounts')).toContainText('Your own');
+  await expect(cell(page, 'Accounts: QA Engineer')).toBeChecked();
+  await expect(one(page)).toContainText('Agenity cannot measure a skill of your own');
+  await expect(one(page).getByRole('radio')).toHaveCount(2); // nothing of it, or all
+
+  const save = one(page).getByRole('button', { name: 'Save' });
+  await expect(save).toBeDisabled();
+  await one(page).getByLabel('Its text').fill('Count three times.');
+  await opens(page, 'Test first');
+  await expect(one(page).getByRole('textbox')).toHaveCount(0);
+  await expect(one(page).getByRole('button', { name: 'Remove' }), 'it came with Agenity').toHaveCount(0);
+  await opens(page, 'Accounts');
+  await expect(one(page).getByLabel('Its text'), 'what is being written stays').toHaveValue('Count three times.');
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(api.of.roles.told.at(-1)).toEqual({ project: '', skill: 'user-1', text: 'Count three times.' });
+
+  await one(page).getByRole('button', { name: 'Remove' }).click();
+  const asks = page.getByRole('dialog', { name: 'Remove Accounts?' });
+  await expect(asks).toContainText('It came with QA Engineer.');
+  await asks.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(row(page, 'Accounts')).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/rules\/skills$/);
+  await page.getByRole('region', { name: 'Removed' }).getByRole('button', { name: 'Bring back Accounts' }).click();
+  await expect(cell(page, 'Accounts: QA Engineer')).toBeChecked();
+  await expect(page.getByRole('region', { name: 'Removed' })).toHaveCount(0);
+
+  // It is the same in all projects: in one it is only read.
+  await page.goto(`${api.url}/app/?project=shop#/rules/skills/user-1`);
+  await expect(one(page).getByLabel('Its text')).toHaveValue('Count three times.');
+  await expect(one(page).getByLabel('Its text')).toHaveJSProperty('readOnly', true);
+  await expect(page.getByRole('button', { name: 'New skill' })).toHaveCount(0);
+  await expect(one(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);
+});
+
 test('who may not change a rule reads the grid', async ({ page }) => {
   api.of.roles.may = api.of.roles.mayAll = false;
   await open(page, '#/rules/skills/code-review');
   await expect(cell(page, 'Test first: QA Engineer')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'New skill' })).toHaveCount(0);
   await expect(page.getByRole('spinbutton')).toHaveCount(0);
   await expect(one(page).getByRole('radio', { name: 'Light' })).toBeDisabled();
   await expect(page.getByRole('checkbox', { name: /Measure a new model by itself/ })).toBeDisabled();
@@ -189,4 +241,13 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const the
   await opens(page, 'Review of a change');
   await expect(one(page)).toContainText('Measured here');
   await check('skill');
+  if (width < 720) { await page.keyboard.press('Escape'); await expect(page.locator('dialog[open]'), 'the skill lies over the page here').toHaveCount(0); }
+  await page.getByRole('button', { name: 'New skill' }).click();
+  const makes = page.getByRole('dialog', { name: 'New skill' });
+  await check('skill-new');
+  for (const [name, is] of [['Name', 'Accounts'], ['When it helps', 'Money is counted'], ['Its text', 'Count twice.']]) await makes.getByLabel(name).fill(is);
+  await makes.getByRole('checkbox', { name: 'QA Engineer' }).check();
+  await makes.getByRole('button', { name: 'Make it' }).click();
+  await expect(one(page).getByLabel('Its text')).toBeVisible();
+  await check('skill-own');
 });

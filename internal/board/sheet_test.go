@@ -88,6 +88,9 @@ func TestTheSheetOfATicket(t *testing.T) {
 		if got := strings.Join(hands, "; "); got != "hand big build 70 of 2; hand small rework 7 of 1; eyes small proof 5 of 1" {
 			t.Errorf("who worked on it: %s", got)
 		}
+		if a := sheet.Again; a == nil || a.Times < 2 {
+			t.Errorf("for the so manieth time: %+v", a)
+		}
 		if p := sheet.Pulls; len(p) != 1 || p[0].Title != "Oil" || !p[0].Merged || p[0].Files != "4" || h.Kind != "gitlab" && (p[0].Added == nil || *p[0].Added != 30 || *p[0].Removed != 10) || h.Kind == "gitlab" && p[0].Added != nil {
 			t.Errorf("the pull requests: %+v", p)
 		}

@@ -1,6 +1,8 @@
 <!--
   Elsewhere: the projects of others, for the person whose Agenity it is. They read the name and who owns it, and nothing of what is in it. To look into
   one is something they do and give a reason for, and its owners read both (docs/adr/0062). Where no owner is left, they choose another one.
+
+    nobodys   only those that have no owner any more: what the page of the people shows of them
 -->
 <script>
   import { live, refresh } from '../../lib/live.svelte.js';
@@ -13,8 +15,9 @@
   import { w } from '../../words/index.js';
   import NewOwner from './NewOwner.svelte';
 
-  let { onlook = () => {} } = $props(); // (name): it is open now
-  const p = w.people.inProject;
+  let { onlook = () => {}, nobodys = false } = $props(); // (name): it is open now
+  const p = w.people.inProject, id = $props.id();
+  const all = $derived(nobodys ? live.elsewhere.filter((one) => one.pass_on) : live.elsewhere), title = $derived(nobodys ? p.nobodys : p.elsewhere);
   let into = $state(''), why = $state(''), wrong = $state(''), busy = $state(false);
 
   async function look(e, name) {
@@ -26,14 +29,14 @@
   }
 </script>
 
-{#if live.elsewhere.length}
-  <section aria-labelledby="elsewhere" data-testid="elsewhere">
-    <h2 id="elsewhere">{p.elsewhere}</h2>
-    <p>{p.elsewhereWhy}</p>
-    <Rows label={p.elsewhere}>
-      {#each live.elsewhere as one (one.name)}
+{#if all.length}
+  <section aria-labelledby="{id}-title" data-testid={nobodys ? 'nobodys' : 'elsewhere'}>
+    <h2 id="{id}-title">{title}</h2>
+    {#if !nobodys}<p>{p.elsewhereWhy}</p>{/if}
+    <Rows label={title}>
+      {#each all as one (one.name)}
         {#snippet asks()}<Button quiet label={p.lookInto(projectName(one.name))} aria-expanded={into === one.name} onclick={() => { into = into === one.name ? '' : one.name; why = wrong = ''; }}>{p.look}</Button>{/snippet}
-        <Row title={projectName(one.name)} more={p.owners(one.owners)} tail={asks}>
+        <Row title={projectName(one.name)} more={nobodys ? '' : p.owners(one.owners)} tail={nobodys ? undefined : asks}>
           {#if into === one.name}
             <form onsubmit={(e) => look(e, one.name)}>
               <Field label={p.why} why={p.whyWhy} trouble={wrong}><input type="text" bind:value={why} maxlength="250" required autocomplete="off" /></Field>

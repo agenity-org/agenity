@@ -62,7 +62,7 @@ func TestAnOldCloneWhileTheServerStarts(t *testing.T) {
 	before := time.Now()
 	r.CountModel(ModelCall{Model: register.Model{ID: "big"}, agent: ada.ID}, Spent{In: 100, Out: 5})
 	r.limit(ledger.LimitReset, []*desired{d})
-	r.UsedBox("ada", 30*time.Second)
+	r.UsedBox("ada", 0, 30*time.Second, "")
 	r.BookUse()
 	until := time.Now()
 

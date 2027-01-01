@@ -80,6 +80,8 @@ func (r *Runtime) whyItCannotLocked(d *desired) string {
 		return "its lead is stopped"
 	case d.paused:
 		return "its lead is paused"
+	case r.itsPauseLocked(d) != nil:
+		return "the project is paused"
 	case d.halt != nil:
 		return whyHalted(d.halt)
 	case no != nil:

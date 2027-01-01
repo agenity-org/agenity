@@ -121,6 +121,7 @@ func addsUp(s State) (found []string) {
 		if c.place == Unproven {
 			now.Built += c.scope
 		}
+		now.Mends += c.mends
 		if now.Own += c.own; c.place != Proven {
 			now.OwnLeft += c.own
 		}
@@ -129,7 +130,7 @@ func addsUp(s State) (found []string) {
 	if on := asCharted(Sums(all)); on[3] != before.Built || on[4] != before.Proven || on[0]+on[1]+on[2]+on[3] != before.Left {
 		found = append(found, fmt.Sprintf("the board has %+v, and the last day is %+v", on, before))
 	}
-	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed || now.Own != before.Own || now.OwnLeft != before.OwnLeft {
+	if now.Scope != before.Scope || now.Proven != before.Proven || now.Built != before.Built || now.Guessed != before.Guessed || now.Mends != before.Mends || now.Own != before.Own || now.OwnLeft != before.OwnLeft {
 		found = append(found, fmt.Sprintf("the last day is %+v, and the tickets are %+v", before, now))
 	}
 	return found
@@ -138,7 +139,7 @@ func addsUp(s State) (found []string) {
 // anything is a history of any events in any order, a third of them learned up to three days late.
 func anything(seed uint64, many int) []Event {
 	r := rand.New(rand.NewPCG(seed, 7))
-	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached, TicketReady, WorkLaidDown, ProofAsked, ProofsBegan, TicketOwn}
+	of := []Kind{TicketCreated, TicketSized, TicketSized, TicketTyped, TicketSplit, TicketParked, TicketDropped, TicketReopened, WorkStarted, WorkHandedOver, WorkSubmitted, WorkBuilt, ReviewReturned, ProofPassed, ProofPassed, ProofFailed, TokensUsed, LimitReached, TicketReady, WorkLaidDown, ProofAsked, ProofsBegan, TicketOwn, WorkTraced}
 	pick := func(words ...string) string { return words[r.IntN(len(words))] }
 	var events []Event
 	for i := range many {
@@ -163,6 +164,10 @@ func anything(seed uint64, many int) []Event {
 			e.Data.Points, e.Data.Why = r.IntN(9), pick("", Asked)
 		case TicketParked:
 			e.Data.Back = r.IntN(2) == 0
+		case WorkTraced:
+			if e.Data.CausedBy = r.IntN(13); e.Data.CausedBy == e.Ticket {
+				e.Data.CausedBy = 0
+			}
 		case ProofPassed:
 			e.Data.How = pick("", Closed)
 		case TokensUsed:

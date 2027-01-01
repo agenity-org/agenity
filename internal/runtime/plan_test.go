@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -45,9 +46,7 @@ func answers(r *Runtime, yes bool, together int, usd float64) (Plan, error) {
 // waitsForAYes is the setting of a person who wants to be asked before bigger work.
 func waitsForAYes(t *testing.T, r *Runtime) {
 	t.Helper()
-	if err := r.AskFirst(true); err != nil {
-		t.Fatal(err)
-	}
+	limitIs(t, r, "", limits.AskFirst, 1)
 }
 
 // Up to three helpers are small work: the lead asks nobody. The setting of the person is above all.
@@ -67,15 +66,7 @@ func TestSmallWorkBeginsAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, wrong := range []int{0, -1, mostTogether + 1} {
-		if err := r.ChangeSetup(nil, nil, nil, &wrong, nil); err == nil {
-			t.Errorf("%d helpers at the same time can be set", wrong)
-		}
-	}
-	one := 1
-	if err := r.ChangeSetup(nil, nil, nil, &one, nil); err != nil {
-		t.Fatal(err)
-	}
+	limitIs(t, r, "", limits.Together, 1)
 	if _, err := startsOne(t, r, lead, "e", "house/small"); err == nil || !strings.Contains(err.Error(), "has set at most 1") {
 		t.Errorf("over the setting: %v", err)
 	}

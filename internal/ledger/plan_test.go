@@ -179,6 +179,9 @@ func TestTheFirstPlanStays(t *testing.T) {
 			}
 			for how, s := range map[string]State{"at once": Show(events[:known], now), "going on": counting.Show(events[:known], now)} {
 				is := s.Course.FirstPlan(now)
+				if s.Days != nil && s.Days[len(s.Days)-1].InTickets() {
+					continue // nothing that counts has a size any more: then all of it is drawn in tickets, see Show
+				}
 				if first != nil && s.Course.Moments[0].Tickets > 0 && *first != is && first.Scope != 0 {
 					t.Fatalf("%s, %s, after %d hours: %+v\nand it was %+v", name, how, n*11, is, *first)
 				}

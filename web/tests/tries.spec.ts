@@ -49,7 +49,7 @@ for (const theme of ['light', 'dark']) {
     });
 
     test(`the agent and its ticket say it too (${name}, ${theme})`, async ({ page }, info) => {
-      api.sheets[7] = { hands: [{ agent: 'ben', id: 'ben', model: 'some-model', built: true, since: ago(90), until: ago(1), tokens: 1200, tries: 12, box_seconds: 2520 }], models: { 'some-model': 'Some Model' } };
+      api.sheets[7] = { steps: ['wishes', 'ready', 'work', 'tried', 'proven'], hands: [{ agent: 'ben', id: 'ben', model: 'some-model', built: true, since: ago(90), until: ago(1), tokens: 1200, tries: 12, box_seconds: 2520 }], models: { 'some-model': 'Some Model' } };
       await open(page, '#/agent/ben', { theme, width });
       await expect(page.getByTestId('tries').getByRole('listitem').first()).toHaveText('Runs go test ./... for 4 minutes');
       expect(await fits(page)).toBeLessThanOrEqual(0);

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -19,6 +20,7 @@ type Choices struct {
 	Roles     []RoleChoice     `json:"roles"`
 	Skills    []SkillChoice    `json:"skills"`
 	Problems  []string         `json:"problems,omitempty"`
+	Lead      *Choice          `json:"lead,omitempty"` // what a person has chosen for the role Tech Lead, see role_model.go
 
 	setup  Setup // where the person lets agents run
 	marked bool  // a model that is paid by use is marked for Agenity itself, and can be asked
@@ -68,18 +70,10 @@ type SkillChoice struct {
 func (r *Runtime) Choices(by Order) Choices {
 	set, setup := register.Current(), r.Setup()
 	setup.Itself = setup.itselfOf(by.Person)
-	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: r.roleChoices(), Skills: r.skillChoices(), Problems: set.Problems, setup: setup, marked: r.asksItself() && len(r.paidSpeakers(isMarked, by)) > 0}
-	for _, p := range set.Programs {
-		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}, held: r.canBeHeld(p)}
-		for _, s := range set.Providers {
-			if via := register.Fits(p, s); via != "" {
-				one.Providers[s.ID] = via
-			}
-		}
-		c.Programs = append(c.Programs, one)
-	}
-	for _, s := range set.Providers {
-		c.Providers = append(c.Providers, ProviderChoice{s, r.accountsFor(s.Account, by)})
+	c := r.modelsFor(by)
+	c.Roles, c.Skills, c.Problems, c.setup, c.marked = r.roleChoices(by.Team), r.skillChoices(), set.Problems, setup, r.asksItself() && len(r.paidSpeakers(isMarked, by)) > 0
+	if i := slices.IndexFunc(c.Roles, func(one RoleChoice) bool { return one.ID == TechLead }); i >= 0 {
+		c.Lead = c.Roles[i].RunsOn
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -98,6 +92,25 @@ func (r *Runtime) Choices(by Order) Choices {
 	far := slices.ContainsFunc(c.Places, func(p PlaceChoice) bool { return p.ID != "here" && p.Ready })
 	for i, p := range c.Programs { // the containers in the other places have it
 		c.Programs[i].Installed = p.Installed || far && runsElsewhere(p.Program)
+	}
+	return c
+}
+
+// modelsFor is the part of Choices that says on what the work of this order can run.
+func (r *Runtime) modelsFor(by Order) Choices {
+	set := register.Current()
+	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}}
+	for _, p := range set.Programs {
+		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}, held: r.canBeHeld(p)}
+		for _, s := range set.Providers {
+			if via := register.Fits(p, s); via != "" {
+				one.Providers[s.ID] = via
+			}
+		}
+		c.Programs = append(c.Programs, one)
+	}
+	for _, s := range set.Providers {
+		c.Providers = append(c.Providers, ProviderChoice{s, r.accountsFor(s.Account, by)})
 	}
 	return c
 }
@@ -183,7 +196,7 @@ func (r *Runtime) accountsOf(kind string) []AccountChoice {
 			all = append(all, AccountChoice{a.ID, a.Label})
 		}
 	}
-	if keyOfInstallation(kind) != "" {
+	if KeyOfInstallation(kind, connectors.InHand()) != "" {
 		all = append(all, AccountChoice{ofInstallation(kind), "The key of this installation"})
 	}
 	return all
@@ -206,7 +219,7 @@ func (r *Runtime) installed(p register.Program) bool {
 // or where the person lets no agent run.
 // A model has the name there with which an agent is started: source/model.
 func (c Choices) ForAgents() Choices {
-	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: c.Roles, Skills: c.Skills}
+	out := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}, Roles: c.Roles, Skills: c.Skills} // whoever reads this leads already
 	usable := map[string]bool{}
 	for _, s := range c.Providers {
 		if len(s.Accounts) > 0 && (s.Speech == nil || len(s.Models) > 0) { // what only listens and speaks is for the page
@@ -252,6 +265,13 @@ type Choice struct {
 // WhoLeads is on what a lead begins when nobody chose: the page has the same rule (leadOn in
 // web/src/lib/register.js).
 func (c Choices) WhoLeads() (Choice, bool) {
+	if c.Lead != nil {
+		has := false
+		c.each(func(_ ProgramChoice, _ string, _ register.Model, is Choice) { has = has || is == *c.Lead })
+		if has {
+			return *c.Lead, true
+		}
+	}
 	return c.best(func(_ ProgramChoice, m register.Model) (bool, []float64) {
 		return true, []float64{asNumber(m.Leads), m.Measured["lead"]}
 	})
@@ -261,33 +281,38 @@ func (c Choices) WhoLeads() (Choice, bool) {
 // comes first, then the cheaper one, then the first one in the register.
 func (c Choices) best(rank func(ProgramChoice, register.Model) (bool, []float64)) (first Choice, ok bool) {
 	var most []float64
+	c.each(func(p ProgramChoice, via string, m register.Model, is Choice) {
+		can, points := rank(p, m)
+		if !can {
+			return
+		}
+		out := 0.0
+		if m.Price != nil {
+			out = m.Price.Out
+		}
+		points = append(points, asNumber(via == register.Own), -out)
+		if !ok || slices.Compare(points, most) > 0 {
+			first, most, ok = is, points, true
+		}
+	})
+	return first, ok
+}
+
+// each goes through what an agent can run on: a program that is here, and a model of a source with an account. via is over which
+// interface the program gets it.
+func (c Choices) each(do func(p ProgramChoice, via string, m register.Model, is Choice)) {
 	for _, p := range c.Programs {
 		if !p.Installed || p.Hidden {
 			continue
 		}
 		for _, s := range c.Providers {
-			via := p.Providers[s.ID]
-			if via == "" || len(s.Accounts) == 0 {
-				continue
-			}
-			for _, m := range s.Models {
-				can, points := rank(p, m)
-				if !can {
-					continue
+			if via := p.Providers[s.ID]; via != "" && len(s.Accounts) > 0 {
+				for _, m := range s.Models {
+					do(p, via, m, Choice{p.ID, modelFor(via, s.ID, m.ID)})
 				}
-				out := 0.0
-				if m.Price != nil {
-					out = m.Price.Out
-				}
-				points = append(points, asNumber(via == register.Own), -out)
-				if ok && slices.Compare(points, most) <= 0 {
-					continue
-				}
-				first, most, ok = Choice{p.ID, modelFor(via, s.ID, m.ID)}, points, true
 			}
 		}
 	}
-	return first, ok
 }
 
 // modelFor is the name of a model for a program that gets it over this interface.

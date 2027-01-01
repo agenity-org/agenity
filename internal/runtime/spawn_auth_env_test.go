@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/connectors"
 )
 
 // fakeVault implements VaultProvider for unit tests. Stores one
@@ -37,7 +39,16 @@ func (f *fakeVault) ListByProvider(provider string) []VaultCredMeta {
 	return out
 }
 
-func (f *fakeVault) GetValue(id string) (string, error) {
+func (f *fakeVault) IsOneOf(provider, value string) bool {
+	for _, c := range f.creds {
+		if c.meta.Provider == provider && strings.TrimSpace(c.value) == value {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeVault) GetValue(id string, _ connectors.To) (string, error) {
 	c, ok := f.creds[id]
 	if !ok {
 		return "", errors.New("not found")

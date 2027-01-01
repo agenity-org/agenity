@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // AsideFile has the findings that are wrong, or that somebody lives with, one in each line:
@@ -18,9 +20,6 @@ import (
 // in it stands in quotation marks, and * stands for each rule.
 const AsideFile = ".agenity/set-aside"
 
-// mostAside is how long a line can hold.
-const mostAside = 366 * 24 * time.Hour
-
 type aside struct {
 	kind, what, rule, until string
 }
@@ -28,7 +27,8 @@ type aside struct {
 var asideLine = regexp.MustCompile(`^(secret|library|code)\s+("[^"]+"|\S+)\s+(\S+)\s+until\s+(\d{4}-\d{2}-\d{2})\s*:\s*(\S.*)$`)
 
 // readAside reads the file. bad are sentences about lines that count for nothing.
-func readAside(text string, now time.Time) (all []aside, bad []string) {
+func readAside(text string, now time.Time, reads limits.Reads) (all []aside, bad []string) {
+	most := reads.Long("", limits.SetAside) // a line can hold
 	n := 0
 	for line := range strings.Lines(text) {
 		n++
@@ -47,8 +47,8 @@ func readAside(text string, now time.Time) (all []aside, bad []string) {
 			bad = append(bad, fmt.Sprintf("%s:%d: there is no day %s.", AsideFile, n, m[4]))
 		case !now.Before(until.Add(24 * time.Hour)):
 			bad = append(bad, fmt.Sprintf("%s:%d held until %s and counts no more.", AsideFile, n, m[4]))
-		case until.Sub(now) > mostAside:
-			bad = append(bad, fmt.Sprintf("%s:%d holds for more than a year, so it does not count. Name a day before %s.", AsideFile, n, now.Add(mostAside).UTC().Format(time.DateOnly)))
+		case until.Sub(now) > most:
+			bad = append(bad, fmt.Sprintf("%s:%d holds for more than %s, so it does not count. Name a day before %s.", AsideFile, n, reads.Says("", limits.SetAside), now.Add(most).UTC().Format(time.DateOnly)))
 		default:
 			all = append(all, aside{m[1], strings.Trim(m[2], `"`), m[3], m[4]})
 		}

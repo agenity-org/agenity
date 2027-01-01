@@ -37,6 +37,7 @@ func (r *Runtime) opensLibrary(state string) {
 			(*news)()
 		}
 	})
+	r.library.Limits = r.Limit
 }
 
 // libraryFollows tells the library what has changed about a project or a person. What goes wrong there changes nothing of that.

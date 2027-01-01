@@ -15,7 +15,7 @@ async function opened(page: Page, theme = 'light') {
   await page.addInitScript((theme) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', theme); }, theme);
   await page.goto(api.url + '/app/');
   await tells(page, 'Clusters');
-  return page.getByRole('region', { name: 'Clusters', exact: true });
+  return page.getByRole('region', { name: 'Your clusters', exact: true });
 }
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -162,7 +162,7 @@ test('the one that runs the checks says so, and what comes of it when it goes', 
   await it.getByRole('button', { name: 'Take Our building out' }).click();
   await expect(it).toContainText('The checks wait from then on, until you choose another place for them.');
   await it.getByRole('link', { name: 'Choose where the checks run' }).click();
-  await expect(page.getByRole('region', { name: 'Checks', exact: true }).getByRole('radio', { name: /Our building/ })).toBeChecked();
+  await expect(page.getByRole('region', { name: 'Builds and checks', exact: true }).getByRole('radio', { name: /Our building/ })).toBeChecked();
 });
 
 test('what the daemon does not take is said at the field, and what is typed stays', async ({ page }) => {

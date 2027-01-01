@@ -30,21 +30,13 @@ func put(t *testing.T, path, body string) {
 func TestWhatIsShipped(t *testing.T) {
 	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
 	s := again()
-	if len(s.Problems) > 0 || len(s.Programs) < 11 || len(s.Providers) < 10 || len(s.Places) < 2 {
-		t.Fatalf("%d programs, %d providers, %d places, problems %v", len(s.Programs), len(s.Providers), len(s.Places), s.Problems)
-	}
-	accounts := map[string]bool{}
-	for _, p := range s.Providers {
-		accounts[p.Account] = true
+	// Who gives models, a voice or a place of its own comes with a connector (internal/connectors).
+	if len(s.Problems) > 0 || len(s.Programs) < 11 || len(s.Providers) > 0 || len(s.Places) != 2 || len(s.Git) > 0 {
+		t.Fatalf("%d programs, %d providers, %d places, %d Git servers, problems %v", len(s.Programs), len(s.Providers), len(s.Places), len(s.Git), s.Problems)
 	}
 	for _, p := range s.Programs {
 		if p.Name == "" || p.About == "" {
 			t.Errorf("%s has no name or says nothing about itself", p.ID)
-		}
-		for _, k := range p.Keys {
-			if !accounts[k.From] {
-				t.Errorf("%s takes a key from %s, and no provider has that kind of account", p.ID, k.From)
-			}
 		}
 	}
 }
@@ -81,32 +73,6 @@ func TestHowAProgramIsSpokenWith(t *testing.T) {
 	put(t, file, made+"drive: [terminal, acp]\nacp: {args: [acp]}\n") // the first one counts
 	if p, ok := again().Program("made"); !ok || p.SpeaksACP() {
 		t.Error("a program whose terminal is better is spoken with over ACP")
-	}
-}
-
-func TestWhatFitsTogether(t *testing.T) {
-	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
-	s := again()
-	for _, c := range []struct{ program, provider, want string }{
-		{"claude-code", "claude", Own},
-		{"claude-code", "deepseek", ""}, // it speaks that interface, and nothing gives it the address yet
-		{"claude-code", "copilot-token", ""},
-		{"opencode", "deepseek", OpenAIChat},
-		{"opencode", "claude", ""}, // a subscription works in Claude Code only
-		{"qwen-code", "qwen-login", Own},
-		{"copilot", "copilot-login", Own},
-		{"copilot", "copilot-token", Own},
-		{"copilot", "claude", ""},
-		{"sovereign-shell", "deepseek", ""},
-		{"qwen-code", "dashscope", OpenAIChat},
-		{"qwen-code", "deepseek", ""}, // it would need its address
-		{"lean-coder", "groq", OpenAIChat},
-	} {
-		p, _ := s.Program(c.program)
-		q, ok := s.Provider(c.provider)
-		if got := Fits(p, q); !ok || got != c.want {
-			t.Errorf("%s with %s: %q, want %q", c.program, c.provider, got, c.want)
-		}
 	}
 }
 
@@ -267,23 +233,6 @@ func TestWhatASourceNeedsToTalk(t *testing.T) {
 		p.ID, p.Account = "voice", "voice-key"
 		if err := p.check(); why == "" && err != nil || why != "" && (err == nil || !strings.Contains(err.Error(), why)) {
 			t.Errorf("want %q, got %v", why, err)
-		}
-	}
-}
-
-// The names of the models of Claude carry their version: the API refuses the short ones, which
-// only the program itself knows.
-func TestTheModelsOfClaude(t *testing.T) {
-	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
-	for _, id := range []string{"claude", "anthropic"} {
-		p, _ := again().Provider(id)
-		if len(p.Models) < 3 {
-			t.Errorf("%s has %d models", id, len(p.Models))
-		}
-		for _, m := range p.Models {
-			if strings.Count(m.ID, "-") < 3 {
-				t.Errorf("%s: %q has no version", id, m.ID)
-			}
 		}
 	}
 }

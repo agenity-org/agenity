@@ -38,6 +38,7 @@ var whoMay = map[string]string{
 	"choices": everybody, "economy": everybody, "graph_explain": everybody, "graph_path": everybody,
 	"tickets": everybody, "ticket": everybody, "prove": everybody, "step": everybody, // whoever built it is refused, see TestWhoBuiltItCannotProveIt
 	"change_checks": everybody, // whoever wrote it is refused, see TestWhoWroteItCannotAllowIt
+	"read_change":   everybody, // whoever was not asked is refused, see TestAReaderGetsTheTicketAndTheChange
 	"merge":         everybody, // what is not good is refused, see TestAgenityMergesWhatIsGood
 	"search":        everybody, "fetch": everybody, "related": everybody, "remember": everybody, "try": everybody,
 	"artifact": everybody,
@@ -64,6 +65,7 @@ var whoMay = map[string]string{
 	"grant_channel":   "",
 
 	"propose_automation": everybody, // it is off until a person switches it on, see TestAnAgentProposesAnAutomation
+	"propose_connector":  everybody, // a person says yes to it
 }
 
 // refused says whether the answer is that the caller may not do this.

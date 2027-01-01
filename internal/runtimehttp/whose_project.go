@@ -72,7 +72,7 @@ func ownRows(needs rights.Can) aim { return aim{what: eachOwn, needs: needs} }
 func inAll(needs rights.Can, why string) aim { return aim{what: here, needs: needs, why: why} }
 
 const wholeMachine = "This looks at the whole machine, so it is closed while several people use this Agenity."
-const forAll = "Only the person whose Agenity this is can change that. It counts for all projects."
+const forAll = "This counts for all projects, and you may not change it. Ask the person whose Agenity this is."
 
 // aCall is what somebody asks for, as inWhich reads it.
 type aCall struct {
@@ -144,6 +144,7 @@ func changes(c *aCall) []aim {
 var each = always(ownRows(rights.SeeProject))
 var eachRead = always(ownRows(rights.ReadHistory))
 var whole = always(inAll(rights.SeeMachine, wholeMachine))
+var keepsUsers = always(inAll(rights.ChangeUsers, onlyWho))
 
 // inWhich says for a route which project, agent or repository a call names, and what somebody needs there.
 var inWhich map[string]func(*aCall) []aim
@@ -156,8 +157,6 @@ var namesNone = map[string]string{
 	"POST /api/v1/people/sign-out":        "who asks",
 	"POST /api/v1/people/links":           "who is here",
 	"DELETE /api/v1/people/links/{id}":    "who is here",
-	"DELETE /api/v1/people/{id}":          "who is here",
-	"POST /api/v1/people/{id}/back":       "who is here",
 	"GET /api/v1/itself":                  "how Agenity speaks with who asks",
 	"PUT /api/v1/itself":                  "how Agenity speaks with who asks",
 	"GET /api/v1/me":                      "what who asks wants at the top of the page: their own words, also about a project that there is not",
@@ -228,6 +227,11 @@ var namesNone = map[string]string{
 	"/webrtc/offer":                       "a program of this Agenity itself",
 	"/webrtc/ice":                         "a program of this Agenity itself",
 
+	"GET /api/v1/connectors":               "the services that there are, and the accounts as /api/v1/vault names them",
+	"GET /api/v1/connectors/{id}/picture":  "a picture of a service",
+	"GET /api/v1/connectors/{id}/uses":     "what works with a service: names only of what who asks sees, see usesOf",
+	"POST /api/v1/connectors/{id}/account": "an account of who asks; an address for everybody is asked for there",
+
 	// The draft is theirs alone. What asks the Git server about its repository, or writes there, has a line in inWhich.
 	"PATCH /api/v1/arrivals/{id}":                     "what who asks brings along",
 	"DELETE /api/v1/arrivals/{id}":                    "what who asks brings along",
@@ -265,12 +269,12 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		"/api/v1/teams":                             newProjectOr,
 		"/api/v1/teams/":                            ofTeam,
 		"GET /api/v1/teams/{name}/tickets/{number}": inPath(rights.SeeProject),
-		"POST /api/v1/teams/{name}/flow":            inPath(rights.OrderWork),
+		"POST /api/v1/teams/{name}/pause":           inPath(rights.OrderWork),
 		"GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}": inPath(rights.SeeProject),
 		"GET /api/v1/teams/{name}/people":                            inPath(rights.SeeProject),
 		"POST /api/v1/teams/{name}/people":                           letIn,
 		"DELETE /api/v1/teams/{name}/people":                         letGo,
-		"POST /api/v1/teams/{name}/open":                             always(inAll(rights.OpenProject, "Only the person whose Agenity this is can look into a project that they are not in.")),
+		"POST /api/v1/teams/{name}/open":                             always(inAll(rights.OpenProject, "You may not look into a project that you are not in. Ask whoever owns it.")),
 		"/api/v1/transcript": func(c *aCall) (all []aim) {
 			if teams := c.URL.Query().Get("teams"); teams != "" && teams != "all" {
 				for _, name := range strings.Split(teams, ",") {
@@ -304,16 +308,43 @@ func init() { // the readers ask the server, which asks the table: as a variable
 			}
 			return changes(c)
 		},
-		"PUT /api/v1/setup":        always(inAll(rights.ChangeInstallation, forAll)),
-		"GET /api/v1/repositories": each,
-		"/api/v1/discovery/":       each,
-		"/api/v1/kanban":           asked("repo", repository, rights.SeeProject),
+		"PUT /api/v1/setup": always(inAll(rights.ChangeInstallation, forAll)),
+
+		"GET " + accessAt:                     each, // accessOf leaves out what somebody may not know
+		"POST " + accessAt + "/roles":         keepsUsers,
+		"PATCH " + accessAt + "/roles/{id}":   keepsUsers,
+		"DELETE " + accessAt + "/roles/{id}":  keepsUsers,
+		"POST " + accessAt + "/grants":        ofGiving,
+		"DELETE " + accessAt + "/grants/{id}": ofTaking,
+		"POST " + accessAt + "/groups":        keepsUsers,
+		"PATCH " + accessAt + "/groups/{id}":  keepsUsers,
+		"DELETE " + accessAt + "/groups/{id}": keepsUsers,
+		"GET " + accessAt + "/of":             each, // comesOf asks who may know it
+		"DELETE " + accessAt + "/mail/{mail}": keepsUsers,
+		"POST /api/v1/people":                 keepsUsers,
+		"PATCH /api/v1/people/{id}":           keepsUsers,
+		"DELETE /api/v1/people/{id}":          keepsUsers,
+		"POST /api/v1/people/{id}/block":      keepsUsers,
+		"POST /api/v1/people/{id}/back":       keepsUsers,
+		"GET /api/v1/repositories":            each,
+		"/api/v1/discovery/":                  each,
+		"/api/v1/kanban":                      asked("repo", repository, rights.SeeProject),
 		"/api/v1/kanban/move": func(c *aCall) []aim {
 			var a struct{ Repo string }
 			c.body(&a)
 			return []aim{repository(a.Repo, rights.OrderWork)}
 		},
 		"POST /api/v1/kanban/size": func(c *aCall) []aim {
+			var a struct{ Repo string }
+			c.body(&a)
+			return []aim{repository(a.Repo, rights.OrderWork)}
+		},
+		"POST " + needsAt: func(c *aCall) []aim {
+			var a struct{ Repo string }
+			c.body(&a)
+			return []aim{repository(a.Repo, rights.OrderWork)}
+		},
+		"POST " + hasReadAt: func(c *aCall) []aim {
 			var a struct{ Repo string }
 			c.body(&a)
 			return []aim{repository(a.Repo, rights.OrderWork)}
@@ -340,9 +371,21 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		"GET " + whoDoesWhatAt:            asked("project", ofProject, rights.SeeProject),
 		"PUT " + whoDoesWhatAt:            aRuleOf,
 		"POST " + whoDoesWhatAt + "/back": aRuleOf,
+		"PUT " + costlyAt:                 aRuleOf,
+		"GET " + limitsAt:                 asked("project", ofProject, rights.SeeProject),
+		"GET " + technicalAt:              each, // they are in the code, which everybody can read
+		"PUT " + limitsAt:                 aRuleOf,
+		"POST " + limitsAt + "/back":      aRuleOf,
+		"GET " + textsAt:                  asked("project", ofProject, rights.SeeProject),
+		"PUT " + textsAt:                  aRuleOf,
+		"POST " + textsAt + "/back":       aRuleOf,
+		"GET " + keysAt:                   asked("project", ofProject, rights.SeeProject),
 		"PUT /api/v1/skill-fit":           changes,
-		"/api/v1/skills":                  changes,
-		"/api/v1/skills/":                 changes,
+		"GET /api/v1/skills":              each,
+		"POST " + libraryAt:               changes,
+		"PUT " + libraryAt:                changes,
+		"POST " + libraryAt + "/back":     changes,
+		"POST " + libraryAt + "/remove":   changes,
 		"GET /api/v1/roles":               each,
 		"GET /api/v1/roles/{id}":          each,
 		"GET " + rolesAt:                  asked("project", ofProject, rights.SeeProject),
@@ -368,6 +411,8 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		"POST /api/v1/steps":                  ordersAt,
 		"POST /api/v1/steps/drop":             ordersAt,
 		"POST /api/v1/steps/allow":            ordersAt,
+		"POST " + stepStarts:                  ordersAt,
+		"POST " + stepStands:                  ordersAt,
 		"POST /api/v1/steps/keys":             ordersAt, // the key is of who asks, and it is stored for a step there
 		"POST /api/v1/steps/run":              ordersAt,
 		"GET /api/v1/steps/runs/{id}":         ofStepRun(rights.SeeProject),
@@ -457,6 +502,9 @@ func init() { // the readers ask the server, which asks the table: as a variable
 			}
 			return ofItem(rights.SeeProject, false)(c)
 		},
+		"GET /api/v1/loose":                                 always(ownRows(rights.SeeProject)),
+		"POST /api/v1/loose":                                toProject,
+		"POST /api/v1/loose/{id}/back":                      always(ownRows(rights.SeeProject)), // out of a project only who may order work there
 		"GET /api/v1/artifacts":                             ofArtifacts,
 		"GET /api/v1/artifacts/{id}":                        ofArtifact(seeing),
 		"GET /api/v1/artifacts/{id}/versions/{n}/files/{k}": ofArtifact(seeing),
@@ -508,6 +556,11 @@ func init() { // the readers ask the server, which asks the table: as a variable
 	// The line of a phone names the parts of a project one by one.
 	for _, part := range phoneReads {
 		inWhich["GET /api/v1/teams/{name}/"+part] = ofTeam
+	}
+	// A connector is for everybody here.
+	for _, route := range []string{"PUT /api/v1/connectors/{id}", "DELETE /api/v1/connectors/{id}", "POST /api/v1/connectors/{id}/try",
+		"POST /api/v1/connectors/read", "POST /api/v1/connectors/trial", "POST /api/v1/connectors"} {
+		inWhich[route] = always(inAll(rights.ChangeInstallation, forAll))
 	}
 	inWhich["GET /api/v1/teams"], inWhich["GET /api/v1/events/stream"] = each, eachRead
 }
@@ -781,11 +834,14 @@ func (s *Server) right(ctx context.Context, name string) rights.Can {
 	return 0
 }
 
-// rightHere is what whoever asks may do in the installation. The first person runs it. What is on the machine is of all projects,
-// so nobody looks at that while several people use this Agenity.
+// rightHere is what whoever asks may do in the installation: the first person runs it, and others have what a role gives them for
+// everything. What is on the machine is of all projects, so nobody looks at that while several people use this Agenity.
 func (s *Server) rightHere(ctx context.Context) (may rights.Can) {
-	if s.who(ctx) == "" {
-		may = rights.UseMachine | rights.ChangeInstallation | rights.OpenProject
+	who := s.who(ctx)
+	if s.rt != nil && s.rt.Rights() != nil {
+		may = s.rt.Rights().Here(who)
+	} else if who == "" {
+		may = rights.Givable & rights.InInstallation
 	}
 	if s.alone() {
 		may |= rights.SeeMachine
@@ -952,6 +1008,7 @@ func (s *Server) theirProjects(ctx context.Context) map[string]any {
 	type one struct {
 		Name string     `json:"name"`
 		May  rights.Set `json:"may"`
+		Can  rights.Can `json:"can"` // May is none for whoever has a role in another way
 		You  bool       `json:"you,omitempty"`
 	}
 	type project struct {
@@ -970,7 +1027,7 @@ func (s *Server) theirProjects(ctx context.Context) map[string]any {
 	if book == nil || s.alone() {
 		return is
 	}
-	theirs, elsewhere := map[string]project{}, []others{}
+	theirs, elsewhere, opens := map[string]project{}, []others{}, s.rightHere(ctx).Has(rights.OpenProject)
 	for _, name := range s.rt.AllProjects() {
 		if name == "default" {
 			continue
@@ -979,12 +1036,12 @@ func (s *Server) theirProjects(ctx context.Context) map[string]any {
 			p := project{May: book.Set(name, s.who(ctx)), Can: can, People: []one{}}
 			for _, who := range book.People(name) {
 				if who.Mail == "" && s.isHere(who.Person) {
-					p.People = append(p.People, one{s.nameOf(who.Person), who.May, who.Person == s.who(ctx)})
+					p.People = append(p.People, one{s.nameOf(who.Person), who.May, who.Can, who.Person == s.who(ctx)})
 				}
 			}
 			theirs[name] = p
-		} else if s.who(ctx) == "" {
-			p := others{Name: name, Owners: []string{}, PassOn: s.nobodysNow(name)}
+		} else if opens {
+			p := others{Name: name, Owners: []string{}, PassOn: s.who(ctx) == "" && s.nobodysNow(name)}
 			for _, id := range book.Owners(name) {
 				p.Owners = append(p.Owners, s.nameOf(id))
 			}
@@ -992,7 +1049,7 @@ func (s *Server) theirProjects(ctx context.Context) map[string]any {
 		}
 	}
 	is["rights"] = theirs
-	if s.who(ctx) == "" {
+	if opens {
 		is["elsewhere"] = elsewhere
 	}
 	return is
@@ -1053,7 +1110,7 @@ func (s *Server) seesRepository(ctx context.Context, address string) bool {
 }
 
 // alone says whether one person uses this Agenity, so that there is nobody from whom something is kept.
-func (s *Server) alone() bool { return s.People == nil || len(s.People.List()) <= 1 }
+func (s *Server) alone() bool { return s.People == nil || s.People.Alone() }
 
 // ─── the check ───────────────────────────────────────────────────
 
@@ -1125,6 +1182,8 @@ func (s *Server) inProject(route string, do http.Handler) http.Handler {
 // isOver says whether somebody may not have open any more what they could open. What is gone ends by itself.
 func (s *Server) isOver(ctx context.Context, one aim) bool {
 	switch one.what {
+	case here:
+		return !s.rightHere(ctx).Has(one.needs)
 	case inOne:
 		return !s.right(ctx, one.name).Has(one.needs)
 	case overAgent:
@@ -1153,13 +1212,13 @@ func (s *Server) may(ctx context.Context, one aim) *no {
 	case inOne:
 		may := s.right(ctx, one.name)
 		_, private := runtime.ItselfTalkOf(one.name)
-		return s.enough(one, may, first && !private && s.rt.Exists(one.name), one.name)
+		return s.enough(one, may, s.rightHere(ctx).Has(rights.OpenProject) && !private && s.rt.Exists(one.name), one.name)
 	case overAgent:
 		may, known := s.rightOver(ctx, one.name)
 		if !known && first {
 			return nil // the route says that there is none
 		}
-		if why := s.enough(one, may, known && first, s.teamNow(one.name)); why != nil {
+		if why := s.enough(one, may, known && s.rightHere(ctx).Has(rights.OpenProject), s.teamNow(one.name)); why != nil {
 			return why
 		}
 		if one.works {
@@ -1207,7 +1266,7 @@ func (s *Server) mayBegin(ctx context.Context, one aim) *no {
 	return nil
 }
 
-// enough compares what somebody may with what they need. mayOpen is for the first person, who can look into a project of others.
+// enough compares what somebody may with what they need. mayOpen is for whoever can look into a project of others.
 func (s *Server) enough(one aim, may rights.Can, mayOpen bool, in string) *no {
 	switch {
 	case may.Has(one.needs):

@@ -100,7 +100,7 @@ func TestWhoGoesIntoAContainerOfItsOwn(t *testing.T) {
 	if got := goes(); got != "kubernetes,kubernetes," || !strings.Contains(says(), "One on Claude goes there when you have signed in to its account there, once for each account. Until then it works in this installation.") {
 		t.Errorf("with folders of its own there they start at %q, and a person reads %q", got, says())
 	}
-	if err := r.ChangeSetup(&[]string{"here"}, nil, nil, nil, nil); err != nil {
+	if err := r.ChangeSetup(&[]string{"here"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := goes(); got != ",," {

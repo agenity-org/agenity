@@ -25,7 +25,7 @@
     { id: 'library', icon: 'library', to: to('library') },
     ...(phone ? [{ id: 'more', icon: 'menu', to: to('more') }] : []),
   ]);
-  const ORGANIZATION = [{ id: 'people', icon: 'person', to: to('people') }, { id: 'connectors', icon: 'plug', to: to('connectors') }, { id: 'places', icon: 'cluster', to: to('places') }, { id: 'rules', icon: 'settings', to: to('rules') }, { id: 'records', icon: 'records', to: to('records') }];
+  const ORGANIZATION = [{ id: 'users', icon: 'person', to: to('users') }, { id: 'connectors', icon: 'plug', to: to('connectors') }, { id: 'places', icon: 'cluster', to: to('places') }, { id: 'rules', icon: 'settings', to: to('rules') }, { id: 'records', icon: 'records', to: to('records') }];
   const lit = $derived(phone && !work.some((p) => p.id === here.lit) ? 'more' : here.lit);
 </script>
 

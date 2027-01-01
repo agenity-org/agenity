@@ -8,8 +8,12 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 // The test of a ticket comes before its code (docs/adr/0072). Somebody who does not build the ticket writes it and pushes it alone, a round of
@@ -17,13 +21,9 @@ import (
 // one look at that state. Its time is a lease: whatever happens, the builder begins when it is over.
 
 const (
-	testTakes  = 20 * time.Minute // from the giving of the ticket to the beginning of its builder, at most
-	testBusy   = 5 * time.Minute  // so long it waits for somebody who works at something else
-	mostAsked  = 2                // so many are asked for one test, one after the other
-	mostFails  = 2                // so many pushes of a test that is no good
-	mostTests  = 200              // that a project remembers
-	testIsSeen = "red"            // the test is there, and was seen red
-	testIsNone = "none"           // the ticket goes on without one
+	mostTests  = 200    // that a project remembers
+	testIsSeen = "red"  // the test is there, and was seen red
+	testIsNone = "none" // the ticket goes on without one
 )
 
 // Testers are the agents that can write the test of a ticket, and the one that waits for it.
@@ -87,7 +87,8 @@ func testBranch(ticket int) string { return fmt.Sprintf("test-%d", ticket) }
 // TestFirst gives a ticket to its builder. Where somebody else can write its test first, give gets the time at which the builder begins at the
 // latest, and says whether that one waits. What comes back is who writes the test for which it still waits.
 func (r *Rounds) TestFirst(repo string, ticket int, builder string, give func(until time.Time) (waits bool, err error)) (test Test, waits bool, err error) {
-	until := r.testUntil(repo, ticket, builder)
+	takes := r.Limits.Long(repo, limits.TestFirst) // from the giving of the ticket to the beginning of its builder, at most
+	until := r.testUntil(repo, ticket, builder, takes)
 	if waits, err = give(until); err != nil {
 		return test, false, err
 	}
@@ -95,7 +96,7 @@ func (r *Rounds) TestFirst(repo string, ticket int, builder string, give func(un
 	p := r.projectLocked(repo)
 	is := p.Tests[ticket]
 	if is == nil && waits {
-		p.remembersTest(ticket, &testFirst{Builder: builder, Since: until.Add(-testTakes)})
+		p.remembersTest(ticket, &testFirst{Builder: builder, Since: until.Add(-takes)})
 	} else if is != nil {
 		is.Builder = builder
 	}
@@ -123,7 +124,7 @@ func (p *project) remembersTest(ticket int, one *testFirst) {
 
 // testUntil is until when the builder of a ticket waits for its test, and zero where there is no such step: nobody else is there, no round can
 // see a test red, or somebody has worked at the ticket before.
-func (r *Rounds) testUntil(repo string, ticket int, builder string) (until time.Time) {
+func (r *Rounds) testUntil(repo string, ticket int, builder string, takes time.Duration) (until time.Time) {
 	if r.Testers == nil || r.off(r.now(context.Background())) != "" {
 		return until
 	}
@@ -136,11 +137,11 @@ func (r *Rounds) testUntil(repo string, ticket int, builder string) (until time.
 	is := p.Tests[ticket]
 	switch {
 	case is != nil && is.State == "":
-		return is.Since.Add(testTakes)
+		return is.Since.Add(takes)
 	case is != nil || !p.Stands || slices.ContainsFunc(r.kept.Rounds, func(one *Round) bool { return one.Repo == repo && slices.Contains(one.Tickets, ticket) }):
 		return until
 	}
-	return time.Now().Add(testTakes)
+	return time.Now().Add(takes)
 }
 
 // ─── step by step ────────────────────────────────────────────────
@@ -219,8 +220,8 @@ func (r *Rounds) testGoesOn(repo string, ticket int) {
 	}
 	if is.State == "" {
 		switch works, over := r.howTest(is, repo, ticket); {
-		case now.Sub(is.Since) >= testTakes:
-			none("Nobody has pushed a test that is red within 20 minutes.")
+		case now.Sub(is.Since) >= r.Limits.Long(repo, limits.TestFirst):
+			none("Nobody has pushed a test that is red within " + r.Limits.Says(repo, limits.TestFirst) + ".")
 		case is.By == "" || checks:
 		case !works:
 			next()
@@ -277,9 +278,9 @@ func (r *Rounds) howTest(is testFirst, repo string, ticket int) (works, over boo
 // asksForTest finds somebody who writes it: a helper that has nothing to do, and else the lead. For one that works now it waits a little.
 func (r *Rounds) asksForTest(repo string, ticket int, is testFirst, now time.Time, sets func(func(*testFirst)) bool, none func(why string)) {
 	lead := r.Agents.Lead(is.Builder)
-	for len(is.Asked) < mostAsked {
+	for len(is.Asked) < r.Limits.Of(repo, limits.TestAsked) {
 		name, busy := r.Testers.WhoTests(is.Builder, repo, ticket, is.Asked)
-		if name == "" && busy && now.Sub(is.Since) < testBusy {
+		if name == "" && busy && now.Sub(is.Since) < r.Limits.Long(repo, limits.TestBusy) {
 			return
 		}
 		leads := name == ""
@@ -464,11 +465,21 @@ func (r *Rounds) testSeenLocked(one *Round, saw *sawTest) {
 	case saw.off:
 		is.State = testIsNone
 	default:
-		if is.Fails++; is.Fails >= mostFails {
-			is.State, is.Why = testIsNone, fmt.Sprintf("What %s pushed for it was no good twice. %s", one.Agent, saw.why)
+		if is.Fails++; is.Fails >= r.Limits.Of(one.Repo, limits.TestFails) {
+			is.State, is.Why = testIsNone, fmt.Sprintf("What %s pushed for it was no good %s. %s", one.Agent, often(is.Fails), saw.why)
 		}
 	}
 	r.wake()
+}
+
+func often(n int) string {
+	switch n {
+	case 1:
+		return "the first time"
+	case 2:
+		return "twice"
+	}
+	return fmt.Sprintf("%d times", n)
 }
 
 // ─── the round of its builder ────────────────────────────────────
@@ -706,14 +717,7 @@ func (r *Rounds) HowToTest(repo string, ticket int) string {
 		from = testBranch(ticket)
 	}
 	r.mu.Unlock()
-	return fmt.Sprintf("You write the test of ticket #%[1]d, and somebody else builds it after you. Write only that test:\n"+
-		"1. git fetch origin && git switch --detach origin/%[3]s\n"+
-		"2. Write the smallest test that is red now and green as soon as its \"Proven when\" holds, where the tests of this project are. Call what is not there yet as the ticket names it: a test that cannot be built counts as red.\n"+
-		"3. Run only that test, and see it red for this reason.\n"+
-		"4. Commit it with #%[1]d in the message, then: git push origin HEAD:refs/heads/%[2]s && git switch -\n"+
-		"5. End your turn. Agenity looks whether it is red, and you hear it if something is wrong with it.\n"+
-		"Change nothing but tests: what else you push is not taken. If only a person can see whether it works, say so with agenity.write_ticket: ticket %[1]d and the comment \"Only by eye: <why>\".",
-		ticket, testBranch(ticket), from)
+	return r.Texts.Of(repo, texts.Tester, map[string]string{"number": strconv.Itoa(ticket), "branch": testBranch(ticket), "from": from})
 }
 
 // testAgain is for whoever has pushed nothing, or a test that is no good.

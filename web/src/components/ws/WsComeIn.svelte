@@ -3,7 +3,7 @@
   person presses the button.
 
   Props:
-    link     { code, isNew }: isNew for somebody who has not been here
+    link     { code, isNew, named }: isNew for somebody who has not been here, named where their name is known already
     inside   somebody is signed in here already
     oncame(token)   they are in, or it returns why this browser cannot keep them so
     onstay()        the link is not used
@@ -22,7 +22,7 @@
   let error = $state('');
   let over = $state(false);
   let busy = $state(false);
-  const named = $derived(asksName ?? link.isNew);
+  const named = $derived(asksName ?? (link.isNew && !link.named));
   const does = $derived(link.isNew ? p.comeIn : p.signIn);
 
   async function comeIn() {

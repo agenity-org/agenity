@@ -23,6 +23,8 @@ type firsts struct {
 
 func (f *firsts) MayClose(context.Context, string, int) string { return "" }
 
+func (f *firsts) MayBegin(string, int, string) (string, string) { return "", "" }
+
 func (f *firsts) GoesOn(context.Context, string, string, string, bool, string, string) error {
 	return delivery.ErrGoes
 }

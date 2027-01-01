@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // A sprint is a stretch of the clock, and no work begins, stops or waits because of it (docs/adr/0035, 20 to 26).
@@ -20,19 +22,29 @@ type Flow struct {
 	Since time.Time `json:"-"`
 }
 
-// SprintHours are the lengths that can be chosen. Each of them divides a day, so the ends are always at the same hours.
-var SprintHours = []int{2, 4, 24}
-
 const (
-	usualHours   = 4
-	needOpen     = 8                // tickets, or there is nothing to choose from
-	needSprints  = 3                // so many show what the next one can bring, and which length fits
-	needTimed    = 20               // proven tickets of which it is known how long they took, before a length is named
-	promiseOf    = 80               // of 100 points that the last ones have brought. The rest is for what comes in
-	toChoose     = 15 * time.Minute // so long the one who leads can promise other tickets
-	apartBy      = 2                // points: so much more or less may they be
+	needOpen     = 8  // tickets, or there is nothing to choose from
+	needSprints  = 3  // so many show what the next one can bring, and which length fits
+	needTimed    = 20 // proven tickets of which it is known how long they took, before a length is named
+	apartBy      = 2  // points: so much more or less may they be
 	shownSprints = 60
 )
+
+// ByLimits is the Why of a FlowChosen that follows the limit of how long a sprint lasts (docs/adr/0080). One without it is from before
+// that was a limit: a person has chosen it for the project.
+const ByLimits = "limits"
+
+// FlowSaid is how the sprints are by the log, and whether a person has said so before that was a limit.
+func FlowSaid(events []Event) (f Flow, direct bool) {
+	f, _ = noted(events)
+	var last *Event
+	for i := range events {
+		if e := &events[i]; e.Kind == FlowChosen && (last == nil || !e.At.Before(last.At)) {
+			last = e
+		}
+	}
+	return f, last != nil && last.Data.Why != ByLimits
+}
 
 // Sprint is one of them. Its points are those of the board.
 type Sprint struct {
@@ -57,6 +69,7 @@ type Sprint struct {
 	Learn  int `json:"learn"`
 	Proven int `json:"proven"` // all four
 	Net    int `json:"net"`    // without what came back: what it has brought
+	Mends  int `json:"mends"`  // proven in it too, and no progress: what repairs our own work of the last days
 
 	Held    string `json:"held,omitempty"`     // where its tickets lay the longest with nobody at work on them: Ready, InReview or Unproven
 	HeldFor int    `json:"held_for,omitempty"` // seconds, all of them together
@@ -128,7 +141,7 @@ func Runs(events []Event, is State, now time.Time) *Sprint {
 
 // noted is what the log says of them, without what they brought.
 func noted(events []Event) (Flow, []Sprint) {
-	flow, all := Flow{Hours: usualHours}, []Sprint(nil)
+	flow, all := Flow{Hours: limits.Reads(nil).Of("", limits.SprintHours)}, []Sprint(nil) // as shipped, or the log says it
 	of := func(e *Event) *Sprint {
 		if i := slices.IndexFunc(all, func(s Sprint) bool { return s.From.Equal(e.Data.Of) }); i >= 0 {
 			return &all[i]
@@ -178,6 +191,12 @@ func (s *Sprint) count(c Course, now time.Time) {
 			continue
 		}
 		was, is, promised := w.At(first), w.At(last), slices.Contains(s.Promised, w.Number)
+		if is.Mends { // it was promised before anybody knew that
+			if was.Place != Proven && is.Place == Proven {
+				s.Mends += is.Points
+			}
+			is.Points, was.Points = 0, 0
+		}
 		if promised {
 			s.Promise += was.Points
 		}
@@ -232,8 +251,9 @@ func (w *Way) lay(where map[string]time.Duration, c Course, from, to time.Time) 
 }
 
 // Due is what the log does not say yet of its sprints at a time: that one is over, and that one has begun. The same log
-// gives the same, also when nobody has asked for hours. or is whose clock it is while the log names none.
-func Due(events []Event, is State, now time.Time, or *time.Location) (due []Event) {
+// gives the same, also when nobody has asked for hours. or is whose clock it is while the log names none, and share how much of 100
+// points that the last ones have brought the next one promises: the rest is for what comes in.
+func Due(events []Event, is State, now time.Time, or *time.Location, share int) (due []Event) {
 	if len(events) == 0 || is.Opened.IsZero() {
 		return nil
 	}
@@ -274,7 +294,7 @@ func Due(events []Event, is State, now time.Time, or *time.Location) (due []Even
 	if !isZone(d.Zone) { // the clock of this computer, and another one can read the log
 		d.Zone = ""
 	}
-	d.Tickets, d.Goal = promise(is.Course, from, all, until.Sub(from), nil)
+	d.Tickets, d.Goal = promise(is.Course, from, all, until.Sub(from), share, nil)
 	says(SprintOpened, from, d)
 	return due
 }
@@ -293,7 +313,7 @@ func runs(c Course, at time.Time) bool {
 
 // promise is what one promises that lasts so long: what is begun first, then what is ready, as much of it as the last ones let
 // us expect. Its goal is the biggest of them. only leaves out all others, nil leaves out none.
-func promise(c Course, from time.Time, all []Sprint, long time.Duration, only func(w *Way, place string) bool) (tickets []int, goal int) {
+func promise(c Course, from time.Time, all []Sprint, long time.Duration, share int, only func(w *Way, place string) bool) (tickets []int, goal int) {
 	if len(all) == 0 {
 		return nil, 0
 	}
@@ -302,7 +322,7 @@ func promise(c Course, from time.Time, all []Sprint, long time.Duration, only fu
 		s.count(c, from)
 		brought, hours = brought+s.Net, hours+s.Until.Sub(s.From).Hours()
 	}
-	most := float64(brought) / hours * long.Hours() * promiseOf / 100
+	most := float64(brought) / hours * long.Hours() * float64(share) / 100
 	if brought <= 0 {
 		return nil, 0
 	}
@@ -332,8 +352,9 @@ func promise(c Course, from time.Time, all []Sprint, long time.Duration, only fu
 	return tickets, goal
 }
 
-// Promises is the event that the one that runs promises these tickets instead, with this goal, or why it cannot.
-func Promises(events []Event, is State, now time.Time, tickets []int, goal int) (Event, error) {
+// Promises is the event that the one that runs promises these tickets instead, with this goal, or why it cannot. For so long after it
+// has begun whoever leads can choose.
+func Promises(events []Event, is State, now time.Time, toChoose time.Duration, tickets []int, goal int) (Event, error) {
 	_, all := Sprints(events, is, now)
 	if len(all) == 0 || all[len(all)-1].Over {
 		return Event{}, errors.New("no sprint runs now")
@@ -408,10 +429,10 @@ func Fits(is State, sprints int, now time.Time) int {
 	if sprints < needSprints || timed < needTimed || usual == 0 {
 		return 0
 	}
-	for _, hours := range SprintHours {
+	for _, hours := range limits.SprintLengths {
 		if usual <= hours*3600 {
 			return hours
 		}
 	}
-	return SprintHours[len(SprintHours)-1]
+	return limits.SprintLengths[len(limits.SprintLengths)-1]
 }

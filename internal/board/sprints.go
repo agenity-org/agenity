@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -82,7 +83,14 @@ func (s *Scribe) sprint(ctx context.Context, repo string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	due := ledger.Due(events, is, now, in)
+	if did, err := s.follows(ctx, repo, events, now); err != nil {
+		return err
+	} else if did {
+		if events, is, err = s.history(ctx, repo, now.In(in)); err != nil {
+			return err
+		}
+	}
+	due := ledger.Due(events, is, now, in, s.Limits.Of(repo, limits.SprintPromise))
 	if len(due) == 0 {
 		return nil
 	}
@@ -90,6 +98,29 @@ func (s *Scribe) sprint(ctx context.Context, repo string, now time.Time) error {
 		due[i].Learned = now
 	}
 	return s.Log().Append(ctx, due...)
+}
+
+// follows writes how long a sprint lasts here into the log when a limit says something else (docs/adr/0080): the log is what the sprints
+// are counted by, also later, and the limit is what holds. What a person has chosen before that was a limit becomes one.
+func (s *Scribe) follows(ctx context.Context, repo string, events []ledger.Event, now time.Time) (did bool, err error) {
+	if s.TakesFlow == nil || len(events) == 0 {
+		return false, nil
+	}
+	flow, direct := ledger.FlowSaid(events)
+	is := flow.Hours
+	if flow.Off {
+		is = limits.NoSprints
+	}
+	if direct {
+		if err := s.TakesFlow(ctx, repo, is); err != nil {
+			return false, err
+		}
+	}
+	hours := s.Limits.Of(repo, limits.SprintHours)
+	if !direct && hours == is {
+		return false, nil
+	}
+	return true, s.flows(ctx, repo, now, ledger.Flow{Off: hours == limits.NoSprints, Hours: hours, Zone: flow.Zone})
 }
 
 // SprintsOf are those of a project, now is any time not before what is known.
@@ -111,14 +142,17 @@ func over(all []ledger.Sprint) (n int) {
 	return n
 }
 
-// Flows is what the person says of the sprints of a project: how long they are and whose clock it is, or that there are none.
+// Flows is what the limit of a project says of its sprints from now on: how long they are and whose clock it is, or that there are none.
 func (s *Scribe) Flows(ctx context.Context, repo string, f ledger.Flow) error {
-	project := runtime.RepoAddress(repo)
-	e := ledger.Event{ID: ledger.NewID(), At: time.Now(), Project: project, Kind: ledger.FlowChosen, By: ledger.By{Person: true}, From: ledger.Own, Data: ledger.Data{Back: f.Off, Hours: f.Hours, Zone: f.Zone}}
-	if err := s.Log().Append(ctx, e); err != nil {
+	if err := s.flows(ctx, repo, time.Now(), f); err != nil {
 		return err
 	}
 	return s.sprint(ctx, repo, time.Now()) // after it: what is learned out of its order is counted all anew
+}
+
+func (s *Scribe) flows(ctx context.Context, repo string, at time.Time, f ledger.Flow) error {
+	return s.Log().Append(ctx, ledger.Event{ID: ledger.NewID(), At: at, Project: runtime.RepoAddress(repo), Kind: ledger.FlowChosen, By: ledger.By{Person: true}, From: ledger.Own,
+		Data: ledger.Data{Back: f.Off, Hours: f.Hours, Zone: f.Zone, Why: ledger.ByLimits}})
 }
 
 // Leads is what the one who leads says of a sprint: what this one promises, with its goal, or the one thing that is done in
@@ -138,7 +172,7 @@ func (s *Scribe) LeadSays(ctx context.Context, repo string, by ledger.By, l Lead
 	}
 	var says []ledger.Event
 	if len(l.Promise) > 0 {
-		e, err := ledger.Promises(events, is, now, l.Promise, l.Goal)
+		e, err := ledger.Promises(events, is, now, s.Limits.Long(repo, limits.SprintChoose), l.Promise, l.Goal)
 		if err != nil {
 			return Sprints{}, err
 		}

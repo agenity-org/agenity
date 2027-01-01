@@ -58,6 +58,22 @@ test('it answers for what the person ticks, and works on the project of the team
   expect(await starts(page)).toMatchObject({ name: 'backend', team: 'blog', beside: 'other' });
 });
 
+test('what a person has chosen for its role is where it begins, and another choice counts', async ({ page }) => {
+  api.claude = [claude[0]];
+  api.of.roles.set = { '': { 'qa-engineer/model': { is: 'claude-code claude-haiku-5-5', was: 'size' }, 'tech-lead/model': { is: 'claude-code claude-sonnet-5-6', was: 'size' } } };
+  await open(page);
+  await addAgent(page, 'shop');
+  await expect(sheet(page), 'what leads is not what helps').toContainText('It is Claude Code with Opus 5.6.');
+  await role(page, 'QA engineer').check();
+  await expect(sheet(page)).toContainText('It is Claude Code with Haiku 5.5.');
+  await role(page, 'QA engineer').uncheck();
+  await expect(sheet(page)).toContainText('It is Claude Code with Opus 5.6.');
+  await role(page, 'QA engineer').check();
+  await options(page).click();
+  await model(page).selectOption('claude-sonnet-5-6');
+  expect(await starts(page)).toMatchObject({ roles: ['qa-engineer'], stat_sheet: { model_tier: 'claude-sonnet-5-6' } });
+});
+
 test('the person gives the name, and a taken one is said', async ({ page }) => {
   api.claude = [claude[0]];
   api.sessions.push(agent('qa', { team: 'blog', live: false, coming_back: { state: 'stopped' } }));
@@ -348,21 +364,6 @@ test('the costs and the limits stand in the settings', async ({ page }, info) =>
   await expect(page.getByRole('row', { name: /^helper/ })).toContainText('$0.40 of $2.00');
   await expect(page.getByRole('row', { name: /^Tech Lead/ })).toContainText(/Tech lead.*\$3\.50/);
   await page.screenshot({ path: info.outputPath('costs.png') });
-  expect(await paleTexts(page, '#content')).toEqual([]);
-});
-
-test('the person writes what every agent has to know about the place', async ({ page }, info) => {
-  api.place = { installation: 'You work on a cloud platform.', tools: ['platform'] };
-  await open(page, 'light');
-  await tells(page, 'All agents');
-  await expect(page.getByText('You work on a cloud platform.')).toBeVisible();
-  await expect(page.getByText('with the tools of platform')).toBeVisible();
-  const about = page.getByLabel('What every agent has to know about this place');
-  await about.fill('The test server is staging.example.org.');
-  await about.blur();
-  await expect(page.getByText('Saved. An agent hears it from its next start on.')).toBeVisible();
-  expect(api.chosen).toMatchObject({ about: 'The test server is staging.example.org.' });
-  await page.screenshot({ path: info.outputPath('about.png') });
   expect(await paleTexts(page, '#content')).toEqual([]);
 });
 

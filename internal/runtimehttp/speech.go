@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -239,14 +240,14 @@ func (s *Server) voiceConnect(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusServiceUnavailable, "The account cannot be kept: the store for keys is closed.")
 		return
 	}
-	c, err := s.rt.ConnectVoice(r.Context(), pick, func(kind, label, key string) error {
+	c, err := s.rt.ConnectVoice(r.Context(), pick, s.who(r.Context()), func(kind, label, key string, hosts []string) error {
 		id := "" // or that of their newest: it is refused by now, and nobody needs it again. That of somebody else stays.
 		for _, before := range s.Vault.ListByProvider(kind) {
 			if s.mayChange(r.Context(), before.ID) {
 				id = before.ID
 			}
 		}
-		_, err := s.keepKey(r.Context(), id, kind, label, key)
+		_, err := s.keepKey(r.Context(), id, kind, label, key, hosts)
 		return err
 	})
 	if err != nil {
@@ -301,7 +302,7 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		at, _ := url.Parse(c.Own.Address)
-		id, err := s.keepKey(r.Context(), c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), key)
+		id, err := s.keepKey(r.Context(), c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), key, []string{connectors.OriginOf(c.Own.Address)})
 		if err != nil {
 			refuse(http.StatusInternalServerError, "The key could not be stored: "+plain(err))
 			return
@@ -315,12 +316,12 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.rt.Voice())
 }
 
-// keepKey stores a key of who asks, in the place of their own of this ID or as a new one.
-func (s *Server) keepKey(ctx context.Context, id, kind, label, key string) (string, error) {
+// keepKey stores a key that who asks gives for these hosts, in the place of their own of this ID or as a new one.
+func (s *Server) keepKey(ctx context.Context, id, kind, label, key string, hosts []string) (string, error) {
 	if id != "" && !s.mayChange(ctx, id) {
 		id = "" // that of somebody who was taken out: it stays theirs, and nothing uses it any more
 	}
-	return s.stores(ctx, id, kind, label, "", key)
+	return s.storesFor(ctx, id, kind, label, "", key, hosts)
 }
 
 // sentence writes an error as one.

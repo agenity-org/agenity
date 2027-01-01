@@ -46,11 +46,11 @@ func TestThePagesScores(t *testing.T) {
 
 	was := allRules
 	defer func() { allRules = was }()
-	next := was[0]
-	next.Version, next.Old = 2, 21
+	next := was[len(was)-1]
+	next.Version, next.Old = aNextVersion, 21
 	allRules = append(slices.Clone(was), next)
 	s := add("long", aLongProject())
-	if len(s.Days) != scoredDays || len(s.Rules) != 2 || len(s.Changes) != 2 {
+	if len(s.Days) != scoredDays || len(s.Rules) != 2 || s.Rules[0].Version != 2 || len(s.Changes) != 2 {
 		t.Errorf("the long project has %d days, %d rules and %v", len(s.Days), len(s.Rules), s.Changes)
 	}
 	for _, a := range s.Now {
@@ -113,6 +113,9 @@ func aMeasuredShop(t *testing.T) []Event {
 	}
 	return events
 }
+
+// aNextVersion is one that there is not yet.
+const aNextVersion = 3
 
 // aLongProject has 300 tickets in 70 days. From the 52nd day on another linter counts, and from the 60th on other rules make
 // the scores.
@@ -186,7 +189,8 @@ func aLongProject() (events []Event) {
 		}
 		events = measures(events, noon.Add(time.Duration(i)*day), tool, 1500+float64(i*22+r.IntN(120)), 60-float64(i/3), 1300-float64(i*9), 150-float64(i), known)
 	}
-	add(0, ScoresRuled, noon.Add(60*day), "", Data{Version: 2})
+	add(0, ScoresRuled, noon.Add(-day), "", Data{Version: 2})
+	add(0, ScoresRuled, noon.Add(60*day), "", Data{Version: aNextVersion})
 	slices.SortStableFunc(events, func(a, b Event) int { return a.At.Compare(b.At) })
 	return events
 }

@@ -16,7 +16,7 @@ export const withTalk = (page: Page) => page.addInitScript(() => { if (self.orig
 /** The field at the bottom of a page: with whom one speaks, and what one says. */
 export const field = (page: Page) => page.getByTestId('field');
 
-const MORE = ['People', 'Connectors', 'Places', 'Rules', 'Records', 'Projects'];
+const MORE = ['Users', 'Connectors', 'Places', 'Rules', 'Records', 'Projects'];
 /** Goes to a page of the menu. On a phone some of them stand behind More. */
 export async function go(page: Page, name: string) {
   if (wide(page) || !MORE.includes(name)) { await place(page, name).click(); return; }
@@ -81,14 +81,32 @@ export async function organization(page: Page, name: string, itsTab?: string) { 
 // Where each thing that Agenity can be told to do stands.
 const OWN = ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices'];
 const TOLD: Record<string, [string, string?]> = {
-  People: ['People'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Places: ['Places'], Checks: ['Places'], Clusters: ['Places'], 'All agents': ['Places', 'All agents'], Skills: ['Rules', 'Skills'],
-  'Project rules': ['Places', 'Project rules'], About: ['Places', 'About Agenity'],
+  Users: ['Users'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Places: ['Places'], Checks: ['Places'], Clusters: ['Places'], Skills: ['Rules', 'Skills'],
+  About: ['Places', 'About Agenity'],
 };
 /** Goes to where this is told: 'Appearance' of the person's own pages, 'Skills' of the organization, 'Costs and limits' at Home. */
-export async function tells(page: Page, name: string) {
+export async function tells(page: Page, name: string, connector = 'github') {
   if (OWN.includes(name)) return own(page, name);
   if (name === 'Costs and limits') { await go(page, 'Home'); return tab(page, 'Speed and cost').click(); }
   await organization(page, ...TOLD[name]);
+  if (name === 'Git accounts') await opensConnector(page, connector);
+  // Where a part of the work runs is set in its line of Places.
+  const line = { Places: 'agents', Checks: 'checks', Clusters: 'clusters' }[name];
+  if (!line) return;
+  const row = page.locator(`[data-part="${line}"] h2 button`);
+  if ((await row.getAttribute('aria-expanded')) === 'false') await row.click();
+}
+/** Opens one of the connectors beside the page Connectors: what it is connected with stands there. */
+export async function opensConnector(page: Page, id: string) {
+  await page.getByTestId('kind-code').waitFor();
+  await page.evaluate((to) => { location.hash = to; }, `#/connectors/${id}`);
+  await page.getByTestId('connector-state').or(page.getByTestId('setup-git')).first().waitFor();
+  await asksForCode(page);
+}
+/** Where a connector has more than one kind of account and none is there yet, it asks which one: here that of a Git server. */
+export async function asksForCode(page: Page) {
+  const code = page.getByRole('group', { name: 'What do you want to connect?' }).getByRole('button', { name: 'Code', exact: true });
+  if (await code.isVisible()) await code.click();
 }
 /** What opens at the person's picture. */
 export const ownPages = (page: Page) => page.getByTestId('own-pages');
@@ -127,7 +145,7 @@ export async function show(page: Page, name: string) {
   if (name === 'Terminals') { await go(page, 'Agents'); await tab(page, 'Terminal').click(); return; }
   if (name === 'Team room') { await go(page, 'Agents'); await (await agentsList(page)).getByTestId('room-row').click(); return; }
   if (name === 'All agents') { await go(page, 'Agents'); await (await agentsList(page)).getByRole('link', { name: /^All of them in full/ }).click(); return; }
-  if (['Home', 'Inbox', 'Board', 'Library', 'People', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
+  if (['Home', 'Inbox', 'Board', 'Library', 'Users', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
   await page.locator('.frame').waitFor();
   await page.evaluate(() => { if (!location.hash.startsWith('#/watch/')) location.hash = '#/watch/mine'; });
   await arrange(page, name);

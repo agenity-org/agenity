@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/rules"
-	"github.com/agenity-org/agenity/internal/skills"
 )
 
 // The roles on the page Rules (docs/adr/0079). Making one and taking one away is for all projects, what one answers for, its text
@@ -38,10 +37,15 @@ func (s *Server) rolesRoutes(mux router) {
 	}
 	route("POST "+rolesAt, func(ctx context.Context, book *rules.Book, a *aboutRole) (err error) {
 		a.Project = ""
-		a.made, err = book.NewRole(ctx, s.me(ctx), a.From, a.ARole)
+		if err = s.canThinkWith(ctx, "", a.Model); err == nil {
+			a.made, err = book.NewRole(ctx, s.me(ctx), a.From, a.ARole)
+		}
 		return err
 	})
 	route("PUT "+rolesAt, func(ctx context.Context, book *rules.Book, a *aboutRole) error {
+		if err := s.canThinkWith(ctx, a.Project, a.Model); err != nil {
+			return err
+		}
 		return book.ChangeRole(ctx, s.me(ctx), a.Project, a.Role, a.ARole)
 	})
 	route("PUT "+lifeAt, func(ctx context.Context, book *rules.Book, a *aboutRole) error {
@@ -79,6 +83,7 @@ type roleSays struct {
 	What   string                 `json:"what"`
 	Text   string                 `json:"text"`
 	Kind   string                 `json:"kind"`
+	Model  string                 `json:"model"`         // what it thinks with, "size" when whoever starts it chooses
 	Own    bool                   `json:"own,omitempty"` // a person has made it
 	Skills []string               `json:"skills"`
 	Who    []string               `json:"who,omitempty"`   // the agents in this project that were given it
@@ -95,11 +100,6 @@ type roleGone struct {
 	At   time.Time `json:"at"`
 }
 
-type skillCalled struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 type numberSays struct {
 	ID    string       `json:"id"`
 	Is    int          `json:"is"`
@@ -109,22 +109,25 @@ type numberSays struct {
 }
 
 type theRoles struct {
-	Project string        `json:"project"`
-	Roles   []roleSays    `json:"roles"`
-	Gone    []roleGone    `json:"gone,omitempty"`
-	Skills  []skillCalled `json:"skills"`
-	Life    []numberSays  `json:"life"`
-	Changed int           `json:"changed"`
-	May     bool          `json:"may"`    // change them here
-	MayAll  bool          `json:"mayAll"` // make and remove them
-	File    *ruleFile     `json:"file,omitempty"`
-	Made    string        `json:"made,omitempty"` // the new one
+	Project string       `json:"project"`
+	Roles   []roleSays   `json:"roles"`
+	Gone    []roleGone   `json:"gone,omitempty"`
+	Skills  []skillSays  `json:"skills"`
+	Put     []roleGone   `json:"skillsGone,omitempty"`
+	Models  []modelSays  `json:"models"` // what a role can think with
+	Life    []numberSays `json:"life"`
+	Changed int          `json:"changed"`
+	May     bool         `json:"may"`    // change them here
+	MayAll  bool         `json:"mayAll"` // make and remove them
+	File    *ruleFile    `json:"file,omitempty"`
+	Made    string       `json:"made,omitempty"` // the new one
 }
 
 // theRoles are all of them as they hold for a project, or with "" for all.
 func (s *Server) theRoles(ctx context.Context, project string) theRoles {
 	book := s.rt.Rules()
-	all := theRoles{Project: project, Roles: []roleSays{}, Skills: s.skillNames(), Changed: book.RolesSet(project)}
+	all := theRoles{Project: project, Roles: []roleSays{}, Changed: book.RolesSet(project)}
+	all.Skills, all.Put = s.theSkills()
 	all.May, all.MayAll = s.mayRule(ctx, project), s.mayRule(ctx, "")
 	all.File = s.ruleFile(project, rules.RolesFile)
 	for _, n := range book.Life() {
@@ -139,6 +142,7 @@ func (s *Server) theRoles(ctx context.Context, project string) theRoles {
 		here = s.rt.Carriers(project)
 	}
 	list := book.RolesIn(project)
+	all.Models = s.theModels(ctx, project, list)
 	for _, one := range list {
 		names[one.ID] = one.Name
 	}
@@ -147,7 +151,7 @@ func (s *Server) theRoles(ctx context.Context, project string) theRoles {
 			all.Gone = append(all.Gone, roleGone{ID: one.ID, Name: one.Name, Heir: names[one.Heir], By: s.nameOf(one.Gone.By), At: one.Gone.At})
 			continue
 		}
-		is := roleSays{ID: one.ID, Name: one.Name, What: one.Description, Text: one.PrimaryPrompt, Kind: one.Category, Own: one.Own, Skills: one.DefaultSkills,
+		is := roleSays{ID: one.ID, Name: one.Name, What: one.Description, Text: one.PrimaryPrompt, Kind: one.Category, Model: one.Model, Own: one.Own, Skills: one.DefaultSkills,
 			Who: here[one.ID], Stays: one.ID == rules.Leading, Heir: len(given[one.ID]) > 0 || book.MustHaveHeir(one.ID), Set: map[string]settingSays{}}
 		if is.Skills == nil {
 			is.Skills = []string{}
@@ -167,17 +171,6 @@ func (s *Server) theRoles(ctx context.Context, project string) theRoles {
 
 func (s *Server) settingSays(is rules.Setting) settingSays {
 	return settingSays{Base: is.Base, Was: is.Was, By: s.nameOf(is.By), At: is.At}
-}
-
-func (s *Server) skillNames() []skillCalled {
-	all := []skillCalled{}
-	if s.skills != nil {
-		list, _ := s.skills.List(skills.ListOpts{})
-		for _, one := range list {
-			all = append(all, skillCalled{ID: one.ID, Name: one.Name})
-		}
-	}
-	return all
 }
 
 // roleNamed is a role as it is in a layer, and for one that was removed as it was.
@@ -213,11 +206,11 @@ func roleSaysChange(s *Server, _ *http.Request, of func(string) string) string {
 		return ""
 	}
 	var parts []string
-	for _, one := range []struct{ key, called, was string }{{"name", "its name", is.Name}, {"what", "what it answers for", is.Description}, {"text", "its text", is.PrimaryPrompt}} {
-		if next := strings.TrimSpace(of(one.key)); next != "" && next != one.was {
-			was, next := apart(one.was, next)
-			parts = append(parts, fmt.Sprintf("%s from “%s” to “%s”", one.called, was, next))
-		}
+	if says := textsChange(of, []changedText{{"name", "its name", is.Name}, {"what", "what it answers for", is.Description}, {"text", "its text", is.PrimaryPrompt}}); says != "nothing" {
+		parts = append(parts, says)
+	}
+	if next := of("model"); next != "" && next != is.Model {
+		parts = append(parts, fmt.Sprintf("what it thinks with from “%s” to “%s”", modelCalled(is.Model), modelCalled(next)))
 	}
 	if want := of("skills"); want != "" { // without one it is a line end
 		parts = append(parts, s.skillsChange(is.DefaultSkills, strings.Fields(want))...)
@@ -225,8 +218,23 @@ func roleSaysChange(s *Server, _ *http.Request, of func(string) string) string {
 	return fmt.Sprintf("“%s”%s: %s", is.Name, whereSaid(project), cmp.Or(strings.Join(parts, ", "), "nothing"))
 }
 
+// changedText is a field of what somebody sends: its key, what the records call it, and what it says until then.
+type changedText struct{ key, called, was string }
+
+// textsChange says which of them change, from what and to what, "nothing" for none.
+func textsChange(of func(string) string, all []changedText) string {
+	var parts []string
+	for _, one := range all {
+		if next := strings.TrimSpace(of(one.key)); next != "" && next != one.was {
+			was, next := apart(one.was, next)
+			parts = append(parts, fmt.Sprintf("%s from “%s” to “%s”", one.called, was, next))
+		}
+	}
+	return cmp.Or(strings.Join(parts, ", "), "nothing")
+}
+
 func (s *Server) skillsChange(had, gets []string) (parts []string) {
-	for _, one := range s.skillNames() {
+	for _, one := range s.rt.Rules().Skills() {
 		switch has := slices.Contains(had, one.ID); {
 		case has && !slices.Contains(gets, one.ID):
 			parts = append(parts, "without the skill "+one.Name)
@@ -284,6 +292,8 @@ func roleSaysBack(s *Server, _ *http.Request, of func(string) string) string {
 			gets = append(gets, skill)
 		}
 		return "has set back the role “" + is.Name + "”" + whereSaid(project) + ": " + strings.Join(s.skillsChange(is.DefaultSkills, gets), ", ")
+	case field == rules.RoleModel:
+		return fmt.Sprintf("has set back the role “%s”%s: what it thinks with from “%s” to “%s”", is.Name, whereSaid(project), modelCalled(is.Model), modelCalled(is.Set[field].Base))
 	default:
 		was, next := apart(is.Set[field].Is, is.Set[field].Base)
 		called := map[string]string{"name": "its name", "what": "what it answers for", "text": "its text"}[field]

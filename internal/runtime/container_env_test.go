@@ -219,6 +219,8 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 			}})
 			saveJSON(filepath.Join(dir, "daemon.json"), daemonSetup{Runtime: runtimeName, Env: env})
 
+			brought := t.TempDir()
+			write(t, filepath.Join(brought, "dale.yaml"), hidesItsToken)
 			own := map[string]string{
 				"PATH":              bin + ":" + os.Getenv("PATH"),
 				"HOME":              filepath.Join(dir, "home"),
@@ -243,7 +245,8 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				"AGENITY_TOKEN":            "marker-token-of-the-person",
 				"CHEPHERD_HUB_TURN_SECRET": "marker-relay",
 				"AGENITY_TURN_SERVERS":     "relay:3478:user:marker-relay",
-				"IOGRID_AUTH_TOKEN":        "marker-iogrid",
+				"DALE_TOKEN":               "marker-dale",
+				"CHEPHERD_CONNECTORS_DIR":  brought,
 				"CHEPHERD_AUTH_MODE":       "local",
 				"LEADING":                  "from the daemon",
 				"COLORTERM":                "from the daemon",
@@ -290,7 +293,7 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				t.Errorf("CHEPHERD_TOKEN is %q, no credential of the agent's own", credential)
 			}
 			for name, value := range got {
-				if strings.Contains(value, "marker-relay") || strings.Contains(value, "marker-iogrid") || strings.Contains(value, "marker-token") {
+				if strings.Contains(value, "marker-relay") || strings.Contains(value, "marker-dale") || strings.Contains(value, "marker-token") {
 					t.Errorf("the agent got the daemon's %s", name)
 				}
 			}

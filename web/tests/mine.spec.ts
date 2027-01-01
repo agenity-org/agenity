@@ -270,6 +270,35 @@ test('while they speak off the record their conversations say so where they writ
   expect(api.mineOff).toBe(false);
 });
 
+for (const look of ['light', 'dark'] as const) for (const size of [[390, 844], [1440, 900]] as const) {
+  test(`the sign in the field where they write begins it and ends it, by the keyboard too, ${size[0]} wide, ${look}`, async ({ page }, info) => {
+    api.messages.push({ id: 'm-1', author: 'operator', body: 'Write short sentences.', created_at: ago(11), delivered: ['ann'] });
+    await begins(page, size, look, '#/talk/ann');
+    const talk = page.getByTestId('conversation'), sign = talk.getByRole('button', { name: 'Off the record' }), line = talk.getByTestId('off-the-record'), box = talk.getByTestId('chat-box');
+    await expect(sign).toHaveAttribute('aria-pressed', 'false');
+    await box.fill('Nobody has to');
+    await sign.click();
+    await expect(line).toContainText('You speak off the record: no agent notes what you say.');
+    await expect(sign).toHaveAttribute('aria-pressed', 'true');
+    await expect(box, 'what they have begun to write stays').toHaveValue('Nobody has to');
+    await page.screenshot({ path: info.outputPath(`unseen-${size[0]}-${look}.png`) });
+    expect(await paleTexts(page, '[data-testid="conversation"] footer')).toEqual([]);
+    const is = await talk.locator('footer').evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, field: e.querySelector('textarea')!.getBoundingClientRect().width, small: [...e.querySelectorAll('button')].map((b) => b.getBoundingClientRect()).filter((r) => r.height < 43.5 || r.width < 43.5).length }));
+    expect(is.over).toBeLessThanOrEqual(0);
+    expect(is.small, 'too small for a finger').toBe(0);
+    expect(is.field, 'there is room to write').toBeGreaterThan(140);
+    await sign.focus();
+    await page.keyboard.press('Enter');
+    await expect(line).toHaveCount(0);
+    await expect(sign, 'and the keyboard stays where it is').toBeFocused();
+    expect(api.sent.slice(-2)).toEqual([['PUT', '/off-the-record', { off: true }], ['PUT', '/off-the-record', { off: false }]]);
+    api.mineNo = [503, 'What you have here is all still there, but its key cannot be opened now. The log says why.'];
+    await page.keyboard.press('Enter');
+    await expect(talk).toContainText('its key cannot be opened now');
+    await expect(sign).toHaveAttribute('aria-pressed', 'false');
+  });
+}
+
 test('when it does not open the page says that nothing is lost, and a slow one that it is on its way', async ({ page }) => {
   fills();
   api.mineNo = [503, 'What you have here is all still there, but its key cannot be opened now. The log says why.'];

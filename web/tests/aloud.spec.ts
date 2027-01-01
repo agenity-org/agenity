@@ -476,7 +476,7 @@ test("the first message is spoken to the service", async ({ page }) => {
   const start = page.getByTestId("ws-start");
   await start.getByRole("textbox").fill("A website.");
   await start.getByRole("button", { name: "Speak instead of typing" }).click();
-  await expect(start.getByRole("status")).toContainText("You are speaking. Our voice turns your speech into text.");
+  await expect(start.getByRole("status").first()).toContainText("You are speaking. Our voice turns your speech into text."); // the second one says what becomes of it
   await expect(start.getByRole("button", { name: "Send" }), "words are still to come").toBeDisabled();
   await expect(start.getByRole("textbox")).toHaveValue("A website. It is for my shop.");
   await start.getByRole("button", { name: "Send" }).click();

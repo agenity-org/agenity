@@ -338,7 +338,7 @@ func TestALimitThatAPersonCanRaise(t *testing.T) {
 	engine.Put("disk", "65536")
 	b.run()
 	r := b.rounds
-	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10}, Minutes: 3}); err != nil {
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10}}); err != nil {
 		t.Fatal(err)
 	}
 	const words = "Check wrote more than the 1 GB that a box may write."
@@ -360,14 +360,14 @@ func TestALimitThatAPersonCanRaise(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	// The person raises another one, and then this one: nobody has to press anything else.
-	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10, MemoryMiB: 8 << 10}, Minutes: 3}); err != nil || len(r.Show("").Rounds) != 1 {
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 1 << 10, MemoryMiB: 8 << 10}}); err != nil || len(r.Show("").Rounds) != 1 {
 		t.Errorf("%v, and %d rounds", err, len(r.Show("").Rounds))
 	}
-	if err := r.Set(Settings{Limits: Limits{DiskMiB: 4 << 10}, Minutes: 3}); err != nil {
+	if err := r.Set(Settings{Limits: Limits{DiskMiB: 4 << 10}}); err != nil {
 		t.Fatal(err)
 	}
 	b.until(commit, func(r Round) bool { return r.ID != one.ID && r.State == Green })
-	if w := r.Show("").Where; w.Minutes != 3 || w.DiskMiB != 4<<10 {
+	if w := r.Show("").Where; w.DiskMiB != 4<<10 {
 		t.Errorf("%+v", w)
 	}
 	// Now 4 GB are known to be enough. Whoever needs more is red, and reads the same help.
@@ -1137,7 +1137,7 @@ func TestSettingsThatCannotBe(t *testing.T) {
 	r := b.open()
 	for _, s := range []Settings{
 		{Limits: Limits{MemoryMiB: 10}}, {Limits: Limits{DiskMiB: 1 << 30}}, {Limits: Limits{AtOnce: -1}}, {Limits: Limits{AtOnce: 99}}, {Hosts: []string{"x/y"}},
-		{HostsOf: map[string][]string{"a": {"x/y"}}}, {Minutes: -1}, {Minutes: 1000},
+		{HostsOf: map[string][]string{"a": {"x/y"}}},
 	} {
 		if err := r.Set(s); err == nil {
 			t.Errorf("%+v is taken", s)

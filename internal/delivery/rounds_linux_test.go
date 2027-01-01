@@ -51,6 +51,7 @@ type bench struct {
 	hands   *hand // see newTries
 	desk    *desk // see circle_linux_test.go
 	testers *writers
+	eyes    *eyes  // see second_reader_linux_test.go
 	as      string // the agent that pushes, ben when it is ""
 }
 
@@ -274,6 +275,9 @@ func (b *bench) open() *Rounds {
 	}
 	if b.testers != nil {
 		r.Testers = b.testers
+	}
+	if b.eyes != nil {
+		r.Readers = b.eyes
 	}
 	if b.noWalls {
 		r.walls = func() Walls { return Walls{} }
@@ -705,6 +709,18 @@ func TestAWalk(t *testing.T) {
 	}
 	if one := b.ends(b.push("feat/x", "it falls (#7)", map[string]string{"tasks/walk": "echo 'Error: no button'; exit 1\n"}), Red); one.Step != "walk" || one.First != "Error: no button" {
 		t.Errorf("%+v", one)
+	}
+	b.ends(b.push("feat/x", "it says Bye (#7)", map[string]string{"main.go": "say Bye\n"}), Red) // and nobody has walked
+	var walked []any
+	b.log.mu.Lock()
+	defer b.log.mu.Unlock()
+	for _, e := range b.log.all {
+		if strings.HasPrefix(e.Kind, "round.") {
+			walked = append(walked, e.Facts["walked"])
+		}
+	}
+	if !slices.Equal(walked, []any{nil, true, true, nil}) {
+		t.Errorf("whether somebody walked: %v", walked)
 	}
 }
 

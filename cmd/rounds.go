@@ -18,6 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/safety"
@@ -37,9 +38,10 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	dir := filepath.Join(stateDir, "rounds")
 	site, noBox := siteOfBoxes(rt, tools)
 	r, err := delivery.New(delivery.Options{
+		Limits: rt.LimitAt, Texts: rt.TextAt,
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
-		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Desk: brakeDesk{rt, tell}, Testers: roundTesters{rt}, Safety: searchIn(filepath.Join(stateDir, "safety")),
+		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Desk: brakeDesk{rt, tell}, Testers: roundTesters{rt}, Safety: searchIn(rt, filepath.Join(stateDir, "safety")),
 		Browsers: &browsers.Kept{Dir: filepath.Join(stateDir, "browsers")},
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
@@ -63,8 +65,9 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 // searchIn looks the changes through for what is not safe (docs/adr/0046). Its programs and what is known of libraries are fetched when they
 // are needed, unless the installation brings them: AGENITY_SAFE_PROGRAMS is a folder with the files of internal/safety/programs.go, and
 // AGENITY_SAFE_DATA an address with the lists of osv.dev.
-func searchIn(dir string) *safety.Search {
+func searchIn(rt *runtime.Runtime, dir string) *safety.Search {
 	return &safety.Search{
+		Limits:   rt.LimitAt,
 		Programs: &safety.Programs{Dir: filepath.Join(dir, "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")},
 		Data:     &safety.Data{Dir: filepath.Join(dir, "known"), From: os.Getenv("CHEPHERD_SAFE_DATA")},
 	}
@@ -184,9 +187,11 @@ func (h roundHands) HandsIn(ctx context.Context, agent string, known []string, m
 	is, err := h.rt.HandsIn(ctx, agent, known, most, out)
 	return delivery.Handed(is), err
 }
-func (h roundHands) Known(agent string) string                       { return h.rt.By(agent).ID }
-func (h roundHands) Goes(id string) (string, string)                 { return h.rt.GoesOn(id) }
-func (h roundHands) Used(agent string, _ string, took time.Duration) { h.rt.UsedBox(agent, took) }
+func (h roundHands) Known(agent string) string       { return h.rt.By(agent).ID }
+func (h roundHands) Goes(id string) (string, string) { return h.rt.GoesOn(id) }
+func (h roundHands) Used(agent string, ticket int, took time.Duration, how string) {
+	h.rt.UsedBox(agent, ticket, took, how)
+}
 
 type roundGit struct{ rt *runtime.Runtime }
 
@@ -196,6 +201,10 @@ func (g roundGit) Heads(ctx context.Context, repo string) (map[string]string, st
 
 func (g roundGit) Fetch(ctx context.Context, repo, into string, branches ...string) error {
 	return g.rt.FetchBranches(ctx, repo, into, branches...)
+}
+
+func (g roundGit) FetchTags(ctx context.Context, repo, into string) error {
+	return g.rt.FetchTags(ctx, repo, into)
 }
 
 // roundLog writes how a round ended to the events of the runtime, with its words, and to the one
@@ -219,11 +228,22 @@ func (l roundLog) Event(e delivery.Event) {
 		meta["ticket"] = e.Ticket
 	}
 	l.rt.RecordEvent(runtime.Event{Kind: e.Kind, Actor: e.Agent, Body: e.Words, Meta: meta})
+	if e.Facts["for_step"] == true { // nobody has pushed anything for that ticket: the main branch is looked at once more
+		e.Ticket = 0
+	}
+	commit, _ := e.Facts["commit"].(string)
+	walked := e.Facts["walked"] == true
 	switch e.Kind {
+	case string(ledger.ReviewPassed), string(ledger.ReviewReturned):
+		by := e.Agent
+		if person, _ := e.Facts["person"].(bool); person {
+			by = ""
+		}
+		l.rt.WasRead(e.Repo, e.Ticket, by, commit, e.Kind == string(ledger.ReviewPassed), e.Words)
 	case "round." + delivery.Green:
-		l.rt.Checked(e.Agent, e.Repo, e.Ticket, "")
+		l.rt.Checked(e.Agent, e.Repo, e.Ticket, commit, "", walked)
 	case "round." + delivery.Red:
 		step, _ := e.Facts["step"].(string)
-		l.rt.Checked(e.Agent, e.Repo, e.Ticket, cmp.Or(step, "check"))
+		l.rt.Checked(e.Agent, e.Repo, e.Ticket, commit, cmp.Or(step, "check"), walked)
 	}
 }

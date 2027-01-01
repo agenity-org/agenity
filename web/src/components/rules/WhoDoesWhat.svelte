@@ -9,6 +9,7 @@
     busy      a change is on its way
     ongive(work, who, part, last)
     onback(work, who)   as it was before somebody changed it here
+    no, does(path, method, body)   see Rules: for what is read a second time
 -->
 <script>
   import Button from '../../parts/Button.svelte';
@@ -18,11 +19,12 @@
   import { size } from '../../lib/size.svelte.js';
   import { w } from '../../words/index.js';
   import { calledIn, PERSON } from './called.js';
-  let { table, project = '', may = false, busy = false, ongive, onback } = $props();
+  import Twice from './Twice.svelte';
+  let { table, project = '', may = false, busy = false, no = '', ongive, onback, does } = $props();
   const t = w.rules, LEGEND = ['R', 'A', 'C', 'I'], CHOICES = ['R', 'A', 'AR', 'C', 'I', ''];
   const last = (part) => part.includes('A'), partOf = (row, id) => row.cells[id]?.part ?? '';
 
-  // One stop of the Tab key for the whole table.
+  // One stop of the Tab key for the whole table. Left of the first cell stands the head of its row, where that can be opened.
   let at = $state([0, 0]), grid = $state();
   const r = $derived(Math.min(at[0], table.rows.length - 1)), c = $derived(Math.min(at[1], table.columns.length - 1));
   function onkeydown(e) {
@@ -75,7 +77,7 @@
     <tbody>
       {#each table.rows as row, i (row.id)}
         <tr data-work={row.id}>
-          <th scope="row">{row.name}</th>
+          <th scope="row">{#if row.id === 'read' && table.costly}<Twice name={row.name} lists={table.costly} {project} {may} {no} {does} {...may && { 'data-at': `${i}--1`, tabindex: i === r && c === -1 ? 0 : -1, onfocus: () => { at = [i, -1]; }, onkeydown }} />{:else}{row.name}{/if}</th>
           {#each table.columns as column, j (column.id)}
             {@const part = partOf(row, column.id)}{@const set = row.cells[column.id]?.set}{@const says = t.cell(row.name, calledIn(column), t.parts[part], set)}
             <td class:open={open?.row === row.id && open.column === column.id}>

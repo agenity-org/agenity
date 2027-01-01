@@ -11,8 +11,8 @@
   import Fold from '../../parts/Fold.svelte';
   import Sheet from '../../parts/Sheet.svelte';
   import Keys from './Keys.svelte';
-  import Rules from './Rules.svelte';
   import { calledOf } from '../../lib/chats.svelte.js';
+  import { to } from '../../lib/here.svelte.js';
   import { inOneLine } from '../../lib/home.svelte.js';
   import { sentence } from '../../lib/lifecycle.js';
   import { EMPTY, loadRegister, models, roleName } from '../../lib/register.js';
@@ -98,7 +98,7 @@
     <p class="soft gap">{t.answers.why}</p>
   </Fold>
 
-  {#if agent.team}<Fold title={t.rules.title} says={inOneLine(rules) || t.rules.none} {...fold('rules')}><Rules team={agent.team} onread={(text) => (rules = text)} /></Fold>{/if}
+  {#if agent.team}<Fold title={t.rules.title} says={inOneLine(rules) || t.rules.none} {...fold('rules')}>{#if rules}<pre>{rules}</pre>{/if}<div class="does"><Button href={to('rules', 'texts', 'project', { project: agent.team })} onclick={() => onclose()}>{t.rules.change}</Button></div></Fold>{/if}
 
   <Fold title={t.teams.title} says={member.map((m) => m.team_name).join(', ') || t.teams.none} {...fold('teams')}>
     {#if trouble.teams}<p class="bad" role="alert">{trouble.teams}</p>{/if}

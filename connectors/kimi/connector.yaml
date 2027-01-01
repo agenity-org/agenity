@@ -1,0 +1,24 @@
+version: agenity.org/v1
+kind: connector
+id: kimi
+name: Kimi
+about: A coding subscription with a key.
+page: https://www.kimi.com
+picture: sign.svg
+gives:
+  - kind: models
+    id: kimi-plan
+    name: Kimi Code
+    about: The coding subscription of Kimi, outside of China. Your agents use it with OpenCode, for which Kimi has a guide.
+    account: kimi-plan
+    form: anthropic-messages
+    address: https://api.kimi.ai/coding
+    env: KIMI_API_KEY
+    plan: {ask: "https://api.kimi.ai/coding/v1/usages", form: kimi}
+    models: # which ones and how much context depends on the size of the plan
+      - {id: k3.1-pro, name: Kimi K3.1 Pro, context: 262144, leads: true}
+      - {id: k3.2-flash, name: Kimi K3.2 Flash, context: 1048576}
+asks:
+  - id: kimi-plan
+    name: Kimi Code
+    get_key: https://www.kimi.com/code

@@ -243,7 +243,7 @@ func TestAtMostFiveQuestions(t *testing.T) {
 		tickets = append(tickets, arrive.Ticket{Number: i + 1, Title: strings.TrimPrefix(l, "- [ ] "), Closed: true})
 	}
 	a.Compare(tickets)
-	if len(a.Asks) != arrive.MostAsks {
+	if len(a.Asks) != 5 {
 		t.Errorf("%d questions", len(a.Asks))
 	}
 	if open := a.Took(arrive.Task); len(open) != 0 {

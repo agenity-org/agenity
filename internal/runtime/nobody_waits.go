@@ -356,7 +356,7 @@ func (r *Runtime) hasEndedLocked(d *desired, how string, halt *Halt, now time.Ti
 	tickets := ""
 	if first > 0 {
 		tickets = fmt.Sprintf(" Ticket #%d is not handed in%s.", first, comeAfter(after))
-	} else if d.about.Ticket.Number > 0 && !d.about.Test {
+	} else if d.about.Ticket.Number > 0 && !d.about.helps() {
 		tickets = fmt.Sprintf(" Ticket #%d is handed in.", d.about.Ticket.Number)
 	}
 	words := ""
@@ -557,7 +557,7 @@ func (r *Runtime) LooksAt(by Caller, name string, hear bool) (l Look, known bool
 		l.Turn = x.over.Format(time.RFC3339Nano)
 	}
 	a := &d.about
-	l.Mark = fmt.Sprint(d.work.Turn, a.Ticket, a.In, len(a.Next), d.tickets, d.state, d.stopped, d.paused, d.asked, d.rests != nil, d.wroteTo[x.id])
+	l.Mark = fmt.Sprint(d.work.Turn, a.Ticket, a.In, len(a.Next), d.tickets, d.state, d.stopped, r.pausedLocked(d), d.asked, d.rests != nil, d.wroteTo[x.id])
 	if d.begunLocked() {
 		l.Begins = a.Ticket.Number
 	} else if r.isDueLocked(d, time.Now()) {

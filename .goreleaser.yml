@@ -17,7 +17,11 @@ builds:
       - dashboard
     hooks:
       # No release without the tag, or with a module that the notices do not name.
-      post: go run ./scripts/third-party-notices -check "{{ .Path }}"
+      post:
+        - go run ./scripts/third-party-notices -check "{{ .Path }}"
+        # What speaks for a service with a form of its own. Agenity finds it beside itself.
+        - cmd: sh scripts/adapters.sh dist/adapters/{{ .Os }}_{{ .Arch }}
+          env: ['GOOS={{ .Os }}', 'GOARCH={{ .Arch }}']
     ldflags:
       - -s -w
       - -X github.com/agenity-org/agenity/cmd.Version={{.Version}}
@@ -39,6 +43,8 @@ archives:
       - LICENSE
       - THIRD_PARTY_NOTICES
       - README.md
+      - src: dist/adapters/{{ .Os }}_{{ .Arch }}/**
+        dst: adapters
 
 checksum:
   name_template: 'checksums.txt'

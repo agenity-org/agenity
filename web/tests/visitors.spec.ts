@@ -9,6 +9,8 @@ import { LOOKS, SCHEMES, on } from '../src/lib/look.js';
 const HOME = '/index.html'; // at / a daemon shows its own page, and a site this one
 const PAGES = [HOME, '/docs/', '/download/', '/brand/', '/vs/'];
 const here = (path: string) => fileURLToPath(new URL(`../../${path}`, import.meta.url)), read = (path: string) => readFileSync(here(path), 'utf8');
+/** The models that the connectors bring which come with Agenity (made by a test of the register). */
+const offered = () => JSON.parse(read('web/tests/register.json')).providers as { name: string; get_key?: string; offers: Record<string, string>; models?: { price?: object }[] }[];
 let api: StandIn;
 test.beforeAll(async () => { api = await standIn(); });
 test.afterAll(() => api.close());
@@ -124,14 +126,13 @@ test('these pages say only what is there today', async ({ page }) => {
   expect(commands).toContain(`svc/${service} 8080:${values.match(/webPort: (\d+)/)![1]}`);
   expect(commands).toContain(`exec ${service}-0 -c chepherd --`);
   expect(commands).toContain(`cat ${token}`);
-  // The subscriptions that it names are those of the register, and the README says as much.
-  const register = read('internal/register/shipped/providers.yaml');
-  for (const [name, entry] of [['Claude', 'Claude subscription'], ['ChatGPT', 'ChatGPT subscription'], ['GLM', 'GLM Coding Plan'], ['Kimi', 'Kimi Code']]) { expect(said[HOME]).toContain(name); expect(register).toContain(`name: ${entry}`); }
+  // The subscriptions that it names are those of the connectors that come with Agenity, and the README says as much.
+  for (const [name, entry] of [['Claude', 'Claude subscription'], ['ChatGPT', 'ChatGPT subscription'], ['GLM', 'GLM Coding Plan'], ['Kimi', 'Kimi Code']]) { expect(said[HOME]).toContain(name); expect(offered().map((p) => p.name)).toContain(entry); }
 });
 
 test('the README names the makers whose models and prices Agenity has, and no other', () => {
-  const makers = read('internal/register/shipped/providers.yaml').split(/^---$/m).filter((p) => /^get_key: /m.test(p) && !/offers: \{own: ""\}/.test(p) && !/ Plan$| Code$/m.test(p.match(/^name: (.*)/m)![1]))
-    .map((p) => ({ name: p.match(/^name: (\w+)/m)![1], models: !/^models: \[\]/m.test(p), price: /price: \{/.test(p) }));
+  const makers = offered().filter((p) => p.get_key && !('own' in p.offers) && !/ Plan$| Code$/.test(p.name))
+    .map((p) => ({ name: p.name.match(/^\w+/)![0], models: !!p.models?.length, price: !!p.models?.some((m) => m.price) }));
   const names = (said: string) => said.split(/, | and /).sort(), readme = read('README.md');
   expect(makers.length).toBeGreaterThan(5);
   expect(names(readme.match(/Agenity knows models of ([^;]+);/)![1])).toEqual(makers.filter((m) => m.models).map((m) => m.name).sort());

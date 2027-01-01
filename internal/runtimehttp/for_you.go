@@ -33,6 +33,7 @@ func (s *Server) forYouRoutes(mux router) {
 	s.inboxRoutes(mux)
 	s.lookRoutes(mux)
 	s.artifactRoutes(mux)
+	s.looseRoutes(mux)
 	s.mineRoutes(mux)
 }
 

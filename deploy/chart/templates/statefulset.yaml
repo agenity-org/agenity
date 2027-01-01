@@ -164,6 +164,11 @@ spec:
               mountPath: /etc/agenity/register
               readOnly: true
             {{- end }}
+            {{- if or .Values.connectors.connected .Values.connectors.files }}
+            - name: connectors
+              mountPath: /etc/agenity/connectors
+              readOnly: true
+            {{- end }}
             {{- if .Values.register.keysSecret }}
             - name: register-keys
               mountPath: /etc/agenity/keys
@@ -189,12 +194,17 @@ spec:
               mountPath: /etc/chepherd/tls
               readOnly: true
             {{- end }}
-      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled .Values.register.files .Values.register.keysSecret .Values.own.secretProviderClass .Values.own.secret (include "chepherd.stores" .) }}
+      {{- if or .Values.tls.enabled .Values.elsewhere.kubernetes.enabled .Values.register.files .Values.connectors.connected .Values.connectors.files .Values.register.keysSecret .Values.own.secretProviderClass .Values.own.secret (include "chepherd.stores" .) }}
       volumes:
         {{- if .Values.register.files }}
         - name: register
           configMap:
             name: {{ include "chepherd.fullname" . }}-register
+        {{- end }}
+        {{- if or .Values.connectors.connected .Values.connectors.files }}
+        - name: connectors
+          configMap:
+            name: {{ include "chepherd.fullname" . }}-connectors
         {{- end }}
         {{- with .Values.register.keysSecret }}
         - name: register-keys

@@ -16,6 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -562,7 +563,7 @@ func TestHowAProjectStands(t *testing.T) {
 			}
 		}
 	}
-	read := aProject{repo: "r", read: now, agents: 2}
+	read := aProject{repo: "r", read: now, agents: 2, quiet: limits.Reads(nil).Long("", limits.QuietAgent)}
 	with := func(proven, scope int, change func(*aProject)) aProject {
 		p := read
 		p.counted = ledger.Lines{Proven: proven, Scope: scope, Left: scope - proven, Tickets: scope}
@@ -571,30 +572,38 @@ func TestHowAProjectStands(t *testing.T) {
 		}
 		return p
 	}
+	paused := func(ago time.Duration, by string, busy int) func(*aProject) {
+		return func(p *aProject) {
+			at := now.Add(-ago)
+			p.paused, p.pausedBy, p.work = &at, by, make([]worksNow, busy)
+		}
+	}
 	work := func(n int) func(*aProject) { return func(p *aProject) { p.work = make([]worksNow, n) } }
 	for want, one := range map[string]struct {
 		p      aProject
 		forYou int
 	}{
-		"24 of 32 points are proven, and 3 agents are at work.":                           {with(24, 32, work(3)), 0},
-		"24 of 32 points are proven, one agent is at work, and 2 questions wait for you.": {with(24, 32, work(1)), 2},
-		"24 of 32 points are proven, and nobody is at work: one question waits for you.":  {with(24, 32, nil), 1},
-		"24 of 32 points are proven, and its agents are stopped.":                         {with(24, 32, func(p *aProject) { p.agents = 0 }), 0},
-		"24 of 32 points are proven, and nobody has been at work for 3 hours.":            {with(24, 32, func(p *aProject) { p.last = now.Add(-3*time.Hour - time.Minute) }), 0},
-		"0 of 1 point is proven, and nobody is at work now.":                              {with(0, 1, nil), 0},
-		"24 of 32 points are proven, and its agent rests until tomorrow, 04:00.":          {with(24, 32, rests(8*time.Hour)), 0},
-		"24 of 32 points are proven, and its agents rest until 21:30.":                    {with(24, 32, rests(8*time.Hour, 90*time.Minute)), 0},
-		"24 of 32 points are proven, and its agent rests until Sunday, 10:00.":            {with(24, 32, rests(62*time.Hour)), 0},
-		"24 of 32 points are proven, and its agent rests.":                                {with(24, 32, rests(0)), 0},
-		"Finished: all 32 points are proven.":                                             {with(32, 32, nil), 0},
-		"Finished: 1 of 1 point is proven.":                                               {with(1, 1, func(p *aProject) { p.agents = 0 }), 0},
-		"All 32 points are proven, and one agent is at work.":                             {with(32, 32, work(1)), 0},
-		"All 32 points are proven, and nobody is at work: one question waits for you.":    {with(32, 32, nil), 1},
-		"There is no ticket yet, and one agent is at work.":                               {with(0, 0, work(1)), 0},
-		"The tickets cannot be read now, and nobody is at work now.":                      {aProject{repo: "r", agents: 1}, 0},
-		"The tickets are not counted yet, and nobody is at work now.":                     {aProject{repo: "r", agents: 1, read: now, issues: []board.Issue{{Number: 1}}}, 0},
-		"Nothing is planned yet, and one agent is at work.":                               {aProject{repo: "r", agents: 1, read: now, work: make([]worksNow, 1), issues: []board.Issue{{Number: 1}}, own: map[int]bool{1: true}, counted: ledger.Lines{Own: 2, OwnLeft: 2}}, 0},
-		"0 of 1 ticket is proven, and nobody is at work now.":                             {aProject{repo: "r", agents: 1, read: now, counted: ledger.Lines{Scope: 2, Left: 2, Guessed: 2, Tickets: 1}}, 0},
+		"24 of 32 points are proven, and 3 agents are at work.":                                                       {with(24, 32, work(3)), 0},
+		"24 of 32 points are proven, one agent is at work, and 2 questions wait for you.":                             {with(24, 32, work(1)), 2},
+		"24 of 32 points are proven, and nobody is at work: one question waits for you.":                              {with(24, 32, nil), 1},
+		"24 of 32 points are proven. Paused by Ada, since 19:30.":                                                     {with(24, 32, paused(30*time.Minute, "Ada", 0)), 0},
+		"24 of 32 points are proven. Paused since 19:30: 2 agents finish their step, and one question waits for you.": {with(24, 32, paused(30*time.Minute, "", 2)), 1},
+		"24 of 32 points are proven, and its agents are stopped.":                                                     {with(24, 32, func(p *aProject) { p.agents = 0 }), 0},
+		"24 of 32 points are proven, and nobody has been at work for 3 hours.":                                        {with(24, 32, func(p *aProject) { p.last = now.Add(-3*time.Hour - time.Minute) }), 0},
+		"0 of 1 point is proven, and nobody is at work now.":                                                          {with(0, 1, nil), 0},
+		"24 of 32 points are proven, and its agent rests until tomorrow, 04:00.":                                      {with(24, 32, rests(8*time.Hour)), 0},
+		"24 of 32 points are proven, and its agents rest until 21:30.":                                                {with(24, 32, rests(8*time.Hour, 90*time.Minute)), 0},
+		"24 of 32 points are proven, and its agent rests until Sunday, 10:00.":                                        {with(24, 32, rests(62*time.Hour)), 0},
+		"24 of 32 points are proven, and its agent rests.":                                                            {with(24, 32, rests(0)), 0},
+		"Finished: all 32 points are proven.":                                                                         {with(32, 32, nil), 0},
+		"Finished: 1 of 1 point is proven.":                                                                           {with(1, 1, func(p *aProject) { p.agents = 0 }), 0},
+		"All 32 points are proven, and one agent is at work.":                                                         {with(32, 32, work(1)), 0},
+		"All 32 points are proven, and nobody is at work: one question waits for you.":                                {with(32, 32, nil), 1},
+		"There is no ticket yet, and one agent is at work.":                                                           {with(0, 0, work(1)), 0},
+		"The tickets cannot be read now, and nobody is at work now.":                                                  {aProject{repo: "r", agents: 1}, 0},
+		"The tickets are not counted yet, and nobody is at work now.":                                                 {aProject{repo: "r", agents: 1, read: now, issues: []board.Issue{{Number: 1}}}, 0},
+		"Nothing is planned yet, and one agent is at work.":                                                           {aProject{repo: "r", agents: 1, read: now, work: make([]worksNow, 1), issues: []board.Issue{{Number: 1}}, own: map[int]bool{1: true}, counted: ledger.Lines{Own: 2, OwnLeft: 2}}, 0},
+		"0 of 1 ticket is proven, and nobody is at work now.":                                                         {aProject{repo: "r", agents: 1, read: now, counted: ledger.Lines{Scope: 2, Left: 2, Guessed: 2, Tickets: 1}}, 0},
 	} {
 		if got := howItStands(one.p, forThem{questions: one.forYou}, nil, now); got != want {
 			t.Errorf("%q, want %q", got, want)

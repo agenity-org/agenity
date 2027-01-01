@@ -10,7 +10,7 @@
 // The Unix-socket transport (v0.5–v0.7) has been retired — it didn't
 // survive Kubernetes node boundaries.
 //
-// Tool set (agenity.* namespace; reserved by agreement with openova):
+// Tool set (agenity.* namespace):
 //
 //	agenity.spawn              spawn a peer session
 //	agenity.assign             change a session's tribe/role
@@ -42,6 +42,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/lessons"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/project"
@@ -369,7 +370,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 // toolList returns the JSON-Schema descriptors for every tool.
 func (s *Server) toolList() []map[string]any {
 	return append([]map[string]any{
-		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, but none of another project at the built-in Git server, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names. Without it an agent goes to the cluster of this installation where that takes it, see by_itself there, and else stays beside you, as with 'here'; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
+		{"name": "agenity.spawn", "description": "Spawn a new peer session. You can pause and stop the ones that you spawned. Args: name (string), agent (string: a program that agenity.choices names), model (string, optional: the id of a model exactly as agenity.choices names it), usd (number, optional: the most that its model may cost, with all that it starts), roles (optional: the IDs of the roles of agenity.choices that it answers for from now on, one or several; until it is stopped they are not yours. Where agenity.choices says runs_on for a role, a person has chosen that, and the agent runs on it whatever you name), skills (optional: leave them out and it gets those of its roles that help its model; else at most three IDs of skills that agenity.choices names, and only for a model for which it names a number of skills), team (string, optional, default your own team), role (string, optional, default 'worker'), cwd (string, optional, default your own folder; allowed are your own folder, a repository that Agenity cloned, but none of another project at the built-in Git server, and a folder that a person allowed), place (string, optional: one of the places that agenity.choices names. Without it an agent goes to the cluster of this installation where that takes it, see by_itself there, and else stays beside you, as with 'here'; elsewhere the agent has a computer of its own with your repository from the git server, on a branch of its own, so push first what it needs; cwd does not count there). role is only about rights and follows from roles: leave it out. An orchestrator or a shepherd can choose any team, and also the role 'reviewer', 'tester' or 'architect'; only a person makes a shepherd or an orchestrator.", "inputSchema": map[string]any{
 			"type":     "object",
 			"required": []string{"name", "agent"},
 			"properties": map[string]any{
@@ -714,6 +715,9 @@ func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 	if err != nil {
 		body = []byte(`{"error":"marshal failed"}`)
 	}
+	if text, is := inner.Result.(asIs); is {
+		body = []byte(text)
+	}
 	return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
 		"content": s.withCard(tool, []map[string]any{{"type": "text", "text": string(body)}}, w),
 		"isError": false,
@@ -740,6 +744,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result, resp.Error = s.reports(args, w)
 	case "propose_automation":
 		resp.Result, resp.Error = s.proposes(args, w)
+	case "propose_connector":
+		resp.Result, resp.Error = s.proposesConnector(args, w)
 	case "spawn":
 		var a struct {
 			Name, Agent, Model, Team, Role, Cwd, Place string
@@ -771,7 +777,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		s.changed(w, "agent_started", "started %q in the team %q as %s", info.Name, info.Team, info.Role)
-		resp.Result = started(info, s.startsNow(w, info.Name))
+		resp.Result = started(info, strings.TrimSpace(s.startsNow(w, info.Name)+" "+s.rt.WhyRunsOn(info.Name)))
 	case "assign":
 		var a struct{ Name, Team, Role string }
 		_ = json.Unmarshal(args, &a)
@@ -1118,11 +1124,12 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			time.Sleep(personTypes - time.Since(last))
 		}
 		body := strings.TrimRight(a.Body, "\r\n")
-		if !s.oneLeads(caller, a.Name) && s.small.stops(caller, a.Name, body, time.Now()) {
+		of := s.limitsFor(caller)
+		if !s.oneLeads(caller, a.Name) && s.small.stops(caller, a.Name, body, time.Now(), of(limits.ShortWords)) {
 			resp.Result = map[string]any{"ok": true, "delivered": false, "note": "Not sent: you two have only exchanged short words by now, and each of them costs a whole turn. Nothing is missing, go on with your work or end your turn. What the other one must know or do, write as a full sentence with what it is about."}
 			return resp
 		}
-		if s.small.goesInCircles(caller, a.Name, time.Now()) {
+		if s.small.goesInCircles(caller, a.Name, time.Now(), of) {
 			s.rt.RecordEvent(runtime.Event{Kind: "tool_refused", Actor: caller, Body: fmt.Sprintf("%s and %s have answered each other too often without a pause, so this message was not sent", caller, a.Name), Meta: map[string]any{"tool": "agenity.send_to_session"}})
 			resp.Result = map[string]any{"ok": true, "delivered": false, "note": notInCircles(a.Name)}
 			return resp
@@ -1470,6 +1477,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result, resp.Error = s.tryCall(args, w)
 	case "change_checks":
 		resp.Result, resp.Error = s.checksCall(args, w)
+	case "read_change":
+		resp.Result, resp.Error = s.readCall(args, w)
 	case "merge":
 		resp.Result, resp.Error = s.mergeCall(args, w)
 	case "step":

@@ -22,8 +22,10 @@ import (
 
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/safety"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 // A round runs the commands of a project on what an agent has pushed, on the merge with the main
@@ -120,6 +122,7 @@ type Round struct {
 	files     string           // git's name of all its files together, joined with the main branch
 	notes     *notes           // of its quality, see counts.go
 	browser   browser          // that its tests drive
+	read      *reading         // it is read a second time before it is merged, see second_reader.go
 }
 
 // Took is how long a step took.
@@ -173,10 +176,21 @@ type project struct {
 	// Passes are the files for which a round was green, the newest last, and Arrived is what has come to the main branch, see main_branch.go.
 	Passes  []string           `json:"passes,omitempty"`
 	Arrived *arrived           `json:"arrived,omitempty"`
+	Traced  string             `json:"traced,omitempty"`  // the newest commit there whose repairs were looked at, see trace.go
 	Whose   map[string]string  `json:"whose,omitempty"`   // the branches that agents have pushed, and which one, see beside.go
 	Met     []string           `json:"met,omitempty"`     // what was told already: two branches and the files that both change
 	Circles map[string]*circle `json:"circles,omitempty"` // of what its last rounds were red, by Round.of, see circle.go
 	Tests   map[int]*testFirst `json:"tests,omitempty"`   // of its tickets, written before their code, see test_first.go
+	// Shut are the places where nothing new begins, Opened are those where it does again and since when, and Told is the beginning
+	// of the sprint for which whoever leads has heard how much is done again. See shut.go.
+	Shut   map[string]*shutPlace `json:"shut,omitempty"`
+	Opened map[string]time.Time  `json:"opened,omitempty"`
+	Told   time.Time             `json:"told,omitzero"`
+	// Reads are the branches that are read a second time, Needs what persons have said about whether a ticket is, and Leave who was started only for
+	// that and has answered, see second_reader.go.
+	Reads map[string]*reading `json:"reads,omitempty"`
+	Needs map[int]*Need       `json:"needs_reader,omitempty"`
+	Leave []leaves            `json:"leave,omitempty"`
 }
 
 type kept struct {
@@ -258,6 +272,10 @@ type Options struct {
 	Agents Agents
 	Git    Git
 	Log    Log
+	// Limits are those of the work (docs/adr/0080), by the repository. What holds for all projects is asked without one.
+	Limits limits.Reads
+	// Texts are what agents read, by the repository too.
+	Texts texts.Says
 	// Ports are those of Agenity on this computer. The code of a round does not reach them.
 	Ports func() []int
 	// Limit is how long a round may take, 10 minutes when it is 0. What is fetched once for all
@@ -277,10 +295,15 @@ type Options struct {
 	Clusters func() []Cluster
 	// Hands brings what an agent has in its folder, for a try. Nil: no agent tries anything.
 	Hands Hands
-	// Desk asks the person what becomes of a ticket that goes round in circles.
+	// Desk asks the person what becomes of a ticket that goes round in circles, and says where nothing new begins.
 	Desk Desk
 	// Testers write the test of a ticket before its code. Nil: nobody does.
 	Testers Testers
+	// Work knows the tickets, for whoever looks whose work a repair changes and where much is done again, see trace.go and shut.go.
+	// Nil: nobody does.
+	Work Work
+	// Readers read a second time what a mistake would make expensive. Nil: nobody does.
+	Readers Readers
 }
 
 // Rounds are those of an installation: a queue, and some of them run.
@@ -302,6 +325,7 @@ type Rounds struct {
 	looks   sync.Map   // repository → *looking
 	memory  sync.Map   // repository → *safety.Memory
 	testing sync.Mutex // one at a time sees how it goes on with a test that is written first
+	reading sync.Mutex // the same for what is read a second time
 	fetches sync.Mutex // one at a time writes into a mirror
 	waits   map[string]time.Time
 	why     map[string]waitsFor // a round waits for a reason of its own
@@ -309,11 +333,15 @@ type Rounds struct {
 	beside  int                 // so many run beside Agenity now
 	noBox   string              // why the last box did not start, where none ever has
 	noBoxAt time.Time
-	again   time.Duration // before a round that broke is tried once more. Tests change it
-	pause   time.Duration // before what nobody could run is tried again, see tryAgain. The same
-	patient time.Duration // so long a round waits before somebody hears of it, see tellWaiting. The same
+	again   time.Duration    // before a round that broke is tried once more. Tests change it
+	pause   time.Duration    // before what nobody could run is tried again, see tryAgain. The same
+	patient time.Duration    // so long a round waits before somebody hears of it, see tellWaiting. The same
+	weighed map[string]int64 // what was done again in a project when somebody looked last where that is, see shut.go
 
 	tries trying // see try.go
+
+	news func(repo string)                             // see OnNews
+	tag  func(ctx context.Context, repo string, t Tag) // see OnTag
 
 	place   Where
 	placed  time.Time
@@ -331,6 +359,9 @@ type looking struct {
 
 	guards string // the main branch whose rule is as it should be, and whether it asks for the check
 	fault  string // why it is not
+
+	tags   string    // the newest ones, as git said it the last time
+	tagsAt time.Time // before that nobody asks for them again
 }
 
 var (
@@ -344,9 +375,9 @@ var (
 
 // New opens the rounds of an installation. Run starts them.
 func New(o Options) (*Rounds, error) {
-	o.Limit, o.Look = cmp.Or(o.Limit, 10*time.Minute), cmp.Or(o.Look, 20*time.Second)
+	o.Look = cmp.Or(o.Look, 20*time.Second)
 	r := &Rounds{Options: o, work: make(chan struct{}, 1), waits: map[string]time.Time{}, why: map[string]waitsFor{}, again: 3 * o.Look, pause: 5 * time.Minute, patient: 10 * time.Minute, walls: WallsHere, cleaned: make(chan struct{}),
-		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, due: map[string]string{}, swept: map[string]bool{}}
+		running: map[string]context.CancelCauseFunc{}, stock: map[string]context.CancelCauseFunc{}, weighed: map[string]int64{}, due: map[string]string{}, swept: map[string]bool{}}
 	r.kept.Projects, r.needs = map[string]*project{}, r.notAllowed
 	r.triesBegin()
 	if r.Site.Boxes != nil || r.Clusters != nil {
@@ -517,12 +548,15 @@ func (r *Rounds) Run(ctx context.Context) {
 			r.tellAll(ctx)
 			r.tidyTries()
 			r.testsGoOn()
+			r.readsGoOn(ctx)
 			if run := r.next(ctx); run != nil {
 				both.Go(func() { run(); r.wake() })
 				continue
 			}
 			r.tellWaiting()
 			r.tellMain(ctx)
+			r.traces(ctx)
+			r.repeats(ctx)
 			select {
 			case <-ctx.Done():
 				return
@@ -634,6 +668,7 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		}
 	}
 	r.guard(ctx, at, repo, main, p, heads)
+	defer r.lookForTags(ctx, at, repo) // after the rounds, for which somebody waits
 	var pushes []onePush
 	for _, branch := range slices.Sorted(maps.Keys(heads)) {
 		commit := heads[branch]
@@ -758,6 +793,7 @@ func (r *Rounds) askLocked(one *Round) {
 	one.ID, one.State, one.Asked = "r"+strconv.Itoa(r.kept.Next), Waits, time.Now()
 	r.kept.Rounds = append(r.kept.Rounds, one)
 	_ = r.keepLocked()
+	r.tellsLocked(one.Repo)
 	r.wake()
 }
 
@@ -793,15 +829,13 @@ func (r *Rounds) overLocked(one *Round, state, words string) {
 		one.Next = r.tryAgain(one, now)
 	}
 	r.countsLocked(one, now)
+	r.tellsLocked(one.Repo)
 }
-
-// triesFor is how long somebody waits for a round that nobody can run.
-const triesFor = 72 * time.Hour
 
 // tryAgain is when a round that nobody could run is tried again: soon, then after twice as long each
 // time, and at last each hour. What stood in the way is mostly over then. The person has a button.
 func (r *Rounds) tryAgain(one *Round, now time.Time) *time.Time {
-	if now.Sub(one.Asked) > triesFor {
+	if now.Sub(one.Asked) > r.Limits.Long("", limits.CheckWaits) {
 		return nil
 	}
 	next := now.Add(min(r.pause<<min(max(one.Tries-2, 0), 4), 12*r.pause))
@@ -910,6 +944,7 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 				}
 			}
 			step, began, one.Step = next, time.Now(), next
+			r.tellsLocked(one.Repo)
 		}
 		did := r.runs(own, &job, p, where, at)
 		at("")
@@ -1159,7 +1194,6 @@ const (
 	leastBox, mostBox = 1 << 10, 256 << 10 // MB
 	mostHosts         = 50
 	mostBoxes         = 16
-	mostMinutes       = 240
 )
 
 // Set takes the settings of the person. The error is a sentence.
@@ -1197,9 +1231,7 @@ func (r *Rounds) Set(s Settings) error {
 	if whose != "" && cores > 0 && s.Cores > cores {
 		return fmt.Errorf("%s %s.", whose, processors(cores))
 	}
-	if s.Minutes < 0 || s.Minutes > mostMinutes {
-		return fmt.Errorf("A check may take between 1 and %d minutes.", mostMinutes)
-	}
+
 	if s.AtOnce < 0 || s.AtOnce > mostBoxes {
 		return fmt.Errorf("Between 1 and %d checks can run at once.", mostBoxes)
 	}
@@ -1227,6 +1259,7 @@ func (r *Rounds) Set(s Settings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	before, called := r.kept.Settings, r.kept.AtName
+	s.Minutes = before.Minutes                                      // see OldTime
 	r.kept.Settings, r.kept.AtName, r.placed = s, name, time.Time{} // the sizes are part of where
 	if err := r.keepLocked(); err != nil {
 		r.kept.Settings, r.kept.AtName = before, called
@@ -1235,9 +1268,39 @@ func (r *Rounds) Set(s Settings) error {
 	if s.At != before.At {
 		r.movedLocked()
 	}
-	r.raisedLocked(map[string]int{limitMemory: s.MemoryMiB, limitDisk: s.DiskMiB, limitTime: s.Minutes * 60})
+	r.raisedLocked(map[string]int{limitMemory: s.MemoryMiB, limitDisk: s.DiskMiB})
 	r.wake()
 	return nil
+}
+
+// lasts is how long one round may take.
+func (r *Rounds) lasts() time.Duration { return cmp.Or(r.Limit, r.Limits.Long("", limits.CheckTime)) }
+
+// LimitsChanged is told when a person has changed a limit. What took too long before goes once more when it may take longer now.
+func (r *Rounds) LimitsChanged() {
+	r.mu.Lock()
+	r.placed = time.Time{} // how long one may take is part of where
+	r.raisedLocked(map[string]int{limitTime: int(r.lasts() / time.Second)})
+	r.mu.Unlock()
+	r.wake()
+}
+
+// OldTime gives how many minutes a person had set for a round before that was a limit (docs/adr/0080), 0 for none. Once takes has it, it is
+// forgotten here.
+func (r *Rounds) OldTime(takes func(minutes int) error) error {
+	r.mu.Lock()
+	minutes := r.kept.Settings.Minutes
+	r.mu.Unlock()
+	if minutes == 0 {
+		return nil
+	}
+	if err := takes(minutes); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.kept.Settings.Minutes = 0
+	return r.keepLocked()
 }
 
 // movedLocked: the person has chosen another place. What waits for the old one begins in the new one, and
@@ -1521,6 +1584,9 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 		case one.State == Broke && one.Asked.After(good):
 			return about + fmt.Sprintf(" could not be run, so nobody knows whether it works: %s The next push with #%d in the message of a commit is checked. Until then only the person can close it.", strings.TrimSpace(one.Words+" "+one.Help), ticket)
 		}
+	}
+	if branch, is := r.holdsUpLocked(repo, ticket); is != nil {
+		return is.notDone(ticket, branch, r.Readers.Lead(is.Agent))
 	}
 	if ticket == p.Line && !p.Stands {
 		return fmt.Sprintf("Ticket #%d is not done: this project has had no green round. Push %s with its check, and Agenity tells you what came out.", ticket, CommandsFile)

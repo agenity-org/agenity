@@ -117,6 +117,7 @@ mkdir -p "$INSTALL_DIR"
 mv "$NEW" "$INSTALL_DIR/$BIN_NAME"
 chmod 755 "$INSTALL_DIR/$BIN_NAME" # whatever the umask is: an agent in a container can be another user
 ln -sf "$BIN_NAME" "$INSTALL_DIR/agenity"
+sh scripts/adapters.sh "$(dirname "$INSTALL_DIR")/lib/agenity/adapters" # what speaks for a service with a form of its own
 info "Installed → $INSTALL_DIR/$BIN_NAME"
 
 # --- PATH hint ---

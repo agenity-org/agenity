@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/speech"
 )
@@ -107,7 +107,7 @@ type voices struct {
 	programs map[string]*voiceProgram    // by voice and place, those that are wanted
 	last     map[string]chan struct{}    // closed when the last one of that voice and place has ended
 	asked    map[string]voiceAnswer      // by address, path and key
-	trying   map[string]bool             // likewise, by gridVoice
+	trying   map[string]bool             // likewise, by saysAWord
 	connects map[string]*voiceConnecting // by connectKey
 	running  sync.WaitGroup
 	over     chan struct{} // closed when the daemon ends
@@ -150,7 +150,6 @@ func (r *Runtime) loadVoice() {
 	r.programs = map[string]programStarter{
 		register.Here:         &besideAgenity{r: r},
 		register.OnKubernetes: onCluster{},
-		register.OnIoGrid:     rented{r},
 	}
 	b, err := os.ReadFile(r.voiceFile())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -286,10 +285,15 @@ func ofPerson(at register.VoicePlace) bool {
 	return at.Place == register.AtService && at.Address == ""
 }
 
+// voiceKey is the key with which a voice is called at a place, or a computer for it is ordered there.
 func (r *Runtime) voiceKey(at register.VoicePlace) string {
 	key := ""
 	if at.Account != "" {
-		key = r.KeyOf(at.Account)
+		to := connectors.At(at.Address)
+		if at.Rents() {
+			to = connectors.Here.ToPlace(at.Place, at.On, at.Address)
+		}
+		key = r.KeyOf(at.Account, to)
 	}
 	if key == "" && at.KeyFile != "" {
 		b, _ := os.ReadFile(at.KeyFile)
@@ -303,8 +307,8 @@ func needsKey(at register.VoicePlace) bool { return at.Account != "" || at.KeyFi
 
 // serviceName is who runs the service at a place.
 func serviceName(v register.Voice, at register.VoicePlace) string {
-	if at.Place == register.OnIoGrid {
-		return "ioGrid"
+	if c, is := register.Current().Connector(at.Place); is {
+		return c.Name
 	}
 	return v.Name
 }
@@ -333,7 +337,7 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 		now.Files = at.Files
 		return now, s, nil
 	}
-	s = speech.Service{Name: v.Name, Address: at.Address, Listen: h.Model, Speak: h.Model, Sound: v.Sound}
+	s = speech.Service{Name: v.Name, Address: at.Address, Listen: h.Model, Speak: h.Model, Sound: v.Sound, Way: connectors.Here.Through(nil)}
 	if len(h.Voices) > 0 {
 		now.Voices, s.Voice = h.Voices, h.Voices[0]
 	}
@@ -345,7 +349,8 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 		}
 		now.State, now.Reason = p.state, p.reason
 		if p.run != nil {
-			s.Address, s.Key = p.run.Address+w.order.Path, p.run.Key
+			s.Address, s.Key = p.run.Where()
+			s.Address += w.order.Path
 		}
 	case ofPerson(at):
 		if c == nil || c.Own == nil {
@@ -353,7 +358,7 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 		}
 		s.Address, s.Listen, s.Speak, s.Voice = c.Own.Address, c.Own.Listen, c.Own.Speak, c.Own.Voice
 		if c.Own.KeyID != "" && r.vault != nil {
-			key, _ := r.vault.GetValue(c.Own.KeyID)
+			key, _ := r.vault.GetValue(c.Own.KeyID, connectors.At(c.Own.Address))
 			s.Key = strings.TrimSpace(key)
 		}
 	default:
@@ -414,19 +419,19 @@ func (r *Runtime) askedOnce(key string, ask func(context.Context) voiceAnswer) v
 	return a
 }
 
-// How long it counts that the voice of ioGrid has worked, and that it has not. A try costs what
-// a word costs, one that finds no computer nothing.
+// How long it counts that a voice has said a word, and that it has not. A try costs what a word
+// costs, one that finds no computer nothing.
 const (
-	gridWorked  = 10 * time.Minute
-	gridFailed  = 30 * time.Second
-	gridTryTime = 30 * time.Second
+	wordWorked = 10 * time.Minute
+	wordFailed = 30 * time.Second
+	wordTime   = 30 * time.Second
 )
 
-// gridVoice says whether the voice of ioGrid does its work. Its door answers also while no
-// computer there has the model, so the only way to know is a word. Nobody waits for that: until
-// it is known for the first time, the voice is starting.
-func (r *Runtime) gridVoice(pick VoicePick, s speech.Service, half string) (state, reason string) {
-	v, _, ok := pick.found(half)
+// saysAWord says whether a voice does its work whose door answers also while nobody behind it has
+// the model (Brief.TryVoice): the only way to know is a word. Nobody waits for that: until it is
+// known for the first time, the voice is starting.
+func (r *Runtime) saysAWord(pick VoicePick, s speech.Service, half string) (state, reason string) {
+	v, at, ok := pick.found(half)
 	if !ok {
 		return VoiceFailed, "This voice is not there any more. Choose another one."
 	}
@@ -439,14 +444,14 @@ func (r *Runtime) gridVoice(pick VoicePick, s speech.Service, half string) (stat
 	r.voice.mu.Lock()
 	defer r.voice.mu.Unlock()
 	a, known := r.voice.asked[key]
-	good := gridWorked
+	good := wordWorked
 	if a.why != "" {
-		good = gridFailed
+		good = wordFailed
 	}
 	if (!known || time.Since(a.at) > good) && !r.voice.trying[key] && !closed(r.voice.over) {
 		r.voice.trying[key] = true
 		r.voice.running.Go(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), gridTryTime)
+			ctx, cancel := context.WithTimeout(context.Background(), wordTime)
 			defer cancel()
 			go func() {
 				select {
@@ -455,7 +460,7 @@ func (r *Runtime) gridVoice(pick VoicePick, s speech.Service, half string) (stat
 				case <-ctx.Done():
 				}
 			}()
-			now := voiceAnswer{why: gridWords(tryVoice(ctx, s, v))}
+			now := voiceAnswer{why: wordsAt(at, tryVoice(ctx, s, v))}
 			r.voice.mu.Lock()
 			defer r.voice.mu.Unlock()
 			now.at = time.Now()
@@ -472,16 +477,16 @@ func (r *Runtime) gridVoice(pick VoicePick, s speech.Service, half string) (stat
 	return VoiceReady, ""
 }
 
-// gridWords says to a person why the voice of ioGrid does not work.
-func gridWords(err error) string {
-	var no *speech.Error
-	switch {
-	case err == nil:
+// wordsAt says to a person why a voice does not work, first in the sentence of who gives it.
+func wordsAt(at register.VoicePlace, err error) string {
+	if err == nil {
 		return ""
-	case errors.As(err, &no) && no.Status == http.StatusServiceUnavailable:
-		return "No computer at ioGrid has this voice at the moment."
-	case errors.As(err, &no) && no.Status == http.StatusPaymentRequired:
-		return "Your credit at ioGrid is used up."
+	}
+	var no *speech.Error
+	if c, _ := register.Current().Connector(at.Place); errors.As(err, &no) {
+		if says := c.Says(no.Status, ""); says != "" {
+			return says
+		}
 	}
 	return strings.ToUpper(err.Error()[:1]) + strings.TrimRight(err.Error()[1:], ".") + "."
 }
@@ -494,14 +499,15 @@ func (r *Runtime) option(v register.Voice, at register.VoicePlace) (o VoicePlace
 		o.Missing = r.NoProgram(at.Place, programOf(v), *at.Program)
 	case at.Rents():
 		a := rented{r}.answers(at.Rented(register.ProgramOrder{}))
-		if o.Missing = a.why; a.key {
+		none := needsKey(at) && r.voiceKey(at) == ""
+		if o.Missing = a.why; a.key || a.why == "" && none {
 			o.NeedsKey, o.KeyFor = at.Account, serviceName(v, at)
 		}
-		if a.key && r.voiceKey(at) == "" { // nothing else is missing
+		if a.key && none { // nothing else is missing
 			o.Missing = ""
 		}
 	case at.Address != "":
-		s := speech.Service{Name: serviceName(v, at), Address: at.Address, Key: r.voiceKey(at)}
+		s := speech.Service{Name: serviceName(v, at), Address: at.Address, Key: r.voiceKey(at), Way: connectors.Here.Through(nil)}
 		if v.Speaks != nil {
 			s.Speak = v.Speaks.Model
 		}
@@ -565,8 +571,8 @@ func (r *Runtime) Voice() VoiceState {
 			if is.State == VoiceReady && is.Name != "" && is.Place != register.OnDevice && p == nil {
 				if a := r.voiceAnswers(s, half); a.why != "" {
 					is.State, is.Reason = VoiceFailed, a.why
-				} else if is.Place == register.OnIoGrid {
-					is.State, is.Reason = r.gridVoice(is.VoicePick, s, half)
+				} else if c, _ := register.Current().Connector(is.Place); c.TryVoice {
+					is.State, is.Reason = r.saysAWord(is.VoicePick, s, half)
 				}
 			}
 			*now = is
@@ -619,6 +625,11 @@ func (r *Runtime) ChooseVoice(c VoiceChoice) error {
 	if err := r.CheckVoice(c); err != nil {
 		return err
 	}
+	return r.keepsVoice(c)
+}
+
+// keepsVoice does the same with a choice that nobody has to check.
+func (r *Runtime) keepsVoice(c VoiceChoice) error {
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
@@ -727,8 +738,7 @@ func (r *Runtime) keepVoice(ctx context.Context, p *voiceProgram, w wantedProgra
 		if err != nil {
 			why = "Its program does not start: " + strings.TrimRight(err.Error(), ".") + "."
 		} else {
-			s := speech.Service{Name: v.Name, Address: run.Address + w.order.Path, Key: run.Key, Sound: v.Sound}
-			why = r.untilVoiceAnswers(ctx, run, s, w, func(reason string) { is(VoiceStarting, reason, nil) })
+			why = r.untilVoiceAnswers(ctx, run, w, func(reason string) { is(VoiceStarting, reason, nil) })
 			if why == "" && ctx.Err() == nil {
 				is(VoiceReady, "", run)
 				since := time.Now()
@@ -776,13 +786,16 @@ func (r *Runtime) lastWords(p *voiceProgram) {
 // untilVoiceAnswers waits until a program that was started does its work, and says why it does
 // not. The first time that takes as long as the models need to come here: as long as something
 // comes, it is not stuck.
-func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, s speech.Service, w wantedProgram, says func(string)) string {
+func (r *Runtime) untilVoiceAnswers(ctx context.Context, run *RunningProgram, w wantedProgram, says func(string)) string {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	works := make(chan error)
 	go func() {
 		for {
 			if run.Waits == nil || run.Waits() == "" {
+				s := speech.Service{Name: w.v.Name, Sound: w.v.Sound}
+				s.Address, s.Key = run.Where()
+				s.Address += w.order.Path
 				err := tryVoice(ctx, s, w.v)
 				select {
 				case works <- err:

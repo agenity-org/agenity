@@ -102,6 +102,27 @@ func TestAnAgentAsksForAStep(t *testing.T) {
 	}
 	fails(t, p.hand, "step", map[string]any{"run": other.ID}, "has no run")
 
+	// A person says for one step who asks for it, whatever the table of the project says.
+	starts := func(who string) {
+		t.Helper()
+		if err := all.Starts(repo, "publish", who); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live := map[string]any{"name": "publish", "values": map[string]any{"APP_VERSION": "1.4.3", "TARGET": "live"}}
+	starts(steps.ByEvery)
+	ok(t, p.hand, "step", live, &run)
+	if run.State != "asked" {
+		t.Errorf("the person is asked as before, and it is %s", run.State)
+	}
+	starts(steps.ByLead)
+	fails(t, p.hand, "step", live, "only whoever leads the project asks for this step")
+	ok(t, p.lead, "step", live, nil)
+	starts(steps.ByPerson)
+	fails(t, p.lead, "step", live, "publish")
+	starts(steps.ByRules)
+	fails(t, p.hand, "step", live, "putting something live is the work of lead")
+
 	ok(t, p.hand, "step", map[string]any{"propose": map[string]any{"name": "roll-back", "does": "Goes back.", "file": "ops/release.sh", "keys": []string{"TOKEN"}, "hosts": []string{"registry.example"}}}, nil)
 	if is := all.Show(t.Context(), repo); len(is.Proposals) != 1 || is.Proposals[0].Program.Text != "echo release" || is.Proposals[0].Proposed.Agent != "hand" {
 		t.Errorf("%+v", is.Proposals)

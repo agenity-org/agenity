@@ -14,6 +14,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/buildings"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
@@ -28,14 +29,15 @@ import (
 
 // openSteps opens the steps that need a key (docs/adr/0059). It is nil where there are no rounds, because their boxes are
 // what a step runs in, or when the state cannot be read. signsIn is whether people show here who they are.
-func openSteps(rt *runtime.Runtime, rounds *delivery.Rounds, keys *stepKeys, tell func(agent, text string) error, known *people.People, clusters *buildings.Buildings, stateDir string, signsIn bool) *steps.Steps {
+func openSteps(rt *runtime.Runtime, rounds *delivery.Rounds, keys *stepKeys, tell func(agent, text string) error, known *people.People, clusters *buildings.Buildings, stateDir string, signsIn bool, out *releases) *steps.Steps {
 	if rounds == nil {
 		return nil
 	}
 	asks := runtimehttp.StepAsks{Rt: rt, Known: known, Vault: keys.vault.Load, Between: rounds.Between, Cluster: func(id string) string { return runtimehttp.ClusterCalled(clusters, id) }}
 	var all *steps.Steps
 	all, err := steps.Open(steps.Options{
-		Dir: filepath.Join(stateDir, "steps"), Key: keys.get, Alone: rt.StaysAlone, Main: rounds.GreenMain, People: runtimehttp.StepPeople{Known: known, Rt: rt}, World: stepWorld{rt, tell, &all, stateDir, asks},
+		Limits: rt.LimitAt,
+		Dir:    filepath.Join(stateDir, "steps"), Key: keys.get, Alone: rt.StaysAlone, Main: rounds.GreenMain, People: runtimehttp.StepPeople{Known: known, Rt: rt}, World: stepWorld{rt, tell, &all, stateDir, asks, out},
 		Boxes: delivery.StepBoxes{Rounds: rounds, Programs: &safety.Programs{Dir: filepath.Join(stateDir, "safety", "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")}},
 		Off: func() string {
 			if !signsIn {
@@ -73,7 +75,7 @@ func (k *stepKeys) get(_ context.Context, repo string, from steps.Source) ([]byt
 		} else if !v.IsStepKey(from.ID) { // the others can be there for agents
 			return nil, errors.New("it was taken out of the vault")
 		}
-		is, err := v.GetValue(from.ID)
+		is, err := v.GetValue(from.ID, connectors.InHand())
 		return []byte(is), err
 	case steps.FromMounted:
 		if k.mounted == "" || !aKeyFile.MatchString(from.ID) {
@@ -151,6 +153,7 @@ type stepWorld struct {
 	steps    **steps.Steps
 	stateDir string
 	asks     runtimehttp.StepAsks
+	out      *releases // nil where nobody writes what went out
 }
 
 func (w stepWorld) Asks(r steps.Run, step steps.Step, _ []steps.Run) (string, error) {
@@ -189,6 +192,9 @@ func (w stepWorld) Hears(r steps.Run) {
 			go w.atTicket(r)
 		}
 		w.hears(r)
+		if r.State == steps.Done && w.out != nil {
+			go func() { w.out.ran(r, (*w.steps).Show(context.Background(), r.Repo).Runs) }()
+		}
 	}
 }
 

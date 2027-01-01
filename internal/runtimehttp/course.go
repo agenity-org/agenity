@@ -113,6 +113,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		Models map[string]string `json:"models"`         // what a person reads for each model in State
 		Sprint *board.Sprints    `json:"sprints,omitempty"`
 		Scores *ledger.Scores    `json:"scores,omitempty"`
+		Since  time.Time         `json:"once_since,omitzero"` // from when on a repair of our own work brings no points, where that was not always so
 		*ledger.State
 	}{Repo: repo, Cards: []card{}, Alone: []alone{}, Models: map[string]string{}}
 	if repo == "" {
@@ -148,6 +149,7 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 	for _, i := range slices.Backward(is.Issues) { // the new ones stand at the end
 		cards = append(cards, card{i.Number, i.Title, i.URL})
 	}
+	answer.Since = is.OnceSince()
 	scores := s.Scribe.Scores(repo, is, now)
 	mark := courseMark{Bookmark: is.Bookmark(), cards: len(cards), sum: sumOf(cards), sprints: sum}
 	if text, err := json.Marshal(scores); err == nil {
@@ -188,30 +190,6 @@ func (s *Server) teamCourse(w http.ResponseWriter, r *http.Request, team string)
 		return
 	}
 	pack(w, r, text)
-}
-
-// teamFlow answers POST /api/v1/teams/{name}/flow: how a person wants the sprints of a project, or that there are none
-// (docs/adr/0035, 26). body: {off, hours, zone}. Nothing else changes with that.
-func (s *Server) teamFlow(w http.ResponseWriter, r *http.Request) {
-	var f ledger.Flow
-	if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-		return
-	}
-	repo, _, err := s.repoOf(r.PathValue("name"))
-	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": plain(err)})
-		return
-	}
-	if repo == "" || s.Scribe == nil {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "This project has no tickets, so it has no sprints."})
-		return
-	}
-	if err := s.Scribe.Flows(r.Context(), repo, f); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // teamWaited answers GET /api/v1/teams/{name}/waited: how many questions wait for whoever asks, and for each of
@@ -280,5 +258,8 @@ func (s *Server) followCourses() {
 			default: // it looks soon anyway
 			}
 		})
+	}
+	if live, tells := s.Rounds.(interface{ OnNews(func(repo string)) }); tells { // where a round is, the log does not say
+		live.OnNews(func(repo string) { s.courses.notify(runtime.RepoAddress(repo)) })
 	}
 }

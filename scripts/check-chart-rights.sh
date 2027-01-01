@@ -114,6 +114,12 @@ if [ "$(helm template chepherd deploy/chart | grep -oE '(--state-dir=|mountPath:
 	exit 1
 fi
 
+# What the installation has connected from the start is there, each thing where Agenity looks for it.
+if [ "$(helm template chepherd deploy/chart --set 'connectors.connected={dale,fell}' --set 'connectors.files.a\.yaml=x' | grep -cE 'mountPath: /etc/agenity/connectors$|^  a.yaml: x$|^    connectors: \["dale","fell"\]$|name: chepherd-connectors$')" != 5 ]; then
+	echo "FAIL: what the installation has connected is not in the chart"
+	exit 1
+fi
+
 # What the installation brings lies where Agenity looks for it.
 if [ "$(helm template chepherd deploy/chart --set 'register.files.a\.yaml=x' --set register.keysSecret=k | grep -cE 'mountPath: /etc/agenity/(register|keys)$|^  a.yaml: x$|secretName: k$')" != 4 ]; then
 	echo "FAIL: the files of the installation do not get to Agenity"

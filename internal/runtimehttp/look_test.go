@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -52,7 +53,16 @@ func (h *talkers) looksInto(dir string) {
 		h.t.Fatal(err)
 	}
 	first, rest, _ := strings.Cut(string(is), "\n")
-	if err := os.WriteFile(podman, []byte(first+"\nif [ \"$1\" = exec ]; then cd '"+dir+"' && shift 3 && exec \"$@\"; fi\n"+rest), 0o700); err != nil {
+	// An agent may be starting it at this moment, and a file that is open for writing cannot be started ("text file busy"). So a new file takes its
+	// place, and nobody forks while that one is open: a child would hold it open too.
+	next := podman + ".next"
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(next, []byte(first+"\nif [ \"$1\" = exec ]; then cd '"+dir+"' && shift 3 && exec \"$@\"; fi\n"+rest), 0o700)
+	syscall.ForkLock.RUnlock()
+	if err == nil {
+		err = os.Rename(next, podman)
+	}
+	if err != nil {
 		h.t.Fatal(err)
 	}
 }

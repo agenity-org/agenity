@@ -5,6 +5,7 @@
     kind      'scheduled', 'events', 'elsewhere': at once the form of this kind. '' asks for the kind first
     project   the project one is in, '' for none in particular
     of        the automation that is changed
+    from      what is known of a new one already: { at, every, days, does, name }
     onclose   (id)  the ID of what was made
 -->
 <script>
@@ -21,7 +22,7 @@
   import { w } from '../../words/index.js';
   import { automations, tabOf, tells } from './team.svelte.js';
   import { begins } from './times.js';
-  let { kind = '', project = '', of = undefined, onclose = () => {} } = $props();
+  let { kind = '', project = '', of = undefined, from = {}, onclose = () => {} } = $props();
   const m = w.team.make, DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], HOURS = [1, 2, 3, 4, 6, 8, 12];
   const SIGNS = { agent: 'agents', scheduled: 'calendar', events: 'event', elsewhere: 'plug' };
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -29,15 +30,18 @@
   // svelte-ignore state_referenced_locally
   let is = $state(of ? tabOf(of) : kind), was = $state.snapshot(of) ?? {}, limits = was.limits ?? automations.choices?.limits ?? {};
   // svelte-ignore state_referenced_locally
-  let team = $state(project || (projects.now === 'default' ? '' : projects.now) || ''), name = $state(was.name ?? ''), does = $state(was.does ?? '');
+  let team = $state(project || (projects.now === 'default' ? '' : projects.now) || ''), name = $state(was.name ?? from.name ?? ''), does = $state(was.does ?? from.does ?? '');
   let starts = $state(was.when?.event ? 'event' : was.when?.call ? 'call' : is === 'events' ? 'event' : 'clock');
-  let at = $state(was.when?.clock?.at ?? '08:00'), every = $state(was.when?.clock?.every ?? 0), days = $state(was.when?.clock?.days ?? (of ? DAYS : DAYS.slice(0, 5)));
+  // svelte-ignore state_referenced_locally
+  let at = $state(was.when?.clock?.at ?? from.at ?? '08:00'), every = $state(was.when?.clock?.every ?? from.every ?? 0), days = $state(was.when?.clock?.days ?? from.days ?? (of ? DAYS : DAYS.slice(0, 5)));
   let event = $state(was.when?.event ?? 'ticket.merged'), may = $state(was.may ?? ['lead']);
-  let on = $state(was.on?.model ? `${was.on.program} ${was.on.model}` : ''), card = $state(was.on?.agent?.card ?? ''), key = $state('');
+  let on = $state(was.on?.model ? `${was.on.program} ${was.on.model}` : ''), card = $state(was.on?.agent?.card ?? ''), chosen = $state(), key = $state('');
   let minutes = $state(limits.minutes), tokens = $state(limits.tokens), dayTokens = $state(limits.day_tokens);
   let wrong = $state({}), trouble = $state(''), busy = $state(false);
   const all = $derived(projects.all.filter((p) => p && p !== 'default')), choices = $derived(automations.choices ?? {});
   const models = $derived((choices.models ?? []).map((x) => ({ id: `${x.program} ${x.model}`, label: [x.name, x.runs].filter(Boolean).join(', ') })));
+  // An agent of others is one of a connector, or '' for any other by the address of its card.
+  const agents = $derived(choices.agents ?? []), theirs = $derived(chosen ?? (agents.some((x) => x.card === card) || !card ? agents.find((x) => x.card === card)?.card ?? agents[0]?.card ?? '' : ''));
   const kinds = $derived(is === 'scheduled' ? ['clock'] : is === 'events' ? ['event', 'call'] : ['clock', 'event', 'call']);
 
   function choose(what) {
@@ -48,16 +52,17 @@
   async function save(e) {
     e?.preventDefault();
     if (busy) return;
-    wrong = { name: name.trim() ? '' : m.needs.Name, does: does.trim() ? '' : m.needs.Does, card: is === 'elsewhere' && !card.trim() ? m.needs.card : '' };
+    const address = theirs || card.trim(), called = theirs ? agents.find((x) => x.card === theirs).name : was.on?.agent?.card === address && was.on.agent.name;
+    wrong = { name: name.trim() ? '' : m.needs.Name, does: does.trim() ? '' : m.needs.Does, card: is === 'elsewhere' && !address ? m.needs.card : '' };
     if (Object.values(wrong).some(Boolean)) return;
     busy = true; trouble = '';
     const [program, model] = on.split(' ');
     const body = {
       ...(of ? { project: of.project } : { team: team || all[0] }), name: name.trim(), does: does.trim(), active: of ? of.active : true, may,
       when: { zone: was.when?.zone || here, ...(starts === 'clock' ? { clock: { at, ...(every && { every }), days: days.length === 7 ? [] : days } } : starts === 'event' ? { event } : { call: true }) },
-      on: is === 'elsewhere' ? { agent: { card: card.trim(), ...(was.on?.agent?.card === card.trim() && was.on.agent.name && { name: was.on.agent.name }) } } : model ? { program, model, ...(was.on?.model === model && was.on.account && { account: was.on.account }) } : {},
+      on: is === 'elsewhere' ? { agent: { card: address, ...(called && { name: called }) } } : model ? { program, model, ...(was.on?.model === model && was.on.account && { account: was.on.account }) } : {},
       limits: { ...limits, minutes: Number(minutes) || 0, tokens: Number(tokens) || 0, day_tokens: Number(dayTokens) || 0 },
-      ...(is === 'elsewhere' && key && { agent_key: key }),
+      ...(is === 'elsewhere' && !theirs && key && { agent_key: key }),
     };
     try { const got = await tells(of?.id ?? '', '', of ? 'PUT' : 'POST', body); onclose(got.id ?? of?.id ?? ''); } catch (why) { trouble = why.message; }
     busy = false;
@@ -78,8 +83,11 @@
       <Field label={m.name} trouble={wrong.name}><input bind:value={name} placeholder={m.nameLike} maxlength="80" /></Field>
       {#if !of && all.length > 1}<Field label={m.project}><select bind:value={team}>{#each all as p (p)}<option value={p}>{projectName(p)}</option>{/each}</select></Field>{/if}
       {#if is === 'elsewhere'}
-        <Field label={m.card} why={m.cardWhy} trouble={wrong.card} code><input type="url" bind:value={card} autocomplete="off" spellcheck="false" /></Field>
-        <Field label={m.key} why={was.agent_key ? m.keyStays : m.keyWhy} code><input type="password" bind:value={key} autocomplete="off" /></Field>
+        {#if agents.length}<Field label={m.which}><select value={theirs} onchange={(e) => (chosen = e.currentTarget.value)}>{#each agents as x (x.card)}<option value={x.card}>{x.name}</option>{/each}<option value="">{m.another}</option></select></Field>{/if}
+        {#if !theirs}
+          <Field label={m.card} why={m.cardWhy} trouble={wrong.card} code><input type="url" bind:value={card} autocomplete="off" spellcheck="false" /></Field>
+          <Field label={m.key} why={was.agent_key ? m.keyStays : m.keyWhy} code><input type="password" bind:value={key} autocomplete="off" /></Field>
+        {/if}
       {/if}
       {#if kinds.length > 1}<div class="part"><b>{m.starts}</b><Switch label={m.starts} options={kinds.map((id) => ({ id, label: m[id] }))} bind:value={starts} /></div>{/if}
       {#if starts === 'clock'}

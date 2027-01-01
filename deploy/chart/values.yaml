@@ -45,6 +45,15 @@ register:
   # `client_id_file` and `client_secret_file`.
   keysSecret: ""
 
+# The services that this installation has connected from the start (docs/PLUGINS.md). People add more under Connectors.
+connectors:
+  connected: []      # some of those that come with Agenity, each by the id in its connector.yaml
+  files: {}          # more of them, each a connector.yaml under a name of its own. One with an adapter is added on the page
+  #  house.yaml: |
+  #    version: agenity.org/v1
+  #    kind: connector
+  #    ...
+
 # What opens the things that each person has said and kept for themselves (docs/adr/0042). They lie encrypted on the
 # disk below, so this has to come from another place: 32 random bytes or more in one entry with the name `secret`.
 # Name one of the two. Without it the page "Mine" says that the key lies beside the things. When it is lost, so are they.
@@ -381,6 +390,9 @@ tls:
 # that reconciles Orgs from an external source-of-truth.
 multitenancy:
   enabled: false
+  # The label with the name of the organization. Its network policy holds for the pods that have it. Whoever has labelled
+  # pods with another name before puts that one here.
+  label: agenity.org/org
   vcluster:
     enabled: true
     resources:

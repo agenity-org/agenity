@@ -7,6 +7,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 // aRepository is what lies in the repositories of a test.
@@ -123,5 +126,57 @@ func TestTheRulesLieInTheRepository(t *testing.T) {
 		if waits := f.Of("shop", WhoFile).Waits; waits != (no == "gone") {
 			t.Errorf("%s: it waits %v", no, waits)
 		}
+	}
+}
+
+// So do the limits and the texts: a project has a file with what differs there, whoever it was set for, and no longer than it differs.
+func TestTheLimitsAndTheTextsLieInTheRepository(t *testing.T) {
+	b, _ := open(t)
+	git := &aRepository{files: map[string]string{}}
+	f := (&Files{
+		Book: b, Projects: func() []string { return []string{"shop", "bank"} }, Repo: func(project string) string { return "git/" + project },
+		Crew: func(string) Crew { return nil }, Roles: func() []Column { return nil }, Skills: func() map[string]string { return nil },
+		Set: git.Set, Remove: git.Remove, Refused: func(error) string { return "" }, Wait: 20 * time.Millisecond,
+	}).Open()
+	ctx, stop := context.WithCancel(t.Context())
+	over := make(chan struct{})
+	go func() { f.Run(ctx); close(over) }()
+	defer func() { stop(); <-over }()
+	lies := func(project, path string) string {
+		git.mu.Lock()
+		defer git.mu.Unlock()
+		return git.files["git/"+project+" "+path]
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	must(b.ChangeLimit(ctx, "p-ben", "shop", string(limits.RedChecks), 2, false))
+	must(b.ChangeLimit(ctx, "p-ben", "", string(limits.LessonsGiven), 4, false))
+	must(b.ChangeText(ctx, "p-ben", "shop", string(texts.Project), "We sell bread.\n\n# Prices\nThey are in cents."))
+	until(t, "both files of the shop", func() bool {
+		return strings.Contains(lies("shop", LimitsFile), "| Lessons that come with one ticket | 4 lessons | 5 lessons |\n") && lies("shop", TextsFile) != ""
+	})
+	if says := lies("shop", LimitsFile); !strings.Contains(says, "| Red checks in a row before a ticket stands still | 2 times | 3 times |\n") || strings.Count(says, "\n| ") != 3 || strings.Contains(says, "p-ben") {
+		t.Errorf("the limits of the shop:\n%s", says)
+	}
+	if says := lies("shop", TextsFile); !strings.Contains(says, "> We sell bread.\n>\n> # Prices\n> They are in cents.\n") || strings.Count(says, "\n## ") != 1 {
+		t.Errorf("the texts of the shop:\n%s", says)
+	}
+	until(t, "what holds for all in the bank", func() bool { return strings.Contains(lies("bank", LimitsFile), "4 lessons") })
+	if says := lies("bank", LimitsFile); strings.Contains(says, "Red checks") || lies("bank", TextsFile) != "" {
+		t.Errorf("the bank has what was set for the shop:\n%s", says)
+	}
+
+	must(b.LimitBack(ctx, "p-ben", "", string(limits.LessonsGiven), true))
+	must(b.TextBack(ctx, "p-ben", "shop", string(texts.Project)))
+	until(t, "all as shipped but one", func() bool {
+		return lies("bank", LimitsFile) == "" && lies("shop", TextsFile) == "" && !strings.Contains(lies("shop", LimitsFile), "lessons")
+	})
+	if !strings.Contains(lies("shop", LimitsFile), "2 times") {
+		t.Error("the limit of the shop is gone with that for all")
 	}
 }

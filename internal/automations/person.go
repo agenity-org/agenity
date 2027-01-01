@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -115,7 +116,7 @@ func (e *Engine) One(ctx context.Context, id string, w Who) (View, error) {
 
 // Make keeps a new one. It is on at once when active says so.
 func (e *Engine) Make(ctx context.Context, a Automation, w Who) (View, error) {
-	a, err := checked(Automation{Name: a.Name, Project: a.Project, Owner: w.Person, When: a.When, Does: a.Does, On: a.On, May: a.May, Limits: a.Limits, Active: a.Active})
+	a, err := checked(Automation{Name: a.Name, Project: a.Project, Owner: w.Person, When: a.When, Does: a.Does, On: a.On, May: a.May, Limits: a.Limits, Active: a.Active}, e.Usual())
 	if err != nil {
 		return View{}, err
 	}
@@ -125,7 +126,7 @@ func (e *Engine) Make(ctx context.Context, a Automation, w Who) (View, error) {
 // Propose keeps one that an agent wants. The person for whom that one works hears of it. Whoever switches it on owns it then.
 func (e *Engine) Propose(ctx context.Context, a Automation, agent, person string) (View, error) {
 	// On what it runs and what it may cost is not for an agent to say.
-	a, err := checked(Automation{Name: a.Name, Project: a.Project, Owner: person, When: a.When, Does: a.Does, May: a.May, Proposed: agent})
+	a, err := checked(Automation{Name: a.Name, Project: a.Project, Owner: person, When: a.When, Does: a.Does, May: a.May, Proposed: agent}, e.Usual())
 	if err != nil {
 		return View{}, err
 	}
@@ -133,16 +134,15 @@ func (e *Engine) Propose(ctx context.Context, a Automation, agent, person string
 	if slices.ContainsFunc(waiting, func(o Automation) bool { return strings.EqualFold(o.Name, a.Name) }) {
 		return View{}, no("An automation with this name is proposed already, and waits for the person.")
 	}
-	if len(waiting) >= mostProposed {
-		return View{}, no("%d automations of this project are proposed already. The person looks at those first.", mostProposed)
+	if len(waiting) >= e.o.Limits.Of(a.Project, limits.RunsProposed) {
+		return View{}, no("%d automations of this project are proposed already. The person looks at those first.", len(waiting))
 	}
 	a.Tell = fmt.Sprintf("Your agent %s proposes an automation, “%s” (%s). It is off until you switch it on.", agent, a.Name, a.Starts())
 	return e.makes(ctx, a, Who{})
 }
 
 const (
-	mostProposed = 5
-	mostOfAll    = 200
+	mostOfAll = 200
 )
 
 func (e *Engine) makes(ctx context.Context, a Automation, w Who) (View, error) {
@@ -206,13 +206,16 @@ func (e *Engine) does(ctx context.Context, id string, w Who, how func(a Automati
 	return e.One(ctx, id, w)
 }
 
+// Usual are the limits of an automation for which nobody has said any, as they are now.
+func (e *Engine) Usual() Limits { return Usual(e.o.Limits) }
+
 // changed is an automation with another name, task, start, place, way or limit, or why it cannot have them.
-func (a Automation) changed(to Automation, w Who) (Automation, error) {
+func (a Automation) changed(to Automation, w Who, usual Limits) (Automation, error) {
 	if !a.of(w) {
 		return a, ErrNotTheirs
 	}
 	a.Name, a.When, a.Does, a.On, a.May, a.Limits = to.Name, to.When, to.Does, to.On, to.May, to.Limits
-	return checked(a)
+	return checked(a, usual)
 }
 
 // Moves says whether a change takes an automation away from its agent of others, and so from the key for it. It changes nothing.
@@ -224,7 +227,7 @@ func (e *Engine) Moves(id string, to Automation, w Who) (bool, error) {
 		return false, ErrNone
 	}
 	a, _ := e.ownedNow(*is)
-	a, err := a.changed(to, w)
+	a, err := a.changed(to, w, e.Usual())
 	return is.On.Agent != nil && (a.On.Agent == nil || a.On.Agent.Card != is.On.Agent.Card), err
 }
 
@@ -232,7 +235,7 @@ func (e *Engine) Moves(id string, to Automation, w Who) (bool, error) {
 func (e *Engine) Change(ctx context.Context, id string, to Automation, w Who) (View, error) {
 	return e.does(ctx, id, w, func(a Automation) (Automation, error) {
 		started := a.When
-		a, err := a.changed(to, w)
+		a, err := a.changed(to, w, e.Usual())
 		if err == nil && a.Active && fmt.Sprint(started.words()) != fmt.Sprint(a.When.words()) {
 			fails := a.Fails
 			a = e.on(a) // what it waits for now counts from now on
@@ -303,6 +306,8 @@ func (e *Engine) Now(ctx context.Context, id string, w Who) (Run, error) {
 		return Run{}, no("It is only proposed. Switch it on first: then it is yours, and runs on what is yours.")
 	case !a.of(w):
 		return Run{}, ErrNotTheirs
+	case e.pausedNow(a):
+		return Run{}, no("The project is paused. It runs again when somebody lets the project go on, on the page Agents.")
 	}
 	for _, r := range e.runs {
 		if r.Automation == id && r.State == Waits {

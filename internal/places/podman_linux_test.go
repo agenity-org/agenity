@@ -261,8 +261,8 @@ func TestWhatIsLeftOfAnEarlierRun(t *testing.T) {
 	}
 }
 
-func TestIoGridRefusesAJob(t *testing.T) {
-	place := &IoGrid{Key: func() string { return "k" }}
+func TestARemotePlaceRefusesAJob(t *testing.T) {
+	place := &Remote{Name: "Hills"}
 	if _, err := place.Start(t.Context(), aJobOrder("r1")); CodeOf(err) != NotPossible {
 		t.Error(err)
 	}

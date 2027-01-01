@@ -60,6 +60,11 @@ func withBook(t *testing.T, s *Server) {
 		t.Fatal(err)
 	}
 	book.Before = func(string) bool { return false }
+	if s.People != nil {
+		book.KnowsPeople(s.People.IsHere)
+		book.Awaits(s.People.Awaits)
+	}
+	book.Tells(s.HasLess)
 	s.rt.KnowRights(book)
 }
 
@@ -123,7 +128,7 @@ func TestEveryRouteSaysWhoMayCallIt(t *testing.T) {
 		"GET " + BuildingPath, "GET " + BuildingPath + "/{file}",
 		// These ask for the secret of the one automation: TestAnAutomationIsCalledFromOutside.
 		"POST /api/v1/automations/{id}/call", "GET /a2a/automations/{id}/.well-known/agent-card.json", "POST /a2a/automations/{id}"}
-	first := []string{"DELETE /api/v1/people/{id}", "GET /api/v1/people/{id}/git", "POST /api/v1/people/{id}/back", "/api/v1/peers/register", "/api/v1/peers/",
+	first := []string{"GET /api/v1/people/{id}/git", "/api/v1/peers/register", "/api/v1/peers/",
 		"POST /api/v1/clusters", "POST /api/v1/clusters/{id}/again", "DELETE /api/v1/clusters/{id}",
 		"PUT /api/v1/sources/registration",
 		"/api/v1/jwt/mint", "/api/v1/federation/jwt", "/api/v1/runners/register", "/webrtc/offer", "/webrtc/ice"}

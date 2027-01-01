@@ -33,6 +33,16 @@ type RunningProgram struct {
 	Why     func() string   // the reason for that, in words
 	Stop    func()          // comes back when it has ended
 	Waits   func() string   // nil, or what it still waits for, in words, "" once it can work
+	// At says Address and Key where they are known only after the start, else nil.
+	At func() (address, key string)
+}
+
+// Where is where it answers, and the key that it wants to see.
+func (p *RunningProgram) Where() (address, key string) {
+	if p.At != nil {
+		return p.At()
+	}
+	return p.Address, p.Key
 }
 
 // programStarter starts programs in one kind of place.
@@ -50,12 +60,23 @@ func (r *Runtime) StartProgram(ctx context.Context, place, name string, o regist
 	if why := r.NoProgram(place, name, o); why != "" {
 		return nil, errors.New(why)
 	}
-	return r.programs[place].start(ctx, name, o)
+	return r.starter(place).start(ctx, name, o)
+}
+
+// starter is who starts programs in a place: at a connector that is a rented computer.
+func (r *Runtime) starter(place string) programStarter {
+	if s := r.programs[place]; s != nil {
+		return s
+	}
+	if _, is := register.Current().Connector(place); is {
+		return rented{r}
+	}
+	return nil
 }
 
 // NoProgram says in one line why StartProgram cannot start this one there, "" when it can.
 func (r *Runtime) NoProgram(place, name string, o register.ProgramOrder) string {
-	starter := r.programs[place]
+	starter := r.starter(place)
 	if starter == nil {
 		return "Agenity cannot start a program there."
 	}

@@ -466,7 +466,7 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 			// Working repo — read/write. ,U flag is conditional: SAFE on
 			// chepherd-managed workspace clones (under state-dir), FATAL
 			// on operator-owned host bind mounts (recursive chown fails
-			// on foreign-owned files like iogrid/.git/index → container
+			// on foreign-owned files like shop/.git/index → container
 			// stuck in Created). Operator-hit 2026-06-02.
 			flags = workspaceMountFlags(m.From, r.stateDir)
 		}

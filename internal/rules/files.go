@@ -15,23 +15,33 @@ import (
 // What holds in a project lies as a file in its repository too, where everybody can read it who reads the code. The page counts:
 // what somebody writes into the file changes nothing, and the next change on the page writes over it.
 
-// WhoFile is where who does what lies, and RolesFile where the roles are.
+// Where each of them lies.
 const (
-	WhoFile   = ".agenity/rules/who-does-what.md"
-	RolesFile = ".agenity/rules/roles.md"
+	WhoFile    = ".agenity/rules/who-does-what.md"
+	RolesFile  = ".agenity/rules/roles.md"
+	LimitsFile = ".agenity/rules/limits.md"
+	TextsFile  = ".agenity/rules/texts.md"
 )
 
-// copies are all files, each with what is in it and the first line of its commits.
-var copies = []struct {
+// copied is one of the files, with what is in it and the first line of its commits.
+type copied struct {
 	path, said, back string
 	areas            []string // without a rule in one of them there is no file
 	text             func(f *Files, project string) string
-}{
-	{WhoFile, "docs: who does what", "docs: who does what is as shipped again", []string{WhoDoesWhat}, func(f *Files, project string) string {
+}
+
+var copies = []copied{
+	{WhoFile, "docs: who does what", "docs: who does what is as shipped again", []string{WhoDoesWhat, InReading}, func(f *Files, project string) string {
 		return f.Book.Table(project, f.Crew(project), f.Roles())
 	}},
 	{RolesFile, "docs: the roles of the agents", "docs: the roles of the agents are as shipped again", []string{InRoles, InSkills}, func(f *Files, project string) string {
 		return f.Book.RolesText(project, f.Skills())
+	}},
+	{LimitsFile, "docs: the limits of the work", "docs: the limits of the work are as shipped again", []string{InLimits}, func(f *Files, project string) string {
+		return f.Book.LimitsText(project)
+	}},
+	{TextsFile, "docs: the texts that steer the work", "docs: the texts that steer the work are as shipped again", []string{InTexts}, func(f *Files, project string) string {
+		return f.Book.TextsText(project)
 	}},
 }
 
@@ -110,7 +120,7 @@ func (f *Files) Of(project, path string) File {
 // Run writes what is due, until ctx ends. What was changed in the last minute before Agenity ended is written now.
 func (f *Files) Run(ctx context.Context) {
 	for _, project := range f.Projects() {
-		if f.Book.set(project, WhoDoesWhat, InRoles, InSkills) {
+		if slices.ContainsFunc(copies, func(one copied) bool { return f.Book.set(project, one.areas...) }) {
 			f.soon(f.Wait, project)
 		}
 	}
@@ -225,16 +235,22 @@ func (b *Book) Table(project string, crew Crew, all []Column) string {
 	if len(crew) > 0 && alone.Len() > 0 {
 		t.WriteString("\nSet for one agent, whatever its roles are:\n\n" + alone.String())
 	}
-	return t.String()
+	return t.String() + b.costlyText(project)
 }
 
 // RolesText are the roles of a project, to read.
 func (b *Book) RolesText(project string, skills map[string]string) string {
 	var t strings.Builder
 	t.WriteString("# The roles of the agents\n\nAgenity writes this file. The page Rules counts, under “Roles”: what is changed here changes nothing there.\n")
-	for _, one := range b.Library(project) {
+	for _, one := range b.RolesIn(project) {
+		if one.Gone != nil {
+			continue
+		}
 		t.WriteString("\n## " + one.Name + "\n\n" + one.Description + "\n")
 		var with []string
+		if one.Model != BySize {
+			t.WriteString("\nThinks with: " + strings.Replace(one.Model, " ", ", ", 1) + "\n")
+		}
 		for _, id := range one.DefaultSkills {
 			with = append(with, cmp.Or(skills[id], id))
 		}

@@ -2,10 +2,10 @@
 // keychain (macOS Keychain, Windows Credential Manager, Linux Secret
 // Service). Falls back to a 0600-mode JSON file at
 // ~/.config/chepherd/credentials.json when no OS keychain is available
-// (headless Linux without libsecret/DBus, etc.) — per openova caveat.
+// (headless Linux without libsecret/DBus, etc.).
 //
 // The keychain entry name pattern is: "chepherd.<provider>.<instance>".
-// Example: "chepherd.claude.refresh_token", "chepherd.openova.<sov>.token".
+// Example: "chepherd.claude.refresh_token", "chepherd.cloud.<name>.token".
 //
 // On Linux this package uses the `secret-tool` CLI (libsecret) when
 // available. On macOS, `security` CLI. On Windows, the future Win32

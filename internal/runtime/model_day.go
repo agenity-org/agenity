@@ -77,14 +77,14 @@ func (m *modelDay) usedUntil(source string) (usd float64, next time.Time) {
 	return m.USD[source], m.now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 }
 
-// spent is why a source passes on no call today, nil when its day is not used up.
-func (m *modelDay) spent(p register.Provider) *noMoney {
+// spent is why a source passes on no call today, nil when its day is not used up. most is what it may cost in one, see perDay.
+func (m *modelDay) spent(p register.Provider, most float64) *noMoney {
 	used, next := m.usedUntil(p.ID)
-	if p.PerDay <= 0 || used < p.PerDay {
+	if most <= 0 || used < most {
 		return nil
 	}
-	return &noMoney{Halt{Kind: HaltDay, Of: p.Name, Most: p.PerDay, Until: &next},
-		fmt.Sprintf("all agents together have used $%.2f of the $%.2f that %s may cost in a day. It goes on by itself at %s. Until then take a model of another source", used, p.PerDay, p.Name, clock(next))}
+	return &noMoney{Halt{Kind: HaltDay, Of: p.Name, Most: most, Until: &next},
+		fmt.Sprintf("all agents together have used $%.2f of the $%.2f that %s may cost in a day. It goes on by itself at %s. Until then take a model of another source", used, most, p.Name, clock(next))}
 }
 
 // SourceDay is what a source of models has cost today.
@@ -94,11 +94,11 @@ type SourceDay struct {
 	Most float64 `json:"usd_most_a_day"`
 }
 
-func (m *modelDay) all() []SourceDay {
+func (m *modelDay) all(perDay func(register.Provider) float64) []SourceDay {
 	var days []SourceDay
 	for _, p := range register.Current().Providers {
-		if p.PerDay > 0 {
-			days = append(days, SourceDay{p.Name, cents(m.used(p.ID)), p.PerDay})
+		if most := perDay(p); most > 0 {
+			days = append(days, SourceDay{p.Name, cents(m.used(p.ID)), most})
 		}
 	}
 	return days

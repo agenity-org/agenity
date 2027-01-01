@@ -12,7 +12,7 @@
 //	POST   /api/v1/sessions/{name}/pause  pause/unpause (JSON: paused bool)
 //	WS     /api/v1/sessions/{name}/attach attach to live output + accept stdin
 //
-// The WS attach frame format mirrors openova's pty-server (binary
+// The WS attach frame format is that of internal/ptyhost (binary
 // frames of raw PTY bytes — see internal/ptyhost/LICENSE-NOTICE for the
 // shape contract). Clients can use xterm.js directly.
 package runtimehttp
@@ -49,6 +49,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/lessons"
@@ -64,7 +65,6 @@ import (
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
-	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/agenity-org/agenity/internal/sources"
 	"github.com/agenity-org/agenity/internal/steps"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -153,7 +153,7 @@ type Server struct {
 	// Company checks the sign-in of a company, nil without one. Then AuthToken is empty.
 	Company  *auth.OIDCProvider
 	notTaken notTaken
-	// PhoneLasts is how long a phone counts after the last sign-in of its person with the company, 0 for DefaultPhoneLasts.
+	// PhoneLasts is how long a phone counts after the last sign-in of its person with the company, 0 for what the limits say.
 	PhoneLasts time.Duration
 	// Phones are those of the people, nil when they are off.
 	Phones *phones.Phones
@@ -245,9 +245,6 @@ type Server struct {
 	// answers (mcpserver.Server.AnswersInstead). nil: then the person reads the reason instead.
 	AnswersInstead func(ctx context.Context, instructions, heard string) (string, error)
 
-	// #194 — Skill Library (10 LEAN builtins + user-defined CRUD).
-	skills *skills.Store
-
 	// #198 — Operator Canon (Layer 1 of the 3-layer agent context).
 	canon *canon.Store
 
@@ -268,6 +265,7 @@ type Server struct {
 	// PublicURL is the address at which people open Agenity, from PublicAddress; "" when
 	// nobody has said it. A sign-in at a Git server comes back to it.
 	PublicURL    string
+	brought      broughtFolders // of connectors, see connectors.go
 	gitSignInsMu sync.Mutex
 	gitSignIns   map[string]gitSignIn
 	makingApps   singleflight.Group
@@ -324,10 +322,6 @@ func New(rt *runtime.Runtime) *Server {
 	if rt != nil {
 		rt.GitAccess(s.gitAccess)
 		rt.OnTold(func(team string) { s.transcripts.notify(cmp.Or(team, allTeams)) })
-		// #194 — Skill Library.
-		if sk, err := skills.NewStore(rt.StateDir()); err == nil {
-			s.skills = sk
-		}
 		// #198 — Operator Canon.
 		if c, err := canon.NewStore(rt.StateDir()); err == nil {
 			s.canon = c
@@ -370,7 +364,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
 	mux.HandleFunc("/api/v1/teams/", s.teamByName)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", few(s.teamTicket))
-	mux.HandleFunc("POST /api/v1/teams/{name}/flow", s.teamFlow)
+	mux.HandleFunc("POST /api/v1/teams/{name}/pause", s.pauseTeam)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}", s.proofPicture)
 	// #668 — multi-team merged transcript endpoint. Replaces N per-team
 	// fetches with one round-trip for the frontend's "all" scope. Each
@@ -412,6 +406,7 @@ func (s *Server) routes() *routes {
 	s.phoneRoutes(mux)
 	s.peopleRoutes(mux)
 	s.projectPeopleRoutes(mux)
+	s.accessRoutes(mux)
 
 	// Credential vault
 	mux.HandleFunc("GET /api/v1/register", func(w http.ResponseWriter, r *http.Request) {
@@ -478,11 +473,9 @@ func (s *Server) routes() *routes {
 	// store via cmd/run.go so JWT mint (#468) actually enforces grants.
 	mux.HandleFunc("/api/v1/grants", s.grantsRoot)
 	mux.HandleFunc("/api/v1/grants/", s.grantByID)
-	// #194 — Skill Library
 	s.skillFitRoutes(mux)
 	s.rulesRoutes(mux)
-	mux.HandleFunc("/api/v1/skills", s.skillsRoot)
-	mux.HandleFunc("/api/v1/skills/", s.skillByID)
+	s.connectorsRoutes(mux)
 	// #194 — Role catalog
 	mux.HandleFunc("GET /api/v1/roles", s.listRoles)
 	mux.HandleFunc("GET /api/v1/economy", func(w http.ResponseWriter, r *http.Request) {
@@ -1349,7 +1342,7 @@ func (s *Server) listSessionsMerged(ctx context.Context) []map[string]any {
 				continue
 			}
 			one := s.agentToMap(ctx, info, true)
-			if why := whyNot(info, true, busy[info.Name], now); why.rests() {
+			if why := whyNot(info, true, busy[info.Name], s.rest(info.Team), now); why.rests() {
 				one["rest"] = why // the same as on Home and in State
 			}
 			out = append(out, one)
@@ -1600,7 +1593,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			notForYou(w)
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) || errors.As(err, new(*runtime.CouldRead)) || errors.Is(err, rights.ErrTaken) || errors.Is(err, runtime.ErrNoProject) {
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) || errors.As(err, new(*runtime.CouldRead)) || errors.As(err, new(*runtime.ProjectPaused)) || errors.Is(err, rights.ErrTaken) || errors.Is(err, runtime.ErrNoProject) {
 			refuse(w, err, req.Anyway)
 			return
 		}
@@ -1675,10 +1668,12 @@ func (s *Server) trustFolder(w http.ResponseWriter, r *http.Request) {
 // 500 when a stop could not be saved.
 func busyOr400(err error) int {
 	switch {
-	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.NotKept)), errors.As(err, new(*runtime.CouldRead)),
+	case errors.Is(err, runtime.ErrNoSuchProject):
+		return http.StatusNotFound
+	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.ProjectPaused)), errors.As(err, new(*runtime.NotKept)), errors.As(err, new(*runtime.CouldRead)),
 		errors.Is(err, rights.ErrTaken), errors.Is(err, rights.ErrLast), errors.Is(err, rights.ErrIn), errors.Is(err, runtime.ErrChangesOver), errors.Is(err, runtime.ErrNothingOfTheirs):
 		return http.StatusConflict
-	case errors.Is(err, rights.ErrNotIn):
+	case errors.Is(err, rights.ErrNotIn), errors.Is(err, rights.ErrNoLook):
 		return http.StatusForbidden
 	case errors.Is(err, runtime.ErrNotSaved), errors.Is(err, rights.ErrNotKept):
 		return http.StatusInternalServerError
@@ -2077,8 +2072,7 @@ func (s *Server) claudeSessions(w http.ResponseWriter, r *http.Request) {
 		// The directory name is the project's canonical cwd (Claude
 		// persists sessions by where they were started). A session's
 		// first-record cwd field may have drifted (resumed under a
-		// different cwd, e.g. iogrid#477 was started in iogrid but its
-		// first record says openova-private). Treat the directory as
+		// different cwd). Treat the directory as
 		// authoritative for "which project this session belongs to".
 		decodedDir := decodeClaudeProjectDir(projDir.Name())
 		projPath := filepath.Join(root, projDir.Name())
@@ -2166,7 +2160,7 @@ func (s *Server) recentFolders(w http.ResponseWriter, _ *http.Request) {
 // readSessionMeta scans a Claude session JSONL line-by-line and returns
 // (cwd, first_user_message). Earlier versions read a fixed 16KB window
 // which dropped sessions where the first user record is past 16KB
-// (e.g. long multi-hour sessions like iogrid#477 "Apple Developer setup",
+// (e.g. long multi-hour sessions,
 // 98MB, where many summary/queue-operation records precede the first
 // user message). We now stream via bufio.Scanner with a large line cap.
 // Fallback: derive cwd from the encoded directory name when the JSONL
@@ -2368,7 +2362,11 @@ func (s *Server) teamByName(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
 			}
-			if err := s.rt.SetTeamText(name, req.Body); err != nil {
+			no := rules.Refusal("")
+			if err := s.setsProjectText(r.Context(), name, req.Body); errors.As(err, &no) {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": no.Error()})
+				return
+			} else if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 				return
 			}
@@ -2960,6 +2958,11 @@ func (s *Server) resurrectTeamHandler(w http.ResponseWriter, r *http.Request, te
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "no saved state for team " + team})
 		return
 	}
+	if s.rt.PauseOf(team) != nil {
+		no := &runtime.ProjectPaused{Project: team}
+		writeJSON(w, busyOr400(no), map[string]any{"error": no.Error()})
+		return
+	}
 	var rec struct {
 		Template string `json:"template"`
 		Cwd      string `json:"cwd"`
@@ -3279,7 +3282,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Agenity keeps no sign-in for this subscription. Connect the account in the dashboard", http.StatusBadRequest)
 			return
 		}
-		if err := s.rt.TakesPlan(body.Provider, body.Value); err != nil {
+		if err := s.rt.TakesPlan(body.Provider, body.Value, connectors.Here.GoesTo(body.Provider)); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

@@ -17,6 +17,8 @@ import (
 
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/auth/issuertest"
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -201,7 +203,7 @@ func TestAPhoneWaitsForASignInOfTheCompany(t *testing.T) {
 	answer(t, h.person, comes("grace"), "GET", "/api/v1/people", "", 200, nil)
 	asks("GET", "/api/v1/chats", "", 200)
 
-	if usual := (&Server{}); usual.phoneLasts() != 72*time.Hour || !strings.Contains(usual.openThePage(), "for 3 days") {
+	if usual := (&Server{rt: h.person.rt}); usual.phoneLasts() != 72*time.Hour || !strings.Contains(usual.openThePage(), "for 3 days") {
 		t.Errorf("%v: %s", usual.phoneLasts(), usual.openThePage())
 	}
 }
@@ -336,7 +338,7 @@ func TestWhatCountsAsUsedBefore(t *testing.T) {
 	for what, do := range map[string]func(t *testing.T, s *Server, state string){
 		"a finished setup": func(t *testing.T, s *Server, _ string) {
 			finished := true
-			if err := s.rt.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+			if err := s.rt.ChangeSetup(nil, nil, &finished); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -398,7 +400,7 @@ func TestNobodyTakesTheVoiceOfSomebodyElse(t *testing.T) {
 			t.Errorf("%s: %s", what, no.Error)
 		}
 	}
-	if key, err := v.GetValue(adas[0].ID); err != nil || key != "made-up-of-ada" || h.rt.OwnVoice().Address != at || h.rt.OwnVoice().Listen != "ear" {
+	if key, err := v.GetValue(adas[0].ID, connectors.InHand()); err != nil || key != "made-up-of-ada" || h.rt.OwnVoice().Address != at || h.rt.OwnVoice().Listen != "ear" {
 		t.Errorf("Ada's voice is %+v now, %v", h.rt.OwnVoice(), err)
 	}
 	// The same as it is, and only another choice of what is there: Grace can do that.
@@ -438,16 +440,17 @@ func TestTheAccountForAVoiceBelongsToWhoeverConnectedIt(t *testing.T) {
 	}))
 	defer grid.Close()
 	dir := t.TempDir()
-	h.works("the register", os.WriteFile(filepath.Join(dir, "better.yaml"), []byte("version: agenity.org/v1\nkind: voice\nid: better\nname: Natural voice\nabout: Better.\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \""+grid.URL+"\", account: iogrid-api, connect: \""+grid.URL+"/device\", scope: ai}]\n"), 0o600))
+	connectorstest.Brings(t, mill)
+	h.works("the register", os.WriteFile(filepath.Join(dir, "better.yaml"), []byte("version: agenity.org/v1\nkind: voice\nid: better\nname: Natural voice\nabout: Better.\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: mill, address: \""+grid.URL+"\", account: mill-api, connect: \""+grid.URL+"/device\", scope: ai}]\n"), 0o600))
 	t.Setenv("CHEPHERD_REGISTER_DIR", dir)
 	connects := func(token string, keys int) {
 		t.Helper()
-		answer(t, h.person, token, "POST", "/api/v1/voice/connect", `{"voice":"better","place":"iogrid"}`, 200, nil)
+		answer(t, h.person, token, "POST", "/api/v1/voice/connect", `{"voice":"better","place":"mill"}`, 200, nil)
 		was := n.Load()
 		eventually(t, "the account is there", func() bool {
-			all := v.ListByProvider("iogrid-api")
+			all := v.ListByProvider("mill-api")
 			return n.Load() > was && len(all) == keys && slices.ContainsFunc(all, func(k vault.CredMeta) bool {
-				key, _ := v.GetValue(k.ID)
+				key, _ := v.GetValue(k.ID, connectors.InHand())
 				return key == fmt.Sprintf("grid-key-%d", n.Load())
 			})
 		})
@@ -456,7 +459,7 @@ func TestTheAccountForAVoiceBelongsToWhoeverConnectedIt(t *testing.T) {
 	connects(h.grace(), 2) // hers beside that of Ada
 	connects(h.grace(), 2) // and then in the place of her own
 	whose := map[string]int{}
-	for _, k := range v.ListByProvider("iogrid-api") {
+	for _, k := range v.ListByProvider("mill-api") {
 		whose[h.person.whose(people.Subscription, k.ID)]++
 	}
 	if whose[""] != 1 || whose[h.graceID] != 1 {

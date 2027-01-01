@@ -38,8 +38,6 @@ test('a person connects an organization, and an agent there pushes with a login 
     await expect(bar(page)).toBeVisible(soon);
     await tells(page, 'Git accounts');
     const git = page.getByTestId('setup-git');
-    if (await git.getByRole('button', { name: 'Add a Git account' }).isVisible()) await git.getByRole('button', { name: 'Add a Git account' }).click();
-    await git.getByRole('group').getByRole('button', { name: 'GitHub' }).click();
     await git.getByRole('radio', { name: 'Those of an organization' }).check();
     await git.getByLabel('Name of the organization').fill('acme');
     await git.getByLabel('Address of your server, if it is not github.com').fill(hubAt);
@@ -55,7 +53,7 @@ test('a person connects an organization, and an agent there pushes with a login 
     await expect(row.locator('.bad')).toHaveCount(0);
     for (const width of [1360, 390]) {
       await page.setViewportSize({ width, height: 860 });
-      await row.scrollIntoViewIfNeeded();
+      await expect(() => row.scrollIntoViewIfNeeded({ timeout: 2000 })).toPass(); // on another width the sheet is made anew
       await page.screenshot({ path: info.outputPath(`github-real-${width}.png`) });
     }
 

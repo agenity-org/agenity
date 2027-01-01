@@ -10,4 +10,4 @@ export const mayIn = (project, what) => of(project)?.can.includes(what) ?? true;
 /** The people of a project: { name, may, you }. None where one person uses Agenity. */
 export const inIt = (project) => of(project)?.people ?? [];
 /** They are not in this project, and only look into it for an hour. */
-export const looksIn = (project) => !!of(project) && !of(project).may;
+export const looksIn = (project) => !!of(project) && !of(project).may && !inIt(project).some((one) => one.you);

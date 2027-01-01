@@ -2,10 +2,12 @@ package runtime
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 // owned says whose the subscriptions of the house are: "work" is Ada's, the first person's, and
@@ -210,4 +212,26 @@ func TestAgenityAnswersEachPersonOnWhatIsTheirs(t *testing.T) {
 	if h.r.Inbox()[0].Team != ItselfTeam("p-2") {
 		t.Errorf("it stands in the conversation %q", h.r.Inbox()[0].Team)
 	}
+}
+
+// Work of somebody who is blocked waits, a shell too, and goes on when they are back.
+func TestTheWorkOfSomebodyWhoIsBlockedWaits(t *testing.T) {
+	h := newShiftHouse(t)
+	h.owned()
+	var out atomic.Bool
+	h.inBook(rights.Who{Person: "p-1", May: rights.Owns}).KnowsPeople(func(person string) bool { return person != "" || !out.Load() })
+	h.shell("box")
+	until(t, "all of it runs", func() bool { h.look(aLook); return h.one("box").state == stateRuns && h.one("lead").state == stateRuns })
+	out.Store(true)
+	h.r.PersonPauses("")
+	until(t, "all of it waits", func() bool {
+		h.look(aLook)
+		return h.one("lead").state == stateWaiting && h.one("helper").state == stateWaiting && h.one("box").state == stateWaiting
+	})
+	if may, _, _ := h.r.RightAt("crew", Asker{Person: ""}); may != 0 { // an automation and a step ask this before they act for somebody
+		t.Errorf("they may %q", may)
+	}
+	out.Store(false)
+	h.r.TriesWaiting()
+	until(t, "it goes on", func() bool { h.look(aLook); return h.one("box").state == stateRuns })
 }

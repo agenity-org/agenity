@@ -121,7 +121,7 @@ func (r *Runtime) readers(project, orderer string) (people []string) {
 		return []string{orderer}
 	}
 	for _, one := range book.People(project) {
-		if one.Mail == "" && one.May.Can().Has(rights.ReadHistory) {
+		if one.Mail == "" && one.Can.Has(rights.ReadHistory) {
 			people = append(people, one.Person)
 		}
 	}

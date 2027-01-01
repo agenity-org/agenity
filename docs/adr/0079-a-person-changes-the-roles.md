@@ -61,7 +61,8 @@ second switch for the same thing, and no time after which Agenity retires one by
 
 ## What was not chosen
 
-- **A model for each role.** The model is chosen for a ticket by its size and its kind, and a second place that says another one would hide why.
+- **A model for each role**, because a second place that says another one than the size of the ticket would hide why. It came with [0080](0080-nothing-that-steers-is-hard-coded.md),
+  where the ticket says that it is because of the role.
 - **Another name in one project.** Two names for one thing make the table and the records unreadable.
 - **Deleting for good.** It would take the words out of what was done under that role.
 

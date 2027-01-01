@@ -24,7 +24,9 @@ type Kubernetes struct {
 	// TokenFile holds the token of Agenity's service account, made for that program only. The
 	// cluster changes it from time to time.
 	TokenFile string
-	Client    *http.Client
+	// Token is another way to it, for a cluster that a connector gives.
+	Token  func() string
+	Client *http.Client
 
 	called string // the name of a cluster that calls Agenity, see Called
 }
@@ -180,6 +182,8 @@ func (k *Kubernetes) askAt(ctx context.Context, method, path string, body, into 
 	who := "The program that starts Pods"
 	if k.called != "" {
 		who = "The cluster " + k.called
+	} else if k.Token != nil {
+		req.Header.Set("Authorization", "Bearer "+k.Token())
 	} else {
 		token, err := os.ReadFile(k.TokenFile)
 		if err != nil {

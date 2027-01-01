@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
@@ -138,6 +139,7 @@ func TestSecretsStayOut(t *testing.T) {
 func TestThereAreLimits(t *testing.T) {
 	l, _, dir := library(t)
 	var a Artifact
+	mostVersions := l.Limits.Of("", limits.Versions)
 	for i := range mostVersions + 2 {
 		a, _ = gives(t, l, one("costs.csv", "a,b\n1,"+strings.Repeat("x", i)))
 	}
@@ -249,7 +251,7 @@ func TestWhatIsTakenOutGoesAndDoesNotComeBack(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, a.ID)); err != nil {
 		t.Errorf("gone at once: %v", err)
 	}
-	l.now = func() time.Time { return time.Now().Add(leavesAfter + time.Hour) }
+	l.now = func() time.Time { return time.Now().Add(l.Limits.Long("", limits.LibraryKept) + time.Hour) }
 	if err := l.Sweep(t.Context()); err != nil {
 		t.Fatal(err)
 	}

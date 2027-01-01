@@ -115,4 +115,97 @@ func projectPeople(t *testing.T, r persistence.ProjectPeopleRepository) {
 		t.Fatal(err)
 	}
 	is(map[string]string{"store/person/p-1": "owns/", "shop/person/p-1": "owns/"}, "with a name that was there before")
+	given(t, r, at)
+}
+
+// given is what stands besides the rows of the projects: roles, groups and grants (docs/adr/0076).
+func given(t *testing.T, r persistence.ProjectPeopleRepository, at time.Time) {
+	ctx := context.Background()
+	is := func(want persistence.Access, when string) {
+		t.Helper()
+		if got, err := r.Access(ctx); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, %v, want %+v", when, got, err, want)
+		}
+	}
+	put := func(now, gone persistence.Access) {
+		t.Helper()
+		if err := r.Put(ctx, nil, nil, persistence.AccessChange{Now: now, Gone: gone}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is(persistence.Access{}, "before anything is given")
+	all := persistence.Access{
+		Roles:   []persistence.AccessRole{{ID: "r-1", Name: "Reader", Can: "project.see history.read", By: "p-1", Since: at}},
+		Groups:  []persistence.AccessGroup{{ID: "g-1", Name: "Design", Source: persistence.GroupHere, By: "p-1", Since: at}, {ID: "g-2", Name: "Design", Source: persistence.GroupSignIn, By: "-", Since: at}},
+		Members: []persistence.AccessMember{{Group: "g-1", Person: "", By: "p-1", Since: at}, {Group: "g-1", Person: "p-2", By: "p-1", Since: at}},
+		Grants: []persistence.AccessGrant{
+			{ID: "a-1", Kind: persistence.ByGroup, Who: "g-1", Role: "r-1", Scope: persistence.ScopeProject, What: "shop", By: "p-1", Since: at, Until: at.Add(time.Hour)},
+			{ID: "a-2", Kind: persistence.ByPerson, Who: "", Role: "owns", Scope: persistence.ScopeAll, Since: at},
+			{ID: "a-3", Kind: persistence.ByMail, Who: "eve@example.org", Role: "looks", Scope: persistence.ScopeProject, What: "store", By: "p-1", Since: at.Add(time.Minute)},
+		},
+		SignIns: []persistence.AccessSignIn{{Person: "p-2", Made: at}},
+	}
+	put(all, persistence.Access{})
+	is(all, "all at once")
+
+	// One of the two groups with that name would be there twice: nothing of this step is written.
+	if r.Put(ctx, map[string][]persistence.ProjectPerson{"third": {{Kind: "person", May: "owns", Since: at}}}, nil, persistence.AccessChange{Now: persistence.Access{
+		Roles:  []persistence.AccessRole{{ID: "r-2", Name: "Other", Can: "project.see", Since: at}},
+		Groups: []persistence.AccessGroup{{ID: "g-3", Name: "Design", Source: persistence.GroupHere, Since: at}},
+	}}) == nil {
+		t.Error("two groups of the same kind have one name")
+	}
+	is(all, "after something that did not work")
+	if rows, err := r.All(ctx); err != nil || len(rows) != 2 {
+		t.Errorf("a project of a step that did not work is there: %+v %v", rows, err)
+	}
+
+	all.Roles[0].Name, all.Roles[0].Can = "Guest", "project.see"
+	all.Groups[0].Name = "Shop"
+	all.Grants[0].Until, all.Grants[1].Role, all.Grants[1].Until = time.Time{}, "r-1", at.Add(time.Minute)
+	all.SignIns[0].Made = at.Add(time.Second)
+	put(all, persistence.Access{})
+	is(all, "with other values")
+
+	if err := r.Rename(ctx, "store", "bakery"); err != nil {
+		t.Fatal(err)
+	}
+	all.Grants[2].What = "bakery"
+	is(all, "with another name of a project")
+
+	put(persistence.Access{}, persistence.Access{Members: all.Members[:1], Grants: all.Grants[:1]})
+	all.Members, all.Grants = all.Members[1:], all.Grants[1:]
+	is(all, "when some of it has gone")
+	put(persistence.Access{}, all)
+	is(persistence.Access{}, "when all of it has gone")
+
+	// The whole of it in place of what is there, and a line of the history that is there already is written once.
+	put(all, persistence.Access{})
+	line := []persistence.ProjectChange{{ID: "h-again", Project: "shop", Kind: persistence.ByPerson, Who: "p-2", Was: "looks", By: "p-1", Why: "taken", At: at}}
+	for range 2 {
+		if err := r.Put(ctx, nil, line, persistence.AccessChange{Now: persistence.Access{Roles: all.Roles, Groups: all.Groups[1:]}, Whole: true}); err != nil {
+			t.Fatal(err)
+		}
+		is(persistence.Access{Roles: all.Roles, Groups: all.Groups[1:]}, "the whole of it")
+	}
+	changes, err := r.Changes(ctx, "shop", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range changes {
+		if c.ID == "h-again" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("one line of the history is there %d times", n)
+	}
+	if r.Put(ctx, nil, nil, persistence.AccessChange{Now: persistence.Access{Members: all.Members}, Whole: true}) != nil { // of a group that is not in it
+		is(persistence.Access{Roles: all.Roles, Groups: all.Groups[1:]}, "after a whole that did not work")
+	}
+	if err := r.Put(ctx, nil, nil, persistence.AccessChange{Whole: true}); err != nil {
+		t.Fatal(err)
+	}
+	is(persistence.Access{}, "nothing is the whole of it")
 }

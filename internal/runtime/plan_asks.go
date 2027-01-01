@@ -118,7 +118,6 @@ func (r *Runtime) planAnswered(lead, whose, said string, heard bool) {
 // SaysToPlan is the yes or the no of a person under the question about a plan. It is as good as the one that a lead notes, and
 // holds without it.
 func (r *Runtime) SaysToPlan(q foryou.Item, person string, yes bool) error {
-	most := r.Setup().MostTogether()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.desired[q.By]
@@ -127,7 +126,7 @@ func (r *Runtime) SaysToPlan(q foryou.Item, person string, yes bool) error {
 	}
 	p := *d.plan
 	p.hears(person)
-	_, err := r.answerLocked(d, p, yes, person, 0, 0, most)
+	_, err := r.answerLocked(d, p, yes, person, 0, 0)
 	return err
 }
 

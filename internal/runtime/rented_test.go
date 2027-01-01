@@ -17,18 +17,21 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/speech"
 )
 
-// grid is a stand-in for ioGrid's interface for programs, as docs/contracts/programs-v1.md in its
-// repository says it.
+// grid is the stand-in of Hills, a made-up place that speaks the open form of places (docs/PLUGINS.md).
 type grid struct {
 	mu       sync.Mutex
 	key      string
 	off      bool
 	lose     bool   // it takes the next order, and no answer about that one arrives
-	lost     string // the Idempotency-Key of that one
+	lost     string // the id of that order
 	programs []*rentedProgram
 	runs     func(p *rentedProgram) http.Handler // what answers for one that is ready
 	*httptest.Server
@@ -39,6 +42,8 @@ type rentedProgram struct {
 	Name   string         `json:"name"`
 	State  string         `json:"state"`
 	Reason string         `json:"reason,omitempty"`
+	At     string         `json:"address,omitempty"`
+	With   bool           `json:"with_account,omitempty"`
 	Order  map[string]any `json:"-"`
 	key    string
 	does   http.Handler
@@ -53,27 +58,30 @@ func newRentingGrid(t *testing.T) *grid {
 }
 
 func (g *grid) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	no := func(status int, code string) {
+	no := func(status int, code, says string) {
 		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "message": code})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "message": says})
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.off {
-		no(503, "programs_off")
+		no(503, places.Off, "Hills does not rent out computers yet.")
 		return
 	}
-	if r.Header.Get("X-Iogrid-Api-Key") != g.key && r.Header.Get("Authorization") != "Bearer "+g.key {
-		no(401, "invalid_api_key")
+	if r.Header.Get("Authorization") != "Bearer "+g.key {
+		no(401, places.NoAccount, "Hills does not know this key.")
 		return
 	}
-	id, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v1/programs"), "/"), "/http")
+	id, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/programs"), "/"), "/http")
 	i := slices.IndexFunc(g.programs, func(p *rentedProgram) bool { return p.ID == id })
 	switch {
 	case id == "" && r.Method == http.MethodGet:
 		_ = json.NewEncoder(w).Encode(map[string]any{"programs": g.programs})
 	case id == "" && r.Method == http.MethodPost:
-		key := r.Header.Get("Idempotency-Key")
+		var order map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&order)
+		key, _ := order["id"].(string)
+		delete(order, "id") // it is another one each time
 		if g.lose {
 			g.lose, g.lost = false, key
 		}
@@ -83,8 +91,8 @@ func (g *grid) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else if had >= 0 {
 			panic(http.ErrAbortHandler)
 		}
-		p := &rentedProgram{ID: fmt.Sprintf("p%d", len(g.programs)+1), key: key, State: "waiting", Reason: "No computer is free now."}
-		_ = json.NewDecoder(r.Body).Decode(&p.Order)
+		p := &rentedProgram{ID: fmt.Sprintf("p%d", len(g.programs)+1), key: key, State: "waiting", Reason: "No computer is free now.", Order: order, With: true}
+		p.At = g.URL + "/programs/" + p.ID + "/http"
 		p.Name, _ = p.Order["name"].(string)
 		p.does = g.runs(p)
 		g.programs = append(g.programs, p)
@@ -94,11 +102,11 @@ func (g *grid) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(201)
 		_ = json.NewEncoder(w).Encode(p)
 	case i < 0:
-		no(404, "not_found")
+		no(404, places.NotThere, "It is gone.")
 	case path != "":
 		p := g.programs[i]
 		if p.State != "ready" {
-			no(503, "not_ready")
+			no(503, "not_ready", "It is not ready.")
 			return
 		}
 		r.URL.Path = path
@@ -145,24 +153,45 @@ func (g *grid) set(f func()) { g.mu.Lock(); defer g.mu.Unlock(); f() }
 
 const cardOrder = `{image: "voice:1", args: [--port, "{port}", --host, "{host}", --threads, "{cores}"], env: {HOME: /tmp}, path: /v1, ready: /health, fetches_mib: 5, memory_mib: 8192, cores: 4, card_memory_mib: 4096}`
 
+// cardAt is the file of Hills with computers to rent at an address, and a voice that runs there.
 func cardAt(address string) string {
-	return "version: agenity.org/v1\nkind: voice\nid: card\nname: The rented voice\nabout: Better.\nlistens: {model: ear}\nspeaks: {model: mouth, voices: [anna]}\nat: [{place: iogrid, address: \"" + address +
-		"\", account: iogrid-api, listens: " + cardOrder + ", speaks: " + cardOrder + "}]\n"
+	return cardWith(address, "{listens: "+cardOrder+", speaks: "+cardOrder+"}")
+}
+
+func cardWith(address, runs string) string {
+	return `version: agenity.org/v1
+kind: connector
+id: hills
+name: Hills
+about: A made-up provider of computers.
+gives:
+  - {kind: place, form: places, address: "` + address + `", for: [programs], internet: true}
+  - {kind: voice, id: hills-card, name: The rented voice, about: Better., listens: {model: ear}, speaks: {model: mouth, voices: [anna]}, runs: ` + runs + `}
+asks:
+  - {id: account, name: Hills}
+`
+}
+
+// plugsIn lays the file of a connector into the folder of the installation.
+func plugsIn(t *testing.T, file string) {
+	t.Helper()
+	write(t, filepath.Join(os.Getenv("CHEPHERD_CONNECTORS_DIR"), "hills.yaml"), file)
+	time.Sleep(1100 * time.Millisecond) // a change there counts after a second
 }
 
 var (
-	onCard   = VoicePick{"card", register.OnIoGrid}
+	onCard   = VoicePick{"hills-card", "hills"}
 	bothCard = VoiceChoice{Listen: onCard, Speak: onCard}
 )
 
 func gridVault(key string) *fakeVault {
-	return &fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "iogrid-api"}, value: key}}}
+	return &fakeVault{creds: map[string]fakeCred{"k": {meta: VaultCredMeta{ID: "k", Provider: "hills.account"}, value: key}}}
 }
 
 // rentedAs is the name of a rented program of r.
 func rentedAs(t *testing.T, r *Runtime, half string) string {
 	t.Helper()
-	name, err := rented{r}.name("voice-card-" + half)
+	name, err := rented{r}.name("voice-hills-card-" + half)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +202,7 @@ func rentedAs(t *testing.T, r *Runtime, half string) string {
 func rents(t *testing.T) (*Runtime, *grid) {
 	r, _ := voiceEngine(t, "podman")
 	g := newRentingGrid(t)
-	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "card.yaml"), cardAt(g.URL))
-	time.Sleep(1100 * time.Millisecond) // a change of the register counts after a second
+	plugsIn(t, cardAt(g.URL))
 	r.SetVault(gridVault("grid-key"))
 	t.Cleanup(r.endVoice) // before the stand-in goes
 	return r, g
@@ -195,25 +223,25 @@ func TestTheRentedVoiceToChoose(t *testing.T) {
 	is := func(what, missing, needs string) {
 		t.Helper()
 		clear(r.voice.asked)
-		if o, _ := option(t, r, "card", register.OnIoGrid); o.Missing != missing || o.NeedsKey != needs {
+		if o, _ := option(t, r, "hills-card", "hills"); o.Missing != missing || o.NeedsKey != needs {
 			t.Errorf("%s: missing %q, needs a key %q", what, o.Missing, o.NeedsKey)
 		}
 	}
 	is("with a key", "", "")
 	r.SetVault(gridVault("wrong"))
-	is("with a wrong key", "ioGrid does not know this key (any more). Paste a new one.", "iogrid-api")
+	is("with a wrong key", "Hills does not know this key.", "hills.account")
 	r.SetVault(&fakeVault{})
-	is("without a key", "", "iogrid-api")
-	if err := r.ChooseVoice(bothCard); err == nil || !strings.Contains(err.Error(), "your key for ioGrid") {
+	is("without a key", "", "hills.account")
+	if err := r.ChooseVoice(bothCard); err == nil || !strings.Contains(err.Error(), "your key for Hills") {
 		t.Errorf("without a key: %v", err)
 	}
 	g.set(func() { g.off = true })
-	is("switched off there", "ioGrid does not rent out computers yet.", "")
+	is("switched off there", "Hills does not rent out computers yet.", "")
 	g.Close()
-	is("not there", "ioGrid does not answer.", "")
+	is("not there", "Hills does not answer.", "")
 }
 
-// Each half gets a program on a computer that ioGrid has checked, with a card and no files. The
+// Each half gets a program on a rented computer, with a card and no files. The
 // page says what it waits for. Nothing goes on once nobody wants it.
 func TestTheRentedVoice(t *testing.T) {
 	r, g := rents(t)
@@ -222,7 +250,7 @@ func TestTheRentedVoice(t *testing.T) {
 	comesTrue(t, "both are ordered", func() bool {
 		return slices.Equal(g.is(), []string{name("listens") + ": waiting", name("speaks") + ": waiting"})
 	})
-	want := `{"arguments":["--port","8080","--host","0.0.0.0","--threads","4"],"card_memory_mib":4096,"checked":true,"cpus":4,"image":"voice:1","internet":true,"memory_mib":8192,"name":"` +
+	want := `{"arguments":["--port","8080","--host","0.0.0.0","--threads","4"],"card_memory_mib":4096,"cpus":4,"image":"voice:1","internet":true,"memory_mib":8192,"name":"` +
 		name("listens") + `","port":8080,"processor":"amd64","ready":"/health","settings":{"HOME":"/tmp"},"stays":true}`
 	g.set(func() {
 		i := slices.IndexFunc(g.programs, func(p *rentedProgram) bool { return p.Name == name("listens") })
@@ -234,11 +262,11 @@ func TestTheRentedVoice(t *testing.T) {
 		t.Helper()
 		comesTrue(t, words, func() bool { st := r.Voice(); return st.Speak.State == VoiceStarting && st.Speak.Reason == words })
 	}
-	says("It waits for a computer with a graphics card at ioGrid. No computer is free now.")
+	says("It waits for a computer with a graphics card at Hills. No computer is free now.")
 	g.all("fetching", "")
-	says("A computer at ioGrid fetches the program. That takes some minutes.")
+	says("A computer at Hills fetches the program. That takes some minutes.")
 	g.all("starting", "")
-	says("It has a computer at ioGrid. It fetches its models there and starts.")
+	says("It has a computer at Hills. It fetches its models there and starts.")
 	g.all("ready", "")
 	comesTrue(t, "ready", func() bool { return how(r) == "ready ready" })
 	_, ear, done := r.Speech(speech.Listens)
@@ -259,16 +287,16 @@ func TestTheRentedVoice(t *testing.T) {
 	}
 }
 
-// ioGrid ends a program, for example because the credit is used up: the choice says why.
+// The place ends a program, for example because the credit is used up: the choice says why.
 func TestARentedVoiceThatEnds(t *testing.T) {
 	r, g := rents(t)
 	takeVoice(t, r, VoiceChoice{Speak: onCard})
 	for range voiceStarts {
 		comesTrue(t, "it is ordered", func() bool { return len(g.is()) == 1 })
-		g.all("failed", "Your GRID are used up.")
+		g.all("failed", "Your credit is used up.")
 	}
 	comesTrue(t, "it gives up", func() bool { return r.Voice().Speak.State == VoiceFailed })
-	if st := r.Voice(); st.Speak.Reason != "Your GRID are used up." || len(g.is()) > 0 {
+	if st := r.Voice(); st.Speak.Reason != "Your credit is used up." || len(g.is()) > 0 {
 		t.Errorf("%+v, %v", st.Speak, g.is())
 	}
 }
@@ -287,16 +315,16 @@ func TestNothingRentedIsForgotten(t *testing.T) {
 	g.set(func() {
 		left(mine("listens"))
 		left(mine("speaks"))
-		left("agenity-voice-card-speaks-another")
+		left("agenity-voice-hills-card-speaks-another")
 		left("shop")
 	})
 	r.StartVoice()
 	comesTrue(t, "only what belongs to others goes on", func() bool {
-		return slices.Equal(g.is(), []string{"agenity-voice-card-speaks-another: ready", "shop: ready"})
+		return slices.Equal(g.is(), []string{"agenity-voice-hills-card-speaks-another: ready", "shop: ready"})
 	})
 	g.set(func() { g.lose = true; left(mine("speaks")) })
 	takeVoice(t, r, VoiceChoice{Speak: onCard})
-	want := []string{mine("speaks") + ": waiting", "agenity-voice-card-speaks-another: ready", "shop: ready"}
+	want := []string{mine("speaks") + ": waiting", "agenity-voice-hills-card-speaks-another: ready", "shop: ready"}
 	slices.Sort(want)
 	var is []string
 	for end := time.Now().Add(20 * time.Second); !slices.Equal(is, want); time.Sleep(10 * time.Millisecond) {
@@ -309,6 +337,19 @@ func TestNothingRentedIsForgotten(t *testing.T) {
 			t.Errorf("the order whose answer got lost: %d", lost)
 		}
 	})
+}
+
+// flat is an order as its file says it.
+func flat(t *testing.T, o *register.ProgramOrder) (v map[string]any) {
+	t.Helper()
+	b, err := yaml.Marshal(o)
+	if err == nil {
+		err = yaml.Unmarshal(b, &v)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 // The shipped voice with the real server of llama.cpp and the real models, on processors:
@@ -354,14 +395,23 @@ func TestTheRealRentedVoice(t *testing.T) {
 		}()
 		return httputil.NewSingleHostReverseProxy(at)
 	}
-	shipped, err := os.ReadFile("../register/shipped/voices.yaml")
-	if err != nil {
-		t.Fatal(err)
+	_ = connectors.Here.ComesWith(nil)
+	file := ""
+	for _, it := range connectors.Here.All() {
+		for _, v := range it.Gives {
+			if v.Voice != nil && v.Voice.Runs != nil {
+				runs, err := json.Marshal(map[string]any{"listens": flat(t, v.Voice.Runs.Listens), "speaks": flat(t, v.Voice.Runs.Speaks)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				file = strings.Replace(cardWith(g.URL, string(runs)), "voices: [anna]", "voices: ["+v.Voice.Speaks.Voices[0]+"]", 1)
+			}
+		}
 	}
-	entries := strings.Split(string(shipped), "\n---\n")
-	i := slices.IndexFunc(entries, func(e string) bool { return strings.Contains(e, "\nid: card\n") })
-	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "card.yaml"), strings.Replace(entries[i], "https://build.iogrid.org", g.URL, 1))
-	time.Sleep(1100 * time.Millisecond)
+	if file == "" {
+		t.Skip("no connector here has a voice that runs on a rented computer")
+	}
+	plugsIn(t, file)
 	r.SetVault(gridVault("grid-key"))
 	began := time.Now()
 	takeVoice(t, r, bothCard)

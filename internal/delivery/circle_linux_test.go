@@ -16,6 +16,8 @@ type desk struct {
 	mu    sync.Mutex
 	open  map[string]Halted
 	asked int
+	shut  []string
+	opens []string
 }
 
 func newDesk() *desk { return &desk{open: map[string]Halted{}} }
@@ -33,6 +35,18 @@ func (d *desk) Goes(_, of, _ string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.open, of)
+}
+
+func (d *desk) Shuts(is Shut) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.shut = append(d.shut, fmt.Sprintf("%s #%d %s", is.Place, is.Anew, is.Lead))
+}
+
+func (d *desk) Opens(_, place, why string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.opens = append(d.opens, place+": "+why)
 }
 
 // circles is a bench on which nobody runs a round: over says how each one ended.

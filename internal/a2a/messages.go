@@ -17,7 +17,7 @@ import (
 // implement file-upload + structured-data binding.
 //
 // Refs #208 + docs/V0.9.2-ARCHITECTURE.md §3 operation modes (PTY
-// for interactive; SessionRepository-mediated for headless-iogrid).
+// for interactive; SessionRepository-mediated for headless).
 type Message struct {
 	// Role distinguishes user-originated (operator or external A2A
 	// caller) vs agent-emitted messages. v0.9.2 scaffold uses "user"
@@ -45,7 +45,7 @@ type Message struct {
 	// ContextID is the long-running conversation grouping. REQUIRED
 	// for SendMessage in v0.9.2 interactive mode — resolves to the
 	// target chepherd session ID (the PTY-backed conversation handle).
-	// Headless-iogrid mode (later sub-branch) accepts taskId-only and
+	// Headless mode (later sub-branch) accepts taskId-only and
 	// treats contextId as optional grouping.
 	ContextID string `json:"contextId,omitempty"`
 
@@ -248,7 +248,7 @@ type Artifact struct {
 //
 //   - interactive mode (Runtime.A2ADeliverer): PTY write via
 //     session.Write
-//   - headless-iogrid mode: SessionRepository-mediated async record
+//   - headless mode: SessionRepository-mediated async record
 //     of the inbound message + task lifecycle
 //
 // Returns the Task that tracks the delivered message's lifecycle.

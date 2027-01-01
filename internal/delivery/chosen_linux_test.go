@@ -222,7 +222,7 @@ func TestWhatCanBeChosen(t *testing.T) {
 	}
 	// It is gone, and the other settings can still be changed.
 	at.is(func() { at.gone = true })
-	if err := r.Set(Settings{At: "cellar", Minutes: 20}); err != nil {
+	if err := r.Set(Settings{At: "cellar", Limits: Limits{AtOnce: 2}}); err != nil {
 		t.Error(err)
 	}
 	if is := r.Show(""); len(is.Clusters) != 1 || is.Clusters[0].Name != "cellar" || !strings.HasSuffix(is.Clusters[0].Away, "is not connected any more.") {

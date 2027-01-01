@@ -5,9 +5,10 @@
     level     mine, project or organization
     project   the one that the page is about, '' for all that this person sees
     comes     how they come in is asked
+    loose     says back whether one of them belongs to no project, so that somebody can sort them
 -->
 <script>
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
@@ -23,7 +24,7 @@
   import { w } from '../../words/index.js';
   import ArtifactTile from './ArtifactTile.svelte';
 
-  let { level, project = '', comes = $bindable(false) } = $props();
+  let { level, project = '', comes = $bindable(false), loose = $bindable(false) } = $props();
   const t = w.artifacts, ONE = 60;
 
   const base = $derived({ level: LEVELS[level], team: level === 'organization' ? '' : project });
@@ -54,6 +55,8 @@
 
   const all = $derived(has ? [...has.artifacts, ...further.list.filter((a) => !has.artifacts.some((b) => b.id === a.id))] : []);
   const next = $derived(further.list.length ? further.next : has?.next);
+  $effect(() => { loose = level === 'project' && (!project || project === 'default') && all.some((a) => a.level === 'project' && !a.where && (!a.team || a.team === 'default')); });
+  onDestroy(() => { loose = false; });
   let adds = $state(false);
   async function more() {
     const of = path;

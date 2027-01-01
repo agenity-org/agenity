@@ -1,0 +1,20 @@
+{{- if not .Values.home.line }}
+{{- if or .Values.connectors.connected .Values.connectors.files }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "chepherd.fullname" . }}-connectors
+  labels:
+    {{- include "chepherd.labels" . | nindent 4 }}
+data:
+  {{- with .Values.connectors.connected }}
+  connected.yaml: |
+    version: agenity.org/v1
+    kind: connected
+    connectors: {{ toJson . }}
+  {{- end }}
+  {{- with .Values.connectors.files }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}
+{{- end }}

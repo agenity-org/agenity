@@ -314,7 +314,7 @@ func TestTheStepsAreThoseOfTheProject(t *testing.T) {
 		{Event{Kind: WorkSubmitted, Data: Data{Pull: 3}}, "wishes ready work merged proven"},
 		{Event{Kind: RoundRed}, "wishes ready work checked merged proven"},
 		{Event{Kind: ReviewPassed}, "wishes ready work checked read merged proven"},
-		{Event{Kind: DeployDone}, "wishes ready work checked read merged rolled_out proven"},
+		{Event{Kind: DeployDone}, "wishes ready work checked read merged proven rolled_out"},
 	} {
 		if log = append(log, now.happens); strings.Join(Steps(log), " ") != now.want {
 			t.Errorf("after %s it is %v and not %s", now.happens.Kind, Steps(log), now.want)

@@ -28,9 +28,22 @@ func (s *Tally) add(at time.Time, by map[string]int64) {
 func (s Tally) clip() Tally { return Tally{At: slices.Clip(s.At), By: slices.Clip(s.By)} }
 
 // Until is each sum as it stood at a time.
-func (s Tally) Until(t time.Time) map[string]int64 {
+func (s Tally) Until(t time.Time) map[string]int64 { return s.sum(0, s.rowsAt(t)) }
+
+// between is how much each sum grew after a time and until another one.
+func (s Tally) between(from, until time.Time) map[string]int64 {
+	first := s.rowsAt(from)
+	return s.sum(first, max(first, s.rowsAt(until)))
+}
+
+// rowsAt is how many rows counted at a time.
+func (s Tally) rowsAt(t time.Time) int {
+	return sort.Search(len(s.At), func(i int) bool { return s.At[i].After(t) })
+}
+
+func (s Tally) sum(from, to int) map[string]int64 {
 	sums := map[string]int64{}
-	for _, by := range s.By[:sort.Search(len(s.At), func(i int) bool { return s.At[i].After(t) })] {
+	for _, by := range s.By[from:to] {
 		for name, n := range by {
 			sums[name] += n
 		}
@@ -113,7 +126,11 @@ func (k *known) uses(e *Event) {
 	if k.used == nil {
 		k.used = map[string]int64{}
 	}
-	k.used[e.By.Model] += spent(&e.Data)
+	n, checks := spent(&e.Data), checksOf(&e.Data)
+	k.used[e.By.Model] += n
+	if k.all, k.checks = k.all+n, k.checks+checks; k.redoing {
+		k.again += n - checks
+	}
 }
 
 // costs is what a ticket adds to the sums of the cost, nil while nobody told of any tokens.
@@ -128,15 +145,31 @@ func (k *known) costs() map[string]int64 {
 	if len(k.used) > 1 {
 		model = ""
 	}
+	var is map[string]int64
 	switch c := k.counts(); {
 	case k.Own: // no point of the project has cost it
-		return map[string]int64{OnNone: all}
+		is = map[string]int64{OnNone: all}
+	case c.place == Proven && k.Mends > 0: // no model pays for what another one has built
+		is = map[string]int64{OnProven: all, ByModel: all}
 	case c.place == Proven:
-		return map[string]int64{OnProven: all, Points: int64(c.scope), ByModel + model: all, PointsByModel + model: int64(c.scope)}
+		is = map[string]int64{OnProven: all, Points: int64(c.scope), ByModel + model: all, PointsByModel + model: int64(c.scope)}
 	case k.Gone:
-		return map[string]int64{OnDropped: all}
+		is = map[string]int64{OnDropped: all}
+	default:
+		is = map[string]int64{OnOpen: all}
 	}
-	return map[string]int64{OnOpen: all}
+	switch {
+	case k.Mends > 0:
+		is[Mending] = all
+	default:
+		if k.checks > 0 {
+			is[Checking] = k.checks
+		}
+		if k.again > 0 {
+			is[DoneAgain] = k.again
+		}
+	}
+	return is
 }
 
 // cost notes what changed the cost of a ticket.

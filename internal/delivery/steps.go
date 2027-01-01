@@ -175,7 +175,7 @@ func later(err error) error {
 }
 
 // opens is a box for a step with nothing in it, that reaches these hosts. nil is what the checks of the project reach.
-func (s StepBoxes) opens(ctx context.Context, job steps.Job, called string, hosts []string, memory int, log io.Writer) (*container, error) {
+func (s StepBoxes) opens(ctx context.Context, job steps.Job, called string, hosts []string, memory int, log io.Writer, abroad ...string) (*container, error) {
 	r := s.Rounds
 	site, away, err := s.site(job.At)
 	if err != nil {
@@ -202,7 +202,7 @@ func (s StepBoxes) opens(ctx context.Context, job steps.Job, called string, host
 		limits = Limits{MemoryMiB: memory, DiskMiB: leastDisk}
 	}
 	w := r.inBox(site, is, limits)
-	w.called, w.only, w.Minutes = called, memory > 0, int(job.Limit/time.Minute)
+	w.called, w.only, w.abroad, w.Minutes = called, memory > 0, abroad, int(job.Limit/time.Minute)
 	if why := w.room(0); why.words != "" {
 		return nil, why
 	}
@@ -341,7 +341,7 @@ func (s StepBoxes) makes(ctx context.Context, job steps.Job, own, file string, l
 		return err
 	}
 	c.locked = r.has(ctx, w.tree, lockFile)
-	near, end := context.WithTimeoutCause(ctx, max(r.Limit, job.Limit), errLimit)
+	near, end := context.WithTimeoutCause(ctx, max(r.lasts(), job.Limit), errLimit)
 	defer end()
 	commands, _ := r.lies(ctx, w.tree)
 	for _, one := range []struct {
@@ -354,7 +354,7 @@ func (s StepBoxes) makes(ctx context.Context, job steps.Job, own, file string, l
 		e, said, err := c.run(near, one.step, one.args...)
 		switch first, _ := firstError(said); {
 		case errors.Is(err, errLimit):
-			return fmt.Errorf("%s took longer than %s", one.step, inWords(max(r.Limit, job.Limit)))
+			return fmt.Errorf("%s took longer than %s", one.step, inWords(max(r.lasts(), job.Limit)))
 		case err != nil:
 			return fmt.Errorf("%s: %w", one.step, err)
 		case e.Limit != "":

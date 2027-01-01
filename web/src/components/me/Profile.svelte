@@ -16,7 +16,7 @@
   import WsPeople from '../ws/WsPeople.svelte';
   const me = $derived(who()), name = $derived(me?.name || people().me?.shown || '');
   // Alone one owns all of them, and that says nothing.
-  const mine = $derived(!several() ? [] : project.all.filter((id) => !here.project || id === here.project).map((id) => ({ id, may: inIt(id).find((p) => p.you)?.may })).filter((p) => p.may));
+  const mine = $derived(!several() ? [] : project.all.filter((id) => !here.project || id === here.project).map((id) => ({ id, me: inIt(id).find((p) => p.you) })).filter((p) => p.me));
 </script>
 
 <Set>
@@ -28,14 +28,14 @@
       {#if several() && people().me?.first}<p>{w.me.first}</p>{/if}
     </div>
   </div>
-  {#if tellsApart()}<WsPeople own />{/if}
+  {#if tellsApart()}<WsPeople />{/if}
   {#if mine.length}
     <section aria-labelledby="my-projects">
       <h3 id="my-projects">{w.me.projects}</h3>
       <Rows label={w.me.projects} data-testid="my-projects">
         {#each mine as one (one.id)}
-          {#snippet may()}<span class="may">{w.people.inProject.rights[one.may]}</span>{/snippet}
-          <Row title={projectName(one.id)} href={to('people', '', '', { project: one.id })} tail={may} />
+          {#snippet may()}<span class="may">{w.people.inProject.rights[one.me.may] ?? w.me.also}</span>{/snippet}
+          <Row title={projectName(one.id)} href={to('users', '', '', { project: one.id })} tail={may} />
         {/each}
       </Rows>
     </section>

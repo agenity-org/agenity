@@ -1,6 +1,6 @@
 # 0008: Agents run in places, and a place is an adapter
 
-- Status: accepted, 28 December 2026; ioGrid taken out on the same day, see point 8
+- Status: accepted, 28 December 2026; ioGrid taken out on the same day, see point 8. Since [0077](0077-every-service-is-a-connector.md) a provider of computers is a connector
 - Patterns: ports and adapters; anti-corruption layer; least privilege with policy as code; garbage collection by owner; watch instead of polling
 
 ## The problem

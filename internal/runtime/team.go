@@ -26,6 +26,7 @@ type Team struct {
 	CanonPath string    `json:"canon_path,omitempty"` // path to team's CLAUDE.md (re-read per shepherd tick)
 	Topology  Topology  `json:"topology"`
 	CreatedAt time.Time `json:"created_at"`
+	Paused    *Pause    `json:"paused,omitempty"` // nil when it goes on, see paused.go
 }
 
 // DefaultTeam returns a stock team with hub topology and a derived canon

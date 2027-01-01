@@ -41,9 +41,9 @@ var kinds = map[string]string{
 }
 
 const (
-	eachDay = 20 * time.Hour      // after that somebody looks for a newer copy
-	tooOld  = 14 * 24 * time.Hour // after that a copy does not say any more that all is well
-	mostOSV = 2 << 30             // bytes of one copy
+	eachDay = 20 * time.Hour // after that somebody looks for a newer copy
+
+	mostOSV = 2 << 30 // bytes of one copy
 )
 
 // Data are the copies in a folder of Agenity.

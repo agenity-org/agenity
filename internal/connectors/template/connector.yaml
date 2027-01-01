@@ -1,0 +1,37 @@
+# A connector is a folder with this file. docs/PLUGINS.md says what it can have.
+#   agenity connector try <this folder>
+version: agenity.org/v1
+kind: connector
+id: example
+name: Example
+about: One sentence that says what this is.
+page: https://example.com
+picture: sign.svg
+release: 0.1.0
+
+# What it gives. Each of these is switched on and off by itself.
+gives:
+  - kind: voice
+    name: Example voice
+    costs: Free
+    hears: What you say goes to Example.
+    listens: {model: one-word}
+    speaks: {model: one-tone, voices: [low, high]}
+
+# What it asks for when somebody connects it. Nothing is needed here, so the field can stay empty.
+asks:
+  - id: account
+    name: Example account
+    get_key: https://example.com/keys
+    fields:
+      - {id: key, name: Key, hint: This example works without one, secret: true, optional: true}
+
+# A service that speaks an open form itself needs no adapter: write its address into gives and take these two away.
+# The adapter reaches these hosts and no other.
+adapter: adapter.py
+reaches: [api.example.com]
+
+# What a person reads when something goes wrong, and where it is solved.
+faults:
+  - {status: 401, says: Example does not know this key., link: "https://example.com/keys"}
+  - {status: 402, says: There is no credit left at Example., link: "https://example.com/credit"}

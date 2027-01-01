@@ -40,7 +40,7 @@ function bakery() {
     ],
     cards: [
       ticket(7, 'Order bread and choose a time', 'built', { points: 8, asked: 'person', epic: 1, sprint: true, passed: ['checked', 'read', 'merged'] }),
-      ticket(9, 'Choose a time to collect', 'work', { points: 5, agent: 'ann', epic: 1, sprint: true }),
+      ticket(9, 'Choose a time to collect', 'work', { points: 5, agent: 'ann', epic: 1, sprint: true, now: { checked: 'runs' } }),
       ticket(8, 'The list of orders loads twice', 'work', { type: 'bug', points: 3, handed: true, epic: 1, sprint: true, passed: ['checks_failed'] }),
       ticket(6, 'A mail when the bread is ready', 'built', { points: 3, asked: 'eyes', epic: 2, sprint: true, passed: ['checked', 'read', 'merged'] }),
       ticket(11, 'Pay with a card', 'ready', { points: 8, epic: 2 }),
@@ -322,9 +322,9 @@ test('the sprint: what it has kept of its promise, what the last ones brought, a
   await past.first().getByRole('button').click();
   await expect(sheet(page)).toContainText('The sprint from 08:00 to 12:00');
   await page.keyboard.press('Escape');
-  expect((await now.getByRole('button', { name: 'How long' }).boundingBox())!.height, 'as high as what points at it').toBe((page.viewportSize()!.width < 720) ? 44 : 34);
-  await now.getByRole('button', { name: 'How long' }).click();
-  await expect(sheet(page)).toContainText('How long is a sprint?');
+  expect((await now.getByRole('link', { name: 'How long' }).boundingBox())!.height, 'as high as what points at it').toBe((page.viewportSize()!.width < 720) ? 44 : 34);
+  await now.getByRole('link', { name: 'How long' }).click();
+  await expect(page.getByRole('combobox', { name: 'A sprint lasts' })).toBeFocused();
 });
 
 test('where no sprint runs the columns have every ticket, and it says why there is none', async ({ page }) => {
@@ -336,7 +336,7 @@ test('where no sprint runs the columns have every ticket, and it says why there 
   await expect(now.getByText('Sprints are off for this project.')).toBeVisible();
   await expect(now.getByTestId('ticket-card')).toHaveCount(12);
   await expect(now.getByRole('radio')).toHaveCount(0);
-  await expect(now.getByRole('button', { name: 'Switch on' })).toBeVisible();
+  await expect(now.getByRole('link', { name: 'Switch on' })).toBeVisible();
 });
 
 test('the pipeline says of each ticket on its way what is behind it, what goes on now, and what waits for the person', async ({ page }) => {
@@ -345,17 +345,18 @@ test('the pipeline says of each ticket on its way what is behind it, what goes o
   const way = page.getByTestId('pipeline'), of = (n: number) => way.locator(`li[data-ticket="${n}"] li`).evaluateAll((all) => all.map((e) => e.textContent!.replace(/\s+/g, ' ').trim()));
   await expect(way.locator('li[data-ticket]')).toHaveCount(4);
   expect(await way.locator('li[data-ticket]').evaluateAll((all) => all.map((e) => Number((e as HTMLElement).dataset.ticket)))).toEqual([7, 9, 8, 6]);
-  expect(await of(7)).toEqual(['Built: done', 'Checks: done', 'Second reader: done', 'Merged: done', 'Proven: waits for you']);
-  await expect.poll(() => of(9)).toEqual(['Built: now', 'Checks: runs', 'Second reader: not yet', 'Merged: not yet', 'Proven: not yet']);
-  expect(await of(8)).toEqual(['Built: done', 'Checks: failed', 'Second reader: now', 'Merged: not yet', 'Proven: not yet']);
-  expect((await of(6)).at(-1)).toBe('Proven: now');
-  await expect(way.locator('li[data-ticket="8"] [data-step]').nth(1), 'who sees the sign can read what it means').toHaveAttribute('title', 'Checks: failed');
+  const none = { safe: 'no security yet', tried: 'no test place yet', out: 'no release yet' };
+  expect(await of(7)).toEqual(['Built: done', 'Checks: done', none.safe, 'Second reader: done', 'Merged: done', none.tried, 'Proven: waits for you', none.out]);
+  expect(await of(9)).toEqual(['Built: now', 'Checks: runs', none.safe, 'Second reader: not yet', 'Merged: not yet', none.tried, 'Proven: not yet', none.out]);
+  expect(await of(8)).toEqual(['Built: done', 'Checks: failed', none.safe, 'Second reader: now', 'Merged: not yet', none.tried, 'Proven: not yet', none.out]);
+  expect((await of(6)).at(-2)).toBe('Proven: now');
+  await expect(way.locator('li[data-ticket="8"] [data-step="checked"] a'), 'who sees the sign can read what it means').toHaveAttribute('title', 'Checks: failed');
   await expect(way.getByTestId('checks')).toContainText('feat/times');
   // The checks say something else: the page follows.
   api.progress.bakery.checks.rounds[0] = { ...api.progress.bakery.checks.rounds[0], state: 'red', step: 'tests', first_error: 'expected 3, got 4' };
-  Object.assign(api.board.cards.find((c: any) => c.number === 9), { passed: ['checks_failed'] });
+  Object.assign(api.board.cards.find((c: any) => c.number === 9), { now: {}, passed: ['checks_failed'] });
   api.courseNews();
-  await expect.poll(() => of(9)).toEqual(['Built: now', 'Checks: failed', 'Second reader: not yet', 'Merged: not yet', 'Proven: not yet']);
+  await expect.poll(async () => (await of(9)).slice(0, 2)).toEqual(['Built: now', 'Checks: failed']);
   await expect(way.getByTestId('checks')).toContainText('expected 3, got 4');
   await way.getByRole('link', { name: /Order bread and choose a time/ }).click();
   await expect(sheet(page)).toContainText('Order bread and choose a time');
@@ -371,13 +372,13 @@ test('the person says the points, and the next ticket comes', async ({ page }) =
   api.sheets[12] = { text: 'A guest sees it **before** they come.' };
   await open(page, '#/board/estimate');
   const one = page.getByTestId('estimate');
-  await expect(content(page).getByText('2 tickets have no points yet. The next ones in the order come first.')).toBeVisible();
+  await expect(one.getByRole('region', { name: 'Waits for its points 2' })).toBeVisible();
   await expect(one.getByRole('heading', { name: 'Guests see which bread is sold out' })).toBeVisible();
   await expect(one).toContainText('A guest sees it before they come.');
   await one.getByRole('button', { name: '5 points' }).click();
   await expect(one.getByRole('heading', { name: 'What a guest reads when nothing is left' })).toBeFocused();
   expect(api.sized).toEqual([{ repo: REPO, number: 12, points: 5 }]);
-  await expect(content(page).getByText('One ticket has no points yet.')).toBeVisible();
+  await expect(one.getByRole('region', { name: 'Waits for its points 1' })).toBeVisible();
   await expect(tab(page, 'Estimate')).toHaveText(/Estimate\s*1/);
   api.boardError = 'GitHub does not answer.';
   await one.getByRole('button', { name: '2 points' }).click();
@@ -385,6 +386,62 @@ test('the person says the points, and the next ticket comes', async ({ page }) =
   api.boardError = '';
   await one.getByRole('button', { name: '2 points' }).click();
   await expect(content(page).getByText('Every open ticket has its points')).toBeVisible();
+});
+
+const deal = (...cards: [string, string, string][]) => cards.map(([question, card, because]) => ({ question, card, because, model: 'Some Model', round: 1 }));
+/** One that the agents could not say, and one that they have said, with the same size. */
+function plays() {
+  bakery();
+  api.sheets[12] = { text: 'A guest sees it.', poker: { at: at(9), points: 0, cards: deal(['count', '3', 'One list.'], ['compare', '?', 'Nobody says how many breads there are.']), missing: ['Say how many breads there are.'] } };
+  Object.assign(api.board.cards.find((c: any) => c.number === 11), { dealt: true });
+  api.sheets[11] = { poker: { at: at(9), points: 8, cards: deal(['count', '5', 'A form and its answer.'], ['compare', '8', 'It is like the page of the bakery.']) } };
+}
+const faces = (page: Page) => page.getByTestId('poker').locator('.cards b').evaluateAll((all) => all.map((e) => e.textContent!.trim()));
+
+for (const width of [1440, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`the cards of the agents lie face down until the person has chosen one (${width}, ${theme})`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 844 });
+      plays();
+      await open(page, '?project=bakery#/board/estimate/11', { theme });
+      const poker = page.getByTestId('poker'), button = (name: string) => poker.getByRole('button', { name, exact: true });
+      await expect.poll(() => faces(page)).toEqual(['A card, face down', 'A card, face down', '']);
+      for (const tells of ['A form and its answer.', 'The higher one counts', '8 points']) await expect(poker).not.toContainText(tells);
+      await page.screenshot({ path: info.outputPath(`estimate-down-${width}-${theme}.png`), fullPage: true });
+      await button('3 points').click();
+      expect(await faces(page)).toEqual(['5', '8', '3']);
+      expect(api.sized, 'nothing counts before the person says so').toEqual([]);
+      await expect(poker).toContainText('A form and its answer.');
+      await expect(button('Agree on 8')).toBeFocused();
+      expect(await paleTexts(page, '[data-testid=estimate]')).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: info.outputPath(`estimate-up-${width}-${theme}.png`), fullPage: true });
+      await button('Once more').click();
+      await expect.poll(() => faces(page)).toEqual(['A card, face down', 'A card, face down', '']);
+      await button('5 points').click();
+      await button('Take my 5').click(); // one tap more than before
+      await expect.poll(() => api.sized).toEqual([{ repo: REPO, number: 11, points: 5 }]);
+      await expect(page.getByTestId('estimate').getByRole('region', { name: /^Sized by agents/ })).toHaveCount(0);
+    });
+  }
+}
+
+test('who does not play turns the cards over, and says it where no agent could, with the keyboard alone', async ({ page }) => {
+  plays();
+  await open(page, '?project=bakery#/board/estimate');
+  const poker = page.getByTestId('poker');
+  await expect.poll(() => faces(page)).toEqual(['A card, face down', 'A card, face down', '']);
+  await expect(poker).not.toContainText('Say how many breads there are.');
+  await poker.getByRole('button', { name: '8 points' }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  expect(await faces(page)).toEqual(['3', '?', '']);
+  await expect(poker).toContainText('What is missing before it can be sized: Say how many breads there are.');
+  await expect(poker.getByRole('button')).toHaveText(['1', '2', '3', '5', '8']);
+  await expect(poker.getByRole('button', { name: '1 point', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => api.sized).toEqual([{ repo: REPO, number: 12, points: 2 }]);
 });
 
 test('a ticket to estimate has an address', async ({ page }) => {
@@ -447,7 +504,7 @@ test('no line: the board that was there stays', async ({ page, context }) => {
   await ordersBy(page, 'By epic');
   await expect(epic(page, 'Pay and tell')).toBeVisible();
   await tab(page, 'Estimate').click();
-  await expect(content(page).getByText('2 tickets have no points yet.')).toBeVisible();
+  await expect(content(page).getByRole('heading', { name: 'Waits for its points 2' })).toBeVisible();
   await context.setOffline(false);
 });
 
@@ -487,7 +544,7 @@ test('who only looks at a project reads all of it, and is offered nothing that i
   await expect(page.locator('#content [draggable=true]')).toHaveCount(0);
   await none('How long');
   await page.goto(`${api.url}/app/?project=bakery#/board/estimate`);
-  await expect(page.getByTestId('poker')).toContainText('You look at this project. How big a ticket is say those who work in it.');
+  await expect(page.getByTestId('estimate')).toContainText('You look at this project. How big a ticket is say those who work in it.');
   await expect(page.getByTestId('poker').getByRole('button')).toHaveCount(0);
 });
 

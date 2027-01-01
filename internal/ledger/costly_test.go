@@ -67,8 +67,10 @@ func TestATicketThatUsesFarMoreThanUsual(t *testing.T) {
 	} {
 		events := append(costsOf(is.proven...), is.more...)
 		var steps []int
-		for _, one := range CostlyOnes(events, Tickets(events), 100) {
-			steps = append(steps, one.Steps...)
+		for _, one := range CostlyOnes(events, Tickets(events), usualDear, 100) {
+			for _, step := range one.Steps {
+				steps = append(steps, step.Times)
+			}
 		}
 		if !slices.Equal(steps, is.steps) {
 			t.Errorf("%s: the steps %v, and not %v", name, steps, is.steps)
@@ -76,9 +78,37 @@ func TestATicketThatUsesFarMoreThanUsual(t *testing.T) {
 	}
 }
 
+// Whoever has heard of a ticket does not hear of it again when a person sets another number.
+func TestAnotherNumberTellsNobodyTwice(t *testing.T) {
+	noted := costlyNoted(100, 4)
+	noted.Data.To = ToLead
+	for name, is := range map[string]struct {
+		noted Event
+		steps []Dear
+		want  []string
+	}{
+		"from before, and later now": {costlyNoted(100, 3), []Dear{{ToLead, 6}, {ToPerson, 20}}, nil},
+		"later now":                  {noted, []Dear{{ToLead, 6}, {ToPerson, 20}}, nil},
+		"earlier now":                {noted, []Dear{{ToLead, 2}, {ToPerson, 5}}, []string{ToPerson}},
+	} {
+		events := append(costsOf(100, 100, 100, 100, 100), usesAt(Build, 900, 0), is.noted)
+		var who []string
+		for _, one := range CostlyOnes(events, Tickets(events), is.steps, 100) {
+			for _, step := range one.Steps {
+				who = append(who, step.To)
+			}
+		}
+		if !slices.Equal(who, is.want) {
+			t.Errorf("%s: %v hear of it, and not %v", name, who, is.want)
+		}
+	}
+}
+
+var usualDear = []Dear{{ToLead, 3}, {ToPerson, 5}}
+
 func TestWhatIsSaidOfACostlyTicket(t *testing.T) {
 	events := append(costsOf(100, 100, 100, 100, 100), usesAt(Build, 100, 40), usesAt(Rework, 260, 200))
-	all := CostlyOnes(events, Tickets(events), 1, 2, 100, 7)
+	all := CostlyOnes(events, Tickets(events), usualDear, 1, 2, 100, 7)
 	if len(all) != 1 {
 		t.Fatalf("%+v", all)
 	}

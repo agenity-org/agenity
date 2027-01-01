@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -172,7 +173,6 @@ const (
 )
 
 const (
-	keeps     = 30 * 24 * time.Hour // so long after its end
 	most      = 2000
 	mostLinks = 4000
 	// stillKnown is how long an answer counts for the same question. Later it can be another one:
@@ -184,6 +184,8 @@ const (
 type List struct {
 	in  persistence.InboxRepository // nil where there is no database: then it holds until the program ends
 	dir string                      // of this Agenity
+
+	Limits limits.Reads // of the work. It is set before anybody uses the list
 
 	mu    sync.Mutex
 	known bool
@@ -288,6 +290,9 @@ func (l *List) Add(i Item) {
 	l.addLocked(i)
 }
 
+// keeps is how long something lies here after its end.
+func (l *List) keeps() time.Duration { return l.Limits.Long("", limits.InboxKept) }
+
 func (l *List) addLocked(i Item) {
 	if i.Asked.IsZero() {
 		i.Asked = i.At
@@ -297,7 +302,7 @@ func (l *List) addLocked(i Item) {
 		if !o.Acts() { // nobody ends the others
 			at = o.At
 		}
-		return !at.IsZero() && i.Asked.Sub(at) > keeps
+		return !at.IsZero() && i.Asked.Sub(at) > l.keeps()
 	}
 	l.kept.Items = append(slices.DeleteFunc(l.kept.Items, old), i)
 	for over := len(l.kept.Items) - most; over > 0; over-- {
@@ -450,7 +455,7 @@ func (l *List) AnsweredFirst(message string, a First) {
 	if l.kept.Firsts == nil {
 		l.kept.Firsts = map[string]First{}
 	}
-	maps.DeleteFunc(l.kept.Firsts, func(_ string, o First) bool { return a.At.Sub(o.At) > keeps })
+	maps.DeleteFunc(l.kept.Firsts, func(_ string, o First) bool { return a.At.Sub(o.At) > l.keeps() })
 	l.kept.Firsts[message] = a
 	l.saveLocked()
 }
@@ -483,7 +488,7 @@ func (l *List) Went(agent string, is Step) {
 		l.kept.Steps = map[string]Step{}
 	}
 	for id, s := range l.kept.Steps {
-		if is.At.Sub(s.At) > keeps {
+		if is.At.Sub(s.At) > l.keeps() {
 			delete(l.kept.Steps, id)
 		}
 	}

@@ -69,7 +69,7 @@ func cents(usd float64) float64 { return math.Round(usd*100) / 100 }
 // Economy is that of everything a caller may see. With by it has only the subscriptions on which the work of that
 // order may run: an agent plans with no other one.
 func (r *Runtime) Economy(reach Reach, by *Order) Economy {
-	e := Economy{Now: time.Now().UTC().Truncate(time.Second), Subscriptions: []SubscriptionLeft{}, Agents: []AgentCost{}, Sources: r.today.all()}
+	e := Economy{Now: time.Now().UTC().Truncate(time.Second), Subscriptions: []SubscriptionLeft{}, Agents: []AgentCost{}, Sources: r.today.all(r.perDay)}
 	all, handsOver := r.Subscriptions()
 	e.HandsOver = handsOver
 	carried := r.Carried()

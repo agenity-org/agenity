@@ -1,7 +1,7 @@
 <!--
   Sprints: what the sprint that runs promises and has kept, and what the last ones brought (docs/adr/0035, 20 to 26). A
   sprint is a stretch of the clock and nothing waits for it, so there is nothing here that a person has to do. How long
-  one lasts, or that there are none, they choose behind the button.
+  one lasts, or that there are none, is a limit (docs/adr/0080), and what was measured here about it is said below.
 
     course     lib/course.js
     team
@@ -15,8 +15,8 @@
   import Button from '../../parts/Button.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
-  import SprintChoice from './SprintChoice.svelte';
   import SprintSheet from './SprintSheet.svelte';
+  import { to } from '../../lib/here.svelte.js';
   import { ended, runs } from '../../lib/sprints.js';
   import { w as words } from '../../words/index.js';
 
@@ -30,14 +30,14 @@
   const title = (n) => course.byNumber.get(n)?.title || `Ticket ${n}`;
   const mine = $derived(one ? [...one.promised].sort((a, b) => (b === one.goal) - (a === one.goal)) : []); // the goal first
 
-  let all = $state(false), many = $state(false), read = $state.raw(null), chooses = $state(false);
+  let all = $state(false), many = $state(false), read = $state.raw(null);
   const bars = $derived((many ? over : over.slice(0, FEW)).map((s) => ({
     id: s.from, name: w.span(s, Date.now()), value: s.proven, says: w.brought(s, unit), more: w.result(s, unit), parts: w.kinds.map(([kind]) => [kind, s[kind]]), onclick: () => (read = s),
   })));
 </script>
 
 <section aria-labelledby="q-sprint" data-testid="q-sprint">
-  <div class="line"><h3 id="q-sprint">{w.title}</h3>{#if !at}<Button onclick={() => (chooses = true)} data-leads>{is.off ? w.switchOn : w.choose}</Button>{/if}</div>
+  <div class="line"><h3 id="q-sprint">{w.title}</h3>{#if !at}<Button href={to('rules', 'limits', 'sprint-hours', { project: team })} data-leads>{is.off ? w.switchOn : w.choose}</Button>{/if}</div>
   {#if one}
     <p>{one.promise ? w.running(one, unit) : w.first(one, unit)} {w.nothingWaits}</p>
     {#if mine.length}
@@ -54,13 +54,14 @@
   {/if}
   {#if over.length}
     <h4>{w.past}</h4>
+    {#if course.onceSince > over.at(-1).from}<p>{words.once.since(course.onceSince)}</p>{/if}
     <Bars label={w.past} {bars} kinds={w.kinds} />
     {#if !many && over.length > FEW}<Button onclick={() => (many = true)} data-leads>{w.more(over.length)}</Button>{/if}
   {/if}
+  {#if !at}<p class="next">{is.fits ? w.fits(is.fits) : w.notMeasured}</p>{/if}
 </section>
 
 {#if read}<SprintSheet sprint={read} {course} {unit} {title} onticket={(n) => { read = null; onticket(n); }} onclose={() => (read = null)} />{/if}
-{#if chooses}<SprintChoice {team} {is} onclose={() => (chooses = false)} />{/if}
 
 <style>
   section { padding: var(--s5) 0; border-top: 1px solid var(--line); }

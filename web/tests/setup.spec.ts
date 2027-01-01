@@ -228,9 +228,9 @@ test('an installation that brings everything asks nothing, and the settings say 
   await expect(lead(page)).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
   await expect(lead(page).locator('.runs')).toContainText('Your lead is OpenCode with Big.');
-  for (const [at, name, what] of [['My subscriptions', 'Connected subscriptions', 'Our models'], ['Git accounts', '', 'Our Gitea'], ['Places', '', 'Our cluster']]) {
-    await tells(page, at);
-    const row = (name ? page.getByRole('list', { name }) : content(page)).getByRole('listitem').filter({ hasText: what });
+  for (const [at, name, what] of [['My subscriptions', 'Connected subscriptions', 'Our models'], ['Git accounts', '1 account', 'Our Gitea'], ['Places', '', 'Our cluster']]) {
+    await tells(page, at, 'gitea');
+    const row = (name ? page.getByRole('list', { name }) : at === 'Places' ? page.getByRole('region', { name: 'Agents' }) : content(page)).getByRole('listitem').filter({ hasText: what });
     await expect(row, at).toContainText('from your installation');
     await expect(row.getByRole('button', { name: /Remove/ }), at).toHaveCount(0);
   }
@@ -312,7 +312,7 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   api.gitServers = [COMPANY];
   api.providers = [ada, { ...ada, id: 'gitea-ada', kind: 'gitea', repo_url: COMPANY.address, display_name: 'ada at git.example.com', sign_in: true, ended: true }];
   await open(page, 'light');
-  await tells(page, 'Git accounts');
+  await tells(page, 'Git accounts', 'gitea');
   const row = page.getByTestId('setup-git').getByRole('listitem').filter({ hasText: 'ada at git.example.com' });
   await expect(row).toContainText('Sign-in ended');
   expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
@@ -322,25 +322,25 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   await expect(row).toBeVisible(); // the settings are open at the same place
   await expect(row).not.toContainText('Sign-in ended');
   await expect(page.getByTestId('setup-git').getByText('You signed in')).toBeInViewport();
-  await expect(page).toHaveURL(api.url + '/app/#/connectors');
-  await expect(page.getByTestId('setup-git').getByRole('button', { name: 'New token for ada at github.com' })).toBeVisible();
+  await expect(page).toHaveURL(api.url + '/app/#/connectors/gitea');
+  await expect(page.getByTestId('kind-code').getByRole('link', { name: /^GitHub/ }), 'the account at another server stands there').toContainText('ada at github.com');
 });
 
 test('the settings say why the built-in Git server does not run, and where what it had lies', async ({ page }, info) => {
   api.sessions = [agent('one')];
   await open(page, 'light');
-  await tells(page, 'Git accounts');
+  await tells(page, 'Git accounts', 'embedded');
   const row = page.getByTestId('setup-git').getByRole('listitem').filter({ hasText: 'The built-in Git server' });
   await expect(row).toBeVisible();
   await expect(row).not.toContainText('Does not run');
   api.builtinTrouble = 'The built-in Git server does not run: Gitea 28.5.0 does not start: the disk is full. What it had before, as Gitea 1.21 left it, lies in /home/ada/.local/state/chepherd/embedded-gitea-1.21.';
   await page.reload();
-  await tells(page, 'Git accounts');
+  await tells(page, 'Git accounts', 'embedded');
   await expect(row).toContainText('Does not run');
   await expect(row).toContainText(api.builtinTrouble);
   expect(await paleTexts(page, '[data-testid="setup-git"]')).toEqual([]);
   await page.setViewportSize({ width: 375, height: 700 }); // the folder is one long word
-  await row.scrollIntoViewIfNeeded();
+  await expect(() => row.scrollIntoViewIfNeeded()).toPass(); // the page is built again for its new width
   expect(await row.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('built-in-trouble.png') });
 });
@@ -798,13 +798,15 @@ test('the settings have the same parts, and the page of the lead follows them', 
   api.providers = [ada];
   await open(page);
   await expect(lead(page).locator('.project')).toContainText('A new project on ada at github.com.');
-  await tells(page, 'Git accounts');
+  await tells(page, 'Git accounts', 'gitlab');
   const git = page.getByTestId('setup-git');
-  await git.getByRole('button', { name: 'Add a Git account' }).click();
-  await connectGit(git, 'GitLab', 'good of bob');
+  await git.getByLabel('Token', { exact: true }).fill('good of bob'); // the page of one connector asks nothing that it knows
+  await git.getByRole('button', { name: 'Save + Connect' }).click();
+  await expect(git.getByRole('listitem').filter({ hasText: 'bob at gitlab.com' })).toBeVisible();
+  await tells(page, 'Git accounts');
   await git.getByRole('button', { name: 'Remove ada at github.com' }).click();
   await git.getByRole('button', { name: 'Yes, remove ada at github.com' }).click();
-  await expect(git.getByRole('listitem')).toHaveCount(1);
+  await expect(git.getByRole('listitem')).toHaveCount(0);
   await go(page, 'Home');
   await expect(lead(page).locator('.project')).toContainText('A new project on bob at gitlab.com.');
 });

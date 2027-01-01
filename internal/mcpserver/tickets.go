@@ -45,7 +45,7 @@ func ticketTools() []map[string]any {
 	text := map[string]any{"type": "string"}
 	column := map[string]any{"type": "string", "enum": columnIDs()}
 	return []map[string]any{
-		projectTool(), proveTool(), tryTool(), checksTool(), mergeTool(), stepTool(), sprintTool(), askTool(), proposeTool(), epicsTool(),
+		projectTool(), proveTool(), tryTool(), checksTool(), readTool(), mergeTool(), stepTool(), sprintTool(), askTool(), proposeTool(), proposeConnectorTool(), epicsTool(),
 		{"name": "agenity.tickets", "description": "The tickets (issues) of the repository that you work in, the newest first, with the column of the Board where each one is, its state (wishes: it does not say when it is proven or how big it is; ready; work; review: handed in; built: it is in, and nobody has seen it work; proven; parked) and the agent that has it (name@project for somebody of another Agenity). Args: state ('open'|'closed'|'all', default open), column, text (only those with this text in the title or the description), epic (only those of the epic of this name, '' for those that belong to none). " + fromOthers, "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -56,7 +56,7 @@ func ticketTools() []map[string]any {
 			"type": "object", "required": []string{"number"},
 			"properties": map[string]any{"number": map[string]any{"type": "integer"}},
 		}},
-		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one; the line “Needs: #3, #7” or “Needs: nothing” in it says what has to be there before the work can begin), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident, security or debt), epic (the name of the epic that it belongs to, '' for none; agenity.epics has them), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is, in story points. Leave them out: when a ticket says when it is proven, two others who do not see each other say it within minutes, and a comment has their reasons. Yours are taken only when nobody else can say it, or with why), why (with points: that the person has said so, or what is asked for now that was not before; it becomes a comment. That it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name. The answer says whether it begins with it by itself, in a new conversation that has the ticket on its first page, or needs a message with the number), go_on (a ticket stands still after three red checks in a row, and nothing that is pushed for it is checked: what is different now, in one sentence. It gives two more, and after them the person decides. Another agent for it does the same), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, 24 when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
+		{"name": "agenity.write_ticket", "description": "Make a ticket in the repository that you work in, or change one. A lead may do that with every ticket, all others only with one that they were given. Without number it makes a new one, and title is needed. Args: number, title, text (the description, it takes the place of the old one; the line “Needs: #3, #7” or “Needs: nothing” in it says what has to be there before the work can begin), proven_when (when it is proven, in one sentence: what somebody who did not build it does where people use it, and what they see then. Write it before the work begins; without it a ticket stays a wish), type (story, bug, task, chore, spike, test, document, review, pipeline, deployment, incident, security or debt), epic (the name of the epic that it belongs to, '' for none; agenity.epics has them), comment (adds one), column (in-progress when the work begins, uat when it is handed in), points (how big it is, in story points. Leave them out: when a ticket says when it is proven, two others who do not see each other say it within minutes, and a comment has their reasons. Yours are taken only when nobody else can say it, or with why), why (with points: that the person has said so, or what is asked for now that was not before; it becomes a comment. That it was more work than somebody thought is no reason), closed (false opens it again. A ticket is closed when it is proven, with agenity.prove), dropped (why nobody wants it any more: that closes it, and it counts nowhere), agent (gives the ticket to the agent of this name. The answer says whether it begins with it by itself, in a new conversation that has the ticket on its first page, or needs a message with the number), go_on (a ticket stands still after a few red checks in a row, and nothing that is pushed for it is checked: what is different now, in one sentence. It gives a few more, and after them the person decides. Another agent for it does the same), assignee (the name of a person at the Git server, '' for nobody), free (true lets the members of your project from other Agenities take the ticket, false takes that back), hours (from 1 to 336: so long may one of them who has the ticket say nothing before it is free again, as the project says when left out). Agenity adds a line with your name to each text. Everybody who sees the repository can read it, so write no key or password there, and nothing that a person has told you alone. An @ before a name calls the person of that name at the Git server, so write the names of agents without it.", "inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"number": map[string]any{"type": "integer"}, "title": text, "text": text, "comment": text, "why": text, "column": column,
@@ -269,7 +269,33 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 	var issue board.Issue
 	var notes []string
 	change := board.Change{Assignee: a.Assignee}
+	// Nothing new begins where too much was done again (docs/adr/0081). What has begun goes on, and the person may all of it.
+	begun := func(text string) *rpcErr {
+		if !w.agent || s.Rounds == nil || a.Agent == "" && a.Column != board.Columns[1].ID {
+			return nil
+		}
+		if a.Number > 0 && s.Scribe != nil {
+			if is, _, err := s.Scribe.Standing(ctx, repo, issue); err != nil {
+				return &rpcErr{Code: -32000, Message: err.Error()}
+			} else if is.Started {
+				return nil
+			}
+		}
+		no, hint := s.Rounds.MayBegin(repo, a.Number, text)
+		switch {
+		case no != "" && a.Number == 0:
+			return &rpcErr{Code: -32000, Message: no + " So it was not made. Make it without agent and without column, and it waits on the Board until then."}
+		case no != "":
+			return &rpcErr{Code: -32000, Message: no + " Nothing was changed."}
+		case hint != "":
+			notes = append(notes, hint)
+		}
+		return nil
+	}
 	if a.Number == 0 {
+		if no := begun(a.Title + "\n" + written); no != nil {
+			return nil, no
+		}
 		if issue, err = b.Create(ctx, a.Title, written); err == nil {
 			ticket.Number = issue.Number
 		}
@@ -302,6 +328,13 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		}
 		if a.Text != "" || a.Hours != 0 || a.ProvenWhen != nil {
 			change.Text = &written
+		}
+		says := issue.Text
+		if change.Text != nil {
+			says = written
+		}
+		if no := begun(cmp.Or(a.Title, issue.Title) + "\n" + says); no != nil {
+			return nil, no
 		}
 	}
 	if a.Points != nil && *a.Points != issue.Points && w.agent && a.Why == "" { // docs/adr/0035, point 13

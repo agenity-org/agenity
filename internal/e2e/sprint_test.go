@@ -61,7 +61,7 @@ func TestASprintBeginsByItself(t *testing.T) {
 	if len(again.All) != 1 || !again.All[0].From.Equal(first.All[0].From) || !again.All[0].Until.Equal(first.All[0].Until) {
 		t.Errorf("after another start it is %+v, and it was %+v", again, first)
 	}
-	s.does(http.MethodPost, "/teams/shop/flow", `{"off":true}`, nil)
+	s.does(http.MethodPut, "/rules/limits", `{"project":"shop","limit":"sprint-hours","value":0,"zone":"UTC"}`, nil)
 	comes("the end", func(s sprints) bool { return s.Off && len(s.All) == 1 && s.All[0].Over })
 	if is := onBoard(); is != nil {
 		t.Errorf("they are off, and the board has %+v", is)

@@ -33,6 +33,7 @@ type key struct {
 	token, account string
 	user           string // its name at the server, where it is known
 	short          bool   // it is a login of an App, for this repository
+	login          string // as the server calls the account, where that was asked
 }
 
 // server is where the API of a repository answers, and the accounts to ask with, that of
@@ -56,6 +57,19 @@ type server struct {
 }
 
 const whereAccounts = "under Connectors"
+
+// reviews says how a server of this form is asked for what persons have said about a pull request: size is how many it gives at once, 0 where that
+// can be fewer than it was asked for, and counts whether the word of its author counts there. counts is nil where a server does not say for which
+// commit somebody has agreed. https://docs.github.com/en/rest/pulls/reviews, https://gitea.com/swagger.v1.json, PullReview
+func (s server) reviews() (size int, many string, counts func(hubReview) bool) {
+	switch s.kind {
+	case discovery.KindGitHub:
+		return 100, "per_page=100", func(v hubReview) bool { return slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, v.Place) }
+	case discovery.KindGitea:
+		return 0, "limit=50", func(v hubReview) bool { return v.Official }
+	}
+	return 0, "", nil
+}
 
 // known are the servers whose kind their address tells. A repository there can be public,
 // so it may be seen without an account.
@@ -96,7 +110,7 @@ func notRead(err error) error {
 }
 
 func keyOf(a *runtime.GitProvider) key {
-	k := key{a.Token, cmp.Or(a.CommitName, a.DisplayName), a.User, a.Short != nil}
+	k := key{a.Token, cmp.Or(a.CommitName, a.DisplayName), a.User, a.Short != nil, a.Login}
 	if a.User != "" && discovery.Kind(a.Kind) == discovery.KindGitea {
 		k.token = a.User + ":" + a.Token
 	}

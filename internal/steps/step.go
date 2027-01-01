@@ -41,11 +41,28 @@ type Step struct {
 	Undoes string `json:"undoes,omitempty"` // the name of the step whose work it takes back
 	Back   string `json:"back,omitempty"`   // how one gets back, where no step does it
 
-	Never    bool       `json:"never,omitempty"` // no agent may ask for it
+	Never    bool       `json:"never,omitempty"`  // no agent may ask for it
+	Starts   string     `json:"starts,omitempty"` // which agents may, see ByRules
 	Standing []Standing `json:"standing,omitempty"`
 
 	Accepted *Accepted `json:"accepted,omitempty"`
 	Proposed *Proposed `json:"proposed,omitempty"` // by an agent. Nobody has accepted it, and it runs nothing
+}
+
+// Which agents may ask for a step, in Step.Starts. ByPerson is Never, as a person says it on the page.
+const (
+	ByRules  = ""      // whoever puts things live in the project, see docs/adr/0075
+	ByLead   = "lead"  // whoever leads
+	ByEvery  = "every" // every agent of the project
+	ByPerson = "person"
+)
+
+// StartsNow is which of the four it is.
+func (s Step) StartsNow() string {
+	if s.Never {
+		return ByPerson
+	}
+	return s.Starts
 }
 
 // Program is what runs, for bash.
@@ -135,7 +152,7 @@ type Proposed struct {
 
 // Sum is of all that decides what happens. What was allowed for one sum is not for another one.
 func (s Step) Sum() string {
-	s.Never, s.Standing, s.Accepted, s.Proposed = false, nil, nil, nil
+	s.Never, s.Starts, s.Standing, s.Accepted, s.Proposed = false, "", nil, nil, nil
 	s.Program.Commit = "" // the same text is the same program
 	text, _ := json.Marshal(s)
 	sum := sha256.Sum256(text)

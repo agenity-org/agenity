@@ -658,37 +658,6 @@ test.describe('a lead decides', () => {
     await page.screenshot({ path: info.outputPath('until.png') });
   });
 
-  test('who wants to be asked first says so in the settings', async ({ page }, info) => {
-    await open(page, 'light');
-    await tells(page, 'All agents');
-    const box = page.getByLabel('Ask me before bigger work');
-    await expect(box).not.toBeChecked();
-    await page.screenshot({ path: info.outputPath('asks.png') });
-    await box.check();
-    await expect(page.getByText('Saved. A lead asks you before its next plan.')).toBeVisible();
-    expect(api.chosen).toMatchObject({ ask_first: true });
-    await page.reload();
-    await tells(page, 'All agents');
-    await expect(box).toBeChecked();
-    await box.uncheck();
-    await expect(page.getByText('Saved. The next plan of a lead holds at once.')).toBeVisible();
-    expect(api.chosen).toMatchObject({ ask_first: false });
-  });
-
-  test('the person sets how many helpers one lead may have', async ({ page }) => {
-    await open(page, 'light');
-    await tells(page, 'All agents');
-    const most = page.getByLabel('Helpers of one lead at the same time, at most');
-    await expect(most).toHaveValue('5');
-    await most.fill('60');
-    await most.blur();
-    await expect(page.getByText('Between 1 and 50 helpers can work at the same time.')).toBeVisible();
-    await most.fill('12');
-    await most.blur();
-    await expect(page.getByText('Saved. It holds from the next start of a helper on.')).toBeVisible();
-    expect(api.chosen).toMatchObject({ together: 12 });
-  });
-
   test('an agent that has used its money goes on with more', async ({ page }) => {
     api.sessions = [agent('lead', { spent: { usd: 0.1 }, spent_below: { usd: 2 }, stat_sheet: { token_budget_usd: 2 } }), agent('other', { spent: { usd: 1 }, stat_sheet: { token_budget_usd: 2 } })];
     await open(page, 'light');

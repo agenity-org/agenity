@@ -1,0 +1,31 @@
+version: agenity.org/v1
+kind: connector
+id: qwen
+name: Qwen
+about: "The models of Alibaba: their own sign-in, or models that cost per use."
+page: https://qwen.ai
+picture: sign.svg
+gives:
+  - kind: models
+    id: dashscope
+    name: Alibaba DashScope (Qwen)
+    account: dashscope-api
+    form: openai-chat
+    address: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+    env: DASHSCOPE_API_KEY
+    models: [{id: qwen3-coder-plus, name: Qwen3 Coder Plus}, {id: qwen3-coder, name: Qwen3 Coder}]
+  - kind: models
+    id: qwen-login
+    name: Qwen sign-in
+    account: qwen-oauth
+    login: qwen
+    form: program
+    models: [{id: qwen3-coder-plus, name: Qwen3 Coder Plus}, {id: qwen3-coder, name: Qwen3 Coder}]
+asks:
+  - id: dashscope-api
+    name: Alibaba DashScope (Qwen)
+    get_key: https://dashscope.console.aliyun.com
+  - id: qwen-oauth
+    name: Qwen sign-in
+    with: program
+    get_key: https://chat.qwen.ai

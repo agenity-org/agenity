@@ -57,7 +57,7 @@ func setupServer(t *testing.T, entries string) (s *Server, state string) {
 type theVault struct{ *vault.Vault }
 
 func (v theVault) ListByProvider(provider string) (all []runtime.VaultCredMeta) {
-	for _, c := range v.Vault.ListByProvider(provider) {
+	for _, c := range v.ForUse(provider) {
 		all = append(all, runtime.VaultCredMeta{ID: c.ID, Provider: c.Provider, Label: c.Label, EnvVar: c.EnvVar})
 	}
 	return all

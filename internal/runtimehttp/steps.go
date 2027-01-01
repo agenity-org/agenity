@@ -103,11 +103,12 @@ func (s *Server) stepsOf(w http.ResponseWriter, r *http.Request) {
 	if s.MountedKeys != nil && first { // the installation is theirs
 		mounted = s.MountedKeys()
 	}
-	is, clusters := s.Steps.Show(r.Context(), repo), map[string]string{}
+	is, clusters, sums := s.Steps.Show(r.Context(), repo), map[string]string{}, map[string]string{}
 	for i, one := range is.Runs {
 		is.Runs[i] = toldTo(s.who(r.Context()), one)
 	}
 	for _, step := range is.Steps {
+		sums[step.Name] = step.Sum()
 		if step.At != "" && s.Clusters != nil {
 			clusters[step.At] = ClusterCalled(s.Clusters.Buildings, step.At)
 		}
@@ -121,7 +122,8 @@ func (s *Server) stepsOf(w http.ResponseWriter, r *http.Request) {
 		Tools     []string          `json:"tools"`
 		Templates []steps.Template  `json:"templates"`
 		Clusters  map[string]string `json:"clusters,omitempty"` // what those are called in which a step runs
-	}{is, s.who(r.Context()), keys, mounted, first, steps.Tools, steps.Templates(repo), clusters})
+		Sums      map[string]string `json:"sums"`               // of each step as it is shown here: a yes from now on is for that one
+	}{is, s.who(r.Context()), keys, mounted, first, steps.Tools, steps.Templates(repo), clusters, sums})
 }
 
 // stepAccept answers POST /api/v1/steps. Whoever sends it has read the program, and says yes to each run from then on.
@@ -179,13 +181,15 @@ func (s *Server) stepDrop(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) stepAllow(w http.ResponseWriter, r *http.Request) {
 	var a struct {
-		Repo, Name string
-		Never      bool
+		Repo, Name   string
+		Never, Known bool
 	}
 	if !s.hasSteps(w) || !readStep(w, r, &a) || !s.myStep(w, r, a.Repo, a.Name) {
 		return
 	}
-	s.stepDid(w, s.Steps.Allow(a.Repo, a.Name, a.Never))
+	if step, is := s.Steps.One(a.Repo, a.Name); !is || a.Never || s.lets(w, step, step.Starts, a.Known) {
+		s.stepDid(w, s.Steps.Allow(a.Repo, a.Name, a.Never))
+	}
 }
 
 func (s *Server) stepDid(w http.ResponseWriter, err error) {

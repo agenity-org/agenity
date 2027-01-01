@@ -195,7 +195,7 @@ func TestWhatIsNotedIsTheirsWhoSaidIt(t *testing.T) {
 			as("one of ann", "", "garlic")
 
 			// Somebody who is out: no agent goes by what they have said, and it is there when they come back.
-			answer(t, h.person, h.ada(), "DELETE", "/api/v1/people/"+h.graceID, "", 200, nil)
+			answer(t, h.person, h.ada(), "DELETE", "/api/v1/people/"+h.graceID, `{"owners":{"bakery":"`+h.adaID()+`"}}`, 200, nil) // she alone owns the bakery
 			if _, err := h.rt.WorksFor(h.caller("cat")); err == nil {
 				t.Error("an agent goes on with what somebody wanted who is out")
 			}

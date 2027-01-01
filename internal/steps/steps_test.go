@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 const (
@@ -491,6 +493,97 @@ func TestAYesFromNowOn(t *testing.T) {
 	}
 	if is, _ := b.s.One(shop, "publish"); len(is.Standing) != 0 {
 		t.Error("it was not taken back")
+	}
+}
+
+// A person says on the page which agents may ask for a step, and whether anybody is asked before it runs.
+func TestWhoMayAskForAStep(t *testing.T) {
+	b := newTable(t)
+	b.accept(publish())
+	starts := func(who string) {
+		t.Helper()
+		if err := b.s.Starts(shop, "publish", who); err != nil {
+			t.Fatal(err)
+		}
+		if is, _ := b.s.One(shop, "publish"); is.StartsNow() != who {
+			t.Errorf("%q is set, and it is %q", who, is.StartsNow())
+		}
+	}
+	if is, _ := b.s.One(shop, "publish"); is.StartsNow() != ByRules {
+		t.Errorf("a step of before says %q", is.StartsNow())
+	}
+	first := b.ask(wish("1.0.0", "test"))
+	starts(ByEvery)
+	if is, _ := b.s.RunOf(first.ID); is.State != Asked {
+		t.Errorf("more may ask now, and the question is %s", is.State)
+	}
+	starts(ByLead)
+	if is, _ := b.s.RunOf(first.ID); is.State.Open() || !strings.Contains(is.Words, "who may ask for this step") {
+		t.Errorf("fewer may ask now, and the question is %s: %s", is.State, is.Words)
+	}
+	if err := b.s.Starts(shop, "publish", "anybody"); err == nil {
+		t.Error("nobody knows who that is, and it is kept")
+	}
+	if is := b.accept(publish()); is.Starts != ByLead {
+		t.Errorf("who reads a step once more has not said who asks for it, and now it is %q", is.Starts)
+	}
+	starts(ByPerson)
+	if _, err := b.s.Ask(t.Context(), wish("1.0.0", "test")); err == nil {
+		t.Error("only the person starts it, and an agent can ask for it")
+	}
+	if err := b.s.Starts(shop, "gone", ByLead); err == nil {
+		t.Error("there is no such step")
+	}
+	is := publish()
+	is.Starts = "anybody"
+	sum := is.Sum()
+	if is.Starts = ByRules; is.Sum() != sum {
+		t.Error("who asks for a step is no part of what somebody has read")
+	}
+}
+
+// Nobody is asked from now on: for the step as the person has read it, for what they chose, and within the limits.
+func TestAYesFromNowOnWithoutAQuestion(t *testing.T) {
+	b := newTable(t)
+	sum, day := b.accept(publish()).Sum(), Limits{ADay: 2, Zone: "UTC"}
+	test := map[string]string{"TARGET": "test"}
+	for name, no := range map[string]error{
+		"another step":          b.s.Stands(shop, "publish", "x", "ada", test, day),
+		"somebody else":         b.s.Stands(shop, "publish", sum, "bob", test, day),
+		"no choice":             b.s.Stands(shop, "publish", sum, "ada", nil, day),
+		"a choice of nobody":    b.s.Stands(shop, "publish", sum, "ada", map[string]string{"TARGET": "moon"}, day),
+		"more than it can take": b.s.Stands(shop, "publish", sum, "ada", test, Limits{ADay: 1000, Zone: "UTC"}),
+		"a step of nobody":      b.s.Stands(shop, "gone", sum, "ada", test, day),
+	} {
+		if no == nil {
+			t.Errorf("%s: it is a yes", name)
+		}
+	}
+	if r := b.ask(wish("1.0.0", "test")); r.State != Asked {
+		t.Fatalf("nobody has said yes, and it is %s", r.State)
+	} else if err := b.s.Stop(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.Stands(shop, "publish", sum, "ada", test, day); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := b.s.One(shop, "publish"); len(is.Standing) != 1 || is.Standing[0].ADay != 2 || is.Standing[0].Person != "ada" {
+		t.Fatalf("%+v", is.Standing)
+	}
+	defer b.work()()
+	if r := b.ask(wish("1.0.1", "test")); r.Yes == nil || !r.Yes.Itself {
+		t.Errorf("it stands, and somebody is asked: %+v", r)
+	} else {
+		b.until(r.ID, Done)
+	}
+	if r := b.ask(wish("1.0.1", "live")); r.State != Asked {
+		t.Errorf("the yes was for test, and for live it is %s", r.State)
+	}
+	if err := b.s.Starts(shop, "publish", ByPerson); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.Stands(shop, "publish", sum, "ada", test, day); err == nil {
+		t.Error("no agent asks for it, and it is a yes")
 	}
 }
 
@@ -1100,7 +1193,7 @@ func TestAnOldQuestionEnds(t *testing.T) {
 	}
 	b.yes(again, nil)
 
-	b.later(asksFor - 3*time.Hour)
+	b.later(limits.Reads(nil).Long("", limits.StepWaits) - 3*time.Hour)
 	b.s.tidies()
 	if r, _ := b.s.RunOf(elsewhere.ID); r.State != Asked {
 		t.Errorf("before three days it is %s", r.State)

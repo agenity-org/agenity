@@ -142,14 +142,14 @@ func TestWhereAnAgentOnAPlanStarts(t *testing.T) {
 	if got := starts(SpawnSpec{}); got != "one" {
 		t.Errorf("a person starts it all the same, on %s", got)
 	}
-	if err := h.r.TakesPlan("glm-plan", " key of one\n"); err != nil {
+	if err := h.r.TakesPlan("glm-plan", " key of one\n", nil); err != nil {
 		t.Error(err)
 	}
-	if err := h.r.TakesPlan("glm-plan", "another"); err == nil || strings.Contains(err.Error(), "another") {
+	if err := h.r.TakesPlan("glm-plan", "another", nil); err == nil || strings.Contains(err.Error(), "another") {
 		t.Errorf("a wrong key: %v", err)
 	}
 	m.fails = errors.New("no answer")
-	if err := h.r.TakesPlan("glm-plan", "another"); err != nil {
+	if err := h.r.TakesPlan("glm-plan", "another", nil); err != nil {
 		t.Errorf("a maker that does not answer: %v", err)
 	}
 }
@@ -222,7 +222,7 @@ func TestWhichModelGoesOn(t *testing.T) {
 		{"a helper: there is only that", []register.Model{{ID: "a", Leads: true}}, false, false, "a"},
 		{"no model", nil, false, false, ""},
 	} {
-		got := ableOn(register.Program{ID: "p", AnySource: true}, register.Provider{ID: "s", Models: c.models}, c.lead, c.told)
+		got := ableOn(register.Program{ID: "p", AnySource: true}, register.Provider{ID: "s", Models: c.models}, c.lead, c.told, (&Runtime{}).leadsFrom())
 		if want := (worker{"p", "s/" + c.want}); c.want == "" && got != (worker{}) || c.want != "" && got != want {
 			t.Errorf("%s: %+v", c.name, got)
 		}

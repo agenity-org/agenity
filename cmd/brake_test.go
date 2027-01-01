@@ -108,18 +108,60 @@ func TestATicketThatGoesRoundInCirclesLiesBeforeThePerson(t *testing.T) {
 	}
 }
 
-func costs(used int64, steps ...int) ledger.Costly {
-	return ledger.Costly{Number: 9, Points: 3, Who: "ben", Used: used, Usual: 1_000_000, Repairing: 1_200_000, Again: 850_400, Steps: steps}
+// A place where nothing new begins lies before the person, who can let it go on.
+func TestAPlaceWhereNothingNewBeginsLiesBeforeThePerson(t *testing.T) {
+	b := newBrakeBench(t)
+	var opened []string
+	b.rt.WhenSaid("anew", b.desk.saidOfPlace(func(repo, place, why string) error {
+		opened = append(opened, repo+" "+place+": "+why)
+		return b.err
+	}))
+	is := delivery.Shut{Repo: brakeRepo, Place: "internal/door", Anew: 9, Share: 48, By: []int{2, 3}, Lead: "lead"}
+	b.desk.Shuts(is)
+	b.desk.Shuts(is) // after a crash
+	all := b.open()
+	if len(all) != 1 || all[0].Kind != foryou.Approval || all[0].Ticket != 9 || all[0].Repo != brakeRepo || !slices.Equal(all[0].Choices, []string{beginThere, anewFirst}) {
+		t.Fatalf("%+v", all)
+	}
+	b.in(all[0].Title+all[0].Text+fmt.Sprint(all[0].Facts), "Nothing new begins at internal/door", "48 of 100 tokens", "Ticket #9 builds it anew", "#2, #3")
+	b.says(beginThere, "I know why")
+	if !slices.Equal(opened, []string{brakeRepo + " internal/door: the person lets it go on (“I know why”)"}) || len(b.told) != 0 {
+		t.Fatalf("%q, %q", opened, b.told)
+	}
+	shuts := func() { // once more, with another ticket
+		is.Anew++
+		b.desk.Shuts(is)
+	}
+	shuts()
+	b.says(anewFirst, "")
+	shuts()
+	b.says(anewFirst, "and without the old lock")
+	if len(opened) != 1 || len(b.told) != 1 {
+		t.Fatalf("%q, %q", opened, b.told)
+	}
+	b.in(b.told[0], "lead: The person wants internal/door built anew", "ticket #11: and without the old lock")
+	shuts()
+	b.err = delivery.ErrOpen // it was proven a moment before
+	b.says(beginThere, "")
+	shuts()
+	b.desk.Opens(brakeRepo, "internal/door", "Ticket #9 is proven.")
+	if len(b.open()) != 0 {
+		t.Error("it still lies there")
+	}
+}
+
+func costs(used int64, who string) ledger.Costly {
+	return ledger.Costly{Number: 9, Points: 3, Who: "ben", Used: used, Usual: 1_000_000, Repairing: 1_200_000, Again: 850_400, Steps: []ledger.Dear{{To: who}}}
 }
 
 func TestATicketThatUsesFarMoreThanUsual(t *testing.T) {
 	b := newBrakeBench(t)
-	b.desk.costly(brakeRepo, costs(3_100_000, ledger.TimesLead))
+	b.desk.costly(brakeRepo, costs(3_100_000, ledger.ToLead))
 	if len(b.told) != 1 || len(b.open()) != 0 {
 		t.Fatalf("%q, %+v", b.told, b.open())
 	}
 	b.in(b.told[0], "ben: Ticket #9 has used 3.1 million tokens, 3.1 times as many as a proven ticket of 3 points", "(1 million)", "1.2 million of that", "850 thousand were read again", "Nothing was stopped", "Cut it smaller", "another agent", "Let it go on")
-	b.desk.costly(brakeRepo, costs(5_000_000, ledger.TimesPerson))
+	b.desk.costly(brakeRepo, costs(5_000_000, ledger.ToPerson))
 	if len(b.told) != 1 {
 		t.Errorf("the lead hears it twice: %q", b.told)
 	}

@@ -1,5 +1,5 @@
 // Package auth implements OAuth2 PKCE token validation for the chepherd-rc
-// relay. Tokens are issued by identity-svc (Keycloak / OpenOva identity)
+// relay. Tokens are issued by identity-svc (such as Keycloak)
 // and presented as Bearer in the Authorization header. This package's
 // Middleware verifies tokens on every protected endpoint.
 //
@@ -98,7 +98,7 @@ func WithClaims(ctx context.Context, c *Claims) context.Context {
 // for the lifetime configured by RefreshInterval.
 type Verifier struct {
 	// JWKSEndpoint is the identity-svc URL exposing the public keyset
-	// (typical: https://identity.openova.io/realms/openova/protocol/openid-connect/certs).
+	// (typical: https://identity.example.com/realms/ours/protocol/openid-connect/certs).
 	JWKSEndpoint string
 
 	// ExpectedIssuer rejects tokens not signed by this iss.

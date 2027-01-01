@@ -329,6 +329,7 @@ func (s *Server) listsArtifacts(w http.ResponseWriter, r *http.Request) {
 		q.Teams = []string{team}
 	}
 	level := artifacts.Level(asks.Get("level"))
+	q.Here = q.Title == ""               // a search also finds what was put away
 	if level == artifacts.Organization { // what a project gave to everybody stays in its own list too
 		q.Level, q.Teams = string(level), nil
 	}

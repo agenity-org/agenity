@@ -1,0 +1,27 @@
+version: agenity.org/v1
+kind: connector
+id: zai
+name: Z.AI
+about: The maker of GLM, by a subscription with a key.
+page: https://z.ai
+picture: sign.svg
+gives:
+  # Plans: a subscription with a key of its own. Read on the makers' pages on 29 December 2026,
+  # and not measured here yet. The strongest model stands first.
+  - kind: models
+    id: glm-plan
+    name: GLM Coding Plan
+    about: The subscription of Z.AI. Its key works only for the plan, and your agents use it with OpenCode, which Z.AI names as a tool for it.
+    account: glm-plan
+    form: openai-chat
+    address: https://api.z.ai/api/coding/paas/v4
+    env: ZAI_API_KEY
+    plan: {ask: "https://api.z.ai/api/monitor/usage/quota/limit", form: glm}
+    models:
+      - {id: glm-5.4, name: GLM-5.4, leads: true}
+      - {id: glm-5.3, name: GLM-5.3}
+      - {id: glm-5.3-flash, name: GLM-5.3 Flash}
+asks:
+  - id: glm-plan
+    name: GLM Coding Plan
+    get_key: https://z.ai/manage-apikey/apikey-list

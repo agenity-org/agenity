@@ -5,7 +5,7 @@ import { LINK, linkIn } from './address.js';
 import { ask } from './setup.js';
 import { asksWhoBy, forgetWritten, writesHere } from './written.svelte.js';
 
-const NOBODY = { how: '', me: null, people: [], links: [], browsers: [], address: '', found: false, token: false };
+const NOBODY = { how: '', me: null, people: [], links: [], browsers: [], address: '', found: false, token: false, lets_in: false };
 let all = $state.raw(NOBODY);
 
 export const people = () => all;
@@ -13,6 +13,9 @@ export const people = () => all;
 export const tellsApart = () => all.how === 'link' || all.how === 'company';
 /** More than one is or was here, so a name says something. */
 export const several = () => all.people.length > 1;
+/** Somebody was noted and has not come in, and no link lets them in now: it has ended, or they have got more since it was made than its maker could
+ *  give them. Only for whoever can make another one. */
+export const needsLink = (one) => all.lets_in && !!one?.awaited && !all.links.some((link) => link.for === one.id && !link.stale);
 /** What a person is called by an ID of the daemon: "" is the first person. */
 export const calledBy = (id) => {
   const one = all.people.find((p) => (id ? p.id === id : p.first));
@@ -27,10 +30,11 @@ export async function loadPeople() {
 asksWhoBy(() => loadPeople().catch(() => {}));
 export const forgetPeople = () => { all = NOBODY; forgetWritten(); };
 
-export const linkFor = (code, isNew) => {
+/** what: one of LINK. */
+export const linkFor = (code, what) => {
   const host = location.hostname, alone = host === 'localhost' || host === '[::1]' || host.startsWith('127.');
   const from = all.address && alone ? all.address : location.origin;
-  return { link: `${from.replace(/\/+$/, '')}/app/#${isNew ? LINK.isNew : LINK.mine}=${code}`, onlyHere: alone && !all.address };
+  return { link: `${from.replace(/\/+$/, '')}/app/#${LINK[what]}=${code}`, onlyHere: alone && !all.address };
 };
 /** The link with which this page was opened: { code, isNew }, or null. */
 export const linkHere = () => linkIn(location.hash);

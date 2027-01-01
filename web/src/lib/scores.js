@@ -1,8 +1,14 @@
-// The scores of a project: how good it is on six axes from 0 to 100 (docs/adr/0047). The daemon makes them (internal/ledger/scores.go) and gives them with
+// The scores of a project: how good it is on some axes from 0 to 100 (docs/adr/0047). The daemon makes them (internal/ledger/scores.go) and gives them with
 // the course; here they are only looked up. What has no score is a gap with its reason, and never a zero.
 
 /** The axes in the order of the chart. Each has an address of its own: #/score/security. */
-export const AXES = ['plan', 'code', 'security', 'pace', 'tokens', 'proof'];
+export const AXES = ['plan', 'code', 'security', 'pace', 'tokens', 'proof', 'once'];
+
+/** So many tickets are finished where that is too few for a colour (docs/adr/0081), else null. Of one of `now` its parts say it, of one of Home the daemon. */
+export function fewOf(a) {
+  const p = a.parts?.find((p) => p.part === 'once.tickets');
+  return a.of ?? (p && p.score !== null && p.n < p.of ? p.n : null);
+}
 
 const ends = (day) => { const d = new Date(`${day}T00:00`); d.setDate(d.getDate() + 1); return +d; }; // by the clock of the person
 

@@ -115,7 +115,7 @@ func (c Course) leftOf(s Sprint, now time.Time) []LeftAt {
 	by := map[int]int{}
 	for _, w := range c.Ways {
 		was := w.At(first)
-		if w.Own || was.Place == Proven || !slices.Contains(s.Promised, w.Number) {
+		if w.Own || w.At(last).Mends || was.Place == Proven || !slices.Contains(s.Promised, w.Number) {
 			continue
 		}
 		proven := false
@@ -151,7 +151,7 @@ type Took struct {
 func (c Course) TookOf(until time.Time) (all []Took) {
 	is, by := c.At(until), map[string][]int{}
 	for _, w := range c.Ways {
-		if _, proven, _ := w.stood(is); !proven || w.Begun < 0 || w.Begun > is {
+		if !w.proven(is) || w.Begun < 0 || w.Begun > is {
 			continue
 		}
 		_, at := w.provenAt(is)

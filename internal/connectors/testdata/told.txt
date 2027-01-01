@@ -1,0 +1,50 @@
+* It talks with api.lake.example.
+* It talks with door.lake.example.
+* It talks with ears.lake.example.
+* It talks with git.lake.example.
+* It talks with models.lake.example.
+* It talks with people.lake.example.
+* It talks with plan.lake.example.
+* It talks with second.lake.example.
+* It talks with sound.lake.example.
+* It talks with the address that you type under Server.
+* It has a page at www.lake.example.
+* It is there for models: Lake.
+* Lake works with the account Lake account.
+  For a key it sends you to keys.lake.example.
+  To sign in, it tells people to type this on their computer: lake login
+  It says itself how good its models are.
+  Who connects it begins with a model of it for the lead.
+  A model of it can answer as Agenity itself.
+  All agents together may use it for 5 US dollars a day.
+  It hears what people say, and writes it down.
+  It reads aloud, so it gets what agents write to people.
+* It is there for voice: Lake voice.
+* Lake voice works with the account Lake account.
+  Lake voice needs: a quiet room.
+  Lake voice costs: one dollar an hour.
+  Lake voice stands before other voices, where people choose one.
+  Who hears you with Lake voice: What you say goes to Lake.
+  For it Agenity starts the program registry.lake.example/ear:1 at its computers.
+  For it Agenity starts the program registry.lake.example/mouth:1 at its computers.
+* It is there for place: Lake place.
+* Lake place works with the account Lake account.
+  It says that its computers are yours. So projects that not everybody may read can run there.
+  Agents and programs can run on its computers, with the code and the accounts that they work with.
+  It says that an hour there costs 0.35 US dollars.
+  What runs there reaches the whole internet.
+  It says how much it keeps from the owners of its computers: encrypted-memory.
+  Agents there start from the image registry.lake.example/agent.
+* It is there for code: Lake.
+  People sign in there for the registered program made-up-client.
+* It is there for sign in: Lake door.
+  People sign in there for the registered program made-up-door.
+  It brings the list of the people who can come in here.
+* It is there for events: Lake ears.
+  It hears what happens here: step.done.
+* It asks for an account: Lake account.
+* It asks for an account: Lake sign-in.
+  The sign-in for Lake sign-in asks for these rights: read write.
+  When something fails, it can send you to pay.lake.example.
+  When it says that it has not begun, agents call again.
+  A program of its own speaks for it. It runs apart from Agenity and gets only the account that you give it.

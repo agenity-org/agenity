@@ -39,6 +39,11 @@ const PARTS = {
   'proof.first': { name: 'Right at the first try', is: (p) => `${say(p.n)} of ${many(p.of, 'proven ticket')}`, costs: 'work that was not right at the first try', behind: 'Came back' },
   'proof.back': { name: 'Came back after the proof', is: (p) => `${say(p.n)} of ${many(p.of, 'ticket')}`, costs: 'work that came back after its proof', behind: 'Came back' },
   'proof.walks': { name: 'Worked when somebody tried it', is: (p) => `${say(p.n)} of ${p.of === 1 ? '1 time' : `${say(p.of)} times`}`, costs: 'work that failed when somebody tried it', behind: 'Failed at least once' },
+  'once.again': { name: 'Done again', is: (p) => `${tokens(p.n)} of ${tokens(p.of)} tokens`, costs: 'work that was done again', behind: 'Done again, the dearest first' },
+  'once.red': { name: 'After a red check, or when it came back', is: (p) => `${tokens(p.n)} of ${tokens(p.of)} tokens`, costs: 'work that went on after a red check or came back' },
+  'once.repairs': { name: 'For repairs of our own work', is: (p) => `${tokens(p.n)} of ${tokens(p.of)} tokens`, costs: 'repairs of our own work' },
+  'once.read': { name: 'Files read again', is: (p) => `${say(p.n)} of ${many(p.of, 'file')} that an agent read whole. Nobody knows their tokens`, costs: 'files that were read again' },
+  'once.tickets': { name: 'Finished tickets behind it', is: (p) => `${say(p.n)}. Of fewer than ${say(p.of)} it has no colour`, costs: 'too few finished tickets' },
 };
 const FEW = { 'plan.dates': 'foretold date', 'proof.walks': 'try' };
 const tries = (n, one) => (one === 'try' ? (n === 1 ? '1 try' : `${say(n)} tries`) : many(n, one));
@@ -68,6 +73,7 @@ const WHY = {
   took_too_long: () => 'It took too long and was ended.',
   too_little_space: () => 'There was too little memory or disk for it.',
   broke: () => 'The program that measures it broke off.',
+  unread: () => 'Not measured: no agent here has told which files it reads.',
 };
 // In the course the days have only the word.
 const SHORT_WHY = { few: 'Too few yet.', young: 'Too early.', no_usual: 'Nothing to compare with.', idle: 'Nothing was proven.', not_yet: 'Not measured yet.' };
@@ -79,20 +85,22 @@ const PER_CENT = (rule, what = '') => {
 
 export default {
   title: 'How good is it?',
-  lede: 'Six scores from 0 to 100. Fixed rules make them from what happened here, and there is no number over all of them.',
+  lede: 'Each score goes from 0 to 100. Fixed rules make them from what happened here, and there is no number over all of them.',
   then: (day) => `As it was when ${DAY.format(day)} ended.`,
   early: 'No day was over by then, so there is no score of it.',
   tooOld: (weeks) => `The scores go back ${weeks} weeks, and this moment is older.`,
   none: 'There is no score yet.',
-  noSuch: 'There is no score of this name. Home has all six, under Quality.',
+  noSuch: 'There is no score of this name. Home has all of them, under Quality.',
 
-  axis: { plan: 'Plan', code: 'Code', security: 'Security', pace: 'Pace', tokens: 'Tokens', proof: 'Proof' },
-  list: 'The six scores. Each one leads to what it is made of',
+  axis: { plan: 'Plan', code: 'Code', security: 'Security', pace: 'Pace', tokens: 'Tokens', proof: 'Proof', once: 'In one go' },
+  list: 'The scores. Each one leads to what it is made of',
   /** The picture, for who does not see it: it says nothing that the list does not. */
   noScore: 'no score',
+  /** Beside a number that is made of too little for a colour. */
+  few: (tickets) => `of ${many(tickets, 'ticket')}`,
   weeks: 'The last weeks',
   score: (n) => `${n} of 100`,
-  row: (name, n, says) => `${name}: ${n === null ? 'no score' : `${n} of 100`}.${says ? ` ${says.replace(/\.$/, '')}.` : ''}`,
+  row: (name, n, says, few = null) => `${name}: ${n === null ? 'no score' : `${n} of 100`}${few === null ? '' : `, ${many(few, 'ticket')} finished`}.${says ? ` ${says.replace(/\.$/, '')}.` : ''}`,
   ofAll: 'of 100',
 
   /** What stands at a score: what takes the most away. */
@@ -114,6 +122,7 @@ export default {
     pace: 'Pace compares the last days with what is usual in this project. As fast as usual is 75, a third faster is 100, standing still is 0.',
     tokens: 'Tokens compares what a proven piece of work costs with what is usual in this project, and counts what was wasted.',
     proof: 'Proof counts how often work was right at the first try, came back later, and worked when somebody tried it.',
+    once: 'In one go says how many of 100 tokens did not go into work that was done before: not after a red check, not when it came back, and not for a repair of our own work. It looks at the last days, and at all of them when nothing was used in these.',
   },
   not: {
     plan: 'It says whether the plan is complete and keeps its word. It does not say whether the plan is wise.',
@@ -122,10 +131,11 @@ export default {
     pace: 'It compares the project only with itself, and says nothing of a person or an agent.',
     tokens: 'It compares the project only with itself, and says nothing of a person or an agent.',
     proof: 'It counts from the first day on, so it moves slowly.',
+    once: 'Looking at work is not doing it again. It says nothing of a person or an agent.',
   },
   hold: (n) => `One that is critical, or any secret, holds it at ${n} or below.`,
   gap: 'No score',
-  gapWhy: (name, why, enough) => `${name}: ${why} ${enough === 100 ? 'All parts have to be measured before there is a score.' : `Parts with a weight of ${enough} in 100 have to be measured before there is a score.`}`,
+  gapWhy: (name, why, enough) => `${name}: ${why} ${!enough ? '' : enough === 100 ? 'All parts have to be measured before there is a score.' : `Parts with a weight of ${enough} in 100 have to be measured before there is a score.`}`.trim(),
   wasWeek: (n, days) => `${days === 7 ? 'A week' : many(days, 'day')} before: ${n === null ? 'no score' : n}.`,
 
   course: 'How it went',
@@ -136,7 +146,7 @@ export default {
   made: 'What it is made of',
   part: (id) => PARTS[id]?.name ?? id,
   is: (p, rule, unit) => PARTS[p.part]?.is(p, rule, unit) ?? `${say(p.n)} of ${say(p.of)}`,
-  weight: (n) => `Weight ${n} of 100`,
+  weight: (n) => (n ? `Weight ${n} of 100` : 'It explains the number and does not count itself'),
   /** From where to where the number of a part goes. */
   scale: (r) => {
     if (r.each) return `Takes away ${listed([...GRADES.filter(([grade]) => r.each[grade]).map(([grade, name]) => `${r.each[grade]} for each ${name === 'without a grade' ? 'one without a grade' : `${name} one`}`), ...(r.each.found ? [`${r.each.found} for each`] : [])])}.`;

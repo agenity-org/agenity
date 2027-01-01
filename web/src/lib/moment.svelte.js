@@ -20,6 +20,8 @@ export const moves = () => moment.moves;
 /** Shows a time. While somebody drags it does not write each one down: `kept` does that at the end. */
 export function goTo(at) { moment.at = at > 0 && at < Date.now() ? Math.floor(at / 1000) * 1000 : 0; moment.moves = true; }
 export function backToNow() { goTo(0); kept(); }
+/** So many days on or back from what is shown, and never to a time before `first`, when it all began. */
+export function daysOn(days, first = 0) { goTo(Math.max(first && first + 1000, (moment.at || Date.now()) + days * 86_400_000)); kept(); }
 
 /** The address gets the moment. The way back leads to now. */
 export function kept() {

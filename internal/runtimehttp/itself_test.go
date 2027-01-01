@@ -37,7 +37,7 @@ func newAboveAll(t *testing.T, first ...func(*Server)) *aboveAll {
 	hooks := h.person.itsHooks(t.Context())
 	hooks.Runs = func(string) (string, string, bool) { return "sovereign-shell", "", h.can.Load() }
 	finished := true
-	if err := h.rt.ChangeSetup(nil, nil, &finished, nil, nil); err != nil {
+	if err := h.rt.ChangeSetup(nil, nil, &finished); err != nil {
 		t.Fatal(err)
 	}
 	kept := make(chan struct{})

@@ -8,14 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"regexp"
 	"slices"
 	"time"
 )
 
-// Level is how much of what runs in a place its owner can see. The names are those of ioGrid,
-// which can still change them: they stand here and nowhere else.
+// Level is how much of what runs in a place its owner can see.
 type Level string
 
 const (
@@ -137,10 +135,11 @@ type Status struct {
 	// Keeps says for people what the place keeps for the program and what it gets at most. Only
 	// the answer to its order has it.
 	Keeps string `json:"keeps,omitempty"`
-	// Address is where the program takes requests, when it has a port and is ready.
+	// Address is where the program takes requests, when it has a port. It can be there before the
+	// program is ready.
 	Address string `json:"address,omitempty"`
-	// Header is what a request to Address needs so that the place lets it through.
-	Header http.Header `json:"-"`
+	// WithAccount: the place leads to Address only who shows the account there, as a bearer token.
+	WithAccount bool `json:"with_account,omitempty"`
 }
 
 // same: somebody who knows a knows b.
@@ -175,6 +174,8 @@ type Refusal struct {
 	Field   string `json:"field,omitempty"`
 	// Later: the same can work after a while.
 	Later bool `json:"later,omitempty"`
+	// Status is that of HTTP when the place has no word of its own for it.
+	Status int `json:"-"`
 }
 
 func (r *Refusal) Error() string { return r.Message }

@@ -160,3 +160,52 @@ func TestTheMessagesOfTheVersionBeforeStay(t *testing.T) {
 		t.Errorf("%d messages are there, %v", kept, err)
 	}
 }
+
+// Who was in a project before there were roles of one's own (docs/adr/0076) is in it afterwards, with the same rights and nothing more.
+func TestThePeopleOfTheVersionBeforeStay(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	run := func(q string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := func(q string) (is string) {
+		t.Helper()
+		if err := db.QueryRow(q).Scan(&is); err != nil {
+			t.Fatal(err)
+		}
+		return is
+	}
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	tables := []string{"access_roles", "access_groups", "access_members", "access_grants", "access_sign_ins"}
+	for _, one := range tables {
+		run(`DROP TABLE ` + one)
+	}
+	run(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '054%'`)
+	before := `INSERT INTO project_people (project, kind, who, may, let_in, since) VALUES `
+	run(before + `('shop', 'person', '', 'owns', '-', '2026-12-01'), ('shop', 'person', 'p-1', 'orders', '', '2026-12-02'), ('boat', 'mail', 'eve@example.org', 'looks', 'p-1', '2026-12-03')`)
+	run(`INSERT INTO project_people_changes (id, project, kind, who, was, now_may, changed_by, why, at) VALUES ('1', 'shop', 'person', 'p-1', '', 'orders', '', '', '2026-12-02')`)
+	all := `SELECT (SELECT group_concat(project||'|'||kind||'|'||who||'|'||may||'|'||let_in||'|'||since, ' ') FROM (SELECT * FROM project_people ORDER BY project, kind, who)) ||
+		(SELECT group_concat(id||'|'||project||'|'||who||'|'||was||'|'||now_may||'|'||at, ' ') FROM project_people_changes)`
+	was := reads(all)
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	if is := reads(all); is != was {
+		t.Errorf("after the step there is %q, and before it was %q", is, was)
+	}
+	for _, one := range tables {
+		if n := reads(`SELECT count(*) FROM ` + one); n != "0" {
+			t.Errorf("the step gives something that nobody has given: %s has %s rows", one, n)
+		}
+	}
+	run(before + `('boat', 'person', 'p-2', 'orders', '', '2026-12-04')`) // the version before runs again
+}

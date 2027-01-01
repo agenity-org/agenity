@@ -180,7 +180,7 @@ func (p *OIDCProvider) Validate(ctx context.Context, token string) (*Identity, e
 	if name == "" {
 		name = claims.text("preferred_username")
 	}
-	is := &Identity{Subject: subject, Issuer: p.issuer, Expiry: until, Made: made, Extra: map[string]string{"name": name, "mail": claims.text("email")}}
+	is := &Identity{Subject: subject, Issuer: p.issuer, Expiry: until, Made: made, Groups: claims.texts("groups"), Extra: map[string]string{"name": name, "mail": claims.text("email")}}
 	if string(claims["email_verified"]) == "true" {
 		is.Extra["mail_is_theirs"] = "true"
 	}

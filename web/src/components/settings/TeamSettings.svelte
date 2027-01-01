@@ -15,7 +15,7 @@
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import Sheet from '../../parts/Sheet.svelte';
-  import Rules from './Rules.svelte';
+  import { to } from '../../lib/here.svelte.js';
   import { inOneLine } from '../../lib/home.svelte.js';
   import { sentence } from '../../lib/lifecycle.js';
   import { projectName } from '../../lib/project.svelte.js';
@@ -30,7 +30,7 @@
   let open = $state(untrack(() => (askDelete ? 'delete' : 'members')));
   const fold = (id) => ({ open: open === id, onopen: (is) => { open = is ? id : ''; }, 'data-testid': `settings-${id}` });
   let rules = $state(null), busy = $state(false), refused = $state('');
-  ask(`${at}/canon`).then((r) => (rules = r.body ?? ''), () => {}); // where it is read to be changed it says its own trouble
+  ask(`${at}/canon`).then((r) => (rules = r.body ?? ''), () => {});
 
   // ---- Its name, and how its agents talk ----
   let name = $state(team.name), way = $state(team.topology || 'hub');
@@ -80,7 +80,7 @@
     <div class="does"><Button sign="plus" onclick={() => onadd(team.name)}>{t.team.add}</Button></div>
   </Fold>
 
-  <Fold title={t.rules.ofTeam} says={rules === null ? '' : inOneLine(rules) || t.rules.none} {...fold('rules')}><Rules team={team.name} onread={(text) => (rules = text)} /></Fold>
+  <Fold title={t.rules.ofTeam} says={rules === null ? '' : inOneLine(rules) || t.rules.none} {...fold('rules')}>{#if rules}<pre>{rules}</pre>{/if}<div class="does"><Button href={to('rules', 'texts', 'project', { project: team.name })} onclick={() => onclose()}>{t.rules.change}</Button></div></Fold>
 
   <Fold title={t.team.self} says={t.team.ways[team.topology || 'hub']} {...fold('self')}>
     <form onsubmit={saves}>
@@ -105,5 +105,6 @@
 
 <style>
   .does { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+  pre { max-height: 14rem; margin-top: var(--s2); padding: var(--s3); overflow: auto; background: var(--tint); font-size: var(--small); white-space: pre-wrap; overflow-wrap: anywhere; }
   .bad { margin-top: var(--s2); color: var(--red); font-weight: var(--w-strong); }
 </style>

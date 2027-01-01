@@ -5,17 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/agenity-org/agenity/internal/register"
 )
 
-// A person connects ioGrid with one click and a yes on its page. No key is typed, and the page of
+// A person connects an account with one click and a yes on its page. No key is typed, and the page of
 // Agenity gets none.
 func TestAnAccountForTheVoiceIsConnected(t *testing.T) {
 	r, _ := voiceEngine(t, "podman")
@@ -45,30 +41,29 @@ func TestAnAccountForTheVoiceIsConnected(t *testing.T) {
 		}
 	}))
 	t.Cleanup(grid.Close)
-	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "better.yaml"), strings.Replace(betterAt(grid.URL+"/v1"), "account: iogrid-api", "account: iogrid-api, connect: \""+grid.URL+"/v1/device\", scope: ai", 1))
-	time.Sleep(1100 * time.Millisecond) // a change of the register counts after a second
-	better := VoicePick{"better", register.OnIoGrid}
+	plugsIn(t, betterAt(grid.URL+"/v1", ", with: browser, address: \""+grid.URL+"/v1/device\", scope: ai"))
+	better := VoicePick{"hills-natural", "hills"}
 	keys := &fakeVault{creds: map[string]fakeCred{}}
-	keep := func(kind, label, key string) error {
+	keep := func(kind, label, key string, _ []string) error {
 		keys.creds["k"] = fakeCred{meta: VaultCredMeta{ID: "k", Provider: kind, Label: label}, value: key}
 		return nil
 	}
-	now := func() VoicePlaceOption { t.Helper(); o, _ := option(t, r, "better", register.OnIoGrid); return o }
+	now := func() VoicePlaceOption { t.Helper(); o, _ := option(t, r, "hills-natural", "hills"); return o }
 
-	if o := now(); o.Missing != "ioGrid does not connect accounts so far." || o.NeedsKey != "" || o.Connecting != nil {
-		t.Errorf("before ioGrid offers it: %+v", o)
+	if o := now(); o.Missing != "Hills does not connect accounts so far." || o.NeedsKey != "" || o.Connecting != nil {
+		t.Errorf("before Hills offers it: %+v", o)
 	}
-	if _, err := r.ConnectVoice(t.Context(), better, keep); err == nil || err.Error() != "ioGrid does not connect accounts so far." {
-		t.Errorf("before ioGrid offers it: %v", err)
+	if _, err := r.ConnectVoice(t.Context(), better, "", keep); err == nil || err.Error() != "Hills does not connect accounts so far." {
+		t.Errorf("before Hills offers it: %v", err)
 	}
 	offered.Store(true)
 	clear(r.voice.asked)
-	if o := now(); o.Missing != "" || o.NeedsKey != "iogrid-api" || o.Connecting == nil || *o.Connecting != (VoiceConnect{}) {
+	if o := now(); o.Missing != "" || o.NeedsKey != "hills.account" || o.Connecting == nil || *o.Connecting != (VoiceConnect{}) {
 		t.Errorf("to be connected: %+v", o)
 	}
 
 	answer.Store("access_denied")
-	c, err := r.ConnectVoice(t.Context(), better, keep)
+	c, err := r.ConnectVoice(t.Context(), better, "", keep)
 	if err != nil || c != (VoiceConnect{URL: "https://grid.example/yes?code=ABCD", Code: "ABCD"}) {
 		t.Fatalf("%+v, %v", c, err)
 	}
@@ -77,14 +72,14 @@ func TestAnAccountForTheVoiceIsConnected(t *testing.T) {
 	}
 	comesTrue(t, "the person said no", func() bool {
 		o := now()
-		return o.Connecting != nil && o.Connecting.Reason == "The answer at ioGrid was no."
+		return o.Connecting != nil && o.Connecting.Reason == "The answer at Hills was no."
 	})
 
 	answer.Store("authorization_pending")
-	if _, err := r.ConnectVoice(t.Context(), better, keep); err != nil {
+	if _, err := r.ConnectVoice(t.Context(), better, "", keep); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ConnectVoice(t.Context(), better, keep); err != nil { // a second click
+	if _, err := r.ConnectVoice(t.Context(), better, "", keep); err != nil { // a second click
 		t.Fatal(err)
 	}
 	r.SetVault(keys)
@@ -95,12 +90,12 @@ func TestAnAccountForTheVoiceIsConnected(t *testing.T) {
 	if b, err := json.Marshal(r.Voice()); err != nil || strings.Contains(string(b), "of-ada") {
 		t.Errorf("the page gets the key: %s, %v", b, err)
 	}
-	if _, err := r.ConnectVoice(t.Context(), inBrowser, keep); err == nil {
+	if _, err := r.ConnectVoice(t.Context(), inBrowser, "", keep); err == nil {
 		t.Error("there is an account for the voice of the browser")
 	}
 
 	answer.Store("authorization_pending")
-	if _, err := r.ConnectVoice(t.Context(), better, keep); err != nil {
+	if _, err := r.ConnectVoice(t.Context(), better, "", keep); err != nil {
 		t.Fatal(err)
 	}
 	ended := make(chan struct{})

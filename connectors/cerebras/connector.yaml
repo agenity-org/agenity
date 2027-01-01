@@ -1,0 +1,21 @@
+version: agenity.org/v1
+kind: connector
+id: cerebras
+name: Cerebras
+about: Open models that answer very fast and cost per use.
+page: https://www.cerebras.ai
+picture: sign.svg
+gives:
+  - kind: models
+    id: cerebras
+    name: Cerebras
+    account: cerebras-api
+    form: openai-chat
+    address: https://api.cerebras.ai/v1
+    env: CEREBRAS_API_KEY
+    models:
+      - {id: gpt-oss-120b, context: 131072, limits: {tokens_per_minute: 30000}}
+asks:
+  - id: cerebras-api
+    name: Cerebras
+    get_key: https://cloud.cerebras.ai

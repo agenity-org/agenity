@@ -42,6 +42,8 @@
 
   let chosen = $state([]); // roles, by their IDs, the one that was ticked first before the others
   const beside = $derived(besideIn(sessions, team));
+  // What a person has chosen for the first of its roles that has a model of its own.
+  const first = $derived(chosen.map((id) => register.roles?.find((r) => r.id === id)?.runs_on).find(Boolean) ?? null);
 
   // The name follows the first role until the person writes one.
   let typed = $state(null);
@@ -100,7 +102,7 @@
       <Field label={b.name} trouble={fault}>
         <input type="text" value={typed ?? usual} oninput={(e) => (typed = e.currentTarget.value)} onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) start(); }} spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" />
       </Field>
-      <div class="runs-on"><RunsOn who={b.who} says={b.is} what={b.what} {register} {readRegister} bind:program bind:model bind:account bind:ready={runs} /></div>
+      <div class="runs-on"><RunsOn who={b.who} says={b.is} what={b.what} {register} {readRegister} {first} bind:program bind:model bind:account bind:ready={runs} /></div>
       {#if error}
         <p class="bad" role="alert">{error}{#if trust} <Button quiet onclick={allow} disabled={busy}>{w.begin.trust}</Button>{/if}{#if anyway} <Button quiet onclick={() => start({ anyway })} disabled={busy}>{w.begin.anyway}</Button>{/if}</p>
       {/if}

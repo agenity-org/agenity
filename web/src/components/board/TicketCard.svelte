@@ -13,11 +13,13 @@
   import { projectName } from '../../lib/project.svelte.js';
   import { long } from '../../words/state.js';
   import w from '../../words/board.js';
+  import once from '../../words/once.js';
 
   /** Who works on it or whom it waits for, "" where there is no such thing to say. */
   export function whoHas(card) {
     if (card.moves) return w.beingMoved;
     if (card.held?.reds) return w.held(card.held.reds, card.held.by && calledOf(card.held.by));
+    if (card.held?.place) return `${once.waits(card.held.place)}, #${card.held.anew}`;
     if (card.held?.test) return w.testFirst(calledOf(card.held.test));
     if (card.elsewhere?.length) return w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))));
     if (card.waits_for) return w.waitsFor(calledOf(card.waits_for));

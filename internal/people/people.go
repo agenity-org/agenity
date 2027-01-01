@@ -28,14 +28,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 const (
-	file       = "people.json"
-	linkLasts  = 24 * time.Hour
-	unused     = 90 * 24 * time.Hour // a browser that did not come for so long has to come in anew
-	noted      = time.Hour           // how exact "last seen" is after a restart
-	mostLinks  = 20                  // that wait at the same time
+	file = "people.json"
+
+	noted      = time.Hour // how exact "last seen" is after a restart
+	mostLinks  = 20        // that wait at the same time
 	mostPeople = 500
 	longest    = 60 // letters of a name
 )
@@ -54,6 +55,8 @@ var (
 	ErrLink = errors.New("This link does not work any more. A link works once, and for one day. Ask for a new one.")
 	// ErrOut: somebody whom the first person has taken out.
 	ErrOut = errors.New("You were taken out of this Agenity. The person who runs it can let you in again.")
+	// ErrBefore: a block that would be over already.
+	ErrBefore = errors.New("This end is in the past.")
 	// ErrNobody: there is no such person (any more).
 	ErrNobody = errors.New("There is no such person here.")
 	// ErrFirst: the first person cannot be taken out, for nobody could let them in again.
@@ -78,12 +81,52 @@ type Person struct {
 	Since   time.Time `json:"since,omitzero"`
 	Seen    time.Time `json:"seen,omitzero"`
 	Out     time.Time `json:"out,omitzero"` // since when they may not come in any more
+	// Blocked says that they are out only for a time and keep all that they have: until Until, or without one until somebody lets
+	// them in again (docs/adr/0076). A version before this one reads that they are out, and nothing more.
+	Blocked bool      `json:"blocked,omitempty"`
+	Until   time.Time `json:"until,omitzero"`
+	// Awaited says that somebody has noted them, and that they have not come in yet, see Prepare.
+	Awaited bool `json:"awaited,omitempty"`
 	// Checked is when their sign-in at the company was checked last. A phone renews Seen, and never this.
 	Checked     time.Time `json:"checked,omitzero"`
 	MailChecked bool      `json:"mail_checked,omitempty"` // the issuer says that the address is theirs
 	MailAt      time.Time `json:"mail_at,omitzero"`       // when it has said that last
 
 	noted, checked time.Time // Seen and Checked in the file
+}
+
+// outAt says whether they may not come in at a time. A block whose end has come is none any more, whether that was noted or not.
+func (o *Person) outAt(at time.Time) bool {
+	return !o.Out.IsZero() && (!o.Blocked || o.Until.IsZero() || at.Before(o.Until))
+}
+
+// asNow is a copy without a block that is over.
+func (o *Person) asNow() Person {
+	is := *o
+	if !is.outAt(time.Now()) {
+		is.Out, is.Blocked, is.Until = time.Time{}, false, time.Time{}
+	}
+	return is
+}
+
+// whyOut is what somebody hears who may not come in.
+func (o *Person) whyOut() error {
+	if !o.Blocked {
+		return ErrOut
+	}
+	return &blocked{o.Until}
+}
+
+// blocked is an ErrOut that says for how long.
+type blocked struct{ until time.Time }
+
+func (b *blocked) Is(err error) bool { return err == ErrOut }
+
+func (b *blocked) Error() string {
+	if b.until.IsZero() {
+		return "You are blocked in this Agenity. Whoever runs it can let you in again."
+	}
+	return "You are blocked in this Agenity until " + b.until.Local().Format("2 January 2006, 15:04 MST") + ". Then you can come in again."
 }
 
 // SignIn is what the sign-in of a company says of somebody. Its signature was checked.
@@ -105,13 +148,13 @@ type Visit struct {
 type Link struct {
 	ID    string    `json:"id"`
 	For   string    `json:"for,omitempty"` // for one more browser of a person who is here already
+	By    string    `json:"by,omitempty"`  // the ID of who has made it
 	Until time.Time `json:"until"`
 }
 
 type link struct {
 	Link
 	Sum string `json:"sum"`
-	By  string `json:"by,omitempty"` // who has made it
 }
 
 // Browser is one in which a person is signed in. Whoever may make a link for somebody can come in as them, so each person
@@ -165,12 +208,19 @@ type People struct {
 	dir   string
 	names string // who the first person is at the sign-in of the company, "" when nobody said it
 
+	Limits limits.Reads // of the work. It is set before anybody comes in
+
 	mu     sync.Mutex
 	kept   kept
 	visits map[string]visit // by the ID of the person
 	news   []Change         // that nobody has heard yet
 	hears  func(Change)
+	clock  *time.Timer // for the next block that ends by itself
+	back   func(people []string)
 }
+
+// unused is after how long a browser that did not come has to come in anew.
+func (p *People) unused() time.Duration { return p.Limits.Long("", limits.BrowserLasts) }
 
 // firstBefore is somebody who was the first person for a time.
 type firstBefore struct {
@@ -401,13 +451,14 @@ func (p *People) First() string {
 	return p.kept.First
 }
 
-// Several says whether more than one person is here. One who was taken out does not count.
+// Several says whether more than one person is here. One who was taken out does not count, and one who is blocked does: they come
+// back and see what was said meanwhile.
 func (p *People) Several() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := 0
 	for _, one := range p.kept.People {
-		if one.Out.IsZero() {
+		if one.Blocked || one.Out.IsZero() {
 			n++
 		}
 	}
@@ -429,7 +480,7 @@ func (p *People) ByAddress(mail string) (Person, bool) {
 	if has == nil {
 		return Person{}, false
 	}
-	return *has, true
+	return has.asNow(), true
 }
 
 // Get is one of them, also one who was taken out. No ID is the first person.
@@ -440,7 +491,7 @@ func (p *People) Get(id string) (Person, bool) {
 	if one == nil {
 		return Person{}, false
 	}
-	return *one, true
+	return one.asNow(), true
 }
 
 // IsHere says whether somebody can still come in. No ID is the first person.
@@ -479,7 +530,7 @@ func (p *People) List() []Person {
 	defer p.mu.Unlock()
 	all := make([]Person, 0, len(p.kept.People))
 	for _, one := range p.kept.People {
-		all = append(all, *one)
+		all = append(all, one.asNow())
 	}
 	first := p.kept.First
 	slices.SortStableFunc(all, func(a, b Person) int {
@@ -499,11 +550,23 @@ func (p *People) List() []Person {
 // Invite makes a link that lets one browser in, once: that of somebody new, or with whom one more of
 // a person who is here. It ends after a day. by is who makes it.
 func (p *People) Invite(whom, by string) (code string, l Link, err error) {
+	return p.invite(whom, by, func(one *Person) bool {
+		return one == nil && whom == "" || one != nil && (one.Awaited || !one.outAt(time.Now()))
+	})
+}
+
+// InviteAwaited makes one for somebody who was noted and has not come in yet, and for nobody else: a link for whoever is here already would
+// let its maker in as them.
+func (p *People) InviteAwaited(whom, by string) (code string, l Link, err error) {
+	return p.invite(whom, by, func(one *Person) bool { return one != nil && one.Awaited })
+}
+
+func (p *People) invite(whom, by string, can func(one *Person) bool) (code string, l Link, err error) {
 	code, sum := secret()
-	l = Link{ID: newID(), For: whom, Until: time.Now().Add(linkLasts).UTC()}
+	l = Link{ID: newID(), For: whom, By: by, Until: time.Now().Add(p.Limits.Long("", limits.LinkLasts)).UTC()}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if one := p.byIDLocked(whom); whom != "" && (one == nil || !one.Out.IsZero()) {
+	if !can(p.byIDLocked(whom)) {
 		return "", Link{}, ErrNobody
 	}
 	p.tidyLocked()
@@ -511,7 +574,7 @@ func (p *People) Invite(whom, by string) (code string, l Link, err error) {
 		return "", Link{}, ErrMany
 	}
 	before := p.kept.Links
-	p.kept.Links = append(slices.Clone(before), &link{l, sum, by})
+	p.kept.Links = append(slices.Clone(before), &link{l, sum})
 	if err := p.saveLocked(); err != nil {
 		p.kept.Links = before
 		return "", Link{}, err
@@ -530,6 +593,18 @@ func (p *People) Links() []Link {
 		}
 	}
 	return all
+}
+
+// LinkOf is the link that a code belongs to, which is not used up by that.
+func (p *People) LinkOf(code string) (Link, bool) {
+	sum := sumOf(code)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	at := slices.IndexFunc(p.kept.Links, func(l *link) bool { return l.Sum == sum && time.Now().Before(l.Until) })
+	if at < 0 {
+		return Link{}, false
+	}
+	return p.kept.Links[at].Link, true
 }
 
 // TakeBack makes a link worthless that nobody has used. It says whether there was one.
@@ -557,6 +632,21 @@ func (p *People) ComeIn(code, name, what string) (token, person string, err erro
 	}
 	before, now := p.kept, time.Now().UTC()
 	person, by := p.kept.Links[at].For, p.kept.Links[at].By
+	first := false
+	if i := slices.IndexFunc(p.kept.People, func(o *Person) bool { return o.ID == person && o.Awaited }); i >= 0 {
+		first = true
+		is := *p.kept.People[i]
+		if clean(name) != "" { // else they are called as whoever has noted them has written it
+			if is, err = p.describedLocked(&is, &name, nil); err != nil {
+				return "", "", err
+			}
+		}
+		is.Out, is.Awaited, is.Since, is.Seen, is.noted = time.Time{}, false, now, now, now
+		p.kept.People = slices.Clone(p.kept.People)
+		p.kept.People[i] = &is
+	}
+	// From now on somebody is them, and whoever has another link that was made before is not.
+	others := func(l *link) bool { return first && l.For == person }
 	if person == "" {
 		if name = clean(name); name == "" {
 			return "", "", errors.New("What is your name? The others see it.")
@@ -574,7 +664,7 @@ func (p *People) ComeIn(code, name, what string) (token, person string, err erro
 		by = ""
 	}
 	token, mine := secret()
-	p.kept.Links = slices.Delete(slices.Clone(p.kept.Links), at, at+1)
+	p.kept.Links = slices.DeleteFunc(slices.Delete(slices.Clone(p.kept.Links), at, at+1), others)
 	p.kept.Sessions = append(slices.Clone(p.kept.Sessions), &session{ID: newID(), Sum: mine, Person: person, Since: now, Seen: now, What: what, By: by, noted: now})
 	if err := p.saveLocked(); err != nil {
 		p.kept = before
@@ -587,7 +677,7 @@ func (p *People) ComeIn(code, name, what string) (token, person string, err erro
 func (p *People) tidyLocked() {
 	now := time.Now()
 	p.kept.Links = slices.DeleteFunc(slices.Clone(p.kept.Links), func(l *link) bool { return !now.Before(l.Until) })
-	p.kept.Sessions = slices.DeleteFunc(slices.Clone(p.kept.Sessions), func(s *session) bool { return now.Sub(s.Seen) > unused })
+	p.kept.Sessions = slices.DeleteFunc(slices.Clone(p.kept.Sessions), func(s *session) bool { return now.Sub(s.Seen) > p.unused() })
 }
 
 // BySession is who has a session.
@@ -596,11 +686,11 @@ func (p *People) BySession(token string) (Visit, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, s := range p.kept.Sessions {
-		if s.Sum != sum || now.Sub(s.Seen) > unused {
+		if s.Sum != sum || now.Sub(s.Seen) > p.unused() {
 			continue
 		}
 		one := p.byIDLocked(s.Person)
-		if one == nil || !one.Out.IsZero() {
+		if one == nil || one.outAt(now) {
 			return Visit{}, false
 		}
 		s.Seen = now
@@ -616,6 +706,19 @@ func (p *People) BySession(token string) (Visit, bool) {
 		return Visit{Person: one.ID, Session: s.ID, Over: s.over}, true
 	}
 	return Visit{}, false
+}
+
+// NotNow is why somebody does not come in whose session goes on: they are blocked. It is nil for everybody else.
+func (p *People) NotNow(token string) error {
+	sum, now := sumOf(token), time.Now()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, s := range p.kept.Sessions {
+		if one := p.byIDLocked(s.Person); s.Sum == sum && one != nil && one.Blocked && one.outAt(now) {
+			return one.whyOut()
+		}
+	}
+	return nil
 }
 
 func (p *People) seenLocked(one *Person, now time.Time) {
@@ -642,8 +745,8 @@ func (p *People) Visit(id string) (Visit, error) {
 	if one == nil {
 		return Visit{}, ErrNobody
 	}
-	if !one.Out.IsZero() {
-		return Visit{}, ErrOut
+	if one.outAt(time.Now()) {
+		return Visit{}, one.whyOut()
 	}
 	p.seenLocked(one, time.Now().UTC())
 	return Visit{Person: one.ID, Over: p.visitLocked(one.ID).over}, nil
@@ -663,7 +766,7 @@ func (p *People) Browsers(person, at string) []Browser {
 	all := []Browser{}
 	i := slices.IndexFunc(p.kept.Sessions, func(s *session) bool { return s.ID == at })
 	for _, s := range p.kept.Sessions {
-		if s.Person == person && time.Since(s.Seen) <= unused {
+		if s.Person == person && time.Since(s.Seen) <= p.unused() {
 			isNew := i >= 0 && s.ID != at && s.Since.After(p.kept.Sessions[i].Since) && s.Since.After(p.kept.Sessions[i].Read)
 			all = append(all, Browser{ID: s.ID, What: s.What, By: s.By, Since: s.Since, Seen: s.Seen, Me: s.ID == at, New: isNew})
 		}
@@ -733,8 +836,8 @@ func (p *People) bySignIn(is SignIn, nothingBefore bool) (Visit, error) {
 	if at >= 0 {
 		one = p.kept.People[at]
 	}
-	if !one.Out.IsZero() {
-		return Visit{}, ErrOut
+	if one.outAt(now) {
+		return Visit{}, one.whyOut()
 	}
 	name, mail := clean(is.Name), strings.TrimSpace(is.Mail)
 	if is.Made.IsZero() || is.Made.After(now) {
@@ -829,29 +932,7 @@ func (p *People) HasReadIt() error {
 
 // Rename is for a person who came in by a link, or who has the sign-in token. The sign-in of a company says the
 // name itself.
-func (p *People) Rename(id, name string) error {
-	if name = clean(name); name == "" {
-		return errors.New("A name needs at least one letter.")
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	one := p.byIDLocked(cmp.Or(id, p.kept.First))
-	switch {
-	case one == nil:
-		return ErrNobody
-	case one.Subject != "":
-		return errors.New("Your name comes from the sign-in of your company.")
-	case p.takenLocked(name, one.ID):
-		return ErrName
-	}
-	before := one.Name
-	one.Name = name
-	if err := p.saveLocked(); err != nil {
-		one.Name = before
-		return err
-	}
-	return nil
-}
+func (p *People) Rename(id, name string) error { return p.Describe(id, &name, nil) }
 
 // TakeOut lets somebody in no more, from this moment on: their sessions, their links and all that they have
 // open end. Their name stays for what they have said. An error says that it cannot be written down, and that
@@ -859,38 +940,131 @@ func (p *People) Rename(id, name string) error {
 func (p *People) TakeOut(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	one, err := p.canGoLocked(id)
+	if err != nil {
+		return err
+	}
+	if one.Awaited { // nobody has ever heard of them
+		p.kept.People = slices.DeleteFunc(slices.Clone(p.kept.People), func(o *Person) bool { return o == one })
+	}
+	one.Out, one.Blocked, one.Until = time.Now().UTC(), false, time.Time{}
+	p.goesLocked(one.ID)
+	p.clockLocked()
+	return p.endLocked(func(s *session) bool { return s.Person == one.ID })
+}
+
+// Block lets somebody in no more until a time, or without one until LetBack. What they have open ends at once, and their links do.
+// Their sessions, their phones and all that is theirs stay, and count again afterwards. An error is as with TakeOut.
+func (p *People) Block(id string, until time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now().UTC()
+	one, err := p.canGoLocked(id)
+	switch {
+	case err != nil:
+		return err
+	case one.Awaited:
+		return ErrAwaited
+	case !until.IsZero() && !now.Before(until):
+		return ErrBefore
+	}
+	if !one.Blocked || !one.outAt(now) {
+		one.Out = now
+	}
+	one.Blocked, one.Until = true, until.UTC() // the zero time stays one
+	p.goesLocked(one.ID)
+	for _, s := range p.kept.Sessions {
+		if s.Person == one.ID {
+			s.over, s.end = nil, nil // what was open under it has ended with the visit
+		}
+	}
+	p.clockLocked()
+	return p.saveLocked()
+}
+
+// canGoLocked is somebody who can be taken out or blocked: one who is here, who is blocked, or who has not come yet.
+func (p *People) canGoLocked(id string) (*Person, error) {
 	one := p.byIDLocked(id)
 	switch {
-	case one == nil || !one.Out.IsZero():
-		return ErrNobody
+	case one == nil || !one.Blocked && !one.Awaited && !one.Out.IsZero():
+		return nil, ErrNobody
 	case one.ID == p.kept.First:
-		return ErrFirst
+		return nil, ErrFirst
 	}
-	id = one.ID
-	one.Out = time.Now().UTC()
-	p.kept.Links = slices.DeleteFunc(slices.Clone(p.kept.Links), func(l *link) bool { return l.For == id })
+	return one, nil
+}
+
+// goesLocked ends what somebody has open, and the links for them and by them: whoever has made one can still know it.
+func (p *People) goesLocked(id string) {
+	p.kept.Links = slices.DeleteFunc(slices.Clone(p.kept.Links), func(l *link) bool { return l.For == id || l.By == id })
 	if v, is := p.visits[id]; is {
 		v.end()
 		delete(p.visits, id)
 	}
-	return p.endLocked(func(s *session) bool { return s.Person == id })
 }
 
-// LetBack lets somebody in again who signs in with the company.
+// LetBack lets somebody in again who was taken out and signs in with the company, or who is blocked.
 func (p *People) LetBack(id string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	one := p.byIDLocked(id)
-	if one == nil || one.Out.IsZero() {
+	if one == nil || one.Awaited || !one.outAt(time.Now()) {
 		return ErrNobody
 	}
-	before := one.Out
-	one.Out = time.Time{}
+	before := *one
+	one.Out, one.Blocked, one.Until = time.Time{}, false, time.Time{}
 	if err := p.saveLocked(); err != nil {
-		one.Out = before
+		*one = before
 		return err
 	}
+	p.clockLocked()
 	return nil
+}
+
+// ComesBack hears who is in again because a block has ended by itself, without a lock. It is told at once of those whose block
+// ended while Agenity did not run.
+func (p *People) ComesBack(back func(people []string)) {
+	p.mu.Lock()
+	p.back = back
+	p.mu.Unlock()
+	p.blocksEnd()
+}
+
+func (p *People) clockLocked() {
+	var next time.Time
+	for _, one := range p.kept.People {
+		if one.Blocked && !one.Until.IsZero() && (next.IsZero() || one.Until.Before(next)) {
+			next = one.Until
+		}
+	}
+	if p.clock != nil {
+		p.clock.Stop()
+		p.clock = nil
+	}
+	if !next.IsZero() {
+		p.clock = time.AfterFunc(max(0, time.Until(next)), p.blocksEnd)
+	}
+}
+
+// blocksEnd notes which blocks are over. From their minute on they did not count any more, see outAt.
+func (p *People) blocksEnd() {
+	p.mu.Lock()
+	var who []string
+	for _, one := range p.kept.People {
+		if one.Blocked && !one.outAt(time.Now()) {
+			*one = one.asNow()
+			who = append(who, one.ID)
+		}
+	}
+	if len(who) > 0 {
+		_ = p.saveLocked() // it is over in any case, also after a restart
+	}
+	p.clockLocked()
+	back := p.back
+	p.mu.Unlock()
+	if back != nil && len(who) > 0 {
+		back(who)
+	}
 }
 
 // ─── whose is it ─────────────────────────────────────────────────
@@ -939,7 +1113,7 @@ func (p *People) WhoseSubscription(id string) (person string, here bool) {
 		return "", true
 	}
 	one := p.byIDLocked(whose)
-	return whose, one != nil && one.Out.IsZero()
+	return whose, one != nil && !one.outAt(time.Now())
 }
 
 // Whose is whose something is that opens what this human alone may see: it goes with them, whoever is the first person now or
@@ -951,7 +1125,7 @@ func (p *People) Whose(what, which string) (person string, here bool) {
 	if one == nil {
 		return "", false
 	}
-	return one.ID, one.Out.IsZero()
+	return one.ID, !one.outAt(time.Now())
 }
 
 // Disown forgets whose it was, because it is gone.

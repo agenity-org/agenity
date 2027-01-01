@@ -1,6 +1,6 @@
 # 0062: A project belongs to people
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Roles of one's own, groups, an end date and what holds for everything came with [0076](0076-users-groups-and-roles.md)
 - Replaces: point 5 of [0029](0029-people-sign-in-as-themselves.md) where it says that projects are common to all who may sign in, and what 6a there says about lending and about writing to
   a lead
 - Patterns: role-based access control with scopes (a role is a named set of permissions, and code asks for a permission); policy enforcement at one point, before the handler; default deny;

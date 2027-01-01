@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -63,6 +65,12 @@ func (r *Rounds) tellAll(ctx context.Context) {
 		}
 		job, line := *one, r.projectLocked(one.Repo).Line
 		r.mu.Unlock()
+		if job.State == Green {
+			var err error
+			if job.read, err = r.opensRead(ctx, job); err != nil { // whoever merges it asks again
+				fmt.Fprintf(os.Stderr, "delivery: nobody can say whether %s has to be read a second time: %v\n", short(job.Commit), err)
+			}
+		}
 		// The person first, before it is noted: a check can wait for what only they can do, and nothing
 		// else tells them. After a crash in between they can read it twice.
 		if job.State == Broke && !job.ForStep {
@@ -80,7 +88,11 @@ func (r *Rounds) tellAll(ctx context.Context) {
 
 func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	state := map[string]string{Green: "success", Red: "failure", Ended: "error", Broke: "error"}[job.State]
-	r.say(ctx, job, state, sentence(job))
+	words := sentence(job)
+	if job.read != nil {
+		state, words = job.read.status(), strings.TrimSpace(words+" "+job.read.said())
+	}
+	r.say(ctx, job, state, words)
 	if job.State == Ended {
 		return
 	}
@@ -93,6 +105,12 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 	}
 	if len(job.Refused) > 0 {
 		facts["refused"] = job.Refused
+	}
+	if job.ForStep {
+		facts["for_step"] = true
+	}
+	if !job.NoWalk && slices.ContainsFunc(job.Took, func(one Took) bool { return one.Step == stepWalk }) { // one that says itself that it is none has taken its time, too
+		facts["walked"] = true
 	}
 	for _, ticket := range job.Tickets {
 		r.Log.Event(Event{Kind: "round." + job.State, Repo: job.Repo, Ticket: ticket, Agent: job.Agent, Words: sentence(job), Facts: facts})
@@ -188,15 +206,12 @@ func (r *Rounds) tellWaiting() {
 	}
 }
 
-// sayAgain is how long the person hears nothing more of the same.
-const sayAgain = 24 * time.Hour
-
 // person tells the person what stands in the way of the checks and what helps. Ten rounds can wait for
 // the same, so each kind of help is said once.
 func (r *Rounds) person(agent, words, help string) {
 	r.mu.Lock()
 	for what, at := range r.kept.Said {
-		if time.Since(at) > sayAgain {
+		if time.Since(at) > r.Limits.Long("", limits.SayAgain) {
 			delete(r.kept.Said, what)
 		}
 	}
@@ -309,7 +324,7 @@ func again(step string) string {
 		return "git fetch origin && git merge origin/HEAD"
 	case stepTools:
 		return "agenity mise install"
-	case stepSafe, stepTests, stepIts: // they are Agenity's own, and no command of the project
+	case stepSafe, stepTests, stepIts, stepRead: // they are Agenity's own, and no command of the project
 		return ""
 	}
 	return "agenity mise run " + step
@@ -349,6 +364,9 @@ func toAgent(job Round, line int) string {
 		text := "The round of your push is green: " + sentence(job)
 		if line > 0 && m.Ticket == line {
 			text += fmt.Sprintf(" Now ticket #%d can be closed.", line)
+		}
+		if job.read != nil {
+			text += job.read.waits()
 		}
 		return text + "\n" + m.String()
 	case Broke:

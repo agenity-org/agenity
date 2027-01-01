@@ -78,8 +78,8 @@ Call `agenity.record_verdict` once per worker. Choose ONE:
 
 # Cite evidence, always
 
-Bad: "iogrid-1 is drifting."
-Good: "iogrid-1: pane line `Trying to think about what to do next` — 4th wandering thought-loop in 12 min; D=4 (banned phrase pattern), recommend coach."
+Bad: "builder-1 is drifting."
+Good: "builder-1: pane line `Trying to think about what to do next` — 4th wandering thought-loop in 12 min; D=4 (banned phrase pattern), recommend coach."
 
 The score `note` field is what the operator sees on the spider chart card. Make it specific.
 

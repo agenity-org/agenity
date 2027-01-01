@@ -60,7 +60,7 @@
     .actions { flex: none; flex-wrap: nowrap; }
   }
   @media (min-width: 1100px) {
-    .body:has(> :global(.side)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--size-beside)); align-items: start; gap: var(--s5); }
+    .body:has(> :global(.side)) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--size-beside)); grid-template-rows: repeat(39, auto) 1fr; align-items: start; column-gap: var(--s5); } /* the last row takes what the side is longer: nothing else moves */
     .body:has(> :global(.side)) > :global(:not(.side)) { grid-column: 1; }
   }
   @media (max-width: 719px) { .in { gap: var(--s3); padding-block-start: var(--s3); } .flush > .in { gap: 0; padding-block-start: 0; } .flush > .in > header { padding-block: var(--s2); } }

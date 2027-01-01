@@ -47,7 +47,7 @@ func installs(t *testing.T, git *boardtest.Host, when automations.Event) *instal
 	h.scribe = board.NewScribe(h.state, log, func(string) map[int]ledger.By { return h.holders })
 	h.scribe.Librarian = board.NewLibrarian(h.state)
 	h.reads()
-	events := newProjectEvents(log, nil, h.scribe.Librarian)
+	events := newProjectEvents(log, nil, h.scribe.Librarian, nil)
 	events.reds = func(string) []delivery.Round { return h.rounds }
 	post := automationPost{rt, h.state, func(string, string) error { return nil }, func(string, time.Time) []runtime.SentMessage { return nil }}
 	agent := &saysAtOnce{says: automations.Result{Kind: automations.Ticket, Title: "Follow up", Text: "Check what came in."}}

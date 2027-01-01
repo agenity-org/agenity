@@ -218,8 +218,11 @@ func (r *Runtime) tellWhatIsOpen(info *SessionInfo, before string) {
 	}
 }
 
-// typeTo types text into the terminal of an agent, behind what waits to be typed there.
+// typeTo types text into the terminal of an agent, behind what waits to be typed there. In a project that is paused it waits with the messages.
 func (r *Runtime) typeTo(id, text string) {
+	if r.waitsToHear(id, text) {
+		return
+	}
 	r.mu.Lock()
 	sess := r.sessions[id]
 	r.mu.Unlock()

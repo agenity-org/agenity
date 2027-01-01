@@ -1,10 +1,10 @@
 // cmd/runner/headless.go implements the v0.9.4 §4 + §5 #49 per-task
 // ephemeral runner lifecycle (#499 Wave H1).
 //
-// chepherd-runner --headless is the iogrid / batch-consumer mode:
+// chepherd-runner --headless is the batch-consumer mode:
 // spawn, run ONE task, return an A2A Task envelope, exit. No daemon-
 // WS registration, no MCP socket, no per-session A2A endpoint — the
-// runner is treated as a single-shot RPC the iogrid HTTP API (Wave
+// runner is treated as a single-shot RPC an HTTP API (Wave
 // H2) wraps with HTTP semantics on top.
 //
 // Task input: --task-json '{"messages":[...]}' or --task-file
@@ -251,7 +251,7 @@ func readHeadlessTask(hc *headlessConfig) (a2a.Message, error) {
 
 // completedTaskEnvelope wraps the agent's response into a v0.9.4
 // §16 A2A Task in TaskStateCompleted. history[] carries the input
-// Message + the agent's output Message so iogrid consumers can
+// Message + the agent's output Message so consumers can
 // read the full exchange.
 func completedTaskEnvelope(taskID string, in a2a.Message, output string) a2a.Task {
 	in.Kind = "message"
@@ -274,7 +274,7 @@ func completedTaskEnvelope(taskID string, in a2a.Message, output string) a2a.Tas
 
 // authRequiredTaskEnvelope wraps the agent's auth-required response
 // into a v0.9.4 §16 A2A Task in TaskStateAuthRequired. Status.Details
-// carries the per-flavor AuthChallenge so iogrid consumers can
+// carries the per-flavor AuthChallenge so consumers can
 // surface the operator prompt without re-parsing agent bytes.
 // (#503 Wave H5 / §15.3)
 func authRequiredTaskEnvelope(taskID string, in a2a.Message, output string,
@@ -307,7 +307,7 @@ func authRequiredTaskEnvelope(taskID string, in a2a.Message, output string,
 
 // failedTaskEnvelope wraps the failure cause into a v0.9.4 §16 A2A
 // Task in TaskStateFailed. Status.Message carries the failure
-// reason so iogrid consumers can surface it to operators.
+// reason so consumers can surface it to operators.
 func failedTaskEnvelope(taskID string, in a2a.Message, reason string) a2a.Task {
 	in.Kind = "message"
 	if in.Role == "" {

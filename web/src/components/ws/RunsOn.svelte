@@ -10,6 +10,7 @@
     program, model, account  $bindable, the choice
     ready                    $bindable, whether it can start with them
     settled                  $bindable, whether that is known yet
+    first                    { program, model } that a person has chosen for its role, null for none. Without it: that of a lead
     chooses                  of several subscriptions it takes the roomiest one, and does not ask first
 -->
 <script>
@@ -23,7 +24,7 @@
   import { w } from '../../words/index.js';
 
   let {
-    who, says, what, register, readRegister, chooses = false,
+    who, says, what, register, readRegister, first = undefined, chooses = false,
     program = $bindable(''), model = $bindable(''), account = $bindable(''), ready = $bindable(false), settled = $bindable(false),
   } = $props();
   const r = w.begin.runs;
@@ -35,7 +36,7 @@
   // The program and the model: the best there is until the person takes another one. Each program begins with its first model.
   // What was chosen here before, and this went away in between for a project that has a lead, is still their choice.
   let chose = $state(untrack(() => register.programs.some((p) => p.id === program)));
-  const best = $derived(leadOn(register));
+  const best = $derived(leadOn(register, first));
   $effect(() => { if (best && !chose) { program = best.program; model = best.model; } });
   const runs = $derived(register.programs.find((p) => p.id === program));
   const all = $derived(models(register, program));

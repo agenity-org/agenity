@@ -48,7 +48,7 @@
   const bare = $derived(!!table && !table.cards.length && !table.left_out && !table.epics.length); // each tab but the Pipeline would say the same: there is no ticket
   const tabs = $derived(repo && !isPast() ? Object.keys(TABS).filter((one) => !bare || one === 'backlog' || one === 'pipeline').map((one) => ({ id: one, label: w.tabs[one], href: to('board', one, '', {}), count: count[one] })) : []);
   const Shown = $derived(TABS[tab] ?? Backlog);
-  const onopen = (number, title = '') => openTicket({ ...of, number }, title);
+  const onopen = (number, title = '', step = '') => openTicket({ ...of, number }, title, step);
   let makes = $state(false);
   const orders = $derived(mayIn(of.project, 'work.order')); // who only looks at a project is offered nothing that it would refuse
 </script>

@@ -300,6 +300,21 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 	}, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here any more. Nobody who is here has said anything about it. Agenity asks somebody who is.", name))
 }
 
+// PersonPauses is for somebody who is blocked and keeps all that they have. Nothing more happens on their word until they are back,
+// see TriesWaiting, and whoever waits for an answer of them hears that none comes.
+func (r *Runtime) PersonPauses(person string) (waits []Unanswered) {
+	if person == "" || person == NoPerson {
+		return nil
+	}
+	r.personLeavesItself(person)
+	defer r.wakeShifts()
+	defer r.AsksAboutPlans()
+	name := r.nameOfGone(person)
+	return r.answersNoMore(person, name+" is blocked for now.", func(string) bool { return true }, func(q foryou.Item) string {
+		return fmt.Sprintf("%s, whom you asked something at %s, is not here for now, so no answer comes. When you still need it, ask again: it goes to somebody who is here.", name, clock(q.At))
+	}, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not here for now. Nobody who is here has said anything about it. Agenity asks somebody who is.", name))
+}
+
 // answersNoMore ends what the agents of some projects have asked a person who answers nothing there any more, and forgets
 // what that one has said to a plan that is still open. why is for the page, asked and plan are what the agents hear.
 func (r *Runtime) answersNoMore(person, why string, in func(team string) bool, asked func(foryou.Item) string, plan string) (waits []Unanswered) {

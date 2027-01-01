@@ -98,7 +98,7 @@ func TestOnlyWhatIsInVainCounts(t *testing.T) {
 		for i := range d.work.Told {
 			d.work.Told[i] = d.work.Told[i].Add(-time.Hour)
 		}
-		d.work.Told = slices.Repeat(d.work.Told, 2) // so many that no commit would help, see mostInAnHour
+		d.work.Told = slices.Repeat(d.work.Told, 2) // so many that no commit would help, see limits.AnHour
 		d.work.Word = d.work.Word.Add(-time.Hour)
 	}
 	h.change("ann", before)

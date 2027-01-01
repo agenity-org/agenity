@@ -9,6 +9,7 @@
     pane      it stands beside others (Side by side): the tabs and what waits stand elsewhere there
 -->
 <script>
+  import { tick } from 'svelte';
   import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
@@ -21,9 +22,10 @@
   import { showAgent } from '../../frame/does.svelte.js';
   import { go, here, sift, to } from '../../lib/here.svelte.js';
   import { calledOf } from '../../lib/chats.svelte.js';
+  import { courseOf } from '../../lib/courses.svelte.js';
   import { cameAt } from '../../lib/kept.svelte.js';
   import { live } from '../../lib/live.svelte.js';
-  import { isPast, moves, seen } from '../../lib/moment.svelte.js';
+  import { daysOn, isPast, moves, seen } from '../../lib/moment.svelte.js';
   import { SPANS, followNumbers, numbersAt } from '../../lib/numbers.svelte.js';
   import { choose, project as projects, projectName } from '../../lib/project.svelte.js';
   import { inIt, looksIn } from '../../lib/rights.svelte.js';
@@ -33,6 +35,7 @@
   import Strip from '../inbox/Strip.svelte';
   import Faces from '../project/Faces.svelte';
   import ProjectPage from '../project/ProjectPage.svelte';
+  import Paused from '../state/Paused.svelte';
   import Rests from '../state/Rests.svelte';
   import { restOf } from '../../lib/agentHalt.js';
   import Fell from '../state/Fell.svelte';
@@ -65,6 +68,7 @@
   const again = () => { numbers.again(); news?.again(); };
   $effect(() => { if (!moves()) room = wrong > 0; });
   const toWrong = () => { const head = document.getElementById('home-wrong'); head?.scrollIntoView({ block: 'start' }); head?.focus({ preventScroll: true }); };
+  const goesBack = () => { daysOn(-1, courseOf(one)?.course?.at[0]); tick().then(() => document.getElementById('a-day-earlier')?.focus({ preventScroll: true })); };
   const shows = $derived(!!got && (one ? !!p : got.projects.length > 0));
   $effect(() => { if (numbers.gone && project) choose('', { replace: true }); }); // there is no such project any more
 </script>
@@ -74,12 +78,15 @@
 {#snippet strips()}<Strip {project} />{/snippet}
 {#snippet strip()}{#if !pane}{@render ofNow(strips)}{/if}{#if room}<div class:hides={!wrong}>{@render leads()}</div>{/if}{/snippet}
 {#snippet begins()}<Button sun sign="plus" label={f.newWork} onclick={onwork}>{size.tight ? f.newShort : f.newWork}</Button>{/snippet}
+{#snippet clock()}<Button sign="past" label={w.state.goBack} onclick={goesBack} id="back-in-time" />{/snippet}
 {#snippet actions()}
-  {#if p && inIt(one).length}<Faces people={inIt(one)} onclick={isPast() ? undefined : () => go(to('people', '', '', { project: one }))} />{/if}
+  {#if p && !bare}{@render ofNow(clock)}{/if}
+  {#if p && inIt(one).length}<Faces people={inIt(one)} onclick={isPast() ? undefined : () => go(to('users', '', '', { project: one }))} />{/if}
   {#if shows || (!got && projects.all.length)}{@render ofNow(begins)}{/if}
 {/snippet}
 {#snippet halts()}
   {#if p && looksIn(one)}<p class="looks" role="status">{w.people.inProject.until}</p>{/if}
+  <Paused project={one} />
   {#if rests.length}<Rests {rests} {called} />{/if}
   {#if p}<Fell team={one} />{/if}
 {/snippet}

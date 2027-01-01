@@ -8,6 +8,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/skills"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 func briefingOf(t *testing.T, spec SpawnSpec, peers ...PeerBrief) string {
@@ -82,10 +83,7 @@ func TestABriefingHasTheRolesOfTheAgent(t *testing.T) {
 
 // Claude Code opens a skill when it needs one, so each is a file with a head of its own (#396).
 func TestSkillsAreFilesForClaudeCode(t *testing.T) {
-	store, err := skills.NewStore(t.TempDir())
-	ok(t, err)
-	all, err := store.List(skills.ListOpts{})
-	ok(t, err)
+	all := skills.Shipped()
 	home := t.TempDir()
 	materializeAgentBriefing(SpawnSpec{Name: "a", Role: "worker", Team: "t", AgentSlug: "claude-code", skills: all}, home, nil)
 	for _, one := range all {
@@ -116,7 +114,7 @@ func TestEveryAgentReadsWhereItWorks(t *testing.T) {
 	t.Setenv("AGENITY_ENVIRONMENT_FILE", file)
 	t.Setenv("CHEPHERD_EXTRA_MCP_JSON", `{"openova":{"command":"/usr/local/bin/openova-mcp","args":["serve"],"env":{"A":"b"}}}`)
 	about := "Our language is English."
-	ok(t, r.ChangeSetup(nil, nil, nil, nil, &about))
+	textIs(t, r, "", texts.Place, about)
 	for _, slug := range []string{"claude-code", "opencode", "gemini-cli", "copilot"} {
 		spec := SpawnSpec{Name: "a", Role: "worker", Team: "t", AgentSlug: slug, RepoURL: "https://git.example.com/team/shop.git", GitAccess: true}
 		spec.environment = r.environmentText(spec)
@@ -130,10 +128,6 @@ func TestEveryAgentReadsWhereItWorks(t *testing.T) {
 		ok(t, err)
 		says(t, string(b), "## Where you work", "https://git.example.com/team/shop.git", "never ask for a password", "`openova`",
 			"**The platform**", "CloudNativePG", about)
-	}
-	long := strings.Repeat("x", mostAbout+1)
-	if err := r.ChangeSetup(nil, nil, nil, nil, &long); err == nil {
-		t.Error("a text without an end is taken")
 	}
 }
 

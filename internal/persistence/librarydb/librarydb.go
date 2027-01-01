@@ -31,6 +31,9 @@ func picks(q persistence.LibraryQuery) (where string, args []any) {
 	} else {
 		b.WriteString("left_at = 0")
 	}
+	if q.Here {
+		b.WriteString(" AND away = 0")
+	}
 	arg := func(v any) string {
 		args = append(args, v)
 		return "$" + strconv.Itoa(len(args))
@@ -90,7 +93,7 @@ func picks(q persistence.LibraryQuery) (where string, args []any) {
 
 func (d *DB) Artifacts(ctx context.Context, q persistence.LibraryQuery) (all []persistence.LibraryRow, err error) {
 	where, args := picks(q)
-	text := `SELECT id, team, level, person, waits, wants, left_at, ticket, agent, program, kind, title, path, changed, bytes, body
+	text := `SELECT id, team, level, person, waits, wants, left_at, away, ticket, agent, program, kind, title, path, changed, bytes, body
 		FROM library_artifacts` + where + ` ORDER BY changed DESC, id DESC`
 	if q.Limit > 0 {
 		text += " LIMIT " + strconv.Itoa(q.Limit)
@@ -102,7 +105,7 @@ func (d *DB) Artifacts(ctx context.Context, q persistence.LibraryQuery) (all []p
 	defer rows.Close()
 	for rows.Next() {
 		var a persistence.LibraryRow
-		if err := rows.Scan(&a.ID, &a.Team, &a.Level, &a.Person, &a.Waits, &a.Wants, &a.Left, &a.Ticket, &a.Agent, &a.Program, &a.Kind, &a.Title, &a.Path, &a.Changed, &a.Bytes, &a.Body); err != nil {
+		if err := rows.Scan(&a.ID, &a.Team, &a.Level, &a.Person, &a.Waits, &a.Wants, &a.Left, &a.Away, &a.Ticket, &a.Agent, &a.Program, &a.Kind, &a.Title, &a.Path, &a.Changed, &a.Bytes, &a.Body); err != nil {
 			return nil, fmt.Errorf("the library: %w", err)
 		}
 		all = append(all, a)
@@ -172,6 +175,29 @@ func (d *DB) SameFiles(ctx context.Context, team, sum string) (v persistence.Lib
 	return v, true, nil
 }
 
+func (d *DB) Yeses(ctx context.Context, person string) (all []persistence.LibraryYesRow, err error) {
+	rows, err := d.db.QueryContext(ctx, `SELECT id, person, said_at, body FROM library_yeses WHERE person = $1 ORDER BY said_at DESC, id DESC`, person)
+	if err != nil {
+		return nil, fmt.Errorf("what was sorted in the library: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var y persistence.LibraryYesRow
+		if err := rows.Scan(&y.ID, &y.Person, &y.At, &y.Body); err != nil {
+			return nil, fmt.Errorf("what was sorted in the library: %w", err)
+		}
+		all = append(all, y)
+	}
+	return all, rows.Err()
+}
+
+func asNumber(is bool) int {
+	if is {
+		return 1
+	}
+	return 0
+}
+
 func (d *DB) Change(ctx context.Context, c persistence.LibraryChange) error {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -191,20 +217,23 @@ func (d *DB) Change(ctx context.Context, c persistence.LibraryChange) error {
 		do(`DELETE FROM library_versions WHERE artifact = $1 AND (n = $2 OR $3 = 0)`, v.Artifact, v.N, v.N)
 	}
 	for _, a := range c.Artifacts {
-		waits := 0
-		if a.Waits {
-			waits = 1
-		}
-		do(`INSERT INTO library_artifacts (id, team, level, person, waits, wants, left_at, ticket, agent, program, kind, title, found, path, changed, bytes, body)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+		do(`INSERT INTO library_artifacts (id, team, level, person, waits, wants, left_at, away, ticket, agent, program, kind, title, found, path, changed, bytes, body)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 			ON CONFLICT (id) DO UPDATE SET team = excluded.team, level = excluded.level, person = excluded.person, waits = excluded.waits, wants = excluded.wants,
-				left_at = excluded.left_at, ticket = excluded.ticket, agent = excluded.agent, program = excluded.program, kind = excluded.kind, title = excluded.title,
+				left_at = excluded.left_at, away = excluded.away, ticket = excluded.ticket, agent = excluded.agent, program = excluded.program, kind = excluded.kind, title = excluded.title,
 				found = excluded.found, path = excluded.path, changed = excluded.changed, bytes = excluded.bytes, body = excluded.body`,
-			a.ID, a.Team, a.Level, a.Person, waits, a.Wants, a.Left, a.Ticket, a.Agent, a.Program, a.Kind, a.Title, strings.ToLower(a.Title), a.Path, a.Changed, a.Bytes, string(a.Body))
+			a.ID, a.Team, a.Level, a.Person, asNumber(a.Waits), a.Wants, a.Left, asNumber(a.Away), a.Ticket, a.Agent, a.Program, a.Kind, a.Title, strings.ToLower(a.Title), a.Path, a.Changed, a.Bytes, string(a.Body))
 	}
 	for _, v := range c.Versions {
 		do(`INSERT INTO library_versions (artifact, n, sum, body) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (artifact, n) DO UPDATE SET sum = excluded.sum, body = excluded.body`, v.Artifact, v.N, v.Sum, string(v.Body))
+	}
+	for _, y := range c.Yeses {
+		do(`INSERT INTO library_yeses (id, person, said_at, body) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (id) DO UPDATE SET person = excluded.person, said_at = excluded.said_at, body = excluded.body`, y.ID, y.Person, y.At, string(y.Body))
+	}
+	for _, id := range c.Undone {
+		do(`DELETE FROM library_yeses WHERE id = $1`, id)
 	}
 	if err == nil {
 		err = tx.Commit()

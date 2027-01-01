@@ -104,52 +104,35 @@ for (const [width, height] of [[390, 844], [720, 1000], [1360, 860]])
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);
 
-      await section(page).getByRole('button', { name: 'Change' }).click();
-      const choice = page.getByTestId('sprint-choice');
-      await expect(choice.getByRole('radio', { name: '4 hours' })).toBeChecked();
-      await expect(choice).toContainText('After three sprints and 20 proven tickets this says which length fits');
-      await choice.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
-      expect(await paleTexts(page, '[data-testid="sprint-choice"]')).toEqual([]);
-      await page.screenshot({ path: info.outputPath(`sprint-choice-${width}-${theme}.png`) });
+      await expect(section(page)).toContainText('After three sprints and 20 proven tickets this says which length fits');
     });
 
-test('the person chooses another length, or none, and nothing else of the project changes', async ({ page }) => {
+test('how long they are is a limit, and what was measured about it is said here', async ({ page }) => {
   project(morning({ fits: 2 }));
   await open(page);
-  const head = await page.getByTestId('hero').getByRole('heading').textContent();
-  const daily = await page.getByTestId('q-daily').innerText();
-  const choice = page.getByTestId('sprint-choice');
-  await section(page).getByRole('button', { name: 'Change' }).click();
-  await expect(choice).toContainText('Measured here, two hours fit best: 85 of 100 tickets are proven within that time.');
-  await choice.getByRole('radio', { name: '4 hours' }).press('ArrowUp');
-  await expect(choice.getByRole('radio', { name: '2 hours' })).toBeChecked();
-  await choice.getByRole('button', { name: 'Save' }).click();
-  await expect(choice).toHaveCount(0);
-  expect(api.flows).toEqual([{ hours: 2, zone: 'Asia/Muscat' }]);
-  await expect(page.getByText('A sprint lasts two hours from now on.')).toBeVisible();
+  await expect(section(page)).toContainText('Measured here, two hours fit best: 85 of 100 tickets are proven within that time.');
+  await section(page).getByRole('link', { name: 'Change' }).click();
+  await expect(page).toHaveURL(/#\/rules\/limits\/sprint-hours$/);
+  const choice = page.getByRole('combobox', { name: 'A sprint lasts' });
+  await expect(choice, 'the link leads to it').toBeFocused();
+  await expect(choice).toBeInViewport();
+  await choice.selectOption('2 hours');
+  await expect.poll(() => api.of.limits.told.at(-1)).toMatchObject({ limit: 'sprint-hours', value: 2, zone: expect.any(String) }); // it ends by the clock here
+  await expect(choice).toHaveValue('2');
+});
 
-  await section(page).getByRole('button', { name: 'Change' }).click();
-  await choice.getByRole('radio', { name: 'No sprints' }).check();
-  api.flowNo = 'The log cannot be written now.';
-  await choice.getByRole('button', { name: 'Save' }).click();
-  await expect(choice.getByRole('alert')).toContainText('The log cannot be written now.');
-  api.flowNo = '';
-  await choice.getByRole('button', { name: 'Save' }).click();
-  expect(api.flows.at(-1)).toEqual({ off: true });
+test('without sprints it says so, and what was is still there', async ({ page }) => {
+  project(morning({ off: true }));
+  await open(page);
   await expect(section(page).locator('p').first()).toHaveText('Sprints are off for this project. Points, burn-down and the date of the end do without them.');
-  await expect(past(page), 'what was is still there').toHaveCount(2);
-  await expect(page.getByTestId('hero').getByRole('heading')).toHaveText(head!);
-  expect(await page.getByTestId('q-daily').innerText()).toBe(daily);
-  await section(page).getByRole('button', { name: 'Switch on' }).click();
-  await expect(choice.getByRole('radio', { name: '2 hours' }), 'as it was before').toBeChecked();
-  await choice.getByRole('button', { name: 'Save' }).click();
-  expect(api.flows.at(-1)).toEqual({ hours: 2, zone: 'Asia/Muscat' });
+  await expect(past(page)).toHaveCount(2);
+  await expect(section(page).getByRole('link', { name: 'Switch on' })).toBeVisible();
 });
 
 test('before the first one the page says what is missing, and the first one promises nothing', async ({ page }) => {
   project(morning({ all: [] }));
   await open(page);
-  await expect(section(page).locator('p')).toHaveText(['None runs now. One begins by itself when 8 tickets are open and somebody works at one of them. 5 are open now.']);
+  await expect(section(page).locator('p')).toHaveText(['None runs now. One begins by itself when 8 tickets are open and somebody works at one of them. 5 are open now.', 'After three sprints and 20 proven tickets this says which length fits what was measured here.']);
   const first = morning();
   first.sprints.all = [{ ...first.sprints.all[0], over: false }];
   project(first);

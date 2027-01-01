@@ -1,16 +1,24 @@
 package ledger
 
 import (
+	"cmp"
 	"slices"
 )
 
-// So many times what is usual a ticket uses before somebody hears it (docs/adr/0070), and so many proven tickets of one size
-// say what is usual. With fewer nothing is said.
+// NeedOfUsual is how many proven tickets of one size say what is usual. With fewer nothing is said.
+const NeedOfUsual = 5
+
+// Who hears of a costly ticket (docs/adr/0070).
 const (
-	TimesLead   = 3
-	TimesPerson = 5
-	NeedOfUsual = 5
+	ToLead   = "lead"
+	ToPerson = "person"
 )
+
+// Dear is who hears of a ticket that has used so many times what is usual.
+type Dear struct {
+	To    string
+	Times int
+}
 
 // Costly is a ticket that has used far more than one of its size usually does in its project. Tokens are In and Out, of all
 // activities.
@@ -18,14 +26,25 @@ type Costly struct {
 	Number, Points int
 	Who            string // the agent that has it, or had it last
 	Used, Usual    int64
-	Repairing      int64 // of Used: at what was handed in or closed before
-	Again          int64 // of Used: what a program read again out of its cache
-	Steps          []int // that nobody has noted yet: TimesLead, TimesPerson
+	Repairing      int64  // of Used: at what was handed in or closed before
+	Again          int64  // of Used: what a program read again out of its cache
+	Steps          []Dear // that nobody has noted yet
+}
+
+// Hears says whether they hear of it now.
+func (c Costly) Hears(who string) bool {
+	return slices.ContainsFunc(c.Steps, func(d Dear) bool { return d.To == who })
+}
+
+// whoHeard is who has heard what the log notes. An event from before who hears it could be changed has only how often.
+func whoHeard(d *Data) string {
+	return cmp.Or(d.To, map[int]string{3: ToLead, 5: ToPerson}[d.Times])
 }
 
 // CostlyOnes are those of these tickets that have come to such a step, and it is not noted. One that nobody has sized, that nobody
-// asked for, or that is proven, put aside or gone is none of them. tickets are those of events, see Tickets.
-func CostlyOnes(events []Event, tickets map[int]Ticket, of ...int) (all []Costly) {
+// asked for, or that is proven, put aside or gone is none of them. tickets are those of events, see Tickets. Whoever has heard of
+// a ticket does not hear of it again, also when the number of times is another one now.
+func CostlyOnes(events []Event, tickets map[int]Ticket, steps []Dear, of ...int) (all []Costly) {
 	usual := map[int]int64{}
 	for _, n := range of {
 		t := tickets[n]
@@ -36,8 +55,8 @@ func CostlyOnes(events []Event, tickets map[int]Ticket, of ...int) (all []Costly
 			usual[t.Points] = usualOf(tickets, t.Points)
 		}
 		is := Costly{Number: n, Points: t.Points, Who: t.Who, Used: t.Tokens.In + t.Tokens.Out, Usual: usual[t.Points], Again: t.Tokens.Cached}
-		for _, step := range []int{TimesLead, TimesPerson} {
-			if is.Usual > 0 && is.Used >= int64(step)*is.Usual {
+		for _, step := range steps {
+			if is.Usual > 0 && is.Used >= int64(step.Times)*is.Usual {
 				is.Steps = append(is.Steps, step)
 			}
 		}
@@ -47,7 +66,7 @@ func CostlyOnes(events []Event, tickets map[int]Ticket, of ...int) (all []Costly
 		for i := range events {
 			switch e := &events[i]; {
 			case e.Kind == TicketCostly && e.Data.Nr == int64(n):
-				is.Steps = slices.DeleteFunc(is.Steps, func(step int) bool { return step == e.Data.Times })
+				is.Steps = slices.DeleteFunc(is.Steps, func(step Dear) bool { return step.To == whoHeard(&e.Data) })
 			case e.Kind == TokensUsed && e.Ticket == n && e.Data.Activity == Rework:
 				is.Repairing += spent(&e.Data)
 			}

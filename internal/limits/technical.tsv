@@ -1,0 +1,1036 @@
+# The technical numbers of the program: where, name, value, what it is. They steer no work. What does is in register.go.
+# A test keeps this list as the code is: TECHNICAL=write go test ./internal/limits -run EveryNumber writes it anew.
+cmd	boxWaits	15 min	how long a box waits for a computer of a cluster
+cmd	eachLook	5 min	for tickets that wait
+cmd	forOthers	350 MiB	that stay free beside what the agents come to
+cmd	forReader	300 MiB	bytes of memory that one page at a time takes
+cmd	mostAtOnce	2	pages, however large the computer is
+cmd	mostGone	200	how many of those that were dropped the hub still tells so
+cmd	rememberFirst	2 d	twice as long as an event can be learned late
+cmd	rootCmd	&cobra.Command{ Use: "chepherd", Short: "A runtime and dashboard for teams of AI coding agents", Long: `Agenity is a run… a29ba35d	the commands of the program and what each takes
+cmd	watchAgents.maxTicksBeforeRefresh	50	Periodic baseline tick — 60s
+cmd/chepherd-hub	federationRequestTimeout	15 s	caps how long the hub waits for daemon-Y to respond to the JWT-mint relay before returning 504 to daemon-X
+cmd/chepherd-hub	mostRelayBody	8 MiB	most relay body
+cmd/chepherd-hub	mostRelayFrame	12 MiB	most relay frame
+cmd/chepherd-hub	mostRelayWaits	64 MiB	most relay waits
+cmd/chepherd-hub	mostSignalingBody	256 KiB	most signaling body
+cmd/chepherd-hub	mostSignalingFrames	200	that wait for one
+cmd/chepherd-hub	mostSignalingWait	32 MiB	most signaling wait
+cmd/chepherd-hub	placesOfAnOwner	64	who has one connection for each guest and each computer
+cmd/chepherd-hub	placesOfOthers	8	places of others
+cmd/chepherd-hub	relayRequestTimeout	30 s	caps how long the hub waits for a runner to respond over the tunnel before timing out the inbound request
+cmd/chepherd-hub	relayUpgrader	websocket.Upgrader{ ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: func(_ *http.Request) bool { return true }… 863fa5dc	the gorilla/websocket Upgrader used to accept runner-initiated tunnel connections
+cmd/chepherd-hub	signalingFrameTTL	10 min	caps how long a queued frame survives in the hub before being garbage-collected
+cmd/chepherd-hub	turnCredTTL	10 min	how long a minted TURN credential is valid
+cmd/runner	relayTunnelDialTimeout	10 s	relay tunnel dial timeout
+cmd/runner	relayTunnelStateClosed	0	relay tunnel state closed
+cmd/runner	relayTunnelStateOpen	1	relay tunnel state open
+cmd/runner	runHubRelayTunnel.maxBackoff	30 s	max backoff
+internal/a2a	ErrCodeAuthRequired	-32011	chepherd transport
+internal/a2a	ErrCodeContentTypeNotSupported	-32005	§5.4 ContentTypeNotSupportedError
+internal/a2a	ErrCodeExtendedCardNotConfigured	-32007	§5.4 ExtendedAgentCardNotConfiguredError
+internal/a2a	ErrCodeExtensionSupportRequired	-32008	§5.4 ExtensionSupportRequiredError
+internal/a2a	ErrCodeInternalError	-32603	err code internal error
+internal/a2a	ErrCodeInvalidAgentResponse	-32006	§5.4 InvalidAgentResponseError
+internal/a2a	ErrCodeInvalidParams	-32602	err code invalid params
+internal/a2a	ErrCodeInvalidRequest	-32600	err code invalid request
+internal/a2a	ErrCodeMethodNotFound	-32601	err code method not found
+internal/a2a	ErrCodeParseError	-32700	err code parse error
+internal/a2a	ErrCodePushNotificationNotSupported	-32003	§5.4 PushNotificationNotSupportedError
+internal/a2a	ErrCodeTaskNotCancelable	-32002	§5.4 TaskNotCancelableError
+internal/a2a	ErrCodeTaskNotFound	-32001	§5.4 TaskNotFoundError
+internal/a2a	ErrCodeUnsupportedOperation	-32004	§5.4 UnsupportedOperationError
+internal/a2a	ErrCodeVersionNotSupported	-32009	§5.4 VersionNotSupportedError
+internal/a2a	webhookHTTPTimeout	5 s	webhook h t t p timeout
+internal/a2a	webhookInitialBackoff	250 ms	webhook initial backoff
+internal/a2a	webhookMaxAttempts	3	webhook max attempts
+internal/arrive	MostBytes	24 MiB	of all that is given at once, unpacked
+internal/arrive	MostFiles	400	most files
+internal/arrive	TakeIn.n	2	n
+internal/arrive	longest	1 MiB	of one text
+internal/arrive	longestLine	32 MiB	longest line
+internal/arrive	lookTime	12 s	how long all of it may take
+internal/arrive	mostFolders	400	most folders
+internal/arrive	mostOfOne	400	most of one
+internal/arrive	mostOfTalk	512 MiB	the end of one is read, and a summary stands near it
+internal/arrive	mostPacket	40000	letters of one question
+internal/arrive	mostPage	6000	letters of the page for the lead
+internal/arrive	mostPairs	240	things in the question about pairs
+internal/arrive	mostPart	6000	letters of a part that is sent again when one of its lines changes
+internal/arrive	mostRange	40	lines of one thing
+internal/arrive	mostTalks	3	the newest of a folder in which a summary is looked for
+internal/arrive	mostText	2 MiB	of all texts that are sorted
+internal/arrive	mostTitle	90	most title
+internal/arrive	mostWords	200	letters of each there
+internal/arrive	ticketOf.best	0.6	best
+internal/artifacts	MostAll	30 MiB	most all
+internal/artifacts	MostFiles	12	most files
+internal/artifacts	MostOne	10 MiB	most one
+internal/artifacts	aPile	3	so many make a pile of their own
+internal/artifacts	mostArtifacts	2000	Of one project
+internal/artifacts	mostBeside	11	most beside
+internal/artifacts	mostBytes	2 GiB	most bytes
+internal/artifacts	mostCaught	6	things of one step
+internal/artifacts	mostCell	40	most cell
+internal/artifacts	mostCells	5	most cells
+internal/artifacts	mostDrawn	1 MiB	bytes of a file that a tile loads
+internal/artifacts	mostPixels	24 MiB	of a picture that is opened here, about 100 MB of memory
+internal/artifacts	mostRows	6	most rows
+internal/artifacts	mostSays	2000	most says
+internal/artifacts	mostTitle	120	most title
+internal/artifacts	mostWords	280	most words
+internal/artifacts	shrinks.each	4	looks at 4 times 4 places for one
+internal/artifacts	smallHigh	400	small high
+internal/artifacts	smallWide	640	small wide
+internal/artifacts	wordsOne	2	so many words of one ticket, and it is about that
+internal/asks	most	2000	most
+internal/asks	mostWords	4000	letters of one text
+internal/asks	stillKnown	7 d	so long the answer that another project got counts
+internal/auth	DefaultOverlapWindow	24 h	how long retired keys stay in the JWKS after rotation
+internal/auth	clocksOff	30 s	that two clocks may differ
+internal/auth	keysPause	30 s	between two fetches that a token with an unknown key asks for
+internal/auth	keysStay	24 h	so long they count while the issuer does not answer
+internal/auth	mostTokens	16 KiB	letters of a token
+internal/automations	afterReport	10 s	after report
+internal/automations	chainKept	90 d	chain kept
+internal/automations	deliverFor	24 h	deliver for
+internal/automations	eachNote	30 s	of what a run has used
+internal/automations	keptDrops	20	kept drops
+internal/automations	keptRuns	100	of one automation, and those that were dropped apart from them
+internal/automations	lateAfter	5 min	late after
+internal/automations	leftFor	15 min	so long a project has no agent before its automations rest
+internal/automations	longStep	2 min	for one result on its way, and for the events of one project
+internal/automations	mostDoes	8000	most does
+internal/automations	mostLine	300	most line
+internal/automations	mostMinutes	60	most minutes
+internal/automations	mostName	80	most name
+internal/automations	mostOfAll	200	most of all
+internal/automations	mostSteps	60	most steps
+internal/automations	mostText	20000	most text
+internal/automations	mostTitle	200	most title
+internal/automations	mostTokens	20000000	most tokens
+internal/automations	mostUSD	100	most u s d
+internal/automations	mostWhat	12000	most what
+internal/automations	shownRuns	30	shown runs
+internal/automations	tooOld	24 h	of an event that was learned late
+internal/automations	usualLook	2 s	usual look
+internal/automations	usualStep	15 s	usual step
+internal/automations	waitsAtDay	24 h	so long a run waits for a subscription with room
+internal/board	Board.Keep.n	2	n
+internal/board	MostPoints	100	the biggest estimate
+internal/board	MostProven	100	how many proven cards a page gets, unless it asks for all of them
+internal/board	Sizes	[]int{1, 2, 3, 5, 8}	the cards that the person can give
+internal/board	atLatest	15 s	also when they do more and more
+internal/board	atOnce	3 s	after somebody did something here
+internal/board	eachSprint	20 s	the clock is looked at
+internal/board	eachTime	5 min	the servers are asked again
+internal/board	fresh	20 s	so long what was read counts as now
+internal/board	isNews	24 h	so long after its last ticket was proven it is still worth a word that an epic is done
+internal/board	listBehind	30 s	list behind
+internal/board	longRest	6 h	after hands that came to nothing
+internal/board	longest	3 min	for one repository
+internal/board	lookAgain	20 s	look again
+internal/board	mostComments	200	most comments
+internal/board	mostEpicText	10000	most epic text
+internal/board	mostFiles	4	that are named for a ticket
+internal/board	mostGone	20	tickets that are looked for one by one
+internal/board	mostIssues	500	of a list
+internal/board	mostName	120	characters
+internal/board	mostNamed	20	tickets of a review that the server is asked for
+internal/board	mostPages	12	of a list
+internal/board	mostProven	600	characters of that line
+internal/board	mostPulls	5	that the server is asked for
+internal/board	mostRead	100	pages of one list
+internal/board	mostRemark	100	most remark
+internal/board	mostShown	4000	characters of what a program printed
+internal/board	mostSizes	8	proven tickets as the measure
+internal/board	mostTalks	100	whose comments are asked for before another project has its turn
+internal/board	mostTrees	100	pages of files
+internal/board	mostWords	140	what a Git server takes for the sentence of a status, in characters
+internal/board	mostWritten	20	the newest that are read one by one
+internal/board	mostZones	8	from which people look at one project
+internal/board	opened	24 h	how long Opened knows a pull request
+internal/board	patience	5 s	a page waits so long for a project of which nothing is known yet
+internal/board	sameSecond	5 s	a Git server counts whole ones, so what was changed just now can change once more
+internal/board	sameTime	2 min	what was done here and what the server tells are one thing
+internal/board	settles	2 min	until then the history of a server can miss what its list shows
+internal/board	sideBySide	4	histories of tickets that are asked for
+internal/board	thriftFrom	1000000	tokens of poker in a week
+internal/board	usualTimes	dealTimes{quiet: time.Minute, first: 4 * time.Minute, talk: 2 * time.Minute, again: 10 * time.Minute}	usual times
+internal/board	week	7 d	week
+internal/board	wholeAgain	6 h	also what nobody has changed is looked at, so what is gone is found
+internal/browsers	idle	24 h	the same, where the disk has no room for another one
+internal/browsers	mostFiles	4 GiB	most files
+internal/browsers	mostPackage	64 MiB	most package
+internal/browsers	mostPacked	1 GiB	most packed
+internal/browsers	staysFree	1 GiB	on the disk, which holds all that Agenity keeps
+internal/browsers	takes	15 min	takes
+internal/browsers	unpacked	3	times as much as what is fetched
+internal/browsers	unused	30 d	after which one that no round has wanted goes
+internal/buildings	looks	30 s	The times of Watch
+internal/buildings	most	1024	how many lines of Pods one of them may pass on at once
+internal/buildings	writes	10 min	The times of Watch
+internal/colleague	mostAnswer	4 MiB	most answer
+internal/colleague	mostWait	10 s	between two looks at a task
+internal/colleague	oneCall	30 s	one call
+internal/completion	maxTail	256	max tail
+internal/connectors	answer	4 MiB	the most that Agenity reads of an answer that is no sound
+internal/connectors	mostAnswer	32 MiB	how much a connector may answer, some minutes of sound
+internal/connectors	mostBytes	50 MiB	how big all files of a connector may be together
+internal/connectors	mostFile	256 KiB	how long the file of a connector can be
+internal/connectors	mostFiles	300	how many files a connector may have
+internal/connectors	tryTime	90 s	how long the try of one service may take, with the start of a container
+internal/credential	inOneWord.i	2	i
+internal/credential	longestLine	32 KiB	how long a line can be that somebody reads
+internal/credential	mostNames	50	how many a sentence of a person can have
+internal/credential	segment.gives.near	200	near
+internal/daemon/rc/envelope	FrameSizeLimit	262144	per protocol v1 §3 — frames > 256 KiB MUST be rejected
+internal/daemon/rc/transport	RecvBufferSize	256	— inbound queue depth before the DataChannel's onMessage callback drops frames
+internal/daemon/rc/transport	SendBufferSize	256	per protocol §7 backpressure budget — when this fills, Send returns ErrBackpressure and the caller must apply drop-oldest
+internal/delivery	None	78	the exit code of a command that the project does not have yet
+internal/delivery	adapterLasts	40 min	how long the box of a connector is used at most, its place ends it after an hour
+internal/delivery	allowPorts.rulePort	2	LANDLOCK_RULE_NET_PORT
+internal/delivery	answersIn	10 s	how long a cluster somewhere else may take to say what it has
+internal/delivery	asksAgain	5 s	after how long a place that does not answer is asked again to remove a box
+internal/delivery	asksPlace	30 s	how often somebody looks whether the place still answers, while a box does not come
+internal/delivery	boxEnds	15 s	how long a box has to end all that runs in it, before it is ended itself
+internal/delivery	callsIn	2 min	how long a box that runs may take until it calls
+internal/delivery	closeFiles.known	24	bytes
+internal/delivery	closeSockets.first	16	the lower half of the first argument
+internal/delivery	closeSockets.kind	4	of the processor
+internal/delivery	closeSockets.number	0	where the number of the call stands
+internal/delivery	closeSockets.other	1073741824	other
+internal/delivery	closeSockets.second	24	second
+internal/delivery	diskLeft	2 KiB	MB, which the disk of the computer keeps
+internal/delivery	errNoBox	125	the exit code of a box that could not be built
+internal/delivery	fewSockets	256	below that nobody looks which are closed
+internal/delivery	forgets	60 d	so long after its last red round nobody counts on
+internal/delivery	gitTakes	3 min	git takes
+internal/delivery	handsAt	5	hands at
+internal/delivery	inCluster	4 KiB	the same there
+internal/delivery	inside.idle	24 KiB	idle
+internal/delivery	inside.ofProcess	1	of process
+internal/delivery	leastBox	1 KiB	least box
+internal/delivery	leastDisk	3 KiB	least disk
+internal/delivery	leastMemory	2 KiB	MB, that Agenity chooses
+internal/delivery	linePoints	2	line points
+internal/delivery	listed.most	20	most
+internal/delivery	miseLimit	10 min	how long it may take to fetch it
+internal/delivery	mostAtOnce	4	that Agenity chooses
+internal/delivery	mostBegin	1 MiB	most begin
+internal/delivery	mostBox	256 KiB	most box
+internal/delivery	mostBoxes	16	most boxes
+internal/delivery	mostBranches	20	that are compared with one push
+internal/delivery	mostChanged	50	most changed
+internal/delivery	mostCommand	8 KiB	bytes
+internal/delivery	mostCores	256	most cores
+internal/delivery	mostCoverage	16 MiB	bytes of one report
+internal/delivery	mostEnd	64 KiB	most end
+internal/delivery	mostFetches	6	how many times as long as its limit a step may take when it fetches all the time
+internal/delivery	mostFiles	100	files of one repair; what changes more is no repair of some lines
+internal/delivery	mostFound	50	how many findings a round keeps for the page
+internal/delivery	mostGood	50	how many green ones a project remembers, by git's name of all their files together
+internal/delivery	mostHand	200 KiB	most hand
+internal/delivery	mostHosts	50	most hosts
+internal/delivery	mostKept	200	how many rounds are remembered
+internal/delivery	mostLast	10	lines
+internal/delivery	mostListed	12	most listed
+internal/delivery	mostLooked	100	how many commits of the main branch are compared, from the newest back
+internal/delivery	mostMemory	8 KiB	MB, that Agenity chooses
+internal/delivery	mostMise	600 MiB	bytes, unpacked
+internal/delivery	mostNamed	6	files that a message names
+internal/delivery	mostNew	50	how many branches the first look asks about
+internal/delivery	mostNoted	20	hosts, of each kind
+internal/delivery	mostOfAgent	30	the same of one agent
+internal/delivery	mostOfAll	64 MiB	most of all
+internal/delivery	mostOfAnError	300	characters
+internal/delivery	mostOfOne	2 MiB	of a file that is read here
+internal/delivery	mostOutput	8 MiB	most output
+internal/delivery	mostPatch	1 MiB	most patch
+internal/delivery	mostPlaces	20	folders with a package in which somebody looks for reports
+internal/delivery	mostRead	4 MiB	bytes of a change that anybody looks at for a second reader
+internal/delivery	mostReport	64 MiB	how much one of the programs may write
+internal/delivery	mostSaid	33 MiB	bytes of an answer of a connector
+internal/delivery	mostShown	40000	characters of a change that a second reader gets in one answer
+internal/delivery	mostSockets	64 KiB	that the programs of a box have open at once
+internal/delivery	mostStock	4 GiB	how much a stock may have, packed
+internal/delivery	mostTags	20	new versions that somebody hears of at once
+internal/delivery	mostTail	256 KiB	most tail
+internal/delivery	mostTests	200	that a project remembers
+internal/delivery	mostTold	200	pairs that are remembered as told
+internal/delivery	mostTraced	50	commits whose cause is looked for at once
+internal/delivery	mostTried	30	most tried
+internal/delivery	mostTries	300	that are remembered
+internal/delivery	mostTryBoxes	64	most try boxes
+internal/delivery	mostWarm	12	most warm
+internal/delivery	mostWork	1 GiB	bytes of finished work
+internal/delivery	namesLater	15 min	so long the log can need to know of a pull request
+internal/delivery	placeHolds	30 s	place holds
+internal/delivery	quickHand	4 KiB	quick hand
+internal/delivery	reachTime	20 s	reach time
+internal/delivery	repeatsLook	2 min	how often somebody looks in each project at what was done again
+internal/delivery	safeTakes	5 min	how long a search may take, without the waiting for its programs and its data
+internal/delivery	screenOpens	15 s	screen opens
+internal/delivery	shortTmp.short	40	short
+internal/delivery	signs	[]sign{ {is: regexp.MustCompile(`^(\S.*\(\d+,\d+\): error TS\d+: .+)$`), put: first1}, {is: regexp.MustCompile(`^(\S+:\d… b20c6698	how the lines look by which a red check says what is wrong
+internal/delivery	sizes.Write.block	4 KiB	block
+internal/delivery	sockets.nameOf.most	110	most
+internal/delivery	specAt	3	spec at
+internal/delivery	stepMemory	1 KiB	MB of a box with a key
+internal/delivery	stepOpens	10 min	how long a step waits for its box until another one has its turn
+internal/delivery	tellPause	5 s	toldFor is how long somebody tries to tell an agent what came out
+internal/delivery	tellsAt	4	tells at
+internal/delivery	toldFor	10 min	how long somebody tries to tell an agent what came out
+internal/delivery	triesWall	10 min	after how long somebody looks again whether a cluster that a person has chosen keeps a box from its network
+internal/delivery	usualDisk	10 KiB	usual disk
+internal/delivery	waitsAway	5 min	a cluster keeps memory and processors for it
+internal/delivery	waitsHere	30 min	on this computer it takes room on the disk and no more
+internal/delivery	wantedIn.most	50	of a repository with many parts
+internal/delivery	watchAgain	15 min	how soon somebody looks at a main branch again when it did not work
+internal/delivery	watchDisk.pause	200 ms	pause
+internal/deviceflow	client	&http.Client{ Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseL… ead91a0d	how long a sign-in at another service waits for an answer
+internal/deviceflow	longest	1800	longest
+internal/deviceflow	usualPause	5	usual pause
+internal/discovery	mostSeen	32 MiB	bytes of answers
+internal/discovery	ownAnswers	10 s	how long the server may take for its answer
+internal/drive	bringsWithin	45 s	for all of it
+internal/drive	callPatience	1 min	for the answer to a call that is no turn
+internal/drive	cancelWithin	30 s	cancel within
+internal/drive	codeQuota	-32003	of OpenCode
+internal/drive	codeSignIn	-32000	auth_required, of the protocol
+internal/drive	frameVersion	1	frame version
+internal/drive	joinPieces	80 ms	so long pieces of text are put together
+internal/drive	lastPatience	10 s	for Agenity to take the last lines
+internal/drive	lineIsAway	5 s	when it does not answer to that
+internal/drive	longestPieces	64 KiB	of text in one event
+internal/drive	mostBrought	256 MiB	most brought
+internal/drive	mostFaults	3	of it when a message is put into a turn
+internal/drive	mostField	4 KiB	of one text in what it gets
+internal/drive	mostHead	4 KiB	of a longer one that is kept
+internal/drive	mostLine	8 MiB	of the program
+internal/drive	mostOutput	32 KiB	of what a tool gives out
+internal/drive	mostSaid	64 KiB	how much of an answer is kept beside the log, for the event that has all of it
+internal/drive	mostStore	1 GiB	that wait for the log
+internal/drive	mostText	8193 KiB	most text
+internal/drive	mostTitle	500	most title
+internal/drive	mostTries	3	to give a program a message
+internal/drive	noSuchMethod	-32601	of JSON-RPC
+internal/drive	oldStores	30 d	oldStores
+internal/drive	openPatience	3 min	for that a long conversation is said again
+internal/drive	ownTurnStill	700 ms	own turn still
+internal/drive	partSize	8 MiB	part size
+internal/drive	quietTurn	2 min	then a program is asked whether it lives
+internal/drive	restartsIn	10 min	restarts in
+internal/drive	restartsMost	5	within restartsIn
+internal/drive	sign	30	Between Agenity and the carrier stands a terminal, and whatever carries that
+internal/drive	stillWithout	8 s	the same of a program that cannot be asked
+internal/drive	stopPatience	5 s	stop patience
+internal/drive	tickEach	250 ms	tick each
+internal/drive	wakesWithin	10 s	wakes within
+internal/drive	whoEach	15 s	the carrier is asked whether it is there, and what it has
+internal/drive	windowSize	4 MiB	so much is on its way at most
+internal/federation	Federation.Run.refreshAfter	5 min	refresh after
+internal/federation	FederationCertValidity	365 d	how long a freshly-issued cert is valid
+internal/federation	crossOrgJWTTTL	1 min	the issued JWT's lifetime
+internal/federation	jwtSafetyMargin	30 s	subtracted from jwt.exp when computing the client-side cache expiry, so cached entries are dropped before the JWT actually expires (avoids racing the validator on the receiving end)
+internal/fit	Usual	Numbers{More: 5, Days: 90, Cents: 10}	those that Agenity brings
+internal/foryou	Names.n	2	n
+internal/foryou	aVisit	30 min	how long somebody is away before their next look is another visit
+internal/foryou	most	2000	most
+internal/foryou	mostLines	100	under one item
+internal/foryou	mostLinks	4000	most links
+internal/foryou	mostTitle	140	letters
+internal/foryou	writes	20 s	how long the database has for a change
+internal/githubapp	aPage	100	entries at once
+internal/githubapp	level	map[string]int{"read": 1, "write": 2, "admin": 3}	level
+internal/graphify	headOfAFile	8000	in which git looks for a zero too
+internal/graphify	mostFiles	20000	most files
+internal/graphify	mostOfAFile	2 MiB	a larger one is made by a program
+internal/graphify	mostOfAll	512 MiB	of the copy
+internal/graphify	restAfterUpdate	5	times as long as it took, before the next one
+internal/graphify	restOfComplete	20	times as long as it took, before the next one that is owed
+internal/graphify	restWhenMuch	5	the same, when more than a tenth of the files changed
+internal/graphify	run.group	1	PRIO_PGRP
+internal/graphify	waits	[]time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}	how long after the first failure, the second and all further ones the next try comes
+internal/history	goAtOnce	200	so many are left out together
+internal/history	inMore	240	in more
+internal/history	inTitle	200	letters
+internal/history	inWords	600	of an answer
+internal/history	mostAtOnce	200	most at once
+internal/history	mostFound	8000	letters by which one agent is found
+internal/history	mostPacked	16 MiB	most packed
+internal/history	mostSteps	2000	of one agent
+internal/history	mostTakenOut	50000	most taken out
+internal/history	mostThings	500	most things
+internal/keychain	mostOfALine	4000	what "security -i" reads of one command
+internal/ledger	Fresh	24 h	how long a proven ticket still counts among those that are on their way
+internal/ledger	MostPoints	100	the biggest size
+internal/ledger	NeedDone	5	tickets
+internal/ledger	NeedHours	24	need hours
+internal/ledger	NeedOfSize	3	how many of a size have to be proven before something is said of that size
+internal/ledger	NeedOfUsual	5	how many proven tickets of one size say what is usual
+internal/ledger	NeedTickets	5	in a backlog before anybody calls it a plan
+internal/ledger	NeedTried	8	dates that have come due
+internal/ledger	apartBy	2	points
+internal/ledger	courses	200	courses
+internal/ledger	drawFrom	168	so old is the oldest of them
+internal/ledger	eachHours	6	so often a date is compared with what happened
+internal/ledger	fewDates	5	say nothing yet of how good they are
+internal/ledger	heldOf	80	of 100 have to have held
+internal/ledger	lastDates	20	last dates
+internal/ledger	lateness	95	of 100 earlier dates came true after as much of their time
+internal/ledger	leastLately	24 h	least lately
+internal/ledger	leastSpread	24 h	that of a project which has gone like a clock
+internal/ledger	lookBack	1440	and for so long
+internal/ledger	lookFor	30 d	at once
+internal/ledger	mostBehind	30	most behind
+internal/ledger	needOpen	8	tickets, or there is nothing to choose from
+internal/ledger	needSprints	3	so many show what the next one can bring, and which length fits
+internal/ledger	needTimed	20	proven tickets of which it is known how long they took, before a length is named
+internal/ledger	needUsual	2 d	so long there has to be before the last days, to say what is usual
+internal/ledger	onceRules	2	the first version of the rules for the scores that knows of work that is done again
+internal/ledger	oneDay	24 h	one day
+internal/ledger	parts	[]int{8, 4, 2, 1}	of what is left
+internal/ledger	piece	8	hours
+internal/ledger	quietFor	24	so long nothing was proven, then there is no date
+internal/ledger	scoredDays	56	scored days
+internal/ledger	shownSprints	60	shown sprints
+internal/ledger	spans	[]int{1, 4, 8, 24, 48, 72, 7 * 24}	hours
+internal/ledger	toPlace	2 min	how long a ticket can be in work until it is with the one who builds it
+internal/ledger	tooFar	2160	what ends later is no date
+internal/ledger	trendBy	10	of 100 more or less
+internal/ledger	trendOf	3	and so many of them say how it goes now
+internal/ledger	velocityOf	12	so many are looked at
+internal/lessons	comesWithin	10 min	so long after it was confirmed the repository may still be read as it was
+internal/lessons	mostSource	8	most source
+internal/lessons	mostTitle	100	letters
+internal/lessons	mostWords	120	most words
+internal/line	apart	120 ms	the time between a text and the Enter behind it, and before the next text
+internal/line	askEvery	15 s	how often each side asks whether the other is there
+internal/line	askLimit	30 s	how long it waits for the answer
+internal/line	handshake	15 s	from the connection to the line
+internal/line	longest	1 MiB	nobody sends a longer frame
+internal/line	mostInFrame	32 KiB	most in frame
+internal/line	mostPause	30 s	most pause
+internal/line	mostQueued	1 MiB	most queued
+internal/line	mostWaiting	1 MiB	most waiting
+internal/line	refusals	3	so often in a row Agenity has to say no
+internal/line	refusedPause	5 min	the longest pause while Agenity does not let this program in
+internal/mcpserver	BridgeStdioToHTTP.maxAttempts	5	max attempts
+internal/mcpserver	Server.proposes.code	-32000	code
+internal/mcpserver	Server.toolCallDirect.personTypes	15 s	The screen of claude-code is read before a message is typed, so nobody has to wait here
+internal/mcpserver	bodyTime	30 s	how long a call may take to arrive after its head
+internal/mcpserver	frameOfPage	300	characters of a page that its frame needs, see runtime.WorkHooks
+internal/mcpserver	holdsLook	25 s	well below what a program gives a tool
+internal/mcpserver	leastOfTicket	800	for the text of the ticket, whatever else there is
+internal/mcpserver	lineBytes	1000	line bytes
+internal/mcpserver	lookFor	10 s	how long somebody waits for what another project has written down
+internal/mcpserver	lookForgets	10 min	look forgets
+internal/mcpserver	looksApart	200 ms	between two looks for something new
+internal/mcpserver	maxModelCall	64 MiB	the longest call of a model that is passed on
+internal/mcpserver	mostComment	4000	most comment
+internal/mcpserver	mostComments	30	the newest ones
+internal/mcpserver	mostEpicLines	600	characters of its text in a list
+internal/mcpserver	mostFacts	12	most facts
+internal/mcpserver	mostFiles	12	most files
+internal/mcpserver	mostHits	10	most hits
+internal/mcpserver	mostInsteadAnswer	8 MiB	bytes
+internal/mcpserver	mostInsteadSteps	8	calls for one answer
+internal/mcpserver	mostInsteadWords	4000	tokens of one of them
+internal/mcpserver	mostModelCalls	32	how many calls an agent can have under way at the same time
+internal/mcpserver	mostNeeds	8	most needs
+internal/mcpserver	mostOpened	20000	characters of one source
+internal/mcpserver	mostTalk	72 MiB	of a conversation that is packed
+internal/mcpserver	mostText	20000	characters of the ticket
+internal/mcpserver	mostTickets	100	in one answer
+internal/mcpserver	mostToReader	3000	characters of the ticket, for whoever reads its change
+internal/mcpserver	mostToolText	60000	letters of what a tool says
+internal/mcpserver	pieceBytes	24 KiB	piece bytes
+internal/mcpserver	pieceLines	200	piece lines
+internal/mcpserver	shortForgets	10 min	short forgets
+internal/mcpserver	shortWord	90	characters
+internal/mcpserver	sprintsTold	4	the one that runs, and those before it
+internal/mcpserver	sseKeepAliveInterval	15 s	how often handleStreamableGET emits an SSE comment frame on the otherwise-idle server→client channel
+internal/mcpserver	talkTakes	2 min	talk takes
+internal/mcpserver	upgrader	websocket.Upgrader{ ReadBufferSize: 64 * 1024, WriteBufferSize: 64 * 1024, CheckOrigin: func(_ *http.Request) bool { ret… 09aa670f	allows cross-origin WS so a containerized agent on any network can connect
+internal/mcpserver	usualHits	5	usual hits
+internal/meaning	Files	[]pinned.File{ {Name: tableFile, Size: 64000088, Sum: "728507cfe6788644c6186c18d883c3804468cd14fa317d938a596c12b34df88d"… d8341d8f	what the model is made of
+internal/meaning	Size	256	how many numbers a text has
+internal/meaning	atOnce	16	texts in one request
+internal/meaning	gatewayWaits	2 min	gateway waits
+internal/meaning	mostAnswer	16 MiB	bytes of an answer
+internal/meaning	wordMost	100	letters
+internal/memory	MostSteps	6	most steps
+internal/memory	MostThrough	50	the things on the way that are looked at
+internal/memory	Opened.paragraphs.around	3	around
+internal/memory	Opened.part.around	20	around
+internal/memory	Project.pointers.at	2	at
+internal/memory	RightsAtOnce	20	how many documents are asked for in one step
+internal/memory	asksEach	15 s	the store, whether it is there and still has everything
+internal/memory	atOnce	40	sources in one step of the database
+internal/memory	b	0.75	b
+internal/memory	behindAgents.background	4096	of macOS
+internal/memory	behindAgents.thread	3	of macOS
+internal/memory	beside	2	passages in Answer.Meant when the words have an answer
+internal/memory	brought	0.3	the same for a source that does not have the words itself
+internal/memory	budget	1500	passages that are weighed
+internal/memory	calledIn.at	2	at
+internal/memory	cited	0.15	what it counts to be named by the best hits, against 1 for the words of the best
+internal/memory	closely	40	of the best, whose words are looked at in their order
+internal/memory	deep	30	sources whose relations are looked at
+internal/memory	deepest	200	elements in each other
+internal/memory	document.terms.at	2	at
+internal/memory	eachTime	5 min	each time
+internal/memory	enough	0.5	of the weight of the question a source has to have to be an answer
+internal/memory	evenSizes.near	0.08	near
+internal/memory	fewShared	4	words that two passages have to share
+internal/memory	fitOfFew	1.5	In a project with few texts no word can weigh much
+internal/memory	gutter.few	4	few
+internal/memory	gutter.many	8	many
+internal/memory	headCounts	2.5	a word in a heading, against one in the text
+internal/memory	inTitle	1.5	a word of its title, against one of its text
+internal/memory	instead	3	and when they have none
+internal/memory	k1	1.2	k1
+internal/memory	keepsAsking	3	questions about rights that are left for what comes after
+internal/memory	largestFiles	200000	largest files
+internal/memory	lastColumn	16384	last column
+internal/memory	lastRow	1048576	last row
+internal/memory	lineStart.back	160	back
+internal/memory	longParagraph	8000	letters
+internal/memory	longest	10 min	for one repository
+internal/memory	longestAll	100000000	of all that is read of it
+internal/memory	longestBlock	20000	how many letters of a paragraph, or of a row of a table, stand together
+internal/memory	longestBook	32000000	of a document
+internal/memory	longestFetch	30 min	longest fetch
+internal/memory	longestLine	4000	a line that is longer is no text
+internal/memory	longestOpen	60000	letters
+internal/memory	longestPage	4000000	of a web page, which has its pictures in it
+internal/memory	longestPart	50000000	bytes of one file in the ZIP, unpacked
+internal/memory	longestStep	2 min	longest step
+internal/memory	longestText	1000000	bytes of a text file
+internal/memory	longestWord	40	letters
+internal/memory	looksEach	2 s	in the own database, for what changed
+internal/memory	meaningStep	10 min	and how long that may take
+internal/memory	meaningTakes	20	sources that are given to the model for one portion
+internal/memory	meaningWaits	5 s	for what a question means
+internal/memory	meant	1	what the nearest passage gets for it, against 1 for the best words (the exams gave the best with it)
+internal/memory	mostAlike	3	most alike
+internal/memory	mostBeside	6	lines of a cell that others stand beside
+internal/memory	mostChanged	40	files of a commit
+internal/memory	mostCodeWords	12	of a text that are looked for
+internal/memory	mostCommits	5000	whose words are read
+internal/memory	mostHead	300	letters of the headings
+internal/memory	mostHistory	30000	that are looked at for the dates of the files
+internal/memory	mostHits	20	most hits
+internal/memory	mostLines	200	that are looked at, for one thing
+internal/memory	mostListed	20000	files of one project whose names are gone through
+internal/memory	mostLooked	10000	pointers of one source, most of them to the same
+internal/memory	mostMade	8 MiB	bytes of text of one file
+internal/memory	mostMeanings	60	passages that a store is asked for
+internal/memory	mostMeant	8000	letters of a passage that are compared
+internal/memory	mostOwn	400	relations of one source
+internal/memory	mostQuote	320	letters of a sentence
+internal/memory	mostRelations	300	of one source
+internal/memory	mostRoom	640 MiB	of memory
+internal/memory	mostRows	20000	of one file
+internal/memory	mostShelf	200	most shelf
+internal/memory	mostTaken	4 min	for one file
+internal/memory	mostTogether	50	pointers in a row, of which the words before the first one speak
+internal/memory	mostWays	200	that are asked for, of which the best are shown
+internal/memory	near	1280	near
+internal/memory	nearly	0.2	less is chance
+internal/memory	ordinals	map[string]int{ "اولي": 1, "اول": 1, "حاديه": 1, "حادي": 1, "ثانيه": 2, "ثاني": 2, "ثالثه": 3, "ثالث": 3, "رابعه": 4, "ر… 9e8570f1	The numbers of articles as Arabic laws write them, without "ال" and with one form of the letters
+internal/memory	pair	0.5	what two words that stand together count, against one that stands alone
+internal/memory	passageSize	900	letters, about
+internal/memory	perSource	2	passages of one source in an answer
+internal/memory	rareAt	0.005	rare at
+internal/memory	rareIn	8	passages, or this part of all of them when that is more
+internal/memory	rareWords	200	that are looked for
+internal/memory	rightsAsked	8	So often the best of a ranking are asked for, and so often anything is in one question
+internal/memory	rightsBest	3	So often the best of a ranking are asked for, and so often anything is in one question
+internal/memory	shelfPage	60	shelf page
+internal/memory	shownText	400	letters of a passage in an answer
+internal/memory	takesAtOnce	100	sources
+internal/memory	usualFit	7.5	What the shared words have to weigh together
+internal/memory	usualSteps	4	usual steps
+internal/memory	usualWays	8	usual ways
+internal/memory	weight	map[string]int{Replaces: 0, ReplacedBy: 0, Amends: 0, Repeals: 1, BasedOn: 2, Implements: 3, Refers: 4, Shown: 5, Names:… fa7d715a	The order in which a person reads them
+internal/memory	whenTight	384 MiB	when nobody else has any more
+internal/memory	wideGap	1	of the size of the letters
+internal/memory	withoutList.longest	30	entries, and the words of one
+internal/memory	withoutList.many	5	entries, and the words of one
+internal/memory/graph	atMost	5 s	until it lets somebody in
+internal/memory/graph	oldest	5	an older one than 5.23 was never tried
+internal/memory/graph	oldestOf	23	oldest of
+internal/memory/graph	portion	1000	things that are forgotten at once
+internal/memory/graph	rows	5000	relations that are sent at once
+internal/memory/graph	unseen	30	days, after which an index belongs to nobody any more
+internal/memory/vectors	atMost	5 s	for an answer
+internal/memory/vectors	forgets	10000	passages that are forgotten at once
+internal/memory/vectors	oldest	7	halfvec is there since 0.7
+internal/memory/vectors	rows	500	passages that are sent at once
+internal/memory/vectors	unseen	30	days, after which an index belongs to nobody any more
+internal/ocr	Files	[]File{ {Name: engineFile, Size: 3137691, Sum: "171bedb929db511419b5dc1333a680e449aba3079798c31db039073222c30709"}, {Nam… 43971cb4	all of them
+internal/ocr	Reader.upright.many	3	many
+internal/ocr	alifHigh	0.75	alif high
+internal/ocr	arabic	1	arabic
+internal/ocr	capitalHigh	0.71	How high small letters and capitals are, in parts of their size
+internal/ocr	enough	0.5	less than that is no reading
+internal/ocr	high	48	points that a line has for the model
+internal/ocr	inLine	0.2	how likely a point has to be
+internal/ocr	isLine	0.45	and all points of a line together
+internal/ocr	latin	0	latin
+internal/ocr	leastOf	320	points along a line, as the model was taught
+internal/ocr	letterHalf	10	points that a letter takes to each side of its middle, about
+internal/ocr	longest	960	side of the picture in which lines are looked for
+internal/ocr	mostMemory	1 GiB	bytes that one engine may take
+internal/ocr	mostOf	3200	points along a line
+internal/ocr	mostOfThem	3000	most of them
+internal/ocr	mostPixels	80000000	of a picture
+internal/ocr	mostRoom	500000000	bytes that it may take while it is opened
+internal/ocr	ofLetters	1.05	Letters of a usual line in parts of the height of its box
+internal/ocr	paper	842	points
+internal/ocr	parts.at	2	at
+internal/ocr	smallHigh	0.5	How high small letters and capitals are, in parts of their size
+internal/ocr	smallest	3	of a line, in points of the map
+internal/ocr	step	8	points along a line for each answer
+internal/ocr	sure	0.9	the Latin model has 0.6 at most on a line in Arabic
+internal/ocr	toBase	0.27	to base
+internal/ocr	wider	1.4	how much more than the points a line takes, as the model was taught
+internal/own	askFor	15 s	ask for
+internal/own	mostLetters	1200	most letters
+internal/own	mostLines	12	most lines
+internal/own	mostNamed	500	messages
+internal/own	mostOfOne	240	most of one
+internal/own	secretSize	32	secret size
+internal/own	version	1	version
+internal/pdf	between	0.3	a space is at least as wide
+internal/pdf	farOff	1	no letter is as wide, so there is a space, also when nobody said so
+internal/pdf	file.places.far	1000	PDFium answers in whole numbers
+internal/pdf	file.places.fine	64	PDFium answers in whole numbers
+internal/pdf	forReading	200	points in an inch
+internal/pdf	mostMemory	512 MiB	bytes that PDFium may take for one file
+internal/pdf	mostPages	3000	most pages
+internal/pdf	mostPixels	6000000	of the picture of a page
+internal/pdf	mostTime	3 min	most time
+internal/pdf	picture.drawn.step	2	step
+internal/pdf	tiny	1.5	points
+internal/pdf	visible	24	of 255
+internal/people	longest	60	letters of a name
+internal/people	mostLinks	20	that wait at the same time
+internal/people	mostPeople	500	most people
+internal/persistence/equivalence	inbox.at	1798732800123456789	in nanoseconds
+internal/persistence/memorydb	DB.insert.atOnce	50	at once
+internal/persistence/memorydb	most	500	how many words go to the database in one statement
+internal/persistence/memorydb	mostSetWords	64	up to how many sets the index looks for the set itself
+internal/persistence/postgres	AuditEventRepository.List.idx	2	idx
+internal/persistence/sourcesdb	atOnce	100	how many rows one statement takes
+internal/persistence/sqlite	AuditEventRepository.List.idx	2	idx
+internal/phones	keeps	30 d	keeps
+internal/phones	lasts	10 min	a code on the screen
+internal/phones	longest	60	letters of a name
+internal/phones	most	20	phones of one person
+internal/phones	ways	12	that one phone has open at once
+internal/places	JobTmp	512	how much of its memory a job can have as /tmp, in MB
+internal/places	askPodman	30 s	ask podman
+internal/places	factsHold	30 s	facts hold
+internal/places	jobPids	2048	job pids
+internal/pods	keysHold	10 min	the keys of the cluster are read again after that
+internal/pods	keysPause	10 s	and not more often than this, whatever somebody sends
+internal/pods	longName	63	of a claim, as for the other names of the cluster
+internal/pods	longest	4 min	that a question about a state waits for a change
+internal/pods	overDisk	1 KiB	how much more a job can write than it may, in MB
+internal/pods	silent	60	for how many seconds the cluster lets a Pod wait for a computer that does not answer
+internal/poker	Cut	13	so big that it is several tickets
+internal/poker	Unknown	0	unknown
+internal/poker	deck	[]int{1, 2, 3, 5, 8, Cut, Unknown}	deck
+internal/poker	mostText	1500	characters of a ticket that a seat gets
+internal/poker	mostTitle	200	most title
+internal/poker	mostWords	300	characters
+internal/project	Projects.freeNameLocked.n	2	n
+internal/project	every	20 s	How often is looked at the tickets that members have
+internal/project	firstPause	2 s	first pause
+internal/project	invited	24 h	how long an invitation is good
+internal/project	keepsGone	30 d	keeps gone
+internal/project	lookAgain	2 s	look again
+internal/project	mostGone	150	notes for those who are no members any more
+internal/project	mostHours	336	How long somebody has a ticket of whom nothing is heard is a limit (limits.OutsideHours)
+internal/project	mostKept	200	messages in the file
+internal/project	mostMembers	50	with those that are invited
+internal/project	mostPause	2 min	most pause
+internal/project	mostProjects	50	most projects
+internal/project	mostShown	50	of them on the page
+internal/project	mostText	20000	most text
+internal/project	mostWaiting	50	messages for one member, or from one that no agent has
+internal/project	mostWishes	20	tickets that one member has asked for and nobody has answered
+internal/project	newsWaits	25 s	news waits
+internal/project	retell	5 s	how often is looked whether an agent runs that has messages
+internal/ptyhost/session	CloseWait	5 s	how long Close waits for the child after SIGTERM
+internal/ptyhost/session	DefaultRingBytes	1 MiB	1 MiB
+internal/ptyhost/session	MaxRingBytes	16 MiB	16 MiB
+internal/ptyhost/session	Session.AfterEnter.moment	120 ms	moment
+internal/quality	Limit	15	from how many ways through a function on it counts as complex
+internal/quality	alike	10	how many lines in a row have to stand somewhere else too, so that they count as doubled
+internal/quality	mostAll	256 MiB	and of all together
+internal/quality	mostText	1 MiB	bytes of a file
+internal/quota	client	&http.Client{ Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseL… 98f01644	how long the question for what is left of a subscription waits for an answer
+internal/register	mostOfFile	256 MiB	how big a file of a model for the page may be
+internal/rights	mostGrants	5000	how many rights can be given out
+internal/rights	mostGroups	500	groups that are kept here, and groups from the sign-in
+internal/rights	mostLetters	200	letters of the name of a group from the sign-in
+internal/rights	mostName	60	letters of the name of a role or a group
+internal/rights	mostOfSignIn	100	groups of one person that the sign-in names
+internal/rights	mostRoles	100	how many roles of their own people can write
+internal/rooms	Hub.sweepLocked.pause	10 s	pause
+internal/rooms	asksFromOne	50	a second
+internal/rooms	burstFromOne	2000	burst from one
+internal/rooms	clocks	5 min	so far may two clocks be apart
+internal/rooms	dozes	4 min	that a guest waits for the bell
+internal/rooms	entryCosts	100	entry costs
+internal/rooms	guestAsks	limit{2, 30, 128}	guest asks
+internal/rooms	keepsFrame	90 s	that nobody fetches
+internal/rooms	keepsRoom	3 min	without a word of its owner
+internal/rooms	keepsShort	45 s	the same when no room is left
+internal/rooms	keyCosts	400	key costs
+internal/rooms	longest	25 s	that a question waits for an answer
+internal/rooms	mostBody	64 KiB	of a request
+internal/rooms	mostBytes	128 MiB	all rooms hold together
+internal/rooms	mostCallers	64 KiB	addresses that it counts
+internal/rooms	mostFrames	16	that wait for one key
+internal/rooms	mostGuests	200	in a room, and as many notes
+internal/rooms	mostInRoom	2 MiB	one room holds
+internal/rooms	mostRooms	32 KiB	most rooms
+internal/rooms	ofItsOwn	16 KiB	a room has always
+internal/rooms	onceCosts	32	once costs
+internal/rooms	ownerAsks	limit{20, 2 * mostGuests, 1024}	owner asks
+internal/rooms	patient	40 s	how long a guest that got an answer has until its connection stands
+internal/rooms	roomsFromOne	512	rooms from one
+internal/rules	longestEntry	120	letters of one entry in a list of a rule
+internal/rules	mostInList	40	entries in a list of a rule
+internal/rules	mostName	60	most name
+internal/rules	mostSkill	12000	most skill
+internal/rules	mostText	4000	most text
+internal/rules	mostWhat	160	most what
+internal/rules	numbers	[]struct { id string least, most int of func(*fit.Numbers) *int }{ {"more", 1, 50, func(n *fit.Numbers) *int { return &n… 766667be	between which values each number of the life of a skill may lie
+internal/rules	untilAgain	15 min	after a Git server that did not answer
+internal/runtime	ConnectGitProvider.n	2	n
+internal/runtime	NoLimit	-1	in what patches a sheet takes its limit of money away
+internal/runtime	PeerTTL	90 s	the inactivity window after which a registered peer is considered dead and evicted from the registry
+internal/runtime	Runtime.BuildPeerStatus.maxExcerpt	2048	max excerpt
+internal/runtime	Runtime.ClaudeEnds.pause	40 ms	pause
+internal/runtime	Runtime.farBranchLocked.n	2	n
+internal/runtime	Runtime.freeNameLocked.n	2	n
+internal/runtime	Runtime.makeOwnFolder.n	2	n
+internal/runtime	Runtime.markExited.tailCap	8192	#363 — capture trailing tail of agent output (8KB cap)
+internal/runtime	Runtime.ownClone.n	2	n
+internal/runtime	Runtime.ownHomeLocked.n	2	n
+internal/runtime	Runtime.placeLocked.n	2	n
+internal/runtime	Runtime.stopRun.pause	5 s	pause
+internal/runtime	Runtime.teamTextPathLocked.n	2	n
+internal/runtime	Runtime.watchTeam.maxTicksBeforeRefresh	50	Adaptive tick loop
+internal/runtime	aNight	12 h	Going on that leads nowhere (a circuit breaker for goes_on.go)
+internal/runtime	agentsAfter	10	by how many steps of nice(2) an agent beside the daemon comes after it
+internal/runtime	allowedNames.n	2	n
+internal/runtime	aloneAfter	10	how many seconds a question of a program waits for Agenity
+internal/runtime	answerGood	30 s	so long the answer counts
+internal/runtime	answerTime	3 s	for one that is asked whether it is there
+internal/runtime	answersFor	10 min	so long the earlier lead answers the next one
+internal/runtime	appAnswers	30 s	how long a Git server has for all that one question needs
+internal/runtime	appRenews	10 min	before the end of a login
+internal/runtime	appSureFor	10 s	so long a login counts as good that the Git server took
+internal/runtime	askEvery	5 min	ask every
+internal/runtime	askTime	10 s	ask time
+internal/runtime	askVersionAgain	10 min	askVersionAgain
+internal/runtime	betweenAgents	500 ms	from the end of an agent to the start of the one that takes its place
+internal/runtime	callsToolsSince	[3]int{2, 1, 118}	calls tools since
+internal/runtime	claudeCommandTime	45 s	how long an answer of `claude auth status` may take
+internal/runtime	copySays	3 s	when the dashboard hears of it
+internal/runtime	copyTime	15 min	how long podman may take for copyImage
+internal/runtime	desired.limitsOfBefore.firstUSD	2	that version gave them to each lead, whatever a person has set here since
+internal/runtime	desired.limitsOfBefore.unseenUSD	20	that version gave them to each lead, whatever a person has set here since
+internal/runtime	drawTime	300 ms	what claude-code needs until the input is empty after an Enter
+internal/runtime	endTime	3 s	how long the end of a container may take to reach the daemon
+internal/runtime	enterLooks	20	enter looks
+internal/runtime	excerptIsAtMost	400	characters
+internal/runtime	factsEach	10 s	facts each
+internal/runtime	farCPUs	2	far c p us
+internal/runtime	farMemoryMiB	4096	far memory mi b
+internal/runtime	fetchLimit	10 min	how long a fetch may take in all
+internal/runtime	fetchTime	20 min	for the image, over a slow line
+internal/runtime	fewSteps	3	few steps
+internal/runtime	freshClone	10 s	how long nobody asks again whether a clone is old
+internal/runtime	gitReply	30 s	how long a git server may take to say whether it has a repository
+internal/runtime	gitStall	2 min	how long git may work without any sign of progress
+internal/runtime	giteaEnds	10 s	how long the Git server of this installation has to end
+internal/runtime	giteaFirstPause	5 s	how long somebody waits before it is started again the first time
+internal/runtime	giteaFirstPort	23480	below those that the system gives to outgoing calls
+internal/runtime	giteaGrace	30 s	how long the administrator's former login goes on
+internal/runtime	giteaInternalPort	3000	the port of the Git server inside its container
+internal/runtime	giteaLongest	40	letters in the name of an account
+internal/runtime	giteaOneLogin	40 s	git waits a little longer for an answer
+internal/runtime	giteaOneLook	10 s	how long one look whether the Git server is there may take
+internal/runtime	giteaPage	50	entries at once
+internal/runtime	giteaPorts	100	how many ports are tried for the Git server
+internal/runtime	giteaStarts	2 min	how long the Git server has to start
+internal/runtime	giveTime	1 min	give time
+internal/runtime	hereFor	45 s	how long one such word holds
+internal/runtime	idleFor	30 min	how long an agent may print nothing and still count as one that works
+internal/runtime	itselfLooks	3 s	how often somebody looks whether Agenity itself runs, when nobody has asked for it
+internal/runtime	keepGitLogin.n	2	n
+internal/runtime	keepsAgain	3	how often a save is tried at once
+internal/runtime	keepsReady	10 min	a computer for an agent that got something to do meanwhile
+internal/runtime	keepsSteps	20	how many of the last steps count, and fewSteps from how many on a person hears how long they take
+internal/runtime	keptFlags	map[string]int{ "--add-dir": many, "--allowedTools": many, "--allowed-tools": many, "--disallowedTools": many, "--disall… 785ece5b	the arguments of claude-code that are kept for the next start, and how many values each takes
+internal/runtime	lastOfTurn	300	characters of the last words of a turn
+internal/runtime	lastShown	300	events of the conversation that stand there after a start
+internal/runtime	lastWords.Write.most	8 KiB	most
+internal/runtime	latestLimit	32 d	how far away the end of a limit can be
+internal/runtime	lessSaid	700	and of each time before
+internal/runtime	loginLimit	15 min	how long a window for a sign-in stays open
+internal/runtime	longerThanARemark	280	how many letters of words beside a call say more than what goes on in the work
+internal/runtime	longestLoad	45 s	how long a message waits for the words of a program
+internal/runtime	longestLook	15 s	longest look
+internal/runtime	longestStar	200	runes of one name
+internal/runtime	lookEach	3 s	look each
+internal/runtime	lookLater	2 s	look later
+internal/runtime	lookSoon	3 s	when the server did not answer
+internal/runtime	lookTime	20 s	How much one look may take
+internal/runtime	looksAtLast	10 s	looks at last
+internal/runtime	many	-1	many
+internal/runtime	maxNameBytes	200	leaves room for what is put around a name
+internal/runtime	mostAbout	6000	how long each of the two texts can be
+internal/runtime	mostAlong	64 MiB	of a conversation
+internal/runtime	mostAnswer	4 MiB	most answer
+internal/runtime	mostBefore	8	conversations that can be looked up
+internal/runtime	mostEarlier	5	orders before that one, and words of its own, for one that knows nothing
+internal/runtime	mostExcerpts	8	most excerpts
+internal/runtime	mostFiles	500	most files
+internal/runtime	mostFirst	8 KiB	most first
+internal/runtime	mostGiven	10 MiB	bytes of one file
+internal/runtime	mostGone	20	how many of them are remembered under one name
+internal/runtime	mostHeard	24000	how much of one message it gets
+internal/runtime	mostInPlace	100	of how many that stood in its place before it an agent knows the IDs
+internal/runtime	mostLeft	20	files that are named
+internal/runtime	mostLines	4000	of the difference of one file
+internal/runtime	mostLookedBack	16 MiB	of each conversation
+internal/runtime	mostLuggage	256 KiB	most luggage
+internal/runtime	mostNamed	20	files, tickets or agents in one list
+internal/runtime	mostNote	3000	one page, in characters
+internal/runtime	mostNoted	400	how long a sentence can be that is noted
+internal/runtime	mostOfAFile	1 MiB	of a sign-in, a setting or a text
+internal/runtime	mostOfALine	2000	bytes
+internal/runtime	mostOfAPicture	8 MiB	8 MiB
+internal/runtime	mostOfATalk	512 MiB	of a conversation, which is copied and not held in memory
+internal/runtime	mostOfOrder	8000	characters of the last order
+internal/runtime	mostOfUse	8 MiB	how much of a file is read when it is seen for the first time
+internal/runtime	mostOfWords	1200	of each other message
+internal/runtime	mostPasswords	20	how many a clone may bring into the list of git servers, and how many accounts of one server an address can add to
+internal/runtime	mostPersonWords	6	how many of the last messages of the person it can quote
+internal/runtime	mostRead	500	messages of all agents in which its last order is looked for
+internal/runtime	mostReadings	60	how many are kept of each quota
+internal/runtime	mostSaid	2500	characters of what it was told when a ticket came back last
+internal/runtime	mostStars	50	nobody has more projects than these at the top, and a mistake in the page shall not fill the disk
+internal/runtime	mostStepText	2000	letters of one of them
+internal/runtime	mostSteps	200	most steps
+internal/runtime	mostTaken	1 GiB	Only tests change mostTaken
+internal/runtime	mostTalk	120000	from how many letters on Agenity begins a new conversation when it has nothing to do
+internal/runtime	mostTicketsNamed	20	tickets in one sentence
+internal/runtime	mostTold	2	so often within pace.again
+internal/runtime	mostTurn	90 s	after how long a turn that has not ended is given up
+internal/runtime	mostUnread	50	that are kept of one agent
+internal/runtime	mostWaiting	1000	of a server that never stands
+internal/runtime	mostWords	64 KiB	how long such an answer can be
+internal/runtime	netLate	5 s	the note that a turn has begun can come a moment after its first file
+internal/runtime	netTime	2 min	net time
+internal/runtime	opencodeContextWindow	131072	a generous context limit
+internal/runtime	opencodeMaxOutputTokens	1024	caps each opencode request's reserved completion budget
+internal/runtime	partOfOne	12	from how many bytes on a part of a sentence stands for the whole of it
+internal/runtime	partsWithin	10 min	so long a record that cannot be read now is waited for
+internal/runtime	personPause	3 s	how long a person has not typed before their text is put away
+internal/runtime	placeTakes	15 s	how long after the start of an agent its container may still be made
+internal/runtime	promptCursorUTF8	[]byte{0xe2, 0x9d, 0xaf}	the UTF-8 byte sequence for claude-code's prompt cursor `❯` (U+276F HEAVY RIGHT-POINTING ANGLE QUOTATION MARK ORNAMENT)
+internal/runtime	pushedTime	10 s	how long the place of one agent has to say what it knows of a commit
+internal/runtime	readSettings.limit	1 MiB	limit
+internal/runtime	redrawTime	3 s	redraw time
+internal/runtime	refusedFor	15 min	how long a plan counts as full whose maker refuses calls and does not say how full it is
+internal/runtime	renewBefore	5 min	how long a token has to last for what begins with it, such as a clone
+internal/runtime	rented.start.pause	200 ms	pause
+internal/runtime	rentedPause	2 s	between two questions about a program, growing
+internal/runtime	rentedPort	8080	rented port
+internal/runtime	rounds	2	of each exercise
+internal/runtime	saveTime	3 min	save time
+internal/runtime	saveWorth	0.25	how much has to come together before it is stored at once
+internal/runtime	saysItRuns	30 s	says it runs
+internal/runtime	serverWaits	[]time.Duration{5 * time.Second, 20 * time.Second, time.Minute}	how long a server that nobody reaches has until it is asked again
+internal/runtime	shortCalls	12	calls of its model
+internal/runtime	shortTalk	2	turns without a ticket, and
+internal/runtime	soonFrom	75	per cent
+internal/runtime	spareMemory	150 MiB	stays free for what all of them run for a moment, as git or a small test
+internal/runtime	startTime	10 s	how long such a process may take to say its start
+internal/runtime	stillFor	8 s	how long nothing moves on the screen of a program that has ended its step
+internal/runtime	stopTime	8 s	the daemon waits so long at its end
+internal/runtime	takeBackTime	15 min	how long the start waits for that
+internal/runtime	takeTime	5 min	take time
+internal/runtime	tellsAfter	10 s	then a page that did not go out is tried again
+internal/runtime	tellsUntil	10 min	and until then
+internal/runtime	tokensIn	9000	An answer is about this many tokens
+internal/runtime	tokensOut	300	An answer is about this many tokens
+internal/runtime	trialEvery	10 min	trial every
+internal/runtime	trialIn	240000	tokens for it, about
+internal/runtime	trialOut	48000	trial out
+internal/runtime	trialUSD	0.5	at most for one agent
+internal/runtime	triedAgain	30 min	after a hand-over that did not work
+internal/runtime	triesAgain	10 min	how long it stays on that model before the subscription is asked again
+internal/runtime	useEach	10 min	so often the log gets what was used meanwhile
+internal/runtime	usualMemory	350 MiB	what a program comes to whose entry in the register does not say it
+internal/runtime	usualPace	pace{ steady: 2 * time.Minute, quiet: 3 * time.Second, settle: 20 * time.Second, pauses: []time.Duration{10 * time.Secon… 745cc901	how long the terminal of an agent is still before something is written into it
+internal/runtime	usualShiftRules	ShiftRules{From: shipped(limits.HandOver), Full: shipped(limits.HandedOver), Takes: 4 * time.Minute, Care: 1.5, Each: 0.… 27534ed7	how the limits of a handover are put together
+internal/runtime	usualVoicePace	voicePace{look: time.Second, still: 3 * time.Minute, unseen: fetchTime, pause: 5 * time.Second, settled: 10 * time.Minut… 7ce0af97	how often a place with a voice is looked at
+internal/runtime	view.keysOf.end	2	end
+internal/runtime	voiceStarts	4	so often in a row a program is started before the daemon gives up
+internal/runtime	waitsForRoom	2 min	for a free computer, until the order is taken back
+internal/runtime	waitsLate	20	times pace.calm
+internal/runtime	waitsToSave	10 min	then the person reads that its container stays, and why
+internal/runtime	widest	2000	more columns than any terminal has
+internal/runtime	wordFailed	30 s	how long it counts that a voice has not said a word
+internal/runtime	wordTime	30 s	how long a voice has to say a word, when somebody tries it
+internal/runtime	wordWorked	10 min	how long it counts that a voice has said a word
+internal/runtime	writtenMore	0.25	how much more than for other input is taken for what goes into the cache of a model for five minutes
+internal/runtime/agentpatterns	aiderIdleQuietWindow	300 ms	aider idle quiet window
+internal/runtime/agentpatterns	claudeIdleQuietWindow	800 ms	the minimum quiet period before DetectIdle returns Match=true with high confidence
+internal/runtime/agentpatterns	claudePromptCursorUTF8	[]byte{0xe2, 0x9d, 0xaf}	the UTF-8 encoding of `❯` (U+276F)
+internal/runtime/agentpatterns	qwenIdleQuietWindow	500 ms	how long the terminal of such an agent is still before it counts as idle
+internal/runtimehttp	DefaultReconnectAfter	15 min	how long a terminal or a stream of the page stays open
+internal/runtimehttp	Server.eventsHandler.limit	200	limit
+internal/runtimehttp	Server.ownModelsID.n	2	n
+internal/runtimehttp	Server.readSessionMeta.maxLines	5000	Cap how many lines we'll scan so a 100 MB file doesn't block the API
+internal/runtimehttp	Server.tasksList.letters	280	letters
+internal/runtimehttp	Server.tasksList.most	50	most
+internal/runtimehttp	Server.tasksList.read	200	read
+internal/runtimehttp	againInVain	10 min	so long nobody tries again what a Git server has just refused
+internal/runtimehttp	allSteps	50	of one, at the beginning
+internal/runtimehttp	askAgain	5	tickets, and then the server is asked once more who can read them
+internal/runtimehttp	asksForTickets	8	asks for tickets
+internal/runtimehttp	asksSettle	3 s	how long after the end of a turn somebody looks
+internal/runtimehttp	asksStay	15 min	how long an ask outlives the last agent of a project
+internal/runtimehttp	callAge	5 min	how old a signed call can be
+internal/runtimehttp	filesIn.mostParts	5000	most parts
+internal/runtimehttp	firstWithin	10 s	how long Agenity itself has for it
+internal/runtimehttp	gitSignInLasts	10 min	how long a person can take for it
+internal/runtimehttp	grantCheckTimeout	2 s	bounds each PersistenceGrantCheck.List call so a hung DB connection can't block JWT mints indefinitely
+internal/runtimehttp	howManyRows	500	how many rows
+internal/runtimehttp	howManyTasks	200	how many tasks
+internal/runtimehttp	inboxFirst	7	rows behind the bell and at Home
+internal/runtimehttp	inboxPage	100	rows of what is done, or was asked, at once
+internal/runtimehttp	itRemembers	30	messages of its chat
+internal/runtimehttp	jwtMintTTL	1 min	the §15.2 default expiry
+internal/runtimehttp	keepTime	2 min	how long the Git server has for all files of one message
+internal/runtimehttp	lastSteps	6	of each, where all of them are on one page
+internal/runtimehttp	longName	40	long name
+internal/runtimehttp	longestStep	15 min	how long a point waits at most
+internal/runtimehttp	mostAgain	100	tickets that the page names with what was done again
+internal/runtimehttp	mostAsked	60	tickets whose comments are read
+internal/runtimehttp	mostAtOnce	2	questions at the same time
+internal/runtimehttp	mostBefore	200	most before
+internal/runtimehttp	mostBrought	5	folders with a connector of their own that Agenity keeps until the person says yes
+internal/runtimehttp	mostCall	64 KiB	most call
+internal/runtimehttp	mostDecided	50	most decided
+internal/runtimehttp	mostFinished	300	most finished
+internal/runtimehttp	mostGiven	45 MiB	bytes of an answer with files, as it comes
+internal/runtimehttp	mostListed	200	most listed
+internal/runtimehttp	mostLog	512 KiB	how much of a log a page gets
+internal/runtimehttp	mostLooked	64 KiB	how much of a body is looked at for the name of something
+internal/runtimehttp	mostModels	20	how many models of an address of one's own a lead can choose from
+internal/runtimehttp	mostNames	400	letters
+internal/runtimehttp	mostNews	40	most news
+internal/runtimehttp	mostOfOne	700	letters of each
+internal/runtimehttp	mostParts	3	words that one name can fall into
+internal/runtimehttp	mostRead	8 MiB	how much of a call is read before the route has it
+internal/runtimehttp	mostShown	50	titles of a pile of things that the page shows
+internal/runtimehttp	mostSound	8 MiB	of one sentence
+internal/runtimehttp	mostToOpen	3	most to open
+internal/runtimehttp	mostWords	2000	letters that are read out at once
+internal/runtimehttp	mostYeses	20	answers about things without a project of which the page says what they were
+internal/runtimehttp	numbersDays	14	numbers days
+internal/runtimehttp	numbersLine	48	numbers line
+internal/runtimehttp	peerDeliveryTimeout	5 s	caps HTTP round-trips to externally-registered peers so a misbehaving peer can't block the transcript-post fan-out indefinitely
+internal/runtimehttp	reads	2 s	how long somebody has who looks at the page
+internal/runtimehttp	roomOfNames	600	room of names
+internal/runtimehttp	roomOfProjects	4000	and roomOfNames are how many bytes go along with a message of the person
+internal/runtimehttp	shortestOne	6	letters
+internal/runtimehttp	slowVoice	3 s	slow voice
+internal/runtimehttp	smallLine	40	how often a project is looked at for its line on the page of all of them
+internal/runtimehttp	sortTime	5 min	for one answer
+internal/runtimehttp	waitedDays	7	waited days
+internal/safety	Job.readLocks.mostLock	32 MiB	most lock
+internal/safety	eachDay	20 h	after that somebody looks for a newer copy
+internal/safety	forgets	30	days after which nobody has asked for a file any more
+internal/safety	mostCommits	20000	how many of a branch, or of the history of a project, are gone through
+internal/safety	mostOSV	2 GiB	bytes of one copy
+internal/safety	mostOlder	100 MiB	how many bytes of older commits one search looks at
+internal/safety	mostProgram	400 MiB	most program
+internal/safety	mostText	1 MiB	bytes of a file that somebody looks at
+internal/safety	ranks	map[string]int{Critical: 5, High: 4, Medium: 3, Low: 2, Unrated: 1}	the severities by how bad they are
+internal/safety	takes	10 min	takes
+internal/scrummaster	BandIntervalMin	map[TrustBand]int{ BandTrusted: 30, BandStandard: 10, BandConcerned: 5, BandCrisis: 2, }	Intervals (minutes) per band
+internal/scrummaster	ComputeBand.meanV	5	mean v
+internal/scrummaster	EngagementWindow	15 min	how recent a user message has to be to count the human as actively engaged
+internal/scrummaster	HasRecentInterruptionEvidence.tailBytes	1048576	tail bytes
+internal/scrummaster	InterruptionDeferWindow	30 min	how long we hold off injection after detecting evidence of a prior typing-interruption
+internal/scrummaster	InterruptionEvidenceWindow	1 h	scans the recent JSONL for past-injection contamination — user messages that contain "[SUPERVISOR" substring, meaning the daemon previously injected into a pending-typing buffer and got concatenated into the eventual committed user prompt
+internal/scrummaster	IsHumanEngaged.tailBytes	262144	Walk the file backward in chunks
+internal/scrummaster	MinInjectInterval	10 min	the hard minimum between coach injections for a single session, regardless of judge cadence
+internal/scrummaster	TypingDetectLines	4	how many lines from the bottom of the pane we compare
+internal/scrummaster	TypingDetectWindow	800 ms	how long we wait between the two capture-pane snapshots used to detect active keystrokes
+internal/scrummaster	readRecentEvents.chunk	65536	Backward-chunked seek so this works on multi-hundred-megabyte JSONLs
+internal/sources	AtOnce	20	how many items MayRead takes
+internal/sources	SignInLasts	10 min	how long a person can take for it in their browser
+internal/sources	compares.broken	3	a folder above it is not known
+internal/sources	compares.in	1	in
+internal/sources	compares.out	2	out
+internal/sources	complete	24 h	"no more than once per day"
+internal/sources	every	5 min	Microsoft names no pace for a small number of libraries
+internal/sources	fewGo	5	A folder can lose so many documents in one round, or this part of them, before the person is asked
+internal/sources	inARow	5	so many files that do not open, and none between them that does, are the trouble of the source
+internal/sources	mostItems	500000	of one library
+internal/sources	partGoes	20	A folder can lose so many documents in one round, or this part of them, before the person is asked
+internal/sources	step	40	files that are looked up at once
+internal/sources	together	4	files that are fetched at once
+internal/sources	waitsFor	2 s	how long a source has for the answer whether somebody may open something
+internal/speech	piece	1024	as the page makes it
+internal/speech	rate	16000	as the page makes it
+internal/speech	wavHeader	44	as the page makes it
+internal/steps	Steps.lastOf.most	6 KiB	most
+internal/steps	aDay	24 h	a day
+internal/steps	again	20 s	after which a box is tried again
+internal/steps	behind	8	how many bytes that are written already stay in sight, for what comes after them
+internal/steps	cover.keeps.bracket	2	bracket
+internal/steps	cover.keeps.escape	1	escape
+internal/steps	cover.where.address	6	digits, of the first byte in the line of a dump
+internal/steps	mostMinutes	120	most minutes
+internal/steps	mostOf	40	values, settings, keys, hosts, and what a list has
+internal/steps	mostPrinted	2 MiB	most printed
+internal/steps	mostProgram	64 KiB	most program
+internal/steps	mostRuns	1000	most runs
+internal/steps	mostTurned	4096	mostTurned
+internal/steps	stretch	8	signs
+internal/steps	widest	4096	over how many bytes a stretch can go
+internal/style	Ambient	6266528	cadetblue
+internal/style	BandConcerned	16747520	darkorange
+internal/style	BandCrisis	16729344	orangered
+internal/style	BandTrusted	11403055	greenyellow
+internal/style	IssueRef	4620980	steelblue
+internal/style	Primary	16777215	white
+internal/style	Title	65535	aqua
+internal/style	TitleRule	8900346	lightskyblue
+internal/texts	Register	[]Text{ {ID: Everybody, Name: "For everybody", Who: "Every agent, first of all", Most: usually, Marks: []Mark{ {Name: "m… 3481c80c	all of them, in the order of the page
+internal/texts	ofATicket	3000	what somebody reads on top of a ticket
+internal/texts	usually	8000	letters that a text has room for, where nothing smaller is said
+internal/trouble	sqliteFull	13	sqlite full
+internal/trouble	sqliteIOErr	10	sqlite i o err
+internal/trouble	sqliteIOErrFsync	sqliteIOErr | 4<<8	sqlite i o err fsync
+internal/trouble	sqliteIOErrWrite	sqliteIOErr | 3<<8	sqlite i o err write
+internal/vault	keySize	32	the length of the AES-256 key in vault.key (#141)
+internal/webrtcrtc	fewEnoughAgain	256 KiB	until it is this
+internal/webrtcrtc	mostInMessage	16 KiB	what every implementation takes in one message
+internal/webrtcrtc	mostUnsent	1 MiB	Write waits when more is on its way

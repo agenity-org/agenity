@@ -76,7 +76,7 @@ func (s scribed) read() (news []string) {
 		return slices.ContainsFunc(before, func(b ledger.Event) bool { return b.ID == e.ID })
 	})
 	for _, e := range all {
-		if e.Kind == ledger.ProofsBegan || e.Kind == ledger.EpicDone { // Agenity says these itself, see TestTheLogSaysOnceFromWhenOnClosingProvesNothing and TestAnEpicIsDone
+		if e.Kind == ledger.ProofsBegan || e.Kind == ledger.EpicDone || e.Kind == ledger.ScoresRuled { // Agenity says these itself, see TestTheLogSaysOnceFromWhenOnClosingProvesNothing, TestAnEpicIsDone and TestTheScoresAndTheirRules
 			continue
 		}
 		if e.From != s.h.Kind && !e.Data.Estimated { // a time that is ours, see read
@@ -441,11 +441,11 @@ func TestTheLogSaysOnceFromWhenOnClosingProvesNothing(t *testing.T) {
 		log := newLog(t)
 		s := reader(log)
 		read(s)
-		has("nobody has touched it yet", log, "#0 proofs.began")
+		has("nobody has touched it yet", log, "#0 proofs.began", "#0 scores.ruled")
 		h.Add(boardtest.Issue{Title: "The door opens"})
 		read(s)
 		read(reader(log)) // the Agenity after this one
-		has("with a ticket, and read again", log, "#0 proofs.began", "#1 ticket.created")
+		has("with a ticket, and read again", log, "#0 proofs.began", "#0 scores.ruled", "#1 ticket.created")
 
 		// Two Agenities on one store, each with several who ask. Both have looked into the empty log, and
 		// have the same to write, before the first one writes.
@@ -463,7 +463,7 @@ func TestTheLogSaysOnceFromWhenOnClosingProvesNothing(t *testing.T) {
 				t.Errorf("one of them could not read: %v", err)
 			}
 		}
-		has("two at the same moment", log, "#0 proofs.began", "#1 ticket.created")
+		has("two at the same moment", log, "#0 proofs.began", "#0 scores.ruled", "#1 ticket.created")
 
 		// Cut off while the server is asked, and between the two entries. Half of a reading is none.
 		file = filepath.Join(t.TempDir(), "log.db")
@@ -496,7 +496,7 @@ func TestTheLogSaysOnceFromWhenOnClosingProvesNothing(t *testing.T) {
 		has("cut off between the two", log)
 		do(`DROP TRIGGER cut`)
 		read(s)
-		has("read again after that", log, "#0 proofs.began", "#1 ticket.created")
+		has("read again after that", log, "#0 proofs.began", "#0 scores.ruled", "#1 ticket.created")
 	})
 }
 
@@ -554,8 +554,8 @@ func TestTheLogAtARealGitea(t *testing.T) {
 		time.Sleep(1100 * time.Millisecond) // the server counts in seconds
 	}
 
-	// The first reading says from when on closing a ticket proves nothing, also before there is one.
-	then("nobody has touched it yet", nil, "#0 proofs.began")
+	// The first reading says from when on closing a ticket proves nothing, and by which rules its scores are counted, also before there is one.
+	then("nobody has touched it yet", nil, "#0 proofs.began", "#0 scores.ruled")
 	_, err = b.Create(ctx, "The door opens", "Now it does not.")
 	then("a ticket", err, "#1 ticket.created by a person")
 	_, err = b.Create(ctx, "A window", "It is dark.")

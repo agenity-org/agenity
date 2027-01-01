@@ -76,7 +76,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 	if key == "" {
 		return ModelCall{}, r.noKey(order, fmt.Errorf("%w for %s any more", ErrNoKey, s.provider.Name))
 	}
-	if err := r.today.spent(s.provider); err != nil {
+	if err := r.today.spent(s.provider, r.perDay(s.provider)); err != nil {
 		return ModelCall{}, r.isRefused(by, err)
 	}
 	_, address := s.kit()
@@ -86,10 +86,10 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 // gateKey is the key that the daemon has for a source: a stored one, else that of its own
 // variables when an agent would get it too.
 func (r *Runtime) gateKey(s modelSource, picked string, by Order) string {
-	if key := r.keyFor(s.provider.Account, picked, by); key != "" || !inherits(s.env, nil, !r.sharedHome()) {
+	if key := r.keyFor(s.provider.Account, picked, by, s.to()); key != "" {
 		return key
 	}
-	return strings.TrimSpace(os.Getenv(s.env))
+	return r.keyInVariable(s)
 }
 
 // gated says whether an agent reaches its model through the daemon. Not so with a program

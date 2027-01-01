@@ -534,6 +534,24 @@ func TestItGoesOnWhereItBrokeOff(t *testing.T) {
 	if x.has(1, "points/5"); len(x.sat) != 0 {
 		t.Errorf("they are asked again: %q", x.sat)
 	}
+	dealt := func() bool {
+		t.Helper()
+		x.read()
+		is, err := x.Table(t.Context(), x.h.Repo(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return is.Cards[0].Dealt
+	}
+	if !dealt() {
+		t.Error("nobody hears that a person can still play")
+	}
+	if err := x.Sizes(t.Context(), x.h.Repo(), 1, 5); err != nil {
+		t.Fatal(err)
+	}
+	if dealt() {
+		t.Error("the person has said the same, and is asked again")
+	}
 
 	x.h.Add(boardtest.Issue{Title: "The shop is down", Text: "Since noon.\n\nProven when: it is up", Labels: []string{"type/incident", "status/completed"}})
 	x.says = func(_ poker.Question, _ int, text string) string { return cards(text, "2:2", "Like the till") }

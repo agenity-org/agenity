@@ -203,6 +203,7 @@ type Where struct {
 	// For a step (steps.go): what people call the box, and whether it reaches only the hosts that are named.
 	called string
 	only   bool
+	abroad []string // those of its hosts that are never in the network here
 }
 
 // within is what a round had of each limit: MB of memory and of disk, and seconds.
@@ -250,14 +251,14 @@ const (
 // where says where the next round runs. It asks the place, so nobody calls it while mu is held.
 func (r *Rounds) where(ctx context.Context) Where {
 	r.mu.Lock()
-	limits, boxed, lasts := r.kept.Settings.Limits, r.kept.Boxed, time.Duration(r.kept.Settings.Minutes)*time.Minute
+	limits, boxed, lasts := r.kept.Settings.Limits, r.kept.Boxed, r.lasts()
 	cores := r.kept.Settings.Cores
 	noBox := ""
 	if !boxed && time.Since(r.noBoxAt) < noBoxHolds {
 		noBox = r.noBox
 	}
 	r.mu.Unlock()
-	lasts = cmp.Or(lasts, r.Limit)
+
 	w := Where{Place: Beside, Limits: Limits{AtOnce: 1}, Minutes: int(lasts / time.Minute), limit: lasts, open: r.walls().Open()}
 	at, away := r.chosen()
 	waits := func(what waitsFor) Where {
@@ -544,7 +545,7 @@ var asksPlace = 30 * time.Second
 // waits for.
 func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []string, log io.Writer, says func(waitsFor)) (*container, error) {
 	id := job + "-" + strings.ToLower(rand.Text()[:8]) // the same job can come again
-	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, only: w.only, dialer: b.dial}, over: make(chan struct{})}
+	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, abroad: w.abroad, only: w.only, dialer: b.dial}, over: make(chan struct{})}
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()

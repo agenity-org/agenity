@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // Place is where the programs run: the box of a round, or a folder beside Agenity. What they get lies there below Folder.
@@ -57,6 +59,7 @@ type Search struct {
 	Data     *Data
 	// Patience is how long a search waits for the data and for a program while they are fetched for the first time, 2 minutes when it is 0.
 	Patience time.Duration
+	Limits   limits.Reads // of the work, for all projects
 }
 
 func (s *Search) patience() time.Duration { return cmp.Or(s.Patience, 2*time.Minute) }
@@ -187,7 +190,7 @@ func (j *Job) readLocks(ctx context.Context) error {
 		return nil
 	}
 	return j.ask.Repo.Read(ctx, []string{j.base[at].Blob}, mostText, func(_ string, text []byte) error {
-		j.aside, j.badLines = readAside(string(text), j.s.now())
+		j.aside, j.badLines = readAside(string(text), j.s.now(), j.s.Limits)
 		return nil
 	})
 }

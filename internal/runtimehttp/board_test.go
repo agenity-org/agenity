@@ -14,7 +14,9 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 func saveAccount(t *testing.T, s *Server, kind, address, token string) *httptest.ResponseRecorder {
@@ -80,6 +82,32 @@ type itStands struct {
 
 func (i itStands) Stands(string) map[int]board.Held {
 	return map[int]board.Held{1: {Reds: 3, By: "lead"}}
+}
+
+// What waits for a place says so on its card, until somebody lets it begin.
+func TestATicketWaitsForItsPlaceOnlyBeforeItBegins(t *testing.T) {
+	s := &Server{Rounds: itWaits{}}
+	for column, waits := range map[string]bool{ledger.Wishes: true, ledger.Ready: true, ledger.InWork: false, ledger.Proven: false, ledger.Parked: false} {
+		card := &board.Card{Column: column}
+		card.Number = 1
+		s.standsStill("https://git.example.org/ada/shop", card)
+		if (card.Held != nil) != waits {
+			t.Errorf("under %s: %+v", column, card.Held)
+		}
+	}
+}
+
+type itWaits struct{ someRounds }
+
+func (itWaits) Shut(repo string) []checks.Shut {
+	if repo != runtime.RepoAddress(repo) { // the delivery knows each project by this one
+		return nil
+	}
+	return []checks.Shut{{Place: "internal/door", Anew: 9, Share: 48, By: []int{2, 3}}}
+}
+
+func (itWaits) Stands(string) map[int]board.Held {
+	return map[int]board.Held{1: {Place: "internal/door", Anew: 9}}
 }
 
 func (i itStands) GoesOn(_ context.Context, repo, of, by string, person bool, why, to string) error {

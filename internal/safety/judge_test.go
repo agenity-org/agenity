@@ -25,18 +25,18 @@ code src/run.ts x until 2028-01-02: too long
 code src/run.ts x until 2027-02-30: no such day
 code src/run.ts x until 2027-02-20:
 secret keys.ts
-`, now)
+`, now, nil)
 	if want := []aside{{"secret", "test/keys.ts", "github-pat", "2027-03-01"}, {"library", "a b", "GHSA-1", "2026-12-31"}}; !slices.Equal(all, want) {
 		t.Errorf("%+v", all)
 	}
-	for i, want := range []string{":5 held until", ":6 holds for more than a year", ":7: there is no day", ":8 says nothing", ":9 says nothing"} {
+	for i, want := range []string{":5 held until", ":6 holds for more than 366 days", ":7: there is no day", ":8 says nothing", ":9 says nothing"} {
 		if i >= len(bad) || !strings.Contains(bad[i], AsideFile+want) {
 			t.Errorf("%q is not said: %q", want, bad)
 		}
 	}
 	// The line that Agenity proposes is one that it can read.
 	for _, f := range []Finding{{Kind: Secret, File: "a b.ts", Rule: "x"}, {Kind: Library, File: "go.mod", Library: "@a/b", Rule: "CVE-1"}} {
-		if all, bad := readAside(f.AsideFor(now)+"why", now); len(all) != 1 || len(bad) > 0 {
+		if all, bad := readAside(f.AsideFor(now)+"why", now, nil); len(all) != 1 || len(bad) > 0 {
 			t.Errorf("%q cannot be read: %q", f.AsideFor(now), bad)
 		}
 	}

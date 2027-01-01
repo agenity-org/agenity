@@ -8,11 +8,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -96,6 +98,18 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 				t.Errorf("%s asks %s: %d %s", who, path, rec.Code, rec.Body)
 			}
 		}
+	}
+
+	// Its checks are at work: the sheet has their round, and the step at which it is.
+	h.person.Rounds = goingRounds{someRounds{t.TempDir()}, &checks.Shown{Rounds: []checks.Round{{ID: "r2", State: checks.Runs, Step: "safe", Tickets: []int{1}}, {ID: "r1", State: checks.Red, Tickets: []int{1}}}, Off: "No boxes."}}
+	var goes struct {
+		board.Sheet
+		Round checks.Round
+	}
+	rec := httptest.NewRecorder()
+	h.phone().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/teams/shop/tickets/1", nil))
+	if err := json.Unmarshal(rec.Body.Bytes(), &goes); err != nil || goes.Round.ID != "r2" || goes.Card.Now[ledger.Safe] != "runs" || !slices.Contains(goes.Steps, ledger.Checked) || slices.Contains(goes.Steps, ledger.Tried) {
+		t.Errorf("while its checks are at work: %d %s", rec.Code, rec.Body)
 	}
 }
 

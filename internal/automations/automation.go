@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // Automation is what somebody wants to happen again and again.
@@ -111,11 +113,12 @@ type Limits struct {
 	DayUSD    float64 `json:"day_usd"`
 }
 
-// usual are the limits of an automation for which nobody has said any.
-var usual = Limits{Minutes: 10, Tokens: 500_000, USD: 0.50, DayTokens: 2_000_000, DayUSD: 2}
-
 // Usual are the limits of an automation for which nobody has said any.
-func Usual() Limits { return usual }
+func Usual(reads limits.Reads) Limits {
+	of := func(id limits.ID) int { return reads.Of("", id) }
+	return Limits{Minutes: of(limits.RunMinutes), Tokens: int64(of(limits.RunTokens)) * 1000, USD: float64(of(limits.RunCents)) / 100,
+		DayTokens: int64(of(limits.DayTokens)) * 1000, DayUSD: float64(of(limits.DayMoney))}
+}
 
 const (
 	mostMinutes = 60
@@ -203,14 +206,12 @@ type Result struct {
 }
 
 const (
-	mostTitle  = 200
-	mostText   = 20_000
-	mostLine   = 300
-	mostSteps  = 60
-	mostWhat   = 12_000
-	mostChain  = 5
-	mostTries  = 3
-	mostFails  = 3
+	mostTitle = 200
+	mostText  = 20_000
+	mostLine  = 300
+	mostSteps = 60
+	mostWhat  = 12_000
+
 	keptRuns   = 100 // of one automation, and those that were dropped apart from them
 	keptDrops  = 20
 	waitsAtDay = 24 * time.Hour // so long a run waits for a subscription with room
@@ -226,8 +227,8 @@ func no(words string, about ...any) error { return ErrNo{fmt.Sprintf(words, abou
 // ErrNone is why nothing can be done to an automation or a run.
 var ErrNone = errors.New("there is no such automation")
 
-// checked is an automation as it is kept, or why it is not taken.
-func checked(a Automation) (Automation, error) {
+// checked is an automation as it is kept, or why it is not taken. usual are the limits that it gets where nobody has said any.
+func checked(a Automation, usual Limits) (Automation, error) {
 	a.Name, a.Does = inOneLine(a.Name), strings.TrimSpace(a.Does)
 	switch {
 	case a.Name == "":
@@ -291,11 +292,12 @@ func checked(a Automation) (Automation, error) {
 	} else if (a.On.Program == "") != (a.On.Model == "") {
 		return a, no("A program goes with a model. Leave both out, and Agenity chooses.")
 	}
-	return a, a.Limits.settle()
+	return a, a.Limits.settle(usual)
 }
 
-func (l *Limits) settle() error {
+func (l *Limits) settle(usual Limits) error {
 	if *l == (Limits{}) {
+		usual.DayTokens, usual.DayUSD = max(usual.DayTokens, usual.Tokens), max(usual.DayUSD, usual.USD)
 		*l = usual
 	}
 	if l.Minutes == 0 {

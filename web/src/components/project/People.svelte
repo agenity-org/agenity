@@ -8,10 +8,12 @@
   import { tick } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import { refresh } from '../../lib/live.svelte.js';
+  import { to } from '../../lib/here.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
-  import { calledBy, people } from '../../lib/people.svelte.js';
+  import { calledBy, needsLink, people } from '../../lib/people.svelte.js';
   import Button from '../../parts/Button.svelte';
+  import Face from '../../parts/Face.svelte';
   import Field from '../../parts/Field.svelte';
   import Fold from '../../parts/Fold.svelte';
   import Row from '../../parts/Row.svelte';
@@ -21,7 +23,7 @@
   import { w } from '../../words/index.js';
   import NewOwner from './NewOwner.svelte';
 
-  let { team } = $props();
+  let { team, after = null } = $props(); // after: whenever this is another one, the list is read again
   const p = w.people.inProject, id = $props.id();
   const at = $derived(`/teams/${encodeURIComponent(team)}/people`);
 
@@ -34,7 +36,7 @@
   async function load() {
     try { all = await ask(at); error = ''; } catch (e) { error = e?.message || String(e); }
   }
-  $effect(() => { load(); const again = setInterval(load, 30_000); return () => clearInterval(again); });
+  $effect(() => { void after; load(); const again = setInterval(load, 30_000); return () => clearInterval(again); });
   $effect(() => onBack(load));
 
   const decides = $derived(!!all?.can.includes('people.change'));
@@ -42,7 +44,9 @@
   const inLine = (...parts) => parts.filter(Boolean).join(' · ');
   const day = (when) => new Date(when).toLocaleDateString([], { day: 'numeric', month: 'short' });
   const time = (when) => new Date(when).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const says = (one) => inLine(p.rights[one.may], one.you && p.you, one.gone ? p.gone : one.by && !one.you ? p.letInBy(one.by, day(one.since)) : p.since(day(one.since)));
+  // What they have besides: by a group, for everything, or a role that somebody made here.
+  const also = (one) => (one.also ?? []).map((is) => p.also(is.role, is.group, is.all)).join(', ');
+  const says = (one) => inLine(p.rights[one.may], also(one), one.you && p.you, one.awaited ? (needsLink(one) ? w.users.linkOver : p.notYet) : one.gone ? p.gone : one.by && !one.you ? p.letInBy(one.by, day(one.since)) : p.since(day(one.since)));
 
   // Who came and went, and who has looked into it without being in it, the newest first.
   const past = $derived([
@@ -91,12 +95,12 @@
 <section aria-labelledby="{id}-title" data-testid="project-people">
   <h2 id="{id}-title" tabindex="-1" bind:this={title}>{p.inside(projectName(team))}</h2>
   {#if all}
-    <p class="soft">{p.runs}</p>
     <Rows label={p.title}>
       {#each all.people as one (one.id)}
         {#snippet changes()}<Button quiet label={p.changeOf(one.name)} aria-expanded={open === one.id} onclick={() => (open === one.id ? shows('') : shows(one.id, one.may))}>{p.change}</Button>{/snippet}
+        {#snippet lead()}<Face person name={one.name} size={36} />{/snippet}
         {#snippet leaves()}<Button quiet onclick={() => shows(`out ${one.id}`)}>{p.leave}</Button>{/snippet}
-        <Row title={one.name} more={says(one)} tail={decides ? changes : one.you ? leaves : undefined}>
+        <Row title={one.name} more={says(one)} href={one.gone ? undefined : to('users', 'users', one.id)} {lead} tail={decides && one.may ? changes : one.you && one.may ? leaves : undefined}>
           {#if open === one.id}
             <form id="{id}-open" tabindex="-1" onsubmit={(e) => { e.preventDefault(); change(one); }}>
               {@render rights(one.you ? p.mayYou : p.may)}
@@ -117,8 +121,9 @@
         </Row>
       {/each}
       {#each all.asked as one (one.mail)}
+        {#snippet lead()}<Face person name={one.mail} size={36} />{/snippet}
         {#snippet back()}<Button quiet label={p.takeBackOf(one.mail)} {busy} onclick={() => takeBack(one)}>{p.takeBack}</Button>{/snippet}
-        <Row title={one.mail} more={inLine(p.rights[one.may], p.waits)} tail={decides ? back : undefined} />
+        <Row title={one.mail} more={inLine(p.rights[one.may], also(one), p.waits)} href={to('users', 'users', one.mail)} {lead} tail={decides && one.may ? back : undefined} />
       {/each}
     </Rows>
 
@@ -135,12 +140,13 @@
         <div class="acts"><Button full type="submit" {busy}>{p.yes}</Button><Button onclick={() => shows('')}>{p.keep}</Button></div>
       </form>
     {:else if decides && all.how !== 'address' && !others.length}
-      <p class="soft">{p.nobodyLeft} {people().me?.first ? p.below : p.askFirst(calledBy(''))}</p>
+      <p class="soft">{p.nobodyLeft} {people().me?.first ? p.newFirst : p.askFirst(calledBy(''))}</p>
     {:else if decides}
       <div class="acts"><Button onclick={() => shows('in')}>{p.letIn}</Button></div>
     {/if}
     {#if !open}{@render no()}{/if}
     <p class="soft" role="status" hidden={!news}>{news}</p>
+    <p class="soft">{p.runs}</p>
     {#if past.length}
       <Fold title={p.news} says={`${past[0].says} · ${time(past[0].at)}`} level={3} open={told} onopen={(is) => (told = is)}>
         <Rows label={p.news}>{#each past as one, i (i)}<Row title={one.says} more={time(one.at)} />{/each}</Rows>

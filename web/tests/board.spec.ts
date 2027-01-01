@@ -53,9 +53,9 @@ function bakery() {
     ],
     hands: [
       { ...by('ann', 'gpt-5.5'), built: true, since: at(28, 13), until: at(28, 19), tokens: 930_400, uses: [{ activity: 'build', in: 700_000, out: 30_400 }, { activity: 'rework', in: 190_000, out: 10_000 }] },
-      { ...by('lead', 'some-model'), since: at(28, 19, 30), until: at(28, 20), tokens: 61_000, uses: [{ activity: 'review', in: 60_000, out: 1000 }] },
+      { ...by('lead', 'some-model'), role: 'tech-lead', since: at(28, 19, 30), until: at(28, 20), tokens: 61_000, uses: [{ activity: 'review', in: 60_000, out: 1000 }] },
     ],
-    models: { 'gpt-5.5': 'GPT 5.5', 'some-model': 'Some Model' },
+    models: { 'gpt-5.5': 'GPT 5.5', 'some-model': 'Some Model' }, roles: { 'tech-lead': 'Tech Lead' },
     asked: { to: 'person', by: by('lead'), at: at(29, 9, 40), words: 'Order a bread **on your phone**, and look whether the bakery has it: the red one is what I could not see.' },
     poker: {
       at: at(28, 9, 20), points: 8, cards: [
@@ -89,6 +89,8 @@ const card = (page: Page, number: number) => page.locator(`[data-ticket="${numbe
 /** What stands under the name of a column. */
 const head = (page: Page, id = '') => page.locator(`[data-column${id && `="${id}"`}] .head p`);
 const sheet = (page: Page, name?: string) => page.getByRole('dialog', name ? { name } : {});
+/** The steps of the ticket that is open, each with what its sheet says of it. */
+const theWay = (page: Page) => sheet(page).getByTestId('way').locator('.row').evaluateAll((all) => all.map((e) => `${e.querySelector('b')!.textContent}: ${e.querySelector('.fact')!.textContent}`));
 
 test('each column says what is in it and how many points that is, and what waits for the person stands out', async ({ page }) => {
   bakery();
@@ -246,14 +248,13 @@ test('the sheet of a ticket says all that is known of it', async ({ page }) => {
   await expect(it.getByTestId('ticket-ask')).toContainText('Tech Lead asks you to look whether it works.');
   await expect(it.getByTestId('ticket-ask').locator('strong, b').filter({ hasText: 'on your phone' })).toBeVisible();
   await expect(it).toContainText('It is in. Nobody who did not build it has seen it work yet, so its points do not count. It came back once.');
-  // What is drawn is also said, for who does not see it.
-  await expect(it.locator('.heard').first()).toHaveText('Done: Wish, Ready, In work, Checks, Second reader, Merged. Now: Waits for proof.');
+  expect(await theWay(page)).toEqual(['Built: Mon 28 Dec, 19:00', 'Checks: Mon 28 Dec, 19:06', 'Security: no security yet', 'Second reader: Mon 28 Dec, 20:00', 'Merged: Mon 28 Dec, 20:10', 'Test place: no test place yet', 'Proven: waits for you', 'Released: no release yet']);
   await it.getByText('Each step with its time').click();
   await expect(it.getByRole('listitem').filter({ hasText: 'It came back from its review' })).toContainText('28 Dec');
   await expect(it.getByRole('listitem').filter({ hasText: 'Somebody else had read it' })).toContainText('Tech Lead, Some Model');
   await expect(it).toContainText('GPT 5.5, 930 thousand tokens, begun Mon 28 Dec, 13:00');
   await expect(it).toContainText('building: 730 thousand, repairing: 200 thousand');
-  await expect(it).toContainText('Some Model, 61 thousand tokens, looked at it Mon 28 Dec, 19:30');
+  await expect(it).toContainText('Some Model because of the role Tech Lead, 61 thousand tokens, looked at it Mon 28 Dec, 19:30');
   await expect(it).not.toContainText('at it now'); // it is in
   await expect(it.getByRole('link', { name: /Orders with a time/ })).toHaveAttribute('href', `${REPO}/pull/21`);
   await expect(it).toContainText('Merged into main, 7 files');
@@ -358,36 +359,19 @@ test('the person says how big a ticket is, and the cards of the others stay besi
   await expect(card(page, 12)).toContainText('2 points'); // in the backlog, which is behind the ticket
 });
 
-// Seven boxes without a name say nothing to who sees them for the first time.
-test('the sheet names the step where a ticket is and the next one, and only steps that its project has', async ({ page }) => {
+test('the sheet says how each of the eight steps is, and only what its project has can be opened', async ({ page }) => {
   bakery();
-  const names = async (number: number) => {
-    await open(page, { where: `?project=bakery#/ticket/${number}` });
-    const way = sheet(page).locator('.way');
-    await expect(way.locator('p')).toBeVisible();
-    // Read in one go: what the page still knows of this ticket stands there first, and a moment later it can have fewer boxes.
-    const { words, boxes, now, name, whole } = await way.evaluate((w) => {
-      const at = (e: Element) => { const { left, right } = e.getBoundingClientRect(); return { left, right }; }, now = w.querySelector('i.now');
-      return { words: w.querySelector('p')!.innerText.replace(/\s+/g, ' '), boxes: w.querySelectorAll('i').length, now: now && at(now), name: at(w.querySelector('p b')!), whole: at(w) };
-    });
-    // The name stands under the box that it belongs to.
-    expect(name.right).toBeLessThanOrEqual(whole.right + 1);
-    if (now) expect(name.left).toBeLessThan(now.right), expect(name.right).toBeGreaterThan(now.left);
-    return [words, boxes];
-  };
-  for (const width of [390, 1360]) {
-    await page.setViewportSize({ width, height: 844 });
-    await expect.poll(() => names(12)).toEqual(['Wish then Ready', 7]);
-    await expect.poll(() => names(9)).toEqual(['In work then Checks', 7]);
-    await expect.poll(() => names(8)).toEqual(['Second reader then Merged', 7]);
-    await expect.poll(() => names(7)).toEqual(['Waits for proof', 7]);
-    await expect.poll(() => names(2)).toEqual(['Proven', 7]);
-  }
+  const names = async (number: number) => { await open(page, { where: `?project=bakery#/ticket/${number}` }); await expect(sheet(page).getByTestId('way')).toBeVisible(); return theWay(page); };
+  const none = { safe: 'Security: no security yet', tried: 'Test place: no test place yet', out: 'Released: no release yet' }, not = (...names: string[]) => names.map((n) => `${n}: not yet`);
+  await expect.poll(() => names(12)).toEqual([...not('Built', 'Checks'), none.safe, ...not('Second reader', 'Merged'), none.tried, ...not('Proven'), none.out]);
+  await expect.poll(() => names(9)).toEqual(['Built: now', ...not('Checks'), none.safe, ...not('Second reader', 'Merged'), none.tried, ...not('Proven'), none.out]);
+  await expect.poll(() => names(8)).toEqual(['Built: done', ...not('Checks'), none.safe, 'Second reader: now', ...not('Merged'), none.tried, ...not('Proven'), none.out]);
+  await expect.poll(() => names(2)).toEqual(['Built: done', 'Checks: went on without it', none.safe, 'Second reader: went on without it', 'Merged: went on without it', none.tried, 'Proven: Tue 29 Dec, 07:00', none.out]);
+  await expect(sheet(page).getByTestId('way').locator('details')).toHaveCount(5);
   // A project in which nobody runs checks and nobody merges.
-  for (const n of [8, 9]) api.sheets[n] = { ...api.sheets[n], steps: ['wishes', 'ready', 'work', 'proven'] };
-  await expect.poll(() => names(9)).toEqual(['In work then Proven', 4]);
-  await expect(sheet(page).locator('.heard').first()).toHaveText('Done: Wish, Ready. Now: In work. Next: Proven.');
-  await expect.poll(() => names(8)).toEqual(['Waits for proof', 4]);
+  api.sheets[8] = { steps: ['wishes', 'ready', 'work', 'proven'] };
+  await expect.poll(() => names(8)).toEqual(['Built: done', 'Checks: no checks yet', none.safe, 'Second reader: no reader yet', 'Merged: no merge yet', none.tried, 'Proven: now', none.out]);
+  await expect(sheet(page).getByTestId('way').locator('details')).toHaveCount(2);
   await expect(sheet(page)).toContainText('Whoever built it has handed it in. ');
   await expect(sheet(page)).not.toContainText('somebody else reads it');
 });

@@ -1,5 +1,6 @@
 // What the backlog shows of a board, and under which heads (docs/adr/0067). When a ticket comes, and how many tickets and points there are, the daemon
 // says (internal/ledger/backlog.go). Here is only chosen what of it stands on the page.
+import { PLACES } from './address.js';
 import { waitsForMe } from './board.svelte.js';
 
 /** When a ticket comes: the parts of the backlog, in their order. */
@@ -50,12 +51,29 @@ export function under(cards, by) {
   return heads;
 }
 
-/** Where a ticket on its way is: { step: '' | passed | failed | runs | asks | now }, for the steps between the begin and the proof. */
-export function standsAt(card, steps, checked = false) {
-  const its = steps.filter((s) => !['wishes', 'ready'].includes(s)), passed = new Set(card.passed ?? []);
-  const now = card.column === 'built' ? 'proven' : card.handed ? its.find((s) => ['read', 'merged', 'proven'].includes(s) && !passed.has(s)) : 'work';
-  return its.map((step) => ({
-    step,
-    is: step === 'checked' && checked ? 'runs' : step === 'checked' && passed.has('checks_failed') ? 'failed' : passed.has(step) || (step === 'work' && now !== 'work') ? 'passed' : step !== now ? '' : step === 'proven' && waitsForMe(card) ? 'asks' : 'now',
-  }));
+/** The steps of a ticket from its begin to its release, in their order (docs/adr/0082). Which of them a project has says the daemon. */
+export const WAY = PLACES.ticket.parts;
+const IN_A_ROUND = ['checked', 'safe'], RED = { checked: 'checks_failed', safe: 'unsafe', tried: 'try_failed' }, LATE = ['merged', 'proven', 'rolled_out'];
+
+/**
+ * How each step of a ticket is: [{ step, is }], with `is` passed, failed, runs, waits (for its turn), asks (the person), now, unseen (nobody could look), skipped (it
+ * went on without it), spared (this one does not need it), lacks (the project has no such step) or '' for not yet. `card.passed` is what the log says, and `card.now` what goes on at this moment.
+ */
+export function standsAt(card, steps) {
+  const { column, handed, now: goes = {} } = card, log = new Set(card.passed ?? []);
+  // While a round of checks goes, what the last one said holds no more.
+  const old = (step) => IN_A_ROUND.includes(step) && (['waits', 'runs'].includes(goes.checked) || goes.safe === 'runs');
+  const behind = (step) => (log.has(step) && !old(step)) || (step === 'work' && (column === 'work' ? !!handed : ['built', 'proven'].includes(column))) || (step === 'proven' && column === 'proven');
+  const at = column === 'built' ? 'proven' : column !== 'work' ? '' : handed ? ['read', 'merged', 'proven'].find((s) => steps.includes(s) && !log.has(s) && !['spared', 'passed'].includes(goes[s])) : 'work';
+  const last = WAY.findLastIndex((s) => LATE.includes(s) && behind(s));
+  const how = (step, i) => {
+    if (!steps.includes(step)) return 'lacks';
+    if (goes[step]) return goes[step];
+    if (log.has(RED[step]) && !old(step)) return 'failed';
+    if (behind(step)) return 'passed';
+    if (step === 'safe' && log.has('unseen') && !old(step)) return 'unseen';
+    if (step === at) return step === 'proven' && waitsForMe(card) ? 'asks' : 'now';
+    return i < last ? 'skipped' : '';
+  };
+  return WAY.map((step, i) => ({ step, is: how(step, i) }));
 }

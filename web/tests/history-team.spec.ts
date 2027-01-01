@@ -348,6 +348,22 @@ test('a new one: by the clock, with an event with a secret that is shown once, a
   await expect(page.getByTestId('one-automation')).toContainText('Say what is red.');
   expect(api.of.history.told[1]).toMatchObject({ when: { call: true }, on: { agent: { card: 'https://kagent.example.org/api/a2a/crew/looks/.well-known/agent-card.json' } } });
   expect(api.of.history.told[1]).not.toHaveProperty('agent_key');
+
+  // One that somebody has connected is chosen by its name, and asks for no address and no key.
+  api.of.history.choices = { ...api.of.history.choices, agents: [{ name: 'Dale', card: 'https://dale.example.org/agents/reads' }] };
+  await page.reload();
+  await chooses(page, 'State', 'From elsewhere');
+  await page.getByRole('button', { name: 'New agent' }).click();
+  await form.getByLabel('Name').fill('Reads');
+  await form.getByLabel('What it does').fill('Read what is new.');
+  await expect(form.getByLabel('Which agent')).toHaveValue('https://dale.example.org/agents/reads');
+  await expect(form.getByLabel('Its key')).toHaveCount(0);
+  await form.getByLabel('Which agent').selectOption('Another one, by its address');
+  await expect(form.getByLabel('Address of its card')).toBeVisible();
+  await form.getByLabel('Which agent').selectOption('Dale');
+  await form.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByTestId('one-automation')).toContainText('Read what is new.');
+  expect(api.of.history.told[2]).toMatchObject({ on: { agent: { card: 'https://dale.example.org/agents/reads', name: 'Dale' } } });
 });
 
 test('somebody else\'s stands there to be seen, and cannot be changed', async ({ page }) => {

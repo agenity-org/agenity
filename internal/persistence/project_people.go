@@ -9,9 +9,11 @@ import (
 type ProjectPeopleRepository interface {
 	// All are the rows of all projects.
 	All(ctx context.Context) ([]ProjectPerson, error)
-	// Put writes who is in these projects, each in place of all that was there of it, and what has changed with that. All or
-	// nothing.
-	Put(ctx context.Context, projects map[string][]ProjectPerson, changes []ProjectChange) error
+	// Access is all that is given besides these rows (docs/adr/0076).
+	Access(ctx context.Context) (Access, error)
+	// Put writes who is in these projects, each in place of all that was there of it, what is given besides that, and what has
+	// changed with it. All or nothing. A change that is written down already stays as it is.
+	Put(ctx context.Context, projects map[string][]ProjectPerson, changes []ProjectChange, given ...AccessChange) error
 	// Changes are the last ones in a project, the newest first.
 	Changes(ctx context.Context, project string, most int) ([]ProjectChange, error)
 	// Rename gives all that is written down for one name to another one. The old name keeps its owners.
@@ -39,7 +41,8 @@ type ProjectPerson struct {
 	Since     time.Time
 }
 
-// ProjectChange is a change of what somebody may in a project, "" for nothing.
+// ProjectChange is a change of what somebody may in a project, "" for nothing. Of the whole installation it is when Project is
+// "": then Was and Now are words for a reader, and Kind can also be the one of a role or a group.
 type ProjectChange struct {
 	ID, Project, Kind, Who, Was, Now, By, Why string
 	At                                        time.Time

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
 
@@ -153,6 +154,54 @@ func TestTwoSprintsEndByTheClock(t *testing.T) {
 	}
 	if !slices.Equal(logs[0], logs[1]) {
 		t.Errorf("away for an hour the log says %q, and else %q", logs[1], logs[0])
+	}
+}
+
+// How long they last is a limit. What a person had chosen in the log before that becomes one, and a change of the limit is in the log at
+// the next look.
+func TestTheSprintsFollowTheLimit(t *testing.T) {
+	c := aProject(t)
+	for n := 1; n <= 8; n++ {
+		c.did(1, n, ledger.TicketCreated, ledger.Data{})
+	}
+	c.did(1, 1, ledger.WorkStarted, ledger.Data{})
+	c.did(2, 0, ledger.FlowChosen, ledger.Data{Hours: 2, Zone: "UTC"}) // by a version before
+	limit, taken := limits.Get(limits.SprintHours).Shipped, []int(nil)
+	s := c.agenity()
+	s.Limits = func(project string, id limits.ID) int {
+		if id == limits.SprintHours && project == bakery {
+			return limit
+		}
+		return limits.Get(id).Shipped
+	}
+	s.TakesFlow = func(_ context.Context, repo string, hours int) error {
+		limit, taken = hours, append(taken, hours)
+		return nil
+	}
+	is := func(hour float64) ledger.Flow {
+		t.Helper()
+		c.looks(s, hour)
+		c.looks(s, hour+0.1)
+		all, err := s.SprintsOf(t.Context(), bakery, c.from.Add(time.Duration(hour*float64(time.Hour))+10*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all.Flow
+	}
+	if f := is(3); f.Hours != 2 || f.Zone != "UTC" || f.Off || fmt.Sprint(taken) != "[2]" {
+		t.Errorf("what was chosen before is %+v, and taken over was %v", f, taken)
+	}
+	limit = 24
+	if f := is(5); f.Hours != 24 || f.Zone != "UTC" || f.Off {
+		t.Errorf("with the limit at 24 hours: %+v", f)
+	}
+	limit = limits.NoSprints
+	if f := is(7); !f.Off {
+		t.Errorf("with no sprints: %+v", f)
+	}
+	limit = 4
+	if f := is(9); f.Off || f.Hours != 4 || f.Zone != "UTC" || len(taken) != 1 {
+		t.Errorf("with four hours: %+v, taken over was %v", f, taken)
 	}
 }
 

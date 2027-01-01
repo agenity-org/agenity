@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/texts"
 )
 
 // How a ticket is proven (docs/adr/0035): somebody who did not build it has seen it work. The
@@ -541,10 +542,9 @@ func AsksThem(repo string, is Issue, why string) foryou.Item {
 }
 
 // AsksToLook is what an agent reads that is asked to look whether a ticket works, the same whoever asks it.
-func AsksToLook(is Issue, why string) string {
+func AsksToLook(says texts.Says, repo string, is Issue, why string) string {
 	rule := ledger.RuleOf(is.Type)
-	text := fmt.Sprintf("Look whether ticket #%d “%s” works. You did not build it, so your word counts.\nProven when: %s\nWhat a ticket like this needs: %s\nUse it where people use it and as they do; reading its code is not enough. Then call agenity.prove with number %d, passed (true or false) and seen (what you did and what you saw). When it does not work, say so: that is worth as much.",
-		is.Number, is.Title, is.Proven, rule.Says, is.Number)
+	text := says.Of(repo, texts.Prover, map[string]string{"number": strconv.Itoa(is.Number), "title": is.Title, "proven": is.Proven, "needs": rule.Says})
 	if needs := rule.Needs(); needs != "" {
 		text += " When it works, it needs " + needs + "."
 	}

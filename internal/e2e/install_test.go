@@ -45,7 +45,7 @@ func newInstallation(t *testing.T, node bool) *installation {
 	for _, d := range []string{i.home, i.work, tools} {
 		mkdir(t, d)
 	}
-	for _, tool := range strings.Fields("bash cat chmod curl cut env grep ln mkdir mv nohup ps sed sh sleep tail touch") {
+	for _, tool := range strings.Fields("basename bash cat chmod curl cut dirname env grep ln mkdir mv nohup ps sed sh sleep tail touch") {
 		file, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("the installer needs %s", tool)
@@ -55,9 +55,9 @@ func newInstallation(t *testing.T, node bool) *installation {
 		}
 	}
 	goStandIn := `case "$1 $3" in version*) echo go version go1.25.0; exit;; "build dashboard") bin="` + with + `";; *) bin="` + without + `";; esac
-		while [ "$1" != -o ]; do shift; done; cat "$bin" > "$2"`
+		while [ "$1" != -o ]; do shift; done; mkdir -p "${2%/*}"; cat "$bin" > "$2"`
 	standIns := map[string]string{
-		"git":       `[ "$1" != clone ] || mkdir -p "$3/.git" "$3/web"`,
+		"git":       `[ "$1" != clone ] || { mkdir -p "$3/.git" "$3/web" "$3/scripts" "$3/connectors/dale/adapter"; cat "` + filepath.Join(repository(t), "scripts/adapters.sh") + `" > "$3/scripts/adapters.sh"; }`,
 		"go":        goStandIn,
 		"systemctl": "true",
 		"xdg-open":  `echo "$1" >> "` + i.opened + `"`,
@@ -197,6 +197,9 @@ func TestTheInstallerStartsAgenityAndLeavesOthersAlone(t *testing.T) {
 	}
 	if opened, _ := os.ReadFile(i.opened); string(opened) != i.dashboard+"\n" {
 		t.Errorf("the browser opens %q", opened)
+	}
+	if _, err := os.Stat(filepath.Join(i.home, ".local/lib/agenity/adapters/dale/adapter")); err != nil {
+		t.Errorf("what speaks for a service with a form of its own is not there: %v", err)
 	}
 	if folder, log := mode(t, i.state("")), mode(t, i.state("runtime.log")); folder != 0o700 || log != 0o600 {
 		t.Errorf("the sign-in token is in a log with mode %o in a folder with mode %o", log, folder)

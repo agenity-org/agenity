@@ -6,7 +6,7 @@
     id       of the agent
     view     steps, what it did; results, what it made and what it used for it; record, what its program wrote down and what is known of it
     files    a snippet: the files that it changed, while it is there
-    about    a snippet: what is known of it, while it is there
+    about    a snippet: what else is known of it, while it is there
 -->
 <script>
   import { untrack } from 'svelte';
@@ -84,7 +84,7 @@
   $effect(() => { if (!goes) return; const every = setInterval(() => (clock = Date.now()), 30_000); return () => clearInterval(every); });
   const facts = $derived(!is ? [] : [
     [o.by, is.by_agent ? calledOf(is.by_agent, true) : is.by || o.you],
-    [o.program, [is.program_name || is.program, session ? modelOf(session) : is.model].filter(Boolean).join(' · ')],
+    [o.program, [is.program_name || is.program || session?.program_name || session?.agent, session ? modelOf(session) : is.model].filter(Boolean).join(' · ')],
     [o.on, is.account_of === undefined ? '' : is.account_of ? o.ofAnother(is.account_of) : o.yours],
     [o.where, session ? placeOf(session) : is.where],
     is.ended ? [o.took, forTime((new Date(is.ended) - new Date(is.began)) / 1000)] : [o.worked, forTime((clock - new Date(is.began)) / 1000)],

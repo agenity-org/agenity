@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/agenity-org/agenity/internal/automations"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -131,7 +132,7 @@ func (s *Server) automations(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"automations": all, "choices": map[string]any{
-		"models": s.rt.TaskModels(who.Person), "events": automations.Events, "may": automations.Ways, "limits": automations.Usual()}})
+		"models": s.rt.TaskModels(who.Person), "agents": connectors.Here.Agents(), "events": automations.Events, "may": automations.Ways, "limits": e.Usual()}})
 }
 
 // readAutomation is what a page has sent, false when it was answered already.

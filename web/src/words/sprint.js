@@ -1,4 +1,5 @@
 // What a project says of its sprints: the one that runs, those that are over, and how long they are.
+import once from './once.js';
 const number = new Intl.NumberFormat('en');
 const say = (n) => number.format(n);
 const many = (n, one) => `${say(n)} ${n === 1 ? one : `${one}s`}`;
@@ -38,6 +39,7 @@ const words = {
   result: (s, unit) => [
     listed([[s.new, 'new'], [s.keep, 'keep it running'], [s.repair, 'repair'], [s.learn, 'learn']].filter(([n]) => n).map(([n, kind]) => `${say(n)} ${kind}`)),
     s.promise ? `${say(s.kept)} of ${many(s.promise, unit)} kept` : '',
+    s.mends ? once.brought(s.mends, unit) : '',
     s.added.length ? `${say(s.added.length)} came in between` : '',
     s.back.length ? `${say(s.back.length)} came back, so ${say(s.net)} in all` : '',
   ].filter(Boolean).join(' · ') || 'Nothing was proven',
@@ -68,14 +70,8 @@ const words = {
 
   // How long they are
   choose: 'Change', howLong: 'How long', switchOn: 'Switch on',
-  chooseTitle: 'How long is a sprint?',
-  about: 'A sprint ends by your clock and starts or stops nothing. Urgent work goes in at once and is shown as added.',
-  length: 'How long one lasts',
-  lengths: [[2, '2 hours', 'At 00:00, 02:00, 04:00 and so on.'], [4, '4 hours', 'At 00:00, 04:00, 08:00, 12:00, 16:00 and 20:00.'], [24, 'A day', 'At midnight.'], [0, 'No sprints', 'Points, burn-down and the date of the end stay as they are.']],
   fits: (hours) => `Measured here, ${words.long(hours)} fit best: 85 of 100 tickets are proven within that time.`,
   notMeasured: 'After three sprints and 20 proven tickets this says which length fits what was measured here.',
-  since: (hours) => (hours ? `A sprint lasts ${words.long(hours)} from now on.` : 'Sprints are off for this project.'),
-  notChanged: 'That was not changed.',
 
   // The board
   onBoard: (s) => `Sprint until ${hourOf(new Date(s.until))}${s.promise ? `: ${say(s.kept)} of ${many(s.promise, 'point')} proven that it promises` : ''}`,

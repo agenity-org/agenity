@@ -95,6 +95,19 @@ func library(t *testing.T, r persistence.LibraryRepository) {
 	if teams, err := r.Teams(ctx); err != nil || !reflect.DeepEqual(teams, []string{"shop"}) {
 		t.Errorf("there is something left of the projects %q, %v", teams, err)
 	}
+	away := row("e", "", "bob", false, 1<<60+10, "Put away")
+	away.Away = true
+	yes := func(id, person string, at int64) persistence.LibraryYesRow {
+		return persistence.LibraryYesRow{ID: id, Person: person, At: at, Body: []byte(`{"id": "` + id + `"}`)}
+	}
+	change(persistence.LibraryChange{Artifacts: []persistence.LibraryRow{away}, Yeses: []persistence.LibraryYesRow{yes("y1", "", 1<<60), yes("y2", "", 1<<60+1), yes("y3", "bob", 3)}})
+	if all, here := ids(persistence.LibraryQuery{}), ids(persistence.LibraryQuery{Here: true}); all != "e c" || here != "c" {
+		t.Errorf("there are %q, and without what was put away %q", all, here)
+	}
+	change(persistence.LibraryChange{Yeses: []persistence.LibraryYesRow{yes("y3", "", 4)}, Undone: []string{"y2"}, Remove: []string{"e"}})
+	if said, err := r.Yeses(ctx, ""); err != nil || !reflect.DeepEqual(said, []persistence.LibraryYesRow{yes("y1", "", 1<<60), yes("y3", "", 4)}) {
+		t.Errorf("the first person has said %+v, %v", said, err)
+	}
 	if v, ok, _ := r.SameFiles(ctx, "shop", "s2"); !ok || v.Artifact != "a" {
 		t.Error("what has left the library is not known by its files any more")
 	}

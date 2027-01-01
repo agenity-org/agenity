@@ -262,6 +262,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 		fmt.Fprintf(os.Stderr, "ledger: the pull requests of %s could not be read: %v\n", project, err)
 	} else {
 		r.offered(works)
+		s.reviews(ctx, b, project, k, works)
 	}
 	if !r.begun { // what is closed from now on is built, and proven when somebody has seen it work
 		r.add(ledger.Event{At: r.now, Kind: ledger.ProofsBegan, From: ledger.Own}, ledger.ServerID(project, "proofs"))

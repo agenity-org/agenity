@@ -77,7 +77,7 @@ func TestAutomationsOverHTTP(t *testing.T) {
 	}
 	do(h.grace(), "POST", at, wanted, 200)
 	id := one.ID
-	if !one.Active || one.Owner != h.graceID || one.OwnerName != "Grace" || !one.Mine || one.Next.IsZero() || one.Project != "https://git.example.org/crew/shop" || one.Starts != "every day at 08:00" || one.Limits != automations.Usual() {
+	if !one.Active || one.Owner != h.graceID || one.OwnerName != "Grace" || !one.Mine || one.Next.IsZero() || one.Project != "https://git.example.org/crew/shop" || one.Starts != "every day at 08:00" || one.Limits != automations.Usual(nil) {
 		t.Errorf("it is %+v", one)
 	}
 	for _, wrong := range []string{strings.Replace(wanted, "08:00", "8 o'clock", 1), strings.Replace(wanted, `"does"`, `"do"`, 1), "{"} {
@@ -90,7 +90,7 @@ func TestAutomationsOverHTTP(t *testing.T) {
 	// Ada sees it, stops it and switches it off. What runs on Grace's subscription she does not start.
 	var all answersAll
 	answer(t, h.person, h.ada(), "GET", at+"?repo=https://git.example.org/crew/shop", "", 200, &all)
-	if len(all.Automations) != 1 || all.Automations[0].Mine || len(all.Choices.Events) != len(automations.Events) || len(all.Choices.May) != 4 || all.Choices.Limits != automations.Usual() {
+	if len(all.Automations) != 1 || all.Automations[0].Mine || len(all.Choices.Events) != len(automations.Events) || len(all.Choices.May) != 4 || all.Choices.Limits != automations.Usual(nil) {
 		t.Errorf("Ada sees %+v", all)
 	}
 	// A project of which nobody has ever said whose it is would be Ada's, who is the first person. Others learn nothing of it.

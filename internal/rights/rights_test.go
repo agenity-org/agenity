@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,20 +20,35 @@ import (
 // The database, which can be out of order.
 type disk struct {
 	persistence.ProjectPeopleRepository
-	broken bool
+	broken  atomic.Bool // also read by the clock of the book
+	answers error       // instead of nothing, after it has written
 }
 
 var errDisk = errors.New("no space is left on the disk")
 
-func (d *disk) Put(ctx context.Context, all map[string][]persistence.ProjectPerson, changes []persistence.ProjectChange) error {
-	if d.broken {
+func (d *disk) Put(ctx context.Context, all map[string][]persistence.ProjectPerson, changes []persistence.ProjectChange, given ...persistence.AccessChange) error {
+	if d.broken.Load() {
 		return errDisk
 	}
-	return d.ProjectPeopleRepository.Put(ctx, all, changes)
+	return errors.Join(d.ProjectPeopleRepository.Put(ctx, all, changes, given...), d.answers)
+}
+
+func (d *disk) Rename(ctx context.Context, was, now string) error {
+	if d.broken.Load() {
+		return errDisk
+	}
+	return errors.Join(d.ProjectPeopleRepository.Rename(ctx, was, now), d.answers)
+}
+
+func (d *disk) LooksEnd(ctx context.Context, ids []string, at time.Time) error {
+	if d.broken.Load() {
+		return errDisk
+	}
+	return d.ProjectPeopleRepository.LooksEnd(ctx, ids, at)
 }
 
 func (d *disk) Look(ctx context.Context, is persistence.ProjectLook) error {
-	if d.broken {
+	if d.broken.Load() {
 		return errDisk
 	}
 	return d.ProjectPeopleRepository.Look(ctx, is)
@@ -232,7 +248,7 @@ func TestWhatIsTakenAwayHoldsWithoutTheDisk(t *testing.T) {
 	ok(t, b.Begins("shop", "ada"))
 	ok(t, b.Let("shop", Who{Person: "bob", May: Orders}))
 	ok(t, b.Let("shop", Who{Person: "carl", May: Orders}))
-	d.broken = true
+	d.broken.Store(true)
 	if err := b.Let("shop", Who{Person: "bob", May: Looks}); !errors.Is(err, ErrNotKept) || b.Set("shop", "bob") != Looks {
 		t.Errorf("less: %v, %v", err, b.Of("shop", "bob"))
 	}
@@ -294,7 +310,7 @@ func TestALookIsNotedAndIsOver(t *testing.T) {
 		if again := aBook(t, d); again.Of("shop", "") != Reading {
 			t.Error("a look ends with a restart")
 		}
-		time.Sleep(Lasts + time.Second)
+		time.Sleep(time.Hour + time.Second)
 		synctest.Wait()
 		if b.Of("shop", "") != 0 || ctx.Err() == nil {
 			t.Errorf("a look lasts: %v, %v", b.Of("shop", ""), ctx.Err())
@@ -475,7 +491,7 @@ func TestALookGoesToNobodyElse(t *testing.T) {
 		t.Errorf("somebody looks into her own project: %v", err)
 	}
 	all, err := b.Looked("bakery")
-	if ok(t, err); len(all) != 2 || !all[0].Until.Before(all[0].At.Add(Lasts)) {
+	if ok(t, err); len(all) != 2 || !all[0].Until.Before(all[0].At.Add(time.Hour)) {
 		t.Errorf("what is written down of them: %+v", all)
 	}
 }

@@ -64,6 +64,3 @@ async function read(team, f) {
     if (f.by) soon(team, f, f.again ? REST : f.tries ? Math.min(POLL, 3000 * 2 ** (f.tries - 1)) : POLL);
   }
 }
-
-/** Says how the person wants the sprints of a project: `hours` 0 is without. They end by the clock of this device. */
-export const wants = (team, hours) => ask(`/teams/${encodeURIComponent(team)}/flow`, 'POST', hours ? { hours, zone } : { off: true });

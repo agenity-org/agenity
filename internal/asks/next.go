@@ -7,16 +7,10 @@ import (
 	"unicode"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // ─── who has to hear of it next ──────────────────────────────────
-
-const (
-	// again is how long whoever is asked can do nothing about it before the next one hears that.
-	again = 15 * time.Minute
-	// usually is when something is due that was taken without a time.
-	usually = 24 * time.Hour
-)
 
 // Lead is who leads a project at this moment, for whoever wants to tell it something.
 type Lead struct {
@@ -42,18 +36,20 @@ const (
 	AsksPerson
 )
 
-// Next is the next step about an ask that is open. up is since when this program runs: before that nobody could do anything.
+// Next is the next step about an ask that is open. up is since when this program runs: before that nobody could do anything. How long
+// whoever is asked can do nothing about it before the next one hears that, and when something is due that was taken without a time, are
+// two limits.
 //
 // The lead that is asked hears it twice, then the one who asked hears that nothing came, and at last, once, the person. What
 // was taken is left alone until its time. A new lead has heard nothing yet.
-func (a Ask) Next(lead Lead, up, now time.Time) Step {
+func (a Ask) Next(lead Lead, up, now time.Time, reads limits.Reads) Step {
 	if !a.Open() || a.With != "" {
 		return Nothing
 	}
 	due := a.At
 	if a.State == Taken {
 		if due = a.Till; due.IsZero() {
-			due = a.Took.Add(usually)
+			due = a.Took.Add(reads.Long("", limits.AskTaken))
 		}
 	}
 	knows := a.TookBy == lead.ID && a.State == Taken
@@ -65,6 +61,7 @@ func (a Ask) Next(lead Lead, up, now time.Time) Step {
 		}
 	}
 	quiet := now.Sub(latest(due, last, up)) // so long nothing has come of it
+	again := reads.Long("", limits.AskAgain)
 	silent := 2 * again
 	if times > 1 {
 		silent = again

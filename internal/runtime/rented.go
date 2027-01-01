@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -13,11 +12,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// rented starts programs on computers that a person rents at ioGrid, with a graphics card. Never
+// rented starts programs on computers that a person rents at a connector, with a graphics card. Never
 // an agent: docs/adr/0008-programs-run-in-places.md. Each minute costs, so what is ordered here
 // is also stopped here: with the choice, with the daemon, and what a daemon that crashed has
 // left behind by the next one.
@@ -29,22 +29,33 @@ const (
 	stopTime    = 8 * time.Second // the daemon waits so long at its end
 )
 
-// at is ioGrid with one key. A program is stopped with the key that ordered it, also when the
-// person has taken that key out of Agenity.
-func (rented) at(o register.ProgramOrder, key string) *places.IoGrid {
-	return &places.IoGrid{
-		Address: o.From, Key: func() string { return key }, Internet: true, Levels: []places.Level{places.Standard},
-		Pause: rentedPause,
+// at is where a program is ordered, with the account of now. A program is stopped with the account
+// that ordered it, also when the person has taken that one out of Agenity.
+func (rented) at(o register.ProgramOrder) (*connectors.Computers, error) {
+	at, err := connectors.Here.Place(o.At, o.On, o.From, true)
+	if err != nil {
+		return nil, err
 	}
+	if r, is := at.Place.(*places.Remote); is {
+		r.Pause = rentedPause
+	}
+	return at, nil
 }
 
 func (g rented) missing(_ string, o register.ProgramOrder) string { return g.answers(o).why }
 
+// key is the account with which a program is ordered, "" without one.
+func (g rented) key(o register.ProgramOrder) string {
+	return g.r.KeyOf(o.Account, connectors.Here.ToPlace(o.At, o.On, o.From))
+}
+
 // answers says whether one can order there now. The answer counts for a while.
 func (g rented) answers(o register.ProgramOrder) voiceAnswer {
-	key := g.r.KeyOf(o.Account)
-	return g.r.askedOnce(o.From+"\nprograms\n"+key, func(ctx context.Context) (a voiceAnswer) {
-		_, err := g.at(o, cmp.Or(key, "none")).List(ctx) // without a key it says whether it is there
+	return g.r.askedOnce(o.At+"\n"+o.From+"\nprograms\n"+g.key(o), func(ctx context.Context) (a voiceAnswer) {
+		at, err := g.at(o)
+		if err == nil {
+			_, err = at.List(ctx) // without a key it says whether it is there
+		}
 		if err != nil {
 			a.why, a.key = err.Error(), places.CodeOf(err) == places.NoAccount
 		}
@@ -72,7 +83,7 @@ func (g rented) name(program string) (string, error) {
 }
 
 // clear stops what is left of a program.
-func (g rented) clear(ctx context.Context, at *places.IoGrid, name string) error {
+func (g rented) clear(ctx context.Context, at places.Place, name string) error {
 	all, err := at.List(ctx)
 	if err != nil {
 		return err
@@ -87,15 +98,20 @@ func (g rented) clear(ctx context.Context, at *places.IoGrid, name string) error
 
 // leftovers stops what an earlier daemon has left of a program that nobody wants now.
 func (g rented) leftovers(ctx context.Context, program string, o register.ProgramOrder) {
-	key := g.r.KeyOf(o.Account)
-	if name, err := g.name(program); err == nil && key != "" {
-		_ = g.clear(ctx, g.at(o, key), name) // the next start of the daemon tries again
+	if g.key(o) == "" {
+		return
+	}
+	at, wrong := g.at(o)
+	if name, err := g.name(program); err == nil && wrong == nil {
+		_ = g.clear(ctx, at, name) // the next start of the daemon tries again
 	}
 }
 
 func (g rented) start(ctx context.Context, program string, o register.ProgramOrder) (*RunningProgram, error) {
-	key := g.r.KeyOf(o.Account)
-	at := g.at(o, key)
+	at, err := g.at(o)
+	if err != nil {
+		return nil, err
+	}
 	name, err := g.name(program)
 	if err != nil {
 		return nil, err
@@ -123,12 +139,20 @@ func (g rented) start(ctx context.Context, program string, o register.ProgramOrd
 	id := now.ID // the watcher below writes now
 	var mu sync.Mutex
 	is := func() places.Status { mu.Lock(); defer mu.Unlock(); return now }
+	where := func() (string, string) {
+		address, account, _ := at.Reach(is()) // the watcher has looked at what is wrong
+		return strings.TrimRight(address, "/"), account
+	}
 	why, ended := "", make(chan struct{})
 	watch, quit := context.WithCancel(context.Background())
 	go func() {
 		defer close(ended)
 		for !is().State.Over() {
-			next, err := at.State(watch, id, is())
+			_, _, err := at.Reach(is())
+			next := places.Status{}
+			if err == nil {
+				next, err = at.State(watch, id, is())
+			}
 			if err != nil {
 				why = strings.TrimRight(err.Error(), ".") + "."
 				return
@@ -138,14 +162,14 @@ func (g rented) start(ctx context.Context, program string, o register.ProgramOrd
 			mu.Unlock()
 		}
 		if why = is().Reason; why == "" {
-			why = "ioGrid has ended its program."
+			why = at.Name + " has ended its program."
 		}
 	}()
 	return &RunningProgram{
-		// Only ioGrid's own line leads to the program, for whoever shows the key. It keeps the key.
-		Address: strings.TrimRight(o.From, "/") + "/v1/programs/" + id + "/http", Key: key, Ended: ended,
+		// The place says where the program answers, and that can be once it runs.
+		At: where, Ended: ended,
 		Why:   func() string { <-ended; return why },
-		Waits: func() string { return rentedWords(is()) },
+		Waits: func() string { return rentedWords(at.Name, is()) },
 		Stop: sync.OnceFunc(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), stopTime)
 			defer cancel()
@@ -162,15 +186,15 @@ func (g rented) start(ctx context.Context, program string, o register.ProgramOrd
 }
 
 // rentedWords says what a program waits for, "" when it is ready.
-func rentedWords(s places.Status) string {
+func rentedWords(at string, s places.Status) string {
 	switch s.State {
 	case places.Ready:
 		return ""
 	case places.Fetching:
-		return "A computer at ioGrid fetches the program. That takes some minutes."
+		return "A computer at " + at + " fetches the program. That takes some minutes."
 	case places.Starting:
-		return "It has a computer at ioGrid. It fetches its models there and starts."
+		return "It has a computer at " + at + ". It fetches its models there and starts."
 	default:
-		return strings.TrimSpace("It waits for a computer with a graphics card at ioGrid. " + s.Reason)
+		return strings.TrimSpace("It waits for a computer with a graphics card at " + at + ". " + s.Reason)
 	}
 }

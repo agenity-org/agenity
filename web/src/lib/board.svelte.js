@@ -70,6 +70,8 @@ async function says(path, body) {
   await Promise.all([boards.again(boardAt(body.repo)), boards.again(boardAt(body.repo, true))]);
   return answer;
 }
+/** The cards of agents that count: after a talk those that they chose then. */
+export const finalCards = (poker) => { const all = poker?.cards ?? [], round = Math.max(1, ...all.map((c) => c.round)); return all.filter((c) => round === 1 || c.round > 1); };
 /** The size that the person says for a ticket. It counts, whatever others have said. */
 export const size = (repo, number, points) => says('/kanban/size', { repo, number, points });
 /** Makes an epic: { name, text }, or changes the one with this number: { number, name, text, closed }. Gives { epic }. */
@@ -88,16 +90,3 @@ export async function pictureOf(sheet, proof) {
   return URL.createObjectURL(await r.blob());
 }
 
-/**
- * The way of a ticket for the eye: [{ step, seen, now }]. `seen` is what somebody has seen happen since it
- * came back the last time, and `now` is where it is; nothing is filled in that nobody saw.
- */
-export function wayOf(sheet) {
-  const marks = sheet.way, since = marks.findLastIndex((m) => m.step === 'returned');
-  const seen = new Set([...marks.slice(0, Math.max(0, since)).map((m) => m.step).filter((s) => ['wishes', 'ready', 'work'].includes(s)), ...marks.slice(since + 1).map((m) => m.step)]);
-  if (marks.findLastIndex((m) => m.step === 'checks_failed') > marks.findLastIndex((m) => m.step === 'checked')) seen.delete('checked');
-  const { column, handed } = sheet.card;
-  const after = ['read', 'merged', 'proven'].find((s) => sheet.steps.includes(s)); // who has handed it in waits for that
-  const now = { wishes: 'wishes', ready: 'ready', work: handed ? after : 'work', built: 'proven' }[column] ?? '';
-  return sheet.steps.map((step) => ({ step, seen: column === 'proven' && step === 'proven' || (seen.has(step) && step !== now), now: step === now }));
-}

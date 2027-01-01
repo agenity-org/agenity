@@ -40,6 +40,7 @@ type Identity struct {
 	Expiry  time.Time         // absolute expiry — handlers can short-circuit early
 	Made    time.Time         // when the company's sign-in has said this
 	Extra   map[string]string // implementation-specific attributes
+	Groups  []string          // in which the company's sign-in says they are, none when it says nothing about that
 }
 
 // AuthProvider is the unified authentication interface.

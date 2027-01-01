@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 )
 
 // inheritedBy returns the variables of an agent for which set was chosen.
@@ -218,7 +220,18 @@ func TestAnEarlierAnswerAboutTheKeyIsNamed(t *testing.T) {
 	}
 }
 
+// hidesItsToken is a made-up provider that names the variable with its secret.
+const hidesItsToken = `version: agenity.org/v1
+kind: connector
+id: dale
+name: Dale
+about: A made-up provider.
+gives: [{kind: tools, address: "http://127.0.0.1:1"}]
+settings: {hides: [DALE_TOKEN]}
+`
+
 func TestTheNamesThatAContainerGets(t *testing.T) {
+	connectorstest.Brings(t, hidesItsToken)
 	names := strings.Fields(`LANG LANGUAGE LC_ALL LC_CTYPE TZ
 		HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy CHEPHERD_AGENT_MCP_URL
 		ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_SMALL_FAST_MODEL
@@ -226,11 +239,11 @@ func TestTheNamesThatAContainerGets(t *testing.T) {
 		CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_ERROR_REPORTING DISABLE_TELEMETRY DO_NOT_TRACK`)
 	asked := []string{"ONE", "TWO", "THREE", "FOUR"}
 	others := strings.Fields(`HOME PATH LC_TERMINAL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY GROQ_API_KEY SSH_AUTH_SOCK
-		CHEPHERD_TOKEN AGENITY_TOKEN CHEPHERD_HUB_TURN_SECRET AGENITY_HUB_TURN_SECRET CHEPHERD_TURN_SERVERS AGENITY_TURN_SERVERS IOGRID_AUTH_TOKEN`)
+		CHEPHERD_TOKEN AGENITY_TOKEN CHEPHERD_HUB_TURN_SECRET AGENITY_HUB_TURN_SECRET CHEPHERD_TURN_SERVERS AGENITY_TURN_SERVERS DALE_TOKEN`)
 	for _, name := range slices.Concat(names, asked, others) {
 		t.Setenv(name, "x")
 	}
-	t.Setenv("CHEPHERD_AGENT_ENV", "ONE,TWO THREE,\n FOUR,CHEPHERD_TOKEN,AGENITY_TOKEN,CHEPHERD_HUB_TURN_SECRET,AGENITY_HUB_TURN_SECRET,CHEPHERD_TURN_SERVERS,AGENITY_TURN_SERVERS,IOGRID_AUTH_TOKEN")
+	t.Setenv("CHEPHERD_AGENT_ENV", "ONE,TWO THREE,\n FOUR,CHEPHERD_TOKEN,AGENITY_TOKEN,CHEPHERD_HUB_TURN_SECRET,AGENITY_HUB_TURN_SECRET,CHEPHERD_TURN_SERVERS,AGENITY_TURN_SERVERS,DALE_TOKEN")
 	got := inheritedBy(&Runtime{containerRuntime: &DockerRuntime{}}, nil)
 	for _, name := range slices.Concat(names, asked) {
 		if got[name] != "x" {

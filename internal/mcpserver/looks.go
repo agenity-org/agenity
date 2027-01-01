@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -40,8 +41,6 @@ type look struct {
 }
 
 const (
-	looksFree   = 2 // at the same agent in one turn, when nothing about that one is new, and one with each tool
-	looksHeld   = 3 // then so many in this turn wait, and the next one ends it
 	lookForgets = 10 * time.Minute
 
 	holdsLook   = 25 * time.Second       // well below what a program gives a tool
@@ -51,8 +50,10 @@ const (
 	everyOne = "*"
 )
 
-// counts notes a look. wait is whether it is one too many, and ends whether it is the one at which the turn ends.
-func (l *looks) counts(by, at, tool string, is runtime.Look, now time.Time) (wait, ends bool) {
+// counts notes a look. wait is whether it is one too many: so many at the same agent in one turn are free while nothing about that one is
+// new (limits.Looks), and one with each tool. Then so many in this turn wait (limits.LooksHeld), and ends is whether it is the next one, at which
+// the turn ends. of reads these two.
+func (l *looks) counts(by, at, tool string, is runtime.Look, now time.Time, of func(limits.ID) int) (wait, ends bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.by == nil {
@@ -71,12 +72,12 @@ func (l *looks) counts(by, at, tool string, is runtime.Look, now time.Time) (wai
 	if was.many, was.last = was.many+1, now; first {
 		was.with = append(was.with, tool)
 	}
-	if o.at[at] = was; first || was.many <= looksFree {
+	if o.at[at] = was; first || was.many <= of(limits.Looks) {
 		return false, false
 	}
 	o.held++
 	l.held++
-	return true, o.held > looksHeld && !o.ended
+	return true, o.held > of(limits.LooksHeld) && !o.ended
 }
 
 // sees notes that something was new while a look waited, and so its answer is the first one of that.
@@ -123,7 +124,7 @@ func (s *Server) looksAgain(tool string, args json.RawMessage, w who) string {
 		return ""
 	}
 	l := &s.looks
-	wait, ends := l.counts(w.ID, at, tool, is, time.Now())
+	wait, ends := l.counts(w.ID, at, tool, is, time.Now(), s.limitsFor(w.Name))
 	if !wait {
 		return ""
 	}

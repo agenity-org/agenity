@@ -128,6 +128,12 @@
     const atBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 40;
     userScrolledUp = !atBottom;
   }
+  // What stands above and below the messages comes and goes: who waits for whom, a longer answer, the keys of a phone. Who reads the end goes on reading it.
+  function keepsEnd(box) {
+    const grows = new ResizeObserver(() => { if (!userScrolledUp) box.scrollTop = box.scrollHeight; });
+    grows.observe(box);
+    return () => grows.disconnect();
+  }
 
   let sends = $state(false);
   $effect(() => { const was = !sends && goingFrom(place()); if (was) untrack(() => { typed.value ||= was; }); }); // the page went away before anybody had answered
@@ -464,7 +470,7 @@
   {/if}
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="messages" bind:this={messagesEl} onscroll={onScroll} onclick={onMessagesClick}>
+  <div class="messages" bind:this={messagesEl} {@attach keepsEnd} onscroll={onScroll} onclick={onMessagesClick}>
     {#each groupedMessages as [day, msgs] (day)}
       <p class="day"><span>{day}</span></p>
       {#each msgs as m, mi (m.id)}

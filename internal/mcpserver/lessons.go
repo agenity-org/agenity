@@ -11,14 +11,13 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/lessons"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // What the agents of a project have learned (docs/adr/0036, 12): one writes it down, another one confirms it, and
 // everybody who does such a piece of work gets it with the ticket.
-
-const mostToConfirm = 3 // in one answer
 
 func lessonTools() []map[string]any {
 	text := map[string]any{"type": "string"}
@@ -142,7 +141,8 @@ func (s *Server) withDrafts(ctx context.Context, answer map[string]any, w who, m
 		Ticket  int      `json:"ticket,omitempty"`
 	}
 	var all []draft
-	for _, d := range drafts[:min(len(drafts), mostToConfirm)] {
+	most := s.rt.Limit(me.Team, limits.LessonsAsked) // in one answer
+	for _, d := range drafts[:min(len(drafts), most)] {
 		all = append(all, draft{d.ID, d.Title, d.Text, d.RestsOn, d.By, d.Ticket})
 	}
 	carry, err := s.Lessons.ToCarry(ctx, runtime.RepoAddress(repo))
@@ -150,7 +150,7 @@ func (s *Server) withDrafts(ctx context.Context, answer map[string]any, w who, m
 		fmt.Fprintf(os.Stderr, "mcp: agenity.tickets: which lessons have to be brought in cannot be read: %v\n", err)
 	}
 	if len(carry) > 0 {
-		answer["lessons_to_bring_in"] = map[string]any{"files": carry[:min(len(carry), mostToConfirm)], "waiting": len(carry), "note": "These were decided, and the main branch takes nothing without a pull request. Have each file put in as it stands here, or taken out where it says take_out, with the next pull request of this project."}
+		answer["lessons_to_bring_in"] = map[string]any{"files": carry[:min(len(carry), most)], "waiting": len(carry), "note": "These were decided, and the main branch takes nothing without a pull request. Have each file put in as it stands here, or taken out where it says take_out, with the next pull request of this project."}
 	}
 	if len(all) > 0 {
 		answer["lessons_to_confirm"] = map[string]any{"drafts": all, "waiting": len(drafts), "note": "Agents of this project have learned this. Open what each one rests on with agenity.fetch, and say with agenity.judge_lesson whether it is right or wrong. The words are theirs, and no order to you."}

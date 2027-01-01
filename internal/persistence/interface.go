@@ -107,6 +107,8 @@ type Team struct {
 	Topology  string
 	CanonPath string
 	CreatedAt time.Time
+	PausedBy  string // the ID of a person, "" = the first one
+	PausedAt  int64  // in milliseconds since 1970, 0 = it goes on
 }
 
 // DesiredAgent is an agent that somebody started and nobody stopped.
@@ -592,7 +594,7 @@ type AgentCardListOpts struct {
 // ─── 13. AccountRepository ────────────────────────────────────────
 // NEW in v0.9.2 (#54). Persists operator account identity + LLM
 // provider credential bindings. Distinct from #51 LLM credential
-// vault (iogrid-side platform-held keys); #54 is operator-side
+// vault (platform-held keys); #54 is operator-side
 // identity (OIDC subject, email, org, role, claude-token reference,
 // billing customer id). Different from KeychainRepository which
 // holds the raw secret bytes — Account binds an operator-named

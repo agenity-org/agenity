@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -432,10 +433,10 @@ func TestAPlanWithoutASumOpensNoMoney(t *testing.T) {
 		d := &desired{runsOn: "claude-sonnet-5-6", spec: SpawnSpec{AgentSlug: "claude-code", StatSheet: AgentStatSheet{TokenBudgetUSD: c.has}}, below: Spent{USD: c.used}}
 		p := Plan{Agents: own, Together: 2, USD: 500, Named: Named{USD: c.named}}
 		d.count(&p)
-		if p = d.inside(p); p.State != PlanApproved || p.USD != 0 {
+		if p = d.inside(p, shippedSums); p.State != PlanApproved || p.USD != 0 {
 			t.Errorf("%+v: %+v", c, p)
 		}
-		if got := d.moneyOf(p); got != c.want {
+		if got := d.moneyOf(p, shippedSums); got != c.want {
 			t.Errorf("%+v: it has $%v", c, got)
 		}
 	}
@@ -448,7 +449,7 @@ func TestAPlanWithoutASumOpensNoMoney(t *testing.T) {
 }
 
 func TestALeadHearsThatItDecides(t *testing.T) {
-	alone, asks := leadsText("Make it", false), leadsText("Make it", true)
+	alone, asks := SpawnSpec{Goal: "Make it"}.howToLead(), SpawnSpec{Goal: "Make it", asksFirst: true}.howToLead()
 	for _, has := range []string{"never end your turn to wait", `"Decided: ..."`, "Begin in the same turn", "The plan holds at once", "a right, a sign-in, a payment", "work on inside what you have", "what they made is kept"} {
 		if !strings.Contains(alone, has) || strings.Contains(asks, has) {
 			t.Errorf("%q: alone %v, asks %v", has, strings.Contains(alone, has), strings.Contains(asks, has))
@@ -467,8 +468,8 @@ func TestALeadHearsThatItDecides(t *testing.T) {
 	r := planHouse(t)
 	someLead(t, r)
 	for _, on := range []bool{false, true} {
-		if err := r.AskFirst(on); err != nil {
-			t.Fatal(err)
+		if on {
+			limitIs(t, r, "", limits.AskFirst, 1)
 		}
 		if spec := r.asItIs(SpawnSpec{Name: "lead", AgentSlug: "coder"}); spec.asksFirst != on || spec.Goal == "" {
 			t.Errorf("the setting is %v, and the lead hears %v", on, spec.asksFirst)

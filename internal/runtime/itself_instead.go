@@ -94,7 +94,7 @@ func (r *Runtime) InsteadCall() (ModelCall, error) {
 	if !ok {
 		return ModelCall{}, fmt.Errorf("%w that can answer in place of a subscription", ErrNoModel)
 	}
-	if err := r.today.spent(s.provider); err != nil {
+	if err := r.today.spent(s.provider, r.perDay(s.provider)); err != nil {
 		return ModelCall{}, err
 	}
 	_, address := s.kit()
@@ -120,7 +120,7 @@ func (r *Runtime) canInstead(by Order) bool {
 // bringsSpeaker says whether the installation itself has such a model, with its key: then it answers
 // before a person has connected anything.
 func (r *Runtime) bringsSpeaker() bool {
-	return r.asksItself() && slices.ContainsFunc(r.unasked(Order{}), func(s modelSource) bool { return keyOfInstallation(s.provider.Account) != "" })
+	return r.asksItself() && slices.ContainsFunc(r.unasked(Order{}), func(s modelSource) bool { return KeyOfInstallation(s.provider.Account, s.to()) != "" })
 }
 
 // onInstead says whether that model answers now: the person has chosen it, a subscription has refused
@@ -232,7 +232,9 @@ func (r *Runtime) answersInstead() {
 	t.mu.Unlock()
 	projects, ok := t.looksAtProjects()
 	t.mu.Lock()
-	if !ok || len(t.now) > 0 || len(t.waits) == 0 || t.waits[0].On != by.Person { // for somebody else it may be another model
+	// The model can have refused while the projects were looked at. Then passesBy has chosen another one for the same words.
+	refused := !chosen && !s.model.Speaks && slices.Contains(t.instead.refuses, s.choice())
+	if !ok || refused || len(t.now) > 0 || len(t.waits) == 0 || t.waits[0].On != by.Person { // for somebody else it may be another model
 		t.mu.Unlock()
 		return
 	}

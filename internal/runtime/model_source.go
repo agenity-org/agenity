@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -58,9 +59,12 @@ func (s modelSource) lowLimit() bool {
 // of the Git account of one of its Git servers.
 func ofInstallation(kind string) string { return "installation:" + kind }
 
-// keyOfInstallation reads the key_file of the source for a kind of account. The file can come
+// KeyOfInstallation reads the key_file of the source for a kind of account, for where it is about to go. The file can come
 // later than the register, and get another key at any time.
-func keyOfInstallation(kind string) string {
+func KeyOfInstallation(kind string, to connectors.To) string {
+	if !connectors.Here.Goes(kind, nil, to) {
+		return ""
+	}
 	for _, p := range register.Current().Providers {
 		if p.Account != kind || p.KeyFile == "" {
 			continue
@@ -74,23 +78,43 @@ func keyOfInstallation(kind string) string {
 	return ""
 }
 
-// KeyOf is the key that is stored for a kind of account, "" when there is none. It is for what the
-// installation has once for everybody: a voice, and a place where computers are rented.
-func (r *Runtime) KeyOf(kind string) string {
-	if r.vault != nil {
-		if all := r.vault.ListByProvider(kind); len(all) > 0 {
-			return r.keyOf(kind, all[len(all)-1].ID)
-		}
+// keyInVariable is the key for a source among the daemon's own variables, "" when an agent would not get it either.
+// Those are of the installation, so a source that somebody has added gets none.
+func (r *Runtime) keyInVariable(s modelSource) string {
+	if s.provider.OfPerson || !inherits(s.env, nil, !r.sharedHome()) {
+		return ""
 	}
-	return keyOfInstallation(kind)
+	return strings.TrimSpace(os.Getenv(s.env))
 }
 
-// keyOf is the key of one account.
-func (r *Runtime) keyOf(kind, id string) string {
-	if r.vault == nil || id == ofInstallation(kind) {
-		return keyOfInstallation(kind)
+// KeyOf is the key that is stored for a kind of account and was given for there, "" when there is none. It is for what the
+// installation has once for everybody: a voice, and a place where computers are rented.
+func (r *Runtime) KeyOf(kind string, to connectors.To) string {
+	var ids []string
+	if r.vault != nil {
+		for _, c := range r.vault.ListByProvider(kind) {
+			ids = append(ids, c.ID)
+		}
 	}
-	key, _ := r.vault.GetValue(id)
+	return r.newestOf(kind, ids, to)
+}
+
+// newestOf is the key of the newest of these accounts that goes there, else the one of the installation.
+func (r *Runtime) newestOf(kind string, ids []string, to connectors.To) string {
+	for _, id := range slices.Backward(ids) {
+		if key := r.keyOf(kind, id, to); key != "" {
+			return key
+		}
+	}
+	return KeyOfInstallation(kind, to)
+}
+
+// keyOf is the key of one account, "" when it was not given for there.
+func (r *Runtime) keyOf(kind, id string, to connectors.To) string {
+	if r.vault == nil || id == ofInstallation(kind) {
+		return KeyOfInstallation(kind, to)
+	}
+	key, _ := r.vault.GetValue(id, to)
 	return strings.TrimSpace(key)
 }
 
@@ -109,15 +133,15 @@ func (r *Runtime) keysFor(kind string, by Order) (ids []string) {
 
 // keyFor is the key of an agent for a kind of account: the picked one when it is of that kind and its
 // work may run on it, else the newest of those that are for this work, else the one of the installation.
-func (r *Runtime) keyFor(kind, picked string, by Order) string {
+func (r *Runtime) keyFor(kind, picked string, by Order, to connectors.To) string {
+	if picked == ofInstallation(kind) {
+		return KeyOfInstallation(kind, to)
+	}
 	all := r.keysFor(kind, by)
-	if picked == ofInstallation(kind) || len(all) == 0 {
-		return keyOfInstallation(kind)
+	if slices.Contains(all, picked) {
+		all = append(all, picked)
 	}
-	if !slices.Contains(all, picked) {
-		picked = all[len(all)-1]
-	}
-	return r.keyOf(kind, picked)
+	return r.newestOf(kind, all, to)
 }
 
 // modelKeys are the variables with the keys of an agent. One whose model is chosen gets the
@@ -133,13 +157,13 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 	default: // a person started it, and it has a sign-in of its own or none. It gets no stored key: nobody would count what it does with it
 		return nil, nil
 	}
-	if key := r.keyFor(s.provider.Account, spec.ClaudeTokenID, spec.order()); key != "" && !p.AnySource {
+	if key := r.keyFor(s.provider.Account, spec.ClaudeTokenID, spec.order(), s.to()); key != "" && !p.AnySource {
 		return []string{s.env + "=" + key}, nil
 	}
 	if r.gated(p, s, spec) {
 		return nil, nil // it shows its own credential, see model_gate.go
 	}
-	if slices.ContainsFunc(spec.Env, func(kv string) bool { return strings.HasPrefix(kv, s.env+"=") }) || inherits(s.env, nil, !r.sharedHome()) && os.Getenv(s.env) != "" {
+	if slices.ContainsFunc(spec.Env, func(kv string) bool { return strings.HasPrefix(kv, s.env+"=") }) || r.keyInVariable(s) != "" {
 		return nil, nil // it comes with the start, or from the daemon's own variables
 	}
 	return nil, r.noKey(spec.order(), fmt.Errorf("%w for %s, whose model %s was chosen", ErrNoKey, s.provider.Name, s.shownModel()))
@@ -160,18 +184,20 @@ func (r *Runtime) noKey(by Order, err error) error {
 // stored under a name of their own: whoever starts an agent gives it all that is stored. Only
 // the key of its own source stays, when it has to have that itself.
 func (r *Runtime) withoutOtherKeys(s modelSource, env []string, gated bool) []string {
-	names, keys := map[string]bool{}, map[string]bool{}
+	names, kinds := map[string]bool{}, map[string]bool{}
 	for _, p := range register.Current().Providers {
 		if _, own := p.Offers[register.Own]; own {
 			continue
 		}
-		names[p.Env] = true
-		if r.vault != nil {
-			for _, c := range r.vault.ListByProvider(p.Account) {
-				key, _ := r.vault.GetValue(c.ID)
-				keys[strings.TrimSpace(key)] = true
+		names[p.Env], kinds[p.Account] = true, true
+	}
+	isKey := func(value string) bool {
+		for kind := range kinds {
+			if r.vault.IsOneOf(kind, value) {
+				return true
 			}
 		}
+		return false
 	}
 	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, value, _ := strings.Cut(kv, "=")
@@ -179,7 +205,7 @@ func (r *Runtime) withoutOtherKeys(s modelSource, env []string, gated bool) []st
 			return gated
 		}
 		value = strings.TrimSpace(value)
-		return names[name] || value != "" && keys[value]
+		return names[name] || value != "" && r.vault != nil && isKey(value)
 	})
 }
 
@@ -203,7 +229,7 @@ func (r *Runtime) firstModel(p register.Program, by Order) string {
 		return ""
 	}
 	for _, s := range register.Current().Providers {
-		if via := register.Fits(p, s); via != "" && via != register.Own && len(s.Models) > 0 && r.keyFor(s.Account, "", by) != "" {
+		if via := register.Fits(p, s); via != "" && via != register.Own && len(s.Models) > 0 && r.keyFor(s.Account, "", by, modelSource{provider: s, via: via}.to()) != "" {
 			return s.ID + "/" + s.Models[0].ID
 		}
 	}
@@ -220,6 +246,15 @@ func (s modelSource) kit() (kit, address string) {
 		kit, address = "@ai-sdk/google", strings.TrimRight(address, "/")+"/v1beta"
 	}
 	return kit, address
+}
+
+// to is where a key for this source goes: to its address, or into the hands of a program that knows the address itself.
+func (s modelSource) to() connectors.To {
+	if s.provider.Offers[s.via] == "" {
+		return connectors.InHand()
+	}
+	_, address := s.kit()
+	return connectors.At(address)
 }
 
 // shownModel is the name that a person sees for the model.

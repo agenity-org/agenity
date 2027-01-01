@@ -148,6 +148,9 @@ func TestThePersonChoosesOnWhatAgenityItselfAnswers(t *testing.T) {
 	list := func() (all []string) {
 		for _, one := range h.calls(http.MethodGet, "/api/v1/itself", nil, 200)["options"].([]any) {
 			o := one.(map[string]any)
+			if o["runs"] != nil { // where the programs come in images, one of them runs on the plan
+				continue
+			}
 			line := o["name"].(string) + " of " + o["from"].(string)
 			if o["chosen"] == true {
 				line += ", chosen"
@@ -159,7 +162,7 @@ func TestThePersonChoosesOnWhatAgenityItselfAnswers(t *testing.T) {
 		}
 		return all
 	}
-	// Neither the plan, which is for its own programs, nor a source without an account.
+	// Without a program: neither the plan, which is for programs, nor a source without an account.
 	if got := list(); !slices.Equal(got, []string{"Big One of House, costs a cent", "quick of House"}) {
 		t.Errorf("the page offers %q", got)
 	}

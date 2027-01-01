@@ -217,10 +217,13 @@ type aProject struct {
 	counted    ledger.Lines  // as the log has it, see ledger.Fold
 	own        map[int]bool  // the tickets that Agenity itself has put there
 	repo       string
-	unknown    bool      // nobody can tell now which one it has
-	last       time.Time // the newest word of an agent
-	left       []int     // see homeInShort
-	still      []alone   // tickets in work on which nobody works
+	unknown    bool          // nobody can tell now which one it has
+	last       time.Time     // the newest word of an agent
+	quiet      time.Duration // after that nobody is at work, see Server.rest
+	left       []int         // see homeInShort
+	still      []alone       // tickets in work on which nobody works
+	paused     *time.Time    // since when it is paused
+	pausedBy   string        // by whom, when that is somebody else than who asks
 }
 
 // allRest is a project in which nobody can go on now.
@@ -309,7 +312,10 @@ func (s *Server) homeOf(ctx context.Context, names []string, agents map[string][
 		if past {
 			short.Says = howItStood(p, short.ForYou)
 		} else {
-			short.Says = howItStands(p, waits(p.name), s.askedToo(ctx, p.name), now) + standStill(len(p.still))
+			short.Says = howItStands(p, waits(p.name), s.askedToo(ctx, p.name), now)
+			if p.paused == nil {
+				short.Says += standStill(len(p.still))
+			}
 		}
 		for _, a := range p.still { // two projects can be in one repository
 			still[fmt.Sprint(p.repo, "#", a.Ticket)] = true
@@ -431,7 +437,7 @@ func (s *Server) askedToo(ctx context.Context, team string) (names []string) {
 
 // aProject looks at all that a project does now, or at what the log knows of a moment before.
 func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, busy map[string]bool, doing func(string) alone, tasks sent, then *time.Time) aProject {
-	p := aProject{name: team}
+	p := aProject{name: team, quiet: s.rest(team)}
 	who := s.rt.Raci(team)
 	p.lead = who.Lead
 	models := map[string]string{}
@@ -472,6 +478,9 @@ func (s *Server) aProject(ctx context.Context, team string, agents []anAgent, bu
 	}
 	if then != nil {
 		return p
+	}
+	if is := s.rt.PauseOf(team); is != nil {
+		p.paused, p.pausedBy = &is.Since, s.notMe(ctx, is.By)
 	}
 	said := map[string]foryou.Step{} // the newest that each has written to anybody
 	for _, row := range s.collectTranscriptRows(ctx, s.channelOf(ctx, team), team, tasks) {
@@ -650,8 +659,12 @@ func howItStands(p aProject, forYou forThem, forOthers []string, now time.Time) 
 	waits := forYou.wait()
 	busy := len(p.work)
 	switch {
+	case p.isFinished(forYou, forOthers) && p.paused != nil:
+		return "Finished: " + strings.ToLower(far[:1]) + far[1:] + ". " + p.pausedSince(busy, forYou, now)
 	case p.isFinished(forYou, forOthers):
 		return "Finished: " + strings.ToLower(far[:1]) + far[1:] + "."
+	case p.paused != nil:
+		return far + ". " + p.pausedSince(busy, forYou, now)
 	case busy > 0 && forYou.any():
 		return fmt.Sprintf("%s, %s at work, and %s.", far, someOf(busy, "agent is", "agents are"), waits)
 	case busy > 0:
@@ -665,10 +678,33 @@ func howItStands(p aProject, forYou forThem, forOthers []string, now time.Time) 
 	case len(forOthers) > 0:
 		return fmt.Sprintf("%s, and nobody is at work: it has asked %s something.", far, strings.Join(forOthers, " and "))
 	}
-	if still := now.Sub(p.last); !p.last.IsZero() && still >= aRest {
+	if still := now.Sub(p.last); !p.last.IsZero() && still >= p.quiet {
 		return fmt.Sprintf("%s, and nobody has been at work for %s.", far, howLong(still))
 	}
 	return far + ", and nobody is at work now."
+}
+
+// pausedSince says who has paused a project, since when, and who still finishes a step.
+func (p aProject) pausedSince(busy int, forYou forThem, now time.Time) string {
+	at, midnight := p.paused.In(now.Location()), time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	since := at.Format("15:04")
+	if at.Before(midnight) {
+		since = at.Format("2 January, ") + since
+	}
+	if now.Location() == time.UTC { // nobody knows where they are
+		since += " UTC"
+	}
+	says := "Paused since " + since
+	if p.pausedBy != "" {
+		says = "Paused by " + p.pausedBy + ", since " + since
+	}
+	if busy > 0 {
+		says += fmt.Sprintf(": %s", map[bool]string{true: "one agent finishes its step", false: fmt.Sprintf("%d agents finish their step", busy)}[busy == 1])
+	}
+	if forYou.any() {
+		says += ", and " + forYou.wait()
+	}
+	return says + "."
 }
 
 // standStill is said after it, in the words that the page of one project has for it (alone in web/src/words/state.js): the

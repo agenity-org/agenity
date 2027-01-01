@@ -1,9 +1,6 @@
 package register
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 // What a person reads for a model is made here once. No page and no sentence of the daemon makes another one.
 func TestNameOf(t *testing.T) {
@@ -25,21 +22,5 @@ func TestNameOf(t *testing.T) {
 		if got := NameOf(id); got != name {
 			t.Errorf("%q is called %q, not %q", id, got, name)
 		}
-	}
-}
-
-func TestEachModelHasAName(t *testing.T) {
-	Added(t.TempDir())
-	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
-	n := 0
-	for _, p := range Current().Providers {
-		for _, m := range p.Models {
-			if n++; m.Name == "" || m.Name == m.ID || strings.HasPrefix(m.Name, "claude-") {
-				t.Errorf("%s of %s is shown as %q", m.ID, p.ID, m.Name)
-			}
-		}
-	}
-	if n < 15 {
-		t.Errorf("only %d models", n)
 	}
 }

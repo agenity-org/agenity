@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -19,8 +20,9 @@ func (oneKey) ListByProvider(kind string) []runtime.VaultCredMeta {
 	}
 	return []runtime.VaultCredMeta{{ID: "k1", Provider: kind}}
 }
-func (oneKey) GetValue(string) (string, error) { return "x", nil }
-func (oneKey) Delete(string) error             { return nil }
+func (oneKey) GetValue(string, connectors.To) (string, error) { return "x", nil }
+func (oneKey) IsOneOf(_, value string) bool                   { return value == "x" }
+func (oneKey) Delete(string) error                            { return nil }
 
 // A person sees what an agent can go on with, chooses, and the list of agents says where it stands. A
 // choice that cannot be is refused with the reason, and only a person can choose.

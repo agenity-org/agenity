@@ -39,7 +39,7 @@ func (r *DesiredAgentRepository) List(ctx context.Context) ([]*persistence.Desir
 }
 
 func (r *DesiredAgentRepository) Teams(ctx context.Context) ([]*persistence.Team, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT name, topology, canon_path, created_at FROM teams ORDER BY name`)
+	rows, err := r.db.QueryContext(ctx, `SELECT name, topology, canon_path, created_at, paused_by, paused_at FROM teams ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("postgres desired agents Teams: %w", err)
 	}
@@ -47,7 +47,7 @@ func (r *DesiredAgentRepository) Teams(ctx context.Context) ([]*persistence.Team
 	var out []*persistence.Team
 	for rows.Next() {
 		var t persistence.Team
-		if err := rows.Scan(&t.Name, &t.Topology, &t.CanonPath, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.Name, &t.Topology, &t.CanonPath, &t.CreatedAt, &t.PausedBy, &t.PausedAt); err != nil {
 			return nil, fmt.Errorf("postgres desired agents Teams: %w", err)
 		}
 		out = append(out, &t)
@@ -73,13 +73,15 @@ func (r *DesiredAgentRepository) Change(ctx context.Context, change persistence.
 	}
 	for _, t := range change.SaveTeams {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO teams (name, topology, canon_path, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, $5)
+			`INSERT INTO teams (name, topology, canon_path, created_at, updated_at, paused_by, paused_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7)
 			 ON CONFLICT(name) DO UPDATE SET
 			     topology = excluded.topology,
 			     canon_path = excluded.canon_path,
-			     updated_at = excluded.updated_at`,
-			t.Name, t.Topology, t.CanonPath, t.CreatedAt, time.Now().UTC(),
+			     updated_at = excluded.updated_at,
+			     paused_by = excluded.paused_by,
+			     paused_at = excluded.paused_at`,
+			t.Name, t.Topology, t.CanonPath, t.CreatedAt, time.Now().UTC(), t.PausedBy, t.PausedAt,
 		); err != nil {
 			return fmt.Errorf("postgres desired agents Change: save the team %q: %w", t.Name, err)
 		}

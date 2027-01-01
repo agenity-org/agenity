@@ -20,6 +20,7 @@ import (
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	guard "github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -152,7 +153,6 @@ const (
 	mostBefore = 8                // conversations that can be looked up
 	answersFor = 10 * time.Minute // so long the earlier lead answers the next one
 	triedAgain = 30 * time.Minute // after a hand-over that did not work
-	mostTries  = 3
 )
 
 // The three kinds of agents in a shift, as the page gets them (SessionInfo.Shift).
@@ -289,7 +289,7 @@ func (s room) allows(lead bool) bool {
 }
 
 // roomy is up to how many per cent a subscription counts as one with much room.
-const roomy = 60
+func (r *Runtime) roomy() float64 { return float64(r.Limit("", limits.RoomLeft)) }
 
 // rooms are the subscriptions in the order in which agents get them. What is left of a week
 // when the next one begins is lost. So of those with much room that one comes first whose week
@@ -303,7 +303,7 @@ const roomy = 60
 func (r *Runtime) rooms(now time.Time) (all []room) {
 	plans, accounts := r.planAccounts(), r.ClaudeAccounts()
 	able := r.whoIsAble(plans)
-	makers, alone, nth := map[string]string{}, map[string]bool{}, map[string]int{}
+	makers, alone, nth, full, roomy := map[string]string{}, map[string]bool{}, map[string]int{}, r.shiftRules().Full, r.roomy()
 	for i, a := range plans { // the newest one is last in this list
 		accounts = slices.Insert(accounts, 0, a.ClaudeAccount)
 		makers[a.ID], alone[a.ID], nth[a.ID] = a.of.ID, a.of.Plan.Alone, i+1
@@ -322,7 +322,7 @@ func (r *Runtime) rooms(now time.Time) (all []room) {
 		owner, here := r.ownerOf(a.ID)
 		all = append(all, room{owner: owner, here: here, nth: nth[a.ID], week: week, id: a.ID, name: a.Label, use: r.shifts.Use[a.ID], used: used, reset: reset, works: !a.Ended,
 			maker: makers[a.ID], alone: alone[a.ID], able: able(makers[a.ID], r.shifts.Use[a.ID] == ForLeads),
-			closed: r.shifts.closing[a.ID] || used >= r.shifts.rules.Full || r.shifts.Bad[a.ID].After(now), barred: a.Barred})
+			closed: r.shifts.closing[a.ID] || used >= full || r.shifts.Bad[a.ID].After(now), barred: a.Barred})
 	}
 	slices.SortStableFunc(all, func(a, b room) int {
 		ends := func(s room) int64 { // 0 comes first
@@ -366,7 +366,7 @@ func (r *Runtime) next(all []room, by Order, from string, lead bool, past *took)
 			continue
 		}
 		for _, s := range all {
-			if s.id != from && s.works && past.mayGoOn(s) && !s.closed && s.used < r.shifts.rules.From && s.allows(lead) &&
+			if s.id != from && s.works && past.mayGoOn(s) && !s.closed && s.used < r.shiftRules().From && s.allows(lead) &&
 				(s.maker == maker) == same && (same || s.able.runs(lead).Program != "") {
 				return s.id
 			}
@@ -472,7 +472,7 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 			takes *= 2
 		}
 		m := r.shifts.meterOf(account)
-		due := r.shifts.rules.HandOver(now, m.quotas(), len(ids), takes)
+		due := r.shiftRules().HandOver(now, m.quotas(), len(ids), takes)
 		if r.shifts.closing == nil {
 			r.shifts.closing = map[string]bool{}
 		}
@@ -484,7 +484,7 @@ func (r *Runtime) beginShifts(now time.Time, on map[string][]string, all []room,
 		_, reset, _ := m.used(now)
 		var begin []*desired
 		for _, d := range append(helpers, leads...) {
-			if !d.shift.givesWay() && d.inShift() != "" || d.stopped || r.shifts.later[d.id].After(now) || d.took != nil && d.took.Back != nil {
+			if !d.shift.givesWay() && d.inShift() != "" || d.stopped || r.itsPauseLocked(d) != nil || r.shifts.later[d.id].After(now) || d.took != nil && d.took.Back != nil {
 				continue
 			}
 			lead := r.leadsNowLocked(d)
@@ -596,7 +596,7 @@ func (r *Runtime) goOnAfterReset(now time.Time, halted map[string]*Halt) {
 		case d.rests == nil && h != nil && h.Kind == HaltLimit && d.shift == nil:
 			d.rests = h.Until
 			c.agents, wait = append(c.agents, d), append(wait, d)
-		case d.rests != nil && !d.rests.After(now) && h == nil && d.state == stateRuns && r.sessions[r.byName[d.spec.Name]] != nil:
+		case d.rests != nil && !d.rests.After(now) && h == nil && d.state == stateRuns && r.itsPauseLocked(d) == nil && r.sessions[r.byName[d.spec.Name]] != nil:
 			d.rests = nil
 			if d.shift != nil && d.shift.Next == "" { // nothing had room for the next one
 				d.shift = nil
@@ -1120,7 +1120,7 @@ func (r *Runtime) holds(d *desired) (session string, release func(), ok bool) {
 func (r *Runtime) goesOnText(who, account, before string, all []room) string {
 	line := fmt.Sprintf("%s, on %s.", who, nameIn(all, account))
 	for _, s := range all {
-		if s.id == before && s.used >= r.shifts.rules.From && !s.reset.IsZero() {
+		if s.id == before && s.used >= r.shiftRules().From && !s.reset.IsZero() {
 			line += fmt.Sprintf(" %q is fresh again %s.", s.name, timeFor(s.reset))
 		}
 	}
@@ -1288,7 +1288,7 @@ func (r *Runtime) nextLead(d *desired, now time.Time, all []room) {
 		if !apart {
 			sh.Tries++
 		}
-		if sh.Tries >= mostTries {
+		if sh.Tries >= r.Limit("", limits.ShiftTries) {
 			d.shift, gaveUp = nil, true
 			if r.shifts.later == nil {
 				r.shifts.later = map[string]time.Time{}
@@ -1471,6 +1471,7 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 		n.plan = &plan
 	}
 	n.spec.Role, n.spec.Carries, n.spec.Team, n.spec.startedBy, n.spec.further = old.spec.Role, old.spec.Carries, old.spec.Team, old.spec.startedBy, old.spec.further
+	n.spec.because = old.spec.because
 	model := n.spec.StatSheet.ModelTier // at another maker it is another one, and it stays also after a restart
 	n.spec.StatSheet = old.spec.StatSheet
 	n.spec.StatSheet.ModelTier = model

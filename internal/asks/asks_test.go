@@ -74,7 +74,7 @@ func TestTwoThatAskTheSameGetOneAnswer(t *testing.T) {
 	const q = "How does your interface answer when the card is refused?"
 	one, _ := l.Add(wants("shop", "bank", q, 5))
 	two, _ := l.Add(wants("club", "bank", q, 7))
-	if two.With != one.ID || two.Next(Lead{ID: "b", Can: true, Idle: true}, noon, after(90)) != Nothing {
+	if two.With != one.ID || two.Next(Lead{ID: "b", Can: true, Idle: true}, noon, after(90), nil) != Nothing {
 		t.Fatalf("whoever is asked hears it twice: %+v", two)
 	}
 	if _, err := l.Answers("", "bank", "With 402.", "", after(3)); err != nil { // the only one that it was asked
@@ -170,7 +170,7 @@ func ladder(a Ask, lead func(minute int) Lead, up time.Time, minutes int) string
 	var all []string
 	for m := range minutes {
 		now, is := after(m), lead(m)
-		step := a.Next(is, up, now)
+		step := a.Next(is, up, now, nil)
 		switch step {
 		case Nothing:
 			continue
@@ -225,7 +225,7 @@ func TestThePersonIsAskedAlsoWhenBothAreAway(t *testing.T) {
 	a := Ask{At: noon, State: Asked}
 	var all []string
 	for m := range 200 {
-		if a.Next(Lead{}, noon, after(m)) == AsksPerson {
+		if a.Next(Lead{}, noon, after(m), nil) == AsksPerson {
 			a.Person = after(m)
 			all = append(all, fmt.Sprint(m))
 		}

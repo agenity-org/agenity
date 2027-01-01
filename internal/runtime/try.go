@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // An agent runs a command on what lies in its folder now, in a box somewhere else (internal/delivery/try.go,
@@ -129,10 +131,11 @@ func (r *Runtime) GoesOn(id string) (name, now string) {
 	return "", ""
 }
 
-// boxUse is for whom and at which ticket a box worked.
+// boxUse is for whom and at which ticket a box worked, or files were read whole.
 type boxUse struct {
 	agent  *desired
 	ticket int
+	kind   ledger.Kind // ledger.BoxUsed or ledger.FilesRead
 }
 
 // ticketNow is the ticket at which an agent works. The caller holds Runtime.mu and books.mu.
@@ -156,22 +159,80 @@ func (r *Runtime) TicketNow(name string) int {
 	return 0
 }
 
-// UsedBox notes that a box worked for an agent, at the ticket at which it works now. The log gets it with the tokens, every ten minutes:
-// an event for each try would fill it.
-func (r *Runtime) UsedBox(name string, took time.Duration) {
+// UsedBox notes that a box worked for an agent, at this ticket, 0 for the one at which it works now. how is ledger.TryPassed, ledger.TryRed, or
+// "" where nobody can say it. The log gets it with the tokens, every ten minutes: an event for each try would fill it. That a try went
+// otherwise than the one before stands there at once, because the page shows it.
+func (r *Runtime) UsedBox(name string, ticket int, took time.Duration, how string) {
+	if of := r.noteBox(name, ticket, took, how); of != nil {
+		r.bookBoxes(of)
+	}
+}
+
+// noteBox gives the agent when the log has to hear of it now.
+func (r *Runtime) noteBox(name string, ticket int, took time.Duration, how string) (now *desired) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d, b := r.wantedLocked(name), &r.books
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if d == nil || b.log == nil {
+		return nil
+	}
+	u := boxUse{d, cmp.Or(ticket, b.ticketNow(d)), ledger.BoxUsed}
+	b.addsLocked(u, ledger.Data{Tries: 1, Seconds: max(int64(took.Seconds()+0.5), 1), How: how})
+	if how == "" || u.ticket == 0 || how == b.tried[u] {
+		return nil
+	}
+	b.tried[u] = how
+	return d
+}
+
+func (b *books) addsLocked(u boxUse, d ledger.Data) {
+	if b.boxes == nil {
+		b.boxes, b.tried = map[boxUse]ledger.Data{}, map[boxUse]string{}
+	}
+	is := b.boxes[u]
+	b.boxes[u] = ledger.Data{Tries: is.Tries + d.Tries, Seconds: is.Seconds + d.Seconds, Times: is.Times + d.Times, How: cmp.Or(d.How, is.How)}
+}
+
+// wholeReads are how often an agent has read which file whole for a ticket, by the conversation: what an agent starts inside of
+// itself knows nothing of what the agent has read.
+type wholeReads struct {
+	ticket int
+	of     map[[2]string]int
+}
+
+// readWhole counts files that an agent has read whole at the ticket at which it works. Only the numbers go into the log
+// (docs/adr/0081). After a start of Agenity it counts from nothing: then some of them are not noticed, and none is made up.
+func (r *Runtime) readWhole(d *desired, talk string, files []string) {
+	if len(files) == 0 {
 		return
 	}
-	if b.boxes == nil {
-		b.boxes = map[boxUse]ledger.Data{}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	b := &r.books
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ticket := b.ticketNow(d)
+	if b.log == nil || ticket == 0 {
+		return
 	}
-	u := boxUse{d, b.ticketNow(d)}
-	b.boxes[u] = ledger.Data{Tries: b.boxes[u].Tries + 1, Seconds: b.boxes[u].Seconds + max(int64(took.Seconds()+0.5), 1)}
+	is := b.reads[d.id]
+	if is == nil || is.ticket != ticket {
+		is = &wholeReads{ticket, map[[2]string]int{}}
+		if b.reads == nil {
+			b.reads = map[string]*wholeReads{}
+		}
+		b.reads[d.id] = is
+	}
+	much, most := 0, r.Limit(d.spec.Team, limits.AgainReads)
+	for _, file := range files {
+		at := [2]string{talk, file}
+		if is.of[at]++; is.of[at] > most {
+			much++
+		}
+	}
+	b.addsLocked(boxUse{d, ticket, ledger.FilesRead}, ledger.Data{Tries: len(files), Times: much})
 }
 
 // bookBoxes is bookUse for them.
@@ -194,7 +255,7 @@ func (r *Runtime) bookBoxes(of *desired) {
 			left[u] = d
 			continue
 		}
-		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: r.By(r.nameOf(u.agent)), Kind: ledger.BoxUsed, Data: d})
+		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: r.By(r.nameOf(u.agent)), Kind: u.kind, Data: d})
 	}
 	if len(events) > 0 && r.logs(events...) != nil {
 		left = open
@@ -205,7 +266,8 @@ func (r *Runtime) bookBoxes(of *desired) {
 	b.mu.Lock() // the next time
 	defer b.mu.Unlock()
 	for u, d := range left {
-		b.boxes[u] = ledger.Data{Tries: b.boxes[u].Tries + d.Tries, Seconds: b.boxes[u].Seconds + d.Seconds}
+		d.How = cmp.Or(b.boxes[u].How, d.How) // what came since is newer
+		b.addsLocked(u, d)
 	}
 }
 

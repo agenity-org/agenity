@@ -16,6 +16,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/auth"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/trouble"
@@ -58,16 +59,33 @@ var whoMay = map[string]access{
 	// A runner is a program that this Agenity starts with its own token. It speaks for no person, and for any agent.
 	"/api/v1/runners/register": theFirst,
 
-	"GET /api/v1/people":      aPerson,
-	"PATCH /api/v1/people/me": aPerson,
+	"GET /api/v1/people": aPerson,
+
+	"GET " + accessAt:                     aPerson, // each what they may know
+	"POST " + accessAt + "/roles":         aPerson, // whoever may change users, see inWhich
+	"PATCH " + accessAt + "/roles/{id}":   aPerson,
+	"DELETE " + accessAt + "/roles/{id}":  aPerson,
+	"POST " + accessAt + "/grants":        aPerson, // whoever may say who is in the project, or change users
+	"DELETE " + accessAt + "/grants/{id}": aPerson,
+	"POST " + accessAt + "/groups":        aPerson, // whoever may change users, see inWhich
+	"PATCH " + accessAt + "/groups/{id}":  aPerson,
+	"DELETE " + accessAt + "/groups/{id}": aPerson,
+
+	"GET " + accessAt + "/of":             aPerson, // for themselves, or whoever may change users
+	"DELETE " + accessAt + "/mail/{mail}": aPerson,
+
+	"PATCH /api/v1/people/me":   aPerson,
+	"POST /api/v1/people":       aPerson, // whoever may change users, see inWhich
+	"PATCH /api/v1/people/{id}": aPerson,
 
 	"DELETE /api/v1/people/browsers/{id}": aPerson, // only their own
 	"POST /api/v1/people/sign-out":        aPerson,
-	"POST /api/v1/people/links":           aPerson, // for oneself; for others the first person
+	"POST /api/v1/people/links":           aPerson, // see mayLink
 	"DELETE /api/v1/people/links/{id}":    aPerson,
-	"DELETE /api/v1/people/{id}":          theFirst,
+	"DELETE /api/v1/people/{id}":          aPerson, // whoever may change users, see inWhich
+	"POST /api/v1/people/{id}/block":      aPerson,
+	"POST /api/v1/people/{id}/back":       aPerson,
 	"GET /api/v1/people/{id}/git":         theFirst,
-	"POST /api/v1/people/{id}/back":       theFirst,
 
 	// Documents that lie elsewhere (docs/adr/0050): each only for their own connections.
 	"GET /api/v1/sources":                             aPerson,
@@ -118,7 +136,7 @@ var whoMay = map[string]access{
 	"/api/v1/teams/":                                             aPerson,
 	"/api/v1/teams/saved":                                        aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}":                  aPerson,
-	"POST /api/v1/teams/{name}/flow":                             aPerson,
+	"POST /api/v1/teams/{name}/pause":                            aPerson,
 	"GET /api/v1/teams/{name}/people":                            aPerson,
 	"POST /api/v1/teams/{name}/people":                           aPerson,
 	"DELETE /api/v1/teams/{name}/people":                         aPerson,
@@ -184,11 +202,35 @@ var whoMay = map[string]access{
 	"GET " + whoDoesWhatAt:                                       aPerson,
 	"PUT " + whoDoesWhatAt:                                       aPerson,
 	"POST " + whoDoesWhatAt + "/back":                            aPerson,
+	"GET " + limitsAt:                                            aPerson,
+	"GET " + technicalAt:                                         aPerson,
+	"PUT " + limitsAt:                                            aPerson,
+	"POST " + limitsAt + "/back":                                 aPerson,
+	"GET " + textsAt:                                             aPerson,
+	"PUT " + textsAt:                                             aPerson,
+	"POST " + textsAt + "/back":                                  aPerson,
+	"GET " + keysAt:                                              aPerson,
+	"GET /api/v1/connectors":                                     aPerson, // docs/adr/0077; what holds for everybody: inWhich
+	"GET /api/v1/connectors/{id}/picture":                        aPerson,
+	"GET /api/v1/connectors/{id}/uses":                           aPerson,
+	"POST /api/v1/connectors/{id}/try":                           aPerson,
+	"POST /api/v1/connectors/{id}/account":                       aPerson,
+	"PUT /api/v1/connectors/{id}":                                aPerson,
+	"DELETE /api/v1/connectors/{id}":                             aPerson,
+	"POST /api/v1/connectors/read":                               aPerson,
+	"POST /api/v1/connectors/trial":                              aPerson,
+	"POST /api/v1/connectors":                                    aPerson,
+	"PUT " + costlyAt:                                            aPerson,
+	"POST " + needsAt:                                            aPerson,
+	"POST " + hasReadAt:                                          aPerson,
 	"GET /api/v1/skill-fit":                                      aPerson,
 	"PUT /api/v1/skill-fit":                                      aPerson,
 	"POST /api/v1/skill-fit/measure":                             aPerson,
-	"/api/v1/skills":                                             aPerson,
-	"/api/v1/skills/":                                            aPerson,
+	"GET /api/v1/skills":                                         aPerson,
+	"POST " + libraryAt:                                          aPerson,
+	"PUT " + libraryAt:                                           aPerson,
+	"POST " + libraryAt + "/back":                                aPerson,
+	"POST " + libraryAt + "/remove":                              aPerson,
 	"GET /api/v1/roles":                                          aPerson,
 	"GET /api/v1/roles/{id}":                                     aPerson,
 	"GET " + rolesAt:                                             aPerson,
@@ -208,6 +250,8 @@ var whoMay = map[string]access{
 	"POST /api/v1/steps":                  aPerson,
 	"POST /api/v1/steps/drop":             aPerson,
 	"POST /api/v1/steps/allow":            aPerson,
+	"POST " + stepStarts:                  aPerson,
+	"POST " + stepStands:                  aPerson,
 	"POST /api/v1/steps/keys":             aPerson,
 	"POST /api/v1/steps/run":              aPerson,
 	"GET /api/v1/steps/file":              aPerson,
@@ -252,6 +296,9 @@ var whoMay = map[string]access{
 	"GET /api/v1/kept/{id}/files/{n}":     aPerson,
 	"DELETE /api/v1/kept/{id}":            aPerson,
 	// What waits for one person, and what is theirs, artifacts.go tells apart.
+	"GET /api/v1/loose":                                 aPerson,
+	"POST /api/v1/loose":                                aPerson,
+	"POST /api/v1/loose/{id}/back":                      aPerson,
 	"GET /api/v1/artifacts":                             aPerson,
 	"GET /api/v1/artifacts/{id}":                        aPerson,
 	"GET /api/v1/artifacts/{id}/versions/{n}/files/{k}": aPerson,
@@ -410,6 +457,9 @@ func (s *Server) comes(r *http.Request) (people.Visit, error) {
 		if v, ok := s.People.BySession(shows); ok {
 			return v, nil
 		}
+		if err := s.People.NotNow(shows); err != nil {
+			return people.Visit{}, err
+		}
 	}
 	return people.Visit{}, refused{http.StatusUnauthorized, "invalid Bearer token"}
 }
@@ -454,6 +504,9 @@ func (s *Server) comesFromCompany(r *http.Request) (people.Visit, error) {
 	}
 	if err == nil && is.Extra["mail_is_theirs"] != "" {
 		err = s.came(v, is.Extra["mail"])
+	}
+	if err == nil {
+		s.inGroups(v, is)
 	}
 	return v, err
 }
@@ -605,7 +658,10 @@ func (s *Server) asPhone(next http.Handler) http.Handler {
 		}
 		v, err := s.person(s.ownerOf(people.Phone, is.ID))
 		if err != nil {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": people.ErrOut.Error()})
+			if !errors.Is(err, people.ErrOut) {
+				err = people.ErrOut
+			}
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
 			return
 		}
 		until, ends := s.phonesUntil(v.Person)
@@ -625,10 +681,6 @@ func (s *Server) asPhone(next http.Handler) http.Handler {
 // A phone has a key of its own and no sign-in of the company, so Agenity does not learn from it that the company has shut
 // somebody out. It counts for a while after the last sign-in of its person that was checked (docs/adr/0029, 10).
 
-// DefaultPhoneLasts are a weekend and a day: whoever does not open the page each day keeps their phone, and somebody who was
-// dismissed is not in for a week.
-const DefaultPhoneLasts = 3 * 24 * time.Hour
-
 // phonesUntil is until when the phones of a person count. ends is false where no company says who comes in.
 func (s *Server) phonesUntil(id string) (until time.Time, ends bool) {
 	if s.Company == nil || s.People == nil {
@@ -638,7 +690,11 @@ func (s *Server) phonesUntil(id string) (until time.Time, ends bool) {
 	return one.Checked.Add(s.phoneLasts()), true
 }
 
-func (s *Server) phoneLasts() time.Duration { return cmp.Or(s.PhoneLasts, DefaultPhoneLasts) }
+// phoneLasts is a weekend and a day as shipped (limits.PhoneLasts): whoever does not open the page each day keeps their phone, and
+// somebody who was dismissed is not in for a week.
+func (s *Server) phoneLasts() time.Duration {
+	return cmp.Or(s.PhoneLasts, limits.Reads(s.rt.Limit).Long("", limits.PhoneLasts))
+}
 
 func (s *Server) openThePage() string {
 	long := "a day"

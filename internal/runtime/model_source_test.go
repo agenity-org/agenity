@@ -236,7 +236,7 @@ func TestTheKeyOfTheInstallation(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "key")); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.keyFor("house-api", "installation:house-api", Order{}); got != "" {
+	if got := r.keyFor("house-api", "installation:house-api", Order{}, s.to()); got != "" {
 		t.Errorf("its file is gone, and the key is %q", got)
 	}
 }

@@ -1,0 +1,50 @@
+// What the page Connectors makes of the answer of the daemon (GET /api/v1/connectors, docs/adr/0077). It knows kinds of service and no name of any.
+import { fetched } from './artifacts.svelte.js';
+
+export const AT = '/connectors';
+export const oneAt = (id, what = '') => `${AT}/${encodeURIComponent(id)}${what && `/${what}`}`;
+
+/** The sign of each kind, a name of components/Icon.svelte. */
+export const SIGNS = { models: 'starred', code: 'changes', voice: 'wave', place: 'cluster', agents: 'agents', tools: 'plug', documents: 'library', 'sign-in': 'person', events: 'bell' };
+
+/** What a person has connected for this service: its accounts, or true where it needs none. */
+const serves = (c, g) => (g.kind === 'code' ? c.accounts.some((a) => a.kept === 'git') : g.ask ? c.accounts.some((a) => a.ask === g.ask) : c.accounts.length > 0);
+/** It is connected here for that kind of service, or for any. What somebody brought, or the installation has connected, stands there before it has an account. */
+export const isConnected = (c, kind = '') => {
+  const gives = c.gives.filter((g) => !kind || g.kind === kind);
+  return gives.length > 0 && (c.ready || c.origin !== 'built-in' || !c.asks?.length || gives.some((g) => serves(c, g)));
+};
+/** The accounts of a connector with which that kind of service works. */
+export function accountsFor(c, kind) {
+  const asks = c.gives.filter((g) => g.kind === kind).map((g) => g.ask);
+  return c.accounts.filter((a) => (a.kept === 'git' ? kind === 'code' : asks.includes(a.ask) || asks.includes(undefined)));
+}
+export const isOff = (c, kind = '') => c.gives.filter((g) => !kind || g.kind === kind).every((g) => !g.on);
+
+/** The host of an address, as a person reads it. */
+export const hostOf = (address) => { try { return new URL(address).host; } catch { return address; } };
+/** The hosts that it talks with. One that the person types is none yet. */
+export const talksWith = (c) => c.talks.filter((host) => !host.includes('{'));
+/** Where an account goes, for a person to read: the hosts, and whether the program of the connector is among it (ProgramMark in
+ *  internal/connectors/account.go). The daemon gets back what it has said, as it is. */
+export const goesTo = (to = []) => ({ hosts: to.filter((one) => !one.startsWith('program:')), program: to.some((one) => one.startsWith('program:')) });
+
+const signs = new Map();
+/** Its picture as an address for an img, which alone would not carry the sign-in of the page. */
+export function signOf(c) {
+  const key = [c.id, c.release, c.at].join(' ');
+  if (!signs.has(key)) signs.set(key, fetched(`/api/v1${oneAt(c.id, 'picture')}`).then((b) => URL.createObjectURL(b)).catch(() => { signs.delete(key); return ''; }));
+  return signs.get(key);
+}
+
+const inBase64 = (file) => new Promise((gives, no) => {
+  const reads = new FileReader();
+  reads.onload = () => gives(reads.result.slice(reads.result.indexOf(',') + 1));
+  reads.onerror = () => no(reads.error);
+  reads.readAsDataURL(file);
+});
+/** The files of a folder that a person has chosen, as the daemon takes them. What Git and programs keep for themselves stays here. */
+export async function filesOf(list) {
+  const all = [...list].map((f) => [f.webkitRelativePath || f.name, f]).filter(([path]) => !/(^|\/)(\.git|node_modules)\//.test(path));
+  return Object.fromEntries(await Promise.all(all.map(async ([path, f]) => [path, await inBase64(f)])));
+}

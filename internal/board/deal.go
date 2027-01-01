@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/poker"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -69,15 +70,14 @@ type rest struct {
 type dealTimes struct{ quiet, first, talk, again time.Duration }
 
 const (
-	mostDealt  = 10 // tickets in one hand
-	mostFiles  = 4  // that are named for a ticket
-	mostSizes  = 8  // proven tickets as the measure
+	mostFiles  = 4 // that are named for a ticket
+	mostSizes  = 8 // proven tickets as the measure
 	lookAgain  = 20 * time.Second
 	sameSecond = 5 * time.Second // a Git server counts whole ones, so what was changed just now can change once more
 	longRest   = 6 * time.Hour   // after hands that came to nothing
 	thriftFrom = 1_000_000       // tokens of poker in a week. Before that nobody counts its share
-	thriftOf   = 20              // one in so many tokens may be for poker
-	week       = 7 * 24 * time.Hour
+
+	week = 7 * 24 * time.Hour
 )
 
 var usualTimes = dealTimes{quiet: time.Minute, first: 4 * time.Minute, talk: 2 * time.Minute, again: 10 * time.Minute}
@@ -186,6 +186,7 @@ func (d *Dealer) Look(ctx context.Context, repo string) error {
 		d.looked[ticketAt(project, t.Number)] = t.at
 	}
 	var dealt []asks
+	mostDealt := d.Scribe.Limits.Of(repo, limits.PokerHand)
 	for _, t := range all {
 		v, voted := votes[t.Number]
 		if !voted && (len(free) == 0 || len(dealt) == mostDealt || len(dealt) > 0 && (dealt[0].is.Type == "incident") != (t.Type == "incident")) {
@@ -258,7 +259,7 @@ type place struct {
 // hand lets them say it, and writes what comes out.
 func (d *Dealer) hand(ctx context.Context, b *Board, project string, known *standing, free []runtime.Seat, dealt []asks) error {
 	ways := []poker.Question{poker.Count, poker.Compare}
-	if used, all := ledger.PokerUses(known.events, time.Now().Add(-week)); dealt[0].is.Type == "incident" || used > thriftFrom && used > all/thriftOf {
+	if used, all := ledger.PokerUses(known.events, time.Now().Add(-week)); dealt[0].is.Type == "incident" || used > thriftFrom && used*100 > all*int64(d.Scribe.Limits.Of(project, limits.PokerShare)) {
 		ways = ways[1:]
 	}
 	var tickets []poker.Ticket

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/agenity-org/agenity/internal/connectors"
 )
 
 // What an agent gets of the environment in which somebody started the daemon.
@@ -25,7 +27,11 @@ var daemonSecrets = []string{
 	"CHEPHERD_TOKEN", "AGENITY_TOKEN", // the person's, for `agenity mcp` and `agenity doctor`
 	"CHEPHERD_HUB_TURN_SECRET", "AGENITY_HUB_TURN_SECRET",
 	"CHEPHERD_TURN_SERVERS", "AGENITY_TURN_SERVERS", // with the password of the relay
-	"IOGRID_AUTH_TOKEN",
+}
+
+// secret says that a variable goes to no agent. The connectors name those of their services.
+func secret(name string) bool {
+	return slices.Contains(daemonSecrets, name) || slices.Contains(connectors.Here.Settings().Hides, name)
 }
 
 // containerInherits are the names that an agent in a container needs: the
@@ -152,7 +158,7 @@ func alsoInherits() []string {
 // inherits says whether an agent gets the variable when the daemon has it. set is
 // what was chosen for this agent.
 func inherits(name string, set map[string]string, inContainer bool) bool {
-	if slices.Contains(daemonSecrets, name) {
+	if secret(name) {
 		return false
 	}
 	if slices.Contains(alsoInherits(), name) {
@@ -199,7 +205,7 @@ func (r *Runtime) EnvironmentNotes() (notes []string) {
 		add("AGENITY_AGENT_ENV takes only names of variables, with a comma between them. Values and patterns do nothing there.")
 	}
 	for _, name := range alsoInherits() {
-		if slices.Contains(daemonSecrets, name) {
+		if secret(name) {
 			add("AGENITY_AGENT_ENV names %s. That is a secret of Agenity's own, and no agent gets it.", name)
 		} else if _, set := os.LookupEnv(name); !set && !noNames {
 			add("AGENITY_AGENT_ENV names %s, which is not set here.", name)

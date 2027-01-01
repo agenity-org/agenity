@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // Event is one thing that happened.
@@ -38,6 +40,7 @@ type By struct {
 	Agent  string `json:"agent,omitempty"`
 	ID     string `json:"id,omitempty"` // of that agent, which stays when it gets another name
 	Model  string `json:"model,omitempty"`
+	Role   string `json:"role,omitempty"`   // because of which it runs on that model, by its ID: a person has chosen it for the role
 	Person bool   `json:"person,omitempty"` // and not which one
 }
 
@@ -67,21 +70,22 @@ const (
 
 	ReviewPassed   Kind = "review.passed"
 	ReviewReturned Kind = "review.returned"
+	WorkTraced     Kind = "work.traced" // CausedBy: the repair of this ticket is in, and it changes what that one had built a few days before. 0 when there is none (docs/adr/0081)
 
-	RoundGreen Kind = "round.green" // a push passed its round of checks. It can belong to no ticket
-	RoundRed   Kind = "round.red"   // How: the step that failed
+	RoundGreen Kind = "round.green" // Commit. A push passed its round of checks. It can belong to no ticket. Why: see Walked
+	RoundRed   Kind = "round.red"   // Commit, How: the step that failed. Why: see Walked
 
 	StepAsked      Kind = "step.asked"    // Run. A step with a key, see docs/adr/0059
 	StepAnswered   Kind = "step.answered" // Run, How: yes, itself or no
 	StepBegan      Kind = "step.began"    // Run
 	StepOver       Kind = "step.over"     // Run, How: done, failed, stopped, unknown or past
-	DeployDone     Kind = "deploy.done"   // Tickets
+	DeployDone     Kind = "deploy.done"   // Tickets, Commit, How: ByStep with its Run, or ByTag. See docs/adr/0082
 	DeployFailed   Kind = "deploy.failed"
-	DeployRestored Kind = "deploy.restored"
-	ProofsBegan    Kind = "proofs.began" // from here on closing a ticket does not prove it (docs/adr/0035)
-	ProofAsked     Kind = "proof.asked"  // To, or How: Person
-	ProofPassed    Kind = "proof.passed" // How, see Closed; Note
-	ProofFailed    Kind = "proof.failed" // Note; Back when it was proven until then
+	DeployRestored Kind = "deploy.restored" // Tickets, Run. What was released with them was taken back
+	ProofsBegan    Kind = "proofs.began"    // from here on closing a ticket does not prove it (docs/adr/0035)
+	ProofAsked     Kind = "proof.asked"     // To, or How: Person
+	ProofPassed    Kind = "proof.passed"    // How, see Closed; Note
+	ProofFailed    Kind = "proof.failed"    // Note; Back when it was proven until then
 
 	FlowChosen     Kind = "flow.chosen"     // Hours and Zone, or Back when the person wants no sprints
 	SprintOpened   Kind = "sprint.opened"   // Until, Hours, Zone, Tickets, Goal. At is an hour of the clock, or when the work began
@@ -92,8 +96,9 @@ const (
 	EpicDone Kind = "epic.done" // Nr, the number of the epic at the Git server, and Tickets: each of them is proven (docs/adr/0067)
 
 	TokensUsed   Kind = "tokens"        // Activity, Calls, In, Cached, Out; Account
-	TicketCostly Kind = "tokens.costly" // Nr, the number of the ticket, and Times: it has used so many times what is usual. It changes nothing at the ticket (docs/adr/0070)
-	BoxUsed      Kind = "box.used"      // Tries, Seconds. So long boxes worked for an agent, away from it (docs/adr/0052)
+	TicketCostly Kind = "tokens.costly" // Nr, the number of the ticket, and Times: it has used so many times what is usual. To is who has heard it, ToLead or ToPerson. It changes nothing at the ticket (docs/adr/0070)
+	FilesRead    Kind = "files.read"    // Tries: so often an agent read a file whole, and Times: so often it had done that too often before (docs/adr/0081)
+	BoxUsed      Kind = "box.used"      // Tries, Seconds, How: TryPassed or TryRed, the last one. So long boxes worked for an agent, away from it (docs/adr/0052)
 	LimitReached Kind = "limit.reached" // Until
 	LimitReset   Kind = "limit.reset"
 
@@ -104,11 +109,11 @@ const (
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
 	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketNeeds: true, TicketOwn: true, TicketWaits: true,
-	WorkStarted: true, WorkHandedOver: false, WorkAnew: true, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
+	WorkStarted: true, WorkHandedOver: false, WorkAnew: true, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, WorkTraced: true, RoundGreen: false, RoundRed: false,
 	StepAsked: false, StepAnswered: false, StepBegan: false, StepOver: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false, EpicDone: false,
-	TokensUsed: false, TicketCostly: false, BoxUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
+	TokensUsed: false, TicketCostly: false, FilesRead: false, BoxUsed: false, LimitReached: false, LimitReset: false, Measured: false, ScoresRuled: false,
 }
 
 // Data is what belongs to a kind. Words are single ones out of small sets: see Check.
@@ -134,7 +139,7 @@ type Data struct {
 	Pull    int    `json:"pull,omitempty"`    // the number of a pull request
 	Tickets []int  `json:"tickets,omitempty"`
 
-	Hours int       `json:"hours,omitempty"` // see SprintHours
+	Hours int       `json:"hours,omitempty"` // one of limits.SprintLengths
 	Zone  string    `json:"zone,omitempty"`
 	Goal  int       `json:"goal,omitempty"` // one of Tickets
 	Of    time.Time `json:"of,omitzero"`    // which sprint: when it began
@@ -160,9 +165,25 @@ type Data struct {
 	Nr        int64  `json:"nr,omitempty"`        // its number at the Git server, which counts them as they come
 	Estimated bool   `json:"estimated,omitempty"` // the server has no history of it: this is what was found
 
+	Commit  string   `json:"commit,omitempty"`  // in full
 	Measure *Measure `json:"measure,omitempty"` // see measure.go
 	Version int      `json:"version,omitempty"` // of Rules
 }
+
+// How something was released: a step with a key did it (docs/adr/0059), or somebody has put a tag on a commit.
+const (
+	ByStep = "step"
+	ByTag  = "tag"
+)
+
+// How the last try of an agent went, in a box of its own (docs/adr/0052).
+const (
+	TryPassed = "passed"
+	TryRed    = "failed"
+)
+
+// Walked is Why of a round in which the running program was used as its user does: the step "walk" of the project has run.
+const Walked = "walked"
 
 // How a proof passed.
 const (
@@ -256,6 +277,8 @@ func Check(e Event) error {
 		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
 	case !IsAccount(d.Account):
 		return errors.New("a subscription is named by the ID that it has in Agenity, never by an address")
+	case d.Commit != "" && !aCommit.MatchString(d.Commit):
+		return errors.New("an event names its commit in full")
 	case !anAccount.MatchString(d.WasTalk), !anAccount.MatchString(d.Talk):
 		return errors.New("a conversation is named by its ID")
 	case e.Kind == EpicDone && (d.Nr < 1 || len(d.Tickets) == 0):
@@ -270,14 +293,18 @@ func Check(e Event) error {
 		return checkMeasure(e)
 	case e.Kind == ScoresRuled && d.Version < 1:
 		return errors.New("the rules of the scores have a version")
-	case (e.Kind == SprintOpened || e.Kind == FlowChosen && !d.Back) && !slices.Contains(SprintHours, d.Hours):
-		return fmt.Errorf("a sprint lasts %d, %d or %d hours, and not %d", SprintHours[0], SprintHours[1], SprintHours[2], d.Hours)
+	case (e.Kind == SprintOpened || e.Kind == FlowChosen && !d.Back) && !slices.Contains(limits.SprintLengths, d.Hours):
+		return fmt.Errorf("a sprint lasts %s, and not %d", limits.SprintsLast, d.Hours)
 	case e.Kind == SprintOpened && !d.Until.After(e.At):
 		return errors.New("a sprint ends after it has begun")
 	case (e.Kind == SprintPromised || e.Kind == SprintClosed || e.Kind == SprintReviewed) && d.Of.IsZero():
 		return fmt.Errorf("an event of the kind %q says of which sprint it is", e.Kind)
 	case d.Zone != "" && !isZone(d.Zone):
 		return fmt.Errorf("nobody knows the time zone %q", d.Zone)
+	case e.Kind == WorkTraced && (d.CausedBy < 0 || d.CausedBy == e.Ticket):
+		return errors.New("a repair changes what another ticket has built, or nothing that is known")
+	case e.Kind == FilesRead && (d.Tries < 1 || d.Times < 0 || d.Times > d.Tries):
+		return errors.New("of the times that a file was read whole some were too many, and not more than there are")
 	case min(d.Calls, d.In, d.Cached, d.Out, d.Seconds, int64(d.Tries)) < 0:
 		return errors.New("nobody uses less than no tokens")
 	}

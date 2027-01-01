@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
@@ -261,7 +262,7 @@ func TestWhatIsNoLesson(t *testing.T) {
 	p.says(lead, id, Right, "")
 	again("the same when it holds", Holds)
 	p.learns(kim, "The tax service rounds per line", "Add up the rounded lines and not the exact ones, or the sum differs by a cent.", "docs/billing.md")
-	for i := range mostDrafts - 1 {
+	for i := range limits.Reads(nil).Of("", limits.LessonsWait) - 1 {
 		p.learns(kim, fmt.Sprintf("Thing number%d breaks here", i), fmt.Sprintf("apple%d pear%d plum%d cherry%d", i, i, i, i), lines)
 	}
 	_, _, err := p.Learn(t.Context(), shop, kim, "One more than fits here", "Nobody reads so many of them in a row.", []string{lines})

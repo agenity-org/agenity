@@ -134,7 +134,7 @@ const numbers = {
   allSays: 'What stands still, who works on what, the sprints, each day, who does what',
 
   // Quality.
-  scoresOf: 'Six scores for each project. Every one is counted from what happened: no agent gives itself a mark.',
+  scoresOf: 'The scores of each project. Every one is counted from what happened: no agent gives itself a mark.',
   noScores: 'Too little has happened to say how good it is.',
   scoreNone: 'nobody knows yet',
 

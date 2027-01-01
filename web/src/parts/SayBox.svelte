@@ -9,7 +9,7 @@
     onsend        (text): the box is empty again after it
     onstop        there is something to stop
     stopLabel     what, and stopTitle what the mouse reads there
-    voice         the buttons to speak with
+    voice         the buttons to speak with, and what else holds for the words that one says here
     offers        sentences that one would say often: a tap sends one, and what is written in the box stays
     element       the field itself
     onkeydown     hears of a key first, and may take it (preventDefault). What else is given goes to the field

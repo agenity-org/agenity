@@ -36,7 +36,9 @@ type books struct {
 	began   time.Time
 	at      map[string]worksAt // by the ID of the agent
 	open    map[use]ledger.Tokens
-	boxes   map[boxUse]ledger.Data // Tries and Seconds, see UsedBox
+	boxes   map[boxUse]ledger.Data // Tries, Seconds and How, see UsedBox, or Tries and Times, see readWhole
+	tried   map[boxUse]string      // how the last one went that stands in the log
+	reads   map[string]*wholeReads // by the ID of the agent
 	waits   []unbooked
 	written time.Time
 
@@ -201,7 +203,7 @@ func (r *Runtime) StepWent(repo string, ticket int, by string, kind ledger.Kind,
 }
 
 func byOf(d *desired) ledger.By {
-	return ledger.By{Agent: d.spec.Name, ID: d.id, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier)}
+	return ledger.By{Agent: d.spec.Name, ID: d.id, Model: cmp.Or(d.runsOn, d.spec.StatSheet.ModelTier), Role: d.role()}
 }
 
 // ─── who goes on ─────────────────────────────────────────────────
@@ -305,13 +307,50 @@ func (r *Runtime) givenLocked(t Ticket, was []*desired, now *desired, beside []*
 }
 
 // Checked notes how the round of a push ended (docs/adr/0030). step is the one that failed, empty
-// when it is green. ticket is 0 when the push belongs to none.
-func (r *Runtime) Checked(name, repo string, ticket int, step string) {
+// when it is green. ticket is 0 when the push belongs to none. walked says that the running program was used as its user does.
+func (r *Runtime) Checked(name, repo string, ticket int, commit, step string, walked bool) {
 	e := ledger.Event{Project: repo, Ticket: ticket, By: r.By(name), Kind: ledger.RoundGreen}
+	if ledger.IsCommit(commit) {
+		e.Data.Commit = commit
+	}
 	if step != "" {
-		e.Kind, e.Data.How = ledger.RoundRed, step
+		e.Kind, e.Data.How = ledger.RoundRed, strings.ReplaceAll(step, " ", "_") // the log takes single words
+	}
+	if walked {
+		e.Data.Why = ledger.Walked
+	}
+	if ticket > 0 {
+		r.booksAt(ticket, name)
 	}
 	_ = r.logs(e)
+}
+
+// booksAt writes down what was used at a ticket until now: what is used after a red round counts otherwise (docs/adr/0081), and the
+// log has it every ten minutes only. name is who has pushed.
+func (r *Runtime) booksAt(ticket int, name string) {
+	r.mu.Lock()
+	all := map[*desired]bool{}
+	if d := r.wantedLocked(name); d != nil {
+		all[d] = true
+	}
+	b := &r.books
+	b.mu.Lock()
+	for id, at := range b.at {
+		if d := r.desired[id]; d != nil && at.ticket == ticket {
+			all[d] = true
+		}
+	}
+	for u := range b.open {
+		if u.ticket == ticket {
+			all[u.agent] = true
+		}
+	}
+	b.mu.Unlock()
+	r.mu.Unlock()
+	for d := range all {
+		r.hearsUse(d)
+		r.bookUse(d)
+	}
 }
 
 // PutThere notes that Agenity itself has made a ticket, for which nobody asked. how is "", or ledger.Automated. It can be
@@ -423,7 +462,7 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 	}
 	d.about.Used = d.about.Used.Plus(more)
 	at, known := b.at[d.id]
-	if test := d.about.Test; !known && test {
+	if !known && d.about.helps() {
 		at.ticket = d.about.Ticket.Number
 	} else if !known && len(d.tickets) > 0 {
 		at.ticket = d.worksNowAt().Number
@@ -431,7 +470,7 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 	what := ledger.Build
 	only := func(role string) bool { return len(is.Carries) == 1 && is.Carries[0] == role }
 	switch {
-	case !known && (is.Is(RoleMemberReviewer) || only("code-reviewer")):
+	case !known && (d.about.Reads || is.Is(RoleMemberReviewer) || only("code-reviewer")):
 		what = ledger.Review
 	case !known && (d.about.Test || is.Is(RoleMemberTester) || only("qa-engineer")):
 		what = ledger.Proving
@@ -477,9 +516,12 @@ func (r *Runtime) bookUse(of *desired) {
 			continue
 		}
 		r.mu.Lock()
-		name := u.agent.spec.Name
+		by := byOf(u.agent)
 		r.mu.Unlock()
-		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: ledger.By{Agent: name, ID: u.agent.id, Model: u.model}, Kind: ledger.TokensUsed,
+		if u.model != by.Model {
+			by.Model, by.Role = u.model, ""
+		}
+		events = append(events, ledger.Event{Project: repo, Ticket: u.ticket, By: by, Kind: ledger.TokensUsed,
 			Data: ledger.Data{Activity: u.activity, Calls: t.Calls, In: t.In, Cached: t.Cached, Out: t.Out, Account: u.account}})
 	}
 	if r.logs(events...) != nil {
@@ -604,26 +646,31 @@ func (r *Runtime) hearsUse(d *desired) {
 	}
 	b.reading.Lock()
 	defer b.reading.Unlock()
-	for _, file := range files {
-		for model, used := range r.readUse(in, file) {
+	for i, file := range files {
+		all, whole := r.readUse(in, file)
+		for model, used := range all {
 			r.mu.Lock()
 			r.usesLocked(d, model, used)
 			r.mu.Unlock()
 		}
+		if i == 0 { // the agent itself, also when it has begun a new conversation
+			file = ""
+		}
+		r.readWhole(d, file, whole)
 	}
 }
 
-// readUse returns what the new lines of a conversation in a folder say, by the model. A line that is not
-// whole yet is read the next time. The caller holds books.reading.
-func (r *Runtime) readUse(in, name string) map[string]ledger.Tokens {
+// readUse returns what the new lines of a conversation in a folder say, by the model, and the files that they read whole. A line
+// that is not whole yet is read the next time. The caller holds books.reading.
+func (r *Runtime) readUse(in, name string) (used map[string]ledger.Tokens, whole []string) {
 	f, err := r.Open(filepath.Join(in, name))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer f.Close()
 	is, err := f.Stat()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	talk := r.books.talks[name]
 	if talk == nil {
@@ -634,27 +681,28 @@ func (r *Runtime) readUse(in, name string) map[string]ledger.Tokens {
 		talk.at = 0
 	}
 	if is.Size() == talk.at {
-		return nil
+		return nil, nil
 	}
 	if _, err := f.Seek(talk.at, io.SeekStart); err != nil {
-		return nil
+		return nil, nil
 	}
-	used := map[string]ledger.Tokens{}
+	used = map[string]ledger.Tokens{}
 	lines := bufio.NewReaderSize(io.LimitReader(f, mostOfATalk), 1<<20)
 	for {
 		line, err := lines.ReadBytes('\n')
 		if err != nil {
-			return used
+			return used, whole
 		}
 		talk.at += int64(len(line))
-		talk.hears(line, r.books.began, used)
+		whole = append(whole, talk.hears(line, r.books.began, used)...)
 	}
 }
 
-// hears adds to used what a line says, by the model. What was before since somebody else has counted.
-func (talk *talkRead) hears(line []byte, since time.Time, used map[string]ledger.Tokens) {
+// hears adds to used what a line says, by the model, and returns the files that it reads from the first line to the last. What was
+// before since somebody else has counted.
+func (talk *talkRead) hears(line []byte, since time.Time, used map[string]ledger.Tokens) (whole []string) {
 	if !bytes.Contains(line, []byte(`"usage"`)) {
-		return
+		return nil
 	}
 	var says struct {
 		Timestamp time.Time `json:"timestamp"`
@@ -667,11 +715,30 @@ func (talk *talkRead) hears(line []byte, since time.Time, used map[string]ledger
 				Cached  int64 `json:"cache_read_input_tokens"`
 				Out     int64 `json:"output_tokens"`
 			} `json:"usage"`
+			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
 	m := &says.Message
 	if json.Unmarshal(line, &says) != nil || m.Usage == nil || m.Model == "" || m.Model == "<synthetic>" || says.Timestamp.Before(since) {
-		return
+		return nil
+	}
+	if bytes.Contains(m.Content, []byte(`"Read"`)) {
+		var parts []struct {
+			Type  string `json:"type"`
+			Name  string `json:"name"`
+			Input struct {
+				File   string          `json:"file_path"`
+				Offset json.RawMessage `json:"offset"`
+				Limit  json.RawMessage `json:"limit"`
+				Pages  json.RawMessage `json:"pages"`
+			} `json:"input"`
+		}
+		_ = json.Unmarshal(m.Content, &parts) // then it is not known, and the tokens count all the same
+		for _, p := range parts {
+			if p.Type == "tool_use" && p.Name == "Read" && p.Input.File != "" && p.Input.Offset == nil && p.Input.Limit == nil && p.Input.Pages == nil {
+				whole = append(whole, p.Input.File)
+			}
+		}
 	}
 	if m.ID == "" || m.ID != talk.answer {
 		talk.answer, talk.had = m.ID, ledger.Tokens{}
@@ -681,6 +748,7 @@ func (talk *talkRead) hears(line []byte, since time.Time, used map[string]ledger
 	used[m.Model] = ledger.Tokens{Calls: sum.Calls + max(0, now.Calls-talk.had.Calls), In: sum.In + max(0, now.In-talk.had.In),
 		Cached: sum.Cached + max(0, now.Cached-talk.had.Cached), Out: sum.Out + max(0, now.Out-talk.had.Out)}
 	talk.had = ledger.Tokens{Calls: 1, In: max(now.In, talk.had.In), Cached: max(now.Cached, talk.had.Cached), Out: max(now.Out, talk.had.Out)}
+	return whole
 }
 
 // usesThere counts what the new lines in the record of a Claude Code elsewhere say. Each of them counts once, by its place in the
@@ -707,7 +775,7 @@ func (r *Runtime) usesThere(d *desired, far *farRun, path string, part aPart) {
 	if part.from+int64(len(part.bytes)) < talk.at { // as readUse: it is another file than the one that was read
 		talk.at = 0
 	}
-	used := map[string]ledger.Tokens{}
+	used, whole := map[string]ledger.Tokens{}, []string(nil)
 	for at, rest := part.from, part.bytes; ; {
 		end := bytes.IndexByte(rest, '\n') + 1
 		if end == 0 {
@@ -715,13 +783,14 @@ func (r *Runtime) usesThere(d *desired, far *farRun, path string, part aPart) {
 		}
 		if at >= talk.at {
 			talk.at = at + int64(end)
-			talk.hears(rest[:end], since.Add(part.ahead), used)
+			whole = append(whole, talk.hears(rest[:end], since.Add(part.ahead), used)...)
 		}
 		at, rest = at+int64(end), rest[end:]
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for model, more := range used {
 		r.usesLocked(d, model, more)
 	}
+	r.mu.Unlock()
+	r.readWhole(d, "", whole)
 }

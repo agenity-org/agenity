@@ -44,6 +44,7 @@ test.beforeEach(async ({ page }) => {
   api.library = { bakery: BAKERY, zither: { ...structuredClone(BAKERY), library: { ...structuredClone(BAKERY.library), newest: [{ id: 'file:harp.md', title: 'How a harp is tuned', kind: 'document', when: '2026-03-01T08:00:00Z' }] } } };
   const person = (id: string, name: string, more: object = {}) => ({ id, name, shown: name, first: false, me: false, out: false, seen: new Date().toISOString(), ...more }), ada = person('p-1', 'Ada', { first: true, me: true }), ben = person('p-2', 'Harper');
   api.people = { how: 'link', me: ada, people: [ada, ben], links: [], address: '', found: false, token: true };
+  api.of.users.grants = ['bakery', 'zither'].map((project) => ({ id: project, kind: 'person' as const, who: 'p-1', role: 'owns', scope: 'project' as const, project, since: new Date().toISOString() }));
   const can = ['project.see', 'history.read', 'project.comment', 'work.order', 'project.change', 'people.change'], mine = { name: 'Ada', may: 'owns', you: true };
   api.rights = { bakery: { may: 'owns', can, people: [mine] }, zither: { may: 'owns', can, people: [mine, { name: 'Harper', may: 'orders' }] } };
   api.inProject.bakery = { may: 'owns', can, how: 'choose', asked: [], others: [], looks: [], changes: [], people: [{ ...ada, may: 'owns', since: '2026-12-01T00:00:00Z', by: '', you: true }] };
@@ -77,12 +78,46 @@ test('on every page what it is for begins right below its name', async ({ page }
       const top = document.querySelector('.top')!.getBoundingClientRect().bottom;
       const all = [...document.querySelectorAll<HTMLElement>(settings || things)].filter((e) => settings || (e.closest('#content, dialog[open]') && !e.closest('nav, fieldset, [role="radiogroup"], [role="search"], [role="toolbar"]')));
       return Math.round(Math.min(...all.map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0 && r.bottom > top).map((r) => r.top)) - top);
-    }, [THINGS, hash.startsWith('#/me') || hash === '#/places/agents' ? '#content .body :is(input, label, select, button, li, h2, strong)' : '']); // these pages are there for their settings
+    }, [THINGS, hash.startsWith('#/me') ? '#content .body :is(input, label, select, button, li, h2, strong)' : '']); // these pages are there for their settings
     await expect.configure({ soft: true }).poll(begins, { message: `${hash}: there is something` }).toBeLessThan(5000);
     far[hash] = await begins();
   }
   console.log(`LOOK begins: ${JSON.stringify(far)}`);
   expect(Object.entries(far).filter(([hash, px]) => px > (LOWER[hash] ?? 130)), 'pixels below the bar at the top').toEqual([]);
+});
+
+// A row of tabs that is wider than a phone slides. Which one is lit has to be seen without that.
+const litTab = (page: Page) => page.locator('#content nav.tabs [aria-current="page"]');
+const TABS = places.filter(([, is]) => is.what !== 'must' && (is.tabs?.length ?? 0) > 1).map(([place, is]) => [place, is.tabs!] as const);
+test('on a phone the tab that is chosen is in sight, on every page and after every change', async ({ page }) => {
+  test.slow();
+  const sight = (hash: string) => expect.soft(litTab(page).first(), hash).toBeInViewport({ ratio: 0.99 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ONES = ['steps', 'results', 'record']; // of one agent, and there without one is no such tab
+  for (const [place, tabs] of TABS) for (const tab of tabs) {
+    if (place === 'agents' && tab === 'list') continue; // all of them, beside the tabs of one
+    const hash = write(place, tab, place === 'agents' && ONES.includes(tab) ? 'baker' : undefined);
+    await opens(page, hash);
+    if (await page.locator('#content nav.tabs').count()) await sight(`${hash}, opened`);
+  }
+  await opens(page, '#/rules/who');
+  const names = await page.locator('#content nav.tabs a').allInnerTexts();
+  expect(names.length, 'the tabs of Rules').toBe(6);
+  for (const name of [...names, ...names.toReversed()]) {
+    await page.locator('#content nav.tabs').getByRole('link', { name, exact: true }).click();
+    await expect(litTab(page)).toHaveText(name);
+    await sight(`${name}, chosen`);
+  }
+  for (const hash of ['#/rules/texts', '#/rules/keys']) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await opens(page, hash);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sight(`${hash}, when the page becomes narrow`);
+  }
+  // Who slides the row sees the others, and it stays so.
+  await page.locator('#content nav.tabs').evaluate((row) => { row.scrollLeft = 0; });
+  await page.waitForTimeout(500);
+  expect(await page.locator('#content nav.tabs').evaluate((row) => row.scrollLeft)).toBe(0);
 });
 
 // These two are about how projects stand to each other.
@@ -102,7 +137,7 @@ test('with a project chosen no page has a name or a ticket of another one', asyn
   }
   expect(found, 'of the zither, where the bakery is chosen').toEqual({});
   // And there is something of it where none is chosen: else the test above says nothing.
-  for (const hash of ['#/', '#/inbox', '#/agents', '#/agents/terminal', '#/agents/list', '#/team/scheduled', '#/team/finished', '#/library', '#/people', '#/records']) {
+  for (const hash of ['#/', '#/inbox', '#/agents', '#/agents/terminal', '#/agents/list', '#/team/scheduled', '#/team/finished', '#/library', '#/users/users/p-1', '#/records']) {
     await opens(page, hash, '');
     if (!OTHER.test(await reads())) without.push(hash);
   }
@@ -112,13 +147,13 @@ test('with a project chosen no page has a name or a ticket of another one', asyn
 test('what is chosen stays while one goes through the pages, and the address says it', async ({ page }) => {
   await opens(page, '#/', '');
   await ofProject(page, 'bakery');
-  for (const name of ['Inbox', 'Agents', 'Board', 'Library', 'People', 'Records']) {
+  for (const name of ['Inbox', 'Agents', 'Board', 'Library', 'Users', 'Records']) {
     await bar(page).getByRole('link', { name: new RegExp(`^${name}`) }).first().click();
     await expect(chosen(page), name).toHaveAccessibleName(/bakery/);
     await expect(page, name).toHaveURL(/[?&]project=bakery/);
   }
   // A page about one project says which one, also while none is chosen, and there is another one for it, but not none.
-  await opens(page, '#/places/rules', '');
+  await opens(page, '#/agents/room', '');
   await expect(chosen(page)).toBeVisible();
   await expect(filter(page).getByRole('button', { name: /^Take .* out of the filter$/ })).toHaveCount(0);
   await expect((await opensFilter(page, 'Project')).getByRole('link', { name: 'zither' })).toBeVisible();

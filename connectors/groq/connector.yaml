@@ -1,0 +1,21 @@
+version: agenity.org/v1
+kind: connector
+id: groq
+name: Groq
+about: Open models that answer very fast and cost per use.
+page: https://groq.com
+picture: sign.svg
+gives:
+  - kind: models
+    id: groq
+    name: Groq
+    account: groq-api
+    form: openai-chat
+    address: https://api.groq.com/openai/v1
+    env: GROQ_API_KEY
+    models:
+      - {id: llama-3.3-70b-versatile, name: Llama 3.3 70B, context: 131072, limits: {tokens_per_minute: 12000}}
+asks:
+  - id: groq-api
+    name: Groq
+    get_key: https://console.groq.com/keys

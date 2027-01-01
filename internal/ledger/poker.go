@@ -50,6 +50,20 @@ func Votes(events []Event) map[int]Event {
 	return last
 }
 
+// Dealt are the tickets with the size that agents have said, as long as no person has ever said one.
+func Dealt(events []Event) map[int]int {
+	sizes := map[int]int{}
+	for n, v := range Votes(events) {
+		sizes[n] = v.Data.Points
+	}
+	for i := range events {
+		if e := &events[i]; e.Kind == TicketSized && e.Data.How == Person {
+			delete(sizes, e.Ticket)
+		}
+	}
+	return sizes
+}
+
 // PersonSaid is the size that the person has given a ticket, 0 when another one was given since then. It
 // goes by the order in which we came to know it: the server tells each size once more, by its own clock and
 // without whose word it was.

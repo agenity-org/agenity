@@ -18,7 +18,7 @@
   import { askAgain, courseOf, follow } from '../../lib/courses.svelte.js';
   import { unitOf } from '../../lib/course.js';
   import { seen } from '../../lib/moment.svelte.js';
-  import { changesOf, scoresAt, wayOf } from '../../lib/scores.js';
+  import { changesOf, fewOf, scoresAt, wayOf } from '../../lib/scores.js';
   import { w as words } from '../../words/index.js';
 
   let { team, axis, title, onticket, onclose } = $props();
@@ -31,6 +31,7 @@
   const at = $derived(seen()), is = $derived(scoresAt(scores, at)), unit = $derived(course ? unitOf(course) : 'ticket');
   const a = $derived(is?.axes.find((a) => a.axis === axis)), rule = $derived(is?.rule.axes.find((r) => r.axis === axis));
   const way = $derived(is ? wayOf(scores, axis, at, now) : []), changes = $derived(is ? changesOf(scores, axis, at) : []);
+  const counted = $derived(rule?.parts.filter((r) => r.weight) ?? []); // the others explain the number and have none themselves
   const before = $derived(way.length > 1 ? way[Math.max(0, way.length - 8)] : null);
   const gap = $derived(a?.score === null ? a.parts.find((p) => p.part === a.gap) ?? a.parts.find((p) => p.why) : null);
   let all = $state({}); // the parts of which all tickets are shown
@@ -43,9 +44,9 @@
     {#if known?.failed}<Trouble title={words.home.notShown} why={known.failed} onagain={() => askAgain(team)} />{:else}<Waiting what={words.home.the} rows={4} />{/if}
   {:else if !a}<p>{!at || !scores ? w.none : w.early}</p>
   {:else}
-    <p class="is">{#if a.score === null}<b class="gap">{w.gap}</b>{:else}<b>{a.score}</b> <span>{w.ofAll}</span>{/if}</p>
+    <p class="is">{#if a.score === null}<b class="gap">{w.gap}</b>{:else}<b>{a.score}</b> <span>{w.ofAll}{#if fewOf(a) !== null}, {w.few(fewOf(a))}{/if}</span>{/if}</p>
     <p class="soft">{#if is.day}{w.then(is.day.begins)}{' '}{/if}{#if before}{w.wasWeek(before.score, way.length - 1 - way.indexOf(before))}{/if}</p>
-    {#if gap}<p>{w.gapWhy(w.part(gap.part), w.why(gap), rule.enough)}</p>{/if}
+    {#if gap}<p>{w.gapWhy(w.part(gap.part), w.why(gap), counted.length > 1 ? rule.enough : 0)}</p>{/if}
     {#if a.held}<p><b>{w.held(a.held, rule.hold)}.</b></p>{/if}
     <p>{w.rule[axis]}{#if rule.hold}{' '}{w.hold(rule.hold)}{/if}</p>
     <p class="soft">{w.not[axis]}</p>
@@ -61,10 +62,10 @@
       {#each a.parts as p, i (p.part)}
         {@const r = rule.parts[i]}
         <li data-testid={`part-${p.part}`}>
-          <div class="line"><h4>{w.part(p.part)}</h4>{#if p.score === null}<span class="none">{w.gap}</span>{:else}<b class="score">{p.score}</b>{/if}</div>
+          <div class="line"><h4>{w.part(p.part)}</h4>{#if !r.weight}{:else if p.score === null}<span class="none">{w.gap}</span>{:else}<b class="score">{p.score}</b>{/if}</div>
           <p>{p.score === null ? w.why(p, !!is.day) : w.is(p, is.rule, unit)}</p>
-          {#if p.score !== null}<div class="track" aria-hidden="true"><i style:width={`${p.score}%`}></i></div>{/if}
-          <p class="soft">{w.weight(r.weight)}. {w.scale(r)}{#if p.at}{' '}{w.counted(p.tool, p.at)}{#if /^\d{4}-\d\d-\d\d$/.test(p.data ?? '')}{' '}{w.data(p.data)}{/if}{/if}</p>
+          {#if p.score !== null && r.weight}<div class="track" aria-hidden="true"><i style:width={`${p.score}%`}></i></div>{/if}
+          <p class="soft">{w.weight(r.weight)}.{#if r.weight}{' '}{w.scale(r)}{/if}{#if p.at}{' '}{w.counted(p.tool, p.at)}{#if /^\d{4}-\d\d-\d\d$/.test(p.data ?? '')}{' '}{w.data(p.data)}{/if}{/if}</p>
           {#if p.many}
             <h5>{w.behind(p.part)}</h5>
             <ul role="list" class="tickets">
@@ -84,8 +85,8 @@
       <details>
         <summary>{w.table}</summary>
         <div class="wide"><table>
-          <thead><tr><th scope="col">{w.day}</th><th scope="col" class="n">{w.axis[axis]}</th>{#each rule.parts as r (r.part)}<th scope="col" class="n">{w.part(r.part)}</th>{/each}</tr></thead>
-          <tbody>{#each way.toReversed() as d (d.at)}<tr><th scope="row">{d.isNow ? w.now : w.dayIs(d.day)}</th><td class="n">{d.score ?? w.noScore}</td>{#each rule.parts as r (r.part)}{@const p = d.parts.find((p) => p.part === r.part)}<td class="n">{p?.score ?? w.noScore}</td>{/each}</tr>{/each}</tbody>
+          <thead><tr><th scope="col">{w.day}</th><th scope="col" class="n">{w.axis[axis]}</th>{#each counted as r (r.part)}<th scope="col" class="n">{w.part(r.part)}</th>{/each}</tr></thead>
+          <tbody>{#each way.toReversed() as d (d.at)}<tr><th scope="row">{d.isNow ? w.now : w.dayIs(d.day)}</th><td class="n">{d.score ?? w.noScore}</td>{#each counted as r (r.part)}{@const p = d.parts.find((p) => p.part === r.part)}<td class="n">{p?.score ?? w.noScore}</td>{/each}</tr>{/each}</tbody>
         </table></div>
       </details>
     {/if}

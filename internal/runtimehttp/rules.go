@@ -24,6 +24,11 @@ const whoDoesWhatAt = "/api/v1/rules/who-does-what"
 
 func (s *Server) rulesRoutes(mux router) {
 	s.rolesRoutes(mux)
+	s.readerRoutes(mux)
+	s.libraryRoutes(mux)
+	s.limitsRoutes(mux)
+	s.textsRoutes(mux)
+	s.keysRoutes(mux)
 	mux.HandleFunc("GET "+whoDoesWhatAt, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.whoDoesWhat(r.Context(), r.URL.Query().Get("project")))
 	})
@@ -34,7 +39,10 @@ func (s *Server) rulesRoutes(mux router) {
 	})
 	mux.HandleFunc("POST "+whoDoesWhatAt+"/back", func(w http.ResponseWriter, r *http.Request) {
 		s.changesRules(w, r, func(ctx context.Context, book *rules.Book, a aboutWho) error {
-			return book.Back(ctx, a.Project, s.rt.Crew(a.Project), a.Work, a.Who)
+			if err := book.Back(ctx, a.Project, s.rt.Crew(a.Project), a.Work, a.Who); err != nil || a.Work != "" {
+				return err
+			}
+			return book.CostlyBack(ctx, s.me(ctx), a.Project)
 		})
 	})
 }
@@ -66,7 +74,10 @@ func (s *Server) changesRule(w http.ResponseWriter, r *http.Request, a any, proj
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
 	defer cancel()
 	var no rules.Refusal
+	var loose rules.Loose
 	switch err := do(ctx, book); {
+	case errors.As(err, &loose): // the page asks once more, with what it means
+		writeJSON(w, http.StatusConflict, map[string]any{"error": loose.Means, "loose": loose.To})
 	case errors.As(err, &no):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": no.Error()})
 	case err != nil:
@@ -139,6 +150,7 @@ type whoDoesWhat struct {
 	Changed int          `json:"changed"`
 	May     bool         `json:"may"`
 	File    *ruleFile    `json:"file,omitempty"`
+	Costly  []costlyList `json:"costly"` // what is read a second time
 }
 
 // whoDoesWhat is the whole table, as it holds for a project or with "" for all. In a project the columns are its agents. One
@@ -175,7 +187,12 @@ func (s *Server) whoDoesWhat(ctx context.Context, project string) whoDoesWhat {
 		}
 		all.Rows = append(all.Rows, row)
 	}
-	all.May, all.File = s.mayRule(ctx, project), s.ruleFile(project, rules.WhoFile)
+	all.May, all.File, all.Costly = s.mayRule(ctx, project), s.ruleFile(project, rules.WhoFile), s.costly(project)
+	for _, one := range all.Costly {
+		if one.Set {
+			all.Changed++
+		}
+	}
 	return all
 }
 

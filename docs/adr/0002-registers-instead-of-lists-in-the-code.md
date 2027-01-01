@@ -1,6 +1,6 @@
 # 0002: Registers instead of lists in the code
 
-- Status: accepted, 27 December 2026
+- Status: accepted, 27 December 2026. Since [0077](0077-every-service-is-a-connector.md) connectors fill the registers
 - Patterns: ports and adapters; strangler fig; policy apart from judgement
 
 ## The problem

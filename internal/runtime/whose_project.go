@@ -37,17 +37,21 @@ func (r *Runtime) WorksIn(project, person string) error {
 func (r *Runtime) worksInLocked(project, person string) error {
 	book := r.rights.Load()
 	switch {
-	case book == nil || project == trialTeam || project == Itself:
+	case project == trialTeam || project == Itself:
 		return nil
 	case project == "" || project == "default":
-		if person != "" {
+		if book != nil && person != "" {
 			return ErrNoProject
 		}
 		return nil
 	case r.teams[project] != nil || len(r.agentsInLocked(project)) > 0:
-		if !book.Of(project, person).Has(rights.OrderWork) {
+		if book != nil && !book.Of(project, person).Has(rights.OrderWork) {
 			return rights.ErrTaken
+		} else if t := r.teams[project]; t != nil && t.Paused != nil {
+			return &ProjectPaused{project}
 		}
+		return nil
+	case book == nil:
 		return nil
 	}
 	return book.Begins(project, person)
@@ -76,6 +80,7 @@ func (r *Runtime) projectsGoTo(was, now string) {
 	}
 	r.hadMu.Unlock()
 	r.accountsGoTo(was, now)
+	r.pausesGoTo(was, now)
 	r.libraryFollows("what was made for a person whose ID is another one now", func(ctx context.Context, l *artifacts.Library) error { return l.Becomes(ctx, was, now) })
 	book := r.rights.Load()
 	if book == nil {
@@ -143,7 +148,7 @@ func (r *Runtime) severalOrder(project string) bool {
 	}
 	here, n := r.hereNow(), 0
 	for _, one := range book.People(project) {
-		if one.Mail == "" && one.May.Can().Has(rights.OrderWork) && here(one.Person) {
+		if one.Mail == "" && one.Can.Has(rights.OrderWork) && here(one.Person) {
 			n++
 		}
 	}
@@ -271,7 +276,7 @@ func (r *Runtime) houseRuns(spec SpawnSpec) bool {
 		return ok
 	}
 	s, ok := sourceOf(p, r.modelOf(p, spec))
-	return ok && len(r.keysFor(s.provider.Account, spec.order())) == 0 && keyOfInstallation(s.provider.Account) != ""
+	return ok && len(r.keysFor(s.provider.Account, spec.order())) == 0 && KeyOfInstallation(s.provider.Account, s.to()) != ""
 }
 
 // ErrNothingOfTheirs is for somebody who wants to take work over and has nothing on which it could go on.
@@ -348,11 +353,27 @@ func (r *Runtime) hasClaude(by Order) bool {
 // LeftProject is for somebody who is not in a project any more, or orders no more work there. What they have ordered waits
 // until somebody takes it over. It answers which agents wait for them and have to hear that nothing comes.
 func (r *Runtime) LeftProject(project, person string) (waits []Unanswered) {
-	r.accountsLeave(person, func(its string) bool { return its == project })
+	return r.leftProjects(person, func(its string) bool { return its == project })
+}
+
+// OrdersLess is for somebody who was given less than before, in whatever way: LeftProject for each project in which they order no
+// work now.
+func (r *Runtime) OrdersLess(person string) (waits []Unanswered) {
+	book := r.rights.Load()
+	if book == nil {
+		return nil
+	}
+	return r.leftProjects(person, func(its string) bool {
+		return !ofNoProject(its) && !book.In(its, person).Has(rights.OrderWork)
+	})
+}
+
+func (r *Runtime) leftProjects(person string, left func(project string) bool) (waits []Unanswered) {
+	r.accountsLeave(person, left)
 	defer r.wakeShifts() // nothing runs there on what they have connected, see leavesNotTheirs
 	defer r.AsksAboutPlans()
 	name := r.nameOfGone(person)
-	return r.answersNoMore(person, name+" is not in this project any more.", func(team string) bool { return team == project }, func(q foryou.Item) string {
+	return r.answersNoMore(person, name+" is not in this project any more.", left, func(q foryou.Item) string {
 		return fmt.Sprintf("%s, whom you asked something at %s, is not in this project any more, so no answer comes. When you still need it, ask again: it goes to somebody who is.", name, clock(q.At))
 	}, fmt.Sprintf("%s, who has written to you since you proposed your plan, is not in this project any more. Nobody who is has said anything about it. Agenity asks somebody who is.", name))
 }

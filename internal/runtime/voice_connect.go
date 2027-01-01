@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/deviceflow"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/speech"
@@ -22,9 +24,32 @@ type VoiceConnect struct {
 type voiceConnecting struct {
 	VoiceConnect
 	quit context.CancelFunc
+	by   string // the person who has begun it
 }
 
 func connectKey(at register.VoicePlace) string { return at.Connect + "\n" + at.Account }
+
+// Connecting is how it goes with an account that a person connects with a click, nil when they do not.
+func (r *Runtime) Connecting(address, kind, by string) *VoiceConnect {
+	r.voice.mu.Lock()
+	defer r.voice.mu.Unlock()
+	if c := r.voice.connects[connectKey(register.VoicePlace{Connect: address, Account: kind})]; c != nil && c.by == by {
+		return &c.VoiceConnect
+	}
+	return nil
+}
+
+// EndConnecting ends the questions for all kinds of accounts that begin like this: what comes now is for nobody.
+func (r *Runtime) EndConnecting(kinds string) {
+	r.voice.mu.Lock()
+	defer r.voice.mu.Unlock()
+	for which, c := range r.voice.connects {
+		if _, kind, _ := strings.Cut(which, "\n"); strings.HasPrefix(kind, kinds) {
+			c.quit()
+			delete(r.voice.connects, which)
+		}
+	}
+}
 
 // connectable says how a person gives the voice at a place the account that it needs. Where the
 // service does not connect accounts, the voice cannot be chosen: a key that somebody would type
@@ -53,9 +78,13 @@ func (r *Runtime) connectable(v register.Voice, at register.VoicePlace, o *Voice
 	o.NeedsKey, o.KeyFor = "", ""
 }
 
+// Keep stores a key that a person has connected. hosts are those to which their connector went when they began: for those
+// they give it.
+type Keep func(kind, label, key string, hosts []string) error
+
 // ConnectVoice asks the service of a voice for a page on which the person says yes, and then waits
 // for that in the background. keep stores what comes. Whoever begins anew ends the question before.
-func (r *Runtime) ConnectVoice(ctx context.Context, pick VoicePick, keep func(kind, label, key string) error) (VoiceConnect, error) {
+func (r *Runtime) ConnectVoice(ctx context.Context, pick VoicePick, by string, keep Keep) (VoiceConnect, error) {
 	v, at, ok := pick.found(speech.Speaks)
 	if !ok {
 		v, at, ok = pick.found(speech.Listens)
@@ -63,40 +92,46 @@ func (r *Runtime) ConnectVoice(ctx context.Context, pick VoicePick, keep func(ki
 	if !ok || at.Connect == "" {
 		return VoiceConnect{}, errors.New("there is no account to connect for this voice")
 	}
-	name := serviceName(v, at)
-	g, err := deviceflow.Ask(ctx, at.Connect, at.Scope)
+	return r.ConnectAccount(ctx, serviceName(v, at), at.Connect, at.Scope, at.Account, by, keep)
+}
+
+// ConnectAccount does the same for any account whose sign-in begins at an address (RFC 8628). name is who has it.
+func (r *Runtime) ConnectAccount(ctx context.Context, name, address, scope, kind, by string, keep Keep) (VoiceConnect, error) {
+	hosts := connectors.Here.GoesTo(kind)
+	g, err := deviceflow.Ask(ctx, address, scope)
 	if err != nil {
 		return VoiceConnect{}, errors.New(connectWords(name, err))
 	}
 	waits, quit := context.WithCancel(context.Background())
-	c := &voiceConnecting{VoiceConnect{URL: g.Page, Code: g.Code}, quit}
+	which := address + "\n" + kind
+	c := &voiceConnecting{VoiceConnect{URL: g.Page, Code: g.Code}, quit, by}
 	r.voice.mu.Lock()
 	defer r.voice.mu.Unlock()
 	if closed(r.voice.over) {
 		quit()
 		return VoiceConnect{}, errors.New("Agenity ends")
 	}
-	if before := r.voice.connects[connectKey(at)]; before != nil {
+	if before := r.voice.connects[which]; before != nil {
 		before.quit()
 	}
-	r.voice.connects[connectKey(at)] = c
+	r.voice.connects[which] = c
 	r.voice.running.Go(func() {
 		defer quit()
 		key, err := g.Wait(waits)
 		r.voice.mu.Lock()
 		defer r.voice.mu.Unlock()
-		if r.voice.connects[connectKey(at)] != c {
+		if r.voice.connects[which] != c {
 			return // another question took its place, or Agenity ends
 		}
 		if err == nil {
-			err = keep(at.Account, name, key)
+			err = keep(kind, name, key, hosts)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "voice: no account at %s was connected: %v\n", name, err)
-			r.voice.connects[connectKey(at)] = &voiceConnecting{VoiceConnect{Reason: connectWords(name, err)}, quit}
+			fmt.Fprintf(os.Stderr, "no account at %s was connected: %v\n", name, err)
+			r.voice.connects[which] = &voiceConnecting{VoiceConnect{Reason: connectWords(name, err)}, quit, by}
 			return
 		}
-		delete(r.voice.connects, connectKey(at))
+		delete(r.voice.connects, which)
 	})
 	return c.VoiceConnect, nil
 }

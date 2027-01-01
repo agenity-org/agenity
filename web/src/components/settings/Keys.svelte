@@ -1,6 +1,7 @@
 <!--
   Keys: what is kept encrypted for all agents of this installation (docs: the vault). A value goes in and is never shown again.
     onread   (how many there are)
+    besides  the IDs of those that stand elsewhere on the page
 -->
 <script>
   import { onMount } from 'svelte';
@@ -12,13 +13,14 @@
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
-  let { onread = () => {} } = $props();
+  let { onread = () => {}, besides = [] } = $props();
   const t = w.settings, EMPTY = { provider: 'anthropic-api', label: '', env_var: '', value: '' };
-  let all = $state.raw([]), kinds = $state.raw([]), form = $state(null), trouble = $state(''), busy = $state(false), asking = $state.raw(null);
+  let every = $state.raw([]), kinds = $state.raw([]), form = $state(null), trouble = $state(''), busy = $state(false), asking = $state.raw(null);
+  const all = $derived(every.filter((k) => !besides.includes(k.id)));
   const nameOf = (k) => k.label || k.provider_label || k.provider;
 
   async function read() {
-    try { const got = await ask('/vault'); all = Array.isArray(got) ? got : []; onread(all.length); } catch (e) { trouble = t.notRead(e.message); }
+    try { const got = await ask('/vault'); every = Array.isArray(got) ? got : []; onread(all.length); } catch (e) { trouble = t.notRead(e.message); }
   }
   onMount(async () => {
     read();

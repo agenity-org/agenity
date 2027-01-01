@@ -68,7 +68,7 @@ func TestTheOrderOfTheBacklog(t *testing.T) {
 		for _, n := range slices.Sorted(maps.Keys(is.Tickets)) {
 			all = append(all, is.Tickets[n])
 		}
-		by, begins := Turns(w.events, is, now, Runs(w.events, is, now), all)
+		by, begins := Turns(w.events, is, now, Runs(w.events, is, now), 80, all)
 		return inTurn(by), begins
 	}
 
@@ -94,7 +94,7 @@ func TestTheOrderOfTheBacklog(t *testing.T) {
 
 	is := Show(w.events, at("12:15"))
 	tickets := slices.Collect(maps.Values(is.Tickets))
-	by, _ := Turns(w.events, is, at("12:15"), nil, tickets)
+	by, _ := Turns(w.events, is, at("12:15"), nil, 80, tickets)
 	epics := map[int]int{1: 7, 2: 7, 14: 8, 13: 9, 4: 8}
 	all, its := Backlog(tickets, by, func(n int) int { return epics[n] })
 	if want := "{14 41 [{now 1 3} {next 9 27} {later 1 3} {unsized 1 2} {done 2 6} {parked 1 3}] map[bug:{1 1} story:{11 13}]}"; fmt.Sprint(all) != want { // #20 is guessed, and #15 is of Agenity itself
@@ -111,7 +111,7 @@ func TestTheBacklogCountsAsTheCharts(t *testing.T) {
 	now := noon.Add(100 * 24 * time.Hour)
 	is := Show(events, now)
 	tickets := slices.Collect(maps.Values(is.Tickets))
-	turns, _ := Turns(events, is, now, nil, tickets)
+	turns, _ := Turns(events, is, now, nil, 80, tickets)
 	all, _ := Backlog(tickets, turns, func(int) int { return 0 })
 	last := is.Days[len(is.Days)-1]
 	if all.Points != last.Scope || all.part(IsProven).Points != last.Proven || all.Tickets != last.Tickets || last.Scope == 0 {

@@ -123,7 +123,7 @@
   // The conversation with the lead goes on beside the page, or in Agents.
   async function onLeadStarted(name, team) {
     await refresh();
-    choose(team, { replace: true });
+    if (team) choose(team, { replace: true }); // Agenity itself is in none: the page stays with its own
     if (here.place === 'new') go(to('home'), { replace: true });
     showTalk(name);
   }

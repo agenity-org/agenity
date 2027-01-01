@@ -10,12 +10,18 @@
   import { say } from '../words/index.js';
   let { label, tabs = [], value = '' } = $props();
   let row = $state();
-  const wide = $derived(tabs.map((t) => `${t.label} ${t.count ?? ''}`).join()); // the numbers come later and move it
+  const wide = $derived(tabs.map((t) => `${t.label} ${t.count ?? ''}`).join());
+  // Another one is lit, a number comes, a phone is turned, something opens beside the page: whatever moves the lit one, it is in sight after that.
+  // Who slides the row by hand moves none of them, and it stays where they have put it.
   $effect(() => {
     const lit = wide && value && row?.querySelector('[aria-current]');
     if (!lit) return;
-    const a = lit.getBoundingClientRect(), b = row.getBoundingClientRect();
-    if (a.left < b.left || a.right > b.right) row.scrollBy({ left: a.left - b.left - (b.width - a.width) / 2 });
+    const moved = new ResizeObserver(() => {
+      const a = lit.getBoundingClientRect(), b = row.getBoundingClientRect();
+      if (a.left < b.left || a.right > b.right) row.scrollBy({ left: a.left - b.left - (b.width - a.width) / 2 });
+    });
+    for (const one of [row, ...row.children]) moved.observe(one);
+    return () => moved.disconnect();
   });
 </script>
 

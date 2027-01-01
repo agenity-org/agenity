@@ -1,5 +1,5 @@
 <!--
-  Scores: how good a project is, on six axes: their shape, and beside it each of them with its last weeks, what takes the most away from it,
+  Scores: how good a project is, on some axes: their shape, and beside it each of them with its last weeks, what takes the most away from it,
   and the way to its page (ScoreSheet). There is no number over all of them (docs/adr/0047).
 
     scores    lib/scores.js
@@ -12,7 +12,7 @@
   import Course from './Course.svelte';
   import Spider from './Spider.svelte';
   import { open, plain, to } from '../../lib/here.svelte.js';
-  import { scoresAt, wayOf } from '../../lib/scores.js';
+  import { fewOf, scoresAt, wayOf } from '../../lib/scores.js';
   import { w as words } from '../../words/index.js';
 
   let { scores, at, now } = $props();
@@ -29,6 +29,7 @@
     if (a.low) return w.low(a.low);
     return is.day ? '' : w.full;
   }
+  const was = (d, axis) => d.axes.find((a) => a.axis === axis)?.score ?? w.noScore; // an axis can be younger than a day
   const days = $derived(scores.days.filter((d) => !at || d.ends <= at));
   const from = $derived(days[0]?.begins ?? now), until = $derived(at ? days.at(-1)?.ends ?? at : now);
 </script>
@@ -36,14 +37,14 @@
 {#if is}
   <p>{w.lede}{#if is.day}{' '}{w.then(is.day.begins)}{/if}</p>
   <div class="both">
-    <Spider axes={is.axes} names={w.axis} {lit} onlit={(axis) => (lit = axis)} onopen={(axis) => open(href(axis))} />
+    <Spider axes={is.axes.map((a) => ({ ...a, few: fewOf(a) }))} names={w.axis} {lit} onlit={(axis) => (lit = axis)} onopen={(axis) => open(href(axis))} />
     <Rows label={w.list}>
       {#each is.axes as a, i (a.axis)}
-        <Row title={w.axis[a.axis]} more={says(a, i)} href={href(a.axis)} onclick={(e) => opens(e, a.axis)} onmouseenter={() => (lit = a.axis)} onmouseleave={() => (lit = '')} aria-label={w.row(w.axis[a.axis], a.score, says(a, i))} data-testid={`score-${a.axis}`}>
+        <Row title={w.axis[a.axis]} more={says(a, i)} href={href(a.axis)} onclick={(e) => opens(e, a.axis)} onmouseenter={() => (lit = a.axis)} onmouseleave={() => (lit = '')} aria-label={w.row(w.axis[a.axis], a.score, says(a, i), a.score === null ? null : fewOf(a))} data-testid={`score-${a.axis}`}>
           {#snippet tail()}
             {@const way = wayOf(scores, a.axis, at, now)}
             {#if way.length > 1 && way.some((d) => d.score !== null)}<span class="way" aria-hidden="true"><Course small {way} {from} {until} /></span>{/if}
-            {#if a.score === null}<span class="none" aria-hidden="true">{w.noScore}</span>{:else}<b class="score" aria-hidden="true">{a.score}</b>{/if}
+            {#if a.score === null}<span class="none" aria-hidden="true">{w.noScore}</span>{:else}{#if fewOf(a) !== null}<span class="none" aria-hidden="true">{w.few(fewOf(a))}</span>{/if}<b class="score" aria-hidden="true">{a.score}</b>{/if}
           {/snippet}
         </Row>
       {/each}
@@ -56,7 +57,7 @@
         <thead><tr><th scope="col">{w.day}</th>{#each is.axes as a (a.axis)}<th scope="col" class="n">{w.axis[a.axis]}</th>{/each}</tr></thead>
         <tbody>
           {#if !at}<tr><th scope="row">{w.now}</th>{#each is.axes as a (a.axis)}<td class="n">{a.score ?? w.noScore}</td>{/each}</tr>{/if}
-          {#each days.toReversed() as d (d.day)}<tr><th scope="row">{w.dayIs(d.begins)}</th>{#each d.axes as a (a.axis)}<td class="n">{a.score ?? w.noScore}</td>{/each}</tr>{/each}
+          {#each days.toReversed() as d (d.day)}<tr><th scope="row">{w.dayIs(d.begins)}</th>{#each is.axes as a (a.axis)}<td class="n">{was(d, a.axis)}</td>{/each}</tr>{/each}
         </tbody>
       </table>
     </div>

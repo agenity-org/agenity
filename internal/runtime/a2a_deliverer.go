@@ -50,7 +50,7 @@ import (
 //  5. Returns an a2a.Task with state="working" so the A2A caller can
 //     poll GetTask / SubscribeToTask for completion.
 //
-// For headless-iogrid mode (no PTY, SessionRepository-mediated async)
+// For headless mode (no PTY, SessionRepository-mediated async)
 // a sibling Deliverer (NOT this struct) is used; the chepherd-headless
 // API constructs it from the same persistence.Store. See
 // docs/V0.9.2-ARCHITECTURE.md §3 operation modes.
@@ -154,14 +154,14 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	if msg.ContextID == Itself && d.rt.HasItself() {
 		return d.toItself(ctx, msg)
 	}
-	if name := d.rt.willBegin(msg.ContextID, msg.From); name != "" && msg.From != "" && msg.From != "daemon" && d.taskStore != nil {
+	if name := d.rt.willBegin(msg.ContextID, msg.From); name != "" && d.taskStore != nil {
 		if text, err := a2a.ExtractText(msg); err == nil && text != "" {
 			msg.ContextID = name // its session is another one by then
 			task := d.workingTask(msg)
 			msg.TaskID = task.ID
 			d.persistTask(ctx, msg, task, "message/send") // before the row of the agent names it
 			if d.rt.keepsForNew(name, msg.From, task.ID) {
-				task.Status.Message = statusText(anewText)
+				task.Status.Message = statusText(d.rt.waitsText(name))
 				return task, nil
 			}
 		}

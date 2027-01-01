@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // The kinds of findings, as they stand in AsideFile.
@@ -157,7 +159,7 @@ func (j *Job) judgeLibraries(r *Result) {
 		r.Gaps[Libraries] = Nothing
 	case len(j.noData) > 0:
 		r.Gaps[Libraries] = NoData
-	case j.s.now().Sub(j.day) > tooOld:
+	case j.s.now().Sub(j.day) > j.s.Limits.Long("", limits.HolesAge): // such a copy does not say any more that all is well
 		r.Gaps[Libraries] = OldData
 	case r.Libraries == 0: // a lock file that names none
 		r.Gaps[Libraries] = Nothing
