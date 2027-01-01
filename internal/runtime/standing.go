@@ -112,7 +112,7 @@ func (r *Runtime) standingLocked(name string) (s Standing, known bool) {
 	out := false
 	if d := r.wantedLocked(name); d != nil { // also while it starts or waits
 		known, s.id, s.startedBy, s.Team, s.Role, s.Off = true, d.id, d.spec.startedBy, d.spec.Team, d.spec.Role, d.state == stateOff
-		s.Stopped, s.Tickets, s.Carries, s.sits = d.stopped, d.tickets, d.spec.Carries, d.spec.seat != nil
+		s.Stopped, s.Tickets, s.Carries, s.sits = d.stopped, d.tickets, r.rolesGiven(d), d.spec.seat != nil
 		if d.spec.seat != nil {
 			s.task = d.spec.seat.task
 		}
@@ -219,7 +219,7 @@ func (r *Runtime) shownLocked(info *SessionInfo) *SessionInfo {
 		c.Team, c.Role = is.Team, is.Role
 		_, c.OwnFolder = r.ownFolder(c.Cwd)
 		if d := r.desired[c.AgentID]; d != nil {
-			if c.Roles, c.Skills = d.spec.Carries, d.spec.Skills; d.loaded != nil {
+			if c.Roles, c.Skills = r.rolesGiven(d), d.spec.Skills; d.loaded != nil {
 				c.Skills = d.loaded
 			}
 			if d.only != nil {
@@ -250,7 +250,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		spec.Team, spec.Role = is.Team, is.Role
 		r.mu.Lock()
 		if d := r.desired[is.id]; d != nil {
-			spec.place, spec.Skills, spec.Carries, spec.trial = d.place, d.spec.Skills, d.spec.Carries, d.spec.trial
+			spec.place, spec.Skills, spec.Carries, spec.trial = d.place, d.spec.Skills, r.rolesGiven(d), d.spec.trial
 			spec.runsOn = cmp.Or(spec.runsOn, d.runsOn, d.spec.StatSheet.ModelTier)
 			if d.plan != nil {
 				spec.Goal = d.plan.Goal

@@ -267,7 +267,7 @@ test('on a phone each of the pages is one tap away from anywhere, and shows what
     ['Library', () => expect(content(page).getByRole('heading', { level: 1, name: 'Library' })).toBeInViewport()],
     ['More', () => expect(page.getByTestId('more').getByRole('link', { name: /^People/ })).toBeInViewport()],
   ];
-  for (const from of ['#/', '#/home/quality', '#/inbox', '#/board', '#/chat/ann', '#/team', '#/agent/ben/files', '#/watch/terminal', '#/library', '#/people/roles', '#/me/voice', '#/projects', '#/room']) {
+  for (const from of ['#/', '#/home/quality', '#/inbox', '#/board', '#/chat/ann', '#/team', '#/agent/ben/files', '#/watch/terminal', '#/library', '#/rules/roles', '#/me/voice', '#/projects', '#/room']) {
     for (const [name, shows] of says) {
       await page.evaluate((h) => { location.hash = h; }, from);
       await expect(bar(page)).toBeVisible();
@@ -342,7 +342,7 @@ test('a model has one name wherever it stands, and its ID is never seen', async 
   });
   const names: Record<string, string> = { '#/home/cost': 'Opus 5.6', '#/team': 'Opus 5.6', '#/agent/ada/about': 'Opus 5.6', '#/agent/ben/about': 'Opus 5.6', '#/chat/ada': 'Opus 5.6', '#/chat/cem': 'Opus 5.6', '#/settings/costs': 'Claude Code, Opus 5.6', '#/settings/skills': 'Opus 5.6 on Claude Code', '#/new': 'Claude Code with Opus 5.6' };
   const seesNone = async (at: string) => expect((await says()).match(/\b(?:claude-(?:opus|sonnet|haiku|fable)|gpt|glm|kimi|gemini|deepseek)-[\w.\-]*\d[\w.\-]*/gi) ?? [], at).toEqual([]);
-  for (const at of ['#/', '#/home/quality', '#/inbox', '#/board', '#/library', '#/room', '#/projects', '#/me/subscriptions', '#/connectors', '#/people/roles', '#/places', '#/places/agents', ...Object.keys(names)]) {
+  for (const at of ['#/', '#/home/quality', '#/inbox', '#/board', '#/library', '#/room', '#/projects', '#/me/subscriptions', '#/connectors', '#/rules/roles', '#/places', '#/places/agents', ...Object.keys(names)]) {
     await page.evaluate((to) => { location.hash = to; }, at);
     if (/cost/.test(at)) await unfolds(page); // the models stand below the numbers
     if (names[at]) await expect.poll(says, `${at} says which model it is`).toContain(names[at]);
@@ -669,27 +669,6 @@ test('the look and the size of the letters hold everywhere, also after a reload'
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
-test('a role takes and gives up a skill, and a refusal is said', async ({ page }) => {
-  let refuse = false; const saved: object[] = [];
-  const skills = [{ id: 'tests', name: 'Tests first', description: 'x', sort_order: 1 }, { id: 'review', name: 'Review', description: 'y', sort_order: 2 }];
-  await page.route('**/api/v1/skills', (r) => r.fulfill({ json: skills }));
-  await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: ['tests'], sort_order: 1 }] }));
-  await page.route('**/api/v1/roles/qa', (r) => { if (refuse) return r.fulfill({ status: 409, json: { error: 'The role is in use.' } }); saved.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
-  await open(page);
-  await tells(page, 'Roles');
-  const role = content(page).locator('.fold'), head = role.getByRole('heading').getByRole('button');
-  await expect(role).toContainText('Tests first');
-  await head.click();
-  await role.getByLabel('Review').check();
-  await expect(head).toContainText('Tests first, Review');
-  await role.getByLabel('Tests first').uncheck();
-  await expect.poll(() => saved).toEqual([{ default_skills: ['tests', 'review'] }, { default_skills: ['review'] }]);
-  refuse = true;
-  await role.getByLabel('Tests first').click();
-  await expect(content(page).getByRole('alert')).toContainText('The role is in use.');
-  await expect(head).not.toContainText('Tests first');
-});
-
 test('the rules of a project are read, changed and saved', async ({ page }) => {
   let rules = 'Write tests first.';
   await page.route('**/api/v1/teams/shop/canon', (r) => { if (r.request().method() === 'PUT') rules = r.request().postDataJSON().body; return r.fulfill({ json: { body: rules } }); });
@@ -709,7 +688,7 @@ for (const theme of ['light', 'dark']) test(`every place and every section can b
   test.slow();
   api.itself = { state: 'works' };
   await open(page, { theme });
-  const PLACES = ['#/', '#/home/quality', '#/home/cost', '#/inbox', '#/inbox/asked', '#/inbox/done', '#/board', '#/team', '#/library', '#/library/memory', '#/people', '#/people/roles', '#/connectors', '#/places', '#/places/agents', '#/places/skills', '#/places/rules', '#/places/about', '#/rules', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/me/devices', '#/more', '#/projects', '#/chat', '#/chat/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
+  const PLACES = ['#/', '#/home/quality', '#/home/cost', '#/inbox', '#/inbox/asked', '#/inbox/done', '#/board', '#/team', '#/library', '#/library/memory', '#/people', '#/rules/roles', '#/connectors', '#/places', '#/places/agents', '#/rules/skills', '#/places/rules', '#/places/about', '#/rules', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/me/devices', '#/more', '#/projects', '#/chat', '#/chat/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
   for (const to of PLACES) {
     await page.evaluate((h) => { location.hash = h; }, to);
     await page.mouse.move(700, 5);
@@ -720,20 +699,17 @@ for (const theme of ['light', 'dark']) test(`every place and every section can b
 
 for (const [theme, phone] of [['light', true], ['dark', true], ['light', false], ['dark', false]] as const) test(`the settings with something in them: read, tapped and nothing beside the page, ${theme}, ${phone ? 'phone' : 'computer'}`, async ({ page }, info) => {
   test.slow();
-  const skills = [{ id: 'tests', name: 'Tests first', description: 'x', sort_order: 1 }, { id: 'review', name: 'Review', description: 'y', sort_order: 2 }];
-  await page.route('**/api/v1/skills', (r) => r.fulfill({ json: skills }));
-  await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'lead', name: 'Tech Lead', category: 'leadership', description: 'Leads the team.', default_skills: [], sort_order: 1 }, { id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: ['tests', 'review'], sort_order: 2 }] }));
   api.claude = [{ id: 'a', label: 'Work', email: 'ada@example.org', plan: 'max', agents: ['ann'], five_hours: { used: 93, reset: '2030-01-01T10:00:00Z' }, week: { used: 41, reset: '2030-01-03T10:00:00Z' } }, { id: 'b', label: 'Home', next: true }];
   api.providers = [{ id: 'g', kind: 'github', repo_url: 'https://github.com', login: 'ada', display_name: 'ada at github.com' }];
   api.clusters.clusters = [{ id: 'c-1', name: 'Our building', state: 'here', since: new Date().toISOString() }, { id: 'c-2', name: 'The branch in the north, with a name that is long', state: 'silent', since: '2029-12-01T10:00:00Z' }];
   api.phones = [{ id: 'p1', name: 'A phone with a name that goes on and on, as people like to give them', here: true, seen: new Date().toISOString() }, { id: 'p2', name: 'Old phone', here: false, seen: '2025-12-01T10:00:00Z' }];
   api.economy = { hands_over_by_itself: true, subscriptions: [{ id: 'a', name: 'Work', agents: ['ann'], five_hours: { used_per_cent: 93, fresh_again: '2030-01-01T10:00:00Z', lasts_minutes: 25 }, week: { used_per_cent: 41, fresh_again: '2030-01-03T10:00:00Z' } }, { id: 'b', name: 'Home', takes_over_next: true }], agents: [{ name: 'ann', roles: ['orchestrator'], program: 'Claude Code', model: 'claude-opus-5-6', worth_usd: 12.5 }] };
-  api.skillFit = { checks: true, skills: [{ id: 'review', name: 'Review of a change', asks: 'Each finding names the file and the line.', light: 'Run the code in your head.', full: 'Read the ticket first.', everybody: false, measurable: true }, { id: 'thrift', name: 'Token economy', what: 'Reach the goal with little money.', full: 'Look before you spend.', everybody: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { review: { level: 'light', by: 'person', on: '2026-03-09' } } }] };
+  api.skillFit = { checks: true, skills: [{ id: 'code-review', name: 'Review of a change', asks: 'Each finding names the file and the line.', light: 'Run the code in your head.', full: 'Read the ticket first.', everybody: false, measurable: true }, { id: 'thrift', name: 'Token economy', what: 'Reach the goal with little money.', full: 'Look before you spend.', everybody: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { 'code-review': { level: 'light', by: 'person', on: '2026-03-09' } } }] };
   const now = new Date().toISOString(), ada = { id: 'p1', name: 'Ada', shown: 'Ada', me: true, first: true, mail: 'ada@example.org', seen: now };
   api.people = { how: 'link', me: ada, address: '', found: false, token: true, links: [{ id: 'l1', until: '2030-01-01T10:00:00Z' }], browsers: [{ id: 'b1', me: true, what: 'Firefox on Linux', since: now, seen: now }, { id: 'b2', what: 'Chrome on Windows', since: now, seen: now, by: 'Ada' }],
     people: [ada, { id: 'p2', name: 'Grace', shown: 'Grace with quite a long name that she wants the others to see', seen: now }, { id: 'p3', name: 'Eve', shown: 'Eve', out: true }] };
   await open(page, { theme, phone });
-  const PARTS = ['me', 'me/subscriptions', 'me/tell', 'me/appearance', 'me/voice', 'me/devices', 'people', 'people/roles', 'connectors', 'places', 'places/agents', 'places/skills', 'places/rules', 'places/about', 'home/cost', 'rules', 'records', 'records/storage'];
+  const PARTS = ['me', 'me/subscriptions', 'me/tell', 'me/appearance', 'me/voice', 'me/devices', 'people', 'rules/roles', 'connectors', 'places', 'places/agents', 'rules/skills', 'rules/skills/code-review', 'places/rules', 'places/about', 'home/cost', 'rules', 'records', 'records/storage'];
   for (const name of PARTS) {
     await page.evaluate((to) => { location.hash = `#/${to}`; }, name);
     await page.mouse.move(1, 1);

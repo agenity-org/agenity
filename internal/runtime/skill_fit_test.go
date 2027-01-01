@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/rules"
 )
 
 // examHouse is planHouse with a program that answers each exercise with a file of the test:
@@ -98,9 +99,24 @@ func TestAModelIsMeasured(t *testing.T) {
 		t.Fatal(f.Trial.Failed)
 	}
 	for skill, l := range want {
-		if e := level(f, skill); e.Level != l || e.By != fit.Here || len(e.Counts) != 3 || e.Counts[fit.Full].Tried != 24 || e.Old(time.Now()) {
+		if e := level(f, skill); e.Level != l || e.By != fit.Here || len(e.Counts) != 3 || e.Counts[fit.Full].Tried != 24 || e.Old(time.Now(), fit.Usual.Days) {
 			t.Errorf("%s: %+v, want %s", skill, e, l)
 		}
+	}
+	// A person wants a text only where it helps much more: what was counted stays, and one that helped a little rests from now on.
+	book, err := rules.Open(t.Context(), noRows{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.KeepRules(book)
+	if is := r.SkillFit().Models[0].States; is["code-review"] != fit.InUse || is["debugging"] != fit.InUse || is["security-review"] != fit.Rests {
+		t.Errorf("the states are %v", is)
+	}
+	if err := book.ChangeLife(t.Context(), "p-ada", "more", 20); err != nil {
+		t.Fatal(err)
+	}
+	if f = r.SkillFit(); f.Models[0].States["code-review"] != fit.Rests || level(f, "code-review").Level != fit.None || f.Models[0].States["debugging"] != fit.InUse {
+		t.Errorf("with another number the states are %v", f.Models[0].States)
 	}
 	for name := range r.Carried() {
 		if strings.HasPrefix(name, "check-") {

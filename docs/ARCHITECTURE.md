@@ -183,7 +183,8 @@ there are none.
 
 **How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (`shipped.yaml`, and `skill-fit.json` in the
 state folder for what was measured or chosen here), the exercises with planted faults (`pieces.yaml`) and the rule that decides. `internal/runtime/skill_fit.go` lets
-agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
+agents do the exercises, and `skillsOf` looks the version up at each start of an agent. The page is the tab Skills of Rules, beside the ticks that say which skill comes with which
+role.
 
 **Who does what** ([ADR 0075](adr/0075-a-person-sets-the-rules.md)). `internal/rules` has the table of the kinds of work and the parts that each role has in them, as shipped and as
 persons have set it for all projects or for one (table `rules`). `internal/runtime/raci.go` asks it for the agents of a project with the roles that they carry now; the briefings say it, and
@@ -248,7 +249,8 @@ rules in `scores.json`: a new version of these is a new entry, and a day keeps t
 `components/state/Scores.svelte` shows the shape (`Spider.svelte`) and the list, `ScoreSheet.svelte` the page of one (`#/score/<axis>`), and `Fell.svelte` the line on Home. The phone app does not show them yet.
 
 **Roles are not agents** ([ADR 0014](adr/0014-roles-are-not-agents.md)). A role is a responsibility: eleven are built in (`internal/roles/builtins.go`),
-and a person adds others. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
+and a person changes them, adds others and takes them away on the page Rules ([ADR 0079](adr/0079-a-person-changes-the-roles.md)): what differs from the built-in
+ones are rules in `internal/rules` (`roles.go`), for all projects or for one. One agent can have several. The lead has all that none of its helpers has (`internal/runtime/carries.go`): it gives a
 role with `agenity.spawn` or `agenity.assign`, and has it back when that helper is gone. The skills of an agent are those that its roles
 name, as many as help its model. What it may do is another matter, see section 6. A person adds an agent with `POST /api/v1/sessions` and
 `roles`, and with `beside`, the name of an agent in whose folder and repository it works.

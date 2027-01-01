@@ -43,13 +43,14 @@ func (s *Server) namesToSay(ctx context.Context) []string {
 	for _, a := range agents {
 		names = append(names, a.Team)
 	}
+	called := map[string]string{}
+	for _, one := range s.rt.RoleLibrary("") {
+		called[one.ID] = one.Name
+	}
 	for _, a := range agents {
 		for _, id := range a.Roles {
-			if s.roles == nil {
-				continue
-			}
-			if role, _ := s.roles.Get(id); role != nil {
-				names = append(names, role.Name)
+			if name := called[id]; name != "" {
+				names = append(names, name)
 			}
 		}
 	}

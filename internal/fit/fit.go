@@ -94,8 +94,44 @@ func Name(model string) string {
 	return strings.ToLower(strings.TrimSpace(model[strings.LastIndex(model, "/")+1:]))
 }
 
+// Numbers decide how a skill lives on a model. A person can change them (internal/rules).
+type Numbers struct {
+	More  int // of 100: a longer text stays when it is better by more than that
+	Days  int // so long a measurement of this installation counts: the makers change models under the same name
+	Cents int // a skill that costs no more is measured without being asked for
+}
+
+// Usual are those that Agenity brings.
+var Usual = Numbers{More: 5, Days: 90, Cents: 10}
+
 // Table is what is known here: what a person chose, what was measured here, what Agenity brings.
-type Table struct{ own []Entry }
+type Table struct {
+	own []Entry
+	by  Numbers
+}
+
+// Under is the table as these numbers see it.
+func (t Table) Under(n Numbers) Table { t.by = n; return t }
+
+// State is where a skill is in its life on a model.
+type State string
+
+const (
+	Tried State = "tried" // nobody has measured it yet, or too long ago
+	InUse State = "use"   // the model is told how to do it
+	Rests State = "rests" // the model does it as well without
+)
+
+// State says it for an entry of the table.
+func (t Table) State(e Entry, now time.Time) State {
+	switch {
+	case !e.Known() || e.Old(now, t.by.Days):
+		return Tried
+	case e.Level == None:
+		return Rests
+	}
+	return InUse
+}
 
 // Knows says whether somebody measured this model at some work.
 func (t Table) Knows(program, model string) bool {
@@ -108,7 +144,7 @@ func (t Table) Knows(program, model string) bool {
 // an entry it is the full one: nobody has measured this model yet.
 //
 // The word of a person counts most, then what was measured here, then what Agenity brings.
-// Among those of one kind the one that names more counts.
+// Among those of one kind the one that names more counts. What was counted is decided by the numbers of now.
 func (t Table) For(skill, program, model string) Entry {
 	name, best, rank := Name(model), Entry{Level: Full}, -1
 	for _, all := range [][]Entry{t.own, shipped()} {
@@ -134,20 +170,19 @@ func (t Table) For(skill, program, model string) Entry {
 			}
 		}
 	}
+	if best.By != ByPerson && len(best.Counts) == len(Levels) {
+		best.Level = Decide(best.Counts, t.by.More)
+	}
 	return best
 }
 
 // Known says whether somebody has measured or decided it.
 func (e Entry) Known() bool { return e.By != "" }
 
-// lasts is how long a measurement of this installation counts. The makers change models under
-// the same name.
-const lasts = 90 * 24 * time.Hour
-
 // Old says that it was measured here so long ago that it should be measured again.
-func (e Entry) Old(now time.Time) bool {
+func (e Entry) Old(now time.Time, days int) bool {
 	day, err := time.Parse(time.DateOnly, e.On)
-	return e.By == Here && (err != nil || now.Sub(day) > lasts)
+	return e.By == Here && (err != nil || now.Sub(day) > time.Duration(days)*24*time.Hour)
 }
 
 // And is the sum of two rounds.
@@ -165,13 +200,13 @@ func (c Count) Points() float64 {
 }
 
 // Decide takes the lightest version that is about as good as the best one. A longer text has
-// to bring more than one fault, and more than chance does in a big measurement.
-func Decide(counts map[Level]Count) Level {
+// to bring more than one fault, and in a big measurement be better by more than so many of 100.
+func Decide(counts map[Level]Count, more int) Level {
 	best, most := -1.0, 1
 	for _, c := range counts {
 		best, most = max(best, c.Points()), max(most, c.Of)
 	}
-	room := max(1/float64(most), 0.05) + 1e-9
+	room := max(1/float64(most), float64(more)/100) + 1e-9
 	for _, l := range Levels {
 		if c, is := counts[l]; is && c.Points() >= best-room {
 			return l
@@ -191,16 +226,16 @@ func path(stateDir string) string { return filepath.Join(stateDir, "skill-fit.js
 func Load(stateDir string) (Table, error) {
 	b, err := os.ReadFile(path(stateDir))
 	if errors.Is(err, fs.ErrNotExist) {
-		return Table{}, nil
+		return Table{by: Usual}, nil
 	}
 	var own []Entry
 	if err == nil {
 		err = json.Unmarshal(b, &own)
 	}
 	if err != nil {
-		return Table{}, fmt.Errorf("%s: %w", path(stateDir), err)
+		return Table{by: Usual}, fmt.Errorf("%s: %w", path(stateDir), err)
 	}
-	return Table{own}, nil
+	return Table{own, Usual}, nil
 }
 
 // Put stores entries of a person or of this installation in place of the same ones from before.

@@ -15,8 +15,25 @@ import (
 // What holds in a project lies as a file in its repository too, where everybody can read it who reads the code. The page counts:
 // what somebody writes into the file changes nothing, and the next change on the page writes over it.
 
-// WhoFile is where who does what lies.
-const WhoFile = ".agenity/rules/who-does-what.md"
+// WhoFile is where who does what lies, and RolesFile where the roles are.
+const (
+	WhoFile   = ".agenity/rules/who-does-what.md"
+	RolesFile = ".agenity/rules/roles.md"
+)
+
+// copies are all files, each with what is in it and the first line of its commits.
+var copies = []struct {
+	path, said, back string
+	areas            []string // without a rule in one of them there is no file
+	text             func(f *Files, project string) string
+}{
+	{WhoFile, "docs: who does what", "docs: who does what is as shipped again", []string{WhoDoesWhat}, func(f *Files, project string) string {
+		return f.Book.Table(project, f.Crew(project), f.Roles())
+	}},
+	{RolesFile, "docs: the roles of the agents", "docs: the roles of the agents are as shipped again", []string{InRoles, InSkills}, func(f *Files, project string) string {
+		return f.Book.RolesText(project, f.Skills())
+	}},
+}
 
 const (
 	untilWritten = time.Minute      // several changes in a row are one commit
@@ -38,6 +55,7 @@ type Files struct {
 	Repo     func(project string) string // "" when it has none
 	Crew     func(project string) Crew   // the agents there
 	Roles    func() []Column             // all roles with their names
+	Skills   func() map[string]string    // all skills by their IDs, with their names
 	Set      func(ctx context.Context, repo, path string, content []byte, message string) error
 	Remove   func(ctx context.Context, repo, path, message string) error
 	Refused  func(error) string // the words for a person when asking again changes nothing, else ""
@@ -45,7 +63,7 @@ type Files struct {
 
 	mu   sync.Mutex
 	due  map[string]time.Time
-	is   map[string]File
+	is   map[string]File // by project and path
 	wake chan struct{}
 }
 
@@ -76,15 +94,15 @@ func (f *Files) soon(wait time.Duration, project string) {
 	}
 }
 
-// Of is how the file of a project stands.
-func (f *Files) Of(project string) File {
+// Of is how a file of a project stands.
+func (f *Files) Of(project, path string) File {
 	if f == nil {
-		return File{Path: WhoFile}
+		return File{Path: path}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	is := f.is[project]
-	is.Path = WhoFile
+	is := f.is[project+" "+path]
+	is.Path = path
 	_, is.Waits = f.due[project]
 	return is
 }
@@ -92,7 +110,7 @@ func (f *Files) Of(project string) File {
 // Run writes what is due, until ctx ends. What was changed in the last minute before Agenity ended is written now.
 func (f *Files) Run(ctx context.Context) {
 	for _, project := range f.Projects() {
-		if f.Book.set(project) {
+		if f.Book.set(project, WhoDoesWhat, InRoles, InSkills) {
 			f.soon(f.Wait, project)
 		}
 	}
@@ -128,39 +146,42 @@ func (f *Files) write(ctx context.Context, project string) {
 	if !slices.Contains(f.Projects(), project) {
 		return // it is gone, and its repository is not Agenity's any more
 	}
-	is, repo := File{At: time.Now()}, f.Repo(project)
-	if repo == "" {
-		is.Why = "This project has no repository at a Git server."
-	} else {
-		ctx, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		var err error
-		if f.Book.set(project) {
-			err = f.Set(ctx, repo, WhoFile, []byte(f.Book.Table(project, f.Crew(project), f.Roles())), "docs: who does what\n\nChanged on the page Rules of Agenity.\n")
+	repo := f.Repo(project)
+	for _, one := range copies {
+		is := File{At: time.Now()}
+		if repo == "" {
+			is.Why = "This project has no repository at a Git server."
 		} else {
-			err = f.Remove(ctx, repo, WhoFile, "docs: who does what is as shipped again\n\nSet back on the page Rules of Agenity.\n")
-		}
-		switch why := ""; {
-		case err == nil:
-		case errors.Is(err, context.Canceled):
-			return
-		default:
-			if why = f.Refused(err); why == "" {
-				why = "The Git server does not answer. Agenity tries it again."
-				f.soon(untilAgain, project)
+			within, cancel := context.WithTimeout(ctx, time.Minute)
+			var err error
+			if f.Book.set(project, one.areas...) {
+				err = f.Set(within, repo, one.path, []byte(one.text(f, project)), one.said+"\n\nChanged on the page Rules of Agenity.\n")
+			} else {
+				err = f.Remove(within, repo, one.path, one.back+"\n\nSet back on the page Rules of Agenity.\n")
 			}
-			is.At, is.Why = time.Time{}, why
-			fmt.Fprintf(os.Stderr, "[rules] the file of %q could not be written: %v\n", project, err)
+			cancel()
+			switch why := ""; {
+			case err == nil:
+			case errors.Is(err, context.Canceled):
+				return
+			default:
+				if why = f.Refused(err); why == "" {
+					why = "The Git server does not answer. Agenity tries it again."
+					f.soon(untilAgain, project)
+				}
+				is.At, is.Why = time.Time{}, why
+				fmt.Fprintf(os.Stderr, "[rules] %s of %q could not be written: %v\n", one.path, project, err)
+			}
 		}
+		f.mu.Lock()
+		f.is[project+" "+one.path] = is
+		f.mu.Unlock()
 	}
-	f.mu.Lock()
-	f.is[project] = is
-	f.mu.Unlock()
 }
 
-// set says whether something holds in a project that is not as shipped.
-func (b *Book) set(project string) bool {
-	return len(b.own(WhoDoesWhat, project))+len(b.own(WhoDoesWhat, "")) > 0
+// set says whether something of these kinds holds in a project that is not as shipped.
+func (b *Book) set(project string, areas ...string) bool {
+	return slices.ContainsFunc(areas, func(area string) bool { return len(b.own(area, project))+len(b.own(area, "")) > 0 })
 }
 
 // Says are the parts in words, as the page says them.
@@ -203,6 +224,24 @@ func (b *Book) Table(project string, crew Crew, all []Column) string {
 	}
 	if len(crew) > 0 && alone.Len() > 0 {
 		t.WriteString("\nSet for one agent, whatever its roles are:\n\n" + alone.String())
+	}
+	return t.String()
+}
+
+// RolesText are the roles of a project, to read.
+func (b *Book) RolesText(project string, skills map[string]string) string {
+	var t strings.Builder
+	t.WriteString("# The roles of the agents\n\nAgenity writes this file. The page Rules counts, under “Roles”: what is changed here changes nothing there.\n")
+	for _, one := range b.Library(project) {
+		t.WriteString("\n## " + one.Name + "\n\n" + one.Description + "\n")
+		var with []string
+		for _, id := range one.DefaultSkills {
+			with = append(with, cmp.Or(skills[id], id))
+		}
+		if len(with) > 0 {
+			t.WriteString("\nSkills: " + strings.Join(with, ", ") + "\n")
+		}
+		t.WriteString("\n" + strings.TrimSpace(one.PrimaryPrompt) + "\n")
 	}
 	return t.String()
 }

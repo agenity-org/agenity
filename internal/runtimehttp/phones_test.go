@@ -36,7 +36,7 @@ func TestAPhoneHasNoWayToWhatIsSecret(t *testing.T) {
 	for _, one := range []string{
 		"GET /api/v1/vault", "POST /api/v1/vault", "GET /api/v1/claude-accounts", "POST /api/v1/claude-logins", "GET /api/v1/setup", "PUT /api/v1/setup",
 		"GET /api/v1/sessions", "POST /api/v1/sessions", "DELETE /api/v1/sessions/lead", "GET /api/v1/sessions/lead/stream", "GET /api/v1/git-providers",
-		"GET /api/v1/phones", "POST /api/v1/phones", "DELETE /api/v1/phones/a", "POST /api/v1/jwt/mint", "PUT /api/v1/voice", "PUT /api/v1/roles/lead",
+		"GET /api/v1/phones", "POST /api/v1/phones", "DELETE /api/v1/phones/a", "POST /api/v1/jwt/mint", "PUT /api/v1/voice", "PUT /api/v1/rules/roles",
 		"POST /api/v1/teams", "DELETE /api/v1/teams/a", "POST /api/v1/teams/a/messages", "GET /api/v1/teams/a/canon", "GET /api-v08/v1/vault", "GET /", "GET /app/",
 		"GET /api/v1/kanban?repo=https://git.example.org/ada/app", "GET /api/v1/kanban/ticket?repo=https://git.example.org/ada/app&number=1", "POST /api/v1/kanban/move", "POST /api/v1/kanban/size", "POST /api/v1/kanban/epic", "POST /api/v1/kanban/epics", "POST /api/v1/kanban/tickets", "POST /api/v1/teams/shop/flow",
 		"POST /api/v1/teams/a/tickets/1", "PUT /api/v1/teams/a/tickets/1", "DELETE /api/v1/teams/a/tickets/1", "POST /api/v1/teams/a/tickets/1/pictures/x",

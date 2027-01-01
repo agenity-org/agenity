@@ -10,12 +10,11 @@
   import SetupPlaces from '../setup/SetupPlaces.svelte';
   import WsChecks from '../ws/WsChecks.svelte';
   import WsClusters from '../ws/WsClusters.svelte';
-  import WsSkills from '../ws/WsSkills.svelte';
   import WsTeamText from '../ws/WsTeamText.svelte';
   import About from './About.svelte';
   import Agents from './Agents.svelte';
   let { tab = 'all', id = '' } = $props();
-  const t = w.places, TABS = ['all', 'agents', 'skills', 'rules', 'about'].map((id) => ({ id, label: t.tabs[id], href: to('places', id) }));
+  const t = w.places, TABS = ['all', 'agents', 'rules', 'about'].map((id) => ({ id, label: t.tabs[id], href: to('places', id) }));
   aboutOne(() => tab === 'rules');
   let parts = $state({});
   // What a link leads to comes into sight, also when what stands above it is still on its way and pushes it down.
@@ -32,7 +31,6 @@
 
 <Page title={t.title} tabs={TABS} {tab} data-testid="places">
   {#if tab === 'agents'}<Agents />
-  {:else if tab === 'skills'}<Set><WsSkills /></Set>
   {:else if tab === 'rules'}<Set>{#key now.now}<WsTeamText name={now.now} />{/key}</Set>
   {:else if tab === 'about'}<About />
   {:else}

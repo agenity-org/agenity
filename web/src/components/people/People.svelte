@@ -1,6 +1,6 @@
 <!--
-  People: who is in the chosen project and what they may do there, who can use this Agenity at all, and which roles its agents have. With no project
-  chosen each one stands there with who is in it. The person's own name and devices stand under their picture.
+  People: who is in the chosen project and what they may do there, and who can use this Agenity at all. With no project chosen each one stands
+  there with who is in it. The person's own name and devices stand under their picture.
 -->
 <script>
   import Button from '../../parts/Button.svelte';
@@ -16,18 +16,15 @@
   import Faces from '../project/Faces.svelte';
   import InProject from '../project/People.svelte';
   import WsPeople from '../ws/WsPeople.svelte';
-  import WsRoles from '../ws/WsRoles.svelte';
   import Set from '../settings/Set.svelte';
-  let { tab = 'people' } = $props();
-  const t = w.people.page, TABS = ['people', 'roles'].map((id) => ({ id, label: t.tabs[id], href: to('people', id) }));
+  const t = w.people.page;
   // Of one project this page tells who is in it, of several it leads there. Where one person uses Agenity nobody is told apart.
   const all = $derived(project.all.filter((name) => live.rights?.[name])), one = $derived(all.includes(here.project) ? here.project : (all.length === 1 ? all[0] : ''));
 </script>
 
-<Page title={t.title} tabs={TABS} tab={tab === 'roles' ? 'roles' : 'people'} data-testid="people-page">
+<Page title={t.title} data-testid="people-page">
   <Set>
-    {#if tab === 'roles'}<WsRoles />
-    {:else if tellsApart()}
+    {#if tellsApart()}
       {#if several() && one && live.rights?.[one]}{#key one}<InProject team={one} />{/key}
       {:else if several() && all.length}
         <section aria-labelledby="in-projects" data-testid="in-projects">

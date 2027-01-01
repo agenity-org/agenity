@@ -18,7 +18,7 @@ func TestWhatAgenityBringsFollowsFromWhatWasCounted(t *testing.T) {
 			}
 			continue
 		}
-		if got := Decide(e.Counts); got != e.Level || len(e.Counts) != len(Levels) {
+		if got := Decide(e.Counts, Usual.More); got != e.Level || len(e.Counts) != len(Levels) {
 			t.Errorf("%v: the counts say %s, the table %s", e.Models, got, e.Level)
 		}
 	}
@@ -37,7 +37,7 @@ func TestDecide(t *testing.T) {
 		{Count{}, Count{}, c(1, 0), Full},
 		{c(8, 1).And(c(8, 1)), c(8, 0).And(c(9, 0)), c(9, 0).And(c(9, 1)), Light}, // two rounds see more
 	} {
-		if got := Decide(map[Level]Count{None: one.none, Light: one.light, Full: one.full}); got != one.want {
+		if got := Decide(map[Level]Count{None: one.none, Light: one.light, Full: one.full}, Usual.More); got != one.want {
 			t.Errorf("%+v: %s", one, got)
 		}
 	}
@@ -93,12 +93,35 @@ func TestTheWordOfAPersonCountsMost(t *testing.T) {
 func TestAMeasurementGetsOld(t *testing.T) {
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	for day, want := range map[string]bool{"2026-05-01": false, "2026-02-01": true, "": true} {
-		if (Entry{By: Here, On: day}).Old(now) != want {
+		if (Entry{By: Here, On: day}).Old(now, Usual.Days) != want {
 			t.Errorf("measured on %q: old is not %v", day, want)
 		}
 	}
-	if (Entry{By: ByPerson, On: "2020-01-01"}).Old(now) {
+	if (Entry{By: ByPerson, On: "2020-01-01"}).Old(now, Usual.Days) {
 		t.Error("the word of a person got old")
+	}
+}
+
+// A number that a person changes moves a skill at once, from what was counted. What a person chose stays.
+func TestTheNumbersMoveASkill(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	c := func(found int) Count { return Count{Found: found, Of: 18, Tried: 24} }
+	counted := Entry{Skill: "tdd", Models: []string{"m"}, Level: Light, On: "2026-05-01", By: Here, Counts: map[Level]Count{None: c(16), Light: c(18), Full: c(18)}}
+	chosen := Entry{Skill: "debugging", Models: []string{"m"}, Level: Light, On: "2020-01-01", By: ByPerson}
+	for _, one := range []struct {
+		by                   Numbers
+		tdd, debugging, none State
+		level                Level
+	}{
+		{Usual, InUse, InUse, Tried, Light},
+		{Numbers{More: 20, Days: 90}, Rests, InUse, Tried, None},
+		{Numbers{More: 5, Days: 7}, Tried, InUse, Tried, Light},
+	} {
+		table := Table{own: []Entry{counted, chosen}}.Under(one.by)
+		is := func(skill string) State { return table.State(table.For(skill, "p", "m"), now) }
+		if level := table.For("tdd", "p", "m").Level; is("tdd") != one.tdd || is("debugging") != one.debugging || is("release") != one.none || level != one.level {
+			t.Errorf("with %+v: tdd %s and %s, debugging %s, release %s", one.by, is("tdd"), level, is("debugging"), is("release"))
+		}
 	}
 }
 
