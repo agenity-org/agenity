@@ -21,9 +21,10 @@ import { loose, looseSays } from './stand-in/loose';
 import { reader, readerSays } from './stand-in/reader';
 import { rules, rulesSays } from './stand-in/rules';
 import { connectors, connectorsSays } from './stand-in/connectors';
+import { signIn, signInSays } from './stand-in/sign-in';
 import { users, usersSays } from './stand-in/users';
 
-const PARTS = [inboxSays, planSays, epicsSays, artifactsSays, historySays, rulesSays, rolesSays, limitsSays, textsSays, keysSays, looseSays, connectorsSays, usersSays, readerSays];
+const PARTS = [inboxSays, planSays, epicsSays, artifactsSays, historySays, rulesSays, rolesSays, limitsSays, textsSays, keysSays, looseSays, connectorsSays, signInSays, usersSays, readerSays];
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES: Record<string, string> = {
@@ -60,7 +61,7 @@ export const inCluster = ({ name, away }: { name: string; away?: string }) => (a
 export async function standIn() {
   const s = {
     url: '',
-    of: { inbox: inbox(), plan: plan(), epics: epics(), artifacts: artifacts(), history: history(), rules: rules(), roles: roles(), limits: limits(), texts: texts(), keys: keys(), loose: loose(), connectors: connectors(), users: users(), reader: reader() }, // the state of the parts, each in stand-in/<part>.ts
+    of: { inbox: inbox(), plan: plan(), epics: epics(), artifacts: artifacts(), history: history(), rules: rules(), roles: roles(), limits: limits(), texts: texts(), keys: keys(), loose: loose(), connectors: connectors(), signIn: signIn(), users: users(), reader: reader() }, // the state of the parts, each in stand-in/<part>.ts
     stars: null as string[] | null, // the projects that this person keeps at the top; null: never chosen
     starsNo: '', // why they cannot be kept
     calls: [] as string[], // "METHOD /path" of every call to the API
@@ -103,6 +104,7 @@ export async function standIn() {
     providers: [{ id: 'github-1', kind: 'github', repo_url: 'https://github.com', display_name: 'example', registered_at: '2026-01-01T00:00:00Z' }] as any[],
     // What the setup says. An installation has all that a lead needs, unless it is a new one.
     isNew: false,
+    waits: '', // why the person begins nothing here yet
     chosen: { places: ['here'] as string[], git_account: '', finished: false },
     builtin: true, // it has a Git server of its own
     builtinTrouble: undefined as string | undefined, // why that one does not run
@@ -294,7 +296,7 @@ export async function standIn() {
     const places = [...REGISTER.places, ...s.ownPlaces].map((p: any) => ({ id: p.id, name: p.name, about: p.about, trust: p.trust, usd_per_hour: p.usd_per_hour, ready: p.ready, chosen: p.ready && s.chosen.places.includes(p.id), installation: s.ownPlaces.includes(p) || undefined }));
     const missing = s.isNew ? [['subscriptions', subscriptions], ['git', accounts], ['places', places.filter((p) => p.chosen)]].filter(([, has]) => !has.length).map(([step]) => step) : [];
     return {
-      done: !missing.length, finished: s.chosen.finished, missing,
+      waits: s.waits || undefined, done: !missing.length, finished: s.chosen.finished, missing,
       subscriptions: { done: !missing.includes('subscriptions'), accounts: subscriptions },
       git: { ...(s.beside ? { beside: true } : {}), done: !missing.includes('git'), accounts, servers: s.gitServers, default: (accounts.find((a) => a.id === s.chosen.git_account) ?? accounts.find((a) => a.id !== 'embedded') ?? accounts[0])?.id ?? '' },
       places: { done: !missing.includes('places'), all: places, ...(s.asksThere.length ? { sign_ins: s.asksThere } : {}), ...(s.moves ? { moves: s.moves } : {}) },
@@ -901,7 +903,8 @@ export async function standIn() {
     s.calls.push(req.method + ' ' + path);
     s.referers.push(req.headers.referer || '');
     if (s.instead && s.instead(res) !== false) return;
-    if (s.auth === 'local' && path !== '/healthz' && token !== s.token) {
+    const anybody = ['/healthz', '/api/v1/sign-in', '/api/v1/sign-in/begin', '/api/v1/sign-in/session'].includes(path); // as the daemon has it: nobody is in yet
+    if (s.auth === 'local' && !anybody && token !== s.token) {
       res.writeHead(401, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ error: (token ? 'invalid' : 'missing') + ' Bearer token' }));
     }

@@ -162,7 +162,7 @@ gives:
       speaks: {image: "registry.lake.example/mouth:1", args: [a], env: {B: c}, path: /v1, fetches_mib: 1, memory_mib: 1, cores: 1, card_memory_mib: 1, ready: /health}
   - {kind: place, id: lake-place, name: Lake place, by: adapter, account: account, trust: own, for: [agents, programs], usd_per_hour: 0.35, internet: true, levels: [encrypted-memory], image: registry.lake.example/agent, get_key: "https://keys.lake.example/place"}
   - {kind: code, id: lake-code, name: Lake, form: gitea, address: "https://git.lake.example", client_id: made-up-client}
-  - {kind: sign-in, id: lake-door, name: Lake door, address: "https://door.lake.example", client_id: made-up-door, people: {form: scim, address: "https://people.lake.example/scim", account: account}}
+  - {kind: sign-in, id: lake-door, name: Lake door, address: "https://door.lake.example", client_id: made-up-door, scopes: [groups], with: {prompt: consent, access_type: offline}, world: true, people: {push: true, form: scim, address: "https://people.lake.example/scim", account: account, adds: true, id: lake_id, page: "https://admin.lake.example/users", hint: Send the lake_id too.}}
   - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.done]}
 `
 

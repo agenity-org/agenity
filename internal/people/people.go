@@ -87,30 +87,49 @@ type Person struct {
 	Until   time.Time `json:"until,omitzero"`
 	// Awaited says that somebody has noted them, and that they have not come in yet, see Prepare.
 	Awaited bool `json:"awaited,omitempty"`
+	// Open says that they are here only because a sign-in service knows them: everybody of it may come in, or it has sent them. Nobody
+	// here has added them or given them a link, see ByOpenDoor.
+	Open bool `json:"open,omitempty"`
 	// Checked is when their sign-in at the company was checked last. A phone renews Seen, and never this.
 	Checked     time.Time `json:"checked,omitzero"`
 	MailChecked bool      `json:"mail_checked,omitempty"` // the issuer says that the address is theirs
 	MailAt      time.Time `json:"mail_at,omitzero"`       // when it has said that last
+	// Sent is what the sign-in service has said of them by itself, see sent.go, and Called the ID that they have there when they sign in.
+	// Off is since when they are not active there, or not there at all when Sent is gone. That holds beside what somebody here has decided.
+	Sent   *Sent     `json:"sent,omitempty"`
+	Called string    `json:"called,omitempty"`
+	Off    time.Time `json:"off,omitzero"`
 
 	noted, checked time.Time // Seen and Checked in the file
 }
 
-// outAt says whether they may not come in at a time. A block whose end has come is none any more, whether that was noted or not.
-func (o *Person) outAt(at time.Time) bool {
+// outAt says whether they may not come in at a time.
+func (o *Person) outAt(at time.Time) bool { return !o.Off.IsZero() || o.outHere(at) }
+
+// outHere says whether that is so because somebody here has decided it. A block whose end has come is none any more, whether that was noted
+// or not.
+func (o *Person) outHere(at time.Time) bool {
 	return !o.Out.IsZero() && (!o.Blocked || o.Until.IsZero() || at.Before(o.Until))
 }
 
-// asNow is a copy without a block that is over.
+// asNow is a copy without a block that is over. Who is off at the service is as one who is blocked, and who is not there any more as one who
+// was taken out.
 func (o *Person) asNow() Person {
 	is := *o
-	if !is.outAt(time.Now()) {
+	if !is.outHere(time.Now()) {
 		is.Out, is.Blocked, is.Until = time.Time{}, false, time.Time{}
+	}
+	if !is.Off.IsZero() && !is.Awaited && (is.Sent == nil || is.Out.IsZero() || is.Blocked) {
+		is.Out, is.Blocked, is.Until = is.Off, is.Sent != nil, time.Time{}
 	}
 	return is
 }
 
 // whyOut is what somebody hears who may not come in.
 func (o *Person) whyOut() error {
+	if !o.Off.IsZero() {
+		return &off{}
+	}
 	if !o.Blocked {
 		return ErrOut
 	}
@@ -135,6 +154,7 @@ type SignIn struct {
 	Name, Mail      string
 	MailIsTheirs    bool      // the issuer has checked that
 	Made            time.Time // when the issuer has said all this, now without it
+	Called          string    // the ID that they have in what the service sends by itself, "" where that is Subject
 }
 
 // Visit is a person who asks for something, and until when that holds.
@@ -179,6 +199,9 @@ type session struct {
 	By     string    `json:"by,omitempty"`
 	Read   time.Time `json:"read,omitzero"` // until when the person has read in this one which others came in
 
+	// Goes is there when it is one of the sign-in service, see service.go.
+	Goes *Goes `json:"goes,omitempty"`
+
 	noted time.Time
 	over  context.Context
 	end   context.CancelFunc
@@ -199,6 +222,7 @@ type kept struct {
 
 	People   []*Person                    `json:"people"`
 	Sessions []*session                   `json:"sessions,omitempty"`
+	Serviced []*session                   `json:"serviced,omitempty"` // only in the file, see MarshalJSON
 	Links    []*link                      `json:"links,omitempty"`
 	Owns     map[string]map[string]string `json:"owns,omitempty"` // what → which one → whose
 }
@@ -217,6 +241,10 @@ type People struct {
 	hears  func(Change)
 	clock  *time.Timer // for the next block that ends by itself
 	back   func(people []string)
+
+	uses    *string // the issuer of the sign-in service that is connected, "" for none, nil where a gate signs people in
+	forgets func(key string)
+	unsaved bool // somebody is out because the service has said so, and that could not be written down yet
 }
 
 // unused is after how long a browser that did not come has to come in anew.
@@ -229,9 +257,11 @@ type firstBefore struct {
 	Until  time.Time `json:"until"`
 }
 
-// Change is that somebody else is the first person now, or with a text alone, that somebody has come who could be meant to be it.
+// Change is that somebody else is the first person now, or with a text alone, that somebody has come who could be meant to be it. With
+// Now it is that somebody was here twice, and has that ID from now on.
 type Change struct {
 	Was  string // the ID that they had until now, "" when they had none or when nobody is it at the moment
+	Now  string
 	Left string // the ID under which whoever was it until now goes on, "" when nobody was it
 	Text string
 }
@@ -566,8 +596,12 @@ func (p *People) invite(whom, by string, can func(one *Person) bool) (code strin
 	l = Link{ID: newID(), For: whom, By: by, Until: time.Now().Add(p.Limits.Long("", limits.LinkLasts)).UTC()}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !can(p.byIDLocked(whom)) {
+	one := p.byIDLocked(whom)
+	if !can(one) {
 		return "", Link{}, ErrNobody
+	}
+	if one != nil && one.ID != p.kept.First && p.signsInLocked(one) {
+		return "", Link{}, ErrService
 	}
 	p.tidyLocked()
 	if len(p.kept.Links) >= mostLinks {
@@ -677,16 +711,22 @@ func (p *People) ComeIn(code, name, what string) (token, person string, err erro
 func (p *People) tidyLocked() {
 	now := time.Now()
 	p.kept.Links = slices.DeleteFunc(slices.Clone(p.kept.Links), func(l *link) bool { return !now.Before(l.Until) })
-	p.kept.Sessions = slices.DeleteFunc(slices.Clone(p.kept.Sessions), func(s *session) bool { return now.Sub(s.Seen) > p.unused() })
+	p.kept.Sessions = slices.DeleteFunc(slices.Clone(p.kept.Sessions), func(s *session) bool {
+		if now.Sub(s.Seen) <= p.unused() && (s.Goes == nil || s.Goes.Key != "" || now.Before(s.Goes.Until)) {
+			return false
+		}
+		p.forgetsLocked(s)
+		return true
+	})
 }
 
-// BySession is who has a session.
+// BySession is who has a session. One of the sign-in service counts until the time that the service has said, see GoesOn.
 func (p *People) BySession(token string) (Visit, bool) {
 	sum, now := sumOf(token), time.Now().UTC()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, s := range p.kept.Sessions {
-		if s.Sum != sum || now.Sub(s.Seen) > p.unused() {
+		if s.Sum != sum || now.Sub(s.Seen) > p.unused() || s.Goes != nil && !now.Before(s.Goes.Until) {
 			continue
 		}
 		one := p.byIDLocked(s.Person)
@@ -702,6 +742,10 @@ func (p *People) BySession(token string) (Visit, bool) {
 		p.seenLocked(one, now)
 		if s.over == nil {
 			s.over, s.end = context.WithCancel(p.visitLocked(one.ID).over)
+			if s.Goes != nil {
+				id := s.ID
+				time.AfterFunc(s.Goes.Until.Sub(now), func() { p.lapses(id) })
+			}
 		}
 		return Visit{Person: one.ID, Session: s.ID, Over: s.over}, true
 	}
@@ -800,6 +844,12 @@ func (p *People) EndsBrowser(person, id string) error {
 }
 
 func (p *People) endLocked(which func(*session) bool) error {
+	p.dropsLocked(which)
+	return p.saveLocked()
+}
+
+func (p *People) dropsLocked(which func(*session) bool) {
+	var whose []string
 	p.kept.Sessions = slices.DeleteFunc(slices.Clone(p.kept.Sessions), func(s *session) bool {
 		if !which(s) {
 			return false
@@ -807,9 +857,15 @@ func (p *People) endLocked(which func(*session) bool) error {
 		if s.end != nil {
 			s.end()
 		}
+		p.forgetsLocked(s)
+		whose = append(whose, s.Person)
 		return true
 	})
-	return p.saveLocked()
+	for _, id := range whose {
+		if one := p.byIDLocked(id); one != nil {
+			p.endsWithoutWayLocked(one)
+		}
+	}
 }
 
 // ─── the way in of a company ─────────────────────────────────────
@@ -831,7 +887,7 @@ func (p *People) bySignIn(is SignIn, nothingBefore bool) (Visit, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	first := p.byIDLocked(p.kept.First)
-	at := slices.IndexFunc(p.kept.People, func(o *Person) bool { return o.Issuer == is.Issuer && o.Subject == is.Subject })
+	at := p.atLocked(is)
 	one := &Person{ID: newID(), Since: now, Issuer: is.Issuer, Subject: is.Subject}
 	if at >= 0 {
 		one = p.kept.People[at]
@@ -839,16 +895,7 @@ func (p *People) bySignIn(is SignIn, nothingBefore bool) (Visit, error) {
 	if one.outAt(now) {
 		return Visit{}, one.whyOut()
 	}
-	name, mail := clean(is.Name), strings.TrimSpace(is.Mail)
-	if is.Made.IsZero() || is.Made.After(now) {
-		is.Made = now
-	}
-	one.Checked = now
-	changed := false
-	if !is.Made.Before(one.MailAt) { // a page that was open before still brings what was so then
-		changed = one.Name != name || one.Mail != mail || one.MailChecked != is.MailIsTheirs
-		one.Name, one.Mail, one.MailChecked, one.MailAt = name, mail, is.MailIsTheirs, is.Made
-	}
+	changed := one.hears(is, now)
 	named := first.Subject == "" && p.isNamed(one)
 	if at >= 0 && !named {
 		if changed || now.Sub(one.checked) > noted {
@@ -944,10 +991,11 @@ func (p *People) TakeOut(id string) error {
 	if err != nil {
 		return err
 	}
-	if one.Awaited { // nobody has ever heard of them
+	if one.Awaited && one.Issuer == "" && !one.sentBy(p.usesNow()) { // nobody has ever heard of them. Whom a service has sent would come again
 		p.kept.People = slices.DeleteFunc(slices.Clone(p.kept.People), func(o *Person) bool { return o == one })
 	}
-	one.Out, one.Blocked, one.Until = time.Now().UTC(), false, time.Time{}
+	one.outAsNow()
+	one.Out, one.Blocked, one.Until, one.Awaited = time.Now().UTC(), false, time.Time{}, false
 	p.goesLocked(one.ID)
 	p.clockLocked()
 	return p.endLocked(func(s *session) bool { return s.Person == one.ID })
@@ -968,9 +1016,10 @@ func (p *People) Block(id string, until time.Time) error {
 	case !until.IsZero() && !now.Before(until):
 		return ErrBefore
 	}
-	if !one.Blocked || !one.outAt(now) {
+	if !one.Blocked || !one.outHere(now) {
 		one.Out = now
 	}
+	one.outAsNow()
 	one.Blocked, one.Until = true, until.UTC() // the zero time stays one
 	p.goesLocked(one.ID)
 	for _, s := range p.kept.Sessions {
@@ -986,7 +1035,9 @@ func (p *People) Block(id string, until time.Time) error {
 func (p *People) canGoLocked(id string) (*Person, error) {
 	one := p.byIDLocked(id)
 	switch {
-	case one == nil || !one.Blocked && !one.Awaited && !one.Out.IsZero():
+	case one == nil:
+		return nil, ErrNobody
+	case !one.Awaited && !one.asNow().Blocked && !one.asNow().Out.IsZero():
 		return nil, ErrNobody
 	case one.ID == p.kept.First:
 		return nil, ErrFirst
@@ -997,6 +1048,11 @@ func (p *People) canGoLocked(id string) (*Person, error) {
 // goesLocked ends what somebody has open, and the links for them and by them: whoever has made one can still know it.
 func (p *People) goesLocked(id string) {
 	p.kept.Links = slices.DeleteFunc(slices.Clone(p.kept.Links), func(l *link) bool { return l.For == id || l.By == id })
+	p.visitEndsLocked(id)
+}
+
+// visitEndsLocked ends what somebody has open without a session: by a phone, or behind a gate.
+func (p *People) visitEndsLocked(id string) {
 	if v, is := p.visits[id]; is {
 		v.end()
 		delete(p.visits, id)
@@ -1011,8 +1067,19 @@ func (p *People) LetBack(id string) error {
 	if one == nil || one.Awaited || !one.outAt(time.Now()) {
 		return ErrNobody
 	}
+	sent := one.sentBy(p.usesNow())
+	if sent && !one.Off.IsZero() {
+		return ErrOff
+	}
 	before := *one
-	one.Out, one.Blocked, one.Until = time.Time{}, false, time.Time{}
+	one.Out, one.Blocked, one.Until, one.Off = time.Time{}, false, time.Time{}, time.Time{}
+	if one.neverCame() {
+		one.Out, one.Awaited = before.Out, true
+		if one.Sent != nil { // from now on they are who the service says
+			one.Name, one.Mail = "", ""
+			one.fills()
+		}
+	}
 	if err := p.saveLocked(); err != nil {
 		*one = before
 		return err
@@ -1050,13 +1117,16 @@ func (p *People) clockLocked() {
 func (p *People) blocksEnd() {
 	p.mu.Lock()
 	var who []string
+	over := false
 	for _, one := range p.kept.People {
-		if one.Blocked && !one.outAt(time.Now()) {
-			*one = one.asNow()
-			who = append(who, one.ID)
+		if one.Blocked && !one.outHere(time.Now()) {
+			one.Out, one.Blocked, one.Until, over = time.Time{}, false, time.Time{}, true
+			if one.Off.IsZero() {
+				who = append(who, one.ID)
+			}
 		}
 	}
-	if len(who) > 0 {
+	if over {
 		_ = p.saveLocked() // it is over in any case, also after a restart
 	}
 	p.clockLocked()

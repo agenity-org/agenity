@@ -6,7 +6,7 @@ import { askOnto, canContinue } from '../lib/continue.svelte.js';
 import { go, here, open, plain, to } from '../lib/here.svelte.js';
 import { ITSELF, askModel, isItself, seenItself } from '../lib/itself.svelte.js';
 import { callAgent, doing, done, keyboardTo, lifecycle, question } from '../lib/lifecycle.js';
-import { hasSession, live, refresh, signOut } from '../lib/live.svelte.js';
+import { live, needsNewLink, refresh, signOut } from '../lib/live.svelte.js';
 import { isPast } from '../lib/moment.svelte.js';
 import { choose as chooseProject } from '../lib/project.svelte.js';
 import { flash } from '../lib/says.svelte.js';
@@ -58,7 +58,7 @@ export function ticketLink({ number, title = '' }, team, agent = '') {
 export function leave() {
   const out = async () => { asking = null; go(to('home'), { replace: true }); const no = await signOut(); if (no) flash(no); };
   const { loses, ...asks } = w.people.leaves, waits = notArrived();
-  if (hasSession() || waits) asking = { ...asks, text: [waits && loses(waits), hasSession() && asks.text].filter(Boolean).join(' '), onyes: out }; else out();
+  if (needsNewLink() || waits) asking = { ...asks, text: [waits && loses(waits), needsNewLink() && asks.text].filter(Boolean).join(' '), onyes: out }; else out();
 }
 
 export function agentSettings(name) {

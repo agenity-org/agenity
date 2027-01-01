@@ -11,6 +11,8 @@ import { forgetKept } from './kept.svelte.js';
 import { LASTS, askBy, failed, line, onBack } from './line.svelte.js';
 import { setItself } from './itself.svelte.js';
 import { clearLink, forgetPeople, linkHere, loadPeople, people, tellsApart } from './people.svelte.js';
+import { flash } from './says.svelte.js';
+import { cameBack, takesSession, tellsBack } from './service.js';
 import { setupChanged } from './setup.js';
 import { theseAreHere } from './work.svelte.js';
 import { doubted, goesOnNow, goOut, renamedTo, throwAllAway } from './written.svelte.js';
@@ -31,6 +33,7 @@ let takesToken = $state(null);
 let waits = $state(''); // why the page has not begun yet
 let needLogin = $state(false), loginError = $state('');
 let comesIn = $state.raw(null); // the link that lets somebody in, with which the page was opened
+let tried = $state(false); // somebody has tried a sign-in service in this tab
 let closed = $state.raw(null); // { why, out }: the daemon itself does not let this person in
 let refused = $state(''); // what to do when a gate in front refuses, in the middle
 let gate = $state(''); // whom a gate in front lets in, as oauth2-proxy says it with each answer (GAP-Auth); '' where there is none
@@ -55,7 +58,7 @@ export const live = {
   get rights() { return rights; }, get elsewhere() { return elsewhere; },
   get memoryLow() { return memoryLow; }, get asksThere() { return asksThere; }, get version() { return version; },
   get takesToken() { return takesToken; }, get waits() { return waits; }, get needLogin() { return needLogin; }, get loginError() { return loginError; },
-  get comesIn() { return comesIn; }, get closed() { return closed; }, get gate() { return gate; }, get left() { return left; },
+  get comesIn() { return comesIn; }, get tried() { return tried; }, get closed() { return closed; }, get gate() { return gate; }, get left() { return left; },
   get refused() { return refused; }, get rebuilds() { return rebuilds; }, get silent() { return silent; },
   /** While it does not answer: when it answered last. */
   get since() { return line.cut ? line.at : since; },
@@ -272,8 +275,10 @@ export async function signIn(t) {
   startLiveLoop();
   return true;
 }
-/** Who came in with a link has a session, which ends when they sign out. They need another link to come back. */
+/** Who came in with a link or by a sign-in service has a session, which ends when they sign out. */
 export const hasSession = () => people().how === 'link' && !people().token;
+/** They need another link to come back. Whoever signs in with the service needs none. */
+export const needsNewLink = () => hasSession() && !people().me?.there;
 /** Signs out. Where a gate lets people in, its session ends: that of the place where they signed in does not, and the page says so. Returns why it did not work. */
 export async function signOut() {
   if (gate) {
@@ -299,6 +304,16 @@ export function cameIn(token) {
   location.reload();
   return '';
 }
+/** What a sign-in service has sent the browser back with, by the word of the daemon. Returns what is wrong, '' when nothing is. */
+async function comesFromService(word) {
+  const { back } = w.signin;
+  if (word === 'tried') { tried = true; tellsBack(); return ''; }
+  if (word !== 'came' && word !== 'joined') return back[word] ?? back.failed;
+  let token;
+  try { token = await takesSession(); } catch (why) { return why.message; }
+  keepToken(token);
+  return getToken() === token ? '' : w.works.page.keepsNothing;
+}
 /** The link is not used. */
 export function stays() { clearLink(); location.reload(); }
 const onHash = () => { if (linkHere()) location.reload(); }; // a link that is opened where the page is already
@@ -323,6 +338,8 @@ export function startLive(begins) {
       again = setTimeout(ask, 2500);
       return;
     }
+    const word = cameBack();
+    if (asks && word) wrong = await comesFromService(word);
     if (left) return;
     // Where none is taken none is kept, also not an old one: what is stored goes into the
     // addresses of the streams and terminals.
@@ -334,9 +351,10 @@ export function startLive(begins) {
     begins();
     window.addEventListener('hashchange', onHash);
     comesIn = linkHere();
-    if (comesIn) return;
-    if (signedIn()) startLiveLoop();
-    else { needLogin = true; loginError = wrong; }
+    if (comesIn || tried) return;
+    if (!signedIn()) { needLogin = true; loginError = wrong; return; }
+    startLiveLoop();
+    if (wrong && word) flash(wrong);
   }
   ask();
   return () => { left = true; clearTimeout(again); window.removeEventListener('hashchange', onHash); stopLiveLoop(); };

@@ -130,14 +130,16 @@ type seenPerson struct {
 	First bool   `json:"first"`
 	Me    bool   `json:"me"`
 	Out   bool   `json:"out"`
+	There bool   `json:"there,omitempty"` // they sign in with the connected service, which also says their name
 }
 
 func (s *Server) seen(is visitor, one people.Person) seenPerson {
-	one.Issuer, one.Subject, one.Checked, one.MailChecked, one.MailAt = "", "", time.Time{}, false, time.Time{} // it says nothing to a person
-	return seenPerson{Person: one, Shown: s.People.NameOf(one.ID), First: one.ID == s.People.First(), Me: one.ID == is.Person, Out: !one.Out.IsZero()}
+	one.Issuer, one.Subject, one.Checked, one.MailChecked, one.MailAt, one.Sent, one.Called = "", "", time.Time{}, false, time.Time{}, nil, "" // it says nothing to a person
+	return seenPerson{Person: one, There: s.People.SignsIn(one.ID), Shown: s.People.NameOf(one.ID), First: one.ID == s.People.First(), Me: one.ID == is.Person, Out: !one.Out.IsZero()}
 }
 
-// peopleList also says how somebody signs in here: "alone" when Agenity asks nobody, "link" and "company".
+// peopleList also says how somebody signs in here: "alone" when Agenity asks nobody, "link" and "company". service is the name of
+// the sign-in service that is connected beside the links.
 func (s *Server) peopleList(w http.ResponseWriter, r *http.Request) error {
 	is, all := askedBy(r.Context()), []seenPerson{}
 	me, _ := s.People.Get(is.Person)
@@ -157,7 +159,7 @@ func (s *Server) peopleList(w http.ResponseWriter, r *http.Request) error {
 			links = append(links, seenLink{l.ID, l.For, l.Until, s.byLink(l, func() error { return nil }) != nil})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	answers := map[string]any{
 		"how": how, "me": s.seen(is, me), "people": all, "links": links, "address": s.PublicURL,
 		"found": s.People.Found(is.Person), // see people.People.Found
 		"token": is.Session == "" && how == "link",
@@ -165,7 +167,13 @@ func (s *Server) peopleList(w http.ResponseWriter, r *http.Request) error {
 		"lets_in": how == "link" && (is.first || s.rightHere(r.Context()).Has(rights.ChangeUsers)),
 		// Where they are signed in themselves. A company knows that better, and a link lets nobody in there.
 		"browsers": s.browsers(is, how),
-	})
+	}
+	if k, err := s.signs(); err == nil {
+		if now, connected := k.Now(); connected {
+			answers["service"] = now.Name
+		}
+	}
+	writeJSON(w, http.StatusOK, answers)
 	return nil
 }
 

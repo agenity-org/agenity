@@ -24,6 +24,7 @@ type seenGroup struct {
 	Members []seenMember `json:"members,omitempty"`
 	Count   int          `json:"count"`
 	Mine    bool         `json:"mine,omitempty"` // whoever asks is in it
+	Away    bool         `json:"away,omitempty"` // the sign-in service that has named it is not connected now
 }
 
 type seenMember struct {
@@ -32,7 +33,7 @@ type seenMember struct {
 }
 
 func (s *Server) seenGroup(ctx context.Context, one rights.Group, whole bool) seenGroup {
-	is := seenGroup{Group: one, Count: len(one.Members)}
+	is := seenGroup{Group: one, Count: len(one.Members), Away: one.Source == rights.GroupSignIn && one.Issuer != s.rt.Rights().From()}
 	if one.By != rights.Nobody {
 		is.By = s.nameOf(one.By)
 	}
@@ -58,12 +59,13 @@ func (s *Server) seenGroups(ctx context.Context, grants []seenGrant) []seenGroup
 	return all
 }
 
-// inGroups takes over in which groups the checked sign-in of a person says they are.
-func (s *Server) inGroups(v people.Visit, is *auth.Identity) {
+// inGroups takes over in which groups the checked sign-in of a person says they are. from is the connected service that has said it, "" for
+// a gate in front.
+func (s *Server) inGroups(v people.Visit, from string, is *auth.Identity) {
 	if s.rt == nil || s.rt.Rights() == nil {
 		return
 	}
-	changed, err := s.rt.Rights().SignedIn(s.whoIs(v.Person, time.Time{}), is.Groups, is.Made)
+	changed, err := s.rt.Rights().SignedIn(s.whoIs(v.Person, time.Time{}), from, is.Groups, is.Made)
 	if err != nil { // it holds, and the next sign-in says it again
 		fmt.Fprintf(os.Stderr, "[rights] in which groups somebody is cannot be written down: %v\n", err)
 	}

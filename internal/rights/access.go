@@ -166,7 +166,7 @@ func readAccess(all persistence.Access) (access, error) {
 		if one.Source != GroupHere && one.Source != GroupSignIn {
 			return g, later("the kind of a group", one.Source)
 		}
-		g.groups[one.ID] = Group{ID: one.ID, Name: one.Name, Source: one.Source, By: one.By, Since: one.Since}
+		g.groups[one.ID] = Group{ID: one.ID, Name: one.Name, Source: one.Source, Issuer: one.Issuer, Sent: one.Sent, By: one.By, Since: one.Since}
 	}
 	for _, one := range all.Members {
 		is, there := g.groups[one.Group]
@@ -207,8 +207,8 @@ func written(was, now access) (is persistence.AccessChange) {
 	}
 	for id, one := range now.groups {
 		old, there := was.groups[id]
-		if !there || old.Name != one.Name {
-			is.Now.Groups = append(is.Now.Groups, persistence.AccessGroup{ID: id, Name: one.Name, Source: one.Source, By: one.By, Since: one.Since})
+		if !there || old.Name != one.Name || old.Sent != one.Sent {
+			is.Now.Groups = append(is.Now.Groups, persistence.AccessGroup{ID: id, Name: one.Name, Source: one.Source, Issuer: one.Issuer, Sent: one.Sent, By: one.By, Since: one.Since})
 		}
 		for _, m := range one.Members {
 			if !old.has(m.Person) {
@@ -307,12 +307,17 @@ func (g access) saysGrant(is Grant) string {
 // ─── what somebody may ───────────────────────────────────────────
 
 // canLocked is what a person has in a project at a time by all that is given, without a look that they have opened. A right for
-// everything counts only in a project that is written down: a name that is none gives nobody anything.
+// everything counts only in a project that is written down: a name that is none gives nobody anything. A stranger gives no work where agents
+// run beside Agenity, whatever they have.
 func (b *Book) canLocked(project, person string, at time.Time) Can {
 	if person == Nobody || b.awayLocked(person) {
 		return 0
 	}
-	return b.givenLocked(project, b.setLocked(project, person).Can(), b.access.reach[person], at)
+	can := b.givenLocked(project, b.setLocked(project, person).Can(), b.access.reach[person], at)
+	if can.Has(OrderWork) && b.startsNothingLocked(person, at) {
+		can &^= OrderWork
+	}
+	return can
 }
 
 // givenLocked adds to what somebody has by the rows of a project what they have there in other ways.

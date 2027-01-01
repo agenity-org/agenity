@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   api.rights = Object.fromEntries(['shop', 'boat'].map((name) => [name, { may: 'owns', can: OWNS, people: [{ name: 'Ada', may: 'owns', you: true }] }]));
   Object.assign(api.of.users, {
     grants: [given('g1', 'p-1', 'owns', 'shop'), given('g2', 'p-2', 'orders', 'shop'), given('g3', 'p-2', 'looks', 'boat', { until: '2030-01-31T20:59:00Z' }), given('g4', 'p-3', 'owns', 'boat'), given('g5', 'group-a', 'looks', 'shop', { kind: 'group' })],
-    groups: [{ id: 'group-a', name: 'Testers', source: 'here', members: ['p-3'] }, { id: 'group-b', name: 'platform', source: 'sign-in', members: ['p-2'] }],
+    groups: [{ id: 'group-a', name: 'Testers', source: 'here', members: ['p-3'] }, { id: 'group-b', name: 'platform', source: 'sign-in', members: ['p-2'] }, { id: 'group-c', name: 'quality', source: 'sign-in', away: true, members: [] }],
     devices: { 'p-2': [{ what: 'Firefox on Linux', since: SINCE, seen: new Date().toISOString() }, { phone: true, since: SINCE }] },
   });
   page.on('pageerror', (e) => errors.push(e.message));
@@ -264,7 +264,7 @@ test('who may not change users reads what they may know, and nothing is offered'
 
 test('a group gives its role to its members, and one of the sign-in says that it is', async ({ page }) => {
   await open(page, '/groups');
-  await expect(page.getByTestId('groups').getByRole('listitem')).toHaveText([/Testers\s*1 member · kept here\s*Viewer/, /platform\s*1 member · named by your sign-in\s*nothing given yet/]);
+  await expect(page.getByTestId('groups').getByRole('listitem')).toHaveText([/Testers\s*1 member · kept here\s*Viewer/, /platform\s*1 member · named by your sign-in\s*nothing given yet/, /quality\s*0 members · of another sign-in\s*nothing given yet/]);
   await page.getByRole('button', { name: 'New group' }).click();
   const sheet = page.getByRole('dialog', { name: 'New group' });
   await sheet.getByLabel('Name', { exact: true }).fill('Designers');
@@ -287,13 +287,42 @@ test('a group gives its role to its members, and one of the sign-in says that it
   await group.getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByRole('dialog')).toContainText('Its members lose only what the group gave them.');
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
-  await expect(page.getByTestId('groups').getByRole('listitem')).toHaveCount(2);
+  await expect(page.getByTestId('groups').getByRole('listitem')).toHaveCount(3);
 
   await open(page, '/groups/group-b');
   await expect(group).toContainText('Your sign-in says who is in this group');
   await expect(group.getByLabel('Name', { exact: true })).toHaveCount(0);
   await expect(group.getByRole('button', { name: /Take|Remove/ })).toHaveCount(0);
   await expect(group.getByRole('button', { name: 'Give a role' })).toBeVisible();
+});
+
+test('whom a sign-in service sends is changed there: here stands where the name and the address come from', async ({ page }, info) => {
+  const zoe = person('p-5', 'Zoe', { there: true, awaited: true, out: true, seen: undefined });
+  api.people = { ...api.people, service: 'Our company', people: [ada, { ...grace, there: true }, tim, eve, zoe] };
+  for (const [id, name] of [['p-2', 'Grace'], ['p-5', 'Zoe']]) {
+    await open(page, `/users/${id}`);
+    await expect(user(page).getByTestId('comes-from')).toHaveText('Name and address come from Our company, and are changed there. Whoever is taken out there is out here too.');
+    await expect(user(page).getByRole('textbox')).toHaveCount(0);
+    await expect(user(page).getByRole('button', { name: 'New link' }), 'no link lets them in').toHaveCount(0);
+    await expect(user(page)).not.toContainText('by a link');
+    await expect(page.getByRole('complementary', { name }).or(page.getByRole('dialog', { name }))).toContainText(`${name.toLowerCase()}@example.org`);
+    await expect(user(page).getByRole('button', { name: 'Remove' })).toBeVisible();
+  }
+  await expect(user(page)).toContainText('They have not come in yet. All of this holds as soon as they sign in with Our company.');
+  await expect(user(page)).not.toContainText('The link from before no longer works');
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const look of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript((t) => localStorage.setItem('chepherd-theme', t), look);
+    await open(page, '/users/p-2');
+    await page.reload();
+    await expect(user(page).getByTestId('comes-from')).toBeVisible();
+    expect(await paleTexts(page, '[data-testid="user"]'), `${width}, ${look}`).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`signin-user-${width}-${look}.png`) });
+  }
+  // Who came by a link goes on being described here.
+  await open(page, '/users/p-3');
+  await expect(user(page).getByLabel('Name', { exact: true })).toHaveValue('Tim');
+  await expect(user(page)).toContainText('They come in by a link that somebody here has made.');
 });
 
 test('a role is made as a copy, a switch holds at once with what it needs, and its end asks for another one', async ({ page }) => {

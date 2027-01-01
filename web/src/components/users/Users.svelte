@@ -105,7 +105,7 @@
   async function letBack(one) {
     if (!await does(`/people/${encodeURIComponent(one.id)}/back`, 'POST', {})) return;
     go(to('users', 'users', one.id));
-    if (how === 'link') newLink({ id: one.id, name: one.shown }, 'mine');
+    if (how === 'link' && !one.there) newLink({ id: one.id, name: one.shown }, 'mine');
   }
   function made(got, name) {
     making = false;

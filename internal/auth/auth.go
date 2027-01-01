@@ -41,7 +41,11 @@ type Identity struct {
 	Made    time.Time         // when the company's sign-in has said this
 	Extra   map[string]string // implementation-specific attributes
 	Groups  []string          // in which the company's sign-in says they are, none when it says nothing about that
+	said    object            // all that the checked ID token says
 }
+
+// Says is one thing of the checked ID token, "" when it says nothing there, or no text.
+func (i *Identity) Says(name string) string { return i.said.text(name) }
 
 // AuthProvider is the unified authentication interface.
 type AuthProvider interface {

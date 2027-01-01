@@ -36,11 +36,18 @@ type thing struct {
 }
 
 func (t thing) String() string {
-	if t.is.Kind() == reflect.Slice {
-		var all []string
+	var all []string
+	switch t.is.Kind() {
+	case reflect.Slice:
 		for i := range t.is.Len() {
 			all = append(all, fmt.Sprint(t.is.Index(i)))
 		}
+		return strings.Join(all, ", ")
+	case reflect.Map:
+		for _, name := range t.is.MapKeys() {
+			all = append(all, fmt.Sprintf("%v=%v", name, t.is.MapIndex(name)))
+		}
+		slices.Sort(all)
 		return strings.Join(all, ", ")
 	}
 	return fmt.Sprint(t.is)
@@ -178,8 +185,16 @@ var told = map[string]rule{
 	"gives.code.client_id": says("People sign in there for the registered program %s."),
 
 	"gives.signin.client_id":      says("People sign in there for the registered program %s."),
+	"gives.signin.scopes":         says("The sign-in asks for these rights too: %s."),
+	"gives.signin.with":           says("It sends people to the sign-in with these words: %s."),
+	"gives.signin.world":          fact("Anybody in the world can have an account there."),
 	"gives.signin.people.form":    fact("It brings the list of the people who can come in here."),
 	"gives.signin.people.address": reached, "gives.signin.people.account": quiet,
+	"gives.signin.people.push": fact("It can send who can come in here, when you give it a key for that."),
+	"gives.signin.people.adds": fact("Users that are made or removed here can be made or switched off there."),
+	"gives.signin.people.id":   says("It is the same user here when it says the same %s of them."),
+	"gives.signin.people.page": leads("To add users it sends you to %s."),
+	"gives.signin.people.hint": says("It tells you, when you let it send its users: %s"),
 
 	"gives.events.of": {always: true, says: func(t thing) string {
 		return fmt.Sprintf("It hears what happens here: %s.", cmp.Or(t.String(), "everything"))

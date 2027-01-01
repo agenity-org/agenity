@@ -17,9 +17,11 @@
   import Button from '../../parts/Button.svelte';
   import WsClosed from './WsClosed.svelte';
   import WsComeIn from './WsComeIn.svelte';
+  import WsDoor from './WsDoor.svelte';
   import WsPlan from './WsPlan.svelte';
   import WsProjects from './WsProjects.svelte';
   import WsTopLine from './WsTopLine.svelte';
+  import WsTried from './WsTried.svelte';
   import Beside from '../../frame/Beside.svelte';
   import Dialogs from '../../frame/Dialogs.svelte';
   import Field, { hasField } from '../../frame/Field.svelte';
@@ -36,9 +38,9 @@
   import { away, followAddress, go, here, to } from '../../lib/here.svelte.js';
   import Sheet from '../../parts/Sheet.svelte';
   import { overThePage } from '../../parts/over.svelte.js';
-  import { cameIn, live, refresh, signedIn, signIn, startLive, stays } from '../../lib/live.svelte.js';
+  import { cameIn, live, refresh, signedIn, startLive, stays } from '../../lib/live.svelte.js';
   import { choose, keeps, project, projectName } from '../../lib/project.svelte.js';
-  import { PLACES } from '../../lib/address.js';
+  import { BY_KEY, PLACES } from '../../lib/address.js';
   import { says } from '../../lib/says.svelte.js';
   import { stepOfAddress } from '../../lib/setup.js';
   import { follow, seesField, size } from '../../lib/size.svelte.js';
@@ -96,7 +98,7 @@
 
   function onKey(e) {
     const inTerminal = !!e.target?.closest?.('.xterm'); // there it is a key of the program
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !inTerminal && e.key >= '1' && e.key <= '5') { e.preventDefault(); go(to(['home', 'inbox', 'agents', 'board', 'library'][e.key - 1])); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !inTerminal && e.key >= '1' && e.key <= String(BY_KEY.length)) { e.preventDefault(); go(to(BY_KEY[e.key - 1])); return; }
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     if (does.addTo) { added(); return; }
     if (does.agent || does.team) { closeAll(); return; }
@@ -117,8 +119,6 @@
   });
   let ready = $state(false);
 
-  let token = $state('');
-  async function enter() { if (await signIn(token.trim())) token = ''; }
 
   // The conversation with the lead goes on beside the page, or in Agents.
   async function onLeadStarted(name, team) {
@@ -137,21 +137,14 @@
     {#if live.waits}<p role="status">{live.waits}</p><button onclick={() => location.reload()}>{f.loadAgain}</button>{/if}
   </div>
 {:else if live.comesIn}<WsComeIn link={live.comesIn} inside={signedIn()} oncame={cameIn} onstay={stays} />
+{:else if live.tried}<WsTried />
 {:else if live.closed}<WsClosed {...live.closed} />
 {:else if live.left}
   <Door title={w.people.signedOut} data-testid="signed-out">
     <p>{w.people.signedOutWhy}</p>
     <Button full onclick={() => location.reload()}>{w.people.signIn}</Button>
   </Door>
-{:else if live.needLogin}
-  <Door title={f.welcome} class="login">
-    <form onsubmit={(e) => { e.preventDefault(); enter(); }}>
-      <p>{f.pasteToken[0]} <code>auth.printed</code>{f.pasteToken[1]}</p>
-      <textarea bind:value={token} rows="3" aria-label={f.token} placeholder="eyJhbGc…" spellcheck="false" autocomplete="off"></textarea>
-      {#if live.loginError}<p class="wrong" role="alert">{live.loginError}</p>{/if}
-      <Button full type="submit">{f.enter}</Button>
-    </form>
-  </Door>
+{:else if live.needLogin}<WsDoor />
 {:else}
   <div class="frame" class:rail={size.rail} class:writing={size.writes} style={size.fit} onfocusin={seesField}>
     <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); main.focus(); }}>{f.skip}</a>
@@ -212,8 +205,6 @@
   .alone { position: fixed; inset: 0; box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: var(--s3); padding: max(var(--s4), var(--in-top)) max(var(--s4), var(--in-right)) max(var(--s4), var(--in-bottom)) max(var(--s4), var(--in-left)); background: var(--ground); color: var(--ink); overflow-y: auto; }
   .alone p { margin: 0; color: var(--soft); }
   .brand { font-size: 1.375rem; font-weight: var(--w-head); }
-  form { display: grid; gap: var(--s3); width: 100%; }
-  textarea { box-sizing: border-box; width: 100%; padding: var(--s3); border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: var(--ink); font: var(--small) var(--code); resize: vertical; }
-  form .wrong { color: var(--red); font-weight: var(--w-strong); }
+
   :is(.alone, .toast) button { min-height: var(--size-tap); padding: 0 var(--s4); border: 1px solid currentColor; border-radius: var(--round); background: none; color: inherit; font: inherit; font-weight: var(--w-strong); cursor: pointer; }
 </style>

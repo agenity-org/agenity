@@ -157,6 +157,14 @@ var namesNone = map[string]string{
 	"POST /api/v1/people/sign-out":        "who asks",
 	"POST /api/v1/people/links":           "who is here",
 	"DELETE /api/v1/people/links/{id}":    "who is here",
+	"GET " + signInAt + "/about":          "how people sign in here",
+	"POST " + signInAt + "/join":          "who asks",
+	"POST " + signInAt + "/try":           "how people sign in here",
+	"POST " + signInAt + "/use":           "how people sign in here",
+	"PUT " + signInAt:                     "how people sign in here",
+	"DELETE " + signInAt:                  "how people sign in here",
+	"POST " + signInAt + "/push":          "how people sign in here",
+	"DELETE " + signInAt + "/push":        "how people sign in here",
 	"GET /api/v1/itself":                  "how Agenity speaks with who asks",
 	"PUT /api/v1/itself":                  "how Agenity speaks with who asks",
 	"GET /api/v1/me":                      "what who asks wants at the top of the page: their own words, also about a project that there is not",
@@ -1196,8 +1204,21 @@ func (s *Server) isOver(ctx context.Context, one aim) bool {
 	return false
 }
 
-// may says why whoever asks does not get this, or nil.
+// may says why whoever asks does not get this, or nil. A stranger who gives no work here hears that, and who can change it.
 func (s *Server) may(ctx context.Context, one aim) *no {
+	why := s.mayNot(ctx, one)
+	if why != nil && why.status == http.StatusForbidden && one.what != here && one.needs.Has(rights.OrderWork) && s.startsNothing(ctx) {
+		return &no{http.StatusForbidden, map[string]any{"error": rights.ErrNotLetIn.Error()}}
+	}
+	return why
+}
+
+func (s *Server) startsNothing(ctx context.Context) bool {
+	book := s.rt.Rights()
+	return book != nil && book.StartsNothing(s.who(ctx))
+}
+
+func (s *Server) mayNot(ctx context.Context, one aim) *no {
 	first := s.who(ctx) == ""
 	switch one.what {
 	case eachOwn:
@@ -1244,6 +1265,9 @@ func (s *Server) mayBegin(ctx context.Context, one aim) *no {
 	book, who := s.rt.Rights(), s.who(ctx)
 	if book == nil {
 		return nil
+	}
+	if one.what == begins && book.StartsNothing(who) {
+		return &no{http.StatusForbidden, map[string]any{"error": rights.ErrNotLetIn.Error()}}
 	}
 	exists := s.rt.Exists(one.name)
 	switch {

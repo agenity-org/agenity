@@ -26,6 +26,8 @@ type Group struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
 	Source  string    `json:"source"`
+	Issuer  string    `json:"-"` // the connected sign-in service that has named it, "" for one kept here and for one of a gate in front
+	Sent    string    `json:"-"` // the ID that it has there, when the service has sent it by itself, see sent.go
 	By      string    `json:"-"`
 	Since   time.Time `json:"since"`
 	Members []Member  `json:"members"`
@@ -201,12 +203,14 @@ func (b *Book) EndGroup(id, by string, may ...If) (was Group, err error) {
 }
 
 // SignedIn takes over in which groups somebody is, as their sign-in has said it at a time. Only a checked sign-in may be handed in
-// here. What an earlier one said counts no more: whoever still shows that one changes nothing, so the time of the newest is written
-// down also when it has changed nothing. One that says nothing about groups puts them in none. Who does not use this Agenity is put
-// into none. changed says whether they are in other groups now than before.
+// here, and with it the connected service that it came from, "" with a gate in front: a name is a group of the one who says it, and of
+// nobody else. Of another service than the one of now nothing is taken over. What an earlier one said counts no more: whoever still
+// shows that one changes nothing, so the time of the newest is written down also when it has changed nothing. One that says nothing
+// about groups puts them in none. Who does not use this Agenity is put into none. changed says whether they are in other groups now
+// than before.
 //
 // It holds also when it cannot be written down: the next sign-in says it again.
-func (b *Book) SignedIn(person string, names []string, made time.Time) (changed bool, err error) {
+func (b *Book) SignedIn(person, issuer string, names []string, made time.Time) (changed bool, err error) {
 	if person == Nobody || b.heard(person, made) {
 		return false, nil
 	}
@@ -214,16 +218,24 @@ func (b *Book) SignedIn(person string, names []string, made time.Time) (changed 
 	defer func() { b.after(lost) }()
 	b.change.Lock()
 	defer b.change.Unlock()
-	if b.heard(person, made) || b.away(person) {
+	if b.heard(person, made) || b.away(person) || issuer != b.From() {
 		return false, nil
 	}
 	names = namesOfSignIn(names)
 	now, at := b.access.clone(), time.Now().UTC()
+	for _, one := range now.groups {
+		if one.Sent != "" { // the service says by itself who is in which group, and only that counts
+			names = nil
+		}
+	}
 	for id, one := range now.groups {
-		if one.Source != GroupSignIn {
+		if !one.bySignIn() {
 			continue
 		}
 		i, named := one.at(person), slices.Index(names, one.Name)
+		if one.Issuer != issuer {
+			named = -1
+		}
 		if named >= 0 {
 			names = slices.Delete(names, named, named+1)
 		}
@@ -242,12 +254,45 @@ func (b *Book) SignedIn(person string, names []string, made time.Time) (changed 
 			break
 		}
 		id := "g-" + uuid.NewString()
-		now.groups[id], changed = Group{ID: id, Name: name, Source: GroupSignIn, By: Nobody, Since: at, Members: []Member{{person, Nobody, at}}}, true
+		now.groups[id], changed = Group{ID: id, Name: name, Source: GroupSignIn, Issuer: issuer, By: Nobody, Since: at, Members: []Member{{person, Nobody, at}}}, true
 	}
 	now.signIns[person] = made.UTC()
 	now.counts()
 	lost = less(b.access, now)
 	return changed, b.gives(now, nil, Nobody, signedIn, true)
+}
+
+// Turns says whose groups count from now on: those of the service that is connected, or "" for none. In those of another service nobody is
+// any more. They keep what they have been given, and who is in them is heard again when that service is back.
+func (b *Book) Turns(issuer string) error {
+	var lost []string
+	defer func() { b.after(lost) }()
+	b.change.Lock()
+	defer b.change.Unlock()
+	b.mu.Lock()
+	b.issuer = issuer
+	b.mu.Unlock()
+	now, some := b.access.clone(), false
+	for id, one := range now.groups {
+		if one.Source != GroupSignIn || one.Issuer == issuer || one.Sent == "" && len(one.Members) == 0 {
+			continue
+		}
+		one.Sent, one.Members, some = "", nil, true
+		now.groups[id] = one
+	}
+	if !some {
+		return b.catchesUp()
+	}
+	now.counts()
+	lost = less(b.access, now)
+	return b.gives(now, nil, Nobody, turned, true)
+}
+
+// From is the service whose groups count, "" where none is connected.
+func (b *Book) From() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.issuer
 }
 
 // heard says whether a sign-in of then says nothing new.
@@ -270,7 +315,8 @@ func namesOfSignIn(all []string) (names []string) {
 	return names
 }
 
-// forgets takes out the groups of the sign-in that nobody is in and that have no role: nobody can remove them by hand.
+// forgets takes out the groups of the sign-in that nobody is in and that have no role: nobody can remove them by hand. Those that the service
+// has sent stay until it says that they are gone.
 func (g access) forgets() {
 	has := map[string]bool{}
 	for _, one := range g.grants {
@@ -278,5 +324,5 @@ func (g access) forgets() {
 			has[one.Who] = true
 		}
 	}
-	maps.DeleteFunc(g.groups, func(id string, one Group) bool { return one.Source == GroupSignIn && len(one.Members) == 0 && !has[id] })
+	maps.DeleteFunc(g.groups, func(id string, one Group) bool { return one.bySignIn() && len(one.Members) == 0 && !has[id] })
 }

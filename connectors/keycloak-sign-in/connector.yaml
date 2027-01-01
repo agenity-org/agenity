@@ -1,0 +1,22 @@
+version: agenity.org/v1
+kind: connector
+id: keycloak-sign-in
+name: Keycloak
+about: The sign-in service of your own realm.
+page: https://www.keycloak.org
+picture: sign.svg
+gives:
+  - kind: sign-in
+    address: "{address}/realms/{realm}"
+    client_id: "{client}"
+    people: {page: "{address}/admin/{realm}/console/#/{realm}/users"}
+asks:
+  - id: keycloak-sign-in
+    name: Your realm
+    get_key: https://www.keycloak.org/docs/latest/server_admin/#_oidc_clients
+    fields:
+      - {id: address, name: Address of Keycloak, hint: "https://sign-in.example.com"}
+      - {id: realm, name: Realm}
+      - {id: client, name: Client ID}
+      - {id: secret, name: Client secret, hint: Only when client authentication is on, secret: true, optional: true}
+      - {id: name, name: What people read on the button, hint: Keycloak, optional: true}

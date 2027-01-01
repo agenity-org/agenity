@@ -58,6 +58,8 @@
   });
 
   const counts = $derived(got?.counts ?? (project ? null : inbox()));
+  // The bell counts all projects. Where nothing waits in the one that is chosen, the page says that something does in the others.
+  const elsewhere = $derived(project && tab === 'open' && got && !rows.length ? inbox().open : 0);
   offers(() => (how || tab === 'asked' ? [] : [{ id: 'kind', label: t.kind, every: t.every, value: kind, options: Object.entries(t.kinds).map(([id, label]) => ({ id, label, count: (tab === 'open' && counts?.kinds[id]) || undefined })) }]));
   const tabs = $derived(SHOWS.map((s) => ({ id: s, label: t.tabs[s], href: to('inbox', s), count: s === 'done' ? undefined : counts?.[s] || undefined })));
   const groups = $derived(tab === 'open' ? GROUPS.map((g) => ({ id: g, name: t.groups[g], n: got?.groups?.[g] ?? 0, rows: rows.filter((i) => i.group === g) })).filter((g) => g.rows.length) : [{ id: tab, name: '', rows }]);
@@ -90,6 +92,7 @@
     {#if !got && !trouble}<Waiting what={t.what} rows={5} />
     {:else if got && !rows.length}
       {#if kind}<Empty title={t.noneOf}>{t.noneOfWhy}{#snippet action()}<Button onclick={() => sift({ kind: '' })}>{t.showAll}</Button>{/snippet}</Empty>
+      {:else if elsewhere}<Empty title={t.noneIn(w.home.called(project))}>{t.elsewhere(elsewhere)}{#snippet action()}<Button href={to('inbox', '', '', { project: '' })}>{t.everywhere}</Button>{/snippet}</Empty>
       {:else}<Empty title={t.none[tab]}>{t.noneWhy[tab]}</Empty>{/if}
     {:else}
       {#each groups as g (g.id)}

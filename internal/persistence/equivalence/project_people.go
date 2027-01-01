@@ -136,7 +136,7 @@ func given(t *testing.T, r persistence.ProjectPeopleRepository, at time.Time) {
 	is(persistence.Access{}, "before anything is given")
 	all := persistence.Access{
 		Roles:   []persistence.AccessRole{{ID: "r-1", Name: "Reader", Can: "project.see history.read", By: "p-1", Since: at}},
-		Groups:  []persistence.AccessGroup{{ID: "g-1", Name: "Design", Source: persistence.GroupHere, By: "p-1", Since: at}, {ID: "g-2", Name: "Design", Source: persistence.GroupSignIn, By: "-", Since: at}},
+		Groups:  []persistence.AccessGroup{{ID: "g-1", Name: "Design", Source: persistence.GroupHere, By: "p-1", Since: at}, {ID: "g-2", Name: "Design", Source: persistence.GroupSignIn, Issuer: "https://service.example", Sent: "there-2", By: "-", Since: at}},
 		Members: []persistence.AccessMember{{Group: "g-1", Person: "", By: "p-1", Since: at}, {Group: "g-1", Person: "p-2", By: "p-1", Since: at}},
 		Grants: []persistence.AccessGrant{
 			{ID: "a-1", Kind: persistence.ByGroup, Who: "g-1", Role: "r-1", Scope: persistence.ScopeProject, What: "shop", By: "p-1", Since: at, Until: at.Add(time.Hour)},
@@ -161,7 +161,7 @@ func given(t *testing.T, r persistence.ProjectPeopleRepository, at time.Time) {
 	}
 
 	all.Roles[0].Name, all.Roles[0].Can = "Guest", "project.see"
-	all.Groups[0].Name = "Shop"
+	all.Groups[0].Name, all.Groups[1].Sent = "Shop", ""
 	all.Grants[0].Until, all.Grants[1].Role, all.Grants[1].Until = time.Time{}, "r-1", at.Add(time.Minute)
 	all.SignIns[0].Made = at.Add(time.Second)
 	put(all, persistence.Access{})

@@ -32,10 +32,11 @@ const (
 	GroupSignIn = "sign-in"
 )
 
-// AccessGroup is a group of persons.
+// AccessGroup is a group of persons. Issuer is the connected sign-in service that has named it, and Sent the ID that it has there when the
+// service has sent the group by itself.
 type AccessGroup struct {
-	ID, Name, Source, By string
-	Since                time.Time
+	ID, Name, Source, Issuer, Sent, By string
+	Since                              time.Time
 }
 
 // AccessMember is a person in a group.

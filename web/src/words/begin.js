@@ -132,6 +132,8 @@ export default {
     hereFor: (who) => `Sign in with Claude for ${who}`,
   },
 
+  // Instead of them, before what the daemon says of it
+  notYet: 'You cannot begin yet',
   // The first steps
   first: {
     title: 'Set up Agenity',

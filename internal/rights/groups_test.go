@@ -146,7 +146,7 @@ func TestGroupsOfTheSignIn(t *testing.T) {
 	at := time.Now().UTC().Truncate(time.Second)
 	says := func(person string, made time.Time, want bool, names ...string) {
 		t.Helper()
-		changed, err := b.SignedIn(person, names, made)
+		changed, err := b.SignedIn(person, "", names, made)
 		ok(t, err)
 		if changed != want {
 			t.Errorf("changed is %v", changed)
@@ -208,7 +208,7 @@ func TestGroupsOfTheSignIn(t *testing.T) {
 func TestWhatASignInNames(t *testing.T) {
 	b := twoProjects(t)
 	names := []string{"", "  ", "a\nb", strings.Repeat("x", 201), "Eng", "eng"}
-	_, err := b.SignedIn("eve", names, time.Now())
+	_, err := b.SignedIn("eve", "", names, time.Now())
 	ok(t, err)
 	if got := len(b.Groups()); got != 2 {
 		t.Errorf("there are %d groups", got)
@@ -217,12 +217,12 @@ func TestWhatASignInNames(t *testing.T) {
 	for i := range 300 {
 		names = append(names, fmt.Sprint("group ", i))
 	}
-	_, err = b.SignedIn("eve", names, time.Now().Add(time.Minute))
+	_, err = b.SignedIn("eve", "", names, time.Now().Add(time.Minute))
 	ok(t, err)
 	if got := len(b.Groups()); got != mostOfSignIn {
 		t.Errorf("there are %d groups", got)
 	}
-	if _, err := b.SignedIn(Nobody, []string{"Eng"}, time.Now().Add(time.Hour)); err != nil || len(b.Groups()) != mostOfSignIn {
+	if _, err := b.SignedIn(Nobody, "", []string{"Eng"}, time.Now().Add(time.Hour)); err != nil || len(b.Groups()) != mostOfSignIn {
 		t.Errorf("nobody is in a group: %v", err)
 	}
 }
@@ -231,13 +231,13 @@ func TestWhatASignInNames(t *testing.T) {
 func TestWhoComesBackAndTheirGroups(t *testing.T) {
 	b := twoProjects(t)
 	at := time.Now().UTC().Truncate(time.Second)
-	_, err := b.SignedIn("bob", []string{"/eng"}, at)
+	_, err := b.SignedIn("bob", "", []string{"/eng"}, at)
 	ok(t, err)
 	aGroup(t, b, "Design", "bob")
 	_, err = b.Leaves("bob", "", false, both, noHeir, func() error { return nil })
 	ok(t, err)
 	groups(t, b, "Design: ")
-	_, err = b.SignedIn("bob", []string{"/eng"}, at)
+	_, err = b.SignedIn("bob", "", []string{"/eng"}, at)
 	ok(t, err)
 	groups(t, b, "/eng: bob, Design: ")
 }
@@ -246,12 +246,12 @@ func TestWhoComesBackAndTheirGroups(t *testing.T) {
 func TestAnOlderSignInAfterANewOne(t *testing.T) {
 	b := twoProjects(t)
 	at := time.Now().UTC().Truncate(time.Second)
-	ok(t, second(b.SignedIn("bob", []string{"/eng"}, at)))
+	ok(t, second(b.SignedIn("bob", "", []string{"/eng"}, at)))
 	for seconds, names := range map[int][]string{10: {"/all"}, 40: {"/all"}} {
-		ok(t, second(b.SignedIn("eve", names, at.Add(time.Duration(seconds)*time.Second))))
+		ok(t, second(b.SignedIn("eve", "", names, at.Add(time.Duration(seconds)*time.Second))))
 	}
 	for when, b := range map[string]*Book{"now": b, "after a restart": aBook(t, b.repo.(*disk))} {
-		if changed, err := b.SignedIn("eve", []string{"/all", "/eng"}, at.Add(30*time.Second)); changed || err != nil {
+		if changed, err := b.SignedIn("eve", "", []string{"/all", "/eng"}, at.Add(30*time.Second)); changed || err != nil {
 			t.Errorf("%s an older one counts: %v", when, err)
 		}
 	}
@@ -263,17 +263,17 @@ func TestASignInOfSomebodyWhoIsOut(t *testing.T) {
 	b, away := twoProjects(t), gone{}
 	b.KnowsPeople(func(person string) bool { return !away[person] })
 	at := time.Now().UTC().Truncate(time.Second)
-	ok(t, second(b.SignedIn("carl", []string{"/eng"}, at)))
+	ok(t, second(b.SignedIn("carl", "", []string{"/eng"}, at)))
 	ok(t, third(b.Gives(Grant{Kind: ToGroup, Who: b.Groups()[0].ID, Role: string(Orders), Scope: ForProject, Project: "shop", By: "ada"}, "", both)))
 	ok(t, second(b.Leaves("carl", "", false, both, noHeir, away.goes("carl"))))
-	if changed, err := b.SignedIn("carl", []string{"/eng"}, at.Add(time.Second)); changed || err != nil {
+	if changed, err := b.SignedIn("carl", "", []string{"/eng"}, at.Add(time.Second)); changed || err != nil {
 		t.Errorf("he is in a group while he is out: %v", err)
 	}
 	delete(away, "carl")
-	if changed, _ := b.SignedIn("carl", []string{"/eng"}, at.Add(-time.Second)); changed {
+	if changed, _ := b.SignedIn("carl", "", []string{"/eng"}, at.Add(-time.Second)); changed {
 		t.Error("an older sign-in than the newest puts him in")
 	}
 	has(t, b, "shop", "carl", 0)
-	ok(t, second(b.SignedIn("carl", []string{"/eng"}, at)))
+	ok(t, second(b.SignedIn("carl", "", []string{"/eng"}, at)))
 	has(t, b, "shop", "carl", Orders.Can())
 }

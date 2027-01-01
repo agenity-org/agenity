@@ -19,6 +19,7 @@ import (
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/signin"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
@@ -39,23 +40,37 @@ const (
 
 // whoMay has a line for every route of Handler, as it is given to the mux.
 var whoMay = map[string]access{
-	"/":                      anybody, // the page and its files; an address below /api is no page, see mayCall
-	"/healthz":               anybody,
-	"/v0.9.2/":               anybody, // an old address of the page
-	"/a2a/":                  anybody, // cards of the agents: names, no words
-	"/jsonrpc":               anybody, // says that it is gone, as the next two
-	a2a.AgentCardPath:        anybody,
-	a2a.AgentCardAliasPath:   anybody,
-	a2a.JWKSPath:             anybody, // public keys
-	"GET " + gitSignInBack:   anybody, // the Git server sends the browser, which shows the cookie of the one that began
-	"GET " + gitAppMade:      anybody, // so does GitHub
-	"GET " + gitAppSeen:      anybody, // it only leads to the page
-	"POST " + comeInAt:       anybody, // asks for the code of a link
-	"/webrtc/offer":          theFirst,
-	"/webrtc/ice":            theFirst,
-	"/api/v1/runners":        aPerson,
-	"/api/v1/jwt/mint":       theFirst,
-	"/api/v1/federation/jwt": theFirst,
+	"/":                    anybody, // the page and its files; an address below /api is no page, see mayCall
+	"/healthz":             anybody,
+	"/v0.9.2/":             anybody, // an old address of the page
+	"/a2a/":                anybody, // cards of the agents: names, no words
+	"/jsonrpc":             anybody, // says that it is gone, as the next two
+	a2a.AgentCardPath:      anybody,
+	a2a.AgentCardAliasPath: anybody,
+	a2a.JWKSPath:           anybody, // public keys
+	"GET " + gitSignInBack: anybody, // the Git server sends the browser, which shows the cookie of the one that began
+	"GET " + gitAppMade:    anybody, // so does GitHub
+	"GET " + gitAppSeen:    anybody, // it only leads to the page
+	"POST " + comeInAt:     anybody, // asks for the code of a link
+	"GET " + signInAt:      anybody, // the name on a button
+	"GET " + signin.Back:   anybody, // asks for a cookie of the browser that began, and for what the service has signed
+	// The first says only where to go. The second asks for a cookie that the way back has set a moment ago.
+	"POST " + signInAt + "/begin":   anybody,
+	"POST " + signInAt + "/session": anybody,
+	"GET " + signInAt + "/about":    aPerson, // each what they may know
+	"POST " + signInAt + "/join":    aPerson,
+	"POST " + signInAt + "/try":     theFirst,
+	"POST " + signInAt + "/use":     theFirst,
+	"PUT " + signInAt:               theFirst,
+	"DELETE " + signInAt:            theFirst,
+	"POST " + signInAt + "/push":    theFirst,
+	"DELETE " + signInAt + "/push":  theFirst,
+	"/scim/":                        anybody, // each address below asks for the key of the sign-in service, see scim.go
+	"/webrtc/offer":                 theFirst,
+	"/webrtc/ice":                   theFirst,
+	"/api/v1/runners":               aPerson,
+	"/api/v1/jwt/mint":              theFirst,
+	"/api/v1/federation/jwt":        theFirst,
 	// A runner is a program that this Agenity starts with its own token. It speaks for no person, and for any agent.
 	"/api/v1/runners/register": theFirst,
 
@@ -453,6 +468,11 @@ func (s *Server) comes(r *http.Request) (people.Visit, error) {
 	if constantTimeEqualString(shows, s.AuthToken) {
 		return s.person("")
 	}
+	if s.SignIn != nil {
+		if err := s.goesOnThere(shows); err != nil {
+			return people.Visit{}, err
+		}
+	}
 	if s.People != nil {
 		if v, ok := s.People.BySession(shows); ok {
 			return v, nil
@@ -506,7 +526,7 @@ func (s *Server) comesFromCompany(r *http.Request) (people.Visit, error) {
 		err = s.came(v, is.Extra["mail"])
 	}
 	if err == nil {
-		s.inGroups(v, is)
+		s.inGroups(v, "", is)
 	}
 	return v, err
 }
@@ -579,6 +599,9 @@ func (s *Server) authMiddleware(mux *http.ServeMux) http.Handler {
 		case may == theFirst && !askedBy(ctx).first:
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Only the person whose Agenity this is can do that."})
 			return
+		}
+		if s.SignIn != nil { // what stays open is asked about at the service, as what is asked anew is
+			defer s.SignIn.Watches(v.Session)()
 		}
 		untilOver(w, r.WithContext(ctx), v.Over, s.writesDown(mux.ServeHTTP))
 	})
@@ -666,7 +689,7 @@ func (s *Server) asPhone(next http.Handler) http.Handler {
 		}
 		until, ends := s.phonesUntil(v.Person)
 		if ends && !time.Now().Before(until) {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": s.openThePage()})
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": s.whyItWaits(v.Person)})
 			return
 		}
 		if ends { // what the phone has open now ends then too
@@ -681,13 +704,33 @@ func (s *Server) asPhone(next http.Handler) http.Handler {
 // A phone has a key of its own and no sign-in of the company, so Agenity does not learn from it that the company has shut
 // somebody out. It counts for a while after the last sign-in of its person that was checked (docs/adr/0029, 10).
 
-// phonesUntil is until when the phones of a person count. ends is false where no company says who comes in.
+// phonesUntil is until when the phones of a person count. ends is false where no company says who comes in, and for who has a way in of
+// their own. Whoever came by a service that is not the one of now has no way in, and none by a phone.
 func (s *Server) phonesUntil(id string) (until time.Time, ends bool) {
-	if s.Company == nil || s.People == nil {
+	if s.People == nil {
 		return time.Time{}, false
+	}
+	if s.Company == nil {
+		switch s.People.ComesBy(id) {
+		case people.OwnWay:
+			return time.Time{}, false
+		case people.NoWay:
+			return time.Time{}, true
+		}
 	}
 	one, _ := s.People.Get(id)
 	return one.Checked.Add(s.phoneLasts()), true
+}
+
+// whyItWaits says on a phone why it does not count now, and what helps.
+func (s *Server) whyItWaits(id string) string {
+	if s.Company == nil && s.People.ComesBy(id) == people.NoWay {
+		return "The sign-in service with which you came in is not connected here any more, so this phone waits. Ask the person who runs this Agenity for a new way in. Then the phone goes on by itself."
+	}
+	if one, _ := s.People.Get(id); s.Company == nil && one.Checked.IsZero() {
+		return "The sign-in service has ended your last sign-in, so this phone waits. Open the page of Agenity once in a browser and sign in there. Then the phone goes on by itself."
+	}
+	return s.openThePage()
 }
 
 // phoneLasts is a weekend and a day as shipped (limits.PhoneLasts): whoever does not open the page each day keeps their phone, and
@@ -701,7 +744,8 @@ func (s *Server) openThePage() string {
 	if days := int(s.phoneLasts() / (24 * time.Hour)); days > 1 {
 		long = fmt.Sprintf("%d days", days)
 	}
-	return "You have not signed in with your company for " + long + ", so this phone waits. Open the page of Agenity once in a browser and sign in there. Then the phone goes on by itself."
+	with := either(s.SignIn == nil, "your company", "the sign-in service")
+	return "You have not signed in with " + with + " for " + long + ", so this phone waits. Open the page of Agenity once in a browser and sign in there. Then the phone goes on by itself."
 }
 
 // ownerOf is whose it is, "" where there is one person.

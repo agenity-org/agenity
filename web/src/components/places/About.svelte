@@ -1,5 +1,6 @@
 <!-- About: which Agenity this is, from where it comes, and what the keys do. -->
 <script>
+  import { BY_KEY } from '../../lib/address.js';
   import { live } from '../../lib/live.svelte.js';
   import { w } from '../../words/index.js';
   import Set from '../settings/Set.svelte';
@@ -14,7 +15,7 @@
   </dl>
   <h3>{more.about.keys}</h3>
   <dl>
-    <dt><kbd>Ctrl</kbd> <kbd>1</kbd> {more.about.to} <kbd>6</kbd></dt><dd>{[f.home, f.inbox, f.chat, f.board, f.team, f.library].join(', ')}</dd>
+    <dt><kbd>Ctrl</kbd> <kbd>1</kbd> {more.about.to} <kbd>{BY_KEY.length}</kbd></dt><dd>{BY_KEY.map((place) => f[place]).join(', ')}</dd>
     <dt><kbd>Ctrl</kbd> <kbd>`</kbd></dt><dd>{more.about.next}</dd>
     <dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> {more.about.andArrow}</dt><dd>{more.about.beside}</dd>
     <dt><kbd>Ctrl</kbd> <kbd>M</kbd></dt><dd>{more.about.out} <kbd>Enter</kbd> {more.about.in}</dd>

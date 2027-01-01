@@ -100,6 +100,7 @@ const (
 	LinkLasts     ID = "link-lasts"
 	BrowserLasts  ID = "browser-lasts"
 	PhoneLasts    ID = "phone-lasts"
+	SignInAsked   ID = "sign-in-asked"
 	CallRests     ID = "connector-rests"
 	OldThings     ID = "old-things"
 	LookLasts     ID = "look-lasts"
@@ -317,6 +318,8 @@ var Register = []Limit{
 		Means: "A computer that was lost stays signed in longer."},
 	{ID: PhoneLasts, Area: Time, Name: "A phone counts after the last sign-in of its person for", Unit: "hours", Least: 1, Most: 720, Shipped: 72, Looser: More, All: true,
 		Means: "Whoever has left the company can use their phone longer."},
+	{ID: SignInAsked, Area: Time, Name: "A sign-in service is asked whether somebody is still there after", Unit: "minutes", Least: 1, Most: 15, Shipped: 15, Looser: More, All: true,
+		Means: "Whoever was taken out there is out here later."},
 	{ID: LookLasts, Area: Time, Name: "Somebody who is not in a project can look into it for", Unit: "hours", Least: 1, Most: 24, Shipped: 1, Looser: More, All: true,
 		Means: "Whoever runs this Agenity sees more of a project that is not theirs."},
 	{ID: CallRests, Area: Time, Name: "A connector that you have added stays ready after a call for", Unit: "minutes", Least: 1, Most: 30, Shipped: 5, All: true},

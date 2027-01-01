@@ -1151,11 +1151,11 @@ func (r *Runtime) measured(took time.Duration) {
 	})
 }
 
-// staysWithout ends a change of d where the next one would start beside Agenity and could read what no agent may: before
-// anything of d is stopped. It says whether that is so.
+// staysWithout ends a change of d where the next one would not start: beside Agenity it could read what no agent may, or nobody has let in
+// whoever ordered its work. That is before anything of d is stopped. It says whether that is so.
 func (r *Runtime) staysWithout(d *desired, to *wanted, now time.Time, all []room) bool {
 	r.mu.Lock()
-	next := SpawnSpec{Where: d.spec.Where}
+	next := SpawnSpec{Where: d.spec.Where, For: d.spec.For}
 	r.mu.Unlock()
 	if to != nil {
 		next.Lets = to.lets

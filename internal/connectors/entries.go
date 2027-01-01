@@ -151,19 +151,6 @@ func (c *Connector) entry(g Gift, values map[string]string) (e register.Entries,
 		if p.takes(ForAgents) {
 			e.Places = append(e.Places, place)
 		}
-	case g.SignIn != nil:
-		p := g.SignIn.People
-		switch {
-		case p == nil:
-		case p.Form != FormSCIM && p.Form != FormList:
-			return e, fmt.Errorf("people: the form is %q, want %s or %s", p.Form, FormSCIM, FormList)
-		case p.Address == "" && c.Adapter == "":
-			return e, errors.New("people: an address is missing, or an adapter that brings them")
-		case p.Address != "" && !inBraces.MatchString(p.Address) && address(p.Address) != nil:
-			return e, fmt.Errorf("people: %w", address(p.Address))
-		case p.Account != "" && c.ask(p.Account).ID == "":
-			return e, fmt.Errorf("people: the account %q is none of asks", p.Account)
-		}
 	}
 	return e, e.Check()
 }

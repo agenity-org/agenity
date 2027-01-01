@@ -48,7 +48,7 @@
 <div class="chat" bind:clientWidth={wide} data-testid="chat">
   {#if !narrow || !one}
     <nav aria-label={t.yours} class:alone={narrow}>
-      <h1>{w.frame.chat}</h1>
+      <h1>{w.frame.agents}</h1>
       {#each groups as p, i (p.of[0].itself ? 'itself' : `in ${p.team}`)}
         {#if !p.of[0].itself}<h2 id={`${id}-${i}`}>{projectName(p.team)}</h2>{/if}
         <ul aria-labelledby={p.of[0].itself ? undefined : `${id}-${i}`}>

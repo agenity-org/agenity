@@ -167,7 +167,7 @@
   tbody th { width: 26%; font-weight: var(--w-strong); }
   @media (hover: hover) { tbody tr:hover { background: var(--tint); } }
   .current { background: var(--tint); }
-  a { display: inline-flex; align-items: center; min-height: var(--size-tap); margin-block: calc(-1 * var(--s3)); color: inherit; text-decoration: none; }
+  a { display: inline-block; min-height: var(--size-tap); padding-block: var(--s3); margin-block: calc(-1 * var(--s3)); color: inherit; text-decoration: none; }
   a::after { content: ''; position: absolute; inset: 0; }
   a:focus-visible { outline: 0; }
   a:focus-visible::after { outline: var(--size-ring) solid var(--ink); outline-offset: -2px; }

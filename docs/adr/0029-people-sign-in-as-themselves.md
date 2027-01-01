@@ -1,7 +1,7 @@
 # 0029: People sign in as themselves
 
 - Status: accepted, 30 December 2026. What it said about projects that are common to all, about lending a subscription and about writing to a lead of somebody else is replaced by
-  [0062](0062-a-project-belongs-to-people.md): a project belongs to people. Who lets somebody in, blocks and removes them stands in [0076](0076-users-groups-and-roles.md)
+  [0062](0062-a-project-belongs-to-people.md): a project belongs to people. The way without a gate, where Agenity itself is the client, stands in [0084](0084-single-sign-on-is-a-connector.md). Who lets somebody in, blocks and removes them stands in [0076](0076-users-groups-and-roles.md)
 - Patterns: token verification at the resource (the signature of the issuer counts, on each request); default deny (a table says who may call each
   route); capability link (a random code, once, for a day); server-side sessions that can be ended; anti-corruption layer (a person is an ID of
   Agenity, whatever the way in calls them); additive schema change; CP on one machine (what cannot be written down does not count)
@@ -184,6 +184,7 @@ are a weekend and a day; shorter would stop phones of people who do not open the
 - **Between the people of one Agenity stands the program, not the machine.** Whoever is let in may give work to every agent. Without containers an agent
   runs as the user of the machine and can read the state folder: the sign-in token of the first person, and what the others have said to Agenity. So
   there the first person lets in only whom they trust with their computer, and the page says so. In a container an agent does not have that folder.
+  Whoever comes in only because a sign-in service knows them starts nothing there before somebody here gives them a role ([0084](0084-single-sign-on-is-a-connector.md), 12).
 - A program inside a cluster that called Agenity past the gate is refused from then on.
 - To go back, set `AGENITY_AUTH_MODE=none`, or start the version before: it reads everything, knows one person again, and leaves the list as it is.
   **In the version before every connected phone speaks as the owner, also that of somebody else, and all subscriptions are in one pool again.** So take the others

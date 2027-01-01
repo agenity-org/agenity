@@ -252,6 +252,8 @@ func (r *Runtime) personIn(teams []string, by, person string, in func(book *righ
 	noProject := func() {
 		if person != "" && by != person {
 			least(0)
+		} else if book != nil && book.StartsNothing(person) { // the book says it of each project
+			least(^rights.OrderWork)
 		}
 	}
 	if len(teams) == 0 {

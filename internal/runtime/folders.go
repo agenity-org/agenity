@@ -13,6 +13,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 // What an agent gets of the machine's files.
@@ -179,7 +180,7 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 	info, s, err := r.Spawn(spec)
 	if no := (*NoMemory)(nil); errors.As(err, &no) {
 		err = r.goOnWithout(no, me.id)
-	} else if places.IsFull(err) || errors.As(err, new(*CouldRead)) {
+	} else if places.IsFull(err) || errors.As(err, new(*CouldRead)) || errors.Is(err, rights.ErrNotLetIn) {
 		err = r.goOnWithout(err, me.id)
 	}
 	return info, s, err

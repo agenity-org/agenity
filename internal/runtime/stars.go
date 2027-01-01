@@ -35,11 +35,21 @@ func (r *Runtime) KeepStars(person string, names []string) error {
 	return r.changeStars(func(of map[string][]string) { of[person] = kept })
 }
 
-// starsGoTo gives them to the same person under another ID, see IsFirstNow and WasFirst.
+// starsGoTo gives them to the same person under another ID, see IsNow and WasFirst. Those that they have there already come first.
 func (r *Runtime) starsGoTo(was, is string) {
-	if _, chose := r.Setup().StarsOf[was]; chose {
-		r.starsChanged(func(of map[string][]string) { of[is] = of[was]; delete(of, was) })
+	if _, chose := r.Setup().StarsOf[was]; !chose {
+		return
 	}
+	r.starsChanged(func(of map[string][]string) {
+		all := slices.Clone(of[is])
+		for _, project := range of[was] {
+			if len(all) < mostStars && !slices.Contains(all, project) {
+				all = append(all, project)
+			}
+		}
+		of[is] = all
+		delete(of, was)
+	})
 }
 
 // starsEnd forgets those of somebody who was taken out.

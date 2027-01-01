@@ -8,13 +8,15 @@ picture: sign.svg
 gives:
   # Each installation there has an address of its own. What it brings by itself it names in the folder of the
   # register (docs/PLUGINS.md), so there is nothing to type.
-  - {kind: sign-in, form: openid-connect, address: "{sign_in}"}
+  - {kind: sign-in, form: openid-connect, address: "{sign_in}", client_id: "{client}"}
 asks:
   - id: openova
     name: Your organization at OpenOva
     with: fields
     fields:
       - {id: sign_in, name: Address of its sign-in, hint: "https://sign-in.example.com/realms/ours"}
+      - {id: client, name: Client ID}
+      - {id: secret, name: Client secret, hint: Only when the service has given one, secret: true, optional: true}
 settings:
   hub: https://signal.openova.io
   programs_file: /etc/openova/sandbox-agents.json

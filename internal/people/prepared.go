@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -15,8 +14,8 @@ import (
 var (
 	// ErrAwaited is for what makes no sense before somebody has come in.
 	ErrAwaited = errors.New("They have not come in yet, so there is nothing to block. Remove them instead.")
-	// ErrCompany is for what the sign-in of a company says.
-	ErrCompany = errors.New("The name and the address come from the sign-in of your company.")
+	// ErrCompany is for what a sign-in service says, the one of a gate or the one that is connected.
+	ErrCompany = errors.New("The name and the address come from the sign-in service, and are changed there.")
 )
 
 // Directory is where the users of a company are kept. Nothing stands behind it yet: who signs in is known by their sign-in alone. A connector
@@ -49,6 +48,9 @@ func (p *People) describedLocked(one *Person, name, mail *string) (Person, error
 		if is.Mail = strings.TrimSpace(*mail); is.Mail != "" && !IsAddress(is.Mail) {
 			return is, errors.New("This is no address.")
 		}
+		if is.Mail != one.Mail { // nobody has checked that this one is theirs
+			is.MailChecked, is.MailAt = false, time.Time{}
+		}
 	}
 	return is, nil
 }
@@ -63,8 +65,8 @@ func (p *People) Prepare(name, mail string) (Person, error) {
 	switch {
 	case err != nil:
 		return Person{}, err
-	case len(p.kept.People) >= mostPeople:
-		return Person{}, fmt.Errorf("There are %d people here, and there can be no more.", mostPeople)
+	case p.fullLocked() != nil:
+		return Person{}, p.fullLocked()
 	}
 	before := p.kept.People
 	p.kept.People = append(before[:len(before):len(before)], &one)
@@ -89,7 +91,7 @@ func (p *People) Describe(id string, name, mail *string) error {
 	switch {
 	case one == nil:
 		return ErrNobody
-	case one.Subject != "":
+	case one.Subject != "" && p.uses == nil || p.signsInLocked(one):
 		return ErrCompany
 	}
 	is, err := p.describedLocked(one, name, mail)

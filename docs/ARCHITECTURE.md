@@ -49,6 +49,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Claude accounts, and the window in which a person signs in to one | `internal/runtime/claude_accounts.go`, `claude_login.go` | Built and used ([ADR 0005](adr/0005-only-claude-code-signs-in-to-claude.md)) |
 | People: who they are, the links that let somebody in, their sessions; the check of a company's sign-in; who may call which route | `internal/people/`, `internal/auth/oidc.go`, `internal/runtimehttp/who_asks.go` | Built, tried with a stand-in for the sign-in of a company, not with a real one ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)) |
 | Who is in which project and what they may do there; whose the files and the Git accounts of a project are | `internal/rights/`, `internal/runtimehttp/whose_project.go`, `project_people.go`, `internal/runtime/whose_files.go`, `whose_accounts.go`, `gitea_rights.go` | Built ([ADR 0062](adr/0062-a-project-belongs-to-people.md)) |
+| Single sign-on without a gate: the service that the first person has connected, a try before it is used, sessions that go on as long as it says so, and the people and groups that it sends | `internal/signin/`, `internal/auth/client.go`, `internal/people/{service,sent}.go`, `internal/scim/`, `web/src/components/connectors/SignIn.svelte` | Built, tried with a service made for the tests, not with a real one. A list of people is not built yet ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md)) |
 | Users, groups and roles: who has which role, where and until when; the page for it | `internal/rights/`, `internal/people/prepared.go`, `internal/runtimehttp/access*.go`, `web/src/components/users/` | Built, groups of a sign-in tried with a stand-in ([ADR 0076](adr/0076-users-groups-and-roles.md)) |
 | The address where phones and the Agenities of others come straight to this one | `internal/rooms/front.go`, `cmd/direct.go` | Built, tried on one machine ([ADR 0023](adr/0023-phones-come-straight-to-an-agenity-with-an-address.md), [ADR 0024](adr/0024-others-come-straight-to-a-project.md)) |
 | ChatGPT accounts, their window, and Codex as the program of an agent | `internal/runtime/signers.go`, `codex.go` | Built, tried with the real Codex and a stand-in for OpenAI, not with a real subscription ([ADR 0021](adr/0021-codex-signs-in-to-chatgpt-itself.md)) |
@@ -302,6 +303,7 @@ without the image no agent starts, and the answer says how to build it.
 | User | `agenity run` on Linux: your own user number. `scripts/start.sh`: a user of the image | The daemon's | The daemon's |
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
+| Who starts one there | Whoever gives work in the project | The same, of those whom somebody here has let in, and not only a sign-in service ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md), 12) | As without containers |
 
 - Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). Without containers and in one Pod
   an agent, with all that it starts, comes 10 steps of `nice` after the daemon, the voice and Agenity itself (`internal/ptyhost/session/after_linux.go`): it has
@@ -531,6 +533,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What each person has said for themselves and kept for themselves, each thing a file, encrypted under the key of that person | `own/<sum of the person>/`: `key.json` (locked), a numbered file for each thing | Yes, with the secret that opens `key.json`, which lies elsewhere |
 | The same of a version before, in the clear. It moves into `own/` at the first start | `kept-for-me/<ID>/` | No |
 | Sources of models that a person added by their address, without the key | `register/` | Yes |
+| The sign-in service that is in use, without its secret, and the sum of the key with which it sends its people | `sign-in.json`; the secret lies with the other keys | Yes |
 | When Agenity ran last | `last-alive` | Yes |
 | The sign-in token of the first person | `auth.printed`, signed with `auth.secret` | Yes |
 | The key by which the containers on other computers know this Agenity | `line.key` | Yes |
@@ -695,7 +698,7 @@ the live state, such as the terminals, is in the memory of one process. A second
 
 | `CHEPHERD_AUTH_MODE` | What happens |
 |---|---|
-| `local` (default) | The API asks for the sign-in token, or for the session that somebody got with a link |
+| `local` (default) | The API asks for the sign-in token, or for the session that somebody got with a link or by the sign-in service that the first person has connected on the page ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md)). For such a service Agenity has to know its own address, `AGENITY_PUBLIC_URL` |
 | `none` | The API asks nobody. Only behind a sign-in gate of your own |
 | `oidc` (also the preset `enterprise`) | The API asks for the ID token of the company's sign-in service, in `Authorization`, as a gate in front passes it on, and checks it itself. It needs `AGENITY_OIDC_ISSUER` and `AGENITY_OIDC_AUDIENCE`; `AGENITY_OIDC_KEYS_URL` is for a service that is reached at another address from here, and `AGENITY_FIRST_PERSON` names to whom everything from before belongs: without it nobody comes in where there is something from before. A phone counts for three days after the last sign-in of its person; `AGENITY_PHONE_DAYS` is another number |
 | An unknown word | The daemon does not start and says what to do |
