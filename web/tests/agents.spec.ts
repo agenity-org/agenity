@@ -31,6 +31,24 @@ const row = (page: Page, name: string) => list(page).locator(`[data-agent="${nam
 const talk = (page: Page) => page.getByTestId('conversation');
 const screen = (page: Page, name: string) => page.locator(`.term-pane[data-agent="${name}"]`);
 
+test('a conversation that is left before its messages are there: nobody has read them, and nothing breaks', async ({ page }) => {
+  await open(page, '?project=shop#/agents/steps/ann');
+  await expect(row(page, 'ann')).toHaveAttribute('aria-current', 'true');
+  let lets = () => {}, asked = () => {};
+  const held = new Promise<void>((done) => { lets = done; }), asks = new Promise<void>((done) => { asked = done; }), reads: string[] = [];
+  page.on('request', (r) => { if (/\/chats\/ann\/read/.test(r.url())) reads.push(r.url()); });
+  await page.route(/\/chats\/ann\/messages/, async (way) => { asked(); await held; await way.continue(); });
+  await tab(page, 'Chat').click();
+  await asks;
+  await tab(page, 'Steps').click();
+  await expect(talk(page)).toHaveCount(0);
+  const comes = page.waitForResponse(/\/chats\/ann\/messages/);
+  lets();
+  await (await comes).finished();
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 50))); // the page has worked on the answer
+  expect(reads, 'the person has not seen them').toEqual([]);
+});
+
 test('the conversation is in the middle and the agents at its right, and nothing stands between it and the menu', async ({ page }) => {
   await open(page, '?project=shop#/agents/chat/lead');
   await expect(talk(page)).toContainText('This is lead.');
