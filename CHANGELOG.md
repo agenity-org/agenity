@@ -189,6 +189,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **No red line about an update that failed in the terminals of your agents.** Claude Code and Copilot CLI looked for a newer version of themselves in a container that says which one it is. Now they leave it, as the agents on the computer of Agenity did already.
 - **Whether a ticket works is asked in your Inbox, also while you talk with the agent.** What you have to go and look at, and a change of what is checked, no longer stands between the messages of a chat.
 - **What an account used counts for its ticket when your installation brings that account.** Its tokens are on the Board and in the charts like those of any other.
 - **What an agent uses in a container of its own counts for its ticket.** Its tokens are on the Board and in the charts like those of an agent beside Agenity. Those of helpers that Claude Code starts inside of itself are not among them there.

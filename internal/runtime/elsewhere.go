@@ -866,6 +866,7 @@ func (r *Runtime) farCommand(agent agentcatalog.Agent, p register.Program, spec 
 		agentTerm, agentColorTerm, "CHEPHERD_AGENT_NAME=" + spec.Name,
 		"CHEPHERD_TOKEN=over-the-line", // the programs want one; the line says who it is
 		"GIT_TERMINAL_PROMPT=0", "HOME=" + farHome,
+		"DISABLE_AUTOUPDATER=1", "COPILOT_AUTO_UPDATE=false", // the image says which version it is, and nobody may write there
 		"AGENITY_HOME=" + farAddress, "AGENITY_WORK=" + farFolder, "AGENITY_PROGRAM=" + kind, "AGENITY_REPOSITORY=" + dotGit(run.Repo), "AGENITY_BRANCH=" + run.Branch,
 	}
 	if run.SignIn != "" {
