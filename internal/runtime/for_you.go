@@ -264,9 +264,14 @@ func (r *Runtime) NoCheckAsks(id string) {
 
 // NobodyAsks ends the questions of agents that are gone for good.
 func (r *Runtime) NobodyAsks() {
-	gone := func(i foryou.Item) bool { return i.By != "" && i.By != itselfID && r.NameNow(i.By) == "" }
-	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", gone)
-	for _, i := range r.forYou.EndsAll(func(i foryou.Item) bool { return i.Kind == foryou.Asked && gone(i) }, foryou.Gone, "The agent that you asked is gone.", time.Now()) {
+	gone := map[string]bool{} // looked up before the list is locked: whoever holds mu can want the list
+	for _, i := range r.forYou.All(func(i foryou.Item) bool { return i.Open() && i.By != "" && i.By != itselfID }) {
+		if _, known := gone[i.By]; !known {
+			gone[i.By] = r.NameNow(i.By) == ""
+		}
+	}
+	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", func(i foryou.Item) bool { return gone[i.By] })
+	for _, i := range r.forYou.EndsAll(func(i foryou.Item) bool { return i.Kind == foryou.Asked && gone[i.By] }, foryou.Gone, "The agent that you asked is gone.", time.Now()) {
 		r.wakeForPerson(i.Team)
 	}
 }

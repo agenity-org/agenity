@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"regexp"
@@ -155,7 +156,8 @@ func (r *Runtime) LoadAgents(ctx context.Context, comeBack bool) error {
 		}
 	}
 	_ = r.changeLocked(over)
-	r.loadTeamsLocked(teams) // before the first one starts: the text of its team names the others
+	r.forYou.GoesOn(placesLocked(slices.Collect(maps.Values(r.desired)))) // the Agenity before can have ended before it did
+	r.loadTeamsLocked(teams)                                              // before the first one starts: the text of its team names the others
 	// Their sessions of the last run are over. The agents are shown instead.
 	ids, _ := r.sessionsRepo.List(ctx)
 	for _, id := range ids {

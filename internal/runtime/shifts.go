@@ -1050,6 +1050,8 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		}
 	}
 	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0
+	n.wish, n.asked = d.wish, d.asked
+	n.takesPlaceLocked(d)
 	r.desired[n.id] = n
 	below, undo := r.belongToLocked(d.id, n.id)
 	r.pasts.goesOn(d.id, n.id)
@@ -1074,6 +1076,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		r.drops(along)
 		return // nothing changed, and it is tried again
 	}
+	r.goOnFor(n)
 	r.handsOver(d, n, reason(to))
 	body := fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account))
 	if along != nil {
@@ -1403,6 +1406,7 @@ func (r *Runtime) TakeOver(by Caller) (say string, err error) {
 	}
 	name, last, account, before, program := n.spec.Name, old.spec.Name, n.spec.ClaudeAccount, old.spec.ClaudeAccount, old.spec.AgentSlug
 	r.mu.Unlock()
+	r.goOnFor(n)
 	r.handsOver(old, n, reason(to))
 	if !made {
 		r.measured(time.Since(asked))
@@ -1476,6 +1480,8 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 	old.spec.Role, old.spec.startedBy, old.spec.further, old.spec.StatSheet.TokenBudgetUSD = RoleWorker, "", nil, 0
 	old.spent, old.below, old.out, old.created = Spent{}, Spent{}, true, wasNext.created
 	old.led, old.ends = n.id, time.Now().Add(answersFor)
+	n.takesPlaceLocked(old)
+	old.inPlaceOf = nil
 
 	if err := r.changeLocked(changed{agents: append(below, old, n)}); err != nil {
 		r.nameLocked(n, next)

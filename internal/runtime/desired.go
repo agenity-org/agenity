@@ -90,16 +90,17 @@ type desired struct {
 	missing time.Time // since when it may lack messages for that reason, until it has run for a while
 
 	// The shift from one subscription to another, see shifts.go.
-	shift  *shift     // it is to hand over
-	took   *took      // it goes on with the work of another one, or is about to
-	before []earlier  // whose work that was, the last one first
-	led    string     // it was the lead, and this one is it now: it only answers that one
-	ends   time.Time  // then: until when
-	rests  *time.Time // it waits until its subscription is fresh again
-	owed   bool       // its model refused it for want of money, or a message waits for that: it hears when there is some again, see used_up.go
-	chosen *chosen    // a person chose on what it runs, see continue_with.go
-	volume string     // the one that it works in, "" for its own
-	moves  moves      // from one place to another, see moves.go
+	shift     *shift     // it is to hand over
+	took      *took      // it goes on with the work of another one, or is about to
+	before    []earlier  // whose work that was, the last one first
+	inPlaceOf []string   // the lasting IDs of those whose place it has, the last one first, see inPlaceOfLocked
+	led       string     // it was the lead, and this one is it now: it only answers that one
+	ends      time.Time  // then: until when
+	rests     *time.Time // it waits until its subscription is fresh again
+	owed      bool       // its model refused it for want of money, or a message waits for that: it hears when there is some again, see used_up.go
+	chosen    *chosen    // a person chose on what it runs, see continue_with.go
+	volume    string     // the one that it works in, "" for its own
+	moves     moves      // from one place to another, see moves.go
 
 	others  []string // these people have written to it, and it does not work for them, see sharedLocked
 	through []string // these people wrote to it last through Agenity itself, so that one hears the answers too
@@ -196,6 +197,7 @@ type savedSpec struct {
 	Move          *shift          `json:"move,omitempty"` // the same to another place: 0.36.0 would take it for a hand-over to the next subscription
 	Took          *took           `json:"took,omitempty"`
 	Before        []earlier       `json:"before,omitempty"`
+	InPlaceOf     []string        `json:"in_place_of,omitempty"`
 	Led           string          `json:"led,omitempty"`
 	Rests         *time.Time      `json:"rests,omitempty"`
 	Owed          bool            `json:"owed,omitempty"`
@@ -273,7 +275,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
-		Shift: d.shift, Took: d.took, Before: d.before, Led: d.led, Rests: d.rests, Owed: d.owed, Last: d.last, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
+		Shift: d.shift, Took: d.took, Before: d.before, InPlaceOf: d.inPlaceOf, Led: d.led, Rests: d.rests, Owed: d.owed, Last: d.last, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
 		Work: new(d.work),
 	}
 	s.Through, s.ThroughOf = d.savedThrough()
@@ -364,7 +366,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, knows: s.Knows, only: s.Only, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
-		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, led: s.Led, rests: s.Rests, owed: s.Owed, last: s.Last, chosen: s.Chosen, volume: s.Volume,
+		shift: cmp.Or(s.Shift, s.Move), took: s.Took, before: s.Before, inPlaceOf: s.InPlaceOf, led: s.Led, rests: s.Rests, owed: s.Owed, last: s.Last, chosen: s.Chosen, volume: s.Volume,
 		created: row.CreatedAt, named: s.Named, moved: s.Moved, icon: s.Icon, paused: s.Paused, stopped: s.Stopped, rounds: s.Rounds, home: s.Home, folderChange: s.FolderChange, claudeHome: s.ClaudeHome, argsLost: s.ArgsLost, out: s.Out != nil && *s.Out,
 		spec: SpawnSpec{
 			Name: row.Name, AgentSlug: s.Agent, Team: s.Team, Role: s.Role,
