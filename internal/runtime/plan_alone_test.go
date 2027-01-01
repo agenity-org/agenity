@@ -459,6 +459,11 @@ func TestALeadHearsThatItDecides(t *testing.T) {
 			t.Errorf("%q: alone %v, asks %v", has, strings.Contains(alone, has), strings.Contains(asks, has))
 		}
 	}
+	for _, has := range []string{"When all is given out, end your turn: you hear it when a helper is done", "What the board does not show as handed in is not finished"} {
+		if !strings.Contains(alone, has) || !strings.Contains(asks, has) {
+			t.Errorf("%q: alone %v, asks %v", has, strings.Contains(alone, has), strings.Contains(asks, has))
+		}
+	}
 	r := planHouse(t)
 	someLead(t, r)
 	for _, on := range []bool{false, true} {
