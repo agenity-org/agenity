@@ -93,6 +93,18 @@ func (h *lookHouse) looks(tool string) (text string) {
 	return ok(h.t, h.asks, tool, map[string]any{"name": "bob", "lines": 50}, nil)
 }
 
+// Whoever starts an agent reads that it hears of it, when that is so.
+func TestWhatIsSaidOfAStart(t *testing.T) {
+	h := newLookHouse(t)
+	const promise = "end your turn: you hear it when it is done, and also when it does not begin."
+	if says := h.s.startsNow(who{Caller: h.lead, agent: true}, "bob"); !strings.HasPrefix(says, "It starts, and that can take some minutes.") || !strings.HasSuffix(says, promise) {
+		t.Errorf("the lead reads %q", says)
+	}
+	if says := h.s.startsNow(who{}, "bob"); !strings.HasPrefix(says, "It starts, and that can take some minutes.") || strings.Contains(says, "you hear it") {
+		t.Errorf("the program of a person reads %q", says)
+	}
+}
+
 // A lead that gives work to one helper and looks at it a hundred times in one turn.
 func TestALeadThatLooksAHundredTimes(t *testing.T) {
 	for _, tool := range []string{"peer_status", "read_pane", "get_peer_card", "list"} {

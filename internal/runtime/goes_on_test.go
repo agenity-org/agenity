@@ -38,6 +38,7 @@ type workHouse struct {
 	at        []time.Time
 	typed     map[string]int // how often a message went out for each
 	pace      func(*pace)
+	stay      bool              // the agents of the next Agenity do not come back by themselves
 	before    func()            // brings something back or talks with it
 	freezes   func() func()     // halts what else is there and keeps it as it is. What it gives back ends it, see killed
 	gone      map[*Runtime]bool // those that were killed: nobody hears what they say
@@ -157,7 +158,15 @@ func (h *workHouse) next() {
 	if h.r, h.d = r, d; h.before != nil {
 		h.before()
 	}
-	loop(h.t, r)
+	if !h.stay {
+		loop(h.t, r)
+		return
+	}
+	ok(h.t, r.LoadAgents(context.Background(), false))
+	ctx, ends := context.WithCancel(context.Background())
+	over := make(chan struct{})
+	go func() { defer close(over); r.TellsWhoWaits(ctx) }()
+	h.t.Cleanup(func() { ends(); <-over })
 }
 
 // killed ends this Agenity without a word, see asItIs, and what runs with it. The programs are halted first: what they do is in the database later than
