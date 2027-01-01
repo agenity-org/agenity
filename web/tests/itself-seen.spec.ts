@@ -72,7 +72,8 @@ test('Agenity itself is the first of the agents, with what a person can do with 
   await card(page).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Open the chat' }).click();
   await expect(page.getByRole('heading', { name: 'Agenity', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'See its work' }).click();
+  await show(page, 'Terminals');
+  await page.locator('[data-testid="agent-tile"][data-agent="Agenity"]').getByRole('link').click();
   await expect(work(page)).toContainText('I am Agenity');
 });
 
@@ -231,12 +232,12 @@ test('on a model that costs per use there is no program: what it does stands the
 
 test('without any other agent its terminal is one click away too, and so is the way back', async ({ page }) => {
   api.sessions = [];
-  await page.goto(api.url + '/app/#/team');
+  await page.goto(api.url + '/app/#/agents/list');
   await expect(card(page)).toBeVisible();
   await expect(content(page).getByRole('button', { name: 'New work' })).toBeVisible();
   await card(page).getByRole('link').first().click();
   await expect(work(page)).toContainText('I am Agenity');
-  await page.locator('#content').getByRole('link', { name: 'Agents', exact: true }).click();
+  await page.goBack();
   await expect(work(page)).toHaveCount(0);
   await expect(content(page).getByRole('heading', { name: 'There is no project yet' })).toBeVisible();
   // When it is not here any more, nobody looks for it.

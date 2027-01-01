@@ -34,7 +34,6 @@ const step = {
 };
 
 export default {
-  works: (n) => (n === 1 ? '1 works at this moment' : `${n} work at this moment`),
   heads: ['Agent', 'What it does, or when it comes', 'Runs on', 'State'],
   ordered: (by) => `Ordered by ${by || 'you'}`, orderedOn: (by, whose) => `Ordered by ${by || 'you'}, on ${whose ? `the subscription of ${whose}` : 'your subscription'}`,
 
@@ -44,7 +43,6 @@ export default {
   noStep: 'Nothing yet',
   noStepsWhy: 'What it does stands here as soon as it does something.',
   thought: 'Thought',
-  waitsForYou: 'It waits for your word',
 
   // One agent, while it works and after its end
   one: {
@@ -52,13 +50,12 @@ export default {
     not: 'What it did cannot be read now',
     gone: 'There is no such agent',
     goneWhy: 'It was deleted together with its project, or you may not see it.',
-    shows: 'What of it',
-    did: 'Steps', made: (n) => `Made ${n}`, called: (n) => `Called ${n}`, raw: 'Raw',
-    terminal: 'Terminal', change: 'Change', interrupt: 'Interrupt', message: 'Message',
+    made: (n) => `Made ${n}`, raw: 'Raw',
+    change: 'Change', interrupt: 'Interrupt',
     interrupted: 'It was told to stop what it does. It waits for your word now.',
     changeOf: (name) => `Change the program or model of ${name}`,
     by: 'Ordered by', program: 'Program', on: 'Subscription', where: 'Runs in', worked: 'Works for', took: 'Took', tokens: 'Tokens', tickets: 'Tickets', ended: 'Ended', from: 'Took over from', before: 'The one before', next: 'Handed over to', after: 'The one after', of: 'Comes from',
-    you: 'You', yours: 'Yours', ofAnother: (name) => `That of ${name}`, noPlan: 'None',
+    you: 'You', yours: 'Yours', ofAnother: (name) => `That of ${name}`,
     told: 'What it was told', alone: 'By itself', earlier: (n) => (n === 1 ? '1 step before' : `${n} steps before`), parts: (n) => (n === 1 ? 'Show 1 part before' : `Show ${n} parts before`),
     left: (n) => `${n} steps in the middle are not here any more. The raw record has them.`,
     silent: 'Its program tells nothing about its steps. What it writes stands in its terminal.',

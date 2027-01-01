@@ -141,7 +141,7 @@ test('who is stopped, has finished or comes by itself is a value of the filter',
   await chooses(page, 'State', 'Finished');
   await expect(page.getByTestId('finished')).toBeVisible();
   // Taken out of the filter, all of them stand there again.
-  await filter(page).getByRole('button', { name: /Finished/ }).click();
+  await filter(page).getByRole('button', { name: 'Take Finished out of the filter' }).click();
   await expect(page.getByTestId('agent')).toHaveCount(3);
   await expect(page.locator('#content').getByRole('navigation').getByRole('link'), 'they are no tabs').toHaveText(['Chat', 'Terminal']);
 });
@@ -153,14 +153,14 @@ const OLD: [string, RegExp, (page: Page) => Promise<unknown>][] = [
   ['#/team', /#\/agents\/terminal$/, (page) => expect(page.getByTestId('agent-tile').first()).toBeVisible()],
   ['#/team/now/ann-1', /#\/agents\/steps\/ann-1$/, (page) => expect(page.getByTestId('one-agent')).toHaveAttribute('data-agent', 'ann-1')],
   ['#/team/agents', /#\/agents\/list$/, (page) => expect(page.getByTestId('agent')).toHaveCount(5)],
-  ['#/team/scheduled', /state=scheduled#\/agents\/list$/, (page) => expect(page.getByTestId('automations')).toBeVisible()],
-  ['#/team/finished', /state=finished#\/agents\/list$/, (page) => expect(page.getByTestId('finished')).toBeVisible()],
   ['#/room', /#\/agents\/room$/, (page) => expect(page.getByTestId('team-transcript')).toBeVisible()],
   ['#/room/7', /#\/agents\/room\/7$/, (page) => expect(page.getByTestId('transcript-filter-chip')).toContainText('#7')],
   ['#/watch', /#\/agents\/terminal$/, (page) => expect(page.getByTestId('agent-tile').first()).toBeVisible()],
   ['#/agent/ann', /#\/agents\/terminal\/ann$/, (page) => expect(screen(page, 'ann')).toBeVisible()],
   ['#/agent/ann/files', /#\/agents\/results\/ann$/, (page) => expect(tab(page, 'Results')).toHaveAttribute('aria-current', 'page')],
   ['#/agent/ann/about', /#\/agents\/record\/ann$/, (page) => expect(tab(page, 'Record')).toHaveAttribute('aria-current', 'page')],
+  ['#/team/scheduled', /state=scheduled#\/agents\/list$/, (page) => expect(page.getByTestId('automations')).toBeVisible()], // the state stays in the filter from here on
+  ['#/team/finished', /state=finished#\/agents\/list$/, (page) => expect(page.getByTestId('finished')).toBeVisible()],
 ];
 test('every address of the two pages before arrives at the same thing, as a saved one and inside the page', async ({ page }) => {
   api.of.history.comes();

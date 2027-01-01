@@ -58,7 +58,7 @@ for (const [screen, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet',
     await page.screenshot({ path: info.outputPath(`asked-one-${screen}-${theme}.png`) });
 
     await item(page).getByRole('button', { name: 'Open index.html' }).click();
-    await expect(page).toHaveURL(/#\/agent\/lead\/files/);
+    await expect(page).toHaveURL(/#\/agents\/results\/lead/);
     await page.goBack();
     await form(page).getByRole('button', { name: 'It works', exact: true }).click();
     await expect(form(page)).toHaveCount(0);

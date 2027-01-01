@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { agent, standIn, type StandIn } from "./stand-in";
 import { MICROPHONE, numbered, silence, voice, withVoice } from "./browser-voice";
 import { paleTexts } from "./contrast";
-import { newWork, show, tab, tells } from './page';
+import { agentsList, newWork, show, tab, tells } from './page';
 import { louder } from "../src/lib/arriving.js";
 import { sentences, wav } from "../src/lib/speech.js";
 import { breaths } from "../src/lib/spoken.js";
@@ -55,7 +55,7 @@ const LISTENS = "Listening", THINKS = "Agenity is thinking", OFF = "Your microph
 async function opens(page: Page, can = { hears: true, speaks: true }, chat = "Tech Lead") {
   await withVoice(page, can);
   await page.goto(api.url + "/app/#chat");
-  await page.getByTestId("chat-row").filter({ hasText: chat }).click();
+  if (api.sessions.length) await (await agentsList(page)).getByTestId("chat-row").filter({ hasText: chat }).click(); // Agenity itself alone is there at once
   await expect(page.getByRole("heading", { name: chat })).toBeVisible();
 }
 /** The microphone of the page hears nobody. */
@@ -115,8 +115,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 700 }]) 
     expect(await page.evaluate(() => (window as any).pitch), "one hears who speaks").toEqual([1, 1, 0.8]);
     await ends(page);
 
-    if (size.width < 640) await page.getByRole("button", { name: "All conversations" }).click();
-    await page.getByTestId("chat-row").filter({ hasText: "Agenity" }).first().click();
+    await (await agentsList(page)).getByTestId("chat-row").filter({ hasText: "Agenity" }).first().click();
     await speaksWith(page, "Agenity");
     await expect(page.getByRole("heading", { name: "Agenity" })).toBeVisible();
     expect(await read(page), "nothing is read twice").toHaveLength(3);
@@ -282,13 +281,14 @@ test("a chat that closes while it scrolls is no error", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("the page says on what Agenity runs, in its chat and among the agents", async ({ page }, info) => {
+test("the page says on what Agenity runs, in its record and among the agents", async ({ page }, info) => {
   api.itself = { program: "Claude Code", model: "Sonnet 5.6", account: "my plan" };
   api.sessions = [];
   await opens(page, undefined, "Agenity");
   const runs = "Claude Code · Sonnet 5.6 · on my plan";
-  await expect(page.getByTestId("conversation")).toContainText(runs);
-  await show(page, 'All agents');
+  await tab(page, 'Record').click();
+  await expect(page.getByTestId("itself-details")).toContainText(runs);
+  await page.goto(api.url + "/app/#/agents/list");
   const card = page.getByTestId("agent-itself");
   await expect(card).toContainText(runs);
   await expect(card).toContainText("Ready");
@@ -753,7 +753,7 @@ test("what the lead writes during the last words of Agenity is read when it goes
   comes(from("Agenity", "Here is the lead of shop."));
   await expect.poll(() => read(page)).toHaveLength(1);
   comes(from("lead", "It is blue already."));
-  await expect(page.getByTestId("chat-row").filter({ hasText: "It is blue already." })).toBeVisible();
+  await expect(page.locator('[data-testid="chat-row"][data-agent="lead"]').getByLabel("1 new")).toBeVisible();
   await ends(page);
   await speaksWith(page, "lead");
   await expect.poll(() => read(page)).toEqual(["Here is the lead of shop.", "It is blue already."]);
@@ -770,7 +770,7 @@ test("the first words of a lead who has just begun are read, and nothing of an e
   comes(from("Agenity", "Here is the lead of blog."));
   await expect.poll(() => read(page)).toHaveLength(1);
   comes(from("blog-lead", "What is it about?"));
-  await expect(page.getByTestId("chat-row").filter({ hasText: "What is it about?" })).toBeVisible();
+  await expect(page.locator('[data-testid="chat-row"][data-agent="blog-lead"]').getByLabel(/new$/)).toBeVisible();
   await ends(page);
   await speaksWith(page, "blog-lead");
   await expect.poll(() => read(page)).toEqual(["Here is the lead of blog.", "What is it about?"]);

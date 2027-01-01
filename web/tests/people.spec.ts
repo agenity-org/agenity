@@ -2,7 +2,7 @@
 // how somebody goes. The way in and out with the real program (program.ts), the rest with a stand-in for the daemon.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { content, go, ofProject, show, signsOut, tab, tells, theRed } from './page';
+import { agentsList, content, go, ofProject, show, signsOut, tab, tells, theRed } from './page';
 import { agenity, endAll, notBuilt, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent, sheet } from './start';
@@ -571,7 +571,7 @@ test.describe('what each of them sees', () => {
   test('Agenity says to somebody without a subscription what they need', async ({ page }) => {
     api.itself = { state: 'off', why: 'I answer you on a subscription of your own, and none is connected that I can use. Connect one under your picture, My subscriptions, and I answer what you have written.' };
     await page.goto(api.url + '/app/#/talk');
-    await page.getByRole('button', { name: /Agenity.*cannot answer now/ }).click();
+    await (await agentsList(page)).getByRole('link', { name: /Agenity.*cannot answer now/ }).click();
     await expect(page.getByTestId('conversation').getByRole('status')).toContainText('Connect one under your picture, My subscriptions');
   });
 

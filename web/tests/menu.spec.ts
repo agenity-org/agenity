@@ -69,7 +69,7 @@ test('Home has its tabs, and no page has a menu inside of it', async ({ page }) 
   for (const to of ['#/', '#/people', '#/connectors', '#/places', '#/records', '#/me', '#/me/appearance', '#/board?', '#/agents', '#/agents/terminal', '#/library']) {
     await page.goto(`${api.url}/app/${to}`);
     await expect(head(page)).toBeVisible();
-    expect(await content(page).getByRole('navigation').count(), `rows of tabs at ${to}`).toBeLessThanOrEqual(to === '#/library' ? 2 : 1); // there one also says whose it is
+    expect(await content(page).getByRole('navigation').count(), `rows of tabs at ${to}`).toBeLessThanOrEqual(['#/library', '#/agents'].includes(to) ? 2 : 1); // there one also says whose it is, and who the agents are
   }
 });
 
@@ -219,7 +219,7 @@ test('the Team room says the day and the time as a chat does', async ({ page }) 
   const said = (body: string, days: number) => ({ id: `m${days}`, author: 'shop-lead', delivered: ['ben'], body, created_at: new Date(new Date().setHours(9, 5, 0, 0) - days * 86_400_000).toISOString(), team: 'shop' });
   api.messages = [said('Please try the page', 1), said('It works on a phone too', 0)];
   await open(page, '?project=shop#/room');
-  const room = page.locator('.room');
+  const room = page.getByTestId('team-transcript');
   await expect(room).toContainText('It works on a phone too');
   await expect(room.getByText('Today', { exact: true })).toBeVisible();
   await expect(room.getByText('Yesterday', { exact: true })).toBeVisible();

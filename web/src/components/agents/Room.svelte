@@ -40,6 +40,6 @@
   li + li { border-block-start: 1px solid var(--line); }
   span { color: var(--soft); font-size: var(--small); }
   .what { grid-row: 2; grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @container waits (min-width: 640px) { li { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; } .what { grid-row: auto; grid-column: auto; } }
+  @container waits (min-width: 640px) { li { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 9rem; } .what { grid-row: auto; grid-column: auto; } .since { text-align: end; } }
   a { flex: none; display: inline-flex; align-items: center; min-height: var(--size-tap); color: inherit; font-weight: var(--w-strong); text-underline-offset: 3px; }
 </style>

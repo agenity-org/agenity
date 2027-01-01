@@ -86,7 +86,7 @@ for (const tall of [844, 497]) test(`the keyboard of a phone does not hide the l
   await expect(page.getByTestId('transcript-row').filter({ hasText: 'written on a phone' })).toBeVisible();
   await keyboard(0);
   await expect.poll(async () => { const b = await box(send); return b.y + b.height; }).toBeGreaterThan(tall - 144);
-  await expect(page.getByTestId('team-picker'), 'the head is back').toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Team room. Choose somebody else' }), 'the head is back').toBeInViewport();
   // In a terminal what is left above the keyboard belongs to the agent.
   await show(page, 'Agents');
   await tab(page, 'mine').click();

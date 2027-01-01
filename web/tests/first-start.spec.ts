@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { signsIn } from './claude';
-import { go, newWork, show } from './page';
+import { content, go, newWork, show, tab } from './page';
 import { endAll, listening, notBuilt, program, soon } from './program';
 
 test.skip(notBuilt, 'the program is not built');
@@ -218,7 +218,8 @@ test('a person sets it up, works with two accounts of one server, and never sees
 
   // It is seen among the agents, with its own screen. A person looks at that, and what they type
   // there comes to it as their word. Another model answers from the next message on.
-  await page.getByRole('button', { name: 'See its work' }).click();
+  await show(page, 'Terminals');
+  await page.locator('[data-testid="agent-tile"][data-agent="Agenity"]').getByRole('link').click();
   const screen = page.getByTestId('itself-work'), rows = screen.locator('.xterm-rows');
   await expect(rows).toContainText('Good morning', soon);
   await expect(rows).toContainText('I run on claude-sonnet-5-6');
@@ -273,7 +274,9 @@ models:
   await expect.poll(chats).toEqual(['Agenity']);
   await page.goto(`http://127.0.0.1:${a.port}/app/`);
   await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible(soon);
-  await expect(page.getByTestId('conversation')).toContainText('Quick · on Our models');
+  await tab(page, 'Record').click();
+  await expect(content(page)).toContainText('Quick · on Our models');
+  await tab(page, 'Chat').click();
   await page.getByTestId('chat-box').fill('Good morning');
   await page.getByTestId('chat-box').press('Enter');
   await expect(page.getByTestId('message').last()).toContainText('I hear you.', soon);

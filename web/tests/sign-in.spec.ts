@@ -58,7 +58,7 @@ async function connections(page: Page) {
   const those = () => api.asked.filter((a) => /\/(attach|stream)\b/.test(a));
   await expect.poll(those).toHaveLength(2); // the terminal and the events
   await show(page, 'Team room');
-  await expect.poll(() => new Set(those()).size).toBe(4); // the transcript of the team, and on the way there the steps of who works
+  await expect.poll(() => new Set(those()).size).toBe(3); // the transcript of the team
   await show(page, 'Agents');
   return [...new Set(those())].map((a) => a.replace(/run=[^&]*&from=&?/, '').replace(/\?$/, '')).sort();
 }

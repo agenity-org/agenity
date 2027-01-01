@@ -164,7 +164,7 @@ test('a project in which nobody is does not have the lead of another one beside 
     await route.fulfill({ response: r, json: all });
   });
   await withTalk(page);
-  await open(page, { to: '?project=garden#/board' });
+  await open(page, { to: '?project=garden#/library' });
   const talk = beside(page), head = talk.getByRole('heading', { level: 2 });
   await expect(head, 'Agenity itself speaks about all of them').toHaveText('Agenity');
   // Under the terminal of an agent one speaks with that one.
@@ -175,7 +175,7 @@ test('a project in which nobody is does not have the lead of another one beside 
   await expect(field(page).getByTestId('field-whom')).toContainText('ben');
   // Without Agenity itself there is nobody, and one tap leads to all the others.
   api.itself = null as any;
-  await page.goto(`${api.url}/app/?project=garden#/board`);
+  await page.goto(`${api.url}/app/?project=garden#/library`);
   await page.reload();
   await expect(talk).toContainText('There is nobody to speak with yet.');
   await expect(talk.getByRole('textbox')).toHaveCount(0);

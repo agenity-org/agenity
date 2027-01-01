@@ -98,7 +98,7 @@
             <p class="strip">{@render head(one)}</p>
             {#if one.screen}<div class="screen" inert><div class="small">{#if seen[one.key]}<WidgetTerminal selectedAgent={one.key} sessions={[one.screen]} node={nodeOf(one.key)} refused={live.refused} looks />{/if}</div></div>
             {:else}<div class="did">{#if one.theirs}<p class="theirs">{one.theirs}</p>{:else}<Steps steps={one.steps} tile />{/if}</div>{/if}
-            {#if one.now.needs || !one.screen}<p class="now" class:needs={one.now.needs}>{one.now.says}</p>{/if}
+            {#if one.now.needs || one.now.halts || !one.screen}<p class="now" class:needs={one.now.needs}>{one.now.says}</p>{/if}
           </li>
         {/each}
       </ul>

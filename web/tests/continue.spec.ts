@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { endAll, notBuilt, program, soon } from './program';
-import { restsAt, show } from './page';
+import { agentsList, restsAt, show } from './page';
 
 const row = (page: Page, name: string) => page.locator('.srow', { has: page.getByText(name, { exact: true }) });
 const pane = (page: Page, name: string) => page.locator('.leaf', { has: page.locator(`.term-pane[data-agent="${name}"]`) });
@@ -188,7 +188,7 @@ test.describe('with a stand-in for the daemon', () => {
     api.messages = [{ id: 'm1', author: 'operator', body: 'Make the cart.', created_at: at(0), delivered: ['tara'] }];
     await open(page);
     await show(page, 'Chat');
-    await page.getByRole('button', { name: /tara/ }).first().click();
+    await (await agentsList(page)).locator('[data-agent="tara"]').click();
     const talk = page.getByTestId('conversation');
     await expect(talk).toContainText('Writes its note, then goes on as Kimi K3.1 Pro.');
     api.messages.push(
@@ -314,7 +314,7 @@ test.describe('with the real program', () => {
     await show(page, 'Chat'); // the only conversation is open
     const talk = page.getByTestId('conversation');
     await expect(talk.getByTestId('shift-line')).toHaveText('Goes on as Opus 5.6 now, on "Second".', soon);
-    await expect(talk.locator('header')).toContainText('Opus 5.6');
+    await expect((await agentsList(page)).locator('[data-agent="tara"]'), 'on what it runs').toHaveAttribute('title', /Opus 5.6/);
   });
 
   test('when the next one does not start, the one before goes on, and the chat says why', async ({ page }) => {

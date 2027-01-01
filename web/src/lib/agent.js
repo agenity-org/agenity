@@ -31,11 +31,11 @@ export function statusLabel(s) {
   return 'live';
 }
 
-/** What it does now, in words of `w` (words/frame.js), and whether the person has to do something about it. */
+/** What it does now, in words of `w` (words/frame.js), whether something holds it up, and whether the person has to do something about it. */
 export function doesNow(s, w) {
   const rest = restOf(s), halt = rest ? whyTheyRest([rest], calledOf) : agentHalt(s);
-  if (halt) return { says: halt, needs: needsYou(s) };
-  if (s.far?.state === 'sign_in' && !s.exited) return { says: w.signInThere, needs: needsYou(s) };
+  if (halt) return { says: halt, halts: true, needs: needsYou(s) };
+  if (s.far?.state === 'sign_in' && !s.exited) return { says: w.signInThere, halts: true, needs: needsYou(s) };
   if (stepOf(s)) return { says: stepOf(s) };
   const is = statusLabel(s);
   if (is !== 'live') return { says: { exited: w.ended, stopped: w.stopped, offline: w.offline, unknown: w.unknown }[is] };

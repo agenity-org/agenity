@@ -455,7 +455,7 @@
   </Pick>
 {/snippet}
 
-<section class="transcript" data-testid="team-transcript">
+<section class="transcript" data-testid="team-transcript" data-team={selectedScope}>
   {#if bare}<h2 class="heard">{w.frame.room}</h2>{:else}<header><h2>{w.frame.room}</h2>{@render choice()}</header>{/if}
   {@render above?.()}
 

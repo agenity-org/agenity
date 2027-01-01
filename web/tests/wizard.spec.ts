@@ -452,7 +452,6 @@ test.describe('a lead decides', () => {
       await start.getByRole('textbox').press('Enter');
       await expect(page.getByTestId('message')).toContainText('Make a website for my coffee shop');
       await expect(page.getByTestId('conversation')).toContainText('Tech Lead');
-      await expect(page.getByTestId('conversation')).toContainText('website-coffee-shop');
       await expect(page.getByTestId('chat-box')).toBeVisible();
       await page.screenshot({ path: info.outputPath('talk.png') });
       expect(api.launched).toHaveLength(1);

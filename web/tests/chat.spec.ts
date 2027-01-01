@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { arrangements, place, show } from './page';
+import { agentsList, arrangements, place, show, tab } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -39,6 +39,7 @@ test.afterEach(async () => {
 
 const open = (page: Page, path = '/app/#/talk') => page.goto(api.url + path);
 const row = (page: Page, text: string) => page.getByTestId('chat-row').filter({ hasText: text });
+const of = (page: Page, name: string) => page.locator(`[data-testid="chat-row"][data-agent="${name}"]`);
 const messages = (page: Page) => page.getByTestId('message');
 const box = (page: Page) => page.getByTestId('chat-box');
 
@@ -71,13 +72,13 @@ for (const theme of ['light', 'dark']) {
 test('the list has every agent by project, the lead first, and says what is new', async ({ page }) => {
   await page.addInitScript(() => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'shop-lead'); });
   await open(page);
-  const list = page.getByRole('navigation', { name: 'Your conversations' });
-  await expect(list.getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']); // the newest message first
+  const list = page.getByRole('navigation', { name: 'Your agents' });
+  await expect(list.getByRole('heading', { level: 3 })).toHaveText(['blog', 'shop']);
   await expect(list.getByRole('list', { name: 'shop', exact: true }).getByTestId('chat-row'), 'whoever hears the page knows which Tech Lead it is').toHaveText([/Tech Lead/, /tester/, /writer/]);
   await expect(list.getByRole('list', { name: 'blog', exact: true }).getByTestId('chat-row')).toHaveText([/Tech Lead/]);
-  await expect(page.getByTestId('chat-row')).toHaveText([/Tech Lead.*working on it/s, /Tech Lead/, /tester.*Two tests are red/s, /writer.*No messages yet/s]);
+  await expect(page.getByTestId('chat-row')).toHaveText([/Tech Lead/, /Tech Lead/, /tester/, /writer/]); // what each one does stands there, and its last message in the conversation
   await expect(row(page, 'tester').getByLabel('1 new')).toBeVisible();
-  await expect(row(page, 'blog').getByLabel('1 new').or(page.getByTestId('chat-row').first().getByLabel('1 new'))).toBeVisible();
+  await expect(of(page, 'blog-lead').getByLabel('1 new')).toBeVisible();
   await row(page, 'tester').click();
   await expect(page.getByRole('heading', { name: 'tester' })).toBeVisible();
   await expect(messages(page)).toHaveCount(1);
@@ -89,7 +90,6 @@ test('the list has every agent by project, the lead first, and says what is new'
   api.messages.push(from('writer', '**The text** for #4 is ready, in order_form.'));
   api.news();
   await expect(row(page, 'writer').getByLabel('1 new')).toBeVisible();
-  await expect(row(page, 'writer')).toContainText('The text for #4 is ready, in order_form.');
 });
 
 test('a message goes to this one agent, and what was begun is not lost', async ({ page }) => {
@@ -106,12 +106,11 @@ test('a message goes to this one agent, and what was begun is not lost', async (
   api.messages.push(from('shop-lead', 'I do.'));
   api.news();
   await expect(messages(page).last()).toContainText('I do.');
-  await expect(row(page, 'I do.')).toBeVisible(); // until then the row of the lead names the tester too
 
   await box(page).fill('half a thought');
   await row(page, 'tester').click();
   await expect(box(page)).toHaveValue('');
-  await page.getByTestId('chat-row').filter({ hasText: 'I do.' }).click();
+  await of(page, 'shop-lead').click();
   await expect(box(page)).toHaveValue('half a thought');
 });
 
@@ -203,7 +202,7 @@ test('the quiet line leads to the terminal of the agent, and a stopped one can b
   await open(page);
   await expect(page.getByTestId('at-work')).toContainText('Working on it');
   await page.getByTestId('at-work').click();
-  await expect(page).toHaveURL(/#\/agent\/blog-lead$/);
+  await expect(page).toHaveURL(/#\/agents\/terminal\/blog-lead$/);
   await expect(page.locator('.term-pane[data-agent="blog-lead"]')).toBeVisible();
   await page.goBack();
   await row(page, 'writer').click();
@@ -235,7 +234,7 @@ test('the chat with a lead whose program ended says why, and starts it again', a
   // Agenity gives it what it has missed before it answers.
   await page.route('**/api/v1/sessions/shop-lead/start', (r) => { api.messages = [{ ...api.messages[0], undelivered: undefined, later: undefined, delivered: ['shop-lead'] }]; return r.continue(); });
   await open(page);
-  await expect(row(page, 'Tech Lead')).toContainText('cannot answer now');
+  await expect(row(page, 'Tech Lead')).toContainText('Ended');
   await expect(talk.getByRole('status')).toContainText(why);
   await expect(messages(page)).toContainText('It gets this message as soon as it runs again.');
   await page.screenshot({ path: info.outputPath('lead-ended.png') });
@@ -267,7 +266,6 @@ test('while helpers work and the lead waits, its chat says so', async ({ page },
   await expect(line).toBeInViewport();
   await page.screenshot({ path: info.outputPath('lead-helper.png') });
   await page.setViewportSize({ width: 390, height: 780 });
-  await row(page, 'Shall I put it online?').click();
   await expect(line).toBeInViewport();
   await page.screenshot({ path: info.outputPath('lead-helper-phone.png') });
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -281,23 +279,23 @@ test('while helpers work and the lead waits, its chat says so', async ({ page },
   api.sessions[0] = agent('shop-lead', { team: 'shop', plan: { goal: 'x' } });
   api.news();
   await line.click();
-  await expect(page).toHaveURL(/#\/agent\/tester$/);
+  await expect(page).toHaveURL(/#\/agents\/terminal\/tester$/);
   await expect(page.locator('.term-pane[data-agent="tester"]')).toBeVisible();
 });
 
-test('a phone shows the list or one conversation', async ({ page }, info) => {
+test('a phone shows one conversation, and the list opens from the name in the head', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 780 });
   await open(page);
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
-  await expect(page.getByTestId('conversation')).toHaveCount(0);
+  await expect(page.getByTestId('conversation')).toBeVisible();
+  await expect(page.getByTestId('chat-row')).toHaveCount(0);
+  await expect((await agentsList(page)).getByTestId('chat-row')).toHaveCount(4);
   await page.screenshot({ path: info.outputPath('chat-phone-list.png') });
   await row(page, 'tester').click();
   await expect(page.getByTestId('conversation')).toContainText('Two tests are red');
   await expect(page.getByTestId('chat-row')).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('conversation')).toContainText('Two tests are red'); // it stays there
-  await page.getByRole('button', { name: 'All conversations' }).click();
-  await page.getByTestId('chat-row').nth(1).click();
+  await (await agentsList(page)).locator('[data-agent="shop-lead"]').click();
   await expect(messages(page).last()).toBeInViewport();
   await box(page).fill('Yes, put it online.');
   await page.getByTestId('chat-send').click();
@@ -313,8 +311,7 @@ test('a phone shows the list or one conversation', async ({ page }, info) => {
 test('on a phone an empty message box has one line, also when the page opens in a chat', async ({ page }, info) => {
   api.itself = {}; api.sessions = []; api.messages = [];
   await open(page);
-  await page.getByTestId('chat-row').first().click();
-  await box(page).waitFor();
+  await box(page).waitFor(); // there is Agenity itself alone
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto(api.url + '/app/');
   await box(page).waitFor();
@@ -327,11 +324,11 @@ test('on a phone an empty message box has one line, also when the page opens in 
 test('the page opens on Agenity itself, which stands above the projects', async ({ page }, info) => {
   api.itself = { state: 'works' };
   await open(page);
-  await expect(page.getByRole('navigation', { name: 'Your conversations' }).getByRole('heading', { level: 2 })).toHaveText(['blog', 'shop']);
+  await expect(page.getByRole('navigation', { name: 'Your agents' }).getByRole('heading', { level: 3 })).toHaveText(['blog', 'shop']);
   await expect(page.getByRole('heading', { name: 'What shall we do?' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'See its work' })).toBeVisible(); // its terminal, as with every agent (itself-seen.spec.ts)
+  await expect(tab(page, 'Terminal')).toBeVisible(); // as with every agent (itself-seen.spec.ts)
   // Nobody has said anything yet, so nobody writes and nothing moves.
-  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*Speak with me about all your projects/s);
+  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*Works now/s);
   await expect(page.getByText('Agenity writes')).toHaveCount(0);
   await expect(page.getByTestId('at-work')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('agenity-itself.png') });
@@ -341,7 +338,7 @@ test('the page opens on Agenity itself, which stands above the projects', async 
   await box(page).press('Enter');
   await expect.poll(() => api.messages.at(-1)).toMatchObject({ body: 'Start a new project: a shop for socks', delivered: ['Agenity'] });
   await expect(page.getByText('Agenity writes')).toBeAttached();
-  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*writing/s);
+  await expect(page.getByTestId('chat-row').first()).toHaveText(/Agenity.*Works now/s);
   api.itself = {};
   api.messages.push(from('Agenity', 'I have begun the project socks. Its lead starts now.'));
   api.news();

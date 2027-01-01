@@ -56,7 +56,7 @@ for (const [width, height] of [[1360, 860], [390, 780]]) test.describe(`${width}
     // From place to place: none is empty, and none says it again.
     for (const [where, there] of [
       ['Home', page.getByText('8 of 32 points left')], ['Library', page.getByRole('link', { name: /What the front page could look like/ })],
-      ['Team', page.getByText('ann').first()], ['Board', page.getByText('Choose a time to collect')],
+      ['Agents', page.getByTestId('conversation')], ['Board', page.getByText('Choose a time to collect')],
     ] as const) {
       await go(page, where);
       await expect(there, where).toBeVisible();

@@ -63,7 +63,7 @@
   offers(() => (tab === 'room' ? [] : [{ id: 'state', label: t.state, every: t.every, first: true, options: STATES.map((is) => ({ id: is, label: t.states[is], count: counts[is] })), onchange: chooses }]));
   const chooses = (is) => { if (OVER.includes(is) && tab !== 'list') go(to('agents', 'list', '', { state: is })); else sift({ state: is }); };
   // An address that somebody has written: what has a view of its own is shown there.
-  $effect(() => { if (here.place === 'agents' && tab !== 'list' && !id && OVER.includes(state)) untrack(() => chooses(state)); });
+  $effect(() => { if (here.place === 'agents' && !['list', 'room'].includes(tab) && !id && OVER.includes(state)) untrack(() => chooses(state)); });
 
   // ---- the head ----
   const link = (view) => to('agents', tab === 'room' && view === 'chat' ? 'room' : view, view === 'terminal' ? '' : key, OVER.includes(state) ? {} : undefined); // the terminals begin as all of them
@@ -81,7 +81,7 @@
   const picks = (name) => { opens = false; if (tab === 'chat' && name !== 'room' && name) aloud.opens(name); };
 </script>
 
-{#snippet name()}<button type="button" class="whom" aria-haspopup="dialog" aria-label={t.choose(called || f.agents)} onclick={() => (opens = true)}><span>{tab === 'room' ? f.room : called || f.agents}</span><Icon name="down" size={20} /></button>{/snippet}
+{#snippet name()}<button type="button" class="whom" aria-haspopup="dialog" aria-label={t.choose(tab === 'room' ? f.room : called || f.agents)} onclick={() => (opens = true)}><span>{tab === 'room' ? f.room : called || f.agents}</span><Icon name="down" size={20} /></button>{/snippet}
 {#snippet actions()}{#if mayIn(project, 'work.order')}<Button full sign="plus" label={t.new} onclick={() => (makes = { kind: OVER.includes(state) && state !== 'finished' ? state : '' })}>{size.beside ? t.new : t.newShort}</Button>{/if}{/snippet}
 {#snippet files()}<Later is="work" view="files" name={who.name} session={who.session} />{/snippet}
 {#snippet about()}<Later is="work" view="about" name={who.name} session={who.session} />{/snippet}
