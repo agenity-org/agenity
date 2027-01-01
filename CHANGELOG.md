@@ -184,6 +184,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
+- **The text field at the bottom stands on Home, Agents, Board and Library only.** On Rules, Connectors, Users, Places, Records and your own pages it took room and was not needed.
 - **Each setting has one place.** The length of a sprint, the minutes of a check, how many helpers work at once, and "ask me before bigger work" were set on the Board, under Quality and in Places. They stand under Rules, Limits now, and those pages lead there. What you had set is there. The tab "All agents" of Places is gone. Who may change a rule may change the length of a sprint.
 - **"Project rules" and what every agent hears about its place are texts under Rules.** The tab in Places and the fields in the settings are gone, and their addresses lead to the new place. The file of a project follows the text, and a text that you write into that file yourself becomes the rule where there is none.
 - **Steps with a key are made, read and changed under Rules, Keys.** Board, Pipeline still has the runs, and the button for one. Which agents may ask for a step is a choice now: as "Who does what" says, the lead, every agent, or only you.

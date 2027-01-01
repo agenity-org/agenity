@@ -1204,10 +1204,10 @@ func (s *Server) isOver(ctx context.Context, one aim) bool {
 	return false
 }
 
-// may says why whoever asks does not get this, or nil. A stranger who gives no work here hears that, and who can change it.
+// may says why whoever asks does not get this, or nil. A stranger who only reads here hears that, and who can change it.
 func (s *Server) may(ctx context.Context, one aim) *no {
 	why := s.mayNot(ctx, one)
-	if why != nil && why.status == http.StatusForbidden && one.what != here && one.needs.Has(rights.OrderWork) && s.startsNothing(ctx) {
+	if why != nil && why.status == http.StatusForbidden && one.what != here && one.needs&^rights.Reading != 0 && s.startsNothing(ctx) {
 		return &no{http.StatusForbidden, map[string]any{"error": rights.ErrNotLetIn.Error()}}
 	}
 	return why

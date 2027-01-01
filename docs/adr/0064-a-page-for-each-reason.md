@@ -27,8 +27,9 @@ to page. A page that is about one project (Board, map) leads All to Home. Who ha
 are kept for the person in Agenity, not in the browser: `GET` and `PUT /api/v1/me`. A star is seen at once and goes back, with the reason, when it
 could not be kept.
 
-**4. One speaks from every page, and the page keeps its width.** At the bottom of each page but Chat and Inbox is a field that says with whom one
-speaks. What one sends there opens the conversation beside the page, and it stays there from page to page until one closes it. On a phone it leads
+**4. One speaks from the pages where the work is, and the page keeps its width.** At the bottom of Home, Board, Library and Agents is a field that says
+with whom one speaks; the conversation itself has its own. Where one sets something up (Rules, Connectors, Users, Places, Records, the person's own
+pages) it would only take room, so it is not there (since 1 January 2027). What one sends there opens the conversation beside the page, and it stays there from page to page until one closes it. On a phone it leads
 into Chat. What was begun in the field stands in the conversation too, because both write to the same draft.
 
 **5. What waits is counted in one place.** `inbox()` in `web/src/lib/chats.svelte.js`, which the server counts (0065), is what the menu, the bell, the projects, the strip on Home and

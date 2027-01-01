@@ -7,15 +7,16 @@ import (
 	"time"
 )
 
-// Who gives work where agents run on the computer of Agenity itself (docs/adr/0084, 12).
+// Who does more than read where agents run on the computer of Agenity itself (docs/adr/0084, 12).
 //
 // An agent without a container of its own is the same user as Agenity, and whoever gives it work can read what Agenity can. So where agents run
 // like that, work is for those whom somebody here has let in: added, or given a link, or given a role, to them or to a group of theirs. Whoever
-// is here only because a sign-in service knows them is a stranger until then, and gives none, wherever an agent would run. What strangers give
-// each other lets nobody in.
+// is here only because a sign-in service knows them is a stranger until then. They read what they were given to read, and change nothing, wherever
+// an agent would run: a text that an agent goes by, a right, a user is as good as an order (canLocked, hereLocked). What strangers give each
+// other lets nobody in.
 
 // ErrNotLetIn is for a stranger who wants to give work there.
-var ErrNotLetIn = errors.New("Agents run on the computer of Agenity itself here. So you can begin something as soon as somebody here has given you a role. Ask the person whose Agenity this is.")
+var ErrNotLetIn = errors.New("Agents run on the computer of Agenity itself here. So you can begin or change something as soon as somebody here has given you a role. Ask the person whose Agenity this is.")
 
 // Strangers tells the book whom to ask whether somebody is here only because a sign-in service knows them, and whether agents run on the
 // computer of Agenity itself. Neither takes a lock whose holder asks the book. Without it nobody is a stranger.
@@ -32,7 +33,7 @@ func (b *Book) Stranger(person string) bool {
 	return b.strangerLocked(person, time.Now())
 }
 
-// StartsNothing says whether this person gives no work here: nobody has let them in, and agents run beside Agenity.
+// StartsNothing says whether this person gives no work here, and changes nothing: nobody has let them in, and agents run beside Agenity.
 func (b *Book) StartsNothing(person string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()

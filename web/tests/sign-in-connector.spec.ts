@@ -65,7 +65,7 @@ for (const [word, says] of [
 for (const [width, height, theme] of [[1440, 900, 'light'], [390, 844, 'dark']] as const) test(`whom nobody has let in yet reads why they cannot begin, and the first steps come when they can, ${width}`, async ({ page }, info) => {
   api.sessions = [];
   api.isNew = true;
-  api.waits = 'Agents run on the computer of Agenity itself here. So you can begin something as soon as somebody here has given you a role. Ask the person whose Agenity this is.';
+  api.waits = 'Agents run on the computer of Agenity itself here. So you can begin or change something as soon as somebody here has given you a role. Ask the person whose Agenity this is.';
   await open(page, { width, height, theme, at: '' });
   await page.goto(`${api.url}/app/`);
   await expect(page.getByRole('heading', { name: 'You cannot begin yet' })).toBeVisible();
@@ -224,7 +224,7 @@ test('where agents have no place of their own, "Everybody there" says what that 
   is().about.trial = { id: 't', connector: 'google-sign-in', service: 'Google', ...cameWith() };
   is().about.beside = true;
   await open(page, { at: 'google-sign-in' });
-  const risk = 'Agents run on this computer. So whoever comes in begins nothing here before somebody gives them a role. Give one only to whom you trust with that.';
+  const risk = 'Agents run on this computer. So whoever comes in begins and changes nothing here before somebody gives them a role. Give one only to whom you trust with that.';
   await expect(signs(page).getByRole('radio', { name: 'Everybody there' })).toHaveAccessibleDescription(new RegExp(`anybody in the world comes in.*${risk}`));
   await expect(signs(page).getByRole('radio', { name: 'Only whom I add' })).not.toHaveAccessibleDescription(/this computer/);
   is().about.beside = false;

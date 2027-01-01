@@ -39,8 +39,8 @@ func TestAStrangerBeginsNothingBesideAgenity(t *testing.T) {
 	if got := b.In("hers", "eve"); got != Owns.Can() {
 		t.Errorf("where agents have containers of their own she has %q", got)
 	}
-	beside = true // they have none any more: she keeps what is hers, and gives no work in it
-	if got := b.In("hers", "eve"); got != Owns.Can()&^OrderWork {
+	beside = true // they have none any more: what is hers stays hers, and she only reads it
+	if got := b.In("hers", "eve"); got != Reading {
 		t.Errorf("she has %q", got)
 	}
 	if !b.StrangerIn("hers") || b.StrangerIn("shop") {
@@ -97,6 +97,32 @@ func TestWhoHasLetSomebodyIn(t *testing.T) {
 				t.Error("she gives work in the shop")
 			}
 		})
+	}
+}
+
+// Eve has a role with all that one can give, for everything, from somebody who is let in no more.
+func TestAStrangerOnlyReadsWhateverTheyHave(t *testing.T) {
+	b, beside := twoProjects(t), true
+	all, err := b.MakeRole("Everything", Givable, "")
+	ok(t, err)
+	_, hers, err := b.Gives(Grant{Kind: ToPerson, Who: "mallory", Role: all.ID, Scope: ForAll}, "", nil) // no project: the shop is not the first person's
+	ok(t, err)
+	_, _, err = b.Gives(Grant{Kind: ToPerson, Who: "eve", Role: all.ID, Scope: ForAll, By: "mallory"}, "", both)
+	ok(t, err)
+	_, err = b.TakesBack(hers.ID, "", both)
+	ok(t, err)
+	openTo(b, &beside, "eve", "mallory")
+	if in, here := b.In("shop", "eve"), b.Here("eve"); in != Reading || here != 0 {
+		t.Errorf("she has %q in the shop, and %q here", in, here)
+	}
+	for what, one := range map[string]Grant{"in the shop": orders("dan", "eve"), "for everything": {Kind: ToPerson, Who: "dan", Role: string(Looks), Scope: ForAll, By: "eve"}} {
+		if _, _, err := b.Gives(one, "", both); !errors.As(err, new(*Lacks)) {
+			t.Errorf("%s she gives somebody a role: %v", what, err)
+		}
+	}
+	beside = false
+	if in, here := b.In("shop", "eve"), b.Here("eve"); in != Givable&InProject || here != Givable&InInstallation {
+		t.Errorf("where agents have containers of their own she has %q in the shop, and %q here", in, here)
 	}
 }
 

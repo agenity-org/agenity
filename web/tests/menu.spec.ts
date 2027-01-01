@@ -194,6 +194,15 @@ test('the field at the bottom says with whom one speaks, and what one sends goes
   for (const name of ['Agents', 'Inbox']) { await go(page, name); await expect(field(page), name).toHaveCount(0); }
 });
 
+for (const [width, height] of [[390, 780], [1440, 900]]) test(`the field stands where the work is, and not where one sets something up, ${width} wide`, async ({ page }) => {
+  await open(page, '#/', { width, height });
+  for (const [to, stands] of [['#/', true], ['#/rules', false], ['#/board', true], ['#/connectors', false], ['#/library', true], ['#/users', false], ['#/agents/list', true], ['#/places', false], ['#/records', false], ['#/me', false]] as const) {
+    await page.goto(`${api.url}/app/${to}`);
+    await expect(content(page)).toHaveAttribute('data-place', to.split('/')[1] || 'home');
+    await expect(field(page), to).toHaveCount(stands ? 1 : 0);
+  }
+});
+
 test('the field says of which project the Tech Lead is, unless it is the one at the top', async ({ page }) => {
   await open(page, '#/team');
   await field(page).getByRole('button', { name: /^You speak with/ }).click();
@@ -248,6 +257,7 @@ test('on a phone five pages and More are below, and everything else is one tap b
   await expect(page.getByTestId('more').getByRole('link', { name: /^(Library|Agents|Team room|Side by side)/ }), 'what has its place already').toHaveCount(0);
   await own(page, 'Appearance');
   await expect(head(page)).toHaveText('Appearance');
+  await go(page, 'Home');
   await field(page).getByRole('textbox').fill('Good morning');
   await field(page).getByRole('button', { name: 'Send' }).click();
   await expect(lit(page), 'on a phone it leads into the conversation').toHaveText('Agents');

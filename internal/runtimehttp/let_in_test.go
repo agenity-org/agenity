@@ -184,14 +184,34 @@ func (h *apartment) runsNow() (all []string) {
 	return all
 }
 
-// This walks over all routes, those of a phone too. Grace has a project with an agent in it, and nobody here has let her in any more. Each
-// call that begins a project or gives work in hers is refused with the same sentence, whatever it is: an agent, a shell, a message, a
-// round of checks, an automation. And no other call starts anything either.
-func TestAStrangerStartsNothingOnAnyRoute(t *testing.T) {
+// changesSomething says whether a call does more there than read.
+func changesSomething(one aim) bool {
+	return one.what == begins || one.what != eachOwn && one.needs&^rights.Reading != 0
+}
+
+// This walks over all routes, those of a phone too. Grace has a project with an agent in it, and a role with all that one can give, and nobody
+// here has let her in any more. Each call that begins a project or gives work is refused with the same sentence, whatever it is: an agent, a
+// shell, a message, a round of checks, an automation. So is each that changes something: a text, a rule, a right, a user, a connector. And no
+// other call starts anything either.
+func TestAStrangerOnlyReadsOnAnyRoute(t *testing.T) {
 	h := livesApart(t, "link")
 	h.graces.round, h.person.Rounds = "r1", theirRounds{someRounds{t.TempDir()}, h.graces.repo} // one of hers
-	stranger := true
-	h.rt.Rights().Strangers(func(person string) bool { return stranger && person == h.graceID }, allBeside)
+	book, stranger := h.rt.Rights(), true
+	everything, err := book.MakeRole("Everything", rights.Givable, "")
+	h.works("a role", err)
+	code, _, err := h.person.People.Invite("", "")
+	h.works("a link", err)
+	var mallory struct{ ID string }
+	answer(t, h.person, "", "POST", "/api/v1/people/come-in", `{"code":"`+code+`","name":"Mallory"}`, 201, &mallory)
+	is := rights.Grant{Kind: rights.ToPerson, Who: mallory.ID, Role: everything.ID, Scope: rights.ForAll}
+	_, hers, err := book.Gives(is, "", nil) // none of the projects that are here: not all are the first person's
+	h.works("a right", err)
+	is.Who, is.By = h.graceID, mallory.ID
+	_, _, err = book.Gives(is, "", nil)
+	h.works("a right of somebody else", err)
+	_, err = book.TakesBack(hers.ID, "", nil)
+	h.works("to take it back", err)
+	book.Strangers(func(person string) bool { return stranger && (person == h.graceID || person == mallory.ID) }, allBeside)
 	var others []func() string
 	before, grace, n := h.runsNow(), h.grace(), 0
 	for _, phone := range []bool{false, true} {
@@ -205,7 +225,7 @@ func TestAStrangerStartsNothingOnAnyRoute(t *testing.T) {
 			}
 			for _, c := range h.graces.calls(t, route) {
 				aims := h.touches(route, h.graceID, c)
-				if !slices.ContainsFunc(aims, startsSomething) {
+				if !slices.ContainsFunc(aims, changesSomething) {
 					others = append(others, func() string {
 						code, body := h.asks(grace, h.graceID, phone, c)
 						return fmt.Sprintf("%s (phone: %v): %d %.200s", c, phone, code, body)
@@ -217,14 +237,14 @@ func TestAStrangerStartsNothingOnAnyRoute(t *testing.T) {
 					continue
 				}
 				n++
-				if code != 403 || !saysNotLetIn(body) {
+				if code != 403 || slices.ContainsFunc(aims, startsSomething) && !saysNotLetIn(body) {
 					t.Errorf("%s (phone: %v): %d %.300s", c, phone, code, body)
 				}
 			}
 		}
 	}
-	if n < 60 {
-		t.Errorf("only %d calls start something", n)
+	if n < 150 {
+		t.Errorf("only %d calls change something", n)
 	}
 	if now := h.runsNow(); !slices.Equal(now, before) {
 		t.Errorf("what runs has changed from %v to %v", before, now)
@@ -234,7 +254,7 @@ func TestAStrangerStartsNothingOnAnyRoute(t *testing.T) {
 		runs[one] = true
 	}
 	for _, asks := range others {
-		projects := len(h.rt.AllProjects()) // one may get another name
+		known := len(h.rt.AllProjects()) // one may get another name
 		how := asks()
 		for _, one := range h.runsNow() {
 			if !runs[one] {
@@ -242,7 +262,7 @@ func TestAStrangerStartsNothingOnAnyRoute(t *testing.T) {
 				runs[one] = true
 			}
 		}
-		if now := h.rt.AllProjects(); len(now) > projects {
+		if now := h.rt.AllProjects(); len(now) > known {
 			t.Errorf("%s has begun a project, there are %v", how, now)
 		}
 	}
