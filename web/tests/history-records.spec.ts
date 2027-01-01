@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, tab } from './page';
+import { bar, chooses, tab, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { act, ago, gone } from './stand-in/history';
 
@@ -33,7 +33,6 @@ async function open(page: Page, to = '#/records', { width = 1440, height = 900, 
 }
 const content = (page: Page) => page.locator('#content');
 const rows = (page: Page) => page.getByTestId('records').locator('[data-side]');
-const pick = (page: Page, list: string, label: string) => content(page).getByRole('combobox', { name: list }).selectOption({ label });
 
 test('people and agents stand in one log, the newest first, and each line leads to what it is about', async ({ page }) => {
   api.of.history.past = [gone('p1', { name: 'dev-9', team: 'blog' })];
@@ -53,17 +52,17 @@ test('people and agents stand in one log, the newest first, and each line leads 
 test('one finds a line by words, by who, by what and by time, in one project or in all of them, and takes away what one sees', async ({ page }) => {
   api.of.history.people = [{ id: 'p-1', name: 'Ada', me: true }, { id: 'p-2', name: 'Grace' }];
   await open(page);
-  await pick(page, 'Who', 'All agents');
+  await chooses(page, 'Who', 'All agents');
   await expect(rows(page)).toHaveCount(2);
-  await pick(page, 'Who', 'Grace');
+  await chooses(page, 'Who', 'Grace');
   await expect(rows(page)).toHaveText([/Grace has let Ben in/]);
-  await pick(page, 'Who', 'Everybody');
-  await pick(page, 'What', 'Settings');
+  await chooses(page, 'Who', 'Everybody');
+  await chooses(page, 'What', 'Settings');
   await expect(rows(page)).toHaveText([/You have changed/]);
-  await pick(page, 'What', 'Everything');
-  await pick(page, 'Since', '7 days');
+  await chooses(page, 'What', 'Everything');
+  await chooses(page, 'Since', '7 days');
   await expect(rows(page)).toHaveCount(5);
-  await content(page).getByRole('searchbox', { name: 'Find in what was done' }).fill('merged');
+  await writes(page, 'merged');
   await expect(rows(page)).toHaveText([/merged ticket/]);
   await expect(page, 'the address carries it').toHaveURL(/q=merged/);
   const file = page.waitForEvent('download');

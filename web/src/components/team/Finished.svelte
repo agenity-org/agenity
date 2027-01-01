@@ -10,12 +10,12 @@
   import Icon from '../Icon.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
-  import Find from '../../parts/Find.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { here, sift, to } from '../../lib/here.svelte.js';
+  import { offers } from '../../lib/filter.svelte.js';
+  import { here, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { inOneLine } from '../../lib/home.svelte.js';
@@ -61,10 +61,11 @@
   $effect(() => { project; q; person; kind; since; goes; untrack(read); }); // and again when somebody came or went
   const goes = $derived(live.shown.filter((s) => !s.exited).map(idOf).sort().join(' '));
 
-  const lists = $derived([
-    ...(people.length > 1 ? [{ label: p.person, value: person, options: [{ id: '', label: p.everybody }, ...people.map((x) => ({ id: x.id, label: x.me ? p.me : x.name }))], onchange: (is) => sift({ who: is }) }] : []),
-    { label: p.kind, value: kind, options: [{ id: '', label: p.all }, { id: 'agents', label: p.agents }, { id: 'auto', label: p.auto }], onchange: (is) => sift({ kind: is }) },
-    { label: p.since, value: since, options: [{ id: '', label: p.sinces.all }, ...['day', 'week', 'month'].map((x) => ({ id: x, label: p.sinces[x] }))], onchange: (is) => sift({ since: is }) },
+  offers(() => [
+    ...(people.length > 1 ? [{ id: 'who', label: p.person, every: p.everybody, options: people.map((x) => ({ id: x.id, label: x.me ? p.me : x.name })) }] : []),
+    { id: 'kind', label: p.kind, every: p.all, options: [{ id: 'agents', label: p.agents }, { id: 'auto', label: p.auto }] },
+    { id: 'since', label: p.since, every: p.sinces.all, options: ['day', 'week', 'month'].map((x) => ({ id: x, label: p.sinces[x] })) },
+    { id: 'q', label: p.find, word: true },
   ]);
   const saysOf = (a) => [
     clockOf(a.ended), [a.program_name, a.model].filter(Boolean).join(' '), project ? '' : a.team ? projectName(a.team) : '', a.tickets.slice(0, 3).map((x) => w.home.ticket(x.number)).join(', '),
@@ -72,7 +73,6 @@
   ].filter(Boolean).join(' · ');
 </script>
 
-<Find label={p.find} value={q} onfind={(text) => sift({ q: text })} {lists} />
 {#if trouble && !all}<Trouble title={p.not} why={trouble} onagain={read} />
 {:else if !all}<Waiting what={p.the} rows={6} />
 {:else if all.length}

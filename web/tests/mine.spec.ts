@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { byPlace, foundOf, whoOf } from '../src/lib/mine.js';
 import { paleTexts } from './contrast';
-import { bar, beside, go, place, tab, whose } from './page';
+import { bar, beside, chosen, go, place, tab, whose } from './page';
 import { endAll, notBuilt, program, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 
@@ -57,7 +57,7 @@ test('what is theirs is about no project, and stands apart in the library', asyn
   await go(page, 'Library');
   await tab(page, 'Files').click();
   await expect(page.getByTestId('library')).toBeVisible();
-  await whose(page, 'Mine').click();
+  await whose(page, 'Mine');
   await tab(page, 'Memory').click();
   await expect(page).toHaveURL(/#\/library\/memory$/);
   await expect(place(page, 'Library')).toHaveAttribute('aria-current', 'page');
@@ -65,8 +65,13 @@ test('what is theirs is about no project, and stands apart in the library', asyn
   await expect(mine(page).getByRole('heading', { level: 2 })).toHaveText(['What you have said', 'In all your projects', 'Only in shop', 'Kept for you', 'Where this lies']);
   await expect(said(page)).toHaveText([/Call me Leyla.*Said to ann, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to ann/s, /The new order page for small phones\..*Shown by ann, 50 minutes ago · 2 files/s]);
   await page.goBack();
-  await expect(whose(page, 'Mine')).toHaveAttribute('aria-current', 'true');
+  await expect(chosen(page, 'of')).toContainText('Mine');
   await expect(tab(page, 'Artifacts')).toHaveAttribute('aria-current', 'page');
+  await tab(page, 'Memory').click();
+  await whose(page, 'Projects');
+  await expect(page).toHaveURL(/of=project#\/library\/memory$/);
+  await tab(page, 'Artifacts').click();
+  await expect(chosen(page, 'of'), 'what was chosen last holds').toHaveCount(0);
 });
 
 test('a sentence is changed, holds everywhere or in one project, and leads to its message', async ({ page }) => {

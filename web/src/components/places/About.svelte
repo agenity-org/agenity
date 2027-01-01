@@ -20,4 +20,5 @@
     <dt><kbd>Ctrl</kbd> <kbd>M</kbd></dt><dd>{more.about.out} <kbd>Enter</kbd> {more.about.in}</dd>
     <dt><kbd>Esc</kbd></dt><dd>{more.about.close}</dd>
   </dl>
+  <p class="lede after">{more.about.why}</p>
 </Set>

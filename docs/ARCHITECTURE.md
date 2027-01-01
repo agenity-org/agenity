@@ -729,6 +729,8 @@ and nobody proves a ticket by them.
   and lets the builder begin; `internal/runtime/test_first.go` says who can write it, and lets a ticket wait for it.
 - Whoever gave an agent work hears how it ends, and a look at it meanwhile waits for something new ([adr/0073](adr/0073-nobody-pays-for-waiting.md)). `internal/runtime/nobody_waits.go` keeps in the row of each agent who hears
   of it and what it is to hear itself, and the loop that tells agents to go on brings it. `internal/mcpserver/looks.go` counts the looks at others, for each turn in memory, and ends a turn that only looks.
+- The page has one filter, above everything ([adr/0074](adr/0074-one-filter-at-the-top.md)). `web/src/frame/Filter.svelte` draws it, `web/src/lib/filter.svelte.js` takes the kinds that the open page hands in, and what is
+  chosen is in the address alone (`web/src/lib/here.svelte.js`). `web/tests/one-filter.spec.ts` goes through all pages.
 - What an agent did is a row of steps, one form for every program ([adr/0069](adr/0069-what-an-agent-did-stays.md)). `internal/history` makes them from the file of Claude Code, from the conversations that Agenity keeps of the
   others, from the runs of automations and from the messages of kagent; it knows no route and no page. `internal/runtime/steps.go` reads what is new, each second while somebody looks and each minute else, and once more before an
   agent goes. `GET /api/v1/history` finds the finished ones, `/history/{id}` is one of them or one at work, `/steps/stream` says each new step. `GET /api/v1/records` puts together who did what: tickets from the ledger, and what

@@ -21,7 +21,7 @@
   });
 </script>
 
-<Page title={t.title} why={t.why} data-testid="connectors">
+<Page title={t.title} data-testid="connectors">
   <Set>
     <section class="part" aria-labelledby="connectors-git"><h2 id="connectors-git">{t.git}</h2><p class="lede">{t.gitWhy}</p><SetupGit onchange={setupChanged} /></section>
     <section class="tiles" aria-labelledby="connectors-models">

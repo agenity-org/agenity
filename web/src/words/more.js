@@ -23,7 +23,6 @@ export default {
 
   // What holds for all agents
   runtime: {
-    why: 'What holds for every agent, whatever its model is.',
     together: 'Helpers of one lead at the same time, at most',
     togetherWhy: 'A lead never goes over this number, also not after your yes to its plan.',
     togetherSaved: 'Saved. It holds from the next start of a helper on.',
@@ -90,7 +89,6 @@ export default {
   },
 
   skills: {
-    why: 'What good work has is the same for every agent.',
     differs: 'How much more a model has to be told differs: Agenity measures it, and measures again when a new model comes.',
     levels: { none: 'Nothing more', light: 'Light', full: 'Whole text' },
     chosen: (when) => `You chose this${on(when)}.`,
@@ -149,7 +147,6 @@ export default {
   },
 
   rules: {
-    why: 'What every agent of a project reads, whatever its role is.',
     none: 'There is no project yet',
     noneWhy: 'With your first work comes the first project, and its rules stand here.',
     project: 'Project',

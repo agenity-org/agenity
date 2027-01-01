@@ -122,7 +122,7 @@ const PAGES: Record<string, { hash: string; others?: boolean; says: Record<strin
   },
   'the progress of all projects': {
     hash: '#/', others: true, says: {
-      'home-page': 'How the work stands How far the work is, and when it is done. How the work stands Progress Quality Speed and cost', ...NEWS, 'home-news': `What was new then Decided: Decision of ${T} ann · shop · 21:00`,
+      'home-page': 'How the work stands How the work stands Progress Quality Speed and cost', ...NEWS, 'home-news': `What was new then Decided: Decision of ${T} ann · shop · 21:00`,
       band: 'Since when That day 7 days on that day', portfolio: 'All projects and how far they are Project Left Done of the whole backlog That day Sprint and velocity Done likely',
       'project-row': 'bakery No tickets yet shop 15 points From 2 points on 10 Jan to 15 15 of 30 50% 5 done 2 came in No sprint runs Sun 17 Jan No plan yet',
     },

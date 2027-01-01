@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, content, go, tab, whose } from './page';
+import { bar, chooses, chosen, content, go, opensFilter, tab, whose, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { MADE, PAGE, made, news, version } from './stand-in/artifacts';
 
@@ -62,36 +62,40 @@ test('what agents made stands there, the newest first, and one sees of each what
 
 test('one looks for it by its name, its kind and its program, and the address holds that', async ({ page }) => {
   await begins(page);
-  await all(page).getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Document' });
+  await chooses(page, 'Kind', 'Document');
   await expect(tiles(page)).toHaveCount(2);
   await expect(all(page).getByRole('status').filter({ hasText: '2 artifacts' })).toHaveCount(1);
   await expect(page).toHaveURL(/\?.*kind=document.*#\/library/);
-  await all(page).getByRole('combobox', { name: 'Program' }).selectOption({ label: 'Agents of others' });
+  await chooses(page, 'Program', 'Agents of others');
   await expect(tiles(page).locator('b')).toHaveText(['What the check of the ovens found']);
   await page.reload();
   await expect(tiles(page).locator('b')).toHaveText(['What the check of the ovens found']);
-  await all(page).getByRole('searchbox', { name: 'Find by its name' }).fill('cake');
+  await writes(page, 'cake');
   await expect(all(page)).toContainText('Nothing like this');
   await all(page).getByRole('button', { name: 'Show all' }).click();
   await expect(tiles(page)).toHaveCount(6);
-  await expect(all(page).getByRole('combobox', { name: 'Kind' })).toHaveValue('');
+  await expect(chosen(page, 'kind')).toHaveCount(0);
 });
 
 test('mine, of the projects, of the organization: each has its own, and the chosen project is asked for', async ({ page }) => {
   is.has.push(made('art-blog', 'The first words of the blog', 'document', [version(1, [{ name: 'words.md', content: 'Hello.' }], { at: '2026-03-01T09:00:00Z' })], { team: 'blog' }));
   await begins(page);
-  await expect(page.locator('#content')).toContainText('Everybody in the project sees it, and its agents read it.');
+  await expect(chosen(page, 'of'), 'it is of the projects, and that needs no word').toHaveCount(0);
   await expect(tiles(page)).toHaveCount(7);
   await expect(tile(page, 'The first words of the blog')).toContainText('blog');
-  await whose(page, 'Mine').click();
-  await expect(page.locator('#content')).toContainText('Only you see it.');
+  const all = await opensFilter(page, 'Whose'), level = (name: string) => all.getByRole('button', { name, exact: true });
+  await expect(level('Projects')).toHaveAttribute('title', 'Everybody in the project sees it, and its agents read it.');
+  await expect(level('Projects')).toHaveAttribute('aria-pressed', 'true');
+  await expect(level('Mine')).toHaveAttribute('title', 'Only you see it.');
+  await level('Mine').click();
+  await expect(chosen(page, 'of')).toContainText('Mine');
   await expect(tiles(page).locator('b')).toHaveText(['What I say at the opening']);
   await expect(page.locator('#content').getByRole('navigation', { name: 'Library' }).getByRole('link')).toHaveText(['Artifacts', 'Memory']);
-  await whose(page, 'Organization').click();
+  await whose(page, 'Organization');
   await expect(page).toHaveURL(/\?of=organization#\/library/);
   await expect(tiles(page).locator('b')).toHaveText(['How an order goes through the shop']);
   await page.reload();
-  await expect(whose(page, 'Organization')).toHaveAttribute('aria-current', /page|true/);
+  await expect(chosen(page, 'of')).toContainText('Organization');
   await page.goto(api.url + '/app/?project=blog#/library');
   await expect(tiles(page).locator('b')).toHaveText(['The first words of the blog']);
   expect(is.asked.at(-1)).toContain('team=blog');
@@ -104,7 +108,7 @@ test('what comes in while one looks stands there by itself, and how they come in
   news(api);
   await expect(tiles(page)).toHaveCount(7);
   await expect(tiles(page).first()).toContainText('The sign over the door');
-  const how = all(page).getByRole('button', { name: 'How do they come in?' });
+  const how = content(page).getByRole('button', { name: 'How do they come in?' });
   await how.click();
   const sheet = page.getByRole('dialog', { name: 'How artifacts come in' });
   await expect(sheet.getByRole('row')).toHaveCount(5);
@@ -300,11 +304,11 @@ test('nothing yet, one, and one that is gone', async ({ page }) => {
   await begins(page);
   await expect(all(page)).toContainText('Nothing here yet');
   await expect(all(page)).toContainText('What an agent makes for a person comes here by itself');
-  await expect(all(page).getByRole('searchbox'), 'there is nothing to look for').toHaveCount(0);
+  await expect((await opensFilter(page)).getByRole('button', { name: /^(Kind|Program|Word in it)/ }), 'there is nothing to look for').toHaveCount(0);
+  await page.keyboard.press('Escape');
   is.has = MADE().slice(3, 4);
   news(api);
   await expect(tiles(page)).toHaveCount(1);
-  await expect(all(page).getByRole('searchbox')).toHaveCount(0);
   await tile(page, 'Opening hours').click();
   await expect(facts(page, 'Where it stays')).toBeVisible();
   is.has = [];
@@ -455,9 +459,9 @@ test('the files of a project are found by their name', async ({ page }) => {
   await expect(files.getByRole('listitem')).toHaveCount(30);
   await files.getByRole('button', { name: 'Show more' }).click();
   await expect(files.getByRole('listitem')).toHaveCount(60);
-  await files.getByRole('searchbox', { name: 'Find a file by its name' }).fill('plan 7');
+  await writes(page, 'plan 7');
   await expect(files.getByRole('listitem')).toHaveCount(11);
-  await files.getByRole('searchbox', { name: 'Find a file by its name' }).fill('cake');
+  await writes(page, 'cake');
   await expect(files).toContainText('No file like this');
 });
 
@@ -466,7 +470,7 @@ test('the files of a project are found by their name', async ({ page }) => {
 test('with the keyboard alone', async ({ page }) => {
   await begins(page);
   await expect(tiles(page)).toHaveCount(6);
-  await all(page).getByRole('button', { name: 'How do they come in?' }).focus();
+  await content(page).getByRole('button', { name: 'How do they come in?' }).focus();
   await page.keyboard.press('Tab');
   await expect(tile(page, 'What the front page')).toBeFocused();
   await page.keyboard.press('Tab');
@@ -495,7 +499,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) test(`
     await page.mouse.move(1, 1);
     await page.screenshot({ path: info.outputPath(`${name}-${size[0]}-${look}.png`), fullPage: true });
     expect(await paleTexts(page, '#content'), name).toEqual([]);
-    const small = await content(page).locator('button:visible, a:visible, select:visible, input:visible, summary:visible').evaluateAll((all) => all.filter((e) => !e.closest('p')).map((e) => ({ is: (e.getAttribute('aria-label') || e.textContent!).trim().slice(0, 30), h: (e.closest('label') ?? e).getBoundingClientRect().height })).filter((b) => b.h < 43.5));
+    const small = await content(page).locator('button:visible, a:visible, select:visible, input:visible, summary:visible').evaluateAll((all) => all.filter((e) => !e.closest('p')).map((e) => ({ is: (e.getAttribute('aria-label') || e.textContent!).trim().slice(0, 30), h: (e.closest('label') ?? e).getBoundingClientRect().height, need: innerWidth < 720 ? 43.5 : e.closest('.page header .tabs') ? 27.5 : e.closest('.page header') ? 33.5 : 43.5 })).filter((b) => b.h < b.need)); // a mouse finds what is smaller at the head of a page
     expect(small, `${name}: too small for a finger`).toEqual([]);
     expect(await wide(page), name).toBeLessThanOrEqual(0);
     expect(await content(page).evaluate((e) => [...e.querySelectorAll('button, a, select, input, iframe, img')].filter((b) => b.checkVisibility() && !(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent!.trim() || b.closest('label')?.textContent?.trim() || b.getAttribute('alt') !== null && b.tagName === 'IMG' || b.closest('[aria-hidden="true"]'))).map((b) => b.outerHTML.slice(0, 120))), `${name}: without a name`).toEqual([]);
@@ -507,7 +511,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) test(`
     ['lessons', '?project=shop&of=project#/library/memory', '[data-testid=lessons] li'], ['code', '?project=shop#/library/code', '[data-testid=library-code] li'],
   ]) { await page.goto(`${api.url}/app/${to}`); await right(name, waits); }
   await page.goto(api.url + '/app/#/library');
-  await all(page).getByRole('button', { name: 'How do they come in?' }).click();
+  await content(page).getByRole('button', { name: 'How do they come in?' }).click();
   await page.waitForTimeout(300);
   expect(await paleTexts(page, 'dialog[open]'), 'how they come in').toEqual([]);
   expect(await wide(page)).toBeLessThanOrEqual(0);

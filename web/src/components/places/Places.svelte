@@ -1,9 +1,9 @@
 <!-- Places: where the parts of the work run, and what holds for all of the agents there. -->
 <script>
   import Page from '../../parts/Page.svelte';
-  import { lastAgent } from '../../frame/last.svelte.js';
+  import { aboutOne } from '../../lib/filter.svelte.js';
   import { to } from '../../lib/here.svelte.js';
-  import { live } from '../../lib/live.svelte.js';
+  import { project as now } from '../../lib/project.svelte.js';
   import { setupChanged } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
   import Set from '../settings/Set.svelte';
@@ -14,10 +14,9 @@
   import WsTeamText from '../ws/WsTeamText.svelte';
   import About from './About.svelte';
   import Agents from './Agents.svelte';
-  let { tab = 'all', project = '', id = '' } = $props();
+  let { tab = 'all', id = '' } = $props();
   const t = w.places, TABS = ['all', 'agents', 'skills', 'rules', 'about'].map((id) => ({ id, label: t.tabs[id], href: to('places', id) }));
-  const team = $derived(project || (live.sessions.find((s) => s.name === lastAgent())?.team ?? ''));
-  const whys = { agents: w.more.runtime.why, skills: w.more.skills.why, rules: w.more.rules.why, about: w.more.about.why }; // each tab says what it is about
+  aboutOne(() => tab === 'rules');
   let parts = $state({});
   // What a link leads to comes into sight, also when what stands above it is still on its way and pushes it down.
   $effect(() => {
@@ -31,10 +30,10 @@
   });
 </script>
 
-<Page title={t.title} why={whys[tab] ?? t.why} tabs={TABS} {tab} data-testid="places">
+<Page title={t.title} tabs={TABS} {tab} data-testid="places">
   {#if tab === 'agents'}<Agents />
   {:else if tab === 'skills'}<Set><WsSkills /></Set>
-  {:else if tab === 'rules'}<Set><WsTeamText teams={live.teams} {team} /></Set>
+  {:else if tab === 'rules'}<Set>{#key now.now}<WsTeamText name={now.now} />{/key}</Set>
   {:else if tab === 'about'}<About />
   {:else}
     <Set>

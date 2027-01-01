@@ -5,6 +5,7 @@
     value    what is searched for
     label    what one can look for here: "Find a ticket"
     onfind   (text), 300 ms after the last key, and at once with Enter
+    wait     so many ms instead, where nobody has to be asked for the answer
     lists    [{ label, value, options: [{ id, label }], onchange(id) }]
     children more at the end of the line
 -->
@@ -12,12 +13,12 @@
   import { onDestroy } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Pick from './Pick.svelte';
-  let { value = '', label, onfind = () => {}, lists = [], children, ...rest } = $props();
+  let { value = '', label, onfind = () => {}, wait = 300, lists = [], children, ...rest } = $props();
   let typed = $state(''), said = '', later;
   // Somebody else changed it, as the way back does: what is just being typed stays.
   $effect(() => { if (value !== said) { said = value; typed = value; } });
   function says() { clearTimeout(later); const text = typed.trim(); if (text === said) return; said = text; onfind(text); }
-  function oninput() { clearTimeout(later); later = setTimeout(says, 300); }
+  function oninput() { clearTimeout(later); later = setTimeout(says, wait); }
   onDestroy(() => clearTimeout(later));
 </script>
 

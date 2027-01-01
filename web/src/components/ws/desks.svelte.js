@@ -18,7 +18,7 @@ const API = '/api/v1';
 
 // What a pane needs so that one can read it, in pixels: a terminal 60 letters by 10 lines, and beside that its bar, the names
 // above it and the line below it.
-const OTHER = { w: 200, h: 200 }, CHIPS = 80; // the list of the agents above the panes, where it stands
+const OTHER = { w: 200, h: 200 };
 let paper;
 function terminalNeeds(letters) {
   paper ??= document.createElement('canvas').getContext('2d');
@@ -675,21 +675,32 @@ export function makeDesks() {
 
   // ---- what is shown of it, in the room that there is ----
   // On a phone one pane, on every other screen as many as one can read (layoutWs.fitTo). Where several share a place they have
-  // their names above it, and each is one tap away. There stand the agents too that have no pane, so that the list of them
-  // above the panes is not needed.
+  // their names above it, and each is one tap away. There stand the agents too that have no pane. Elsewhere the filter has them.
   let room = $state(null); // { w, h } in pixels; null until the page has measured it
   let needs = $derived(terminalNeeds(appearance.size));
+  // While a project is chosen, a pane with an agent of another one shows one of this project that has none, or is not drawn. What the person has
+  // arranged stays as it is, and is there again without that project.
+  const foreign = (name) => !!address.project && !!name && !isItself(name) && live.sessions.some((s) => s.name === name && (s.team || 'default') !== address.project);
+  let its = $derived.by(() => {
+    let layout = activeWs?.layout;
+    for (const l of layout ? T.leaves(layout) : []) {
+      if (!foreign(l.config?.agent)) continue;
+      const free = l.widget === 'terminal' ? workRoster.find((name) => !terminalOf(layout, name)) : '';
+      layout = free || T.countLeaves(layout) < 2 ? T.setLeafConfig(layout, l.id, { agent: free ?? '' }) : T.removeLeaf(layout, l.id);
+    }
+    return layout;
+  });
   let shown = $derived.by(() => {
     if (!activeWs || !room) return null;
-    const { layout } = activeWs, all = T.leaves(layout);
+    const layout = its, all = T.leaves(layout);
     if (size.tight) return { kind: 'one', id: layout.id, leaves: all };
     const alone = all.find((l) => l.id === maximizedLeafId);
-    return alone || T.fitTo(layout, room.w, room.h - (showAgentSelector ? CHIPS : 0), (l) => (l.widget === 'terminal' ? needs : OTHER));
+    return alone || T.fitTo(layout, room.w, room.h, (l) => (l.widget === 'terminal' ? needs : OTHER));
   });
   let sharing = $derived(shown ? T.shared(shown).find((g) => g.leaves.some((l) => l.widget === 'terminal')) : null); // the place where those without a pane stand
   let others = $derived.by(() => {
     if (!sharing) return [];
-    const all = sharing.id === activeWs.layout.id, names = all || showAgentSelector ? workRoster : [];
+    const all = sharing.id === its.id, names = all || showAgentSelector ? workRoster : [];
     return [...(all && seenItself() ? [ITSELF] : []), ...names].filter((n) => !terminalOf(activeWs.layout, n));
   });
   // Which one of those that share a place: the one the person looked at last. On a phone a desktop opens on its talk, and
@@ -779,7 +790,7 @@ export function makeDesks() {
     set room(is) { room = is; }, get shown() { return shown; }, tabs,
     /** The person has asked for the terminals, and for none of them by name. */
     opensTerminals() { forTerminals = true; phoneChose = { ...phoneChose, [activeWs.id]: false }; },
-    get roster() { return workRoster; }, get selector() { return showAgentSelector && !sharing; }, get visible() { return visibleAgents; },
+    get roster() { return workRoster; },
     /** The person has looked at this one on a page of its own. */
     looked: (name) => { if (name) selectedAgent = name; },
     selectAgent, openAgentInNewPane,

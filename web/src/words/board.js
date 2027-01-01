@@ -75,8 +75,7 @@ export default {
   order: 'Order', shows: 'Show', kind: 'Kind',
   orders: { order: 'In their order', epic: 'By epic', kind: 'By kind' },
   show: { open: 'Open', mine: 'Waits for you', others: 'Waits for others', unsized: 'Without points', done: 'Done', all: 'Everything' },
-  everyKind: 'Every kind',
-  ofKind: (name, open) => `${name}, ${say(open)} open`,
+  everyKind: 'Every kind', everyEpic: 'Every epic', label: 'Label', everyLabel: 'Every label', assigned: 'Assigned to', anybody: 'Anybody',
   /** The head of a part of the backlog. `until` is when the sprint ends that runs, and the next one begins then. */
   when_: (id, until) => ({ now: until ? `This sprint, until ${state.hour(new Date(until))}` : 'In work', next: until ? `Next sprint, from ${state.hour(new Date(until))}` : 'Next', later: 'After that', unsized: 'Without points', done: 'Done', parked: COLUMNS.parked })[id],
   /** The same behind a ticket that stands under another head. */
@@ -89,7 +88,7 @@ export default {
   doneOf: (done, all, unit) => `${say(done)} of ${many(all, unit)}`,
   openNow: (n) => `${say(n)} open`,
   noneFits: 'No ticket fits',
-  noneFitsWhy: 'Change the search or one of the three lists.',
+  noneFitsWhy: 'Something else is chosen in the filter at the top.',
   fitsElsewhere: (n) => `${many(n, 'ticket fits', 'tickets fit')} among all of them, also those that are done.`,
   lookAll: 'Look among all',
   noneOpen: 'Nothing is open',

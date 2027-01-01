@@ -21,10 +21,7 @@ export default {
   organization: 'Your organization',
 
   // Above every page
-  whatIsShown: 'What the page shows',
-  all: 'All',
   allMyWork: 'All my work',
-  moreProjects: 'More projects', findProject: 'Find a project', noSuchProject: 'No project has this name',
   star: (name) => `Keep ${name} at the top`,
   unstar: (name) => `Do not keep ${name} at the top`,
   starred: (names) => (names.length ? `At the top: ${names.join(', ')}` : ''),
@@ -58,6 +55,7 @@ export default {
   allTalks: 'All conversations',
   allTalksNew: 'All conversations, something new',
   newWork: 'New work',
+  newShort: 'New', // on a phone, where its name is still "New work"
   project: 'Project',
   the: { place: 'this part of the page', conversation: 'the conversation', team: 'who works for you' },
   notLoaded: 'This part of the page did not load',

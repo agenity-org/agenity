@@ -2,7 +2,7 @@
 // conversation shows. In a real browser with a stand-in for the daemon.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, go, place, withTalk } from './page';
+import { bar, chosen, go, opensFilter, place, withTalk } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { thing } from './stand-in/inbox';
 
@@ -98,8 +98,10 @@ test('from the bell and from Home one is at the thing itself with one tap', asyn
 test('one project alone says what waits in it, and its name says how much', async ({ page }) => {
   day();
   await open(page);
-  await expect(page.getByTestId('top-projects').getByRole('link', { name: /reader/i })).toHaveAccessibleName(/1/);
-  await page.getByTestId('top-projects').getByRole('link', { name: /reader/i }).click();
+  const its = (await opensFilter(page)).getByRole('link', { name: /reader/i });
+  await expect(its).toHaveAccessibleName(/1/);
+  await its.click();
+  await expect(chosen(page)).toHaveAccessibleName(/reader.*1/i);
   await expect(strip(page).getByRole('heading')).toHaveText('1 waits for you');
   await expect(strip(page).getByRole('listitem')).toHaveText([/Send the invitation/]);
 });

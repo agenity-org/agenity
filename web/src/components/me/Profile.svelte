@@ -5,7 +5,7 @@
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import { leave } from '../../frame/does.svelte.js';
-  import { to } from '../../lib/here.svelte.js';
+  import { here, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { people, several, tellsApart } from '../../lib/people.svelte.js';
   import { project, projectName } from '../../lib/project.svelte.js';
@@ -16,7 +16,7 @@
   import WsPeople from '../ws/WsPeople.svelte';
   const me = $derived(who()), name = $derived(me?.name || people().me?.shown || '');
   // Alone one owns all of them, and that says nothing.
-  const mine = $derived(!several() ? [] : project.all.map((id) => ({ id, may: inIt(id).find((p) => p.you)?.may })).filter((p) => p.may));
+  const mine = $derived(!several() ? [] : project.all.filter((id) => !here.project || id === here.project).map((id) => ({ id, may: inIt(id).find((p) => p.you)?.may })).filter((p) => p.may));
 </script>
 
 <Set>
