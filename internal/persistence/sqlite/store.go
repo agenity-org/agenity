@@ -15,6 +15,7 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence/migrate"
 	"github.com/agenity-org/agenity/internal/persistence/plandb"
 	"github.com/agenity-org/agenity/internal/persistence/projectdb"
+	"github.com/agenity-org/agenity/internal/persistence/ruledb"
 	"github.com/agenity-org/agenity/internal/persistence/sourcesdb"
 )
 
@@ -52,6 +53,7 @@ type Store struct {
 	talks       *conversations.Repository
 	automations *automationdb.DB
 	plans       *plandb.DB
+	rules       *ruledb.DB
 	inbox       *inboxdb.DB
 	library     *librarydb.DB
 	sources     *sourcesdb.DB
@@ -101,6 +103,7 @@ func NewStoreFromDB(db *sql.DB) *Store {
 		talks:       conversations.New(db),
 		automations: automationdb.New(db),
 		plans:       plandb.New(db),
+		rules:       ruledb.New(db),
 		inbox:       inboxdb.New(db),
 		library:     librarydb.New(db),
 		history:     historydb.SQLite(db),
@@ -146,6 +149,7 @@ func (s *Store) Memory() persistence.MemoryRepository               { return s.m
 func (s *Store) Conversations() persistence.ConversationRepository  { return s.talks }
 func (s *Store) Automations() persistence.AutomationRepository      { return s.automations }
 func (s *Store) Plans() persistence.PlanRepository                  { return s.plans }
+func (s *Store) Rules() persistence.RuleRepository                  { return s.rules }
 func (s *Store) Sources() persistence.SourceRepository              { return s.sources }
 func (s *Store) ProjectPeople() persistence.ProjectPeopleRepository { return s.projects }
 func (s *Store) Inbox() persistence.InboxRepository                 { return s.inbox }
