@@ -3,6 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
+import { ofProject, opensFilter } from './page';
 import { ticket } from './tickets';
 
 let api: StandIn;
@@ -111,7 +112,7 @@ test('one project: what it waits for, and who waits for it', async ({ page }) =>
   await expect(view(page).getByRole('region', { name: 'shop waits for' }).getByTestId('ask')).toHaveCount(1);
   await expect(view(page).getByRole('region', { name: 'Waits for shop' }).getByTestId('ask')).toHaveCount(1);
   await expect(view(page).getByRole('heading', { name: 'For whom they wait' })).toHaveCount(0);
-  await page.getByTestId('top-projects').getByRole('link', { name: 'All', exact: true }).click();
+  await ofProject(page);
   await expect(rows(page)).toHaveCount(3);
   await expect(page).not.toHaveURL(/project=/);
 });
@@ -136,8 +137,7 @@ test('nobody waits, and the way there when nothing does', async ({ page }) => {
   await open(page, '/app/');
   await expect(page.getByTestId('portfolio')).toBeVisible();
   await expect(page.getByTestId('home-waits')).toHaveCount(0);
-  await page.getByTestId('more-projects').click();
-  await page.getByTestId('projects-list').getByRole('link', { name: 'All projects' }).click();
+  await (await opensFilter(page, 'Project')).getByRole('link', { name: 'All projects' }).click();
   await page.locator('#content').getByRole('link', { name: 'Who waits for whom' }).click();
   await expect(view(page).getByRole('heading', { name: 'Nobody waits' })).toBeVisible();
   await looks(page, 'empty-1360');

@@ -2,7 +2,7 @@
 // menu, the top and the field are in menu.spec.ts. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts, rgb } from './contrast';
-import { arrange, arrangement, arrangements, at, bar, beside, go, inPane, newWork, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk } from './page';
+import { arrange, arrangement, arrangements, at, bar, beside, chosen, go, inPane, newWork, ofProject, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { WORK, middle, speedOf } from './speed';
@@ -60,7 +60,7 @@ test('beside a project stands the conversation with its own lead, and the head s
   await page.addInitScript(() => { if (!localStorage.getItem('ws-chat')) localStorage.setItem('ws-chat', 'blog-lead'); });
   await withTalk(page);
   await open(page, { to: '?project=shop#/board' });
-  const talk = beside(page), head = talk.getByRole('heading', { level: 2 }), box = talk.getByRole('textbox'), other = (name: string) => page.getByTestId('top-projects').getByRole('link', { name, exact: true }).click();
+  const talk = beside(page), head = talk.getByRole('heading', { level: 2 }), box = talk.getByRole('textbox'), other = (name: string) => ofProject(page, name);
   await expect(head, 'not the one of the blog, with whom they spoke last').toHaveText('Tech Lead of shop');
   await expect(talk).toContainText('This is the shop.');
   await expect(box).toHaveAccessibleName('Message to Tech Lead of shop');
@@ -169,7 +169,7 @@ test('a project in which nobody is does not have the lead of another one beside 
   await expect(head, 'Agenity itself speaks about all of them').toHaveText('Agenity');
   // Beside the terminal of an agent stands somebody of its project.
   await talk.getByRole('button', { name: /^All conversations/ }).click();
-  await page.getByTestId('top-projects').getByRole('link', { name: 'All', exact: true }).click(); // of this project there is nobody
+  await ofProject(page); // of this project there is nobody
   await page.getByTestId('chat-row').filter({ hasText: 'Tech Lead' }).last().click();
   await page.goto(`${api.url}/app/#/agent/ben`);
   await expect(head).toHaveText('Tech Lead of blog');
@@ -400,7 +400,7 @@ test('the project stands in the address, holds for each place, and the way back 
   api.sessions.push(agent('cem', { team: 'blog', repo_url: 'https://github.com/example/blog' }));
   await page.setViewportSize({ width: 1360, height: 860 });
   await open(page, { to: '?project=shop#/board' });
-  const at = page.getByTestId('top-projects').locator('[aria-current="true"]'), take = (name: string) => page.getByTestId('top-projects').getByRole('link', { name, exact: true }).click();
+  const at = chosen(page), take = (name: string) => ofProject(page, name);
   await expect(at).toHaveText('shop');
   await take('blog');
   await expect(page).toHaveURL(/\?project=blog#\/board$/);
@@ -562,8 +562,7 @@ test('under Team stands the chosen project, and under All each of them, however 
   const names = page.locator('[data-place="team"] .agents section h2');
   await expect(names).toHaveText(['team-13']);
   await expect(names.first()).toBeInViewport();
-  await page.getByTestId('more-projects').click();
-  await page.getByTestId('projects-list').getByRole('link', { name: 'All my work' }).click();
+  await ofProject(page);
   await expect(names).toHaveText(all);
   await page.screenshot({ path: info.outputPath('team-chosen-390.png') });
   await page.setViewportSize({ width: 1360, height: 860 });

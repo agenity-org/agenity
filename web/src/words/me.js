@@ -6,5 +6,6 @@ export default {
   first: 'This Agenity is yours: you say who else comes in.',
   projects: 'My projects',
   signIn: 'Signing in',
+  notForSignIn: 'Agents that work for you think with these. They have nothing to do with how you sign in to Agenity.',
   tell: { phones: 'Your devices' },
 };

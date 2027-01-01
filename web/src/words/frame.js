@@ -20,10 +20,7 @@ export default {
   organization: 'Your organization',
 
   // Above every page
-  whatIsShown: 'What the page shows',
-  all: 'All',
   allMyWork: 'All my work',
-  moreProjects: 'More projects', findProject: 'Find a project', noSuchProject: 'No project has this name',
   star: (name) => `Keep ${name} at the top`,
   unstar: (name) => `Do not keep ${name} at the top`,
   starred: (names) => (names.length ? `At the top: ${names.join(', ')}` : ''),

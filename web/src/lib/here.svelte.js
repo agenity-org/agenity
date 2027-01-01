@@ -52,7 +52,7 @@ function look() {
   let is = read(location.hash);
   if (!is) { is = lead(location.hash); history.replaceState(history.state, '', write(is.place, is.what, is.part)); }
   if (typeof history.state?.entry === 'number') { entry = history.state.entry; last = Math.max(last, entry); }
-  else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); if (began) leaves(is.place); } // the browser followed a link by itself
+  else { entry = ++last; history.replaceState({ ...history.state, entry }, ''); if (began) turns(is, false); } // the browser followed a link by itself
   if (JSON.stringify(is) !== JSON.stringify(now)) now = is;
   if (!PLACES[is.place].over) { if (JSON.stringify(is) !== JSON.stringify(under)) under = is; }
   const url = new URL(location.href);
@@ -64,13 +64,21 @@ function look() {
   if (JSON.stringify(says) !== JSON.stringify(query)) query = says;
   if (is.place !== 'chat') before = { ...is, of, agent };
 }
-/** What a page was searched by does not follow to another one. It stays while something lies over that page. */
-function leaves(place) {
-  if (PLACES[place].over || place === under.place) return;
-  const url = new URL(location.href), names = Object.keys(sorted(url.searchParams)).filter((name) => !COMING.includes(name));
-  if (!names.length) return;
-  for (const name of names) url.searchParams.delete(name);
-  history.replaceState(history.state, '', url);
+const FILTERS = new Set(), left = {}; // the names of what the filter holds, and what of it each page had when one left it
+/** These names are there again when one comes back to the page: lib/filter.svelte.js. */
+export const comesBack = (names) => { for (const name of names) FILTERS.add(name); };
+const pageOf = ({ place, what }, project) => `${project} ${place} ${what || PLACES[place].tabs?.[0] || ''}`;
+/** What a page was searched by does not follow to another one, and is there again when one comes back. It stays while something lies over that page.
+ *  `says`: the address of the next one says itself what stands behind the "?". */
+function turns(is, says) {
+  if (PLACES[is.place].over) return;
+  const url = new URL(location.href), next = pageOf(is, url.searchParams.get('project') ?? ''), before = pageOf(under, project);
+  if (next === before) return;
+  left[before] = Object.entries(query).filter(([name]) => FILTERS.has(name));
+  if (!says && is.place === under.place) return;
+  if (!says) for (const name of Object.keys(sorted(url.searchParams))) if (!COMING.includes(name)) url.searchParams.delete(name);
+  if (!Object.keys(sorted(url.searchParams)).some((name) => FILTERS.has(name))) for (const [name, value] of left[next] ?? []) url.searchParams.set(name, value);
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
 }
 /** Writes what the page is searched by: sift({ q: 'coupon', epic: '' }). It is no step on the way back. */
 export function sift(asked) {
@@ -104,7 +112,8 @@ export function go(address, { replace = false } = {}) {
   if (address === location.hash || new URL(address, location.href).href === location.href) return;
   if (replace) history.replaceState(history.state, '', address);
   else history.pushState({ entry: ++last }, '', address);
-  if (address.startsWith('#')) leaves((read(address) ?? lead(address)).place);
+  const { hash } = new URL(address, location.href);
+  turns(read(hash) ?? lead(hash), !address.startsWith('#'));
   look();
 }
 /** A link to this page with another project or another search behind the "?": the browser itself would load the whole page again for it. */

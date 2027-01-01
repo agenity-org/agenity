@@ -80,11 +80,11 @@ test('one looks for it by its name, its kind and its program, and the address ho
 test('mine, of the projects, of the organization: each has its own, and the chosen project is asked for', async ({ page }) => {
   is.has.push(made('art-blog', 'The first words of the blog', 'document', [version(1, [{ name: 'words.md', content: 'Hello.' }], { at: '2026-03-01T09:00:00Z' })], { team: 'blog' }));
   await begins(page);
-  await expect(page.locator('#content')).toContainText('Everybody in the project sees it, and its agents read it.');
+  await expect(whose(page, 'Projects')).toHaveAttribute('title', 'Everybody in the project sees it, and its agents read it.');
   await expect(tiles(page)).toHaveCount(7);
   await expect(tile(page, 'The first words of the blog')).toContainText('blog');
   await whose(page, 'Mine').click();
-  await expect(page.locator('#content')).toContainText('Only you see it.');
+  await expect(whose(page, 'Mine')).toHaveAttribute('title', 'Only you see it.');
   await expect(tiles(page).locator('b')).toHaveText(['What I say at the opening']);
   await expect(page.locator('#content').getByRole('navigation', { name: 'Library' }).getByRole('link')).toHaveText(['Artifacts', 'Memory']);
   await whose(page, 'Organization').click();
@@ -495,7 +495,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) test(`
     await page.mouse.move(1, 1);
     await page.screenshot({ path: info.outputPath(`${name}-${size[0]}-${look}.png`), fullPage: true });
     expect(await paleTexts(page, '#content'), name).toEqual([]);
-    const small = await content(page).locator('button:visible, a:visible, select:visible, input:visible, summary:visible').evaluateAll((all) => all.filter((e) => !e.closest('p')).map((e) => ({ is: (e.getAttribute('aria-label') || e.textContent!).trim().slice(0, 30), h: (e.closest('label') ?? e).getBoundingClientRect().height })).filter((b) => b.h < 43.5));
+    const small = await content(page).locator('button:visible, a:visible, select:visible, input:visible, summary:visible').evaluateAll((all) => all.filter((e) => !e.closest('p')).map((e) => ({ is: (e.getAttribute('aria-label') || e.textContent!).trim().slice(0, 30), h: (e.closest('label') ?? e).getBoundingClientRect().height, need: innerWidth < 720 ? 43.5 : e.closest('.page header .tabs') ? 27.5 : e.closest('.page header') ? 33.5 : 43.5 })).filter((b) => b.h < b.need)); // a mouse finds what is smaller at the head of a page
     expect(small, `${name}: too small for a finger`).toEqual([]);
     expect(await wide(page), name).toBeLessThanOrEqual(0);
     expect(await content(page).evaluate((e) => [...e.querySelectorAll('button, a, select, input, iframe, img')].filter((b) => b.checkVisibility() && !(b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent!.trim() || b.closest('label')?.textContent?.trim() || b.getAttribute('alt') !== null && b.tagName === 'IMG' || b.closest('[aria-hidden="true"]'))).map((b) => b.outerHTML.slice(0, 120))), `${name}: without a name`).toEqual([]);

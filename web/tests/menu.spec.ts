@@ -2,7 +2,7 @@
 // picture, the field at the bottom, and the phone's bar. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { at, bar, beside, field, go, own, place, tab } from './page';
+import { at, bar, beside, chosen, field, filter, go, ofProject, opensFilter, own, place, tab } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 let api: StandIn;
@@ -90,26 +90,29 @@ test('what stood under More has a place of its own, and the addresses of before 
   await expect(head(page)).toHaveText('Connectors');
 });
 
-test('the projects with a star stand at the top, and a star is seen at once and kept for this person', async ({ page }) => {
+test('the projects with a star stand first in the filter, and a star is seen at once and kept for this person', async ({ page }) => {
   await open(page);
-  const top = page.getByTestId('top-projects');
-  await expect(top.getByRole('link')).toHaveText(['All', 'shop', 'blog']);
-  await page.getByTestId('more-projects').click();
-  const list = page.getByTestId('projects-list');
+  const list = await opensFilter(page), first = list.getByRole('list').first().getByRole('link');
+  await expect(first).toHaveText(['shop', 'blog']);
+  await list.getByRole('button', { name: /^Project\b/ }).click();
   await list.getByRole('button', { name: 'Keep blog at the top' }).click();
   await expect(list.getByRole('button', { name: 'Keep blog at the top' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(top.getByRole('link')).toHaveText(['All', 'shop']);
   await expect.poll(() => api.stars).toEqual(['shop']);
   await page.reload();
-  await expect(top.getByRole('link')).toHaveText(['All', 'shop']);
-  // A project without a star is there while it is the chosen one.
-  await page.getByTestId('more-projects').click();
+  await opensFilter(page);
+  await expect(first).toHaveText(['shop']);
+  // A project without a star is in the list of all of them, and then it is one of those that were used last.
+  await list.getByRole('button', { name: /^Project\b/ }).click();
   await list.getByRole('link', { name: 'blog' }).click();
-  await expect(top.getByRole('link', { name: 'blog' })).toHaveAttribute('aria-current', 'true');
+  await expect(chosen(page)).toHaveText('blog');
   expect(new URL(page.url()).search).toBe('?project=blog');
+  await ofProject(page, 'shop');
+  await opensFilter(page);
+  await expect(list.getByRole('heading', { name: 'Last used' })).toBeVisible();
+  await expect(first).toHaveText(['blog']);
   // It could not be kept: it is as before, and the page says why.
   api.starsNo = 'This cannot be kept now.';
-  await page.getByTestId('more-projects').click();
+  await list.getByRole('button', { name: /^Project\b/ }).click();
   await list.getByRole('button', { name: 'Keep blog at the top' }).click();
   await expect(page.getByText('This cannot be kept now.')).toBeVisible();
   await expect(list.getByRole('button', { name: 'Keep blog at the top' })).toHaveAttribute('aria-pressed', 'false');
@@ -117,16 +120,20 @@ test('the projects with a star stand at the top, and a star is seen at once and 
 
 test('a project stays chosen from page to page, and All leads to all of them', async ({ page }) => {
   await open(page);
-  const top = page.getByTestId('top-projects');
-  await top.getByRole('link', { name: 'shop' }).click();
-  for (const name of ['Board', 'Team', 'Library', 'Home']) {
+  await ofProject(page, 'shop');
+  for (const name of ['Board', 'Team', 'Library', 'People', 'Connectors', 'Places', 'Records', 'Home']) {
     await go(page, name);
     expect(new URL(page.url()).searchParams.get('project'), name).toBe('shop');
-    await expect(top.getByRole('link', { name: 'shop' })).toHaveAttribute('aria-current', 'true');
+    await expect(chosen(page), name).toHaveText('shop');
   }
   await go(page, 'Board');
-  await top.getByRole('link', { name: 'All', exact: true }).click(); // the Board is of one project
+  await expect(filter(page).getByRole('button', { name: /^Take/ }), 'the Board is of one project').toHaveCount(0);
+  await ofProject(page);
   await expect(lit(page)).toHaveText('Home');
+  expect(new URL(page.url()).search).toBe('');
+  await ofProject(page, 'shop');
+  await filter(page).getByRole('button', { name: 'Take shop out of the filter' }).click();
+  await expect(filter(page)).toContainText('All projects');
   expect(new URL(page.url()).search).toBe('');
 });
 
@@ -134,7 +141,8 @@ test('what waits stands at the Inbox, at its project and at the bell, and the be
   api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { why: 'The contract is yours.', choices: ['The one of the shop', 'A new one'] });
   await open(page);
   await expect(place(page, 'Inbox')).toContainText('1');
-  await expect(page.getByTestId('top-projects').getByRole('link', { name: 'shop, 1 thing waits for you' })).toBeVisible();
+  await expect((await opensFilter(page)).getByRole('link', { name: 'shop, 1 thing waits for you' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'What is new: 1 thing waits for you' }).click();
   await page.getByTestId('bell-list').getByRole('link', { name: /Which bank account/ }).click();
   await expect(page.getByTestId('bell-list')).toHaveCount(0);
@@ -335,7 +343,7 @@ test('names of any length and many projects break nothing, on a phone, a tablet 
     for (const to of ['#/', '#/inbox', '#/board', '#/team']) {
       await page.goto(`${api.url}/app/?project=${long}${to}`);
       await expect(head(page)).toBeVisible();
-      await expect(page.getByTestId('more-projects')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('filter-by')).toBeInViewport({ ratio: 1 });
       await expect(page.getByTestId('me')).toBeInViewport({ ratio: 1 });
       expect(await page.evaluate(() => {
         const no: string[] = [];
@@ -352,9 +360,8 @@ test('names of any length and many projects break nothing, on a phone, a tablet 
     }
   }
   // All of them are behind one button, and a few letters find one.
-  await page.getByTestId('more-projects').click();
-  const list = page.getByTestId('projects-list');
-  await list.getByRole('searchbox').or(list.getByRole('textbox')).fill('project-14');
+  const list = await opensFilter(page);
+  await list.getByRole('searchbox').fill('project-14');
   await expect(list.getByRole('list').first().getByRole('link')).toHaveText([/project-14/]);
 });
 

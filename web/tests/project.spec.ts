@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { costs, progress, ticks } from '../src/lib/progress.js';
-import { bar, content, show, tab, unfolds } from './page';
+import { bar, chosen, content, ofProject, show, tab, unfolds } from './page';
 import { courseOf } from './courses';
 import { ticket as onBoard } from './tickets';
 import { ticketsAt, unpack } from '../src/lib/course.js';
@@ -300,18 +300,17 @@ test('the state, the costs and the board of a project, on two of them', async ({
   api.progress.blog = { tickets: [], agents: [] };
   api.economy = { now: NOW, hands_over_by_itself: true, subscriptions: [], agents: [{ name: 'lead', program: 'claude-code', runs: true, worth_usd: 9.6 }, { name: 'writer', program: 'claude-code', runs: true, worth_usd: 1 }] };
   await open(page);
-  const top = page.getByTestId('top-projects'), chosen = top.locator('[aria-current]');
-  await top.getByRole('link', { name: 'shop' }).click();
+  await ofProject(page, 'shop');
   await tab(page, 'Speed and cost').click();
   await page.getByTestId('more').getByRole('button').first().click();
   await expect(project(page).getByRole('row', { name: /^Tech Lead/ }).filter({ hasText: '$' })).toContainText('$9.60');
   await expect(project(page).getByRole('row', { name: /^writer/ })).toHaveCount(0);
   await show(page, 'Board');
   await expect(page.getByTestId('backlog')).toContainText('The first issue');
-  await expect(chosen).toContainText('shop'); // the choice holds for every place
+  await expect(chosen(page)).toContainText('shop'); // the choice holds for every place
 
   await show(page, 'State');
-  await top.getByRole('link', { name: 'blog' }).click();
+  await ofProject(page, 'blog');
   await unfolds(page);
   await expect(project(page)).toContainText('Nobody here has a role yet.');
   await expect(content(page)).toContainText('This project is not on GitHub, GitLab or another Git server');

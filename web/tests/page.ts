@@ -28,6 +28,39 @@ export const whose = (page: Page, name: string) => page.getByRole('group', { nam
 /** A tab of the page. */
 export const tab = (page: Page, name: string) => page.locator('#content').getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}( \\d+)?$`) });
 
+// ---- the one filter at the top (docs/adr/0074) ----
+/** What is chosen stands in it, each with a cross. */
+export const filter = (page: Page) => page.getByTestId('filter');
+/** What is chosen of one kind, by its name in the address: 'project', 'kind'. */
+export const chosen = (page: Page, kind = 'project') => filter(page).locator(`[data-kind="${kind}"] .value`);
+const starts = (name: string) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( [\\d.,]+)?$`);
+/** Opens what there is to choose, or all of one kind: 'Project', 'Kind'. */
+export async function opensFilter(page: Page, kind?: string) {
+  if (!(await filter(page).isVisible())) await go(page, 'Home'); // a conversation and a terminal fill a phone
+  await page.getByTestId('filter-by').click();
+  const list = page.getByTestId('filter-list');
+  if (kind) await list.getByRole('button', { name: new RegExp(`^${kind}\\b`) }).click();
+  return list;
+}
+/** Chooses one of a kind: chooses(page, 'Kind', 'Document'). */
+export async function chooses(page: Page, kind: string, name: string) {
+  await (await opensFilter(page, kind)).getByRole('button', { name: starts(name) }).click();
+  await expect(page.getByTestId('filter-list')).toHaveCount(0);
+}
+/** In which order things stand. */
+export const ordersBy = async (page: Page, name: string) => (await opensFilter(page)).getByRole('button', { name, exact: true }).click();
+/** Writes the word that has to stand in it; '' for none. */
+export async function writes(page: Page, text: string) {
+  const field = (await opensFilter(page, 'Word in it')).getByRole('searchbox');
+  await field.fill(text);
+  await field.press('Enter');
+  await expect(page.getByTestId('filter-list')).toHaveCount(0);
+}
+/** The same page for another project, without a name for all of them. */
+export async function ofProject(page: Page, name = '') {
+  await (await opensFilter(page, 'Project')).getByRole('link', { name: name ? new RegExp(`^${name}(, \\d+ things? waits? for you)?$`) : 'All my work' }).click();
+}
+
 /** The person's own pages, behind their picture: 'Appearance', 'My subscriptions'. */
 export async function own(page: Page, name?: string) {
   if (!wide(page) && !(await page.getByTestId('me').isVisible())) await go(page, 'Home'); // a conversation and a terminal fill a phone
@@ -104,9 +137,7 @@ export async function newArrangement(page: Page) {
 
 /** The projects on which other people work too. */
 export async function withOthers(page: Page) {
-  if (!(await page.getByTestId('more-projects').isVisible())) await go(page, 'Home'); // a conversation and a terminal fill a phone
-  await page.getByTestId('more-projects').click();
-  await page.getByTestId('projects-list').getByRole('link', { name: 'All projects' }).click();
+  await (await opensFilter(page, 'Project')).getByRole('link', { name: 'All projects' }).click();
   await page.getByRole('region', { name: 'Projects with others' }).getByRole('button', { name: 'Open' }).click();
 }
 

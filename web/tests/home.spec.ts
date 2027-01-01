@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { bar, go, place, show, withTalk } from './page';
+import { bar, chosen, filter, go, ofProject, place, show, withTalk } from './page';
 import { ticket } from './tickets';
 
 let api: StandIn;
@@ -55,12 +55,8 @@ const shows = () => {
   return it;
 };
 const part = (page: Page, name: RegExp | string) => home(page).getByRole('region', { name });
-/** At the top: all projects again. On a phone they stand behind the name of the one that is shown. */
-async function showsAll(page: Page) {
-  if (page.viewportSize()!.width >= 960) return page.getByTestId('top-projects').getByRole('link', { name: 'All', exact: true }).click();
-  await page.getByTestId('more-projects').click();
-  await page.getByTestId('projects-list').getByRole('link', { name: 'All my work' }).click();
-}
+/** In the filter at the top: all projects again. */
+const showsAll = (page: Page) => ofProject(page);
 /** All of the page in one picture, and before it: nothing stands outside or is pale, and a finger hits all of it. */
 async function looks(page: Page, path: string, root = '[data-testid="home-page"]') {
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect!.getTiming().iterations !== Infinity).map((a) => a.finished))); // a sheet comes up pale
@@ -630,8 +626,8 @@ test('a ticket on Home opens over it, and the way back leads there', async ({ pa
   api.home[''] = {}; api.home[''].news = api.home.shop.news = [{ id: 'ticket 9 shop', kind: 'finished', team: 'shop', text: 'The list of cakes', at: ago(200), ticket: { number: 9, title: 'The list of cakes', url: 'https://git.example.org/ada/shop/issues/9' } }];
   await open(page);
   await expect(page.getByTestId('portfolio').getByRole('link')).toHaveCount(2);
-  const shown = page.getByTestId('top-projects').locator('[aria-current]'), sheet = (name: string) => page.getByRole('dialog', { name });
-  await expect(shown).toHaveText('All');
+  const shown = chosen(page), sheet = (name: string) => page.getByRole('dialog', { name });
+  await expect(filter(page)).toContainText('All projects');
   await part(page, /^New/).getByRole('link', { name: /The list of cakes/ }).click();
   await expect(sheet('The list of cakes')).toBeVisible();
   await expect(sheet('The list of cakes').getByRole('link', { name: 'Open it at Gitea' })).toHaveAttribute('href', 'https://git.example.org/ada/shop/issues/9');
@@ -639,7 +635,7 @@ test('a ticket on Home opens over it, and the way back leads there', async ({ pa
   await page.keyboard.press('Escape');
   await expect(sheet('The list of cakes')).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/#\/$/);
-  await expect(shown, 'it is still the Home of all projects').toHaveText('All');
+  await expect(filter(page), 'it is still the Home of all projects').toContainText('All projects');
   // What is new without somebody who told it, too; and a project of its own stays as well.
   await page.goto(api.url + '/app/?project=shop#/');
   await part(page, /^New/).getByRole('link', { name: /The list of cakes/ }).click();
