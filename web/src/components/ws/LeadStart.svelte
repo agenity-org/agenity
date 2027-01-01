@@ -29,7 +29,6 @@
   import { EMPTY, leadOn, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
-  import { here } from '../../lib/here.svelte.js';
   import { AT_ONCE, free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
   import { haltAdvice } from '../../lib/agentHalt.js';
   import { calledOf } from '../../lib/chats.svelte.js';
@@ -82,10 +81,7 @@
         return { account: p.account, on: on(p.account).name, full_name, name: full_name.split('/').at(-1), clone_url: p.address };
       });
       const its = standing.first, there = standing.now ? its && choiceOf(its.repo_url || its.github_url, recent, git.accounts) : recent[0] && { ...recent[0] };
-      if (!project || !on(project.account)) {
-        project = there || { create: true, account: git.default, name: '', private: true };
-        if (!here.project && standing.all.length > 1) picks = true; // the page is about all of them, so they see which one it is going to be
-      }
+      if (!project || !on(project.account)) project = there || { create: true, account: git.default, name: '', private: true };
       gitError = '';
     } catch (e) { gitError = e?.message || String(e); }
   }
