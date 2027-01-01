@@ -605,13 +605,24 @@ func (r *Runtime) worksAnew(d *desired, now time.Time) {
 		r.mu.Unlock()
 		return
 	}
-	runs, tells, why := d.state == stateRuns && info != nil && !info.Exited, false, ""
+	runs, tells, why, began := d.state == stateRuns && info != nil && !info.Exited, false, "", time.Time{}
+	if runs {
+		began = info.CreatedAt
+	}
+	if d.far != nil && d.far.began.After(began) {
+		began = d.far.began
+	}
 	switch {
-	case runs && !t.Told && t.Back != nil && now.Sub(info.CreatedAt) > tellsUntil:
+	case d.far != nil && d.far.Asks: // a person signs it in there, and then it begins
+	case runs && d.far != nil && !d.far.Begun: // its files are on their way, which can take minutes
+		if t.Back != nil && now.Sub(began) > r.far.pace.patience {
+			why = "its repository did not get there in time"
+		}
+	case runs && !t.Told && t.Back != nil && now.Sub(began) > tellsUntil:
 		why = "its program takes no message"
 	case runs && !t.Told:
-		info, tells = copyOf(info), now.Sub(info.CreatedAt) > tellsAfter
-	case runs && (t.Anew.Stays != "" || d.answered || now.Sub(info.CreatedAt) > time.Minute):
+		info, tells = copyOf(info), now.Sub(began) > tellsAfter
+	case runs && (t.Anew.Stays != "" || d.answered || now.Sub(began) > time.Minute):
 		e := r.anewEventLocked(d, t)
 		r.mu.Unlock()
 		if r.logs(e) != nil {
@@ -624,7 +635,7 @@ func (r *Runtime) worksAnew(d *desired, now time.Time) {
 			t.Anew, t.Worked, t.Back = &is, true, nil
 			_ = r.saveLocked(d)
 		}
-	case runs, t.Back == nil, d.halt != nil:
+	case runs, t.Back == nil, d.halt != nil, info != nil && info.Exited && info.onceMore:
 	case info != nil && info.Exited:
 		why = strings.TrimSuffix(cmp.Or(d.ended, "its program ended right after its start"), ".")
 	default:
