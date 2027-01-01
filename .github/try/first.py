@@ -181,7 +181,7 @@ def walk(page):
     # ─── the places of the app, as a person finds them ─────────────
     main, nav = page.get_by_role('main'), page.get_by_role('navigation', name='Agenity')
     name = lambda x: nav.get_by_role('link', name=re.compile(f'^{x}\\b')).first
-    back, talks = page.get_by_role('button', name=re.compile('^All conversations')), page.get_by_role('navigation', name='Your agents')
+    back, talks = page.get_by_role('button', name=re.compile('Choose somebody else$')), page.get_by_role('navigation', name='Your agents')
     def to(x):
         tap(name(x)); page.wait_for_timeout(900)
     def talk(who):
