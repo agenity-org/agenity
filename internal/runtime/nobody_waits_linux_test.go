@@ -181,6 +181,7 @@ func TestBetweenTwoTicketsNobodyHears(t *testing.T) {
 					t.Errorf("the lead looks at %s, which begins with #%d, and is told %+v", name, n, l)
 				}
 				h.over(name, h.reads(name))
+				h.settles(name)
 			}
 			h.r.HandedIn(name, 13, false)
 			h.sets(soon, time.Hour)
