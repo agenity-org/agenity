@@ -23,6 +23,7 @@ const (
 	NeverRed    Kind = "never"   // a test that nobody has seen red
 	Unnoticed   Kind = "blind"   // no new test is red without the change
 	Unread      Kind = "unread"  // a file of tests that is too large to be read
+	Rewritten   Kind = "written" // a test that was written before the code, by somebody else
 )
 
 // Change is one thing in a push that needs the yes of somebody who has not written it.

@@ -156,7 +156,8 @@ func (r *Rounds) compares(ctx context.Context, tree string, job *Round, good str
 		return found, "", err
 	}
 	var look []changed
-	for _, f := range found.files {
+	for i := range found.files {
+		f := &found.files[i]
 		if !isTest(f.name) && ruleOf(f.name) == nil {
 			continue
 		}
@@ -164,7 +165,7 @@ func (r *Rounds) compares(ctx context.Context, tree string, job *Round, good str
 		f.was, had = texts[f.wasID]
 		f.is, has = texts[f.isID]
 		f.large = f.had && !had || f.has && !has
-		look = append(look, f)
+		look = append(look, *f)
 	}
 	found.changes, found.tests, found.was, found.is = weaker(look), newTests(look), was, is
 
@@ -241,7 +242,15 @@ func (c Change) MarshalJSON() ([]byte, error) {
 func (c Change) String() string {
 	file, what := seen(c.File), cutAt(seen(c.What), 80)
 	switch c.Kind {
+	case Rewritten:
+		if what != "" {
+			file = fmt.Sprintf("the test %q of %s", what, file)
+		}
+		return file + " was written before the code, and says something else now"
 	case Removed:
+		if what == "" {
+			return file + " is gone, and a test needs it"
+		}
 		return fmt.Sprintf("the test %q of %s is gone", what, file)
 	case SwitchedOff:
 		return fmt.Sprintf("the test %q of %s does not run any more", what, file)

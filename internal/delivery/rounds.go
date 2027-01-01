@@ -111,6 +111,8 @@ type Round struct {
 
 	// ForStep: the main branch is checked because Agent wants a step for it (steps.go). Without an Agent a person does.
 	ForStep bool `json:"for_step,omitempty"`
+	// ForTest is the ticket whose test is looked at, which somebody has written before its code (test_first.go).
+	ForTest int `json:"for_test,omitempty"`
 
 	processor string           // of the box in which it ran
 	measures  []ledger.Measure // of its commit
@@ -174,6 +176,7 @@ type project struct {
 	Whose   map[string]string  `json:"whose,omitempty"`   // the branches that agents have pushed, and which one, see beside.go
 	Met     []string           `json:"met,omitempty"`     // what was told already: two branches and the files that both change
 	Circles map[string]*circle `json:"circles,omitempty"` // of what its last rounds were red, by Round.of, see circle.go
+	Tests   map[int]*testFirst `json:"tests,omitempty"`   // of its tickets, written before their code, see test_first.go
 }
 
 type kept struct {
@@ -276,6 +279,8 @@ type Options struct {
 	Hands Hands
 	// Desk asks the person what becomes of a ticket that goes round in circles.
 	Desk Desk
+	// Testers write the test of a ticket before its code. Nil: nobody does.
+	Testers Testers
 }
 
 // Rounds are those of an installation: a queue, and some of them run.
@@ -296,6 +301,7 @@ type Rounds struct {
 	work    chan struct{}
 	looks   sync.Map   // repository → *looking
 	memory  sync.Map   // repository → *safety.Memory
+	testing sync.Mutex // one at a time sees how it goes on with a test that is written first
 	fetches sync.Mutex // one at a time writes into a mirror
 	waits   map[string]time.Time
 	why     map[string]waitsFor // a round waits for a reason of its own
@@ -510,6 +516,7 @@ func (r *Rounds) Run(ctx context.Context) {
 		for {
 			r.tellAll(ctx)
 			r.tidyTries()
+			r.testsGoOn()
 			if run := r.next(ctx); run != nil {
 				both.Go(func() { run(); r.wake() })
 				continue
@@ -658,7 +665,11 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 			push.agent = who.Agent
 		}
 		pushes = append(pushes, push)
-		if ours && (HasLine(who.Line) || p.Stands) && !off {
+		test, late := 0, false
+		if ours && branch != main {
+			test, late = r.testOf(repo, branch, who.Agent, nil)
+		}
+		if ours && (HasLine(who.Line) || p.Stands) && !off && !late {
 			one := &Round{Repo: repo, Branch: branch, From: p.Heads[branch], Commit: commit, Agent: who.Agent, AgentID: who.ID}
 			onto := main
 			if heads[main] == "" {
@@ -672,6 +683,12 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 				if len(one.Tickets) == 0 { // nobody can say yet which, so it is about each that this agent has
 					one.Tickets = r.Agents.Tickets(who.Agent, repo)
 				}
+			}
+			if test == 0 && branch != main {
+				test, _ = r.testOf(repo, branch, who.Agent, one.Tickets)
+			}
+			if one.ForTest = test; test > 0 {
+				one.Tickets = []int{test}
 			}
 			r.saysWaits(ctx, r.ask(one))
 		}
@@ -982,6 +999,10 @@ func (r *Rounds) ends(ctx, own context.Context, one *Round, job Round, did did, 
 		return
 	default:
 		one.Lacks, one.Heard = nil, false
+		if one.ForTest > 0 && did.state == Broke { // its ticket does not wait until somebody can
+			did.state, did.saw = Ended, &sawTest{off: true, why: "Agenity could not run the one that is there: " + did.words}
+		}
+		r.testSeenLocked(one, did.saw)
 		r.overLocked(one, did.state, did.words)
 		// That nobody knows was told already when it was tried again and that is still so.
 		one.Told = one.Told && one.State == Broke
@@ -1512,7 +1533,7 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 func (r *Rounds) newestLocked(repo string, ticket int) (all []*Round, good time.Time) {
 	newest := map[string]*Round{} // of each branch
 	for _, one := range r.kept.Rounds {
-		if one.Repo != repo || one.State == Ended {
+		if one.Repo != repo || one.State == Ended || one.ForTest > 0 {
 			continue
 		}
 		if newest[one.Branch] = one; one.State == Green && slices.Contains(one.Tickets, ticket) {

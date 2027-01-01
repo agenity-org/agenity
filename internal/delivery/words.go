@@ -309,7 +309,7 @@ func again(step string) string {
 		return "git fetch origin && git merge origin/HEAD"
 	case stepTools:
 		return "agenity mise install"
-	case stepSafe, stepTests: // they are Agenity's own, and no command of the project
+	case stepSafe, stepTests, stepIts: // they are Agenity's own, and no command of the project
 		return ""
 	}
 	return "agenity mise run " + step
@@ -360,6 +360,9 @@ func toAgent(job Round, line int) string {
 	m.Round, m.Step, m.First, m.Again = job.Reds, job.Step, cmp.Or(job.First, job.Words), again(job.Step)
 	if job.Step == stepTests {
 		text := "The round of your push is red: the check says yes, but your push changes what says it, and nobody else has said yes to that.\n" + Listed(job.Changes) + "\n"
+		if job.Help != "" {
+			text += job.Help + "\n"
+		}
 		if job.Ask != nil && job.Ask.No == "" {
 			return text + capital(job.Ask.of()) + " was asked already, and you hear the answer, so do not wait for it. Its ticket is not done until a round is green.\n" + m.String()
 		}
