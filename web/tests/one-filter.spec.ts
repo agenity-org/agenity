@@ -23,7 +23,7 @@ let wrong: string[];
 test.beforeEach(async ({ page }) => {
   api = await standIn();
   wrong = [];
-  page.on('pageerror', (e) => wrong.push(e.message));
+  page.on('pageerror', (e) => wrong.push(`${new URL(page.url()).hash}: ${e.message}`));
   const at = (team: string) => ({ team, repo_url: `https://github.com/example/${team}` }), begun = Date.now() - 2 * 864e5;
   const step = (n: number): [number, string, number, string, number][] => [[0, 'ticket.created', n, 'ready', 5], [60, 'work.started', n, 'work', 5], [90, 'ticket.created', n + 1, 'ready', 3]];
   api.sessions = [
@@ -47,6 +47,7 @@ test.beforeEach(async ({ page }) => {
   const can = ['project.see', 'history.read', 'project.comment', 'work.order', 'project.change', 'people.change'], mine = { name: 'Ada', may: 'owns', you: true };
   api.rights = { bakery: { may: 'owns', can, people: [mine] }, zither: { may: 'owns', can, people: [mine, { name: 'Harper', may: 'orders' }] } };
   api.inProject.bakery = { may: 'owns', can, how: 'choose', asked: [], others: [], looks: [], changes: [], people: [{ ...ada, may: 'owns', since: '2026-12-01T00:00:00Z', by: '', you: true }] };
+  await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: [], sort_order: 1 }] }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
 });

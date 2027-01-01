@@ -119,7 +119,7 @@ export async function show(page: Page, name: string) {
   if (name === 'State') { await go(page, 'Home'); await unfolds(page); return; }
   if (['Home', 'Inbox', 'Chat', 'Board', 'Team', 'Library', 'People', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
   await go(page, 'Team');
-  if (wide(page) || !page.url().includes('#/watch')) await page.getByTestId('team-shows').getByRole('radio', { name: 'Terminals' }).check(); // a phone that has chosen them once is there already
+  if (wide(page) || !page.url().includes('#/watch')) await page.getByTestId('team-shows').getByRole('radio', { name: 'Terminals' }).click(); // a phone that has chosen them once is there already, and there they take its whole screen
   await arrange(page, name);
 }
 /** The arrangement that is shown, and all of them. */

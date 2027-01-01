@@ -522,6 +522,7 @@ test('500 tickets: how fast each tab stands', async ({ browser }, info) => {
   for (const [name, { clock }] of Object.entries(took)) expect(clock, `${name}, by the clock`).toBeLessThan(9 * WORK); // a piece takes about 33 milliseconds, so this is 300
 
   // Of each part a few stand there, and the rest when somebody asks for them; the keyboard goes on where it was.
+  await ordersBy(page, 'In their order'); // the one chosen before is there again
   await expect(rows(page)).toHaveCount(12 * 3); // in work, next, without points
   await backlog(page).getByRole('button', { name: '50 more of 100' }).first().click();
   await expect(rows(page)).toHaveCount(12 * 3 + 50);

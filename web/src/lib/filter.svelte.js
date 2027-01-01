@@ -4,7 +4,7 @@ import { untrack } from 'svelte';
 import { comesBack, here, sift } from './here.svelte.js';
 import { w } from '../words/index.js';
 
-let given = $state.raw([]), single = $state.raw([]);
+let given = $state.raw([]), single = $state.raw([]); // given: for each page that is open, all of its kinds
 
 /**
  * What a page has to choose from, as long as it is there: offers(() => [kind, ...]). A kind:
@@ -22,11 +22,13 @@ let given = $state.raw([]), single = $state.raw([]);
  *   linked     the links of the page carry it, so it does not come back by itself
  */
 export function offers(kinds) {
+  let mine = null;
   $effect(() => {
-    const mine = { get kinds() { return kinds(); } };
-    untrack(() => { given = [...given, mine]; });
-    return () => { given = given.filter((one) => one !== mine); };
+    const now = kinds(), before = mine; // in the page's own effect: nobody reads them when it has gone
+    mine = now;
+    untrack(() => { given = before ? given.map((one) => (one === before ? now : one)) : [...given, now]; });
   });
+  $effect(() => () => { given = given.filter((one) => one !== mine); });
   $effect(() => comesBack(kinds().filter((kind) => !kind.linked).map((kind) => kind.id)));
 }
 
@@ -49,7 +51,7 @@ function whole(kind) {
     take: (id) => (kind.onchange ? kind.onchange(id) : sift({ [kind.id]: id === usual ? '' : id })),
   };
 }
-const all = $derived(given.flatMap((one) => one.kinds).map(whole).sort((a, b) => !!b.first - !!a.first));
+const all = $derived(given.flat().map(whole).sort((a, b) => !!b.first - !!a.first));
 
 export const filter = {
   /** The kinds of the page that is open. */

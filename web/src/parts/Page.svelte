@@ -40,7 +40,7 @@
   .fits { overflow: clip; }
   .fits > .in { height: 100%; grid-template-rows: auto minmax(0, 1fr); padding-block-end: 0; }
   header { --size-tap: var(--size-hand); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--size-hand); }
-  h1 { min-width: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
+  h1 { display: grid; align-content: center; min-width: 0; min-height: var(--size-hand); font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); overflow-wrap: anywhere; }
   .says { color: var(--soft); font-size: var(--small); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); margin-inline-start: auto; }
   .line { flex: 1 1 100%; order: 1; min-width: 0; } /* the tabs are as wide as their words, on a line of their own */
