@@ -1,4 +1,4 @@
-"""The first hour of a person in the new app (Home, Inbox, Chat, Board, Team, Library), in a real browser and by taps alone: the four steps, the sign-in to Claude, a
+"""The first hour of a person in the new app (Home, Inbox, Agents, Board, Library), in a real browser and by taps alone: the four steps, the sign-in to Claude, a
 real Git server, a goal, the plan, a helper, the ticket, the first question on Home and its answer, how far it is, a restart.
 Claude Code is the real one of the image, and the Git server is a real Gitea; only the servers of Claude are a stand-in (first_new_server.py). All data is made up.
 
@@ -181,18 +181,22 @@ def walk(page):
     # ─── the places of the app, as a person finds them ─────────────
     main, nav = page.get_by_role('main'), page.get_by_role('navigation', name='Agenity')
     name = lambda x: nav.get_by_role('link', name=re.compile(f'^{x}\\b')).first
-    back, talks = page.get_by_role('button', name=re.compile('^All conversations')), page.get_by_role('navigation', name='Your conversations')
+    back, talks = page.get_by_role('button', name=re.compile('^All conversations')), page.get_by_role('navigation', name='Your agents')
     def to(x):
         tap(name(x)); page.wait_for_timeout(900)
     def talk(who):
         label = 'Your conversation with Agenity' if who == 'Agenity' else re.compile('^Your conversation with the Tech Lead')
         area = page.get_by_role('region', name=label)
-        if '#/chat' not in page.url: to('Chat')
+        if not re.search(r'#/agents(/chat.*)?$', page.url): to('Agents')
         if not area.is_visible():
             until(20, lambda: talks.is_visible() or back.is_visible())
             if not talks.is_visible(): tap(back)
             tap(talks.locator('a, button').filter(has_text=who).first)
         area.wait_for(timeout=soon); page.wait_for_timeout(500); return area
+    def views(x):
+        """a tab of the page Agents"""
+        if '#/agents' not in page.url: to('Agents')
+        tap(main.get_by_role('link', name=x, exact=True).first); page.wait_for_timeout(900)
     message = page.get_by_role('log', name='Messages').get_by_role('article')
     def says(text): page.get_by_role('textbox', name=re.compile('^Message to ')).fill(text); tap(page.get_by_role('button', name='Send', exact=True))
     def hears(words, what, ms=180_000): t = time.time(); message.filter(has_text=re.compile(words)).last.wait_for(timeout=ms); out(True, what, f'{time.time() - t:.1f} s: ' + message.last.inner_text())
@@ -231,7 +235,7 @@ def walk(page):
     out(plan.get_by_role('button', name='Approve').count() == 0, 'nothing is approved in the plan'); tap(plan.get_by_role('button', name='Close')); plan.wait_for(state='detached', timeout=soon)
     talk('Tech Lead'); shot('conversation')
     out(until(120, lambda: 'helper-1' in agents()), 'a helper comes, and nobody had to say yes', sorted(agents()))
-    to('Team'); shot('team'); fits('Team'); out(until(20, lambda: sum(x.strip().startswith('helper-1') for x in main.get_by_test_id('agent-tile').all_inner_texts()) == 1), 'the helper stands under Team', main.inner_text()[:400])
+    views('Terminal'); shot('team'); fits('the terminals as tiles'); out(until(20, lambda: sum(x.strip().startswith('helper-1') for x in main.get_by_test_id('agent-tile').all_inner_texts()) == 1), 'the helper is a tile among the terminals', main.inner_text()[:400])
     to('Board'); card = main.get_by_role('link', name=re.compile(TITLE)); card.first.wait_for(timeout=soon); page.wait_for_timeout(2500); shot('board'); fits('the Board'); out(card.count() == 1, 'the Board has the ticket', main.inner_text()[:300])
 
     # ─── the first question of the project waits in the Inbox ──────
@@ -254,8 +258,8 @@ def walk(page):
     i = mine()[0]; c = hub(f"{at_}/issues/{i['number']}/comments"); out(i['state'] == 'closed' and any('helper-1' in x['body'] for x in c), 'the ticket is closed, with the word of the helper', [i['title'], i['state']] + [x['body'] for x in c])
     log = [x['commit']['message'] for x in hub(at_ + '/commits?limit=5')]; out(any('The word done, #' in x for x in log), 'what the helper made is on the Git server', log)
     out(until(60, lambda: list(agents()) == ['lead']), 'the helper is gone, the lead is there', sorted(agents()))
-    to('Team'); tap(main.get_by_role('link', name=re.compile('^Agents'))); page.wait_for_timeout(1000); row = main.get_by_role('listitem').filter(has=page.get_by_role('button', name=re.compile('^More for (Tech Lead|lead)$'))).first; tap(row.get_by_role('link').first); page.wait_for_timeout(1500); shot('terminal')
-    tap(main.get_by_role('link', name='Files', exact=True)); has(main, 'As of', 30_000); page.wait_for_timeout(1000); every = main.get_by_text(re.compile(r'^(All \d+ files|The file) in this folder$'))
+    views('Terminal'); tap(main.locator('[data-testid=agent-tile][data-agent=lead]').get_by_role('link')); page.wait_for_timeout(1500); shot('terminal')
+    views('Results'); has(main, 'As of', 30_000); page.wait_for_timeout(1000); every = main.get_by_text(re.compile(r'^(All \d+ files|The file) in this folder$'))
     file = main.get_by_role('button', name=re.compile('made.txt$')).last
     if not file.is_visible() and every.count(): tap(every.first); page.wait_for_timeout(500)
     shot('files'); fits('the files'); out(file.is_visible(), 'the files of the lead have what the helper made', main.inner_text()[:400])
