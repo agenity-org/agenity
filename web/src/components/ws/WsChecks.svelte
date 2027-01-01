@@ -96,7 +96,7 @@
 {:else if is.off}<p>{is.off}</p>
 {:else}
   <section aria-labelledby="checks-where">
-    <h3 id="checks-where">{t.where}</h3>
+    <div class="head"><h3 id="checks-where">{t.where}</h3><Button href={to('places', 'all', 'clusters')}>{places.length > 1 ? t.another : t.first}</Button></div>
     <p data-testid="checks-where">{is.where.words}{#if is.where.help}{' '}{is.where.help}{/if}</p>
     {#if count('runs') + count('waits')}<p class="says">{t.now(count('runs'), count('waits'))}</p>{/if}
     {#if is.open?.length}<p class="says">{box ? t.notLimited(is.open, far) : t.open(is.open)}</p>{/if}
@@ -111,7 +111,6 @@
       </div>
     {/if}
     {@render said('at')}
-    <p class="onward"><Button href={to('places', 'all', 'clusters')}>{places.length > 1 ? t.another : t.first}</Button></p>
   </section>
   {#if is.where.minutes}
     {#if !box}
@@ -163,7 +162,7 @@
   h4 { margin: var(--s3) 0 var(--s1); font-size: var(--small); }
   .says { margin-top: var(--s1); color: var(--soft); font-size: var(--small); }
   .says:empty { margin: 0; }
-  .onward { margin: var(--s3) 0 0; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s3); }
   .places { margin: var(--s3) 0; border-bottom: 1px solid var(--line); }
   .places label { display: flex; align-items: flex-start; gap: var(--s3); min-height: 60px; margin: 0; padding: var(--s3); padding-inline-start: 0; border-top: 1px solid var(--line); font-weight: inherit; cursor: pointer; }
   .places .on { padding-inline-start: var(--s4); border-top-color: transparent; background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }

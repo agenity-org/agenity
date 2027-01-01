@@ -8,6 +8,7 @@
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import { linkFor, loadPeople, people } from '../../lib/people.svelte.js';
+  import { size } from '../../lib/size.svelte.js';
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
   import Row from '../../parts/Row.svelte';
@@ -105,7 +106,14 @@
 {:else if here.length}
   <Rows label={p.whoIsHere}>
     {#each here as one (one.id)}
-      <Row title={one.shown} more={inLine(one.mail !== one.shown && one.mail, seen(one), one.first && (one.me ? p.yours : p.theirs))}>
+      {@const offers = me?.first && !one.me && leaving !== one.id}
+      {#snippet acts()}
+        <div class="acts">
+          {#if !company}<Button disabled={busy} label={p.newLinkFor(one.shown)} onclick={() => makeLink(one)}>{p.newLink}</Button>{/if}
+          <Button label={p.takeThemOut(one.shown)} onclick={() => asksOut(one)}>{p.takeOut}</Button>
+        </div>
+      {/snippet}
+      <Row title={one.shown} more={inLine(one.mail !== one.shown && one.mail, seen(one), one.first && (one.me ? p.yours : p.theirs))} tail={offers && !size.tight ? acts : undefined}>
         {#snippet lead()}<Icon name="person" size={24} />{/snippet}
         {#if leaving === one.id}
           <p class="soft">{p.sureOut}</p>
@@ -116,12 +124,7 @@
             {/each}
           {/if}
           <div class="acts"><Button danger disabled={busy} onclick={() => takeOut(one)}>{p.takeOut}</Button><Button onclick={() => (leaving = '')}>{p.keepThem(one.shown)}</Button></div>
-        {:else if me?.first && !one.me}
-          <div class="acts">
-            {#if !company}<Button disabled={busy} label={p.newLinkFor(one.shown)} onclick={() => makeLink(one)}>{p.newLink}</Button>{/if}
-            <Button label={p.takeThemOut(one.shown)} onclick={() => asksOut(one)}>{p.takeOut}</Button>
-          </div>
-        {/if}
+        {:else if offers && size.tight}{@render acts()}{/if}
       </Row>
     {/each}
   </Rows>
