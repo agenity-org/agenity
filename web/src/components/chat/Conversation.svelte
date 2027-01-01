@@ -66,8 +66,10 @@
   let fresh = $state(false); // something came while it was not
   let unnoted = $state(false); // the person speaks off the record, here and everywhere
 
+  let left = false; // the person is elsewhere: what still comes is not in front of them
   async function load() {
     const all = await ask(OF).catch(() => null), got = all?.messages;
+    if (left) return;
     if (!got) { trouble = NO_ANSWER; return; }
     trouble = '';
     unnoted = !!all.off;
@@ -88,7 +90,7 @@
     aloud.boxes = [...aloud.boxes, here];
     if (begins && matchMedia('(pointer: fine)').matches && !(aloud.agent && aloud.hold)) box?.focus();
     const leaves = hereWith(name, () => aloud.agent === name);
-    return () => { leaves(); aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
+    return () => { left = true; leaves(); aloud.boxes = aloud.boxes.filter((b) => b.load !== load); quiet(); document.removeEventListener('visibilitychange', seen); };
   });
 
   async function notes() {
