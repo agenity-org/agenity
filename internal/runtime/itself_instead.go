@@ -120,7 +120,7 @@ func (r *Runtime) canInstead(by Order) bool {
 // bringsSpeaker says whether the installation itself has such a model, with its key: then it answers
 // before a person has connected anything.
 func (r *Runtime) bringsSpeaker() bool {
-	return r.asksItself() && slices.ContainsFunc(r.unasked(Order{}), func(s modelSource) bool { return keyOfInstallation(s.provider.Account) != "" })
+	return r.asksItself() && slices.ContainsFunc(r.unasked(Order{}), func(s modelSource) bool { return KeyOfInstallation(s.provider.Account, s.to()) != "" })
 }
 
 // onInstead says whether that model answers now: the person has chosen it, a subscription has refused

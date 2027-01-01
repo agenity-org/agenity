@@ -69,8 +69,8 @@ const (
 	callLimit  = time.Minute
 )
 
-// Accounts names who has the accounts. They are asked for in account.go only.
-func (s *Shelf) Accounts(of func(kind string) string) {
+// Accounts names who has the accounts, and gives one only for where it is to go. They are asked for in account.go only.
+func (s *Shelf) Accounts(of func(kind string, to To) string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.accounts = of
@@ -89,6 +89,7 @@ type way struct {
 	it      Item
 	g       Gift
 	address string // of the service, as the file or the person names it
+	to      To     // where its account goes
 	account string // that it had at its beginning
 	follows bool   // it takes the account that the connector has at each call, not that of its beginning
 }
@@ -96,7 +97,18 @@ type way struct {
 // has is the account for a call.
 func (w *way) has() string {
 	if w.follows {
-		return w.s.accountFor(w.it, w.g)
+		return w.s.accountFor(w.it, w.g, w.to)
+	}
+	return w.account
+}
+
+// hasFor is the account for a call of Agenity itself to another address of this service, "" when it is not for that.
+func (w *way) hasFor(address string) string {
+	if w.follows {
+		return w.s.accountFor(w.it, w.g, w.to.and(address))
+	}
+	if !slices.Contains(w.to.origins(), OriginOf(address)) {
+		return ""
 	}
 	return w.account
 }
@@ -113,7 +125,12 @@ func (s *Shelf) way(it Item, g Gift, address string) (*way, error) {
 	} else if at, _ := fill(g.Address, it.Values); (it.Origin == Own || inBraces.MatchString(g.Address)) && HostOf(address) != HostOf(at) && !it.reaches(HostOf(address), it.Values) {
 		return nil, &Misbehaved{fmt.Sprintf("The file of the connector %s does not name %s, so Agenity does not go there with its account.", it.Name, HostOf(address))}
 	}
-	return &way{s: s, it: it, g: g, address: address, account: s.accountFor(it, g)}, nil
+	w := &way{s: s, it: it, g: g, address: address, to: At(address)}
+	if g.By == ByAdapter {
+		w.to = it.goal(address)
+	}
+	w.account = s.accountFor(it, g, w.to)
+	return w, nil
 }
 
 // Through makes a transport that knows the addresses of adapters, and sends any other call on. So a client of an open
@@ -175,16 +192,17 @@ func (w *way) calls(req *http.Request, path string) (*http.Response, error) {
 		}
 		body = b
 	}
+	env := w.variables(req, path, len(body))
 	done, err := w.s.runs(req.Context(), w.it, Call{
-		Connector: w.it.ID, Sum: w.it.sum, Files: w.it.files, Program: w.it.Adapter, Env: w.variables(req, path, len(body)), Body: body,
+		Connector: w.it.ID, Sum: w.it.sum, Files: w.it.files, Program: w.it.Adapter, Env: env, Body: body,
 		Reaches: w.hosts(), Abroad: w.it.Abroad(), Limit: callLimit,
 	})
 	if err != nil {
 		return nil, err
 	}
-	a, err := w.answer(req, done)
+	a, err := w.answer(req, done, env[accountVariable])
 	var no *Misbehaved
-	if errors.As(err, &no) {
+	if errors.As(err, &no) && w.it.trial == nil && w.it.mine == nil { // whoever tries it reads it there
 		w.s.troubled(w.it.ID, no.says)
 	}
 	return a, err
@@ -227,9 +245,13 @@ func (w *way) variables(req *http.Request, path string, length int) map[string]s
 }
 
 // answer reads what an adapter wrote, and names one that hangs, lies or wants more than its file says.
-func (w *way) answer(req *http.Request, d Done) (*http.Response, error) {
+func (w *way) answer(req *http.Request, d Done, account string) (*http.Response, error) {
 	no := func(says string, of ...any) (*http.Response, error) {
-		return nil, &Misbehaved{fmt.Sprintf("The adapter of "+w.it.Name+" "+says, of...)}
+		says = fmt.Sprintf("The adapter of "+w.it.Name+" "+says, of...)
+		if len(account) >= 8 { // many read this
+			says = strings.ReplaceAll(says, account, "(its account)")
+		}
+		return nil, &Misbehaved{says}
 	}
 	if len(d.Refused) > 0 { // also when it has an answer: what it did there nobody knows
 		return no("wanted to reach %s, which its file does not name. Agenity did not let it.", strings.Join(d.Refused, " and "))

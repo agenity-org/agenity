@@ -554,8 +554,8 @@ func TestTheLogAtARealGitea(t *testing.T) {
 		time.Sleep(1100 * time.Millisecond) // the server counts in seconds
 	}
 
-	// The first reading says from when on closing a ticket proves nothing, also before there is one.
-	then("nobody has touched it yet", nil, "#0 proofs.began")
+	// The first reading says from when on closing a ticket proves nothing, and by which rules its scores are counted, also before there is one.
+	then("nobody has touched it yet", nil, "#0 proofs.began", "#0 scores.ruled")
 	_, err = b.Create(ctx, "The door opens", "Now it does not.")
 	then("a ticket", err, "#1 ticket.created by a person")
 	_, err = b.Create(ctx, "A window", "It is dark.")

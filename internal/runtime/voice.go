@@ -285,10 +285,15 @@ func ofPerson(at register.VoicePlace) bool {
 	return at.Place == register.AtService && at.Address == ""
 }
 
+// voiceKey is the key with which a voice is called at a place, or a computer for it is ordered there.
 func (r *Runtime) voiceKey(at register.VoicePlace) string {
 	key := ""
 	if at.Account != "" {
-		key = r.KeyOf(at.Account)
+		to := connectors.At(at.Address)
+		if at.Rents() {
+			to = connectors.Here.ToPlace(at.Place, at.On, at.Address)
+		}
+		key = r.KeyOf(at.Account, to)
 	}
 	if key == "" && at.KeyFile != "" {
 		b, _ := os.ReadFile(at.KeyFile)
@@ -353,7 +358,7 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 		}
 		s.Address, s.Listen, s.Speak, s.Voice = c.Own.Address, c.Own.Listen, c.Own.Speak, c.Own.Voice
 		if c.Own.KeyID != "" && r.vault != nil {
-			key, _ := r.vault.GetValue(c.Own.KeyID)
+			key, _ := r.vault.GetValue(c.Own.KeyID, connectors.At(c.Own.Address))
 			s.Key = strings.TrimSpace(key)
 		}
 	default:

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -301,7 +302,7 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		at, _ := url.Parse(c.Own.Address)
-		id, err := s.keepKey(r.Context(), c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), key, nil)
+		id, err := s.keepKey(r.Context(), c.Own.KeyID, runtime.VoiceAccount, cmp.Or(at.Host, c.Own.Address), key, []string{connectors.OriginOf(c.Own.Address)})
 		if err != nil {
 			refuse(http.StatusInternalServerError, "The key could not be stored: "+plain(err))
 			return

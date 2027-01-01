@@ -17,6 +17,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/auth/issuertest"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/rights"
@@ -399,7 +400,7 @@ func TestNobodyTakesTheVoiceOfSomebodyElse(t *testing.T) {
 			t.Errorf("%s: %s", what, no.Error)
 		}
 	}
-	if key, err := v.GetValue(adas[0].ID); err != nil || key != "made-up-of-ada" || h.rt.OwnVoice().Address != at || h.rt.OwnVoice().Listen != "ear" {
+	if key, err := v.GetValue(adas[0].ID, connectors.InHand()); err != nil || key != "made-up-of-ada" || h.rt.OwnVoice().Address != at || h.rt.OwnVoice().Listen != "ear" {
 		t.Errorf("Ada's voice is %+v now, %v", h.rt.OwnVoice(), err)
 	}
 	// The same as it is, and only another choice of what is there: Grace can do that.
@@ -449,7 +450,7 @@ func TestTheAccountForAVoiceBelongsToWhoeverConnectedIt(t *testing.T) {
 		eventually(t, "the account is there", func() bool {
 			all := v.ListByProvider("mill-api")
 			return n.Load() > was && len(all) == keys && slices.ContainsFunc(all, func(k vault.CredMeta) bool {
-				key, _ := v.GetValue(k.ID)
+				key, _ := v.GetValue(k.ID, connectors.InHand())
 				return key == fmt.Sprintf("grid-key-%d", n.Load())
 			})
 		})

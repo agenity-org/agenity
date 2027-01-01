@@ -170,9 +170,8 @@ func (s *Shelf) Remove(id string) error {
 // person has still to type.
 func (it Item) Calls() (all []string) {
 	for _, to := range it.addresses() {
-		at, err := fill(to.address, it.Values)
-		host := HostOf(at)
-		if err != nil || host == "" {
+		host := to.origin(it.Values)
+		if host == "" {
 			host = inBraces.FindString(to.address)
 		}
 		if host != "" && !slices.Contains(all, host) {

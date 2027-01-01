@@ -60,6 +60,9 @@ func New(login, graph, version string) (*Microsoft, error) {
 
 func here(host string) bool { return host == "localhost" || host == "127.0.0.1" || host == "::1" }
 
+// At implements sources.Kind.
+func (m *Microsoft) At() string { return m.Login }
+
 // Abilities implements sources.Kind.
 func (m *Microsoft) Abilities() sources.Abilities {
 	return sources.Abilities{Registers: true, Sites: true}

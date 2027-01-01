@@ -25,6 +25,9 @@ export const isOff = (c, kind = '') => c.gives.filter((g) => !kind || g.kind ===
 export const hostOf = (address) => { try { return new URL(address).host; } catch { return address; } };
 /** The hosts that it talks with. One that the person types is none yet. */
 export const talksWith = (c) => c.talks.filter((host) => !host.includes('{'));
+/** Where an account goes, for a person to read: the hosts, and whether the program of the connector is among it (ProgramMark in
+ *  internal/connectors/account.go). The daemon gets back what it has said, as it is. */
+export const goesTo = (to = []) => ({ hosts: to.filter((one) => !one.startsWith('program:')), program: to.some((one) => one.startsWith('program:')) });
 
 const signs = new Map();
 /** Its picture as an address for an img, which alone would not carry the sign-in of the page. */

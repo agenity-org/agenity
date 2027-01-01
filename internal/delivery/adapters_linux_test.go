@@ -94,9 +94,10 @@ func TestAnAdapterWhoseBoxNobodyWaitsFor(t *testing.T) {
 }
 
 func TestAnAdapterWhereNoBoxIs(t *testing.T) {
-	_, s := stepping(t)
-	s.Rounds.Site.Boxes, s.Rounds.NoSite = nil, "podman is switched off"
-	a := &Adapters{Boxes: s}
+	b := newBench(t)
+	b.open().NoSite = "podman is switched off" // before the rounds begin, which read it
+	b.goOn()
+	a := &Adapters{Boxes: StepBoxes{Rounds: b.rounds}}
 	if _, err := a.Run(t.Context(), adapterCall("cat")); err == nil || !strings.Contains(err.Error(), "only in a container of its own, and this Agenity cannot start one: podman is switched off.") {
 		t.Errorf("%v", err)
 	}

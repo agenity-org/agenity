@@ -30,7 +30,7 @@ func added(t *testing.T, files Files, accounts map[string]string) (*Shelf, strin
 	if err := s.Open(dir); err != nil {
 		t.Fatal(err)
 	}
-	s.Accounts(func(kind string) string { return accounts[kind] })
+	s.Accounts(func(kind string, _ To) string { return accounts[kind] })
 	it, err := s.Read(files, nil, nil)
 	if err == nil {
 		err = s.Yes(it, "https://git.example.com/hills", "anna")

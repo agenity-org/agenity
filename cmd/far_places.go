@@ -78,7 +78,7 @@ func farPlaces(rt *runtime.Runtime, listen string) map[string]runtime.FarPlace {
 
 // placeOf is a place of a connector, or one that the installation itself has in its register.
 func placeOf(rt *runtime.Runtime, p register.Place) places.Place {
-	is := &places.Remote{Name: p.Name, Address: p.Address, Key: func() string { return rt.KeyOf(p.Account) }}
+	is := &places.Remote{Name: p.Name, Address: p.Address, Key: func() string { return rt.KeyOf(p.Account, connectors.At(p.Address)) }}
 	at, err := connectors.Here.PlaceOf(p.ID, p.Address)
 	if err == nil {
 		remote, speaks := at.Place.(*places.Remote)

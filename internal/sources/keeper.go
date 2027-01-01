@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -300,7 +301,7 @@ func (k *Keeper) renew(ctx context.Context, id string) (access string, ends time
 	if c.State == SignedOut {
 		return "", ends, &Trouble{State: SignedOut}
 	}
-	renewal, err := k.o.Vault.GetValue(c.Token)
+	renewal, err := k.o.Vault.GetValue(c.Token, connectors.At(k.o.Kinds[c.Kind].At()))
 	if err != nil {
 		return "", ends, k.signedOut(ctx, id, &Trouble{State: SignedOut, Says: "its key is not in the vault"})
 	}
@@ -361,10 +362,11 @@ func (k *Keeper) connects(ctx context.Context, s *signIn, g *Grant) error {
 		}
 	}
 	c.Account, c.Ask, c.State, c.Until = g.Account, s.ask, "", time.Time{}
-	if _, err := k.o.Vault.GetValue(c.Token); err != nil {
+	if !k.o.Vault.Has(c.Token) {
 		c.Token = ""
 	}
-	if c.Token, err = k.o.Vault.Set(c.Token, TokenKind, "", "", g.Renewal); err == nil {
+	there := []string{connectors.OriginOf(k.o.Kinds[s.kind].At())}
+	if c.Token, err = k.o.Vault.SetFor(c.Token, TokenKind, "", "", g.Renewal, there, func(string) error { return nil }); err == nil {
 		if err = k.take(ctx, c); err != nil && fresh {
 			_ = k.o.Vault.Delete(c.Token) // a key to nothing
 		}
@@ -584,7 +586,7 @@ func (k *Keeper) removes(ctx context.Context, id string) error {
 
 // destroys takes the key of a connection out of the vault, when there is one.
 func (k *Keeper) destroys(c *Connection) error {
-	if _, err := k.o.Vault.GetValue(c.Token); err != nil {
+	if !k.o.Vault.Has(c.Token) {
 		return nil
 	}
 	return k.o.Vault.Delete(c.Token)

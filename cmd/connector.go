@@ -111,7 +111,7 @@ func tryConnector(ctx context.Context, out io.Writer, folder string, variable fu
 	}
 	fmt.Fprintln(out)
 	table, bad := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0), false
-	for _, f := range shelf.Try(ctx, it) {
+	for _, f := range shelf.Try(ctx, it, nil) {
 		came := map[string]string{connectors.Works: "works", connectors.Fails: "DOES NOT WORK", connectors.Untried: "not tried"}[f.Came]
 		bad = bad || f.Came == connectors.Fails
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", f.Kind, f.Name, came, strings.TrimSpace(f.Says+" "+f.Link))

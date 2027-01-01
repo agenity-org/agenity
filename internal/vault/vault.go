@@ -114,12 +114,16 @@ type Cred struct {
 	Cipher    string    `json:"cipher"`  // base64(nonce+ciphertext)
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// Hosts are those for which its person gave it, see internal/connectors/account.go.
-	Hosts []string `json:"hosts,omitempty"`
+	// Hosts are the addresses for which its person gave it, see internal/connectors/account.go. Without any it is one from before
+	// they were written down, and that is another thing than one that was given for none.
+	Hosts []string `json:"hosts"`
 }
 
-// rests are the hosts for which its person has still to say yes. While there is one, nothing gets this account.
+// rests are the addresses for which its person has still to say yes. While there is one, nothing gets this account.
 func (c Cred) rests() []string { return connectors.Here.GoesBeyond(c.Provider, c.Hosts) }
+
+// goes says whether it may go there now.
+func (c Cred) goes(to connectors.To) bool { return connectors.Here.Goes(c.Provider, c.Hosts, to) }
 
 type vaultFile struct {
 	Creds []Cred `json:"creds"`
@@ -204,7 +208,7 @@ type CredMeta struct {
 	EnvVar        string    `json:"env_var"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
-	// Rests: its connector sends it to these hosts now, and its person gave it for others. Nothing gets it before they say yes.
+	// Rests: its connector sends it to these addresses now, and its person gave it for others. Nothing gets it before they say yes.
 	Rests []string `json:"rests,omitempty"`
 }
 
@@ -214,8 +218,8 @@ func (v *Vault) Set(id, provider, label, envVar, plaintext string) (string, erro
 }
 
 // SetFor is the same where a new one belongs to somebody: note writes down whose the one with this ID is, before it is
-// there. When note cannot, nothing is stored. What cannot be stored is not there either. hosts are those for which its
-// person gives it, see connectors.GoesTo.
+// there. When note cannot, nothing is stored. What cannot be stored is not there either. hosts are the addresses for which
+// its person gives it, see connectors.GoesTo.
 func (v *Vault) SetFor(id, provider, label, envVar, plaintext string, hosts []string, note func(id string) error) (string, error) {
 	ciphertext, err := v.encrypt(plaintext)
 	if err != nil {
@@ -224,6 +228,7 @@ func (v *Vault) SetFor(id, provider, label, envVar, plaintext string, hosts []st
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	now := time.Now().UTC()
+	hosts = append([]string{}, hosts...) // nil is for those that were there before this was written down
 	// Update existing?
 	if id != "" {
 		for i, c := range v.creds {
@@ -279,7 +284,8 @@ func (v *Vault) Replace(id, plaintext string) error {
 	return v.save()
 }
 
-// GiveFor writes down that the person of an account gives it for these hosts from now on.
+// GiveFor writes down that the person of an account gives it for these addresses too, beside those for which it was given
+// before.
 func (v *Vault) GiveFor(id string, hosts []string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -288,7 +294,9 @@ func (v *Vault) GiveFor(id string, hosts []string) error {
 		return ErrGone
 	}
 	was := v.creds[i].Hosts
-	v.creds[i].Hosts = hosts
+	hosts = append(slices.Clone(was), hosts...)
+	slices.Sort(hosts)
+	v.creds[i].Hosts = slices.Compact(hosts)
 	err := v.save()
 	if err != nil {
 		v.creds[i].Hosts = was
@@ -309,23 +317,49 @@ func (v *Vault) Delete(id string) error {
 	return fmt.Errorf("credential %s not found", id)
 }
 
-// ErrRests says that an account waits for the yes of its person.
-var ErrRests = errors.New("the connector of this account goes to another address now, and the person of the account has not said yes to that")
+// ErrRests says that an account was not given for where it is to go.
+var ErrRests = errors.New("the person of this account has not given it for this address")
 
-// GetValue returns the decrypted plaintext of one credential by ID.
-// Returns "not found" if id is unknown, and ErrRests for one that rests.
-func (v *Vault) GetValue(id string) (string, error) {
+// GetValue returns the decrypted plaintext of one credential by ID, for where it is about to go. Whoever asks goes there with
+// it and nowhere else. Returns "not found" if id is unknown, and ErrRests for one that its person did not give for that.
+func (v *Vault) GetValue(id string, to connectors.To) (string, error) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	for _, c := range v.creds {
 		if c.ID == id {
-			if len(c.rests()) > 0 {
+			if !c.goes(to) {
 				return "", ErrRests
 			}
 			return v.decrypt(c.Cipher)
 		}
 	}
 	return "", fmt.Errorf("credential %s not found", id)
+}
+
+// Has says whether one with this ID is there and can be read.
+func (v *Vault) Has(id string) bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return slices.ContainsFunc(v.creds, func(c Cred) bool {
+		if c.ID != id {
+			return false
+		}
+		_, err := v.decrypt(c.Cipher)
+		return err == nil
+	})
+}
+
+// IsOneOf says whether this is the value of an account of that kind, also of one that rests.
+func (v *Vault) IsOneOf(provider, value string) bool {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	return slices.ContainsFunc(v.creds, func(c Cred) bool {
+		if c.Provider != provider {
+			return false
+		}
+		is, err := v.decrypt(c.Cipher)
+		return err == nil && strings.TrimSpace(is) == value
+	})
 }
 
 // StepKey is the kind of the keys that only the program of a step gets.
@@ -400,7 +434,7 @@ func (v *Vault) env(wanted func(kind, variable string) bool) (map[string]string,
 	defer v.mu.RUnlock()
 	out := map[string]string{}
 	for _, c := range v.creds {
-		if !wanted(c.Provider, cmp.Or(c.EnvVar, metaOf(c.Provider).DefaultEnv)) || len(c.rests()) > 0 {
+		if !wanted(c.Provider, cmp.Or(c.EnvVar, metaOf(c.Provider).DefaultEnv)) || !c.goes(connectors.InHand()) {
 			continue
 		}
 		plain, err := v.decrypt(c.Cipher)

@@ -1203,11 +1203,15 @@ func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCre
 	return out
 }
 
-func (a *runtimeVaultAdapter) GetValue(id string) (string, error) {
+func (a *runtimeVaultAdapter) GetValue(id string, to connectors.To) (string, error) {
 	if a.v.IsStepKey(id) {
 		return "", errors.New("this is the key of a step, and no agent gets it")
 	}
-	return a.v.GetValue(id)
+	return a.v.GetValue(id, to)
+}
+
+func (a *runtimeVaultAdapter) IsOneOf(provider, value string) bool {
+	return a.v.IsOneOf(provider, value)
 }
 
 func (a *runtimeVaultAdapter) Delete(id string) error { return a.v.Delete(id) }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/vault"
 )
 
@@ -167,7 +168,7 @@ func TestAVaultWithoutItsKeyStaysClosed(t *testing.T) {
 			// The first way back: the right key.
 			must(t, os.RemoveAll(key))
 			write(t, key, right)
-			if got, err := open(t, values).GetValue(id); err != nil || got != "kept" {
+			if got, err := open(t, values).GetValue(id, connectors.InHand()); err != nil || got != "kept" {
 				t.Errorf("the value is %q (%v), want it back", got, err)
 			}
 		})
@@ -236,11 +237,11 @@ func TestFollowingTheAdviceLosesNothing(t *testing.T) {
 					must(t, os.Chmod(k, 0o600))
 					write(t, key, d.repair(read(t, k)))
 					if v, _ := start(); v != nil {
-						if got, err := v.GetValue(id); err != nil || got != "kept" {
+						if got, err := v.GetValue(id, connectors.InHand()); err != nil || got != "kept" {
 							continue
 						}
 						if len(o.away) == 2 {
-							if got, err := open(t, filepath.Join(later, "vault.json")).GetValue(between); err != nil || got != "in between" {
+							if got, err := open(t, filepath.Join(later, "vault.json")).GetValue(between, connectors.InHand()); err != nil || got != "in between" {
 								t.Errorf("the value stored in the meantime is %q (%v)", got, err)
 							}
 						}
@@ -319,7 +320,7 @@ func TestAKeyOfTheWrongSizeIsSetAsideWhenNothingIsStored(t *testing.T) {
 					t.Errorf("the log names no file that holds the old key: %q", says)
 				}
 				id := set(t, v, "new")
-				if got, err := open(t, values).GetValue(id); err != nil || got != "new" {
+				if got, err := open(t, values).GetValue(id, connectors.InHand()); err != nil || got != "new" {
 					t.Errorf("the value is %q (%v) after opening again", got, err)
 				}
 				must(t, v.Delete(id))
@@ -349,7 +350,7 @@ func TestAKeyThatOpensSomeValuesOpensTheVaultAndTheLogNamesTheRest(t *testing.T)
 
 	var v *vault.Vault
 	says := log(t, func() { v = open(t, values) })
-	if got, err := v.GetValue(id); err != nil || got != "kept" {
+	if got, err := v.GetValue(id, connectors.InHand()); err != nil || got != "kept" {
 		t.Errorf("the value is %q (%v)", got, err)
 	}
 	if !strings.Contains(says, other) || strings.Contains(says, id) {
@@ -383,7 +384,7 @@ func TestStartsAtOnceUseOneKey(t *testing.T) {
 				t.Fatalf("start %d has no vault", i)
 			}
 			id := set(t, v, "kept")
-			if got, err := open(t, values).GetValue(id); err != nil || got != "kept" {
+			if got, err := open(t, values).GetValue(id, connectors.InHand()); err != nil || got != "kept" {
 				t.Fatalf("what start %d stored is %q (%v)", i, got, err)
 			}
 		}
@@ -446,7 +447,7 @@ func TestALinkStaysALink(t *testing.T) {
 		id := set(t, open(t, filepath.Join(state, "vault.json")), "kept")
 		isLink(t, filepath.Join(state, "vault.json"), "../store/files/vault.json")
 		isLink(t, filepath.Join(state, "vault.key"), "../store/files/vault.key")
-		if got, err := open(t, filepath.Join(store, "vault.json")).GetValue(id); err != nil || got != "kept" {
+		if got, err := open(t, filepath.Join(store, "vault.json")).GetValue(id, connectors.InHand()); err != nil || got != "kept" {
 			t.Errorf("the storage holds %q (%v)", got, err)
 		}
 	})
@@ -458,7 +459,7 @@ func TestALinkStaysALink(t *testing.T) {
 		_, err := open(t, filepath.Join(state, "vault.json")).Set(id, "custom", "", "", "changed")
 		must(t, err)
 		isLink(t, filepath.Join(state, "vault.json"), "../store/files/vault.json")
-		if got, err := open(t, filepath.Join(store, "vault.json")).GetValue(id); err != nil || got != "changed" {
+		if got, err := open(t, filepath.Join(store, "vault.json")).GetValue(id, connectors.InHand()); err != nil || got != "changed" {
 			t.Errorf("the storage holds %q (%v), want the new value", got, err)
 		}
 		if !bytes.Equal(read(t, second), before) {
@@ -477,7 +478,7 @@ func TestALinkStaysALink(t *testing.T) {
 			t.Errorf("storing the value: %v", err)
 		}
 		isLink(t, filepath.Join(state, "vault.json"), "../store/files/vault.json")
-		if got, err := open(t, filepath.Join(state, "vault.json")).GetValue(id); err != nil || got != "renewed" {
+		if got, err := open(t, filepath.Join(state, "vault.json")).GetValue(id, connectors.InHand()); err != nil || got != "renewed" {
 			t.Errorf("after a restart the value is %q (%v)", got, err)
 		}
 	})

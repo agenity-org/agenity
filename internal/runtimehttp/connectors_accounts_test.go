@@ -131,7 +131,7 @@ func TestAnAccountGoesOnlyWhereItsPersonGaveIt(t *testing.T) {
 			if all := heard(); strings.Contains(all, "grace") {
 				t.Fatalf("Grace gave her key for voice.dale.example, and it went to another host: %q", all)
 			}
-			if key, err := v.GetValue(id); err == nil {
+			if key, err := v.GetValue(id, connectors.InHand()); err == nil {
 				t.Errorf("the store hands it out: %q", key)
 			}
 			if env, err := v.EnvFor(nil); err != nil || len(env) > 0 {
@@ -149,13 +149,12 @@ func TestAnAccountGoesOnlyWhereItsPersonGaveIt(t *testing.T) {
 				}
 				return nil, false
 			}
-			host := strings.TrimPrefix(at, "http://")
 			for _, who := range []string{h.ada(), h.grace()} {
-				if is, mine := rests(who); !slices.Equal(is, []string{host}) || mine != (who == h.grace()) {
+				if is, mine := rests(who); !slices.Equal(is, []string{at}) || mine != (who == h.grace()) {
 					t.Errorf("the page says it rests for %v, and mine is %v", is, mine)
 				}
 			}
-			yes := `{"ask":"dale.account","account":"` + id + `","to":["` + host + `"]}`
+			yes := `{"ask":"dale.account","account":"` + id + `","to":["` + at + `"]}`
 			answer(t, h.person, h.ada(), "POST", "/api/v1/connectors/dale/account", yes, 403, nil)
 			answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/dale/account", yes, 200, nil)
 			if is, _ := rests(h.grace()); len(is) > 0 {
@@ -270,10 +269,10 @@ func TestAnOpenSignInEndsWithItsConnector(t *testing.T) {
 	if all := v.ListByProvider("dale.account"); len(all) != 1 || len(all[0].Rests) > 0 {
 		t.Errorf("a sign-in to one that is there gives %+v", all)
 	}
-	if key, err := v.GetValue(v.List()[0].ID); err != nil || key != "a-late-key" {
+	if key, err := v.GetValue(v.List()[0].ID, connectors.InHand()); err != nil || key != "a-late-key" {
 		t.Errorf("%q %v", key, err)
 	}
-	if to := connectors.Here.GoesTo("dale.account"); !slices.Equal(to, []string{strings.TrimPrefix(at, "http://")}) {
+	if to := connectors.Here.GoesTo("dale.account"); !slices.Equal(to, []string{at}) {
 		t.Errorf("it goes to %v", to)
 	}
 }

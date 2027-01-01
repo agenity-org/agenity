@@ -291,7 +291,8 @@ type Set struct {
 	Voices    []Voice
 	// Connectors are those that give something here, by their id.
 	Connectors map[string]Brief
-	Problems   []string // what was left out, and why
+	Problems   []string            // what was left out, and why
+	shows      map[string][]string // see Shows
 }
 
 // Program finds a program by its id.
@@ -415,6 +416,10 @@ func Current() *Set {
 	return current
 }
 
+// Shows are the addresses at which the files of Agenity and of its installation, and the models that people have added, show an
+// account of this kind. What connectors give is not among them: for that see internal/connectors.
+func (s *Set) Shows(account string) []string { return s.shows[account] }
+
 // IDs are those of everything in it.
 func (s *Set) IDs() map[string]bool {
 	all := map[string]bool{}
@@ -487,9 +492,14 @@ type entry struct {
 // installation, which replace them by their id. What a connector gives replaces nothing.
 func build(plugs Entries, added, files []string, why string) *Set {
 	programs, providers, places, servers, voices := map[string]Program{}, map[string]Provider{}, map[string]Place{}, map[string]Git{}, map[string]Voice{}
-	s := &Set{Connectors: plugs.Connectors, Problems: plugs.Problems}
+	s := &Set{Connectors: plugs.Connectors, Problems: plugs.Problems, shows: map[string][]string{}}
 	if why != "" {
 		s.Problems = append(s.Problems, why)
+	}
+	shows := func(account, address string) {
+		if account != "" && address != "" {
+			s.shows[account] = append(s.shows[account], address)
+		}
 	}
 	take := func(e entry) {
 		switch {
@@ -497,12 +507,22 @@ func build(plugs Entries, added, files []string, why string) *Set {
 			programs[e.program.ID] = *e.program
 		case e.provider != nil:
 			providers[e.provider.ID] = *e.provider
+			for _, at := range e.provider.Offers {
+				shows(e.provider.Account, at)
+			}
+			if e.provider.Plan != nil {
+				shows(e.provider.Account, e.provider.Plan.Ask)
+			}
 		case e.place != nil:
 			places[e.place.ID] = *e.place
+			shows(e.place.Account, e.place.Address)
 		case e.git != nil:
 			servers[e.git.ID] = *e.git
 		case e.voice != nil:
 			voices[e.voice.ID] = *e.voice
+			for _, at := range e.voice.At {
+				shows(at.Account, at.Address)
+			}
 		}
 	}
 	_ = fs.WalkDir(shipped, ".", func(p string, d fs.DirEntry, err error) error {

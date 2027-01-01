@@ -3,7 +3,7 @@
 - Status: accepted, 1 January 2027. It extends [0002](0002-registers-instead-of-lists-in-the-code.md) (the registers stay, and connectors fill them) and takes the place of
   point 8 of [0008](0008-programs-run-in-places.md) (a provider of computers was a part of the program)
 - Patterns: ports and adapters; an anti-corruption layer at the edge of each provider; strangler fig; least privilege and zero trust for an adapter; one process for each
-  call and no state at rest (CGI, RFC 3875)
+  call and no state at rest (CGI, RFC 3875); an account and its address are asked for in one step, like a capability
 - Builds on: the registers, the places (0008), the voices ([0006](0006-voices-to-choose-from.md)), a box for each step with a key
   ([0059](0059-an-agent-asks-for-a-step-and-never-holds-its-key.md)), the automations ([0060](0060-automations-come-do-one-thing-and-are-gone.md))
 
@@ -40,10 +40,19 @@ an address like any other (`http.RoundTripper`), so nobody behind it knows wheth
 
 Each of these stands on the page of the connector, with its name.
 
-**An account belongs to a connector and to the hosts for which its person gave it,** with or without an adapter. The vault (`internal/vault`) keeps the hosts beside it and asks
-`account.go` before it hands it out. When a new version or a new address sends it elsewhere, it waits until its own person says yes to that host. It ends with its connector. What was
-connected before this record and goes to a fixed address of Agenity goes on as it was. A connector that a person adds gets no variable and no file of the installation, its
-accounts have names of their own, and it cannot take the id or the name of another one.
+**An account goes with its address.** It belongs to a connector and to the addresses for which its person gave it, with or without an adapter:
+
+- Whoever needs an account names the address to which the very next call goes (`connectors.At`), or says that a program here gets it (`connectors.InHand`). The store (`internal/vault`)
+  asks `account.go` at that moment, and gives it only for an address that it was given for. Models, voices, places, adapters, agents and "Try it" all ask there. Nobody reads an
+  address first and shows an account there later, so it does not matter who changes a connector in between. `internal/vault/callers_test.go` has the list of all who ask.
+- Two addresses are the same when scheme, host and port are. `http` never counts as `https`.
+- When a new version or a new address sends it elsewhere, the whole account waits until its own person says yes to that. This yes is added to what they had said before. Whoever types an
+  address says yes for their own accounts and for that address, and for nothing else.
+- For a connector with an adapter that a person has added, the yes is also for the program: a sum over all its files without `connector.yaml`. Another program at the same hosts is another one.
+- "Try it" uses only accounts of whoever presses it, or those of the installation.
+- It ends with its connector. What was connected before this record goes on where it went: to the fixed addresses of Agenity and its installation, and into the hands of its program. It goes to no
+  address that somebody types later.
+- A connector that a person adds gets no variable and no file of the installation, its accounts have names of their own, and it cannot take the id or the name of another one.
 
 **6. Before a yes you see what it is.** Agenity reads the folder and shows what it gives, which hosts it reaches and what it asks for. Nothing of it runs until the person presses "Try it".
 Then each service is called once, with what was typed for it and is kept nowhere. A new version that reaches or asks for more says what is new. Both come from one list,
@@ -69,6 +78,7 @@ environment of its own. `agenity connector try` starts the adapter of whoever wr
 - **A plug-in in the process of Agenity** (Go plugins, WebAssembly). The first needs the same compiler and sees everything. The second needs a system interface of our own.
 - **A server for each adapter.** It would have a port, a state and a life to watch. One process for each call has none of that, and costs a start of it each time.
 - **A market with a list.** An address of a repository is enough to begin with.
+- **A copy of the account for the connector, made at the yes.** It would be out of date at the next change, and each place that uses it would have to know that.
 
 ## Consequences
 
@@ -77,3 +87,4 @@ environment of its own. `agenity connector try` starts the adapter of whoever wr
 - Hosts are named in full, without wildcards. A provider that gives each program a host of its own cannot be reached that way.
 - Repositories by address are public ones. A private one is uploaded as a folder.
 - Podman on this computer is a place of Agenity itself and no connector.
+- A computer that was rented at an address is stopped there only as long as the account may go there. When the installation takes that address out of its file, its person stops it at the provider.

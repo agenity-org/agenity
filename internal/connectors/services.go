@@ -35,7 +35,7 @@ func (s *Shelf) called(it Item, g Gift) (service, error) {
 	if g.Models != nil && at == "" {
 		at = g.Models.Offers[g.Form]
 	}
-	return service{g.Name, at, g.Form, s.accountFor(it, g), calls(nil)}, nil
+	return service{g.Name, at, g.Form, s.accountFor(it, g, At(at)), calls(nil)}, nil
 }
 
 // calls makes a client that follows nobody to another address: a call holds an account.
@@ -97,7 +97,7 @@ type Computers struct {
 	// reach is in account.go.
 	address string
 	allowed func(host string) bool
-	account func() string
+	account func(address string) string
 }
 
 // Place finds a place of a connector. id is "" for the first one, and address another one than that of its file. held
@@ -112,6 +112,19 @@ func (s *Shelf) Place(connector, id, address string, held bool) (*Computers, err
 		address = ""
 	}
 	return s.placeOf(it, g, address, held)
+}
+
+// ToPlace is where an order for a place of a connector goes with its account: there, or where the adapter of the place goes.
+func (s *Shelf) ToPlace(connector, id, address string) To {
+	it, _ := s.Get(connector)
+	g, is := it.gift(Place, id)
+	if !is || g.By != ByAdapter {
+		return At(address)
+	}
+	if _, is := toAdapter(address); is || address == "" {
+		address, _ = fill(g.Address, it.Values)
+	}
+	return it.goal(address)
 }
 
 // ErrNoPlace says that no connector gives a place.
@@ -135,7 +148,7 @@ func (s *Shelf) placeOf(it Item, g Gift, address string, held bool) (*Computers,
 		return nil, err
 	}
 	w.follows = !held
-	c := &Computers{Name: it.Name, address: w.address, account: w.has, allowed: func(host string) bool { return it.reaches(host, it.Values) }}
+	c := &Computers{Name: it.Name, address: w.address, account: w.hasFor, allowed: func(host string) bool { return it.reaches(host, it.Values) }}
 	at, client, key := w.address, calls(nil), w.has
 	if g.By == ByAdapter {
 		at, client, key = AdapterAddress(it.ID, g), calls(w), nil
@@ -268,8 +281,12 @@ const (
 
 const tryTime = 90 * time.Second // for one service, with the start of a container
 
-// Try calls each service of a connector once.
-func (s *Shelf) Try(ctx context.Context, it Item) []Found {
+// Try calls each service of a connector once. mine gives the accounts of whoever tries one that is on the shelf: nobody tries
+// with those of somebody else. For one that was only read it is nil, and counts what was typed.
+func (s *Shelf) Try(ctx context.Context, it Item, mine func(kind string, to To) string) []Found {
+	if it.mine = mine; mine == nil {
+		it.mine = func(string, To) string { return "" }
+	}
 	all := make([]Found, len(it.Gives))
 	done := make(chan struct{})
 	for i, g := range it.Gives {
@@ -310,15 +327,15 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 	case g.Voice != nil && g.Voice.Runs != nil:
 		return "", untried("It runs on a computer that you rent, so nothing was ordered to try it.")
 	}
-	if a := it.ask(g.Account); g.Account != "" && s.accountFor(it, g) == "" && hasSecret(a) && g.SignIn == nil {
-		if a.With == WithBrowser {
+	at, err := s.called(it, g)
+	if a := it.ask(g.Account); hasSecret(a) && g.SignIn == nil && !s.hasAccount(it, g, at) {
+		switch {
+		case a.With == WithBrowser || it.trial == nil && secretName(a) != "":
 			return "", untried("It needs your account there first: " + a.Name + ".")
-		}
-		if secretName(a) != "" {
+		case secretName(a) != "":
 			return "", untried(a.Name + ": " + secretName(a) + " is missing.")
 		}
 	}
-	at, err := s.called(it, g)
 	if errors.Is(err, errUnset) {
 		return "", untried("An address is missing.")
 	}
@@ -402,6 +419,17 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		return "It took a call that was signed.", events{at}.Hear(ctx, Event{ID: "try", Kind: "connector_tried", At: time.Now(), Says: "Agenity tries whether this address hears it."})
 	}
 	return "", untried("Agenity does not know how to try this.")
+}
+
+// hasAccount says whether there is an account for this service, as it is called.
+func (s *Shelf) hasAccount(it Item, g Gift, at service) bool {
+	if at.client == nil { // nobody has typed its address yet
+		return s.accountFor(it, g, InHand()) != ""
+	}
+	if w, is := at.client.Transport.(*way); is {
+		return w.account != ""
+	}
+	return at.key != ""
 }
 
 // hasSecret says whether an account has something that is kept in the store of accounts, also when it is not needed.

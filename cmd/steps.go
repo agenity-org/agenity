@@ -14,6 +14,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/buildings"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
@@ -74,7 +75,7 @@ func (k *stepKeys) get(_ context.Context, repo string, from steps.Source) ([]byt
 		} else if !v.IsStepKey(from.ID) { // the others can be there for agents
 			return nil, errors.New("it was taken out of the vault")
 		}
-		is, err := v.GetValue(from.ID)
+		is, err := v.GetValue(from.ID, connectors.InHand())
 		return []byte(is), err
 	case steps.FromMounted:
 		if k.mounted == "" || !aKeyFile.MatchString(from.ID) {

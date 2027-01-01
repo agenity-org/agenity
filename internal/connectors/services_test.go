@@ -117,7 +117,7 @@ func TestATryOfEachKind(t *testing.T) {
 		SignIn:    "People can sign in there. It knows 1 person.",
 		Events:    "It took a call that was signed.",
 	}
-	for _, f := range s.Try(t.Context(), it) {
+	for _, f := range s.Try(t.Context(), it, nil) {
 		if f.Came != Works || !strings.HasPrefix(f.Says, want[f.Kind]) {
 			t.Errorf("%s: %s: %s", f.Kind, f.Came, f.Says)
 		}
@@ -126,13 +126,13 @@ func TestATryOfEachKind(t *testing.T) {
 	if it, err = s.Read(valleyFile(at.URL), nil, map[string]string{"account": "wrong"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range s.Try(t.Context(), it) {
+	for _, f := range s.Try(t.Context(), it, nil) {
 		if slices.Contains([]string{Models, Voice, Place, Code}, f.Kind) && (f.Came != Fails || f.Says != "Valley does not know this key." || f.Link != "https://valley.example.com/keys") {
 			t.Errorf("%s with a wrong key, in the words of the provider: %+v", f.Kind, f)
 		}
 	}
 	at.Close()
-	for _, f := range s.Try(t.Context(), it) {
+	for _, f := range s.Try(t.Context(), it, nil) {
 		if f.Came != Fails || !strings.Contains(f.Says, "Valley does not answer") {
 			t.Errorf("%s while nobody answers: %+v", f.Kind, f)
 		}

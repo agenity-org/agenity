@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
@@ -46,8 +47,9 @@ func (k keysOf) ListByProvider(kind string) (all []runtime.VaultCredMeta) {
 	}
 	return all
 }
-func (k keysOf) GetValue(id string) (string, error) { return k.v.GetValue(id) }
-func (k keysOf) Delete(id string) error             { return k.v.Delete(id) }
+func (k keysOf) GetValue(id string, to connectors.To) (string, error) { return k.v.GetValue(id, to) }
+func (k keysOf) IsOneOf(kind, value string) bool                      { return k.v.IsOneOf(kind, value) }
+func (k keysOf) Delete(id string) error                               { return k.v.Delete(id) }
 
 // A person chooses who listens and who speaks, apart from each other, and switches both off.
 // The key for a service of their own goes to its address and to no other, and never back.
@@ -233,7 +235,7 @@ func TestAPersonConnectsTheAccountForTheVoice(t *testing.T) {
 		want := fmt.Sprintf("grid-key-%d", n)
 		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if all := v.ListByProvider("mill-api"); len(all) == 1 {
-				if key, _ := v.GetValue(all[0].ID); key == want && all[0].Label == "Mill" {
+				if key, _ := v.GetValue(all[0].ID, connectors.InHand()); key == want && all[0].Label == "Mill" {
 					break
 				}
 			}

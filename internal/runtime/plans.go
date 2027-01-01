@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	limits "github.com/agenity-org/agenity/internal/quota"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -71,7 +72,7 @@ func (r *Runtime) planAccounts() (all []planAccount) {
 			}
 			continue
 		}
-		if keyOfInstallation(p.Account) != "" {
+		if KeyOfInstallation(p.Account, connectors.At(p.Plan.Ask)) != "" {
 			all = append(all, planAccount{ClaudeAccount{ID: ofInstallation(p.Account), Label: p.Name, Plan: p.Name}, p})
 		}
 		if r.vault != nil {
@@ -377,8 +378,10 @@ func (r *Runtime) askNow(a planAccount, now time.Time, refuses bool) {
 	var err error
 	if SignsIn(a.of.Account) {
 		all, err = r.limitsOf(a.ID)
+	} else if key := r.keyOf(a.of.Account, a.ID, connectors.At(a.of.Plan.Ask)); key == "" {
+		return // it is not for there, and nobody asks without one
 	} else {
-		all, err = ask(*a.of.Plan, r.keyOf(a.of.Account, a.ID))
+		all, err = ask(*a.of.Plan, key)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -434,8 +437,9 @@ func (r *Runtime) tookLocked(a planAccount, now time.Time, all []limits.Limit, e
 }
 
 // TakesPlan asks the maker of a plan whether it accepts a key, before a person has it stored.
-// Only a plain no counts: a maker that does not answer now is no reason.
-func (r *Runtime) TakesPlan(kind, key string) error {
+// Only a plain no counts: a maker that does not answer now is no reason. hosts are those for which the person gives the key,
+// and no other one is asked.
+func (r *Runtime) TakesPlan(kind, key string, hosts []string) error {
 	r.mu.Lock()
 	ask := r.shifts.plans.ask
 	r.mu.Unlock()
@@ -443,7 +447,7 @@ func (r *Runtime) TakesPlan(kind, key string) error {
 		ask = askMaker
 	}
 	for _, p := range register.Current().Providers {
-		if p.Account != kind || p.Plan == nil || SignsIn(kind) {
+		if p.Account != kind || p.Plan == nil || SignsIn(kind) || !connectors.Here.Goes(kind, hosts, connectors.At(p.Plan.Ask)) {
 			continue
 		}
 		if _, err := ask(*p.Plan, strings.TrimSpace(key)); errors.Is(err, limits.ErrRefused) {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -195,7 +196,7 @@ func (r *Runtime) accountsOf(kind string) []AccountChoice {
 			all = append(all, AccountChoice{a.ID, a.Label})
 		}
 	}
-	if keyOfInstallation(kind) != "" {
+	if KeyOfInstallation(kind, connectors.InHand()) != "" {
 		all = append(all, AccountChoice{ofInstallation(kind), "The key of this installation"})
 	}
 	return all

@@ -20,7 +20,7 @@
   import Entry from '../setup/Entry.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import AskFirst from '../ws/AskFirst.svelte';
-  import { isConnected, isOff, oneAt, talksWith } from '../../lib/connectors.js';
+  import { goesTo, isConnected, isOff, oneAt, talksWith } from '../../lib/connectors.js';
   import { ask as call, setupChanged } from '../../lib/setup.js';
   import { clockOf } from '../team/times.js';
   import { w } from '../../words/index.js';
@@ -61,7 +61,7 @@
   /** The Git accounts are others now. With words one came or went, and the keyboard goes on here. */
   async function changed(words) { await onread(); setupChanged(); if (words) { await tick(); adder?.focus(); } }
   const tries = () => does('try', async () => { found = null; found = (await call(oneAt(c.id, 'try'), 'POST')).found; });
-  // They say yes to the hosts that stand there. Has the connector moved on meanwhile, the account goes on resting.
+  // They say yes to what stands there. Has the connector moved on meanwhile, the account goes on resting.
   const goesOn = (a) => does(a.id, async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: a.ask, account: a.id, to: a.rests }); await connected(t.goesThere(a.name || c.name)); });
   const remove = (a) => async () => {
     await call(a.kept === 'program' ? `/claude-accounts/${encodeURIComponent(a.id)}` : `/vault/${encodeURIComponent(a.id)}`, 'DELETE');
@@ -103,10 +103,10 @@
 {#snippet rows()}
   {#each accounts as a (a.id)}
     {@const ask = asks.find((one) => one.id === a.ask)}
-    <Entry name={a.name || ask?.name} about={[isFor(a, ask), a.more, a.owner && t.by(a.owner), a.works && t.atWork(a.works)].filter(Boolean).join(', ')} says={a.ended ? t.ended : a.rests ? t.rests : ''} lines={a.rests ? [a.mine ? t.restsMine(c.name, a.rests) : t.restsTheirs(c.name, a.rests, a.owner)] : []} wrong={a.ended || !!a.rests} remove={a.mine || a.left ? remove(a) : null}>
+    <Entry name={a.name || ask?.name} about={[isFor(a, ask), a.more, a.owner && t.by(a.owner), a.works && t.atWork(a.works)].filter(Boolean).join(', ')} says={a.ended ? t.ended : a.rests ? t.rests : ''} lines={a.rests ? [a.mine ? t.restsMine(c.name, goesTo(a.rests)) : t.restsTheirs(c.name, goesTo(a.rests), a.owner)] : []} wrong={a.ended || !!a.rests} remove={a.mine || a.left ? remove(a) : null}>
       {#if a.used !== undefined && !a.ended}<Full name={a.name} used={a.used} />{/if}
       {#if a.ended && a.mine && ask}<Button quiet aria-label={t.signInAgainTo(a.name)} onclick={() => { form = { ask, account: a.id }; }}>{t.signInAgain}</Button>{/if}
-      {#if a.rests && a.mine}<Button quiet busy={busy === a.id} aria-label={t.goThereOf(a.name || ask?.name, a.rests)} onclick={() => goesOn(a)}>{t.goThere}</Button>{/if}
+      {#if a.rests && a.mine}<Button quiet busy={busy === a.id} aria-label={t.goThereOf(a.name || ask?.name, goesTo(a.rests))} onclick={() => goesOn(a)}>{t.goThere}</Button>{/if}
     </Entry>
   {/each}
 {/snippet}

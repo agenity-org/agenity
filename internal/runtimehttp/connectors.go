@@ -383,7 +383,25 @@ func (s *Server) automationUses(ctx context.Context, it connectors.Item, kind, g
 
 func (s *Server) connectorTry(w http.ResponseWriter, r *http.Request) {
 	if it, ok := connector(w, r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"found": connectors.Here.Try(r.Context(), it)})
+		writeJSON(w, http.StatusOK, map[string]any{"found": connectors.Here.Try(r.Context(), it, s.accountsOf(r.Context()))})
+	}
+}
+
+// accountsOf gives the accounts of who asks, and else what the installation itself brings: nobody tries a connector with an
+// account of somebody else.
+func (s *Server) accountsOf(ctx context.Context) func(kind string, to connectors.To) string {
+	return func(kind string, to connectors.To) string {
+		if s.Vault != nil {
+			for _, k := range slices.Backward(s.Vault.ForUse(kind)) {
+				if !s.mayChange(ctx, k.ID) {
+					continue
+				}
+				if key, err := s.Vault.GetValue(k.ID, to); err == nil && key != "" {
+					return strings.TrimSpace(key)
+				}
+			}
+		}
+		return runtime.KeyOfInstallation(kind, to)
 	}
 }
 
@@ -419,8 +437,10 @@ func (s *Server) connectorChange(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if a.Values != nil {
+		typed := maps.Clone(a.Values)
+		maps.DeleteFunc(typed, func(id, is string) bool { return it.Values[id] == strings.TrimSpace(is) })
 		if err = connectors.Here.Fill(it.ID, a.Values); err == nil {
-			err = s.goOnThere(r.Context(), it.Asks)
+			err = s.goOnThere(r.Context(), it.Asks, func(ask string) []string { return it.Typed(ask, typed) })
 		}
 	} else {
 		if !a.On && !s.goesOn(w, r, it, a.Kind, a.Gift) {
@@ -484,9 +504,9 @@ func (s *Server) endAccounts(id string, stay []connectors.Ask) error {
 	return nil
 }
 
-// goOnThere gives the accounts of who asks for the hosts of now: they have just said themselves where the connector goes.
-// Those of others rest until their person says so too.
-func (s *Server) goOnThere(ctx context.Context, asks []connectors.Ask) error {
+// goOnThere gives the accounts of who asks for the addresses that they have named themselves in this very request, and for no
+// other: somebody else can have typed one meanwhile. Those of others rest until their person says yes too.
+func (s *Server) goOnThere(ctx context.Context, asks []connectors.Ask, named func(ask string) []string) error {
 	if s.Vault == nil {
 		return nil
 	}
@@ -495,7 +515,7 @@ func (s *Server) goOnThere(ctx context.Context, asks []connectors.Ask) error {
 			if len(k.Rests) == 0 || !s.mayChange(ctx, k.ID) {
 				continue
 			}
-			if err := s.Vault.GiveFor(k.ID, connectors.Here.GoesTo(a.ID)); err != nil {
+			if err := s.Vault.GiveFor(k.ID, named(a.ID)); err != nil {
 				return err
 			}
 		}
@@ -509,7 +529,7 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 	var a struct {
 		Ask, Name, Account string
 		Values             map[string]string
-		To                 []string // the hosts that the page showed, nil: it showed none
+		To                 []string // where the page said that it goes, nil: it said nothing
 	}
 	if !ok || !readsInto(w, r, &a, 64<<10) {
 		return
@@ -546,6 +566,9 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	case connectors.WithBrowser:
 		c, err := s.rt.ConnectAccount(r.Context(), it.Name, ask.Address, ask.Scope, ask.ID, s.who(r.Context()), func(kind, label, key string, hosts []string) error {
+			if a.To != nil {
+				hosts = a.To
+			}
 			_, err := s.keepKey(r.Context(), s.theirNewest(r.Context(), kind), kind, label, key, hosts)
 			return err
 		})
@@ -556,6 +579,10 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, c)
 		return
 	}
+	if a.To == nil {
+		a.To = connectors.Here.GoesTo(ask.ID)
+	}
+	a.To = append(a.To, it.Typed(ask.ID, a.Values)...) // who types an address knows it
 	// Who may not change what holds for everybody here still connects an account of their own to it.
 	for _, f := range ask.Fields {
 		if is := it.Values[f.ID]; !f.Secret && is != "" && strings.TrimSpace(a.Values[f.ID]) == "" {
@@ -578,18 +605,15 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		err := connectors.Here.Fill(it.ID, values)
 		if err == nil {
-			err = s.goOnThere(r.Context(), it.Asks)
+			err = s.goOnThere(r.Context(), it.Asks, func(of string) []string { return it.Typed(of, values) })
 		}
 		if err != nil {
 			refuses(w, http.StatusBadRequest, sentence(err))
 			return
 		}
 	}
-	if a.To == nil || len(values) > 0 { // who types the address knows it
-		a.To = connectors.Here.GoesTo(ask.ID)
-	}
 	if key != "" {
-		if err := s.rt.TakesPlan(ask.ID, key); err != nil {
+		if err := s.rt.TakesPlan(ask.ID, key, a.To); err != nil {
 			refuses(w, http.StatusBadRequest, sentence(err))
 			return
 		}
@@ -718,40 +742,39 @@ func (s *Server) connectorRead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, answer)
 }
 
-// theTrial makes what somebody has read a connector again, with what they typed for it.
-func (s *Server) theTrial(w http.ResponseWriter, r *http.Request) (it connectors.Item, one broughtFolder, accounts map[string]string, key string, ok bool) {
+// theTrial makes what somebody has read a connector again, with what they typed for it: accounts, and the other values.
+func (s *Server) theTrial(w http.ResponseWriter, r *http.Request) (it connectors.Item, one broughtFolder, accounts, typed map[string]string, key string, ok bool) {
 	var a struct {
 		Sum      string
 		Accounts map[string]map[string]string // by the account that it asks for, and by field
 	}
 	if !readsInto(w, r, &a, 64<<10) {
-		return it, one, nil, "", false
+		return it, one, nil, nil, "", false
 	}
 	key = s.who(r.Context()) + "\n" + a.Sum
 	if one, ok = s.brought.get(key); !ok {
 		refuses(w, http.StatusGone, "This was read too long ago. Choose it again.")
-		return it, one, nil, "", false
+		return it, one, nil, nil, "", false
 	}
 	first, err := connectors.Here.Read(one.files, nil, nil)
-	values := map[string]string{}
-	accounts = map[string]string{}
+	accounts, typed = map[string]string{}, map[string]string{}
 	for _, ask := range first.Asks {
 		for _, f := range ask.Fields {
 			if v := strings.TrimSpace(a.Accounts[ask.ID][f.ID]); v != "" && f.Secret {
 				accounts[strings.TrimPrefix(ask.ID, first.ID+".")] = v
 			} else if v != "" {
-				values[f.ID] = v
+				typed[f.ID] = v
 			}
 		}
 	}
 	if err == nil {
-		it, err = connectors.Here.Read(one.files, values, accounts)
+		it, err = connectors.Here.Read(one.files, maps.Clone(typed), accounts)
 	}
 	if err != nil {
 		refuses(w, http.StatusUnprocessableEntity, sentence(err))
-		return it, one, nil, "", false
+		return it, one, nil, nil, "", false
 	}
-	return it, one, accounts, key, true
+	return it, one, accounts, typed, key, true
 }
 
 // The names for the record of what was done, see deeds.go.
@@ -781,16 +804,17 @@ func connectorBrought(s *Server, r *http.Request, of func(string) string) string
 }
 
 func (s *Server) connectorTrial(w http.ResponseWriter, r *http.Request) {
-	if it, _, _, _, ok := s.theTrial(w, r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"found": connectors.Here.Try(r.Context(), it), "connector": s.shownItem(r.Context(), it)})
+	if it, _, _, _, _, ok := s.theTrial(w, r); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"found": connectors.Here.Try(r.Context(), it, nil), "connector": s.shownItem(r.Context(), it)})
 	}
 }
 
 func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
-	it, one, accounts, key, ok := s.theTrial(w, r)
+	it, one, accounts, typed, key, ok := s.theTrial(w, r)
 	if !ok {
 		return
 	}
+	named := func(ask string) []string { return append(it.Fixed(ask), it.Typed(ask, typed)...) }
 	if len(accounts) > 0 && s.Vault == nil {
 		refuses(w, http.StatusServiceUnavailable, "The account cannot be kept: the store for keys is closed.")
 		return
@@ -807,7 +831,7 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It could not be added.", err))
 		return
 	}
-	if err := cmp.Or(s.endAccounts(it.ID, it.Asks), s.goOnThere(r.Context(), it.Asks)); err != nil {
+	if err := cmp.Or(s.endAccounts(it.ID, it.Asks), s.goOnThere(r.Context(), it.Asks, named)); err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is added, but its accounts could not be brought in order.", err))
 		return
 	}
@@ -817,7 +841,7 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, ask := range it.Asks {
 		if v := accounts[strings.TrimPrefix(ask.ID, it.ID+".")]; v != "" {
-			if _, err := s.keepKey(r.Context(), s.theirNewest(r.Context(), ask.ID), ask.ID, ask.Name, v, connectors.Here.GoesTo(ask.ID)); err != nil {
+			if _, err := s.keepKey(r.Context(), s.theirNewest(r.Context(), ask.ID), ask.ID, ask.Name, v, named(ask.ID)); err != nil {
 				refuses(w, http.StatusInternalServerError, "It is added, but the account could not be stored: "+plain(err))
 				return
 			}

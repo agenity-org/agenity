@@ -44,8 +44,11 @@ type Item struct {
 	Kept
 	files Files  // its folder
 	sum   string // of everything in it
+	mark  string // ProgramMark and the sum of its adapter, "" when it has none
 	// trial are the accounts that a person typed to try it. Nobody has said yes to it yet.
 	trial map[string]string
+	// mine has those of whoever tries it, when it is on the shelf already.
+	mine func(kind string, to To) string
 }
 
 // Kept is what Agenity keeps of a connector beside its folder. No secret is among it: those are in the store of accounts.
@@ -102,7 +105,7 @@ type Shelf struct {
 	shipped []Item // those that come with Agenity, nil: not read yet
 
 	// What adapter.go needs.
-	accounts func(kind string) string
+	accounts func(kind string, to To) string
 	box      Runner
 	tells    func()
 
@@ -662,6 +665,11 @@ func itemOf(files Files, b []byte) (it Item, err error) {
 		return it, fmt.Errorf("picture: there is no file %s", it.Picture)
 	}
 	it.files, it.sum = files, files.Sum()
+	if it.Adapter != "" {
+		program := it.program()
+		program[FileName] = []byte(it.Adapter) // which of its files is started
+		it.mark = ProgramMark + program.Sum()
+	}
 	return it, nil
 }
 

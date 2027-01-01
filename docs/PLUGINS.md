@@ -86,7 +86,7 @@ What holds for it:
 
 Under "Connectors" choose "Add", "Your own": the address of a public repository with its folder, or the folder itself. Or say in words what it shall connect, and an agent writes it. You read what it gives, where it goes and what it asks for, try it, and say yes. A new version goes the same way, and one that reaches or asks for more says so first. The repository has to answer at the address itself: Agenity follows no redirect.
 
-An account is used at the hosts that the person read when they connected it. When a new version sends it to another one, it waits until that person says yes to it.
+An account is used at the addresses that the person read when they connected it: the same scheme, host and port. When a new version sends it to one more, or brings another adapter, it waits until that person says yes to it. Each person says so for their own account. "Try it" uses the account of whoever presses it.
 
 An installation brings its own in `/etc/agenity/connectors` (`AGENITY_CONNECTORS_DIR`): folders like this one, and a file that says which of those that come with Agenity are connected from the start:
 

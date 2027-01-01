@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/pdf/pdftest"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -579,11 +580,11 @@ func TestTheKeyIsRenewed(t *testing.T) {
 	if env, err := h.vault.EnvFor(nil); err != nil || len(env) != 0 {
 		t.Errorf("an agent gets it: %v, %v", len(env), err)
 	}
-	first, _ := h.vault.GetValue(h.vault.List()[0].ID)
+	first, _ := h.vault.GetValue(h.vault.List()[0].ID, connectors.InHand())
 	h.starts() // no access token is known any more
 	h.must(h.Settles(t.Context()))
 	h.round("mira")
-	second, _ := h.vault.GetValue(h.vault.List()[0].ID)
+	second, _ := h.vault.GetValue(h.vault.List()[0].ID, connectors.InHand())
 	if first == second || second == "" || len(h.vault.List()) != 1 {
 		t.Error("a renewal token is used once")
 	}
@@ -979,6 +980,7 @@ type folders struct{ sources.Kind }
 
 type folder struct{}
 
+func (folders) At() string                   { return "https://folder.dale.example" }
 func (folders) Abilities() sources.Abilities { return sources.Abilities{} }
 func (folders) As(func(ctx context.Context, refused bool) (string, error)) sources.Source {
 	return folder{}

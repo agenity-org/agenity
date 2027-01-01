@@ -47,7 +47,7 @@ func TestWhatWasConnectedBeforeGoesOn(t *testing.T) {
 	if !ok || at.Speaks == nil {
 		t.Fatalf("the rented voice is %+v", at)
 	}
-	if o := at.Rented(*at.Speaks); o.At != "iogrid" || o.From != "https://build.iogrid.org" || r.KeyOf(o.Account) != "for-programs" {
+	if o := at.Rented(*at.Speaks); o.At != "iogrid" || o.From != "https://build.iogrid.org" || r.KeyOf(o.Account, connectors.At(o.From)) != "for-programs" {
 		t.Errorf("its program is ordered at %s, %s with %s", o.At, o.From, o.Account)
 	}
 	if name := rentedName(t, r, "voice-card-speaks"); name != "agenity-voice-card-speaks-k3j5m7q2" {

@@ -49,6 +49,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/canon"
 	"github.com/agenity-org/agenity/internal/catalog"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/lessons"
@@ -3281,7 +3282,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Agenity keeps no sign-in for this subscription. Connect the account in the dashboard", http.StatusBadRequest)
 			return
 		}
-		if err := s.rt.TakesPlan(body.Provider, body.Value); err != nil {
+		if err := s.rt.TakesPlan(body.Provider, body.Value, connectors.Here.GoesTo(body.Provider)); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

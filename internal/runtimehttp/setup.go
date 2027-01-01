@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -368,7 +369,7 @@ func (s *Server) addModels(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusInternalServerError, plain(err))
 		return
 	}
-	if _, err := s.stores(r.Context(), old, p.Account, name, "", cmp.Or(key, "none")); err != nil { // a server without a key takes any
+	if _, err := s.storesFor(r.Context(), old, p.Account, name, "", cmp.Or(key, "none"), []string{connectors.OriginOf(address)}); err != nil { // a server without a key takes any
 		_, _ = s.rt.RemoveModels(p.ID)
 		refuse(http.StatusInternalServerError, plain(err))
 		return

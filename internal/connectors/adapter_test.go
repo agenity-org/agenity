@@ -134,30 +134,30 @@ func TestWhoGetsAnAccount(t *testing.T) {
 	accounts := map[string]string{"hills.account": "s3cret"}
 	s, dir := added(t, withAdapter("exit 0"), accounts)
 	it, _ := s.Get("hills")
-	if got := s.accountFor(it, it.Gives[0]); got != "s3cret" {
+	if got := s.accountFor(it, it.Gives[0], it.goal("")); got != "s3cret" {
 		t.Errorf("after the yes: %q", got)
 	}
 	tried, err := s.Read(withAdapter("exit 1"), nil, map[string]string{"account": "typed"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.accountFor(tried, tried.Gives[0]); got != "typed" {
+	if got := s.accountFor(tried, tried.Gives[0], tried.goal("")); got != "typed" {
 		t.Errorf("a try has what was typed for it, not %q", got)
 	}
-	if tried, err = s.Read(withAdapter("exit 1"), nil, nil); err != nil || s.accountFor(tried, tried.Gives[0]) != "" {
+	if tried, err = s.Read(withAdapter("exit 1"), nil, nil); err != nil || s.accountFor(tried, tried.Gives[0], tried.goal("")) != "" {
 		t.Errorf("a new version got the account before the yes: %v", err)
 	}
 	if err := s.Yes(tried, "https://git.example.com/hills", "anna"); err != nil {
 		t.Fatal(err)
 	}
-	if s.accountFor(it, it.Gives[0]) != "" {
+	if s.accountFor(it, it.Gives[0], it.goal("")) != "" {
 		t.Error("the version before still gets it")
 	}
 	it, _ = s.Get("hills")
-	if err := s.Switch("hills", Place, "hills", false); err != nil || s.accountFor(it, it.Gives[0]) != "" {
+	if err := s.Switch("hills", Place, "hills", false); err != nil || s.accountFor(it, it.Gives[0], it.goal("")) != "" {
 		t.Errorf("it gets it while it is switched off: %v", err)
 	}
-	if err := s.Remove("hills"); err != nil || s.accountFor(it, it.Gives[0]) != "" {
+	if err := s.Remove("hills"); err != nil || s.accountFor(it, it.Gives[0], it.goal("")) != "" {
 		t.Errorf("it gets it after it was removed: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "connected.json")); strings.Contains(string(b), "typed") || strings.Contains(string(b), "s3cret") {
@@ -218,7 +218,7 @@ func TestATryOfAnAdapter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := s.Try(t.Context(), it); len(got) != 1 || got[0] != want {
+		if got := s.Try(t.Context(), it, nil); len(got) != 1 || got[0] != want {
 			t.Errorf("%q: %+v", typed, got)
 		}
 	}

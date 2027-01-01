@@ -177,6 +177,20 @@ test('an account is used only where its person gave it: they read the address, a
   await expect(one.getByTestId('connector-state')).toHaveText('connected');
   expect(api.of.connectors.told.at(-1)).toMatchObject({ account: api.vault.find((v: any) => v.label === 'Mine')!.id, to: ['new.dale.example.com'] });
   await expect(row('Second'), 'that of somebody else goes on waiting').toContainText('is not used');
+
+  // Another program at the same address is another one too. What the daemon writes for it is no address, and no person reads it.
+  const it = { to: ['api.dale.example.com', 'program:5f2c'] };
+  Object.assign(api.of.connectors.all.find((c: any) => c.id === 'dale').asks[0], it);
+  for (const a of api.vault.filter((v: any) => v.provider === 'dale.account')) a.rests = ['program:5f2c'];
+  await page.reload();
+  await expect(row('Second')).toContainText('The program of Dale is another one now. This account is not used before Bob says yes to that.');
+  await expect(one).not.toContainText('5f2c');
+  await one.getByRole('button', { name: 'Another account' }).click();
+  await expect(one.getByTestId('account-goes')).toHaveText('It is used at api.dale.example.com, and nowhere else.');
+  await one.getByRole('button', { name: 'Cancel' }).click();
+  await row('Mine').getByRole('button', { name: 'Use Mine with the new program' }).click();
+  await expect(row('Mine')).not.toContainText('is not used');
+  expect(api.of.connectors.told.at(-1), 'and the daemon gets back what it has said').toMatchObject({ to: ['program:5f2c'] });
 });
 
 // Three made-up providers, each only a folder with a file: what they are is read, tried and then said yes to.

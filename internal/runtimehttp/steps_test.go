@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/buildings"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/rights"
@@ -100,7 +101,7 @@ func (h *stepTwo) opens(dir string, known *people.People, v *vault.Vault) *steps
 	var all *steps.Steps
 	all, err := steps.Open(steps.Options{Dir: dir, Boxes: aStepBox{h.ran}, World: aStepWorld{h, asks, &all}, People: whose, Off: func() string { return "" },
 		Key: func(_ context.Context, _ string, from steps.Source) ([]byte, error) {
-			is, err := v.GetValue(from.ID)
+			is, err := v.GetValue(from.ID, connectors.InHand())
 			return []byte(is), err
 		}})
 	h.works("the steps", err)
@@ -552,12 +553,12 @@ func TestAKeyBehindAStepStaysOne(t *testing.T) {
 			t.Errorf("%s: %d %s", what, w.Code, w.Body)
 		}
 	}
-	if is, err := h.person.Vault.GetValue(h.key); is != stepSecret || err != nil || !h.person.Vault.IsStepKey(h.key) || h.person.Vault.IsStepKey(agents) {
+	if is, err := h.person.Vault.GetValue(h.key, connectors.InHand()); is != stepSecret || err != nil || !h.person.Vault.IsStepKey(h.key) || h.person.Vault.IsStepKey(agents) {
 		t.Errorf("the key is another one now: %v", err)
 	}
 	const next = "made-up-3kT8wYq5ZpN1vHs7"
 	answer(t, h.person, h.grace(), "POST", "/api/v1/vault", `{"id":"`+h.key+`","provider":"`+vault.StepKey+`","label":"Releases","value":"`+next+`"}`, 200, nil)
-	if is, _ := h.person.Vault.GetValue(h.key); is != next {
+	if is, _ := h.person.Vault.GetValue(h.key, connectors.InHand()); is != next {
 		t.Error("she cannot give it a new value")
 	}
 }

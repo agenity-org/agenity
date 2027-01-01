@@ -44,9 +44,14 @@ func (rented) at(o register.ProgramOrder) (*connectors.Computers, error) {
 
 func (g rented) missing(_ string, o register.ProgramOrder) string { return g.answers(o).why }
 
+// key is the account with which a program is ordered, "" without one.
+func (g rented) key(o register.ProgramOrder) string {
+	return g.r.KeyOf(o.Account, connectors.Here.ToPlace(o.At, o.On, o.From))
+}
+
 // answers says whether one can order there now. The answer counts for a while.
 func (g rented) answers(o register.ProgramOrder) voiceAnswer {
-	return g.r.askedOnce(o.At+"\n"+o.From+"\nprograms\n"+g.r.KeyOf(o.Account), func(ctx context.Context) (a voiceAnswer) {
+	return g.r.askedOnce(o.At+"\n"+o.From+"\nprograms\n"+g.key(o), func(ctx context.Context) (a voiceAnswer) {
 		at, err := g.at(o)
 		if err == nil {
 			_, err = at.List(ctx) // without a key it says whether it is there
@@ -93,7 +98,7 @@ func (g rented) clear(ctx context.Context, at places.Place, name string) error {
 
 // leftovers stops what an earlier daemon has left of a program that nobody wants now.
 func (g rented) leftovers(ctx context.Context, program string, o register.ProgramOrder) {
-	if g.r.KeyOf(o.Account) == "" {
+	if g.key(o) == "" {
 		return
 	}
 	at, wrong := g.at(o)

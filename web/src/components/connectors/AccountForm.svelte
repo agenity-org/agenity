@@ -14,7 +14,7 @@
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
   import ClaudeAccountConnect from '../setup/ClaudeAccountConnect.svelte';
-  import { hostOf, oneAt } from '../../lib/connectors.js';
+  import { goesTo, hostOf, oneAt } from '../../lib/connectors.js';
   import { to } from '../../lib/here.svelte.js';
   import { ask as call } from '../../lib/setup.js';
   import { SIGN_INS } from '../../lib/signIn.js';
@@ -33,7 +33,7 @@
     if (empty || busy) return;
     await does(async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: ask.id, values: typed, name, to: ask.to }); typed = {}; onconnected(t.connected(name.trim() || c.name)); });
   }
-  const begins = () => does(async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: ask.id }); began = true; await onread(); });
+  const begins = () => does(async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: ask.id, to: ask.to }); began = true; await onread(); });
   async function does(it) {
     busy = true; no = '';
     try { await it(); } catch (why) { no = why.message; }
@@ -90,7 +90,7 @@
   {#if no}<p class="bad" role="alert">{no}</p>{/if}
 </div>
 
-{#snippet goes()}{#if ask.to?.length}<p class="soft" data-testid="account-goes">{a.goes(ask.to)}</p>{/if}{/snippet}
+{#snippet goes()}{#if goesTo(ask.to).hosts.length}<p class="soft" data-testid="account-goes">{a.goes(goesTo(ask.to).hosts)}</p>{/if}{/snippet}
 {#snippet back()}{#if oncancel}<Button quiet onclick={oncancel}>{w.parts.cancel}</Button>{/if}{/snippet}
 
 <style>

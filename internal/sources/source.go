@@ -15,6 +15,8 @@ import (
 // Kind is a kind of source at which a person can sign in.
 type Kind interface {
 	Abilities() Abilities
+	// At is the address at which people sign in and where a sign-in is renewed. The renewal token goes there and nowhere else.
+	At() string
 
 	// Browser is the address to which the browser of a person goes to sign in. back is where it comes back to.
 	Browser(a Ask, back, state, verifier string) string

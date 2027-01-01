@@ -31,6 +31,7 @@ import (
 	agententity "github.com/agenity-org/agenity/internal/agent"
 	"github.com/agenity-org/agenity/internal/artifacts"
 	mutual "github.com/agenity-org/agenity/internal/asks"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -659,7 +660,10 @@ type AxisReview struct {
 // (vault may want to call back into runtime in the future).
 type VaultProvider interface {
 	ListByProvider(provider string) []VaultCredMeta
-	GetValue(id string) (string, error)
+	// GetValue gives it only for where it is about to go, see internal/connectors/account.go.
+	GetValue(id string, to connectors.To) (string, error)
+	// IsOneOf says whether this is the value of one of that kind, without giving any away.
+	IsOneOf(provider, value string) bool
 	Delete(id string) error
 }
 
@@ -737,7 +741,7 @@ func (r *Runtime) agentAuthEnv(spec SpawnSpec) []string {
 	program, _ := register.Current().Program(spec.AgentSlug)
 	var out []string
 	for _, k := range program.Keys {
-		if key := r.keyFor(k.From, spec.ClaudeTokenID, spec.order()); key != "" {
+		if key := r.keyFor(k.From, spec.ClaudeTokenID, spec.order(), connectors.InHand()); key != "" {
 			out = append(out, k.Env+"="+key)
 		}
 	}
@@ -4314,16 +4318,17 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir string, err error
 func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs signInFile) {
 	var payload, src string
 	if r.vault != nil {
-		if spec.ClaudeTokenID != "" && r.MayRunOn(spec.ClaudeTokenID, spec.order()) {
-			if v, err := r.vault.GetValue(spec.ClaudeTokenID); err == nil {
+		ids := r.keysFor(fs.From, spec.order())
+		if slices.Contains(ids, spec.ClaudeTokenID) {
+			if v, err := r.vault.GetValue(spec.ClaudeTokenID, connectors.InHand()); err == nil {
 				payload = v
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
 			}
 		}
 		if payload == "" {
-			if ids := r.keysFor(fs.From, spec.order()); len(ids) > 0 {
+			if len(ids) > 0 {
 				latest := ids[len(ids)-1]
-				if v, err := r.vault.GetValue(latest); err == nil {
+				if v, err := r.vault.GetValue(latest, connectors.InHand()); err == nil {
 					payload = v
 					src = "vault:fallback-most-recent-" + fs.From + ":" + latest
 				}

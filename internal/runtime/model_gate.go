@@ -86,7 +86,7 @@ func (r *Runtime) ModelFor(by Caller, provider string) (ModelCall, error) {
 // gateKey is the key that the daemon has for a source: a stored one, else that of its own
 // variables when an agent would get it too.
 func (r *Runtime) gateKey(s modelSource, picked string, by Order) string {
-	if key := r.keyFor(s.provider.Account, picked, by); key != "" {
+	if key := r.keyFor(s.provider.Account, picked, by, s.to()); key != "" {
 		return key
 	}
 	return r.keyInVariable(s)

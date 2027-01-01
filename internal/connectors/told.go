@@ -332,7 +332,7 @@ func (it Item) News(before Item) (news, gone []string) {
 			gone = append(gone, "The accounts for "+a.Name+" are removed.")
 		}
 	}
-	if it.Adapter != "" && before.Adapter != "" && it.program().Sum() != before.program().Sum() {
+	if it.Adapter != "" && before.Adapter != "" && it.mark != before.mark {
 		news = append(news, "Its program has changed.")
 	}
 	changed := func(owner, name string) {

@@ -1,4 +1,6 @@
 // Connectors (docs/adr/0077): the services that Agenity works with, by kind, each with its accounts. None is named here: what one is called comes from its file.
+const isNow = (name, { hosts, program }) => [program && `The program of ${name} is another one now.`, hosts.length && `${name} goes to ${hosts.join(' and ')} now.`].filter(Boolean).join(' ');
+
 export default {
   title: 'Connectors',
   one: 'Connector',
@@ -66,11 +68,11 @@ export default {
   by: (who) => `of ${who}`,
   signInAgain: 'Sign in again',
   signInAgainTo: (name) => `Sign in to ${name} again`,
-  /** The connector goes to another address since its person gave the account: nothing gets it before they say yes. */
-  restsMine: (name, hosts) => `${name} goes to ${hosts.join(' and ')} now. This account is not used before you say yes to that.`,
-  restsTheirs: (name, hosts, who) => `${name} goes to ${hosts.join(' and ')} now. This account is not used before ${who || 'its person'} says yes to that.`,
+  /** The connector goes to another address since its person gave the account, or has another program: nothing gets it before they say yes. */
+  restsMine: (name, now) => `${isNow(name, now)} This account is not used before you say yes to that.`,
+  restsTheirs: (name, now, who) => `${isNow(name, now)} This account is not used before ${who || 'its person'} says yes to that.`,
   goThere: 'Use it there',
-  goThereOf: (account, hosts) => `Use ${account} at ${hosts.join(' and ')}`,
+  goThereOf: (account, { hosts, program }) => `Use ${account} ${[hosts.length && `at ${hosts.join(' and ')}`, program && 'with the new program'].filter(Boolean).join(' ')}`,
   goesThere: (account) => `${account} is used again.`,
   removed: (name) => `${name} is taken away.`,
   connected: (name) => `${name} is connected.`,

@@ -276,7 +276,7 @@ func (r *Runtime) houseRuns(spec SpawnSpec) bool {
 		return ok
 	}
 	s, ok := sourceOf(p, r.modelOf(p, spec))
-	return ok && len(r.keysFor(s.provider.Account, spec.order())) == 0 && keyOfInstallation(s.provider.Account) != ""
+	return ok && len(r.keysFor(s.provider.Account, spec.order())) == 0 && KeyOfInstallation(s.provider.Account, s.to()) != ""
 }
 
 // ErrNothingOfTheirs is for somebody who wants to take work over and has nothing on which it could go on.

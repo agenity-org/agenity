@@ -39,7 +39,9 @@ func TestAgenityStartsTheAdapter(t *testing.T) {
 	}
 	t.Setenv("CHEPHERD_ADAPTERS_DIR", dir)
 	s := &connectors.Shelf{}
-	s.Accounts(func(kind string) string { return map[string]string{"iogrid-programs": madeUpKey}[kind] })
+	s.Accounts(func(kind string, _ connectors.To) string {
+		return map[string]string{"iogrid-programs": madeUpKey}[kind]
+	})
 	place, err := s.Place("iogrid", "", a.address, false)
 	if err != nil {
 		t.Fatal(err)

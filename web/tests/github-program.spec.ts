@@ -53,7 +53,7 @@ test('a person connects an organization, and an agent there pushes with a login 
     await expect(row.locator('.bad')).toHaveCount(0);
     for (const width of [1360, 390]) {
       await page.setViewportSize({ width, height: 860 });
-      await row.scrollIntoViewIfNeeded();
+      await expect(() => row.scrollIntoViewIfNeeded({ timeout: 2000 })).toPass(); // on another width the sheet is made anew
       await page.screenshot({ path: info.outputPath(`github-real-${width}.png`) });
     }
 
