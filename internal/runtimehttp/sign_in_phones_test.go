@@ -14,12 +14,13 @@ import (
 )
 
 // hasAPhone is a real phone of whoever has this token, over its own line. It answers with the status, and with what stands there.
-func (b *byService) hasAPhone(token string) (asks func() (int, string)) {
+func (b *byService) hasAPhone(token, id string) (asks func() (int, string)) {
 	b.t.Helper()
 	if b.s.Phones == nil {
 		b.s.Phones = phonesOf(b.t, aHub(b.t))
 		go b.s.Phones.Serve(b.s.ForPhones())
 	}
+	b.letsIn(id) // before that nobody makes one
 	var invited struct{ Link string }
 	answer(b.t, b.s, token, "POST", "/api/v1/phones", "{}", 0, &invited)
 	connection, err := core.Connect(invited.Link, "a phone")
@@ -79,7 +80,7 @@ func TestAPhoneEndsWithTheService(t *testing.T) {
 			b := withAService(t)
 			b.connects(true)
 			_, token, id := b.browser().signsIn("u-ada")
-			asks := b.hasAPhone(token)
+			asks := b.hasAPhone(token, id)
 			if got, says := asks(); got != 200 {
 				t.Fatalf("her phone has never worked: %d %s", got, says)
 			}
@@ -116,8 +117,8 @@ func TestAPhoneWaitsWhenTheServiceCannotBeOpened(t *testing.T) {
 	b := withAService(t)
 	b.connects(true)
 	b.s.PhoneLasts = 3 * time.Second
-	_, token, _ := b.browser().signsIn("u-ada")
-	asks := b.hasAPhone(token)
+	_, token, id := b.browser().signsIn("u-ada")
+	asks := b.hasAPhone(token, id)
 	if got, says := asks(); got != 200 {
 		t.Fatalf("her phone has never worked: %d %s", got, says)
 	}
@@ -138,7 +139,7 @@ func TestAPhoneWaitsWhenTheServiceSaysNo(t *testing.T) {
 	}
 	_, closed, _ := b.browser().signsIn("u-ada")
 	_, token, id := b.browser().signsIn("u-ada")
-	asks := b.hasAPhone(token)
+	asks := b.hasAPhone(token, id)
 	if got, says := asks(); got != 200 {
 		t.Fatalf("before: %d %s", got, says)
 	}
@@ -174,8 +175,7 @@ func TestAPhoneGoesOnWithALink(t *testing.T) {
 	b := withAService(t)
 	b.connects(true)
 	_, token, id := b.browser().signsIn("u-ada")
-	b.letsIn(id) // before that nobody makes one
-	asks := b.hasAPhone(token)
+	asks := b.hasAPhone(token, id)
 	b.browser().says("DELETE", "", "", 200, nil)
 	if got, _ := asks(); got != 403 {
 		t.Fatalf("with no way in: %d", got)

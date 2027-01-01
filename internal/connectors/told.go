@@ -84,6 +84,18 @@ func leads(sentence string) rule {
 	return rule{says: func(t thing) string { return fmt.Sprintf(sentence, HostOf(t.String())) }, rough: true}
 }
 
+// registers is the program for which people sign in there: one that the file names, or one that a person registers there and types.
+var registers = rule{says: func(t thing) string {
+	for _, a := range t.c.Asks {
+		for _, f := range a.Fields {
+			if t.String() == "{"+f.ID+"}" {
+				return fmt.Sprintf("People sign in there for a program that you register there. You type its %s.", f.Name)
+			}
+		}
+	}
+	return fmt.Sprintf("People sign in there for the registered program %s.", t)
+}}
+
 func (r rule) alsoSeen() rule { r.seen = true; return r }
 
 var (
@@ -182,9 +194,9 @@ var told = map[string]rule{
 
 	"gives.code.id": quiet, "gives.code.name": quiet, "gives.code.server": quiet, "gives.code.address": reached,
 	"gives.code.key_file": brings, "gives.code.client_id_file": brings, "gives.code.client_secret_file": brings,
-	"gives.code.client_id": says("People sign in there for the registered program %s."),
+	"gives.code.client_id": registers,
 
-	"gives.signin.client_id":      says("People sign in there for the registered program %s."),
+	"gives.signin.client_id":      registers,
 	"gives.signin.scopes":         says("The sign-in asks for these rights too: %s."),
 	"gives.signin.with":           says("It sends people to the sign-in with these words: %s."),
 	"gives.signin.world":          fact("Anybody in the world can have an account there."),

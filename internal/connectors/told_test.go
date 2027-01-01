@@ -292,8 +292,14 @@ func TestEachChangeIsNews(t *testing.T) {
 func TestWhatComesWithAgenityIsTold(t *testing.T) {
 	alone(t)
 	for _, it := range (&Shelf{}).All() {
-		if _, _, err := it.tells(); err != nil {
+		all, _, err := it.tells()
+		if err != nil {
 			t.Errorf("%s: %v", it.ID, err)
+		}
+		for _, one := range all {
+			if strings.Contains(one.text, "{") {
+				t.Errorf("%s says to a person: %s", it.ID, one.text)
+			}
 		}
 	}
 }

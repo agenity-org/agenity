@@ -355,3 +355,18 @@ test("a choice while it speaks counts from the next sentence of the person on", 
   await expect.poll(() => sent).toEqual(["Good"]);
   expect(written).toBe(0);
 });
+
+test("a page without the field at the bottom can stop the reading too", async ({ page }) => {
+  natural();
+  await opens(page);
+  await live(page);
+  await tells(page, "Voice");
+  await expect(page.getByTestId("field")).toHaveCount(0);
+  const pair = page.getByTestId("talk-pair"), stop = pair.getByRole("button", { name: "Stop reading" });
+  await expect(stop).toHaveCount(0);
+  comes("This is long. And there is more.");
+  await expect.poll(() => said.length).toBe(2);
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await expect(state(page)).toHaveText(LISTENS);
+});

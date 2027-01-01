@@ -160,11 +160,15 @@ func (c *Cluster) leftLocked() (names []string) {
 	return names
 }
 
-// Made are all Pods that the cluster took.
+// Made are all Pods that the cluster took, as they are now.
 func (c *Cluster) Made() []object {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.Clone(c.made)
+	made := make([]object, len(c.made))
+	for i, one := range c.made {
+		made[i] = asItIs(one)
+	}
+	return made
 }
 
 // Take deletes all Pods, as somebody does who cleans up.
@@ -210,13 +214,17 @@ func (c *Cluster) end(name string, says object) {
 	}
 }
 
+// asItIs is a copy, which stays as it is now.
+func asItIs(one object) (is object) {
+	b, _ := json.Marshal(one)
+	_ = json.Unmarshal(b, &is)
+	return is
+}
+
 func (c *Cluster) tellLocked(kind string, one object) {
 	version := strconv.Itoa(len(c.events) + 1)
 	one["metadata"].(object)["resourceVersion"] = version
-	b, _ := json.Marshal(one) // as it is now
-	var is object
-	_ = json.Unmarshal(b, &is)
-	c.events = append(c.events, object{"type": kind, "object": is})
+	c.events = append(c.events, object{"type": kind, "object": asItIs(one)})
 	close(c.changed)
 	c.changed = make(chan struct{})
 }

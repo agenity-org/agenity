@@ -98,7 +98,7 @@ test('with the keyboard alone somebody reads what they are and gives them to ano
   await sheet.getByRole('button', { name: /^Grace/ }).focus();
   await page.keyboard.press('Enter');
   await expect(sheet).toHaveCount(0);
-  expect(api.of.loose.asked).toEqual([{ things: [0, 1, 2, 3].map((i) => `together-garden-${i}`), person: 'p2' }]);
+  await expect.poll(() => api.of.loose.asked).toEqual([{ things: [0, 1, 2, 3].map((i) => `together-garden-${i}`), person: 'p2' }]);
   await expect(back(page, '4 things to Grace')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(row(page, 'All about garden')).toBeVisible();

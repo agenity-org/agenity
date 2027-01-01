@@ -397,7 +397,7 @@
     }
    ],
    "does": [
-    "People sign in there for the registered program {client}.",
+    "People sign in there for a program that you register there. You type its Client ID.",
     "It sends people to the sign-in with these words: access_type=offline, prompt=consent.",
     "Anybody in the world can have an account there."
    ],
@@ -621,7 +621,7 @@
     }
    ],
    "does": [
-    "People sign in there for the registered program {client}.",
+    "People sign in there for a program that you register there. You type its Client ID.",
     "To add users it sends you to ."
    ],
    "gives": [
@@ -714,7 +714,7 @@
     }
    ],
    "does": [
-    "People sign in there for the registered program {client}.",
+    "People sign in there for a program that you register there. You type its Application (client) ID.",
     "It can send who can come in here, when you give it a key for that.",
     "It is the same user here when it says the same oid of them.",
     "To add users it sends you to entra.microsoft.com.",
@@ -770,7 +770,7 @@
     }
    ],
    "does": [
-    "People sign in there for the registered program {client}.",
+    "People sign in there for a program that you register there. You type its Client ID.",
     "The sign-in asks for these rights too: groups.",
     "It can send who can come in here, when you give it a key for that."
    ],
@@ -886,7 +886,7 @@
     }
    ],
    "does": [
-    "People sign in there for the registered program {client}.",
+    "People sign in there for a program that you register there. You type its Client ID.",
     "It can send who can come in here, when you give it a key for that."
    ],
    "gives": [
@@ -940,7 +940,7 @@
     }
    ],
    "does": [
-    "People sign in there for the registered program {client}."
+    "People sign in there for a program that you register there. You type its Client ID."
    ],
    "gives": [
     {
