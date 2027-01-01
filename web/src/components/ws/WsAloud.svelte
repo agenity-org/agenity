@@ -27,6 +27,8 @@
   import { newId, sends, unsent, writer } from "../../lib/written.svelte.js";
   import { w as words } from "../../words/index.js";
   import TalkButtons from "./TalkButtons.svelte";
+  import Button from "../../parts/Button.svelte";
+  import { to } from "../../lib/here.svelte.js";
 
   const LAST_WORDS = 5000; // so long Agenity may take to say that it has connected them
   const TAP = 600; // who holds the button for a shorter time and says nothing has only tapped on it
@@ -410,12 +412,19 @@
 
 <p class="unseen" role="status" data-testid="talk-state" data-with={aloud.agent}>{says}{aloud.boxes.length ? "" : lines.map((l) => ` ${l.text}`).join("")}</p>
 {#if aloud.agent && !aloud.boxes.length && !field}
-  <div class="edge"><div class="pair" role="group" aria-label={t.with(aloud.title)} data-testid="talk-pair"><TalkButtons /></div></div>
+  <!-- A page without a field at the bottom: what the field says and stops for the voice stands here. -->
+  <div class="edge">
+    {#each lines as l (l.text)}
+      <p data-testid="talk-line">{l.text} {#if l.close}<Button quiet onclick={l.close}>{words.parts.close}</Button>{:else if l.voice}<Button quiet href={to("me", "voice")}>{t.toVoice}</Button>{/if}</p>
+    {/each}
+    <div class="pair" role="group" aria-label={t.with(aloud.title)} data-testid="talk-pair">{#if aloud.speaks}<Button sign="halt" label={words.chat.stopReading} title={words.chat.stopReadingKey} onclick={quiet} />{/if}<TalkButtons /></div>
+  </div>
 {/if}
 
 <style>
   .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* It has a place of its own below the view, so that it covers nothing, and looks like a part of it. */
-  .edge { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: var(--s1) var(--s4) var(--s2); }
+  .edge { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s1) var(--s3); padding: var(--s1) var(--s4) var(--s2); }
+  .edge p { margin: 0; }
   .pair { display: flex; gap: 2px; padding: 3px; border: var(--size-stroke) solid var(--ink); border-radius: 27px; }
 </style>

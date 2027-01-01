@@ -45,6 +45,8 @@ const (
 type OIDCProvider struct {
 	issuer, audience string
 	keysAt           string // "" until the issuer has said it
+	says             string // what the address of the issuer is called where somebody sets it
+	elsewhere        bool   // the issuer of a Client is not on this computer, see mayName
 	client           *http.Client
 	now              func() time.Time
 
@@ -62,6 +64,9 @@ type fetching struct {
 	keys []jwk // and none: the issuer is away
 }
 
+// Issuer is the address of the service whose tokens it checks.
+func (p *OIDCProvider) Issuer() string { return p.issuer }
+
 // NewOIDCProvider checks tokens that issuer has made for audience, which is the client of the gate there. keysAt
 // is where the keys of the issuer are, "" for the place that it names itself.
 func NewOIDCProvider(issuer, audience, keysAt string) (*OIDCProvider, error) {
@@ -77,7 +82,7 @@ func NewOIDCProvider(issuer, audience, keysAt string) (*OIDCProvider, error) {
 			return nil, fmt.Errorf("auth: AGENITY_OIDC_KEYS_URL: %w", err)
 		}
 	}
-	return &OIDCProvider{issuer: issuer, audience: audience, keysAt: keysAt, now: time.Now, client: &http.Client{
+	return &OIDCProvider{issuer: issuer, audience: audience, keysAt: keysAt, says: "AGENITY_OIDC_ISSUER", now: time.Now, client: &http.Client{
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, // the keys come from where somebody said
 	}}, nil
@@ -91,13 +96,30 @@ func safeAddress(address string, inCluster bool) error {
 		return fmt.Errorf("%q is not an address", address)
 	}
 	name := strings.ToLower(u.Hostname())
-	ip := net.ParseIP(name)
-	here := name == "localhost" || ip != nil && ip.IsLoopback()
 	inside := strings.HasSuffix(name, ".svc") || strings.HasSuffix(name, ".svc.cluster.local")
-	if u.Scheme == "https" || u.Scheme == "http" && (here || inCluster && inside) {
+	if u.Scheme == "https" || u.Scheme == "http" && (onThisComputer(address) || inCluster && inside) {
 		return nil
 	}
 	return fmt.Errorf("%q has to begin with https://", address)
+}
+
+func onThisComputer(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	name := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(name)
+	return name == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// mayName says whether the issuer may name an address. One that is somewhere else names nothing on this computer: it would choose what
+// Agenity asks here.
+func (p *OIDCProvider) mayName(address string) error {
+	if p.elsewhere && onThisComputer(address) {
+		return fmt.Errorf("%q is on this computer, and the sign-in service is not", address)
+	}
+	return safeAddress(address, false)
 }
 
 func (p *OIDCProvider) Mode() string { return "oidc" }
@@ -180,7 +202,7 @@ func (p *OIDCProvider) Validate(ctx context.Context, token string) (*Identity, e
 	if name == "" {
 		name = claims.text("preferred_username")
 	}
-	is := &Identity{Subject: subject, Issuer: p.issuer, Expiry: until, Made: made, Groups: claims.texts("groups"), Extra: map[string]string{"name": name, "mail": claims.text("email")}}
+	is := &Identity{Subject: subject, Issuer: p.issuer, Expiry: until, Made: made, said: claims, Groups: claims.texts("groups"), Extra: map[string]string{"name": name, "mail": claims.text("email")}}
 	if string(claims["email_verified"]) == "true" {
 		is.Extra["mail_is_theirs"] = "true"
 	}
@@ -378,17 +400,11 @@ func (p *OIDCProvider) fetches(one *fetching) {
 
 func (p *OIDCProvider) fetch(ctx context.Context) ([]jwk, error) {
 	if p.keysAt == "" {
-		var says struct {
-			Issuer string `json:"issuer"`
-			Keys   string `json:"jwks_uri"`
-		}
-		if err := p.read(ctx, strings.TrimRight(p.issuer, "/")+"/.well-known/openid-configuration", &says); err != nil {
+		says, err := p.discover(ctx)
+		if err != nil {
 			return nil, err
 		}
-		if says.Issuer != p.issuer {
-			return nil, fmt.Errorf("the service at %s calls itself %q. AGENITY_OIDC_ISSUER has to be the same, letter for letter", p.issuer, says.Issuer)
-		}
-		if err := safeAddress(says.Keys, false); err != nil {
+		if err := p.mayName(says.Keys); err != nil {
 			return nil, fmt.Errorf("the place of the keys: %w", err)
 		}
 		p.keysAt = says.Keys // there is one fetch at a time
@@ -402,6 +418,25 @@ func (p *OIDCProvider) fetch(ctx context.Context) ([]jwk, error) {
 		return nil, errors.New("the service names no key")
 	}
 	return keys, nil
+}
+
+// doors are what the issuer says of itself.
+type doors struct {
+	Issuer string   `json:"issuer"`
+	Asks   string   `json:"authorization_endpoint"`
+	Gives  string   `json:"token_endpoint"`
+	Keys   string   `json:"jwks_uri"`
+	Ways   []string `json:"token_endpoint_auth_methods_supported"`
+}
+
+func (p *OIDCProvider) discover(ctx context.Context) (says doors, err error) {
+	if err := p.read(ctx, strings.TrimRight(p.issuer, "/")+"/.well-known/openid-configuration", &says); err != nil {
+		return says, err
+	}
+	if says.Issuer != p.issuer {
+		return says, fmt.Errorf("the service at %s calls itself %q. %s has to be the same, letter for letter", p.issuer, says.Issuer, p.says)
+	}
+	return says, nil
 }
 
 func (p *OIDCProvider) read(ctx context.Context, address string, into any) error {

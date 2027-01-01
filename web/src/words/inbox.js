@@ -23,6 +23,9 @@ export default {
   again: (when) => `back ${when}`,
   older: 'Show older ones',
   none: { open: 'Nothing waits for you', asked: 'You have not asked anything yet', done: 'Nothing is done yet' },
+  noneIn: (project) => `Nothing waits for you in ${project}`,
+  elsewhere: (n) => (n === 1 ? '1 thing waits in another project.' : `${n} things wait in other projects.`),
+  everywhere: 'Show all projects',
   noneWhy: {
     open: 'When an agent needs a decision, a yes or a hand, it stands here. The work goes on.',
     asked: 'Ask an agent in the chat. When the answer takes a while, it comes to you here.',

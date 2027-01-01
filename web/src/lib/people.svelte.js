@@ -5,7 +5,7 @@ import { LINK, linkIn } from './address.js';
 import { ask } from './setup.js';
 import { asksWhoBy, forgetWritten, writesHere } from './written.svelte.js';
 
-const NOBODY = { how: '', me: null, people: [], links: [], browsers: [], address: '', found: false, token: false, lets_in: false };
+const NOBODY = { how: '', service: '', me: null, people: [], links: [], browsers: [], address: '', found: false, token: false, lets_in: false };
 let all = $state.raw(NOBODY);
 
 export const people = () => all;
@@ -14,8 +14,8 @@ export const tellsApart = () => all.how === 'link' || all.how === 'company';
 /** More than one is or was here, so a name says something. */
 export const several = () => all.people.length > 1;
 /** Somebody was noted and has not come in, and no link lets them in now: it has ended, or they have got more since it was made than its maker could
- *  give them. Only for whoever can make another one. */
-export const needsLink = (one) => all.lets_in && !!one?.awaited && !all.links.some((link) => link.for === one.id && !link.stale);
+ *  give them. Only for whoever can make another one, and never for whoever comes in by the connected service. */
+export const needsLink = (one) => all.lets_in && !!one?.awaited && !one.there && !all.links.some((link) => link.for === one.id && !link.stale);
 /** What a person is called by an ID of the daemon: "" is the first person. */
 export const calledBy = (id) => {
   const one = all.people.find((p) => (id ? p.id === id : p.first));

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 // Whose subscription a piece of work runs on (docs/adr/0029, 6).
@@ -281,12 +283,14 @@ func (r *Runtime) leavesAccount(name string) error {
 	if not := (*NotKept)(nil); errors.As(err, &not) {
 		r.staysThere(is, not)
 		return nil
-	} else if !errors.Is(err, errNoClaudeAccount) && !errors.As(err, &stays) {
+	} else if !errors.Is(err, errNoClaudeAccount) && !errors.As(err, &stays) && !errors.Is(err, rights.ErrNotLetIn) {
 		return err
 	}
 	why := errNoClaudeAccount
 	if theirs := (needsTheirs{}); stays != nil {
 		why = stays
+	} else if errors.Is(err, rights.ErrNotLetIn) {
+		why = err
 	} else if errors.As(err, &theirs) {
 		why = theirs
 	}

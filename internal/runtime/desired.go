@@ -693,6 +693,9 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 	} else if taken {
 		return nil, fmt.Errorf("the name %q is taken. Choose another one", spec.Name)
 	}
+	if err := r.notLetInLocked(spec); err != nil {
+		return nil, err
+	}
 	if no := r.couldReadLocked(spec); no != nil {
 		return nil, no
 	}

@@ -1,0 +1,21 @@
+version: agenity.org/v1
+kind: connector
+id: google-sign-in
+name: Google sign-in
+about: People sign in with their Google account, also that of a company.
+page: https://developers.google.com/identity
+picture: sign.svg
+gives:
+  - kind: sign-in
+    name: Google
+    address: https://accounts.google.com
+    client_id: "{client}"
+    with: {access_type: offline, prompt: consent} # else it does not say later whether somebody is still there
+    world: true
+asks:
+  - id: google-sign-in
+    name: Your OAuth client
+    get_key: https://console.cloud.google.com/auth/clients
+    fields:
+      - {id: client, name: Client ID, hint: Ends with .apps.googleusercontent.com}
+      - {id: secret, name: Client secret, secret: true}

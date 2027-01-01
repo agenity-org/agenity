@@ -33,6 +33,7 @@ type whatIsGiven struct {
 		ID, Name, Source, By string
 		Members              []struct{ Person string }
 		Count                int
+		Away                 bool
 	}
 	Grants []struct {
 		ID, Kind, Who, Role, Scope, Project, By string

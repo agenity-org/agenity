@@ -91,7 +91,10 @@ type shownGift struct {
 	Card  string `json:"card,omitempty"` // of an agent: by this address an automation names it
 	// PerUse: each answer of these models costs something, and no subscription holds them.
 	PerUse bool `json:"per_use,omitempty"`
-	Fixed  bool `json:"fixed,omitempty"` // it cannot be switched: it is there for the accounts that somebody connects
+	Fixed  bool `json:"fixed,omitempty"`  // it cannot be switched: it is there for the accounts that somebody connects
+	InUse  bool `json:"in_use,omitempty"` // people sign in here with it
+	Signs  bool `json:"signs,omitempty"`  // people can sign in here with it
+	World  bool `json:"world,omitempty"`  // anybody in the world can have an account there
 }
 
 type shownAsk struct {
@@ -100,8 +103,9 @@ type shownAsk struct {
 	With    string                `json:"with"`
 	GetKey  string                `json:"get_key,omitempty"`
 	Fields  []connectors.Field    `json:"fields,omitempty"`
-	Waiting *runtime.VoiceConnect `json:"waiting,omitempty"` // a sign-in that who asks has begun
-	To      []string              `json:"to,omitempty"`      // the hosts for which who connects one gives it
+	Waiting *runtime.VoiceConnect `json:"waiting,omitempty"`  // a sign-in that who asks has begun
+	To      []string              `json:"to,omitempty"`       // the hosts for which who connects one gives it
+	SignsIn bool                  `json:"signs_in,omitempty"` // it is typed where the sign-in of people is tried, and nowhere else
 }
 
 type shownAccount struct {
@@ -151,8 +155,12 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 	for _, k := range connectors.Kinds {
 		kinds = append(kinds, k.ID)
 	}
+	besides := withoutConnector(items)
+	if s.Company != nil {
+		besides = append(besides, included{connectors.SignIn, "gate", hostOf(s.Company.Issuer()), "Your installation has set it. It cannot be changed here."})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"connectors": all, "included": withoutConnector(items), "kinds": kinds, "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
+		"connectors": all, "included": besides, "kinds": kinds, "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
 		"proposed":   either(s.mayConnect(r.Context()), connectors.Here.Proposals(), nil),
 		"may_change": s.mayConnect(r.Context()), "may_account": s.Vault != nil,
 		"asks": s.rt.TextFor("", texts.Connector, nil), // what the person wants goes in at {what}
@@ -174,10 +182,10 @@ func (s *Server) shownItem(ctx context.Context, it connectors.Item) shownConnect
 		c.At, c.By = &at, s.nameOf(it.By)
 	}
 	for _, g := range it.Gives {
-		c.Gives = append(c.Gives, shownGift{Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: g.Form, Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.Code && it.Origin == connectors.BuiltIn})
+		c.Gives = append(c.Gives, shownGift{Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: g.Form, Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.SignIn || g.Kind == connectors.Code && it.Origin == connectors.BuiltIn, InUse: g.Kind == connectors.SignIn && s.signsInBy(it.ID), Signs: g.LetsIn(), World: g.SignIn != nil && g.SignIn.World})
 	}
 	for _, a := range it.Asks {
-		shown := shownAsk{ID: a.ID, Name: a.Name, With: a.With, GetKey: a.GetKey, Fields: a.Fields, To: connectors.Here.GoesTo(a.ID)}
+		shown := shownAsk{ID: a.ID, Name: a.Name, With: a.With, GetKey: a.GetKey, Fields: a.Fields, To: connectors.Here.GoesTo(a.ID), SignsIn: it.OnlySignsIn(a.ID)}
 		if a.With == connectors.WithBrowser {
 			shown.Waiting = s.rt.Connecting(a.Address, a.ID, s.who(ctx))
 		}
@@ -472,6 +480,10 @@ func (s *Server) connectorRemove(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusConflict, it.Name+" comes with this Agenity. Switch off what you do not want of it.")
 		return
 	}
+	if s.signsInBy(it.ID) {
+		refuses(w, http.StatusConflict, "People sign in here with "+it.Name+". End that first, then it can be taken away.")
+		return
+	}
 	if !s.goesOn(w, r, it, "", "") {
 		return
 	}
@@ -542,6 +554,10 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ask := it.Asks[i]
+	if it.OnlySignsIn(ask.ID) { // it is kept with the sign-in and nowhere else, see signInOf
+		refuses(w, http.StatusConflict, "You sign in once through it with Try it. Then it can be used.")
+		return
+	}
 	if a.Account == "" && (a.Stands != "" && a.Stands != it.Stands() || asksForNo(ask, a.Values)) {
 		refuses(w, http.StatusConflict, it.Name+" has changed since this page was opened. Look at it once more, then connect the account.")
 		return
@@ -776,6 +792,9 @@ func (s *Server) theTrial(w http.ResponseWriter, r *http.Request) (it connectors
 	first, err := connectors.Here.Read(one.files, nil, nil)
 	accounts, typed = map[string]string{}, map[string]string{}
 	for _, ask := range first.Asks {
+		if first.OnlySignsIn(ask.ID) { // it is typed where the sign-in is tried
+			continue
+		}
 		for _, f := range ask.Fields {
 			if v := strings.TrimSpace(a.Accounts[ask.ID][f.ID]); v != "" && f.Secret {
 				accounts[strings.TrimPrefix(ask.ID, first.ID+".")] = v

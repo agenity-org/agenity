@@ -5,6 +5,9 @@
 // Behind "?" stands what holds for the whole page, the project and the moment, so it stays when the place changes, and what a page is searched by. Behind
 // "#/" stands the place: the page, its tab, and the one thing in it. The page is one file and nobody has to serve a path for each ticket. Nothing here needs a browser: the phone app can read the same addresses.
 
+/** The first places of the menu, in their order: Ctrl and a number leads there. */
+export const BY_KEY = ['home', 'inbox', 'agents', 'board', 'library'];
+
 /**
  * bar: which name in the menu is lit. what: it names one thing. tabs: the tabs of a page, the first one is the default, and `what` is one of them.
  * parts: what there is of that thing, or 'any': the one thing in that tab. over: it lies over the place one was at, or over this one when one comes

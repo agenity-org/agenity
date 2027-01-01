@@ -3480,7 +3480,9 @@ func (r *Runtime) restart(by Doer, name string, goesOn, anyway bool, reads Lets)
 	}
 	defer release()
 	info := agents[0]
-	if err := r.couldRead(SpawnSpec{Where: info.Where, itself: unseen(&info), Lets: reads}); err != nil {
+	asks := r.startsThere(name, info.Where, reads)
+	asks.itself = unseen(&info)
+	if err := r.couldRead(asks); err != nil {
 		return nil, err
 	}
 	if info.Exited && info.Where == "" { // else it gives back what the next one takes
@@ -3563,7 +3565,7 @@ func (r *Runtime) Handoff(by Doer, source, target string, said ...Lets) (*Sessio
 	if src.Where != "" || dst.Where != "" {
 		return nil, fmt.Errorf("runtime.Handoff: a conversation stays on its computer, and %q and %q run on two. Start another agent of the same name there: it goes on from the branch", source, target)
 	}
-	if err := r.couldRead(SpawnSpec{Lets: lets(said)}); err != nil {
+	if err := r.couldRead(r.startsThere(target, "", lets(said))); err != nil {
 		return nil, err
 	}
 	from := ""

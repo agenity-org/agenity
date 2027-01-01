@@ -36,11 +36,18 @@ type thing struct {
 }
 
 func (t thing) String() string {
-	if t.is.Kind() == reflect.Slice {
-		var all []string
+	var all []string
+	switch t.is.Kind() {
+	case reflect.Slice:
 		for i := range t.is.Len() {
 			all = append(all, fmt.Sprint(t.is.Index(i)))
 		}
+		return strings.Join(all, ", ")
+	case reflect.Map:
+		for _, name := range t.is.MapKeys() {
+			all = append(all, fmt.Sprintf("%v=%v", name, t.is.MapIndex(name)))
+		}
+		slices.Sort(all)
 		return strings.Join(all, ", ")
 	}
 	return fmt.Sprint(t.is)
@@ -76,6 +83,18 @@ func fact(sentence string) rule {
 func leads(sentence string) rule {
 	return rule{says: func(t thing) string { return fmt.Sprintf(sentence, HostOf(t.String())) }, rough: true}
 }
+
+// registers is the program for which people sign in there: one that the file names, or one that a person registers there and types.
+var registers = rule{says: func(t thing) string {
+	for _, a := range t.c.Asks {
+		for _, f := range a.Fields {
+			if t.String() == "{"+f.ID+"}" {
+				return fmt.Sprintf("People sign in there for a program that you register there. You type its %s.", f.Name)
+			}
+		}
+	}
+	return fmt.Sprintf("People sign in there for the registered program %s.", t)
+}}
 
 func (r rule) alsoSeen() rule { r.seen = true; return r }
 
@@ -175,11 +194,19 @@ var told = map[string]rule{
 
 	"gives.code.id": quiet, "gives.code.name": quiet, "gives.code.server": quiet, "gives.code.address": reached,
 	"gives.code.key_file": brings, "gives.code.client_id_file": brings, "gives.code.client_secret_file": brings,
-	"gives.code.client_id": says("People sign in there for the registered program %s."),
+	"gives.code.client_id": registers,
 
-	"gives.signin.client_id":      says("People sign in there for the registered program %s."),
+	"gives.signin.client_id":      registers,
+	"gives.signin.scopes":         says("The sign-in asks for these rights too: %s."),
+	"gives.signin.with":           says("It sends people to the sign-in with these words: %s."),
+	"gives.signin.world":          fact("Anybody in the world can have an account there."),
 	"gives.signin.people.form":    fact("It brings the list of the people who can come in here."),
 	"gives.signin.people.address": reached, "gives.signin.people.account": quiet,
+	"gives.signin.people.push": fact("It can send who can come in here, when you give it a key for that."),
+	"gives.signin.people.adds": fact("Users that are made or removed here can be made or switched off there."),
+	"gives.signin.people.id":   says("It is the same user here when it says the same %s of them."),
+	"gives.signin.people.page": leads("To add users it sends you to %s."),
+	"gives.signin.people.hint": says("It tells you, when you let it send its users: %s"),
 
 	"gives.events.of": {always: true, says: func(t thing) string {
 		return fmt.Sprintf("It hears what happens here: %s.", cmp.Or(t.String(), "everything"))

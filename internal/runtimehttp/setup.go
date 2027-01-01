@@ -16,6 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/speech"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -83,10 +84,11 @@ type setupPlace struct {
 }
 
 type setupView struct {
-	Done          bool     `json:"done"`     // a lead can begin
-	Finished      bool     `json:"finished"` // the person went through the steps
-	Tools         []string `json:"tools"`    // the tool servers of the place, beside ours
-	Missing       []string `json:"missing"`  // the steps without which no lead can begin
+	Waits         string   `json:"waits,omitempty"` // why this person begins nothing here yet, whatever they set up
+	Done          bool     `json:"done"`            // a lead can begin
+	Finished      bool     `json:"finished"`        // the person went through the steps
+	Tools         []string `json:"tools"`           // the tool servers of the place, beside ours
+	Missing       []string `json:"missing"`         // the steps without which no lead can begin
 	Subscriptions struct {
 		Done     bool          `json:"done"`
 		Accounts []setupModels `json:"accounts"`
@@ -121,6 +123,9 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 	v.Finished, v.Missing = chosen.Finished, []string{}
 	_, v.Tools = s.rt.EnvironmentOf()
 	v.Git.Beside = s.rt.AgentsBeside()
+	if book := s.rt.Rights(); book != nil && book.StartsNothing(who) {
+		v.Waits = rights.ErrNotLetIn.Error()
+	}
 
 	v.Subscriptions.Accounts = []setupModels{}
 	ended := map[string]bool{}

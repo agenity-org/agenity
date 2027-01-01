@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/rights"
 )
 
 // What no agent may read.
@@ -93,10 +95,33 @@ func (r *Runtime) couldReadLocked(spec SpawnSpec) *CouldRead {
 	return no
 }
 
-// couldRead asks it before anything else is done for a start. It counts only in reserve.
+// notLetInLocked is why this agent does not start, here or in another place, whatever anybody says: whoever ordered its work is a stranger,
+// see rights.Strangers.
+func (r *Runtime) notLetInLocked(spec SpawnSpec) error {
+	if book := r.rights.Load(); book != nil && !spec.itself && spec.seat == nil && book.StartsNothing(spec.For) {
+		return rights.ErrNotLetIn
+	}
+	return nil
+}
+
+// startsThere is how the agent called name would start at a place, for the questions that come before that.
+func (r *Runtime) startsThere(name, where string, said Lets) SpawnSpec {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	spec := SpawnSpec{Where: where, Lets: said}
+	if d := r.wantedLocked(name); d != nil {
+		spec.Team, spec.For, spec.itself, spec.seat = d.spec.Team, d.spec.For, d.spec.itself, d.spec.seat
+	}
+	return spec
+}
+
+// couldRead asks both before anything else is done for a start. They count only in reserve.
 func (r *Runtime) couldRead(spec SpawnSpec) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := r.notLetInLocked(spec); err != nil {
+		return err
+	}
 	if no := r.couldReadLocked(spec); no != nil {
 		return no
 	}

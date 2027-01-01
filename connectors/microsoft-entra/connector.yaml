@@ -1,0 +1,24 @@
+version: agenity.org/v1
+kind: connector
+id: microsoft-entra
+name: Microsoft Entra
+about: The accounts that your company has at Microsoft.
+page: https://www.microsoft.com/security/business/identity-access/microsoft-entra-id
+picture: sign.svg
+gives:
+  - kind: sign-in
+    address: "https://login.microsoftonline.com/{tenant}/v2.0"
+    client_id: "{client}"
+    people:
+      push: true
+      id: oid
+      page: https://entra.microsoft.com/#view/Microsoft_AAD_UsersAndTenants/UserManagementMenuBlade
+      hint: In the attribute mapping of the provisioning, give externalId the objectId of the user.
+asks:
+  - id: microsoft-entra
+    name: Your app registration
+    get_key: https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade
+    fields:
+      - {id: tenant, name: Directory (tenant) ID}
+      - {id: client, name: Application (client) ID}
+      - {id: secret, name: Client secret, secret: true}

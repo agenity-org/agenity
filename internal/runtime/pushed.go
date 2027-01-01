@@ -132,13 +132,21 @@ func (r *Runtime) LeadOf(name string) string {
 	return ""
 }
 
-// SomeAreContained says that agents run in containers of their own, here or elsewhere. Others can run beside Agenity.
+// SomeAreContained says that code can come here which must not read what Agenity can: agents run in containers of their own, here or elsewhere,
+// or somebody who is a stranger now has given work in a project (rights.StrangerIn). Others can run beside Agenity.
 func (r *Runtime) SomeAreContained() bool {
 	if !r.sharedHome() {
 		return true
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if book := r.rights.Load(); book != nil {
+		for project := range r.teams {
+			if book.StrangerIn(project) {
+				return true
+			}
+		}
+	}
 	return len(r.far.runs) > 0
 }
 

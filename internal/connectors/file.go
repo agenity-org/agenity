@@ -172,19 +172,6 @@ type PlaceGift struct {
 	GetKey   string   `yaml:"get_key"`
 }
 
-// SignInGift is where people sign in, and who they are.
-type SignInGift struct {
-	ClientID string  `yaml:"client_id"`
-	People   *People `yaml:"people"`
-}
-
-// People is the list of those who can sign in.
-type People struct {
-	Form    string `yaml:"form"`    // scim or list
-	Address string `yaml:"address"` // "": the adapter brings them
-	Account string `yaml:"account"`
-}
-
 // AgentsGift is an agent of somebody else, found by its card.
 type AgentsGift struct{}
 
@@ -445,7 +432,7 @@ func (c *Connector) check() error {
 		if g.Account == "" && len(c.Asks) == 1 {
 			g.Account = c.Asks[0].ID
 		}
-		if s := g.SignIn; s != nil && s.People != nil {
+		if s := g.SignIn; s != nil && s.People != nil && s.People.Form != "" {
 			s.People.Account = cmp.Or(s.People.Account, g.Account)
 		}
 		if seen[g.Kind+" "+g.ID] {
@@ -457,10 +444,8 @@ func (c *Connector) check() error {
 		}
 	}
 	for _, to := range (Item{Connector: *c}).addresses() {
-		if plain := inBraces.ReplaceAllString(to.address, "x"); plain != "x" {
-			if err := address(plain); err != nil {
-				return err
-			}
+		if err := addressWith(to.address); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -546,14 +531,19 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 			return fmt.Errorf("address: {%s} is no field of asks, or a secret one", in[1])
 		}
 	}
-	if plain := inBraces.ReplaceAllString(g.Address, "x"); g.Address != "" && plain != "x" && address(plain) != nil {
-		return address(plain)
+	if g.Address != "" {
+		if err := addressWith(g.Address); err != nil {
+			return err
+		}
 	}
 	if g.By != "" && g.Address != "" && !c.reaches(HostOf(g.Address), nil) && !inBraces.MatchString(g.Address) {
 		return fmt.Errorf("the host of %s is not in reaches", g.Address)
 	}
 	if g.By == "" && g.Address == "" && needsAddress(g) {
 		return errors.New("an address is missing. Or let a person give it: address: \"{address}\", and a field with that id")
+	}
+	if g.SignIn != nil {
+		return c.checkSignIn(g.SignIn, fields)
 	}
 	_, err := c.entry(*g, nil)
 	return err
@@ -630,6 +620,18 @@ func asHost(typed string) (string, error) {
 		return host, nil
 	}
 	return net.JoinHostPort(host, port), nil
+}
+
+// addressWith is the same for one in which a person fills in something. What stands at its beginning has the https:// in it.
+func addressWith(fields string) error {
+	if fields == "" {
+		return nil
+	}
+	plain := fields
+	if at := inBraces.FindStringIndex(plain); at != nil && at[0] == 0 {
+		plain = "https://x" + plain[at[1]:]
+	}
+	return address(inBraces.ReplaceAllString(plain, "x"))
 }
 
 // HostOf is the host of an address, as Reaches names it.

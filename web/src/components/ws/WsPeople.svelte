@@ -1,11 +1,12 @@
 <!--
   WsPeople: what is a person's own here: their name, the link for another device of theirs, and where they are signed in (docs/adr/0029). Who else uses
-  this Agenity stands in users/. Where a company signs people in, there are no links.
+  this Agenity stands in users/. Where a company signs people in, there are no links; nor for whoever signs in with a connected service (0084).
 -->
 <script>
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import { linkFor, loadPeople, people } from '../../lib/people.svelte.js';
+  import { goesThere } from '../../lib/service.js';
   import Button from '../../parts/Button.svelte';
   import Field from '../../parts/Field.svelte';
   import Row from '../../parts/Row.svelte';
@@ -13,7 +14,7 @@
   import LinkBox from '../users/LinkBox.svelte';
   import { w } from '../../words/index.js';
 
-  const p = w.people;
+  const p = w.people, s = w.signin;
   let error = $state('');
   let busy = $state(false);
   let link = $state.raw(null); // { id, link, onlyHere, until, mine } while it is on the screen; nobody can read it again later
@@ -49,6 +50,7 @@
   });
   const takeBack = () => set(async () => { await ask(`/people/links/${encodeURIComponent(link.id)}`, 'DELETE'); link = null; });
   const rename = () => set(async () => { await ask('/people/me', 'PATCH', { name }); saved = true; });
+  const joins = () => set(() => goesThere('join'));
   const signOutThere = (b) => set(() => ask(`/people/browsers/${encodeURIComponent(b.id)}`, 'DELETE'));
 
   onMount(() => {
@@ -63,12 +65,18 @@
 
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 
-{#if me && !company}
+{#if me && !company && !me.there}
   <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
     <Field label={p.yourName}><input type="text" maxlength="80" autocomplete="name" bind:value={name} oninput={() => (saved = false)} /></Field>
     <Button type="submit" disabled={busy || !name.trim() || name.trim() === (me.name ?? '')}>{p.save}</Button>
     {#if saved}<span class="soft" role="status">{p.saved}</span>{/if}
   </form>
+{/if}
+
+{#if me && all.service}
+  <h3>{s.mine}</h3>
+  {#if me.there}<p class="soft">{s.isMine(all.service)}</p>
+  {:else}<p class="soft">{s.joinsWhy(all.service)}</p><div class="acts"><Button disabled={busy} onclick={joins}>{s.with(all.service)}</Button></div>{/if}
 {/if}
 
 {#if browsers.length}
@@ -82,7 +90,7 @@
 {/if}
 
 {#if link}<div class="link"><LinkBox {link} {busy} onback={takeBack} onclose={() => (link = null)} /></div>
-{:else if me && !company}<div class="acts"><Button disabled={busy} onclick={makeLink}>{p.anotherDevice}</Button></div>{/if}
+{:else if me && !company && !me.there}<div class="acts"><Button disabled={busy} onclick={makeLink}>{p.anotherDevice}</Button></div>{/if}
 
 <style>
   h3 { margin: var(--s5) 0 var(--s1); font-size: 1.0625rem; }

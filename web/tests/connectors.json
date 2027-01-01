@@ -373,6 +373,57 @@
    ]
   },
   {
+   "about": "People sign in with their Google account, also that of a company.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "Ends with .apps.googleusercontent.com",
+       "id": "client",
+       "name": "Client ID"
+      },
+      {
+       "id": "secret",
+       "name": "Client secret",
+       "secret": true
+      }
+     ],
+     "get_key": "https://console.cloud.google.com/auth/clients",
+     "id": "google-sign-in",
+     "name": "Your OAuth client",
+     "signs_in": true,
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "People sign in there for a program that you register there. You type its Client ID.",
+    "It sends people to the sign-in with these words: access_type=offline, prompt=consent.",
+    "Anybody in the world can have an account there."
+   ],
+   "gives": [
+    {
+     "ask": "google-sign-in",
+     "fixed": true,
+     "form": "openid-connect",
+     "id": "google-sign-in",
+     "kind": "sign-in",
+     "name": "Google",
+     "on": true,
+     "signs": true,
+     "world": true
+    }
+   ],
+   "id": "google-sign-in",
+   "name": "Google sign-in",
+   "origin": "built-in",
+   "page": "https://developers.google.com/identity",
+   "sign": true,
+   "talks": [
+    "accounts.google.com"
+   ]
+  },
+  {
    "about": "Open models that answer very fast and cost per use.",
    "accounts": [],
    "asks": [
@@ -530,6 +581,71 @@
    ]
   },
   {
+   "about": "The sign-in service of your own realm.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "https://sign-in.example.com",
+       "id": "address",
+       "name": "Address of Keycloak"
+      },
+      {
+       "id": "realm",
+       "name": "Realm"
+      },
+      {
+       "id": "client",
+       "name": "Client ID"
+      },
+      {
+       "hint": "Only when client authentication is on",
+       "id": "secret",
+       "name": "Client secret",
+       "optional": true,
+       "secret": true
+      },
+      {
+       "hint": "Keycloak",
+       "id": "name",
+       "name": "What people read on the button",
+       "optional": true
+      }
+     ],
+     "get_key": "https://www.keycloak.org/docs/latest/server_admin/#_oidc_clients",
+     "id": "keycloak-sign-in",
+     "name": "Your realm",
+     "signs_in": true,
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "People sign in there for a program that you register there. You type its Client ID.",
+    "To add users it sends you to ."
+   ],
+   "gives": [
+    {
+     "ask": "keycloak-sign-in",
+     "fixed": true,
+     "form": "openid-connect",
+     "id": "keycloak-sign-in",
+     "kind": "sign-in",
+     "name": "Keycloak",
+     "on": true,
+     "signs": true
+    }
+   ],
+   "id": "keycloak-sign-in",
+   "name": "Keycloak",
+   "origin": "built-in",
+   "page": "https://www.keycloak.org",
+   "sign": true,
+   "talks": [
+    "{address}"
+   ]
+  },
+  {
    "about": "A coding subscription with a key.",
    "accounts": [],
    "asks": [
@@ -568,6 +684,115 @@
    "sign": true,
    "talks": [
     "api.kimi.ai"
+   ]
+  },
+  {
+   "about": "The accounts that your company has at Microsoft.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "id": "tenant",
+       "name": "Directory (tenant) ID"
+      },
+      {
+       "id": "client",
+       "name": "Application (client) ID"
+      },
+      {
+       "id": "secret",
+       "name": "Client secret",
+       "secret": true
+      }
+     ],
+     "get_key": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+     "id": "microsoft-entra",
+     "name": "Your app registration",
+     "signs_in": true,
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "People sign in there for a program that you register there. You type its Application (client) ID.",
+    "It can send who can come in here, when you give it a key for that.",
+    "It is the same user here when it says the same oid of them.",
+    "To add users it sends you to entra.microsoft.com.",
+    "It tells you, when you let it send its users: In the attribute mapping of the provisioning, give externalId the objectId of the user."
+   ],
+   "gives": [
+    {
+     "ask": "microsoft-entra",
+     "fixed": true,
+     "form": "openid-connect",
+     "id": "microsoft-entra",
+     "kind": "sign-in",
+     "name": "Microsoft Entra",
+     "on": true,
+     "signs": true
+    }
+   ],
+   "id": "microsoft-entra",
+   "name": "Microsoft Entra",
+   "origin": "built-in",
+   "page": "https://www.microsoft.com/security/business/identity-access/microsoft-entra-id",
+   "sign": true,
+   "talks": [
+    "login.microsoftonline.com"
+   ]
+  },
+  {
+   "about": "The accounts that your company has at Okta.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "example.okta.com",
+       "id": "domain",
+       "name": "Okta domain"
+      },
+      {
+       "id": "client",
+       "name": "Client ID"
+      },
+      {
+       "id": "secret",
+       "name": "Client secret",
+       "secret": true
+      }
+     ],
+     "get_key": "https://developer.okta.com/docs/guides/sign-into-web-app-redirect/",
+     "id": "okta",
+     "name": "Your app integration",
+     "signs_in": true,
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "People sign in there for a program that you register there. You type its Client ID.",
+    "The sign-in asks for these rights too: groups.",
+    "It can send who can come in here, when you give it a key for that."
+   ],
+   "gives": [
+    {
+     "ask": "okta",
+     "fixed": true,
+     "form": "openid-connect",
+     "id": "okta",
+     "kind": "sign-in",
+     "name": "Okta",
+     "on": true,
+     "signs": true
+    }
+   ],
+   "id": "okta",
+   "name": "Okta",
+   "origin": "built-in",
+   "page": "https://www.okta.com",
+   "sign": true,
+   "talks": [
+    "{domain}"
    ]
   },
   {
@@ -626,6 +851,66 @@
    ]
   },
   {
+   "about": "Any sign-in service that speaks OpenID Connect, such as the one of your company.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "Our company",
+       "id": "name",
+       "name": "What people read on the button"
+      },
+      {
+       "hint": "https://sign-in.example.com",
+       "id": "address",
+       "name": "Address of the service"
+      },
+      {
+       "hint": "As the service calls Agenity",
+       "id": "client",
+       "name": "Client ID"
+      },
+      {
+       "hint": "Only when the service has given one",
+       "id": "secret",
+       "name": "Client secret",
+       "optional": true,
+       "secret": true
+      }
+     ],
+     "id": "any-openid-connect",
+     "name": "Your sign-in service",
+     "signs_in": true,
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "People sign in there for a program that you register there. You type its Client ID.",
+    "It can send who can come in here, when you give it a key for that."
+   ],
+   "gives": [
+    {
+     "ask": "any-openid-connect",
+     "fixed": true,
+     "form": "openid-connect",
+     "id": "any-openid-connect",
+     "kind": "sign-in",
+     "name": "OpenID Connect",
+     "on": true,
+     "signs": true
+    }
+   ],
+   "id": "any-openid-connect",
+   "name": "OpenID Connect",
+   "origin": "built-in",
+   "page": "https://openid.net/developers/how-connect-works/",
+   "sign": true,
+   "talks": [
+    "{address}"
+   ]
+  },
+  {
    "about": "A cloud of your own. It brings the sign-in, the models and the Git server of an installation there.",
    "accounts": [],
    "asks": [
@@ -635,22 +920,38 @@
        "hint": "https://sign-in.example.com/realms/ours",
        "id": "sign_in",
        "name": "Address of its sign-in"
+      },
+      {
+       "id": "client",
+       "name": "Client ID"
+      },
+      {
+       "hint": "Only when the service has given one",
+       "id": "secret",
+       "name": "Client secret",
+       "optional": true,
+       "secret": true
       }
      ],
      "id": "openova",
      "name": "Your organization at OpenOva",
+     "signs_in": true,
      "with": "fields"
     }
    ],
-   "does": [],
+   "does": [
+    "People sign in there for a program that you register there. You type its Client ID."
+   ],
    "gives": [
     {
      "ask": "openova",
+     "fixed": true,
      "form": "openid-connect",
      "id": "openova",
      "kind": "sign-in",
      "name": "OpenOva",
-     "on": true
+     "on": true,
+     "signs": true
     }
    ],
    "id": "openova",

@@ -62,7 +62,7 @@ func (s *Shelf) voiceOf(it Item, g Gift) (speech.Service, error) {
 }
 
 func (s *Shelf) signInOf(it Item, g Gift) (is signIn, err error) {
-	if is.service, err = s.called(it, g); err != nil || g.SignIn.People == nil {
+	if is.service, err = s.called(it, g); err != nil || g.SignIn.People == nil || g.SignIn.People.Form == "" {
 		return is, err
 	}
 	p := g.SignIn.People
@@ -336,6 +336,9 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 			return "", untried(a.Name + ": " + secretName(a) + " is missing.")
 		}
 	}
+	if errors.Is(err, errUnset) && g.LetsIn() {
+		return "", untried("Somebody signs in with it once before it counts.")
+	}
 	if errors.Is(err, errUnset) {
 		return "", untried("An address is missing.")
 	}
@@ -414,7 +417,7 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 			}
 			says += fmt.Sprintf(" It knows %s.", count(len(all), "person", "people"))
 		}
-		return says + " Who signs in here is set when Agenity starts, so this changes nothing yet.", nil
+		return says, nil
 	case Events:
 		return "It took a call that was signed.", events{at}.Hear(ctx, Event{ID: "try", Kind: "connector_tried", At: time.Now(), Says: "Agenity tries whether this address hears it."})
 	}

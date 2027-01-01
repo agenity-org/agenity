@@ -22,9 +22,9 @@ func (d *DB) Access(ctx context.Context) (all persistence.Access, err error) {
 			all.Roles = append(all.Roles, one)
 			return err
 		}},
-		{`SELECT id, name, source, made_by, since FROM access_groups ORDER BY since, id`, func(rows *sql.Rows) error {
+		{`SELECT id, name, source, issuer, sent_as, made_by, since FROM access_groups ORDER BY since, id`, func(rows *sql.Rows) error {
 			var one persistence.AccessGroup
-			err := rows.Scan(&one.ID, &one.Name, &one.Source, &one.By, &one.Since)
+			err := rows.Scan(&one.ID, &one.Name, &one.Source, &one.Issuer, &one.Sent, &one.By, &one.Since)
 			one.Since = one.Since.UTC()
 			all.Groups = append(all.Groups, one)
 			return err
@@ -121,8 +121,8 @@ func putAccess(ctx context.Context, tx *sql.Tx, is persistence.AccessChange) err
 		}
 	}
 	for _, one := range now.Groups {
-		if err := do(`INSERT INTO access_groups (id, name, source, made_by, since) VALUES ($1, $2, $3, $4, $5)
-				ON CONFLICT (id) DO UPDATE SET name = excluded.name`, one.ID, one.Name, one.Source, one.By, one.Since.UTC()); err != nil {
+		if err := do(`INSERT INTO access_groups (id, name, source, issuer, sent_as, made_by, since) VALUES ($1, $2, $3, $4, $5, $6, $7)
+				ON CONFLICT (id) DO UPDATE SET name = excluded.name, sent_as = excluded.sent_as`, one.ID, one.Name, one.Source, one.Issuer, one.Sent, one.By, one.Since.UTC()); err != nil {
 			return err
 		}
 	}

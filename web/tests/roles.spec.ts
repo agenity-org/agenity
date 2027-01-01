@@ -174,6 +174,22 @@ test('who may not change a role reads it, and the keys alone open and close one'
   await expect(row(page, 'QA Engineer').getByRole('link')).toBeFocused();
 });
 
+for (const [width, height] of [[1360, 900], [390, 844]] as const) test(`a long name does not lie over what stands under it, ${width} wide`, async ({ page }) => {
+  api.of.roles.own = [{ id: 'user-1', own: true, name: 'Somebody who tries each page as a user would do it', what: 'The pages', text: 'Try it.', model: 'size', skills: [] }];
+  await open(page, '#/rules/roles', { width, height });
+  const long = row(page, 'Somebody who tries');
+  const words = (at: string) => long.locator(at).first().evaluate((el) => {
+    const of = document.createRange();
+    of.selectNodeContents(el);
+    const b = of.getBoundingClientRect();
+    return { top: b.top, bottom: b.bottom, lines: new Set([...of.getClientRects()].map((r) => Math.round(r.top))).size };
+  });
+  if (width > 720) await long.getByRole('link').click(); // the sheet takes a part of the width
+  const name = await words('th a'), under = await words('th small');
+  expect(name.lines, 'it takes two lines').toBeGreaterThan(1);
+  expect(under.top).toBeGreaterThanOrEqual(name.bottom - 2);
+});
+
 for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const theme of ['light', 'dark']) test(`it fits and can be read, ${width} wide, ${theme}`, async ({ page }, info) => {
   api.of.roles.set = { '': { 'qa-engineer/what': { is: 'Tries each page as a user would', was: 'x' }, 'qa-engineer/skills/release': { is: 'yes', was: 'no' }, 'qa-engineer/model': { is: 'claude-code claude-opus-5-6', was: 'size' } } };
   api.of.roles.gone = { architect: 'tech-lead' };

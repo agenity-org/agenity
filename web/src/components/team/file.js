@@ -5,7 +5,7 @@ import { w } from '../../words/index.js';
 export async function fileOf(path) {
   const r = await fetch(`/api/v1${path}`).catch(() => null);
   const blob = r?.ok ? await r.blob().catch(() => null) : null;
-  return blob ? { blob, cut: r.headers.get('X-Agenity-Cut') === 'true' } : { trouble: (await r?.json().catch(() => null))?.error ?? w.setup.noAnswer ?? w.frame.noAnswer };
+  return blob ? { blob, cut: r.headers.get('X-Agenity-Cut') === 'true' } : { trouble: (await r?.json().catch(() => null))?.error ?? w.frame.noAnswer };
 }
 /** Gives it to the person under this name. */
 export function give(blob, name) {

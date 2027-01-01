@@ -39,7 +39,7 @@ export default {
   /** What is no connector: a part of Agenity, or a thing that the installation brings. */
   included: {
     models: 'Models that are included', voice: 'Voices that are included', place: 'Places that are included', code: 'Git servers that are included',
-    documents: 'Files of a project', tools: 'Programs of this installation',
+    documents: 'Files of a project', tools: 'Programs of this installation', 'sign-in': 'Set by your installation',
   },
   filesWhy: 'Pages, folders and mail that belong to it',
   keys: 'Keys for programs',
@@ -81,7 +81,7 @@ export default {
   perUse: 'Models that cost per use',
   on: 'On', offs: 'Off',
   needs: 'needs an account',
-  waits: { tools: 'Agenity can try it. Your agents do not get it yet.', documents: 'Agenity can try it. Your agents do not read there yet.', events: 'Agenity can try it. It does not send anything there yet.', 'sign-in': 'Agenity can try it. Who signs in here is still set by the installation.' },
+  waits: { tools: 'Agenity can try it. Your agents do not get it yet.', documents: 'Agenity can try it. Your agents do not read there yet.', events: 'Agenity can try it. It does not send anything there yet.', 'sign-in': 'Agenity can try it. Its file does not say how somebody signs in there, so nobody signs in here with it.' },
   try: 'Try it',
   tries: 'Trying …',
   found: 'What the try has shown',

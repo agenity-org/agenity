@@ -106,6 +106,19 @@ test('one project alone says what waits in it, and its name says how much', asyn
   await expect(strip(page).getByRole('listitem')).toHaveText([/Send the invitation/]);
 });
 
+test('nothing waits in the project that is chosen: the Inbox says where something does, and one tap shows it', async ({ page }) => {
+  day();
+  its().list = its().list.filter((i: any) => i.project !== 'reader');
+  await open(page);
+  await (await opensFilter(page)).getByRole('link', { name: /reader/i }).click();
+  await place(page, 'Inbox').click();
+  const none = page.getByTestId('inbox').locator('.empty');
+  await expect(none.getByRole('heading')).toHaveText('Nothing waits for you in reader');
+  await expect(none).toContainText('8 things wait in other projects.');
+  await none.getByRole('link', { name: 'Show all projects' }).click();
+  await expect(page.getByTestId('inbox').getByText('Take a picture of the parcel')).toBeVisible();
+});
+
 test('nothing waits: no strip and no number, and the bell says so', async ({ page }) => {
   await open(page);
   await expect(page.getByTestId('numbers')).toBeVisible();

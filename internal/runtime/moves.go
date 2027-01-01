@@ -160,6 +160,9 @@ func (r *Runtime) noRoomHere(name string) string {
 	if d == nil {
 		return ""
 	}
+	if err := r.notLetInLocked(SpawnSpec{For: d.spec.For}); err != nil {
+		return err.Error()
+	}
 	if no := r.couldReadLocked(SpawnSpec{Lets: LetsRead}); no != nil { // what a person can allow they read when they choose it
 		return no.ForPerson()
 	}
@@ -278,7 +281,7 @@ func (r *Runtime) MoveTo(name, place string, said ...Lets) error {
 		return SetupRefusal("This agent cannot run there.")
 	} else if !all[i].Now && all[i].Why != "" {
 		return SetupRefusal("It cannot move now. " + all[i].Why)
-	} else if err := r.couldRead(SpawnSpec{Where: place, Lets: lets(said)}); err != nil && !all[i].Now {
+	} else if err := r.couldRead(r.startsThere(name, place, lets(said))); err != nil && !all[i].Now {
 		return err
 	}
 	defer r.wakeShifts()
@@ -1760,8 +1763,8 @@ func (r *Runtime) roomsFor(d *desired, all []room) []room {
 
 // handsOverLocked is the beginning of a hand-over because of the subscription. An agent in the cluster
 // comes back into this installation first when nobody is signed in there to one that has room: there it
-// would stand still, and here it goes on. It is nil when the next one would start here and could read what no agent may: then
-// it waits for its own subscription.
+// would stand still, and here it goes on. It is nil when the next one would start here and could read what no agent may, and when
+// nobody has let in whoever ordered its work: then it waits for its own subscription.
 func (r *Runtime) handsOverLocked(d *desired, all []room, lead bool) *shift {
 	from, by := d.spec.ClaudeAccount, d.spec.order()
 	goes, where := &shift{}, d.spec.Where
@@ -1769,7 +1772,7 @@ func (r *Runtime) handsOverLocked(d *desired, all []room, lead bool) *shift {
 		where = here
 		goes.To = &wanted{Onto: d.runsOnto(), Where: here, ByItself: true}
 	}
-	if r.couldReadLocked(SpawnSpec{Where: where}) != nil {
+	if r.couldReadLocked(SpawnSpec{Where: where}) != nil || r.notLetInLocked(SpawnSpec{For: d.spec.For}) != nil {
 		return nil
 	}
 	return goes

@@ -39,7 +39,15 @@
   People sign in there for the registered program made-up-client.
 * It is there for sign in: Lake door.
   People sign in there for the registered program made-up-door.
+  The sign-in asks for these rights too: groups.
+  It sends people to the sign-in with these words: access_type=offline, prompt=consent.
+  Anybody in the world can have an account there.
+  It can send who can come in here, when you give it a key for that.
   It brings the list of the people who can come in here.
+  Users that are made or removed here can be made or switched off there.
+  It is the same user here when it says the same lake_id of them.
+  To add users it sends you to admin.lake.example.
+  It tells you, when you let it send its users: Send the lake_id too.
 * It is there for events: Lake ears.
   It hears what happens here: step.done.
 * It asks for an account: Lake account.

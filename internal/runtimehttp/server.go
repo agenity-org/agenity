@@ -65,6 +65,7 @@ import (
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/signin"
 	"github.com/agenity-org/agenity/internal/sources"
 	"github.com/agenity-org/agenity/internal/steps"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -151,7 +152,11 @@ type Server struct {
 	StepWork    StepWork
 	MountedKeys func() []string
 	// Company checks the sign-in of a company, nil without one. Then AuthToken is empty.
-	Company  *auth.OIDCProvider
+	Company *auth.OIDCProvider
+	// SignIn is the sign-in service that the first person has connected, where no gate is set. TokenAt is the file with their own
+	// sign-in token, which goes on working beside it.
+	SignIn   *signin.Keeper
+	TokenAt  string
 	notTaken notTaken
 	// PhoneLasts is how long a phone counts after the last sign-in of its person with the company, 0 for what the limits say.
 	PhoneLasts time.Duration
@@ -405,6 +410,7 @@ func (s *Server) routes() *routes {
 	s.projectRoutes(mux)
 	s.phoneRoutes(mux)
 	s.peopleRoutes(mux)
+	s.signInRoutes(mux)
 	s.projectPeopleRoutes(mux)
 	s.accessRoutes(mux)
 
@@ -1593,7 +1599,7 @@ func (s *Server) sessionsRoot(w http.ResponseWriter, r *http.Request) {
 			notForYou(w)
 			return
 		}
-		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) || errors.As(err, new(*runtime.CouldRead)) || errors.As(err, new(*runtime.ProjectPaused)) || errors.Is(err, rights.ErrTaken) || errors.Is(err, runtime.ErrNoProject) {
+		if errors.Is(err, runtime.ErrBusy) || runtime.NeedsClaudeAccount(err) || errors.As(err, new(*runtime.NoMemory)) || errors.As(err, new(*runtime.CouldRead)) || errors.As(err, new(*runtime.ProjectPaused)) || errors.Is(err, rights.ErrTaken) || errors.Is(err, runtime.ErrNoProject) || errors.Is(err, rights.ErrNotLetIn) {
 			refuse(w, err, req.Anyway)
 			return
 		}
@@ -1673,7 +1679,7 @@ func busyOr400(err error) int {
 	case errors.Is(err, runtime.ErrBusy), runtime.NeedsClaudeAccount(err), errors.As(err, new(*runtime.NoMemory)), errors.As(err, new(*runtime.ProjectPaused)), errors.As(err, new(*runtime.NotKept)), errors.As(err, new(*runtime.CouldRead)),
 		errors.Is(err, rights.ErrTaken), errors.Is(err, rights.ErrLast), errors.Is(err, rights.ErrIn), errors.Is(err, runtime.ErrChangesOver), errors.Is(err, runtime.ErrNothingOfTheirs):
 		return http.StatusConflict
-	case errors.Is(err, rights.ErrNotIn), errors.Is(err, rights.ErrNoLook):
+	case errors.Is(err, rights.ErrNotIn), errors.Is(err, rights.ErrNoLook), errors.Is(err, rights.ErrNotLetIn):
 		return http.StatusForbidden
 	case errors.Is(err, runtime.ErrNotSaved), errors.Is(err, rights.ErrNotKept):
 		return http.StatusInternalServerError
@@ -3252,7 +3258,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		all := []owned{}
 		for _, c := range s.Vault.List() {
-			if c.Provider != "claude-oauth" && c.Provider != sources.TokenKind { // that one stands in the Library
+			if c.Provider != "claude-oauth" && c.Provider != sources.TokenKind && c.Provider != vault.SignInKey { // the second stands in the Library
 				name := s.notMe(r.Context(), s.ownerOf(people.Subscription, c.ID))
 				all = append(all, owned{c, name, name != "" && s.mayRemove(r.Context(), c.ID)})
 			}
@@ -3276,6 +3282,10 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Provider == sources.TokenKind || s.isOfSource(body.ID) {
 			http.Error(w, "This is connected in the Library", http.StatusBadRequest)
+			return
+		}
+		if body.Provider == vault.SignInKey || s.Vault.IsSignInKey(body.ID) {
+			http.Error(w, "This is connected under Connectors", http.StatusBadRequest)
 			return
 		}
 		if runtime.SignsIn(body.Provider) {
@@ -3328,7 +3338,7 @@ func (s *Server) vaultByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "id required", http.StatusBadRequest)
 		return
 	}
-	if s.isOfSource(id) {
+	if s.isOfSource(id) || s.Vault.IsSignInKey(id) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}

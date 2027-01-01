@@ -157,6 +157,14 @@ var namesNone = map[string]string{
 	"POST /api/v1/people/sign-out":        "who asks",
 	"POST /api/v1/people/links":           "who is here",
 	"DELETE /api/v1/people/links/{id}":    "who is here",
+	"GET " + signInAt + "/about":          "how people sign in here",
+	"POST " + signInAt + "/join":          "who asks",
+	"POST " + signInAt + "/try":           "how people sign in here",
+	"POST " + signInAt + "/use":           "how people sign in here",
+	"PUT " + signInAt:                     "how people sign in here",
+	"DELETE " + signInAt:                  "how people sign in here",
+	"POST " + signInAt + "/push":          "how people sign in here",
+	"DELETE " + signInAt + "/push":        "how people sign in here",
 	"GET /api/v1/itself":                  "how Agenity speaks with who asks",
 	"PUT /api/v1/itself":                  "how Agenity speaks with who asks",
 	"GET /api/v1/me":                      "what who asks wants at the top of the page: their own words, also about a project that there is not",
@@ -189,7 +197,7 @@ var namesNone = map[string]string{
 	"POST /api/v1/speech/begin":           "it is made ready",
 	"GET /api/v1/speech/files/{sum}":      "a voice, by its sum",
 	"GET /api/v1/voice":                   "the voice that who asks has chosen",
-	"PUT /api/v1/voice":                   "the voice that who asks has chosen",
+	"PUT /api/v1/voice":                   "the voice for everybody here: whoever is let in chooses it (docs/adr/0029, 6)",
 	"POST /api/v1/voice/connect":          "who asks speaks with Agenity, see seesAgent for what that tells them",
 	"/api/v1/vault":                       "the keys of who asks",
 	"/api/v1/vault/":                      "a key of who asks",
@@ -1127,6 +1135,29 @@ func noSuch(name string) *no {
 	return &no{http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is nothing with the name %q in a project that you are in.", name)}}
 }
 
+// strangersMay are the calls with which a stranger writes something all the same while they only read here (internal/rights/let_in.go): what
+// they have read, where they are, their own way to sign in. No other sees any of it, and no agent. Every other call that changes something is
+// refused in front of its route, whatever the route asks for itself, so a new one is closed to them until it stands here. What takes something
+// away is asked as it is for everybody: their own things they can always take with them.
+var strangersMay = map[string]bool{
+	"PUT /api/v1/me":                 true,
+	"PUT /api/v1/phone":              true,
+	"POST /api/v1/here":              true,
+	"POST /api/v1/home/visit":        true,
+	"POST /api/v1/chats/{name}/read": true,
+	"POST /api/v1/inbox/{id}/read":   true,
+	"POST /api/v1/inbox/{id}/later":  true,
+	"POST /api/v1/people/sign-out":   true,
+}
+
+// onlyReads says why a stranger may not call this, or nil.
+func (s *Server) onlyReads(route string, c *aCall) *no {
+	if c.reads() || c.Method == http.MethodDelete || strangersMay[route] || s.rt == nil || !s.startsNothing(c.Context()) {
+		return nil
+	}
+	return &no{http.StatusForbidden, map[string]any{"error": rights.ErrNotLetIn.Error()}}
+}
+
 // inProject lets a route answer when whoever asks has the right that it needs, and ends what is still open when they lose it: a
 // stream, a terminal.
 func (s *Server) inProject(route string, do http.Handler) http.Handler {
@@ -1134,11 +1165,15 @@ func (s *Server) inProject(route string, do http.Handler) http.Handler {
 		return do
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := &aCall{Request: r, s: s}
+		if why := s.onlyReads(route, c); why != nil {
+			why.write(w)
+			return
+		}
 		if _, none := namesNone[route]; none || s.rt == nil {
 			do.ServeHTTP(w, r)
 			return
 		}
-		c := &aCall{Request: r, s: s}
 		var all []aim
 		if reads := inWhich[route]; reads != nil {
 			all = reads(c)
@@ -1196,8 +1231,21 @@ func (s *Server) isOver(ctx context.Context, one aim) bool {
 	return false
 }
 
-// may says why whoever asks does not get this, or nil.
+// may says why whoever asks does not get this, or nil. A stranger who only reads here hears that, and who can change it.
 func (s *Server) may(ctx context.Context, one aim) *no {
+	why := s.mayNot(ctx, one)
+	if why != nil && why.status == http.StatusForbidden && one.what != here && one.needs&^rights.Reading != 0 && s.startsNothing(ctx) {
+		return &no{http.StatusForbidden, map[string]any{"error": rights.ErrNotLetIn.Error()}}
+	}
+	return why
+}
+
+func (s *Server) startsNothing(ctx context.Context) bool {
+	book := s.rt.Rights()
+	return book != nil && book.StartsNothing(s.who(ctx))
+}
+
+func (s *Server) mayNot(ctx context.Context, one aim) *no {
 	first := s.who(ctx) == ""
 	switch one.what {
 	case eachOwn:
@@ -1244,6 +1292,9 @@ func (s *Server) mayBegin(ctx context.Context, one aim) *no {
 	book, who := s.rt.Rights(), s.who(ctx)
 	if book == nil {
 		return nil
+	}
+	if one.what == begins && book.StartsNothing(who) {
+		return &no{http.StatusForbidden, map[string]any{"error": rights.ErrNotLetIn.Error()}}
 	}
 	exists := s.rt.Exists(one.name)
 	switch {

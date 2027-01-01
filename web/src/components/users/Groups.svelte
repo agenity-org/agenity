@@ -31,7 +31,7 @@
   const one = $derived(all.groups.find((group) => group.id === id)), at = $derived(`${AT}/${encodeURIComponent(id)}`), own = $derived(one?.source === 'here');
   const shown = $derived(all.groups.filter((group) => group.name.toLowerCase().includes(word.trim().toLowerCase())));
   const person = (who) => people().people.find((p) => p.id === who), users = $derived(people().people.filter((p) => !p.out));
-  const from = (group) => (group.source === 'here' ? t.here : t.signIn), roles = (group) => rolesIn(all, givenTo(all, 'group', group.id));
+  const from = (group) => (group.source === 'here' ? t.here : group.away ? t.signInAway : t.signIn), roles = (group) => rolesIn(all, givenTo(all, 'group', group.id));
   const members = $derived(one?.members ?? []), others = $derived(users.filter((p) => !members.some((m) => m.person === p.id) && !p.me));
 
   let name = $state(''), chosen = $state([]), written = $state({}), leaves = $state(false), adds = $state();
@@ -63,7 +63,7 @@
 <Side open={!!one} title={one?.name} kicker={one && from(one)} onclose={() => go(to('users', 'groups'))}>
   {#if one}
     <div class="group" data-testid="group">
-      {#if !own}<p class="note">{t.signInWhy}</p>{/if}
+      {#if !own}<p class="note">{one.away ? t.signInAwayWhy : t.signInWhy}</p>{/if}
       {#if own && changes}
         <form onsubmit={rename}><Field label={t.name}><input value={title} maxlength="60" autocomplete="off" oninput={(e) => { written[id] = e.currentTarget.value; }} /></Field>{#if title.trim() !== one.name}<Button full {busy} disabled={!title.trim()} type="submit" onclick={rename}>{t.save}</Button>{/if}</form>
       {/if}

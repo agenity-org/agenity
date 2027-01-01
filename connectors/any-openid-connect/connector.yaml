@@ -1,0 +1,20 @@
+version: agenity.org/v1
+kind: connector
+id: any-openid-connect
+name: OpenID Connect
+about: Any sign-in service that speaks OpenID Connect, such as the one of your company.
+page: https://openid.net/developers/how-connect-works/
+picture: sign.svg
+gives:
+  - kind: sign-in
+    address: "{address}"
+    client_id: "{client}"
+    people: {push: true}
+asks:
+  - id: any-openid-connect
+    name: Your sign-in service
+    fields:
+      - {id: name, name: What people read on the button, hint: Our company}
+      - {id: address, name: Address of the service, hint: "https://sign-in.example.com"}
+      - {id: client, name: Client ID, hint: As the service calls Agenity}
+      - {id: secret, name: Client secret, hint: Only when the service has given one, secret: true, optional: true}

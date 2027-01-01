@@ -46,6 +46,9 @@ func (r *Runtime) worksInLocked(project, person string) error {
 		return nil
 	case r.teams[project] != nil || len(r.agentsInLocked(project)) > 0:
 		if book != nil && !book.Of(project, person).Has(rights.OrderWork) {
+			if book.StartsNothing(person) {
+				return rights.ErrNotLetIn
+			}
 			return rights.ErrTaken
 		} else if t := r.teams[project]; t != nil && t.Paused != nil {
 			return &ProjectPaused{project}

@@ -1,9 +1,10 @@
 <!--
-  Field: at the bottom of every page one can say what one wants (docs/adr/0064). At its beginning stands with whom one speaks: Agenity itself, or
-  one of the agents. What one sends opens the conversation beside the page, and the page stays; on a phone it leads into the conversation. What was
-  begun here goes on there: both keep the same words.
+  Field: at the bottom of Home, Agents, Board and Library one can say what one wants (docs/adr/0064). At its beginning stands with whom one speaks:
+  Agenity itself, or one of the agents. What one sends opens the conversation beside the page, and the page stays; on a phone it leads into the
+  conversation. What was begun here goes on there: both keep the same words.
 
-  A conversation and the Inbox have fields of their own, and the terminals of Side by side need the height, so it does not stand there.
+  On the pages where one sets something up it would only take room, a conversation and the Inbox have fields of their own, and the terminals of Side
+  by side need the height, so it does not stand there.
 -->
 <script module>
   import { PLACES } from '../lib/address.js';
@@ -11,10 +12,11 @@
   import { size } from '../lib/size.svelte.js';
   import { nowTalking } from '../lib/chats.svelte.js';
   import { beside } from './leads.svelte.js';
+  const WHERE = ['home', 'agents', 'board', 'library']; // by the names of the menu
   /** In Agents the conversation and the Team room have their own. A terminal on a phone has the keyboard and all of the height. */
   const ofAgents = () => ['chat', 'room'].includes(here.tab) || (!size.rail && here.tab === 'terminal' && !!here.under.part);
   /** Whether the page where one is has it. */
-  export const hasField = () => !beside() && !!nowTalking() && PLACES[here.under.place].bar !== 'inbox' && here.under.place !== 'watch' && !(here.under.place === 'agents' && ofAgents());
+  export const hasField = () => !beside() && !!nowTalking() && WHERE.includes(PLACES[here.under.place].bar) && here.under.place !== 'watch' && !(here.under.place === 'agents' && ofAgents());
 </script>
 
 <script>

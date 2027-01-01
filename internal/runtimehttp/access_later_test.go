@@ -494,6 +494,22 @@ func TestAnAddressOfTheirOwn(t *testing.T) {
 	}
 }
 
+// Whoever signs in with a connected service becomes the user who waits for their address (docs/adr/0084). So an address is a way in: Grace
+// changes that of somebody who waits only while she could give them all that they have.
+func TestTheAddressOfSomebodyWhoHasMore(t *testing.T) {
+	h := ownProjects(t, "link")
+	h.keeps(h.graceID)
+	paul, at := h.notes(h.grace(), "Paul"), "/api/v1/people/"
+	h.sends(h.grace(), "PATCH", at+paul.ID, map[string]any{"mail": "paul@example.org"}, 200, nil)
+	h.give(h.ada(), inShop(paul.ID, "owns"), 200)
+	h.sends(h.grace(), "PATCH", at+paul.ID, map[string]any{"mail": "grace.two@example.org"}, 403, nil)
+	if is, _ := h.person.People.Get(paul.ID); is.Mail != "paul@example.org" {
+		t.Errorf("whoever has %q is Paul now", is.Mail)
+	}
+	h.sends(h.grace(), "PATCH", at+paul.ID, map[string]any{"name": "Paul B."}, 200, nil)
+	h.sends(h.ada(), "PATCH", at+paul.ID, map[string]any{"mail": "paul.b@example.org"}, 200, nil)
+}
+
 // ─── who comes in ────────────────────────────────────────────────
 
 // Nobody is kept out: with the gate in front a new user has what waits for their address and their groups with the first request, a token of a

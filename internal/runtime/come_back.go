@@ -281,15 +281,15 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 		return nil, pause
 	}
 	due = slices.DeleteFunc(due, func(d *desired) bool {
-		if !d.spec.needsRoom() {
-			return false
+		why := r.notLetInLocked(d.spec) // wherever it would run
+		if why == nil && d.spec.needsRoom() {
+			if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, Lets: d.lets}); no != nil {
+				why = no
+			} else if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil {
+				why = no
+			}
 		}
-		var why error
-		if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, Lets: d.lets}); no != nil {
-			why = no
-		} else if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil {
-			why = no
-		} else {
+		if why == nil {
 			return false
 		}
 		d.state, d.next, d.output, d.lastError = stateWaiting, now.Add(r.pace.memory), "", why.Error()
@@ -336,6 +336,10 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool, said ...Le
 	} else if d == nil || errors.Is(err, ErrBusy) {
 		r.mu.Unlock()
 		return nil, fmt.Errorf("runtime.Start: %w", err)
+	}
+	if err := r.notLetInLocked(d.spec); err != nil {
+		r.mu.Unlock()
+		return nil, err
 	}
 	if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, itself: d.spec.itself, Lets: lets(said)}); no != nil {
 		r.mu.Unlock()

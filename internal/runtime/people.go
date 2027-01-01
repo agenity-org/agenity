@@ -352,22 +352,30 @@ func (r *Runtime) answersNoMore(person, why string, in func(team string) bool, a
 
 // IsFirstNow is for somebody who was known here before the installation named them as the first person: what they have ordered
 // under the ID of then goes on as theirs. It can be said again and changes nothing then.
-func (r *Runtime) IsFirstNow(was string) {
-	if was == "" || was == NoPerson {
+func (r *Runtime) IsFirstNow(was string) { r.IsNow(was, "") }
+
+// IsNow is the same for somebody who was here twice and is one person now, under the other of the two IDs. What they have chosen
+// under that one stays as it is.
+func (r *Runtime) IsNow(was, now string) {
+	if was == "" || was == NoPerson || was == now || now == NoPerson {
 		return
 	}
 	defer r.wakeShifts()
-	r.starsGoTo(was, "")
-	r.projectsGoTo(was, "")
+	r.starsGoTo(was, now)
+	r.projectsGoTo(was, now)
 	if _, chose := r.Setup().ItselfOf[was]; chose {
 		if err := r.changeSetup(func(s *Setup) error {
 			if is, chose := s.ItselfOf[was]; chose {
-				s.Itself = &is
+				if _, has := s.ItselfOf[now]; now == "" {
+					s.Itself = &is
+				} else if !has {
+					s.ItselfOf[now] = is
+				}
 				delete(s.ItselfOf, was)
 			}
 			return nil
 		}); err != nil {
-			fmt.Fprintf(os.Stderr, "[people] on what Agenity answers the first person cannot be written down: %v\n", err)
+			fmt.Fprintf(os.Stderr, "[people] on what Agenity answers a person cannot be written down: %v\n", err)
 		}
 	}
 	t := &r.itself
@@ -375,20 +383,20 @@ func (r *Runtime) IsFirstNow(was string) {
 	for _, all := range [][]Heard{t.now, t.waits, t.aside} {
 		for i := range all {
 			if all[i].Person == was {
-				all[i].Person = ""
+				all[i].Person = now
 			}
 			if all[i].On == was {
-				all[i].On = ""
+				all[i].On = now
 			}
-			all[i].only = firstNow(all[i].only, was)
+			all[i].only = onlyNow(all[i].only, was, now)
 		}
 	}
-	t.only = firstNow(t.only, was)
+	t.only = onlyNow(t.only, was, now)
 	if t.on == was {
-		t.on = ""
+		t.on = now
 	}
 	if t.with == was {
-		t.with = ""
+		t.with = now
 	}
 	t.mu.Unlock()
 	r.mu.Lock()
@@ -398,34 +406,34 @@ func (r *Runtime) IsFirstNow(was string) {
 		if d.spec.For != was && d.spec.with != was && d.wish.With != was && !through && !others && !reads {
 			continue
 		}
-		d.only = firstNow(d.only, was)
+		d.only = onlyNow(d.only, was, now)
 		if d.wish.With == was {
-			d.wish.With = ""
+			d.wish.With = now
 		}
 		if d.spec.For == was {
-			d.spec.For = ""
+			d.spec.For = now
 		}
 		if d.spec.with == was {
-			d.spec.with = ""
+			d.spec.with = now
 		}
 		if through {
-			d.through = append(without(without(d.through, was), ""), "")
+			d.through = append(without(without(d.through, was), now), now)
 		}
 		if others {
-			d.others = append(without(without(d.others, was), ""), "")
+			d.others = append(without(without(d.others, was), now), now)
 		}
 		if err := r.saveLocked(d); err != nil {
-			fmt.Fprintf(os.Stderr, "[people] what %q works on cannot be written down as that of the first person: %v\n", d.spec.Name, err)
+			fmt.Fprintf(os.Stderr, "[people] what %q works on cannot be written down as that of the same person: %v\n", d.spec.Name, err)
 		}
 	}
 }
 
-// firstNow is IsFirstNow for the mark of only.go.
-func firstNow(only *[]string, was string) *[]string {
+// onlyNow is IsNow for the mark of only.go.
+func onlyNow(only *[]string, was, now string) *[]string {
 	if only == nil || !slices.Contains(*only, was) {
 		return only
 	}
-	return new(append(without(without(*only, was), ""), ""))
+	return new(append(without(without(*only, was), now), now))
 }
 
 // WasFirst is for whoever was the first person until the installation named somebody else, and goes on under this ID. Their

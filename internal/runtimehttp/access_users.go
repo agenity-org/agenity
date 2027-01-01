@@ -133,17 +133,31 @@ func (s *Server) changesUser(w http.ResponseWriter, r *http.Request) error {
 		return refused{http.StatusConflict, "This Agenity belongs to them, so only they change that."}
 	}
 	before := s.nameOf(was.ID)
-	if err := s.People.Describe(was.ID, a.Name, a.Mail); errors.Is(err, people.ErrNobody) {
-		return err
-	} else if err != nil {
-		return refused{http.StatusConflict, err.Error()}
+	var wrong error
+	says := func() error {
+		wrong = s.People.Describe(was.ID, a.Name, a.Mail)
+		return wrong
+	}
+	may := says
+	if a.Mail != nil && was.Awaited && s.rt != nil && s.rt.Rights() != nil { // whoever signs in somewhere with this address becomes them
+		may = func() error {
+			return s.rt.Rights().AsThem(s.whoIs(was.ID, time.Time{}), s.who(ctx), s.projectsHere(), says, s.changesUsers(ctx))
+		}
+	}
+	switch err := may(); {
+	case errors.Is(wrong, people.ErrNobody):
+		return wrong
+	case wrong != nil:
+		return refused{http.StatusConflict, wrong.Error()}
+	case err != nil:
+		return s.plainly(ctx, err)
 	}
 	is, _ := s.People.Get(was.ID)
-	says := "has changed the address of " + before // which one, no record says
+	did := "has changed the address of " + before // which one, no record says
 	if is.Name != was.Name {
-		says = fmt.Sprintf("has given %s the name %s", before, is.Name)
+		did = fmt.Sprintf("has given %s the name %s", before, is.Name)
 	}
-	hasDone(ctx, says)
+	hasDone(ctx, did)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
 }

@@ -87,6 +87,7 @@ internal/asks	most	2000	most
 internal/asks	mostWords	4000	letters of one text
 internal/asks	stillKnown	7 d	so long the answer that another project got counts
 internal/auth	DefaultOverlapWindow	24 h	how long retired keys stay in the JWKS after rotation
+internal/auth	RenewAtLatest	15 min	how long what a service has said counts before it is asked again
 internal/auth	clocksOff	30 s	that two clocks may differ
 internal/auth	keysPause	30 s	between two fetches that a token with an unknown key asks for
 internal/auth	keysStay	24 h	so long they count while the issuer does not answer
@@ -619,6 +620,7 @@ internal/pdf	visible	24	of 255
 internal/people	longest	60	letters of a name
 internal/people	mostLinks	20	that wait at the same time
 internal/people	mostPeople	500	most people
+internal/people	mostSent	2000	users whom a sign-in service has sent
 internal/persistence/equivalence	inbox.at	1798732800123456789	in nanoseconds
 internal/persistence/memorydb	DB.insert.atOnce	50	at once
 internal/persistence/memorydb	most	500	how many words go to the database in one statement
@@ -944,19 +946,23 @@ internal/runtimehttp	mostModels	20	how many models of an address of one's own a 
 internal/runtimehttp	mostNames	400	letters
 internal/runtimehttp	mostNews	40	most news
 internal/runtimehttp	mostOfOne	700	letters of each
+internal/runtimehttp	mostOfScim	1 MiB	one call of a sign-in service that sends its users
 internal/runtimehttp	mostParts	3	words that one name can fall into
 internal/runtimehttp	mostRead	8 MiB	how much of a call is read before the route has it
+internal/runtimehttp	mostScimOne	200	users or groups in one answer to a sign-in service
 internal/runtimehttp	mostShown	50	titles of a pile of things that the page shows
 internal/runtimehttp	mostSound	8 MiB	of one sentence
 internal/runtimehttp	mostToOpen	3	most to open
 internal/runtimehttp	mostWords	2000	letters that are read out at once
 internal/runtimehttp	mostYeses	20	answers about things without a project of which the page says what they were
+internal/runtimehttp	namedOfScim	10	names in a record about a group that a sign-in service has sent
 internal/runtimehttp	numbersDays	14	numbers days
 internal/runtimehttp	numbersLine	48	numbers line
 internal/runtimehttp	peerDeliveryTimeout	5 s	caps HTTP round-trips to externally-registered peers so a misbehaving peer can't block the transcript-post fan-out indefinitely
 internal/runtimehttp	reads	2 s	how long somebody has who looks at the page
 internal/runtimehttp	roomOfNames	600	room of names
 internal/runtimehttp	roomOfProjects	4000	and roomOfNames are how many bytes go along with a message of the person
+internal/runtimehttp	scimPart	100	users or groups in one answer to a sign-in service, when it does not say how many
 internal/runtimehttp	shortestOne	6	letters
 internal/runtimehttp	slowVoice	3 s	slow voice
 internal/runtimehttp	smallLine	40	how often a project is looked at for its line on the page of all of them
@@ -972,6 +978,9 @@ internal/safety	mostProgram	400 MiB	most program
 internal/safety	mostText	1 MiB	bytes of a file that somebody looks at
 internal/safety	ranks	map[string]int{Critical: 5, High: 4, Medium: 3, Low: 2, Unrated: 1}	the severities by how bad they are
 internal/safety	takes	10 min	takes
+internal/scim	longest	254	letters of a text
+internal/scim	mostChanges	1000	in one PATCH
+internal/scim	mostMails	10	addresses of one user
 internal/scrummaster	BandIntervalMin	map[TrustBand]int{ BandTrusted: 30, BandStandard: 10, BandConcerned: 5, BandCrisis: 2, }	Intervals (minutes) per band
 internal/scrummaster	ComputeBand.meanV	5	mean v
 internal/scrummaster	EngagementWindow	15 min	how recent a user message has to be to count the human as actively engaged
@@ -983,6 +992,10 @@ internal/scrummaster	MinInjectInterval	10 min	the hard minimum between coach inj
 internal/scrummaster	TypingDetectLines	4	how many lines from the bottom of the pane we compare
 internal/scrummaster	TypingDetectWindow	800 ms	how long we wait between the two capture-pane snapshots used to detect active keystrokes
 internal/scrummaster	readRecentEvents.chunk	65536	Backward-chunked seek so this works on multi-hundred-megabyte JSONLs
+internal/signin	BeginLasts	10 min	how long somebody can take at the service
+internal/signin	away	30 s	after a service has not answered
+internal/signin	mostWaits	1000	sign-ins whose page has not taken its session yet
+internal/signin	trialLasts	30 min	from the sign-in to the yes
 internal/sources	AtOnce	20	how many items MayRead takes
 internal/sources	SignInLasts	10 min	how long a person can take for it in their browser
 internal/sources	compares.broken	3	a folder above it is not known

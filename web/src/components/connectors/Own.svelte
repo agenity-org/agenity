@@ -49,7 +49,7 @@
   }
   onMount(() => { if (proposal) does('read', () => shows({ proposal })); });
   /** What is still empty, by the account and the field. */
-  const empty = () => asks.flatMap((a) => (a.fields ?? []).filter((f) => !f.optional && !typed[a.id][f.id].trim()).map((f) => `${a.id}/${f.id}`))[0] ?? '';
+  const empty = () => asks.filter((a) => !a.signs_in).flatMap((a) => (a.fields ?? []).filter((f) => !f.optional && !typed[a.id][f.id].trim()).map((f) => `${a.id}/${f.id}`))[0] ?? '';
   // A new version goes on with the accounts that are there, so nothing has to be typed for it.
   const asked = () => { missing = it.before ? '' : empty(); return { sum: it.sum, accounts: typed }; };
   const tries = () => { const all = asked(); if (!missing) does('try', async () => { found = null; const got = await call('/connectors/trial', 'POST', all); found = got.found; it = { ...it, connector: got.connector }; }); };
@@ -85,7 +85,7 @@
   <h3>{o.asksFor}</h3>
   {#each asks as a (a.id)}
     <p class="soft">{a.name}</p>
-    {#if a.with === 'fields'}
+    {#if a.with === 'fields' && !a.signs_in}
       {#each a.fields ?? [] as f (f.id)}
         <Field label={f.optional ? t.account.optional(f.name) : f.name} why={f.hint} trouble={missing === `${a.id}/${f.id}` ? t.account.missing(f.name) : ''} code>
           <input type={f.secret ? 'password' : 'text'} bind:value={typed[a.id][f.id]} autocomplete="off" autocapitalize="off" spellcheck="false" />

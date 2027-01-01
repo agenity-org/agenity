@@ -299,6 +299,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	book.Limits = rt.Limit
 	book.KnowsPeople(known.IsHere)
 	book.Awaits(known.Awaits)
+	book.Strangers(known.ByOpenDoor, rt.AgentsBeside)
 	rt.KnowRights(book)
 	ruled, err := keepsRules(rt, store.Rules(), stateDir)
 	if err != nil {
@@ -336,6 +337,13 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rt.IsFirstNow(was)
 		readGoesWith(stateDir, was, "")
 	}
+	for _, one := range known.List() {
+		for _, was := range known.IDsOf(one.ID) {
+			if was != one.ID && one.ID != known.First() {
+				rt.IsNow(was, one.ID)
+			}
+		}
+	}
 	if loadErr == nil {
 		textsOfProjects(rt, ruled)
 		if err := book.FromBefore(rt.Orderers()); err != nil {
@@ -345,6 +353,16 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	known.Hears(func(c people.Change) {
 		fmt.Fprintln(os.Stderr, "[people] "+c.Text)
 		rt.RecordEvent(runtime.Event{Kind: "first_person", Actor: "runtime", Body: c.Text})
+		if c.Now != "" { // they were here twice. What they have read stands under the ID that stays
+			if c.Now == known.First() {
+				c.Now = ""
+			}
+			rt.IsNow(c.Was, c.Now)
+			if mine := rt.Own(); mine != nil {
+				settles(mine, known)
+			}
+			return
+		}
 		rt.WasFirst(c.Left)
 		rt.IsFirstNow(c.Was)
 		if c.Left != "" {
@@ -854,6 +872,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		}
 		rs.Auth = authProvider
 		rs.AuthToken = authToken
+		defer openSignIn(rs, known, rs.Vault, stateDir, homeOf(publicURL, runFlagListen))()
 		hs, err := rs.ServeOn(runFlagListen)
 		if err != nil {
 			return fmt.Errorf("http server: %w", err)
@@ -1189,7 +1208,7 @@ type runtimeVaultAdapter struct{ v *vault.Vault }
 func newRuntimeVaultAdapter(v *vault.Vault) *runtimeVaultAdapter { return &runtimeVaultAdapter{v: v} }
 
 func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCredMeta {
-	if provider == vault.StepKey { // no agent gets one, whoever asks for it here
+	if provider == vault.StepKey || provider == vault.SignInKey { // no agent gets one, whoever asks for it here
 		return nil
 	}
 	src := a.v.ForUse(provider)
@@ -1204,8 +1223,8 @@ func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCre
 }
 
 func (a *runtimeVaultAdapter) GetValue(id string, to connectors.To) (string, error) {
-	if a.v.IsStepKey(id) {
-		return "", errors.New("this is the key of a step, and no agent gets it")
+	if a.v.IsStepKey(id) || a.v.IsSignInKey(id) {
+		return "", errors.New("this is no key for an agent, and none gets it")
 	}
 	return a.v.GetValue(id, to)
 }

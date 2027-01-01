@@ -166,7 +166,7 @@ func readAccess(all persistence.Access) (access, error) {
 		if one.Source != GroupHere && one.Source != GroupSignIn {
 			return g, later("the kind of a group", one.Source)
 		}
-		g.groups[one.ID] = Group{ID: one.ID, Name: one.Name, Source: one.Source, By: one.By, Since: one.Since}
+		g.groups[one.ID] = Group{ID: one.ID, Name: one.Name, Source: one.Source, Issuer: one.Issuer, Sent: one.Sent, By: one.By, Since: one.Since}
 	}
 	for _, one := range all.Members {
 		is, there := g.groups[one.Group]
@@ -207,8 +207,8 @@ func written(was, now access) (is persistence.AccessChange) {
 	}
 	for id, one := range now.groups {
 		old, there := was.groups[id]
-		if !there || old.Name != one.Name {
-			is.Now.Groups = append(is.Now.Groups, persistence.AccessGroup{ID: id, Name: one.Name, Source: one.Source, By: one.By, Since: one.Since})
+		if !there || old.Name != one.Name || old.Sent != one.Sent {
+			is.Now.Groups = append(is.Now.Groups, persistence.AccessGroup{ID: id, Name: one.Name, Source: one.Source, Issuer: one.Issuer, Sent: one.Sent, By: one.By, Since: one.Since})
 		}
 		for _, m := range one.Members {
 			if !old.has(m.Person) {
@@ -307,12 +307,17 @@ func (g access) saysGrant(is Grant) string {
 // ─── what somebody may ───────────────────────────────────────────
 
 // canLocked is what a person has in a project at a time by all that is given, without a look that they have opened. A right for
-// everything counts only in a project that is written down: a name that is none gives nobody anything.
+// everything counts only in a project that is written down: a name that is none gives nobody anything. A stranger only reads where agents run
+// beside Agenity, whatever they have: what one can change there, a text or a role, is what an agent goes by.
 func (b *Book) canLocked(project, person string, at time.Time) Can {
 	if person == Nobody || b.awayLocked(person) {
 		return 0
 	}
-	return b.givenLocked(project, b.setLocked(project, person).Can(), b.access.reach[person], at)
+	can := b.givenLocked(project, b.setLocked(project, person).Can(), b.access.reach[person], at)
+	if can&^Reading != 0 && b.startsNothingLocked(person, at) {
+		can &= Reading
+	}
+	return can
 }
 
 // givenLocked adds to what somebody has by the rows of a project what they have there in other ways.
@@ -326,7 +331,8 @@ func (b *Book) givenLocked(project string, can Can, reach []reach, at time.Time)
 	return can
 }
 
-// hereLocked is what a person has in the installation. The first person has all that can be given there.
+// hereLocked is what a person has in the installation. The first person has all that can be given there, and a stranger nothing where agents run
+// beside Agenity: whoever may change users could make one of their own there who counts as let in.
 func (b *Book) hereLocked(person string, at time.Time) (can Can) {
 	switch {
 	case person == Nobody, b.awayLocked(person):
@@ -338,6 +344,9 @@ func (b *Book) hereLocked(person string, at time.Time) (can Can) {
 		if one.all && one.lasts(at) {
 			can |= one.can & InInstallation
 		}
+	}
+	if can != 0 && b.startsNothingLocked(person, at) {
+		return 0
 	}
 	return can
 }

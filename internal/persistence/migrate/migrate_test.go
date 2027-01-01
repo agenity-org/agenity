@@ -162,6 +162,50 @@ func TestTheMessagesOfTheVersionBeforeStay(t *testing.T) {
 }
 
 // Who was in a project before there were roles of one's own (docs/adr/0076) is in it afterwards, with the same rights and nothing more.
+// The groups of the version before are all there after the step that says which service has named them, and two services have one name.
+func TestTheGroupsOfTheVersionBeforeStay(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	run := func(q string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	for _, one := range []string{"access_roles", "access_groups", "access_members", "access_grants", "access_sign_ins"} {
+		run(`DROP TABLE ` + one)
+	}
+	before, err := schemaFS.ReadFile("054_access.sqlite.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(string(before))
+	run(`DELETE FROM chepherd_schema_migrations WHERE filename LIKE '058%'`)
+	old := `INSERT INTO access_groups (id, name, source, made_by, since) VALUES `
+	run(old + `('g-1', 'Design', 'here', 'p-1', '2026-12-01'), ('g-2', 'Design', 'sign-in', '-', '2026-12-02')`)
+	run(`INSERT INTO access_members (group_id, person, added_by, since) VALUES ('g-2', 'p-2', '-', '2026-12-02')`)
+	if err := Run(ctx, db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	var is string
+	if err := db.QueryRow(`SELECT (SELECT group_concat(id||'|'||name||'|'||source||'|'||made_by||'|'||issuer||'|'||sent_as, ' ') FROM (SELECT * FROM access_groups ORDER BY id)) ||
+		' ' || (SELECT group_concat(group_id||'|'||person) FROM access_members)`).Scan(&is); err != nil || is != "g-1|Design|here|p-1|| g-2|Design|sign-in|-|| g-2|p-2" {
+		t.Errorf("after the step there is %q, %v", is, err)
+	}
+	run(`INSERT INTO access_groups (id, name, source, issuer, made_by, since) VALUES ('g-3', 'Design', 'sign-in', 'https://service.example', '-', '2026-12-03')`)
+	run(old + `('g-4', 'Sales', 'here', 'p-1', '2026-12-04')`) // the version before runs again
+	if _, err := db.ExecContext(ctx, old+`('g-5', 'Design', 'here', 'p-1', '2026-12-05')`); err == nil {
+		t.Error("two groups that are kept here have one name")
+	}
+}
+
 func TestThePeopleOfTheVersionBeforeStay(t *testing.T) {
 	ctx := context.Background()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "test.db"))

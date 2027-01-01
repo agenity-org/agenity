@@ -79,11 +79,14 @@ export default {
   never: 'Signed in nowhere now.',
   prepared: 'They have not come in yet. All of this holds as soon as they use their link.',
   preparedMail: 'All of this holds as soon as somebody signs in with this address.',
+  preparedThere: (service) => `They have not come in yet. All of this holds as soon as they sign in with ${service}.`,
   isBlocked: (until) => `${until ? `Blocked until ${until}` : 'Blocked'}. What is given stays and does not count until then.`,
   newLink: 'New link', unblock: 'Let back in',
   linkOver: 'The link from before no longer works. Send a new one.',
   waitingLink: (until) => `A link for them waits until ${until}.`,
   from: { link: 'They come in by a link that somebody here has made.', company: 'The name and the address come from your sign-in. Whoever is taken out there cannot sign in here any more.' },
+
+  fromService: (service) => `Name and address come from ${service}, and are changed there. Whoever is taken out there is out here too.`,
 
   // A new one
   newUser: 'New user',
@@ -108,11 +111,12 @@ export default {
   newGroup: 'New group',
   noGroups: 'No groups yet',
   noGroupsWhy: 'What is given to a group, all of its members have. Whoever leaves it loses only that.',
-  here: 'kept here', signIn: 'named by your sign-in',
+  here: 'kept here', signIn: 'named by your sign-in', signInAway: 'of another sign-in',
   members: 'Members', many: (n) => `${n} ${one(n, 'member', 'members')}`,
   noMembers: 'Nobody is in it yet.',
   add: 'Add somebody', out: (name) => `Take ${name} out of the group`,
   signInWhy: 'Your sign-in says who is in this group, each time they sign in. Here you say which role it has.',
+  signInAwayWhy: 'A sign-in that is not connected now has named this group. Nobody is in it, also when another sign-in has one with the same name. Take its role away, and the group goes too.',
   removesGroup: (name) => `Remove the group ${name}?`,
   removeGroupWhy: 'Its members lose only what the group gave them.',
   make: 'Make it',

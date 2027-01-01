@@ -7,12 +7,12 @@ export const oneAt = (id, what = '') => `${AT}/${encodeURIComponent(id)}${what &
 /** The sign of each kind, a name of components/Icon.svelte. */
 export const SIGNS = { models: 'starred', code: 'changes', voice: 'wave', place: 'cluster', agents: 'agents', tools: 'plug', documents: 'library', 'sign-in': 'person', events: 'bell' };
 
-/** What a person has connected for this service: its accounts, or true where it needs none. */
-const serves = (c, g) => (g.kind === 'code' ? c.accounts.some((a) => a.kept === 'git') : g.ask ? c.accounts.some((a) => a.ask === g.ask) : c.accounts.length > 0);
+/** What a person has connected for this service: its accounts, or true where it needs none. With a sign-in, whether people come in by it. */
+const serves = (c, g) => (g.signs ? !!g.in_use : g.kind === 'code' ? c.accounts.some((a) => a.kept === 'git') : g.ask ? c.accounts.some((a) => a.ask === g.ask) : c.accounts.length > 0);
 /** It is connected here for that kind of service, or for any. What somebody brought, or the installation has connected, stands there before it has an account. */
 export const isConnected = (c, kind = '') => {
-  const gives = c.gives.filter((g) => !kind || g.kind === kind);
-  return gives.length > 0 && (c.ready || c.origin !== 'built-in' || !c.asks?.length || gives.some((g) => serves(c, g)));
+  const stands = (g) => (g.signs ? c.origin === 'own' : c.ready || c.origin !== 'built-in' || !c.asks?.length);
+  return c.gives.some((g) => (!kind || g.kind === kind) && (stands(g) || serves(c, g)));
 };
 /** The accounts of a connector with which that kind of service works. */
 export function accountsFor(c, kind) {

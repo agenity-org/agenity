@@ -26,13 +26,15 @@
   let { all, user, how, changes = false, may = false, busy = false, no = null, does, link = null, onlink, onunlink, onleaves } = $props();
   const t = w.users, p = w.people;
   const at = $derived(`/people/${encodeURIComponent(user.id)}`), person = $derived(user.kind === 'person');
+  // By what they come in themselves: with a service connected beside the links, each of them by one of both.
+  const by = $derived(user.person?.there ? 'service' : how), service = $derived(people().service);
 
   // What is written and not saved yet stays while the page looks again.
   let draft = $state({});
   const name = $derived(draft.name ?? user.person?.name ?? ''), mail = $derived(draft.mail ?? user.person?.mail ?? '');
   const edits = $derived(Object.entries(draft).filter(([field, text]) => text.trim() !== (user.person?.[field] ?? '')).map(([field]) => field));
   const writes = (field) => (e) => { draft[field] = e.currentTarget.value; };
-  const describes = $derived(person && how === 'link' && changes && (!user.first || user.me));
+  const describes = $derived(person && by === 'link' && changes && (!user.first || user.me));
   async function save(e) {
     e.preventDefault();
     if (edits.length && await does(at, 'PATCH', Object.fromEntries(edits.map((field) => [field, draft[field].trim()])), 'user')) draft = {};
@@ -50,7 +52,7 @@
   {#if user.state === 'blocked'}
     <div class="note" role="status"><p>{t.isBlocked(user.until && dayOf(user.until))}</p>{#if changes}<Button {busy} onclick={() => does(`${at}/back`, 'POST', {}, 'user')}>{t.unblock}</Button>{/if}</div>
   {:else if needs}<div class="note" role="status"><p>{t.linkOver}</p><Button {busy} onclick={onlink}>{t.newLink}</Button></div>
-  {:else if user.state === 'waits'}<p class="note" role="status">{person ? t.prepared : t.preparedMail}</p>{/if}
+  {:else if user.state === 'waits'}<p class="note" role="status">{by === 'service' ? t.preparedThere(service) : person ? t.prepared : t.preparedMail}</p>{/if}
   {#if link}<LinkBox {link} {busy} onback={() => onunlink(link.id)} onclose={() => onunlink()} />
   {:else if waiting && changes}<div class="waiting"><p>{t.waitingLink(clockOf(waiting.until))}</p><Button quiet {busy} onclick={() => onunlink(waiting.id)}>{p.takeItBack}</Button></div>{/if}
   <Wrong {no} at="link" />
@@ -61,7 +63,7 @@
       <Field label={t.mail}><input type="email" value={mail} maxlength="254" autocomplete="off" oninput={writes('mail')} /></Field>
       {#if edits.length}<Button full {busy} disabled={!name.trim()} type="submit" onclick={save}>{t.save}</Button>{/if}
     </form>
-  {/if}
+  {:else if by === 'service'}<p class="soft" data-testid="comes-from">{t.fromService(service)}</p>{/if}
   <Wrong {no} at="user" />
 
   <Given {all} kind={user.kind} who={user.id} self={user.me} first={user.first} {may} {busy} {no} {does} />
@@ -82,12 +84,12 @@
 
   {#if changes && !user.me && !user.first}
     <div class="acts">
-      {#if person && how === 'link' && user.state !== 'blocked' && !link && !needs}<Button {busy} onclick={onlink}>{t.newLink}</Button>{/if}
+      {#if person && by === 'link' && user.state !== 'blocked' && !link && !needs}<Button {busy} onclick={onlink}>{t.newLink}</Button>{/if}
       {#if user.state === 'here'}<Button onclick={() => onleaves('block')}>{t.block}</Button>{/if}
       <Button danger onclick={() => onleaves('remove')}>{t.remove}</Button>
     </div>
   {/if}
-  {#if person}<p class="soft">{t.from[how]}</p>{/if}
+  {#if person && t.from[by]}<p class="soft">{t.from[by]}</p>{/if}
 </div>
 
 <style>

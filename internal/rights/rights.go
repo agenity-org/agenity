@@ -76,6 +76,8 @@ const (
 	isAnother = "is another" // one person goes on under the ID of another one
 	over      = "over"       // its time is up
 	signedIn  = "signed in"  // their sign-in says in which groups they are
+	sentIt    = "sent"       // the sign-in service has said so by itself
+	turned    = "turned"     // it is another sign-in service than before
 	left      = "left"       // somebody has taken them out of this Agenity
 )
 
@@ -122,10 +124,14 @@ type Book struct {
 	looks   map[string][]Look // those that are not over
 	waiting map[string]int    // how many projects wait for an address
 	access  access
+	issuer  string // the sign-in service whose groups count, see Turns
 	open    map[*open]struct{}
 	isHere  func(person string) bool // see KnowsPeople
 	awaited func(person string) bool // see Awaits
 	lost    func(person string)      // see Tells
+
+	byOpenDoor func(person string) bool // see Strangers, as the next one
+	beside     func() bool
 
 	// These belong to whoever has change.
 	clock     *time.Timer // for the next end, see nextEnd
@@ -362,10 +368,13 @@ func asked(all []If) error {
 	return nil
 }
 
-// Begins makes a new project the one of a person, and of nobody else, see Free.
+// Begins makes a new project the one of a person, and of nobody else, see Free. A stranger begins none where agents run beside Agenity.
 func (b *Book) Begins(project, person string) error {
 	b.change.Lock()
 	defer b.change.Unlock()
+	if b.StartsNothing(person) {
+		return ErrNotLetIn
+	}
 	if err := b.Free(project, person); err != nil {
 		return err
 	}

@@ -69,6 +69,10 @@ var KnownProviders = map[string]ProviderMeta{
 		Label:       "Your own voice service",
 		Description: "The key of the service that listens and speaks for you, see Voice behind your picture",
 	},
+	SignInKey: {
+		Label:       "Sign-in of a person",
+		Description: "With what Agenity asks the connected sign-in service. No agent gets it and no page shows it (docs/adr/0084)",
+	},
 	StepKey: {
 		Label:       "Key of a step",
 		Description: "Only the program of a step gets it, and never an agent (docs/adr/0059)",
@@ -364,6 +368,15 @@ func (v *Vault) IsOneOf(provider, value string) bool {
 
 // StepKey is the kind of the keys that only the program of a step gets.
 const StepKey = "step-key"
+
+// SignInKey is the kind of what the sign-in service is asked with: the secret of the client there, and the refresh tokens. Only
+// internal/signin has to do with it.
+const SignInKey = "sign-in-service"
+
+// IsSignInKey says whether this is one of them.
+func (v *Vault) IsSignInKey(id string) bool {
+	return slices.ContainsFunc(v.ListByProvider(SignInKey), func(c CredMeta) bool { return c.ID == id })
+}
 
 // IsStepKey says whether this is one of them.
 func (v *Vault) IsStepKey(id string) bool {

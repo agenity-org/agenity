@@ -45,7 +45,7 @@ faults:                          # your own sentences, by status or by the code 
 | `agents` | `a2a` | the address of the card |
 | `tools` | `mcp` | |
 | `documents` | `webdav` | |
-| `sign-in` | `openid-connect` | `client_id`, `people` (`form`: `scim` or `list`, `address`) |
+| `sign-in` | `openid-connect` | `client_id`, `people` (`push`: the service can send them as SCIM 2.0; `id`: the word of the ID token that has the ID it sends them with; `page` and `hint`: where and how one sets that up there; `form`: `scim` or `list`, `address`) |
 | `events` | `signed-call` | `of`, empty: everything |
 
 - **An address that only the person knows:** `address: "{server}"`, and a field with the id `server`.
@@ -54,7 +54,8 @@ faults:                          # your own sentences, by status or by the code 
 - **Names:** the `id` is for good, and neither it nor the `name` can be that of a connector that is there already.
 - **The file** has at most 256 KB. A field that Agenity does not know is an error, so nobody says yes to something that they did not read.
 - **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings.
-- **Tools, documents, events and the sign-in** can be connected and tried today. Your agents do not use them yet.
+- **Tools, documents and events** can be connected and tried today. Your agents do not use them yet.
+- **A sign-in** is used as soon as the first person has signed in through it once and said yes ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md)). A list of its people (`form`, `address`) is not read yet.
 
 ## An adapter, when the service has a form of its own
 

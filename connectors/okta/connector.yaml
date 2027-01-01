@@ -1,0 +1,21 @@
+version: agenity.org/v1
+kind: connector
+id: okta
+name: Okta
+about: The accounts that your company has at Okta.
+page: https://www.okta.com
+picture: sign.svg
+gives:
+  - kind: sign-in
+    address: "https://{domain}"
+    client_id: "{client}"
+    scopes: [groups]
+    people: {push: true}
+asks:
+  - id: okta
+    name: Your app integration
+    get_key: https://developer.okta.com/docs/guides/sign-into-web-app-redirect/
+    fields:
+      - {id: domain, name: Okta domain, hint: example.okta.com}
+      - {id: client, name: Client ID}
+      - {id: secret, name: Client secret, secret: true}

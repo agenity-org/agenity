@@ -59,7 +59,7 @@ func (b *Book) Leaves(person, by string, stays bool, projects []string, heir fun
 			if by != "" && who == by {
 				return nil, ErrSelf
 			}
-			if by != "" {
+			if by != "" && by != Nobody { // what the sign-in service says nobody here has to be allowed
 				if err := b.MayGive(by, Owns.Can(), project); err != nil {
 					return nil, err
 				}

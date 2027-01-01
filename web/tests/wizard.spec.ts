@@ -366,6 +366,9 @@ test('About Agenity shows the version of the daemon', async ({ page }) => {
   await open(page);
   await tells(page, 'About');
   await expect(content(page).getByRole('definition').first()).toHaveText('1.2.3');
+  // What the keys do, as the menu has it.
+  await expect(content(page).getByRole('term').filter({ hasText: 'to' }).first()).toHaveText(/^Ctrl\s*1\s*to\s*5$/);
+  await expect(content(page).getByText('Home, Inbox, Agents, Board, Library', { exact: true })).toBeVisible();
 });
 
 test('on a phone every pane has a tab and the whole screen', async ({ page }) => {
@@ -570,7 +573,7 @@ test.describe('a lead decides', () => {
     await newWork(page);
     const start = page.getByRole('dialog', { name: 'New work' }), is = start.locator('.runs');
     await start.getByRole('textbox').first().fill('Repair the login');
-    if (await start.getByRole('button', { name: 'Change the project' }).count()) await start.getByRole('button', { name: 'Change the project' }).click();
+    await start.getByRole('button', { name: 'Change the project' }).click();
     await start.getByRole('radio', { name: 'A new project' }).check();
     await start.getByRole('button', { name: 'Change the lead' }).click();
     await start.getByLabel('Model for lead').selectOption('deepseek/deepseek-v4-pro');

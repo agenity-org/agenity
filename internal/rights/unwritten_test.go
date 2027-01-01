@@ -81,12 +81,12 @@ func TestWhatCouldNotBeWrittenDownIsWrittenLater(t *testing.T) {
 			}, "bob",
 		},
 		"a sign-in names a new group": {
-			func(h house) error { return second(h.SignedIn("bob", []string{"new"}, h.now)) },
-			func(h house) error { return second(h.SignedIn("max", []string{"new"}, h.now)) }, "",
+			func(h house) error { return second(h.SignedIn("bob", "", []string{"new"}, h.now)) },
+			func(h house) error { return second(h.SignedIn("max", "", []string{"new"}, h.now)) }, "",
 		},
 		"a sign-in names a group no more": {
-			func(h house) error { return second(h.SignedIn("carl", nil, h.now.Add(time.Minute))) },
-			func(h house) error { return second(h.SignedIn("carl", []string{"all"}, h.now.Add(2*time.Minute))) }, "",
+			func(h house) error { return second(h.SignedIn("carl", "", nil, h.now.Add(time.Minute))) },
+			func(h house) error { return second(h.SignedIn("carl", "", []string{"all"}, h.now.Add(2*time.Minute))) }, "",
 		},
 		"somebody leaves a project": {
 			func(h house) error { return h.LetGo("shop", "zoe", "", "ada") },
@@ -111,7 +111,7 @@ func TestWhatCouldNotBeWrittenDownIsWrittenLater(t *testing.T) {
 					ok(t, err)
 					h.grant = is.ID
 					ok(t, third(h.Gives(Grant{Kind: ToGroup, Who: h.group, Role: string(Orders), Scope: ForProject, Project: "shop", By: "ada"}, "", in)))
-					ok(t, second(h.SignedIn("carl", []string{"all"}, h.now)))
+					ok(t, second(h.SignedIn("carl", "", []string{"all"}, h.now)))
 					ok(t, third(h.Gives(Grant{Kind: ToPerson, Who: "carl", Role: aRole(t, h.Book, "Auditor", OpenProject), Scope: ForAll}, "", in)))
 					ok(t, second(h.Look("shop", "carl", "a check")))
 
@@ -326,7 +326,7 @@ func TestWhateverFailsAStartReadsWhatHolds(t *testing.T) {
 			{"ends a group", func() error { return second(b.EndGroup(group(), "")) }},
 			{"signs in", func() error {
 				at = at.Add(time.Duration(r.IntN(3)-1) * time.Second)
-				return second(b.SignedIn(one(people), [][]string{nil, {"/a"}, {"/a", "/b"}, {"/b", "/B"}}[r.IntN(4)], at))
+				return second(b.SignedIn(one(people), "", [][]string{nil, {"/a"}, {"/a", "/b"}, {"/b", "/B"}}[r.IntN(4)], at))
 			}},
 			{"comes", func() error { who := one(people[1:]); return second(b.Came(who, who+"@example.org")) }},
 			{"becomes", func() error { return b.Becomes(one(people[1:]), one(people)) }},

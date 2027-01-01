@@ -41,7 +41,7 @@
 <Sheet title={w.axis[axis] ?? w.title} kicker={w.of(title)} {onclose} data-testid="score-sheet">
   {#if !w.axis[axis]}<p>{w.noSuch}</p>
   {:else if !course}
-    {#if known?.failed}<Trouble title={words.home.notShown} why={known.failed} onagain={() => askAgain(team)} />{:else}<Waiting what={words.home.the} rows={4} />{/if}
+    {#if known?.failed}<Trouble title={words.home.numbers.failed} why={known.failed} onagain={() => askAgain(team)} />{:else}<Waiting what={words.home.numbers.what} rows={4} />{/if}
   {:else if !a}<p>{!at || !scores ? w.none : w.early}</p>
   {:else}
     <p class="is">{#if a.score === null}<b class="gap">{w.gap}</b>{:else}<b>{a.score}</b> <span>{w.ofAll}{#if fewOf(a) !== null}, {w.few(fewOf(a))}{/if}</span>{/if}</p>

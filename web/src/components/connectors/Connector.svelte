@@ -27,12 +27,15 @@
   import AccountForm from './AccountForm.svelte';
   import Full from './Full.svelte';
   import Sign from './Sign.svelte';
+  import SignIn from './SignIn.svelte';
   let { c, others = [], may = false, keeps = true, onread = () => {}, onsaid = () => {}, ongone = () => {} } = $props();
   const t = w.connectors, f = t.facts;
   const id = $props.id();
   const kinds = $derived([...new Set(c.gives.map((g) => g.kind))]), forms = $derived(c.gives.filter((g) => g.kind === 'code').map((g) => g.form));
-  const asks = $derived(c.asks ?? []), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kinds[kind]?.[0] ?? kind;
-  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : c.accounts.some((a) => !a.rests) || !asks.length ? 'connected' : c.accounts.length ? 'rests' : c.ready ? 'ready' : 'not');
+  // What people sign in with is typed where it is tried, and is no account here.
+  const signs = $derived(c.gives.find((g) => g.signs)), onlySigns = $derived(c.gives.every((g) => g.signs));
+  const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kinds[kind]?.[0] ?? kind;
+  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests) || !asks.length ? 'connected' : c.accounts.length ? 'rests' : c.ready ? 'ready' : 'not');
   // A repository's service has its accounts in a form that knows more: an App, a sign-in there, which one is for new projects.
   const open = $derived(asks.filter((a) => !(forms.length && c.gives.every((g) => g.ask !== a.id || g.kind === 'code'))));
   const accounts = $derived(c.accounts.filter((a) => a.kept !== 'git')), GIT = { id: 'code', git: true };
@@ -86,7 +89,7 @@
     [f.from, own ? f.own(c.from, c.by, c.at && clockOf(c.at)) : c.origin === 'brought' ? f.brought : f.builtIn],
     [f.offers, kinds.map(called).join(', ')],
     [f.speaks, [...new Set(c.gives.map((g) => g.form).filter(Boolean))].join(', ')],
-    [f.asks, asks.length ? [...new Set(asks.map((a) => f.with[a.with]))].join(', ') : f.nothing],
+    [f.asks, c.asks?.length ? [...new Set(c.asks.map((a) => f.with[a.with]))].join(', ') : f.nothing],
     [f.talks, [...talksWith(c), ...(talksWith(c).length < c.talks.length ? [f.nobody] : [])].join('\n') || f.nothing],
     [f.set, Object.entries(c.values ?? {}).map(([name, is]) => `${name} = ${is}`).join('\n')],
     [f.does, c.does?.join('\n')],
@@ -99,6 +102,7 @@
   <b class="badge {state}" data-testid="connector-state">{t.state[state]}</b>
 </div>
 {#if c.trouble}<p class="bad" role="alert">{c.trouble}</p>{/if}
+{#if signs}<SignIn {c} gift={signs} {onread} {onsaid} />{/if}
 
 {#snippet rows()}
   {#each accounts as a (a.id)}
@@ -122,14 +126,16 @@
   {:else if ways.length && !git}<Button bind:element={adder} sign="plus" onclick={() => { form = ways.length > 1 ? {} : { ask: ways[0] }; }}>{c.accounts.length ? t.another : t.connect}</Button>{/if}
 {/if}
 
-<h3>{t.gives}</h3>
-<Rows>
-  {#each c.gives as g (g.kind + g.id)}
-    <Row title={titleOf(g)} more={[g.about, g.on && t.waits[g.kind]].filter(Boolean).join(' ')}>
-      {#snippet tail()}{#if may && !g.fixed}<Switch label={g.name} options={[{ id: true, label: t.on }, { id: false, label: t.offs }]} value={g.on} disabled={!!busy} onchange={(on) => turns(g, on)} />{:else if !g.on}<span class="soft">{t.offs}</span>{/if}{/snippet}
-    </Row>
-  {/each}
-</Rows>
+{#if !onlySigns}
+  <h3>{t.gives}</h3>
+  <Rows>
+    {#each c.gives as g (g.kind + g.id)}
+      <Row title={titleOf(g)} more={[g.about, g.on && !g.signs && t.waits[g.kind]].filter(Boolean).join(' ')}>
+        {#snippet tail()}{#if may && !g.fixed}<Switch label={g.name} options={[{ id: true, label: t.on }, { id: false, label: t.offs }]} value={g.on} disabled={!!busy} onchange={(on) => turns(g, on)} />{:else if !g.on}<span class="soft">{t.offs}</span>{/if}{/snippet}
+      </Row>
+    {/each}
+  </Rows>
+{/if}
 
 {#if found}
   <h3>{t.found}</h3>
@@ -139,7 +145,7 @@
 {/if}
 {#if no}<p class="bad" role="alert">{no}</p>{/if}
 <div class="does">
-  <Button sign="check" busy={busy === 'try'} onclick={tries}>{busy === 'try' ? t.tries : t.try}</Button>
+  {#if !onlySigns}<Button sign="check" busy={busy === 'try'} onclick={tries}>{busy === 'try' ? t.tries : t.try}</Button>{/if}
   {#if own && may}<Button danger busy={busy === 'away' || busy === 'yes'} onclick={goes}>{t.takeAway}</Button>{/if}
 </div>
 

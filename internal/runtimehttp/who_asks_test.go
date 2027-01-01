@@ -23,6 +23,7 @@ import (
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/rights"
+	"github.com/agenity-org/agenity/internal/signin"
 )
 
 const firstToken = "the-sign-in-token-of-the-first-person"
@@ -63,6 +64,7 @@ func withBook(t *testing.T, s *Server) {
 	if s.People != nil {
 		book.KnowsPeople(s.People.IsHere)
 		book.Awaits(s.People.Awaits)
+		book.Strangers(s.People.ByOpenDoor, s.rt.AgentsBeside)
 	}
 	book.Tells(s.HasLess)
 	s.rt.KnowRights(book)
@@ -126,11 +128,13 @@ func TestEveryRouteSaysWhoMayCallIt(t *testing.T) {
 	// Once more, so that nobody opens a route to everybody by one word in the table.
 	open := []string{"/", "/healthz", "/v0.9.2/", "/a2a/", "/jsonrpc", a2a.AgentCardPath, a2a.AgentCardAliasPath, a2a.JWKSPath, "GET " + gitSignInBack, "GET " + gitAppMade, "GET " + gitAppSeen, "GET " + sourcesBack, "POST /api/v1/people/come-in",
 		"GET " + BuildingPath, "GET " + BuildingPath + "/{file}",
+		"GET " + signInAt, "GET " + signin.Back, "POST " + signInAt + "/begin", "POST " + signInAt + "/session", // TestNobodyComesInBesideTheService
+		"/scim/", // TestOnlyTheServiceSendsUsers
 		// These ask for the secret of the one automation: TestAnAutomationIsCalledFromOutside.
 		"POST /api/v1/automations/{id}/call", "GET /a2a/automations/{id}/.well-known/agent-card.json", "POST /a2a/automations/{id}"}
 	first := []string{"GET /api/v1/people/{id}/git", "/api/v1/peers/register", "/api/v1/peers/",
 		"POST /api/v1/clusters", "POST /api/v1/clusters/{id}/again", "DELETE /api/v1/clusters/{id}",
-		"PUT /api/v1/sources/registration",
+		"PUT /api/v1/sources/registration", "POST " + signInAt + "/try", "POST " + signInAt + "/use", "PUT " + signInAt, "DELETE " + signInAt, "POST " + signInAt + "/push", "DELETE " + signInAt + "/push",
 		"/api/v1/jwt/mint", "/api/v1/federation/jwt", "/api/v1/runners/register", "/webrtc/offer", "/webrtc/ice"}
 	for route, may := range whoMay {
 		want := aPerson

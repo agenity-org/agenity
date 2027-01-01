@@ -88,12 +88,16 @@ func (r *Runtime) keyInVariable(s modelSource) string {
 }
 
 // KeyOf is the key that is stored for a kind of account and was given for there, "" when there is none. It is for what the
-// installation has once for everybody: a voice, and a place where computers are rented.
+// installation has once for everybody: a voice, and a place where computers are rented. So it is none of somebody whom nobody here has let in
+// (any more).
 func (r *Runtime) KeyOf(kind string, to connectors.To) string {
 	var ids []string
 	if r.vault != nil {
+		book := r.rights.Load()
 		for _, c := range r.vault.ListByProvider(kind) {
-			ids = append(ids, c.ID)
+			if owner, _ := r.ownerOf(c.ID); book == nil || !book.StartsNothing(owner) {
+				ids = append(ids, c.ID)
+			}
 		}
 	}
 	return r.newestOf(kind, ids, to)
