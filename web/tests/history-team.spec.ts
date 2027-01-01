@@ -42,7 +42,7 @@ const content = (page: Page) => page.locator('#content');
 const tile = (page: Page, id: string) => page.locator(`[data-testid="agent-tile"][data-agent="${id}"]`);
 const one = (page: Page) => page.getByTestId('one-agent');
 const steps = (page: Page) => page.getByTestId('steps');
-const shows = (page: Page, how: string) => page.getByTestId('team-shows').getByText(how, { exact: true }).click();
+const shows = (page: Page, how: string) => page.getByTestId('team-shows').getByRole('radio', { name: how }).check();
 /** The page is as wide as the screen and not a letter wider. */
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 

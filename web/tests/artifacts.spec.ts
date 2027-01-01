@@ -104,7 +104,7 @@ test('what comes in while one looks stands there by itself, and how they come in
   news(api);
   await expect(tiles(page)).toHaveCount(7);
   await expect(tiles(page).first()).toContainText('The sign over the door');
-  const how = all(page).getByRole('button', { name: 'How do they come in?' });
+  const how = content(page).getByRole('button', { name: 'How do they come in?' });
   await how.click();
   const sheet = page.getByRole('dialog', { name: 'How artifacts come in' });
   await expect(sheet.getByRole('row')).toHaveCount(5);
@@ -466,7 +466,7 @@ test('the files of a project are found by their name', async ({ page }) => {
 test('with the keyboard alone', async ({ page }) => {
   await begins(page);
   await expect(tiles(page)).toHaveCount(6);
-  await all(page).getByRole('button', { name: 'How do they come in?' }).focus();
+  await content(page).getByRole('button', { name: 'How do they come in?' }).focus();
   await page.keyboard.press('Tab');
   await expect(tile(page, 'What the front page')).toBeFocused();
   await page.keyboard.press('Tab');
@@ -507,7 +507,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) test(`
     ['lessons', '?project=shop&of=project#/library/memory', '[data-testid=lessons] li'], ['code', '?project=shop#/library/code', '[data-testid=library-code] li'],
   ]) { await page.goto(`${api.url}/app/${to}`); await right(name, waits); }
   await page.goto(api.url + '/app/#/library');
-  await all(page).getByRole('button', { name: 'How do they come in?' }).click();
+  await content(page).getByRole('button', { name: 'How do they come in?' }).click();
   await page.waitForTimeout(300);
   expect(await paleTexts(page, 'dialog[open]'), 'how they come in').toEqual([]);
   expect(await wide(page)).toBeLessThanOrEqual(0);

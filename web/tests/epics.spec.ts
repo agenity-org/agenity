@@ -1,7 +1,7 @@
 // The page Board: the backlog in its order, by epic and by kind, the sprint, the pipeline and the estimates, new tickets and new epics (docs/adr/0067).
 // The columns and the sheet of a ticket are in board.spec.ts.
 import { test, expect, type Page } from '@playwright/test';
-import { chooses, chosen, content, filter, opensFilter, ordersBy, place, tab, withoutLine, writes } from './page';
+import { chooses, chosen, content, filter, opensFilter, ordersBy, place, tab, tooSmall, withoutLine, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { small } from './courses';
@@ -110,6 +110,7 @@ test('without sprints it says what is in work and what is next', async ({ page }
 test('the filter has a word, what it shows, the kind and the order, and what is chosen stands in the address', async ({ page }) => {
   bakery();
   await open(page);
+  await expect(rows(page).first()).toBeVisible();
   await expect((await opensFilter(page, 'Word in it')).getByRole('searchbox', { name: 'Search 11 tickets' })).toBeFocused();
   await page.keyboard.press('Escape');
   await writes(page, 'time order');
@@ -506,10 +507,10 @@ test('500 tickets: how fast each tab stands', async ({ browser }, info) => {
     took[name] = { ms: is.clock, pieces, clock: +(is.clock / one).toFixed(1) };
   };
   await weighs('backlog', () => speed.tap('Board', '[data-testid=ticket-row]', 12));
+  await opensFilter(page);
   await weighs('epics', () => page.evaluate(async () => {
-    const w = window as any, list = document.querySelector('[data-testid=backlog] select') as HTMLSelectElement, from = performance.now(), there = () => document.querySelectorAll('section.epic').length === 14;
-    list.value = 'epic';
-    list.dispatchEvent(new Event('change', { bubbles: true }));
+    const w = window as any, by = [...document.querySelectorAll<HTMLElement>('[data-testid=filter-list] button')].find((e) => e.textContent!.trim() === 'By epic')!, from = performance.now(), there = () => document.querySelectorAll('section.epic').length === 14;
+    by.click();
     do await w.picture(); while (!there() && performance.now() - from < 10_000);
     return { stands: there(), clock: Math.round(performance.now() - from) };
   }));
@@ -544,8 +545,7 @@ for (const [width, height] of [[390, 844], [720, 1000], [1440, 900]]) {
         await page.screenshot({ path: info.outputPath(`${name}-${width}-${theme}.png`) });
         expect.soft(await paleTexts(page, root), name).toEqual([]);
         expect.soft(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
-        const small = await page.evaluate((r) => [...document.querySelectorAll(`${r} :is(a, button, summary, select, input:not([type=radio]))`)].filter((e) => { const b = ((e.matches('input') && e.closest('label')) || e).getBoundingClientRect(); return b.width > 2 && b.height < 43.5 && !e.closest('.words'); }).map((e) => `${e.tagName} ${e.textContent!.trim().slice(0, 30)}`), root);
-        expect.soft(small, `${name}: too small for a finger`).toEqual([]);
+        expect.soft(await tooSmall(page.locator(root), 'a, button, summary, select, input:not([type=radio])'), `${name}: too small for a finger`).toEqual([]);
         const cut = await page.evaluate((r) => [...document.querySelectorAll(`${r} :is(a, button, h2, p, li, span)`)].filter((e) => { const s = getComputedStyle(e), b = e.getBoundingClientRect(); return b.width > 2 && b.right > innerWidth + 1 && s.position !== 'absolute' && !e.closest('.board, nav, [data-testid=checks]'); }).map((e) => `${e.tagName} ${e.textContent!.trim().slice(0, 30)}`), root);
         expect.soft(cut, `${name}: outside of the page`).toEqual([]);
       };

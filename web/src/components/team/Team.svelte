@@ -51,9 +51,9 @@
 </script>
 
 {#snippet actions()}
-  {#if tab === 'now'}<Switch label={t.shown} options={hows} value={shows.how} onchange={chooses} data-testid="team-shows" />{/if}
-  {#if size.beside && !comes && tab !== 'finished' && !live.none}<Button href={to('room')}>{w.frame.room}</Button>{/if}
-  {#if mayIn(project, 'work.order')}<Button full sign="plus" onclick={onnew}>{t.new}</Button>{/if}
+  {#if tab === 'now'}<Switch quiet label={t.shown} options={hows} value={shows.how} onchange={chooses} data-testid="team-shows" />{/if}
+  {#if size.beside && !comes && tab !== 'finished' && !live.none}<Button quiet sign="chat" label={w.frame.room} href={to('room')} />{/if}
+  {#if mayIn(project, 'work.order')}<Button full sign="plus" label={t.new} onclick={onnew}>{size.beside ? t.new : t.newShort}</Button>{/if}
 {/snippet}
 
 <Page title={t.title} tabs={tabsOf(who)} {tab} {actions} data-testid="team">

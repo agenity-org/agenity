@@ -33,7 +33,8 @@
   .top { display: flex; align-items: flex-start; gap: var(--s3); }
   .mark { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--round-s); background: var(--tint); }
   .words { min-width: 0; display: grid; gap: 2px; }
-  .act { flex: none; margin: -6px 0 -6px auto; }
+  .top:has(> .act) { align-items: center; }
+  .act { flex: none; margin: -10px 0 -10px auto; }
   .more { color: var(--soft); font-size: var(--small); }
   .state { display: inline-flex; align-items: center; gap: var(--s1); color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); }
   .good { color: var(--good); }

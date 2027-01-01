@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { bar, chosen, filter, go, ofProject, place, show, withTalk } from './page';
+import { bar, chosen, filter, go, ofProject, place, show, tooSmall, withTalk } from './page';
 import { ticket } from './tickets';
 
 let api: StandIn;
@@ -63,7 +63,7 @@ async function looks(page: Page, path: string, root = '[data-testid="home-page"]
   await fits(page);
   expect(await paleTexts(page, root), 'texts that are hard to read').toEqual([]);
   const mine = root.includes('conversation') ? '[data-testid=message] button' : 'button, a, select, summary'; // the head and the box of the chat are not of here
-  expect(await page.locator(root).evaluate((top, mine) => [...top.querySelectorAll(mine)].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 43.5; }).map((b) => b.textContent), mine), 'too small for a finger').toEqual([]);
+  expect(await tooSmall(page.locator(root), mine), 'too small for a finger').toEqual([]);
   const size = page.viewportSize()!;
   const more = await page.locator(root).evaluate((e) => { const s = e.closest('.page') ?? e; return s.scrollHeight - s.clientHeight; });
   if (more > 0) await page.setViewportSize({ width: size.width, height: size.height + more });

@@ -45,6 +45,7 @@ export default {
   heads: ['Agent', 'What it does, or when it comes', 'Runs on', 'State'],
   ordered: (by) => `Ordered by ${by || 'you'}`, orderedOn: (by, whose) => `Ordered by ${by || 'you'}, on ${whose ? `the subscription of ${whose}` : 'your subscription'}`,
   new: 'New agent',
+  newShort: 'New',
 
   // One step
   step,

@@ -2,7 +2,7 @@
 // ticket, and where an agent looks Home says which. In a real browser with a stand-in for the daemon.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { place } from './page';
+import { place, tooSmall } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 
 const SCREENS = { phone: { width: 390, height: 844 }, tablet: { width: 720, height: 1000 }, computer: { width: 1360, height: 860 } };
@@ -41,7 +41,7 @@ const number = (page: Page) => place(page, 'Inbox').getByLabel(/waits? for you/)
 async function good(page: Page, root: string) {
   expect(await paleTexts(page, root), 'texts that are hard to read').toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'it is as wide as the screen').toBe(true);
-  expect(await page.locator(root).evaluate((top) => [...top.querySelectorAll('button, a')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 43.5; }).map((b) => b.textContent)), 'too small for a finger').toEqual([]);
+  expect(await tooSmall(page.locator(root)), 'too small for a finger').toEqual([]);
 }
 
 for (const [screen, theme] of [['phone', 'light'], ['phone', 'dark'], ['tablet', 'light'], ['computer', 'light']] as const) {

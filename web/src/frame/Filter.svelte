@@ -129,7 +129,7 @@
         {#if kind}<div class="head"><Button quiet sign="back" label={t.back} onclick={() => shows('all')} /><h2>{kind.label}</h2></div>{/if}
         {#if kind?.word}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="find" onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) close(); }}><Find label={kind.label} value={kind.value} onfind={(text) => kind.take(text)} /></div>
+          <div class="find" onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); close(); } }}><Find label={kind.label} value={kind.value} onfind={(text) => kind.take(text)} /></div>
         {:else if !kind || kind.options.length > MANY}<div class="find"><Find wait={0} label={kind ? t.findIn(kind.label) : t.find} value={looks} onfind={(text) => (looks = text)} /></div>{/if}
 
         {#if looks}

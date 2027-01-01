@@ -28,6 +28,13 @@ export const whose = (page: Page, name: string) => page.getByRole('group', { nam
 /** A tab of the page. */
 export const tab = (page: Page, name: string) => page.locator('#content').getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}( \\d+)?$`) });
 
+/** What is too small to be hit: a finger needs 44 pixels, a mouse finds what is smaller in the bar and at the head of a page. */
+export const tooSmall = (of: Locator, what = 'button, a, select, summary') => of.evaluate((top, what) => [...top.querySelectorAll<HTMLElement>(what)].filter((e) => {
+  const r = ((e.matches('input') && e.closest('label')) || e).getBoundingClientRect();
+  const need = innerWidth < 720 ? 43.5 : e.closest('.page header .tabs') ? 27.5 : e.closest('.top, .page header') ? 33.5 : 43.5;
+  return r.width > 2 && r.height < need && !e.closest('.words');
+}).map((e) => `${e.tagName} ${(e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 30)}`), what);
+
 // ---- the one filter at the top (docs/adr/0074) ----
 /** What is chosen stands in it, each with a cross. */
 export const filter = (page: Page) => page.getByTestId('filter');
@@ -111,7 +118,7 @@ export async function show(page: Page, name: string) {
   if (name === 'State') { await go(page, 'Home'); await unfolds(page); return; }
   if (['Home', 'Inbox', 'Chat', 'Board', 'Team', 'Library', 'People', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
   await go(page, 'Team');
-  if (wide(page) || !page.url().includes('#/watch')) await page.getByTestId('team-shows').getByText('Terminals').click(); // a phone that has chosen them once is there already
+  if (wide(page) || !page.url().includes('#/watch')) await page.getByTestId('team-shows').getByRole('radio', { name: 'Terminals' }).check(); // a phone that has chosen them once is there already
   await arrange(page, name);
 }
 /** The arrangement that is shown, and all of them. */

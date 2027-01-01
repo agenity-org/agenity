@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { ofProject, opensFilter } from './page';
+import { ofProject, opensFilter, tooSmall } from './page';
 import { ticket } from './tickets';
 
 let api: StandIn;
@@ -55,7 +55,7 @@ async function looks(page: Page, name: string, root = '[data-testid="waits"]') {
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect!.getTiming().iterations !== Infinity).map((a) => a.finished)));
   expect(await page.evaluate(() => document.documentElement.scrollWidth), 'nothing stands out of the screen').toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(await paleTexts(page, root), 'texts that are hard to read').toEqual([]);
-  expect(await page.locator(root).evaluate((top) => [...top.querySelectorAll('button, a, select, summary')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height < 43.5; }).map((b) => b.textContent)), 'too small for a finger').toEqual([]);
+  expect(await tooSmall(page.locator(root)), 'too small for a finger').toEqual([]);
   const size = page.viewportSize()!, more = await page.locator(root).evaluate((e) => e.scrollHeight - e.clientHeight);
   if (more > 0) await page.setViewportSize({ width: size.width, height: Math.min(size.height + more, 6000) });
   await page.screenshot({ path: `test-results/waits-${name}.png` });

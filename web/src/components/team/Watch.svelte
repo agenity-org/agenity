@@ -121,10 +121,10 @@
   <h1>{f.team}</h1>
   {#if !size.tight}
     <div class="tabs-of"><Tabs label={f.team} tabs={tabsOf(whoRuns(here.project))} value="now" /></div>
-    <div class="how"><Switch label={w.team.shown} options={hows} value="terminals" onchange={chooses} data-testid="team-shows" /></div>
+    <div class="how"><Switch quiet label={w.team.shown} options={hows} value="terminals" onchange={chooses} data-testid="team-shows" /></div>
   {/if}
   <div class="actions">
-    {#if size.beside && !nobody}<Button href={to('room')}>{f.room}</Button>{/if}
+    {#if size.beside && !nobody}<Button quiet sign="chat" label={f.room} href={to('room')} />{/if}
     {#if now && !nobody}
       <button class="which" type="button" aria-haspopup="menu" aria-label={f.chooseArrangement(now.name)} onclick={choose}><Icon name={T.kindOf(now)} size={20} /><span>{now.name}</span><Icon name="down" size={18} /></button>
       <Button sign="more" label={f.moreFor(now.name)} aria-haspopup="menu" onclick={change} />
