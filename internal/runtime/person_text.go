@@ -194,11 +194,11 @@ func broughtBack(t typist, text, message string) bool {
 // typeWhenFree types a message as soon as that can be done beside a person. It returns
 // an error when the agent ends before. waits is called once when it takes long.
 func typeWhenFree(t typist, message string, send func() error, waits func()) error {
-	for began, every := time.Now(), lookEvery; ; {
+	for began, every := time.Now(), lookEvery.is(); ; {
 		if typed, err := typeBeside(t, message, send); typed {
 			return err
 		}
-		if every == lookEvery && time.Since(began) > sayWaits {
+		if every == lookEvery.is() && time.Since(began) > sayWaits {
 			every = lookLater
 			if waits != nil {
 				waits()
