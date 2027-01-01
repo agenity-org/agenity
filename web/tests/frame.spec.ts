@@ -715,7 +715,7 @@ for (const theme of ['light', 'dark']) test(`every place and every section can b
   test.slow();
   api.itself = { state: 'works' };
   await open(page, { theme });
-  const PLACES = ['#/', '#/home/quality', '#/home/cost', '#/inbox', '#/inbox/asked', '#/inbox/done', '#/board', '#/team', '#/library', '#/library/memory', '#/people', '#/people/roles', '#/connectors', '#/places', '#/places/agents', '#/places/skills', '#/places/rules', '#/places/about', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/me/devices', '#/more', '#/projects', '#/chat', '#/chat/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
+  const PLACES = ['#/', '#/home/quality', '#/home/cost', '#/inbox', '#/inbox/asked', '#/inbox/done', '#/board', '#/team', '#/library', '#/library/memory', '#/people', '#/people/roles', '#/connectors', '#/places', '#/places/agents', '#/places/skills', '#/places/rules', '#/places/about', '#/rules', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/me/devices', '#/more', '#/projects', '#/chat', '#/chat/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
   for (const to of PLACES) {
     await page.evaluate((h) => { location.hash = h; }, to);
     await page.mouse.move(700, 5);
@@ -739,7 +739,7 @@ for (const [theme, phone] of [['light', true], ['dark', true], ['light', false],
   api.people = { how: 'link', me: ada, address: '', found: false, token: true, links: [{ id: 'l1', until: '2030-01-01T10:00:00Z' }], browsers: [{ id: 'b1', me: true, what: 'Firefox on Linux', since: now, seen: now }, { id: 'b2', what: 'Chrome on Windows', since: now, seen: now, by: 'Ada' }],
     people: [ada, { id: 'p2', name: 'Grace', shown: 'Grace with quite a long name that she wants the others to see', seen: now }, { id: 'p3', name: 'Eve', shown: 'Eve', out: true }] };
   await open(page, { theme, phone });
-  const PARTS = ['me', 'me/subscriptions', 'me/tell', 'me/appearance', 'me/voice', 'me/devices', 'people', 'people/roles', 'connectors', 'places', 'places/agents', 'places/skills', 'places/rules', 'places/about', 'home/cost', 'records', 'records/storage'];
+  const PARTS = ['me', 'me/subscriptions', 'me/tell', 'me/appearance', 'me/voice', 'me/devices', 'people', 'people/roles', 'connectors', 'places', 'places/agents', 'places/skills', 'places/rules', 'places/about', 'home/cost', 'rules', 'records', 'records/storage'];
   for (const name of PARTS) {
     await page.evaluate((to) => { location.hash = `#/${to}`; }, name);
     await page.mouse.move(1, 1);

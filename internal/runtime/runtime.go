@@ -41,6 +41,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/roles"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/google/uuid"
@@ -330,6 +331,7 @@ type Grant struct {
 type Runtime struct {
 	mu      sync.Mutex
 	rights  atomic.Pointer[rights.Book] // who may do what in a project, see whose_project.go
+	rules   atomic.Pointer[rules.Book]  // what persons have set otherwise than it is shipped, see raci.go
 	gone    map[string][]wasThere       // of the agents that are not there any more, by name, see project_wall.go
 	counted atomic.Int64                // the agents that run, see Count
 
@@ -1157,8 +1159,10 @@ type SpawnSpec struct {
 	// Goal makes the agent a lead: it notes a plan for bigger work, and starts others only as that
 	// allows. See plan.go.
 	Goal      string
-	asksFirst bool    // it waits for a yes before bigger work, see Setup.AskFirst
-	named     float64 // the money that the person has named for the goal, see Named
+	asksFirst bool // it waits for a yes before bigger work, see Setup.AskFirst
+
+	does, merges, live string  // what the rules say about it, see whoDoesWhat
+	named              float64 // the money that the person has named for the goal, see Named
 
 	// Where is the place in which it runs, by its ID in the register. "" is this installation.
 	Where     string
@@ -4727,6 +4731,7 @@ func (r *Runtime) deleteTeam(by, name string) (text string, err error) {
 	if book := r.rights.Load(); book != nil {
 		warnKept(name, book.Ends(name, by))
 	}
+	r.rules.Load().Ends(name)
 	r.cond.Broadcast()
 	if r.desiredRepo == nil || r.textOfATeamLocked(t.CanonPath) { // nothing is saved: the text may be the one of a team that nobody could read
 		return "", nil
@@ -4789,6 +4794,7 @@ func (r *Runtime) UpdateTeam(name, newName string, topology Topology) error {
 		r.teamIsCalled(name, newName)
 		r.forYou.Renamed(name, newName)
 		r.asks.Renamed(name, newName)
+		r.rules.Load().Renamed(name, newName)
 		r.libraryFollows("what "+newName+" has made lies under its name of before", func(ctx context.Context, l *artifacts.Library) error { return l.Renamed(ctx, name, newName) })
 		for _, info := range r.info {
 			if info.Team == name {

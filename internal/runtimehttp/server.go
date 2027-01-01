@@ -63,6 +63,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/roles"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/agenity-org/agenity/internal/sources"
@@ -264,6 +265,9 @@ type Server struct {
 	// ReconnectAfter ends the terminals and streams of the page, which then opens them
 	// again. 0 is DefaultReconnectAfter.
 	ReconnectAfter time.Duration
+
+	// RuleFiles are the copies of the rules in the repositories, see rules.go.
+	RuleFiles *rules.Files
 
 	// PublicURL is the address at which people open Agenity, from PublicAddress; "" when
 	// nobody has said it. A sign-in at a Git server comes back to it.
@@ -484,6 +488,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/grants/", s.grantByID)
 	// #194 — Skill Library
 	s.skillFitRoutes(mux)
+	s.rulesRoutes(mux)
 	mux.HandleFunc("/api/v1/skills", s.skillsRoot)
 	mux.HandleFunc("/api/v1/skills/", s.skillByID)
 	// #194 — Role catalog

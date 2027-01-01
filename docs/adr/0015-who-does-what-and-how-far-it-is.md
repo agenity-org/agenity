@@ -1,6 +1,6 @@
 # 0015: Who does what, and how far it is
 
-- Status: accepted, 30 December 2026. It builds on [0014](0014-roles-are-not-agents.md)
+- Status: accepted, 30 December 2026. It builds on [0014](0014-roles-are-not-agents.md). Parts 1 and 2 are replaced by [0075](0075-a-person-sets-the-rules.md)
 - Patterns: RACI; derived state instead of a second copy; one source of truth (the tickets at the Git server); progressive disclosure
 
 ## The problem

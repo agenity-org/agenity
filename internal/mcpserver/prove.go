@@ -12,6 +12,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/steps"
 )
@@ -215,7 +216,7 @@ func (s *Server) whoCan(err error, me runtime.Standing, repo string) *rpcErr {
 	words := err.Error()
 	var built board.Builder
 	if errors.As(err, &built) {
-		others := s.rt.NotBuilders(me.Teams, repo, built.Builders)
+		others := s.rt.DoersFirst(me.Team, rules.LookAtIt, s.rt.NotBuilders(me.Teams, repo, built.Builders))
 		switch {
 		case len(others) > 0:
 			words += fmt.Sprintf(" These did not build it: %s. Ask one with agenity.prove (number and by).", strings.Join(others[:min(len(others), 5)], ", "))

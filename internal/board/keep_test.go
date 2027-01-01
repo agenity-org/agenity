@@ -62,6 +62,23 @@ func TestAFileIsKeptInTheRepository(t *testing.T) {
 				t.Errorf("to take a file out is one commit, got %q", got)
 			}
 
+			// A file of Agenity itself says what holds now. The same once more is no commit.
+			before := len(h.Commits())
+			for _, says := range []string{"one", "two", "two"} {
+				if err := b.Set(t.Context(), ".agenity/rules/x.md", []byte(says), "docs: the rules"); err != nil || h.Files()[".agenity/rules/x.md"] != says {
+					t.Errorf("%s: %v, and it says %q", says, err, h.Files()[".agenity/rules/x.md"])
+				}
+			}
+			if got := len(h.Commits()) - before; got != 2 {
+				t.Errorf("%d commits, want 2", got)
+			}
+			if err := b.Set(t.Context(), "docs/kept", []byte("one"), "docs: the rules"); err == nil && kind != "gitlab" {
+				t.Error("a file was written over a folder")
+			}
+			if err := b.Remove(t.Context(), ".agenity/rules/x.md", "docs: take it out"); err != nil {
+				t.Error(err)
+			}
+
 			refused := func(what, words string) {
 				t.Helper()
 				before := len(h.Files())

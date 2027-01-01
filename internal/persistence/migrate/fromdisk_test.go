@@ -226,6 +226,7 @@ func (s *minimalStore) Automations() persistence.AutomationRepository {
 	return nil
 }
 func (s *minimalStore) Plans() persistence.PlanRepository                  { return nil }
+func (s *minimalStore) Rules() persistence.RuleRepository                  { return nil }
 func (s *minimalStore) Sources() persistence.SourceRepository              { return nil }
 func (s *minimalStore) Inbox() persistence.InboxRepository                 { return nil }
 func (s *minimalStore) Library() persistence.LibraryRepository             { return nil }

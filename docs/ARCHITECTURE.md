@@ -185,8 +185,11 @@ there are none.
 state folder for what was measured or chosen here), the exercises with planted faults (`pieces.yaml`) and the rule that decides. `internal/runtime/skill_fit.go` lets
 agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
 
-**Who does what, and how far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). `Runtime.Raci` (`internal/runtime/raci.go`) makes the matrix
-of a team from what its agents carry now; nothing of it is stored. The points of a ticket are a label at the Git server (`internal/board/points.go`).
+**Who does what** ([ADR 0075](adr/0075-a-person-sets-the-rules.md)). `internal/rules` has the table of the kinds of work and the parts that each role has in them, as shipped and as
+persons have set it for all projects or for one (table `rules`). `internal/runtime/raci.go` asks it for the agents of a project with the roles that they carry now; the briefings say it, and
+`MayDo` and `DoersFirst` decide by it. The page is `web/src/components/rules`, its address `internal/runtimehttp/rules.go`, and `.agenity/rules/who-does-what.md` in the repository the copy to read.
+
+**How far it is** ([ADR 0015](adr/0015-who-does-what-and-how-far-it-is.md)). The points of a ticket are a label at the Git server (`internal/board/points.go`).
 
 **Agenity holds the method** ([ADR 0026](adr/0026-agenity-holds-the-method.md)). At the end of each step of an agent `internal/runtime/method.go` reads from the folder
 and from the notes of git what was done, and at the Git server whether a ticket belongs to it (`internal/board/covers.go`). When a ticket, a commit or the sending is

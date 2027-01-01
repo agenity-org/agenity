@@ -28,7 +28,7 @@ func builtinSet() []Role {
 		}
 	}
 
-	return withOthers([]Role{
+	return []Role{
 		mk("product-owner", "Product Owner", "Target", "leadership",
 			"What is built, why, and in which order.",
 			"You answer for what is built and why. You write each piece as a ticket: what somebody can do afterwards, and the check that shows it. You keep the tickets in the order of their worth and say what is not done now. You accept a piece only when its check has passed, not when somebody says so. What the person left open you decide as is usual for such a thing, and tell them. You ask them only for what nobody else can give.",
@@ -73,34 +73,7 @@ func builtinSet() []Role {
 			"A second look at each change, by somebody who did not make it.",
 			"You answer for the second look. You never look at a change that you made yourself. You try to show that it is wrong: what it does not think of, what it breaks elsewhere, what its tests do not see. You name the file and the line, and what would go wrong. What is a matter of taste you leave. In the end you say whether it can go in.",
 			"code-review"),
-	})
-}
-
-// Person stands among the roles for the person that the work is for.
-const Person = "person"
-
-// between says for each role whom it asks before it decides, and who hears what it did. With
-// who answers for the role and who has the last word that is a RACI matrix: Accountable,
-// Responsible, Consulted, Informed.
-var between = map[string][2][]string{
-	"product-owner":      {{Person, "tech-lead", "finance-manager"}, {"architect", "scrum-master", "qa-engineer"}},
-	"architect":          {{"product-owner", "backend-developer", "frontend-developer", "security-engineer"}, {"devops-sre", "code-reviewer"}},
-	"tech-lead":          {{"product-owner", "architect", "finance-manager"}, {Person, "scrum-master"}},
-	"scrum-master":       {{"tech-lead"}, {Person, "product-owner", "finance-manager"}},
-	"finance-manager":    {{"tech-lead"}, {Person, "scrum-master"}},
-	"frontend-developer": {{"product-owner", "architect", "backend-developer"}, {"qa-engineer", "code-reviewer"}},
-	"backend-developer":  {{"architect", "frontend-developer"}, {"qa-engineer", "code-reviewer", "devops-sre"}},
-	"devops-sre":         {{"architect", "security-engineer"}, {"backend-developer", "qa-engineer"}},
-	"qa-engineer":        {{"product-owner"}, {"frontend-developer", "backend-developer", "scrum-master"}},
-	"security-engineer":  {{"architect", "devops-sre"}, {"backend-developer", "code-reviewer"}},
-	"code-reviewer":      {{"architect"}, {"frontend-developer", "backend-developer"}},
-}
-
-func withOthers(all []Role) []Role {
-	for i := range all {
-		all[i].Asks, all[i].Tells = between[all[i].ID][0], between[all[i].ID][1]
 	}
-	return all
 }
 
 // Names are the names of the roles that Agenity brings, by their IDs.

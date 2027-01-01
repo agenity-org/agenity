@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -36,9 +37,9 @@ var rights = map[string]right{
 	"write_ticket":  {also: mayWrite},
 	"prove":         {also: inATeam},
 	"try":           {also: inATeam},
-	"step":          {also: inATeam}, // it only asks: who says yes is in internal/steps
+	"step":          {also: mayAskForStep}, // it only asks: who says yes is in internal/steps
 	"change_checks": {also: inATeam},
-	"merge":         {also: inATeam},
+	"merge":         {also: mayMerge},
 	"sprint":        {also: maySprint},
 	"ask":           {also: inATeam}, // the tool itself knows who speaks for the project
 
@@ -96,6 +97,8 @@ type asked struct {
 	FromTeam                string `json:"from_team"`
 	ToTeam                  string `json:"to_team"`
 	Comment                 any
+
+	Title, Text, Column, Closed any // whether they are there, see onlyPoints
 
 	by string // the one that asks
 }
@@ -207,6 +210,28 @@ func (s *Server) whoPassesOn(me runtime.Standing) string {
 		return fmt.Sprintf("What the other one has to know, write with agenity.send_to_session to %q: it passes it on", runtime.Itself)
 	}
 	return "What the other one has to know, tell the person with agenity.send_to_session to \"operator\": they pass it on"
+}
+
+// mayMerge and mayAskForStep follow who does what in the project (docs/adr/0075).
+func mayMerge(s *Server, me runtime.Standing, a asked) no {
+	if not := inATeam(s, me, a); not.why != "" {
+		return not
+	}
+	return notYours(s, me, rules.MergeIt, "bringing work into the main branch")
+}
+
+func mayAskForStep(s *Server, me runtime.Standing, a asked) no {
+	if not := inATeam(s, me, a); not.why != "" || a.Name == "" { // to look what there is, or to propose one, is free
+		return not
+	}
+	return notYours(s, me, rules.PutLive, "putting something live")
+}
+
+func notYours(s *Server, me runtime.Standing, work, what string) no {
+	if may, who := s.rt.MayDo(me, work); !may {
+		return no{why: fmt.Sprintf("%s is the work of %s in this project. A person has set that, or it came so with Agenity. Say there what is ready", what, who), person: who == "the person"}
+	}
+	return no{}
 }
 
 // mayStart is for the tools that start an agent.

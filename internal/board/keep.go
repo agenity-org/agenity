@@ -28,6 +28,8 @@ type files interface {
 	// there is none, and "folder" when that is a folder.
 	lies(ctx context.Context, path string) (id, link string, err error)
 	write(ctx context.Context, path string, content []byte, message string) (link string, err error)
+	// over writes over the file that has this Git ID.
+	over(ctx context.Context, path, id string, content []byte, message string) error
 	// remove takes away the file that has this Git ID.
 	remove(ctx context.Context, path, id, message string) error
 }
@@ -77,6 +79,37 @@ func (b *Board) Remove(ctx context.Context, path, message string) error {
 		return b.explainKeep(err)
 	}
 	return nil
+}
+
+// Set lets a file of Agenity itself say this, over what it said before. When it says that already, there is no commit.
+func (b *Board) Set(ctx context.Context, path string, content []byte, message string) error {
+	id, _, err := b.issues.(files).lies(ctx, path)
+	switch {
+	case err != nil:
+	case id == gitID(content):
+		return nil
+	case id == isFolder:
+		return Refusal{http.StatusConflict, "In the repository is a folder with the name " + path + "."}
+	case id == "":
+		_, err = b.issues.(files).write(ctx, path, content, message)
+	default:
+		err = b.issues.(files).over(ctx, path, id, content, message)
+	}
+	if err != nil {
+		return b.explainKeep(err)
+	}
+	return nil
+}
+
+// Sets is Set for the repository of a project, for internal/rules.
+func Sets(stateDir string) func(ctx context.Context, project, path string, content []byte, message string) error {
+	return func(ctx context.Context, project, path string, content []byte, message string) error {
+		b, err := Open(stateDir, project)
+		if err != nil {
+			return err
+		}
+		return b.Set(ctx, path, content, message)
+	}
 }
 
 // Puts and Removes are Keep and Remove for the repository of a project, for internal/lessons.
@@ -170,6 +203,18 @@ func (s *server) hubWrite(ctx context.Context, method, path string, content []by
 	return link(made.Content.HTML), err
 }
 
+func (s *server) hubOver(ctx context.Context, path, id string, content []byte, message string) error {
+	return s.ask(ctx, http.MethodPut, "/contents/"+inPath(path), map[string]any{"message": message, "sha": id, "content": base64.StdEncoding.EncodeToString(content)}, nil)
+}
+
+func (g github) over(ctx context.Context, path, id string, content []byte, message string) error {
+	return g.hubOver(ctx, path, id, content, message)
+}
+
+func (g gitea) over(ctx context.Context, path, id string, content []byte, message string) error {
+	return g.hubOver(ctx, path, id, content, message)
+}
+
 func (s *server) hubRemove(ctx context.Context, path, id, message string) error {
 	return s.ask(ctx, http.MethodDelete, "/contents/"+inPath(path), map[string]any{"message": message, "sha": id}, nil)
 }
@@ -221,12 +266,21 @@ func (g gitlab) lies(ctx context.Context, path string) (id, to string, err error
 }
 
 func (g gitlab) write(ctx context.Context, path string, content []byte, message string) (string, error) {
+	return g.sends(ctx, http.MethodPost, path, content, message)
+}
+
+func (g gitlab) over(ctx context.Context, path, _ string, content []byte, message string) error {
+	_, err := g.sends(ctx, http.MethodPut, path, content, message)
+	return err
+}
+
+func (g gitlab) sends(ctx context.Context, method, path string, content []byte, message string) (string, error) {
 	branch, web, err := g.mainOf(ctx)
 	if err != nil {
 		return "", err
 	}
 	var made struct{}
-	err = g.ask(ctx, http.MethodPost, "/repository/files/"+url.PathEscape(path), map[string]any{
+	err = g.ask(ctx, method, "/repository/files/"+url.PathEscape(path), map[string]any{
 		"branch": branch, "encoding": "base64", "content": base64.StdEncoding.EncodeToString(content), "commit_message": message,
 	}, &made)
 	return labLink(web, branch, path), err

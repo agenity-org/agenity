@@ -72,6 +72,7 @@ func (h *Host) answerFile(a answer, r *http.Request, rest string, sent map[strin
 	content, there := h.files[path]
 	link := h.URL + "/ada/app/blob/main/" + path
 	id := fmt.Sprintf("%x", sha1.Sum(fmt.Appendf(nil, "blob %d\x00%s", len(content), content)))
+	over := there && r.Method == http.MethodPut && (h.Kind == "gitlab" || said(sent, "sha") == id)
 	switch {
 	case r.Method == http.MethodGet && there && h.Kind == "gitlab":
 		a.say(200, map[string]any{"file_path": path, "blob_id": id, "ref": r.URL.Query().Get("ref"), "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
@@ -79,7 +80,7 @@ func (h *Host) answerFile(a answer, r *http.Request, rest string, sent map[strin
 		a.say(200, map[string]any{"type": "file", "path": path, "sha": id, "html_url": link, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
 	case r.Method == http.MethodGet && h.Kind != "gitlab" && h.isFolder(path):
 		a.say(200, []any{map[string]any{"type": "file"}})
-	case r.Method == http.MethodGet || r.Method != method && r.Method != http.MethodDelete || r.Method == http.MethodDelete && !there:
+	case r.Method == http.MethodGet || r.Method != method && r.Method != http.MethodDelete && !over || r.Method == http.MethodDelete && !there:
 		a.no(404)
 	case h.Guarded:
 		a.w.WriteHeader(forbidden)
@@ -98,7 +99,7 @@ func (h *Host) answerFile(a answer, r *http.Request, rest string, sent map[strin
 		} else {
 			a.say(200, map[string]any{"content": nil, "commit": map[string]any{"sha": id}})
 		}
-	case there:
+	case there && !over:
 		a.w.WriteHeader(status)
 		_, _ = io.WriteString(a.w, exists)
 	default:

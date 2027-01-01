@@ -114,7 +114,7 @@ const PAGES: Record<string, { hash: string; others?: boolean; says: Record<strin
       'q-me': /^Does it wait for me\? One question waited for you\. In the last 7 days you were asked 3 times\. Something waited for you for 2 hours\. .* Fri 8 nothing .* Thu 14 2 hours$/,
       'q-pile': /^Where does work pile up\? 10 points are begun and not proven: 7 in work and 3 wait for their proof\. .* Proven 15 Waits for proof 3 In work 7 Not begun 5 Thu 14 Jan, 22:00$/,
       'q-who': /^Who worked on what\? .* “Piece 10”, 3\.5 hours, still in work .* “Piece 5”, 6 hours /,
-      'q-when': null, who: null, raci: null,
+      'q-when': null, who: null,
     },
     leads: [...TABS, ...SINCE, ...GOES, `Decided: Decision of ${T} ann · 21:00`, 'More about this project What stands still, who works on what, the sprints, each day, who does what', 'What was proven on each day, in points. The arrow keys go from one day to the next.', TABLE,
       'Piece 5 9 hours', 'Piece 4 7.5 hours', 'Piece 10 3.5 hours', '“Piece 2”, 8.5 hours', '“Piece 8”, 7 hours', '“Piece 10”, 3.5 hours, still in work', '“Piece 1”, 28 hours', '“Piece 4”, 7.5 hours, still in work',
@@ -387,7 +387,7 @@ test('the program itself: Home and its tabs through the past', async ({ page }) 
       url.searchParams.set('at', then.toISOString());
       await page.evaluate((to) => { history.replaceState(null, '', to); dispatchEvent(new PopStateEvent('popstate')); }, url.href);
       await expect(page.getByTestId('past')).toBeVisible();
-      await expect(page.getByTestId('raci')).toHaveCount(0);
+      await expect(page.getByTestId('who')).toHaveCount(0);
     }
     await page.reload();
     await expect(page.getByTestId('past')).toBeVisible(soon);

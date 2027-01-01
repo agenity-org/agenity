@@ -48,6 +48,7 @@ func RunAll(t *testing.T, store persistence.Store) {
 	t.Run("Ledger", func(t *testing.T) { ledger(t, store.Ledger()) })
 	t.Run("Automations", func(t *testing.T) { automations(t, store.Automations()) })
 	t.Run("Plans", func(t *testing.T) { plans(t, store.Plans()) })
+	t.Run("Rules", func(t *testing.T) { rules(t, store.Rules()) })
 	t.Run("Inbox", func(t *testing.T) { inbox(t, store.Inbox()) })
 	t.Run("Library", func(t *testing.T) { library(t, store.Library()) })
 	t.Run("ProjectPeople", func(t *testing.T) { projectPeople(t, store.ProjectPeople()) })
