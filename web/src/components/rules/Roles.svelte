@@ -43,11 +43,11 @@
     if (!await does(`${AT}/back`, 'POST', { role: id, field })) return;
     if (!field) delete drafts[mine]; else if (drafts[mine]) delete drafts[mine][field];
   }
-  /** A tick holds at once. What the daemon has is what is shown. */
-  function tick(e, skill) {
-    const role = one.id, on = e.currentTarget.checked;
-    e.currentTarget.checked = !on;
-    does(AT, 'PUT', () => { const has = all.roles.find((x) => x.id === role)?.skills ?? []; return { role, skills: on ? [...has.filter((s) => s !== skill), skill] : has.filter((s) => s !== skill) }; });
+  /** A tick holds at once. Where it was not taken it is as it was. */
+  async function tick(e, skill) {
+    const role = one.id, box = e.currentTarget, on = box.checked;
+    const got = await does(AT, 'PUT', () => { const has = all.roles.find((x) => x.id === role)?.skills ?? []; return { role, skills: on ? [...has.filter((s) => s !== skill), skill] : has.filter((s) => s !== skill) }; });
+    if (!got) box.checked = !on;
   }
 
   /** The new one begins as this one is. What was written already stays. */
@@ -171,7 +171,7 @@
   tbody th { width: 26%; font-weight: var(--w-strong); }
   @media (hover: hover) { tbody tr:hover { background: var(--tint); } }
   .current { background: var(--tint); }
-  a { color: inherit; text-decoration: none; }
+  a { display: inline-flex; align-items: center; min-height: var(--size-tap); margin-block: calc(-1 * var(--s3)); color: inherit; text-decoration: none; }
   a::after { content: ''; position: absolute; inset: 0; }
   a:focus-visible { outline: 0; }
   a:focus-visible::after { outline: var(--size-ring) solid var(--ink); outline-offset: -2px; }
@@ -194,7 +194,7 @@
     table, tbody { display: block; }
     tbody tr { display: block; padding-block: var(--s2); border-block-end: 1px solid var(--line); }
     tbody th, td { display: block; width: auto; padding: 0; border: 0; }
-    tbody th { padding-block-start: var(--s1); }
+    a { margin-block: 0; }
     .skills { font-size: var(--small); }
   }
 </style>

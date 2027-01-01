@@ -34,13 +34,13 @@ export function rolesSays(s: any, { method, path, query, body }: Call): Says {
   if (is.no) return [{ error: is.no }, method === 'GET' ? 500 : 409];
   const below = (r: Role, field: string, of: string): string => (of && is.set['']?.[`${r.id}/${field}`]?.is) || (field.startsWith('skills/') ? (r.skills.includes(field.slice(7)) ? 'yes' : 'no') : (r as any)[field]);
   const holds = (r: Role, field: string, of = project) => is.set[of]?.[`${r.id}/${field}`]?.is ?? below(r, field, of);
-  const all = [...SHIPPED, ...is.own], nameOf = (id: string) => { const r = all.find((x) => x.id === id); return r ? holds(r, 'name', '') : ''; };
+  const every = () => [...SHIPPED, ...is.own], nameOf = (id: string) => { const r = every().find((x) => x.id === id); return r ? holds(r, 'name', '') : ''; };
   const answer = (made = ''): Says => {
     const mine = is.set[project] ?? {};
     return [{
       project, skills: SKILLS.map(([id, name]) => ({ id, name })), changed: Object.keys(mine).length + (project ? 0 : Object.keys(is.gone).length), may: is.may, mayAll: is.mayAll, ...(made && { made }),
       ...(project && { file: { path: '.agenity/rules/roles.md', waits: !!Object.keys(mine).length } }),
-      roles: all.filter((r) => !(r.id in is.gone)).map((r) => ({
+      roles: every().filter((r) => !(r.id in is.gone)).map((r) => ({
         id: r.id, kind: 'engineering', own: r.own, name: nameOf(r.id), what: holds(r, 'what'), text: holds(r, 'text'), skills: SKILLS.filter(([id]) => holds(r, `skills/${id}`) === 'yes').map(([id]) => id),
         who: is.who[project]?.[r.id], heir: is.heir.includes(r.id), stays: r.id === 'tech-lead',
         set: Object.fromEntries(Object.entries(mine).filter(([key]) => key.startsWith(`${r.id}/`)).map(([key, one]) => { const field = key.slice(r.id.length + 1); return [field, { base: below(r, field, project), was: one.was, by: 'Ada', at: new Date().toISOString() }]; })),
@@ -50,7 +50,7 @@ export function rolesSays(s: any, { method, path, query, body }: Call): Says {
   };
   if (method === 'GET') return answer();
   is.told.push(body);
-  const one = all.find((r) => r.id === body.role), taken = body.name && all.some((r) => r.id !== body.role && !(r.id in is.gone) && nameOf(r.id).toLowerCase() === body.name.toLowerCase());
+  const one = every().find((r) => r.id === body.role), taken = body.name && every().some((r) => r.id !== body.role && !(r.id in is.gone) && nameOf(r.id).toLowerCase() === body.name.toLowerCase());
   if (taken) return [{ error: `There is a role ${body.name} already.` }, 409];
   if (path === '/rules/roles' && method === 'POST') {
     const id = `user-${is.own.length + 1}`;
