@@ -278,7 +278,7 @@ def walk(page):
     of_project(); out(until(60, lambda: far() == [before[0] + 2, before[1]]), 'Home still says how far it is', far())
     ok, words = under(); out(ok, 'after a restart the answer still stands under its question', words[-200:]); page.goto(page.url.split('#')[0] + '#/home'); talk('Tech Lead'); message.filter(has_text='I made a plan.').first.wait_for(timeout=soon); out([x for x in message.all_inner_texts()][:len(said)] == said, 'the conversation is still there', [len(said), message.count()])
     # who wants to be asked first is asked, and nobody starts before the yes
-    first = page.request.put(B + '/api/v1/setup', data={'ask_first': True}); out(first.ok and first.json()['ask_first'], 'the person wants to be asked before bigger work', first.status)
+    first = page.request.put(B + '/api/v1/rules/limits', data={'limit': 'ask-first', 'value': 1, 'known': True}); out(first.ok and any(x['id'] == 'ask-first' and x['is'] == 1 for x in first.json().get('limits', [])), 'the person wants to be asked before bigger work', [first.status, first.text()[:200] if not first.ok else ''])
     says('Once more: ' + GOAL)
     out(until(240, lambda: len(mine()) == 2), 'the lead works on after the restart, still signed in', [x['title'] for x in mine()]); shot('works-on')
     page.get_by_text('Do you say yes to this plan?').first.wait_for(timeout=240_000); page.wait_for_timeout(8000); shot('asks-first'); out(list(agents()) == ['lead'], 'before the yes nobody else is there', sorted(agents()))

@@ -5,11 +5,11 @@ name: openova-image
 on: {push: {branches: [image/openova-workspace]}}
 permissions: {contents: read}
 env:
-  AGENITY: 1eec6da7f3650ca01021b2830a87385acbf538a2
+  AGENITY: 1484d8ebed6ea08ad2cba3ed27cede05b9538829
   OPENOVA: 6a1238f9b52c1fdc1d6f610e3fe929e15f82f380
   # The project's own package, beside `latest`; the registry lets no job make a new one.
   IMAGE: ghcr.io/agenity-org/agenity
-  TAG: openova-0.37.0-1eec6da7
+  TAG: openova-0.37.0-1484d8eb
 jobs:
   image:
     runs-on: ubuntu-latest
@@ -31,6 +31,8 @@ jobs:
           CODEX=0.180.0 python3 .github/try/codex-in-recipe.py openova/products/agenity/Containerfile
           # What a browser needs for the checks of a project. Goes when the platform's recipe has it.
           python3 .github/try/browser-in-recipe.py openova/products/agenity/Containerfile
+          # The connectors that come with Agenity, and which of them are connected here. Goes when the platform's recipe has it.
+          python3 .github/try/connectors-in-recipe.py openova/products/agenity/Containerfile
       # The system and the tools are an image of their own, so that a new version costs only the program.
       # BASE_OF is raised by hand when the system needs its updates.
       - name: The base
@@ -47,7 +49,7 @@ jobs:
           --label org.opencontainers.image.revision=$AGENITY
           -t img -t $IMAGE:$TAG openova
       - name: The programs are in it
-        run: docker run --rm --entrypoint sh img -c 'set -e; node --version; /usr/bin/claude --version; opencode --version; gitea --version; codex --version; command -v Xvfb; test -s /etc/agenity/environment.md; test -x /usr/local/bin/openova-mcp; grep -qE "_astro/Dashboardws\.[A-Za-z0-9_-]+\.js" /app/web/dist/app/index.html'
+        run: docker run --rm --entrypoint sh img -c 'set -e; node --version; /usr/bin/claude --version; opencode --version; gitea --version; codex --version; command -v Xvfb; test -s /etc/agenity/environment.md; test -s /etc/agenity/connectors/connected.yaml; test -x /usr/local/lib/agenity/adapters/iogrid/adapter; test -x /usr/local/bin/openova-mcp; grep -qE "_astro/Dashboardws\.[A-Za-z0-9_-]+\.js" /app/web/dist/app/index.html'
       - run: pip install -q playwright && playwright install --with-deps chromium > /dev/null
       - name: The first hour of a person, in a browser
         shell: bash
