@@ -44,13 +44,18 @@ export default {
 
   /** How much of a skill a model is told, and what was measured (docs/adr/0016). */
   skill: {
-    skill: 'Skill', changed: 'changed', table: ['It was told', 'Faults found', 'False alarms'],
-    everybody: 'The same for every model',
+    skill: 'Skill', changed: 'changed', foundBy: (model) => `Faults found by ${model}`, table: ['It was told', 'Faults found', 'False alarms'],
+    life: 'The life of a skill',
+    states: { tried: 'Tried', use: 'In use', rests: 'Rests', retired: 'Retired' },
+    steps: { more: ['helps in', 'more of 100'], rests: 'as good without it', retired: 'no role has it' },
+    numbers: { more: 'In how many more of 100 a skill has to help', days: 'After how many days a skill is measured again', cents: 'For how many cents a skill is measured by itself' },
+    everybody: 'the same for every model', always: 'every agent has it',
     everybodyWhy: 'No model can know this: it is about Agenity, or you wrote it.',
-    counted: (level, found, without, of) => `${level}. Faults found: ${found} of ${of} with it, ${without} without`,
+    counted: (found, without, of) => `${found} of ${of} with it, ${without} without`,
     levels: { none: 'Nothing more', light: 'Light', full: 'Whole text' },
     chosen: (when) => `You chose this${on(when)}.`,
     here: (when) => `Measured here${on(when)}.`,
+    again: (days) => `That is more than ${days} ${days === 1 ? 'day' : 'days'} ago, so it is measured again.`,
     byAgenity: (when) => `Measured by Agenity${on(when)}.`,
     unmeasured: 'Nobody has measured this model yet, so it gets the whole text.',
     noExercise: 'Agenity has no exercise for this skill yet, so a model that it does not know gets the whole text.',
@@ -66,7 +71,7 @@ export default {
     found: (n, of) => `${n} of ${of}`,
     wrong: (n, tried) => `${n} in ${tried}`,
     shortest: 'The shortest text that does about as well as the best one stays.',
-    byItself: 'Measure a new model by itself, one skill after the other, when that costs less than ten cents each or a subscription has room',
+    byItself: 'Measure a new model by itself', after: ['and again after', 'days,'], cheap: ['when a skill costs at most', 'cents or a subscription has room'],
   },
 
   inGit: (path, when) => `In the repository as ${path}, written ${when}`,

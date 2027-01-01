@@ -49,7 +49,14 @@
     },
   };
   // The skills are a part of the roles, seen from the other side: there only they are counted, and only they go back.
-  TABS.skills = { ...TABS.roles, changes: (all) => TABS.roles.changes(all).filter((one) => one.back.field.startsWith('skills/')), all: { field: 'skills' } };
+  TABS.skills = {
+    ...TABS.roles,
+    changes: (all) => [
+      ...(all.life ?? []).filter((n) => n.set).map((n) => ({ ...n.set, name: t.skill.numbers[n.id], is: String(n.is), was: n.set.base, back: { field: `life/${n.id}` } })),
+      ...TABS.roles.changes(all).filter((one) => one.back.field.startsWith('skills/')),
+    ],
+    all: { field: 'skills' },
+  };
   const is = $derived(TABS[tab] ?? TABS.who), shows = $derived(TABS[tab] ? tab : 'who'), at = $derived(is.path + (project ? `?project=${encodeURIComponent(project)}` : ''));
 
   // What was read, with its address: one tab never shows the answer of another one.
@@ -110,7 +117,7 @@
   {#if no && shows === 'who'}<p class="trouble" role="alert">{no}</p>{/if}
   {#if all}
     {#if shows === 'roles'}<Roles {all} {project} {id} {may} {busy} {no} {does} bind:making />
-    {:else if shows === 'skills'}<Skills {all} {id} {may} {busy} {no} {does} />
+    {:else if shows === 'skills'}<Skills {all} {project} {id} {may} {busy} {no} {does} />
     {:else}<WhoDoesWhat table={all} {project} {may} {busy} ongive={give} onback={(work, who) => back({ work, who })} />{/if}
     {#if lies}<p class="soft" class:trouble={!!file.why} data-testid="rules-file">{lies}</p>{/if}
   {:else if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />

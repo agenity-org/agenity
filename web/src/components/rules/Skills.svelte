@@ -1,9 +1,11 @@
 <!--
   Skills (docs/adr/0079): a row for each skill, a column for each role, and a tick where it comes with that role. How much of it a model is told is measured
   (GET /api/v1/skill-fit, docs/adr/0016): the line below the name says it for one model, which the filter chooses. A skill opens beside the grid with its
-  texts, what was measured, and the choice of a person. The arrow keys go through the ticks, and Space sets one.
+  texts, what was measured, and the choice of a person. The arrow keys go through the ticks, and Space sets one. Above the grid stands the life of a skill:
+  how many are tried, in use, at rest and retired, with the number that decides it.
 
     all       the roles with their skills, as the daemon says them (GET /api/v1/rules/roles)
+    project   the one that is looked at, '' for all: the numbers hold in all of them
     id        the skill that is open
     may       this person may change what comes with a role here
     busy      a change is on its way
@@ -21,7 +23,7 @@
   import { w } from '../../words/index.js';
   import { calledIn } from './called.js';
   import { tick } from './tick.js';
-  let { all, id = '', may = false, busy = false, no = '', does } = $props();
+  let { all, project = '', id = '', may = false, busy = false, no = '', does } = $props();
   const t = w.rules, s = t.skill, LEVELS = Object.entries(s.levels).map(([level, label]) => ({ id: level, label }));
 
   // What is known of the models. A measurement takes minutes, and its steps are seen here.
@@ -32,10 +34,12 @@
   }
   async function act(...args) { waits = true; const taken = await call(...args); if (!taken) refused++; waits = false; return taken; }
   onMount(() => {
-    call('/skill-fit');
     const again = setInterval(() => { if (!waits) call('/skill-fit'); }, 5_000);
     return () => clearInterval(again);
   });
+  // Another number moves the skills at once.
+  const numbers = $derived((all.life ?? []).map((n) => n.is).join());
+  $effect(() => { void numbers; call('/skill-fit'); });
 
   const key = (m) => `${m.model} ${m.program}`, called = (m) => s.modelOn(m.model_name, m.program_name);
   const models = $derived(fit?.models ?? []), model = $derived(models.find((m) => key(m) === here.asks.model) ?? models[0] ?? null);
@@ -44,16 +48,29 @@
   const textOf = (skill) => fit?.skills.find((x) => x.id === skill);
   function told(skill) {
     const text = textOf(skill), is = model?.fits[skill], counts = is?.counts;
-    if (text?.everybody) return s.everybody;
-    if (!text || !is) return '';
+    const state = stateOf(skill);
+    if (!state || state === 'retired') return '';
+    if (text.everybody) return `, ${text.always ? s.always : s.everybody}`;
     const had = is.level === 'none' ? counts?.full ?? counts?.light : counts?.[is.level];
-    return had && counts.none ? s.counted(s.levels[is.level], had.found, counts.none.found, had.of) : s.levels[is.level];
+    return `${is.level === 'none' ? '' : `, ${s.levels[is.level].toLowerCase()}`}${had && counts.none ? `, ${s.counted(had.found, counts.none.found, had.of)}` : ''}`;
+  }
+  /** Where a skill is in its life: on this model as the daemon says it, and retired when it comes with no role. */
+  function stateOf(skill) {
+    const text = textOf(skill);
+    if (!text) return '';
+    if (!text.always && !all.roles.some((role) => role.skills.includes(skill))) return 'retired';
+    return text.everybody ? 'use' : model?.states?.[skill] ?? '';
+  }
+  const lives = $derived(Object.keys(s.states).map((state) => ({ state, n: model ? all.skills.filter((skill) => stateOf(skill.id) === state).length : null })));
+  async function setNumber(e, n) {
+    const box = e.currentTarget, value = Number(box.value);
+    if (!box.value || !Number.isInteger(value) || !await does('/rules/skills', 'PUT', { number: n.id, value })) box.value = n.is;
   }
   const one = $derived(all.skills.find((x) => x.id === id)), text = $derived(textOf(id)), is = $derived(model?.fits[id]);
   function why() {
     switch (is.by) {
       case 'person': return s.chosen(is.on);
-      case 'here': return s.here(is.on);
+      case 'here': return model.states?.[id] === 'tried' ? `${s.here(is.on)} ${s.again(all.life?.find((n) => n.id === 'days')?.is)}` : s.here(is.on);
       case 'agenity': return is.why || s.byAgenity(is.on);
       default: return text.measurable ? s.unmeasured : s.noExercise;
     }
@@ -74,22 +91,33 @@
 
 {#snippet bad(says)}{#if says}<p class="bad" role="alert">{says}</p>{/if}{/snippet}
 
+{#snippet number(id)}
+  {@const n = all.life?.find((one) => one.id === id)}
+  {#if n}{#if may && !project}<input class="n" class:set={n.set} type="number" inputmode="numeric" min={n.least} max={n.most} step="1" value={n.is} title={s.numbers[id]} aria-label={n.set ? `${s.numbers[id]}, ${s.changed}` : s.numbers[id]} onchange={(e) => setNumber(e, n)} />{:else}<b>{n.is}</b>{/if}{/if}
+{/snippet}
+
 {@render bad(no)}
 {#if !one}{@render bad(trouble)}{/if}
 <div>
+  <div class="life" role="group" aria-label={s.life} data-testid="life">
+    {#each lives as { state, n } (state)}
+      {#if state === 'use'}<span class="step">{s.steps.more[0]} {@render number('more')} {s.steps.more[1]}</span>{:else if s.steps[state]}<span class="step why">{s.steps[state]}</span>{/if}
+      <span class="chip {state}">{#if n !== null}<b>{n}</b>{' '}{/if}{s.states[state]}</span>
+    {/each}
+  </div>
   <div class="wide" class:beside={one}>
     <table aria-label={t.tabs.skills} aria-busy={busy} bind:this={grid} data-testid="skills">
       <thead>
         <tr>
-          <th scope="col">{s.skill}{#if model}<small>{called(model)}</small>{/if}</th>
+          <th scope="col">{s.skill}{#if model}<small>{s.foundBy(called(model))}</small>{/if}</th>
           {#each all.roles as role (role.id)}<th scope="col" title={role.name}>{calledIn(role)}</th>{/each}
         </tr>
       </thead>
       <tbody>
         {#each all.skills as skill, i (skill.id)}
-          {@const says = told(skill.id)}
+          {@const state = stateOf(skill.id)}
           <tr class:current={skill.id === id}>
-            <th scope="row"><a href={to('rules', 'skills', skill.id)} aria-current={skill.id === id ? 'true' : undefined}>{skill.name}{#if says}<small>{says}</small>{/if}</a></th>
+            <th scope="row"><a href={to('rules', 'skills', skill.id)} aria-current={skill.id === id ? 'true' : undefined}>{skill.name}{#if state}<small><b class={state}>{s.states[state]}</b>{told(skill.id)}</small>{/if}</a></th>
             {#each all.roles as role, j (role.id)}
               <td>
                 <label>
@@ -106,7 +134,10 @@
   </div>
   {#if fit}
     <div class="measures">
-      <label><input type="checkbox" checked={fit.checks} disabled={!sets || waits} onchange={byItself} /> {s.byItself}</label>
+      <div>
+        <label><input type="checkbox" checked={fit.checks} disabled={!sets || waits} onchange={byItself} /> {s.byItself}</label>
+        <span>{s.after[0]} {@render number('days')} {s.after[1]}</span> <span>{s.cheap[0]} {@render number('cents')} {s.cheap[1]}</span>
+      </div>
       {#if model}<Button disabled={waits || runs} onclick={() => act('/skill-fit/measure', 'POST', { program: model.program, model: model.model })}>{runs ? s.measuring : s.measure}</Button>{/if}
     </div>
     <p class={fit.trial?.failed ? 'bad' : 'soft'} role="status">{!model ? s.noModel : !fit.trial ? '' : fit.trial.failed ? s.failed(fit.trial.model_name, fit.trial.failed) : s.trial(fit.trial.model_name, fit.trial.step, fit.trial.of)}</p>
@@ -158,10 +189,20 @@
   a:focus-visible { outline-offset: -2px; }
   td { position: relative; }
   td label { display: grid; place-items: center; min-width: var(--size-tap); min-height: var(--size-tap); cursor: pointer; }
-  input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+  input[type='checkbox'] { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
   .dot { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); pointer-events: none; }
   .measures { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-block: var(--s3) var(--s2); }
-  .measures label { display: flex; flex: 1 1 18rem; align-items: center; gap: var(--s3); max-width: 44rem; min-height: var(--size-tap); cursor: pointer; }
+  .measures > div { display: flex; flex: 1 1 18rem; flex-wrap: wrap; align-items: center; column-gap: .35em; }
+  .measures label { display: flex; align-items: center; gap: var(--s3); min-height: var(--size-tap); cursor: pointer; }
+  .life { display: flex; align-items: center; gap: var(--s2) var(--s3); margin-block-end: var(--s3); }
+  .chip { padding: var(--s1) var(--s3); border-radius: 8px; background: var(--tint); font-weight: var(--w-strong); white-space: nowrap; }
+  .chip.use { background: var(--good-wash); }
+  small .use, .chip.use { color: var(--good); }
+  small .tried, .chip.tried { color: var(--warn); }
+  small b { font-weight: var(--w-strong); }
+  .step { color: var(--soft); font-size: var(--small); }
+  .n { width: 3.75rem; height: auto; min-height: var(--size-tap); padding: 0 var(--s1); border: 0; border-block-end: 2px solid var(--soft); background: none; color: var(--ink); font: inherit; font-size: 1rem; font-weight: var(--w-strong); text-align: center; }
+  .n.set { border-color: var(--warn); }
   .one { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   .one table { border-collapse: collapse; }
   .one th, .one td { padding: var(--s1) var(--s3) var(--s1) 0; font-weight: var(--w-text); text-align: start; }
@@ -170,4 +211,10 @@
   h3 { margin: 0; font-size: 1.0625rem; }
   pre { margin: 0; padding: var(--s3); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tint); }
   @media (max-width: 959px) { .wide, .beside { --first: 9.5rem; } .wide thead th:not(:first-child) { min-width: 4.25rem; } }
+  @media (max-width: 719px) {
+    .life { flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s1); }
+    .chip { padding-inline: var(--s2); font-size: var(--small); }
+    .step { order: 1; flex: 1 0 100%; }
+    .step.why { display: none; }
+  }
 </style>

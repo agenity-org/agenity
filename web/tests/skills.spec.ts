@@ -21,10 +21,17 @@ test.beforeEach(async ({ page }) => {
       { id: 'token-economy', name: 'Token economy', what: 'Reach the goal with little money.', full: 'Look with agenity.economy.', everybody: true, measurable: false },
     ],
     models: [
-      { program: 'opencode', model: 'deepseek/deepseek-flash', fits: { tdd: { level: 'full', by: '' }, 'code-review': { level: 'light', by: 'here', on: '2026-03-09', counts } } },
-      { program: 'claude-code', model: 'claude-opus-5-6', fits: { tdd: { level: 'none', by: 'agenity', on: '2026-01-01', why: 'Its maker advises it.' }, 'code-review': { level: 'none', by: 'agenity', on: '2026-01-01', why: 'Its maker advises it.' } } },
+      { program: 'opencode', model: 'deepseek/deepseek-flash', fits: { tdd: { level: 'full', by: '' }, 'code-review': { level: 'light', by: 'here', on: '2026-03-09', counts } }, states: { tdd: 'tried', 'code-review': 'use' } },
+      { program: 'claude-code', model: 'claude-opus-5-6', fits: { tdd: { level: 'none', by: 'agenity', on: '2026-01-01', why: 'Its maker advises it.' }, 'code-review': { level: 'none', by: 'agenity', on: '2026-01-01', why: 'Its maker advises it.' } }, states: { tdd: 'rests', 'code-review': 'rests' } },
     ],
   };
+  for (const [id, name] of [['threat-modelling', 'Look for holes'], ['ui-look', 'Use it as a user would'], ['release', 'Put it live'], ['estimates', 'Count the points']]) {
+    api.skillFit.skills.push({ id, name, what: name, full: name, everybody: false, measurable: true });
+    api.skillFit.models[0].fits[id] = { level: 'none', by: 'here', on: '2026-03-09', counts: { ...counts, none: counts.full } };
+    api.skillFit.models[0].states[id] = 'rests';
+    api.skillFit.models[1].fits[id] = { level: 'none', by: 'agenity', on: '2026-01-01', why: 'Its maker advises it.' };
+    api.skillFit.models[1].states[id] = 'rests';
+  }
 });
 test.afterEach(async () => {
   await api.close();
@@ -84,8 +91,9 @@ test('in a project a tick holds there alone, and the keys alone go through the g
 
 test('what a model is told, and why, for the model that the filter chooses', async ({ page }) => {
   await open(page);
-  await expect(row(page, 'Review of a change')).toContainText('Light. Faults found: 9 of 9 with it, 5 without');
-  await expect(row(page, 'Token economy')).toContainText('The same for every model');
+  await expect(row(page, 'Review of a change')).toContainText('In use, light, 9 of 9 with it, 5 without');
+  await expect(row(page, 'Test first')).toContainText('Tried, whole text');
+  await expect(row(page, 'Put it live')).toContainText('Rests, 9 of 9 with it, 9 without');
   await opens(page, 'Review of a change');
   await expect(page).toHaveURL(/#\/rules\/skills\/code-review$/);
   await expect(one(page)).toContainText('Each finding names the file and the line.');
@@ -102,6 +110,44 @@ test('what a model is told, and why, for the model that the filter chooses', asy
   await opens(page, 'Token economy');
   await expect(one(page)).toContainText('Look with agenity.economy.');
   await expect(one(page).getByRole('radio')).toHaveCount(0);
+});
+
+const life = (page: Page) => page.getByTestId('life');
+const number = (page: Page, name: RegExp) => page.getByRole('spinbutton', { name });
+
+test('the life of a skill: what is where, and the numbers that move it', async ({ page }) => {
+  await open(page);
+  await expect(life(page)).toHaveText(/1 Tried\s*helps in\s*more of 100\s*1 In use\s*as good without it\s*4 Rests\s*no role has it\s*1 Retired/);
+  await expect(row(page, 'Token economy')).toContainText('Retired');
+  await cell(page, 'Token economy: Product Owner').check();
+  await expect(row(page, 'Token economy')).toContainText('In use, the same for every model');
+  await expect(life(page)).toContainText('0 Retired');
+  api.skillFit.skills.find((x: any) => x.id === 'token-economy').always = true;
+  await cell(page, 'Token economy: Product Owner').uncheck();
+  await expect(row(page, 'Token economy'), 'it comes without a role too').toContainText('In use, every agent has it', { timeout: 10_000 });
+
+  const more = number(page, /^In how many more of 100/);
+  await expect(more).toHaveValue('5');
+  api.skillFit.models[0].states['code-review'] = 'rests';
+  await more.fill('20');
+  await more.press('Enter');
+  await expect(life(page), 'the skills move at once').toContainText('5 Rests', { timeout: 3_000 });
+  expect(api.of.roles.told.at(-1)).toEqual({ project: '', number: 'more', value: 20 });
+  await number(page, /^After how many days/).fill('0');
+  await number(page, /^For how many cents/).focus();
+  await expect(page.getByTestId('rules').getByRole('alert')).toHaveText('This is a number from 1 to 50.');
+  await expect(number(page, /^After how many days/), 'it is as it was').toHaveValue('90');
+
+  await page.getByRole('button', { name: '1 changed' }).click();
+  const changed = page.getByRole('dialog', { name: 'What was changed here' });
+  await expect(changed).toContainText('In how many more of 100 a skill has to help20');
+  await changed.getByRole('button', { name: /^Back to what it was: In how many/ }).click();
+  await expect(more).toHaveValue('5');
+
+  // They hold in all projects: in one they are only read.
+  await page.goto(`${api.url}/app/?project=shop#/rules/skills`);
+  await expect(life(page)).toContainText('helps in 5 more of 100');
+  await expect(page.getByRole('spinbutton')).toHaveCount(0);
 });
 
 test('a person chooses, takes it back, and lets Agenity measure', async ({ page }) => {
@@ -123,6 +169,7 @@ test('who may not change a rule reads the grid', async ({ page }) => {
   api.of.roles.may = api.of.roles.mayAll = false;
   await open(page, '#/rules/skills/code-review');
   await expect(cell(page, 'Test first: QA Engineer')).toBeDisabled();
+  await expect(page.getByRole('spinbutton')).toHaveCount(0);
   await expect(one(page).getByRole('radio', { name: 'Light' })).toBeDisabled();
   await expect(page.getByRole('checkbox', { name: /Measure a new model by itself/ })).toBeDisabled();
 });
@@ -133,7 +180,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const the
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}: the page itself does not slide`).toBeLessThanOrEqual(width);
     const over = await page.locator('dialog[open]').count(), part = page.locator(over ? 'dialog[open]' : '[data-testid="rules"]').last();
     expect(await paleTexts(page, over ? 'dialog[open]' : '[data-testid="rules"]'), name).toEqual([]);
-    if (width < 720) expect(await tooSmall(part, 'button, a, select, label'), name).toEqual([]);
+    if (width < 720) expect(await tooSmall(part, 'button, a, select, label, input[type="number"]'), name).toEqual([]);
     await page.screenshot({ path: info.outputPath(`${name}-${width}-${theme}.png`), animations: 'disabled' });
   };
   await open(page, '#/rules/skills', { width, height, theme });

@@ -16,7 +16,11 @@ import (
 // The roles on the page Rules (docs/adr/0079). Making one and taking one away is for all projects, what one answers for, its text
 // and its skills can be another one in each.
 
-const rolesAt = "/api/v1/rules/roles"
+// At lifeAt are the numbers in the life of a skill. They are in the answer of rolesAt, and go back there.
+const (
+	rolesAt = "/api/v1/rules/roles"
+	lifeAt  = "/api/v1/rules/skills"
+)
 
 func (s *Server) rolesRoutes(mux router) {
 	mux.HandleFunc("GET "+rolesAt, func(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +44,10 @@ func (s *Server) rolesRoutes(mux router) {
 	route("PUT "+rolesAt, func(ctx context.Context, book *rules.Book, a *aboutRole) error {
 		return book.ChangeRole(ctx, s.me(ctx), a.Project, a.Role, a.ARole)
 	})
+	route("PUT "+lifeAt, func(ctx context.Context, book *rules.Book, a *aboutRole) error {
+		a.Project = ""
+		return book.ChangeLife(ctx, s.me(ctx), a.Number, a.Value)
+	})
 	route("POST "+rolesAt+"/back", func(ctx context.Context, book *rules.Book, a *aboutRole) error {
 		return book.RoleBack(ctx, s.me(ctx), a.Project, a.Role, a.Field)
 	})
@@ -50,9 +58,10 @@ func (s *Server) rolesRoutes(mux router) {
 }
 
 // aboutRole is a role, for a project or for all. From is which one a new one was copied from, Field what goes back, Heir who takes
-// over.
+// over. Number and Value are of the life of a skill.
 type aboutRole struct {
-	Project, Role, From, Field, Heir string
+	Project, Role, From, Field, Heir, Number string
+	Value                                    int
 	rules.ARole
 	made string
 }
@@ -91,11 +100,20 @@ type skillCalled struct {
 	Name string `json:"name"`
 }
 
+type numberSays struct {
+	ID    string       `json:"id"`
+	Is    int          `json:"is"`
+	Least int          `json:"least"`
+	Most  int          `json:"most"`
+	Set   *settingSays `json:"set,omitempty"` // it was changed, for all projects
+}
+
 type theRoles struct {
 	Project string        `json:"project"`
 	Roles   []roleSays    `json:"roles"`
 	Gone    []roleGone    `json:"gone,omitempty"`
 	Skills  []skillCalled `json:"skills"`
+	Life    []numberSays  `json:"life"`
 	Changed int           `json:"changed"`
 	May     bool          `json:"may"`    // change them here
 	MayAll  bool          `json:"mayAll"` // make and remove them
@@ -109,6 +127,13 @@ func (s *Server) theRoles(ctx context.Context, project string) theRoles {
 	all := theRoles{Project: project, Roles: []roleSays{}, Skills: s.skillNames(), Changed: book.RolesSet(project)}
 	all.May, all.MayAll = s.mayRule(ctx, project), s.mayRule(ctx, "")
 	all.File = s.ruleFile(project, rules.RolesFile)
+	for _, n := range book.Life() {
+		is := numberSays{ID: n.ID, Is: n.Is, Least: n.Least, Most: n.Most}
+		if n.Set != nil && project == "" {
+			is.Set = new(s.settingSays(*n.Set))
+		}
+		all.Life = append(all.Life, is)
+	}
 	names, given, here := map[string]string{}, s.rt.Carriers(""), map[string][]string{}
 	if project != "" {
 		here = s.rt.Carriers(project)
@@ -236,6 +261,13 @@ func roleSaysBack(s *Server, _ *http.Request, of func(string) string) string {
 	project, field := of("project"), of("field")
 	is := s.roleNamed(project, of("role"))
 	switch skill, one := strings.CutPrefix(field, "skills/"); {
+	case strings.HasPrefix(field, rules.OfLife):
+		if n := s.numberNamed(strings.TrimPrefix(field, rules.OfLife)); n.Set != nil {
+			return fmt.Sprintf("has set back the life of a skill: %s, from %d to %s", lifeCalled[n.ID], n.Is, n.Set.Base)
+		}
+		return ""
+	case of("role") == "" && field == rules.AllSkills && project == "":
+		return "has set back which skills come with the roles in all projects, and the numbers in the life of a skill, to what they were"
 	case of("role") == "" && field == rules.AllSkills:
 		return "has set back which skills come with the roles" + whereSaid(project) + " to what it was"
 	case of("role") == "":
@@ -266,4 +298,29 @@ func roleSaysGone(s *Server, _ *http.Request, of func(string) string) string {
 		return ""
 	}
 	return "“" + is.Name + "”, and " + cmp.Or(s.roleNamed("", of("heir")).Name, "nobody") + " takes over"
+}
+
+// lifeCalled are the numbers in the life of a skill as the records name them.
+var lifeCalled = map[string]string{
+	"more":  "in how many more of 100 it has to help",
+	"days":  "after how many days it is measured again",
+	"cents": "for how many cents it is measured by itself",
+}
+
+func (s *Server) numberNamed(id string) (is rules.Number) {
+	for _, n := range s.rt.Rules().Life() {
+		if n.ID == id {
+			return n
+		}
+	}
+	return is
+}
+
+// lifeSays says which number a person changes, from what and to what.
+func lifeSays(s *Server, _ *http.Request, of func(string) string) string {
+	n := s.numberNamed(of("number"))
+	if n.ID == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s, from %d to %s", lifeCalled[n.ID], n.Is, of("value"))
 }

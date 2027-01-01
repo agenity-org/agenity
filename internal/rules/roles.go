@@ -409,6 +409,13 @@ func (b *Book) RoleBack(ctx context.Context, by, project, id, field string) erro
 			c.out(InRoles, inRole(r.ID, Removed))
 		}
 	}
+	if project == "" && id == "" { // the numbers in the life of a skill, for all projects
+		for one := range b.own(InLife, "") {
+			if field == AllSkills || field == OfLife+one {
+				c.out(InLife, one)
+			}
+		}
+	}
 	return c.write(ctx)
 }
 

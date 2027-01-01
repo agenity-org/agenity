@@ -102,6 +102,12 @@ test('a role that a person makes is there for the real agents, and after a new s
   await expect(page.getByText('Saved', { exact: true })).toBeAttached(soon);
   await page.reload();
   await expect(skill).toBeChecked({ checked: !had, ...soon });
+  const days = page.getByRole('spinbutton', { name: /^After how many days/ });
+  await days.fill('30');
+  await days.press('Enter');
+  await expect(page.getByRole('button', { name: /^\d+ changed$/ })).toBeVisible(soon);
+  await page.reload();
+  await expect(days).toHaveValue('30', soon);
 
   const r = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ team: 'shop', agent: 'coder', cwd: a.work, stat_sheet: { model_tier: 'house/big' }, name: 'eyes', roles: [id] }) });
   expect(r.status, await r.text()).toBe(201);

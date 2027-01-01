@@ -20,6 +20,7 @@ export const roles = () => ({
   own: [] as Role[],
   set: {} as Record<string, Record<string, { is: string; was: string }>>, // what was changed, by project ('' for all) and by "role/field"
   gone: {} as Record<string, string>, // who was taken away, and who took over
+  life: {} as Record<string, number>, // the numbers in the life of a skill that were changed
   who: {} as Record<string, Record<string, string[]>>, // the agents of a project by their role
   heir: ['tech-lead', 'code-reviewer'], // for these somebody has to take over
   told: [] as any[],
@@ -29,7 +30,7 @@ export const roles = () => ({
 });
 
 export function rolesSays(s: any, { method, path, query, body }: Call): Says {
-  if (!path.startsWith('/rules/roles')) return undefined;
+  if (!path.startsWith('/rules/roles') && path !== '/rules/skills') return undefined;
   const is = s.of.roles as ReturnType<typeof roles>, project: string = (method === 'GET' ? query.get('project') : body.project) ?? '';
   if (is.no) return [{ error: is.no }, method === 'GET' ? 500 : 409];
   const below = (r: Role, field: string, of: string): string => (of && is.set['']?.[`${r.id}/${field}`]?.is) || (field.startsWith('skills/') ? (r.skills.includes(field.slice(7)) ? 'yes' : 'no') : (r as any)[field]);
@@ -39,6 +40,7 @@ export function rolesSays(s: any, { method, path, query, body }: Call): Says {
     const mine = is.set[project] ?? {};
     return [{
       project, skills: SKILLS.map(([id, name]) => ({ id, name })), changed: Object.keys(mine).length + (project ? 0 : Object.keys(is.gone).length), may: is.may, mayAll: is.mayAll, ...(made && { made }),
+      life: [['more', 5, 50], ['days', 90, 365], ['cents', 10, 100]].map(([id, usual, most]) => ({ id, is: is.life[id] ?? usual, least: 1, most, ...(!project && id in is.life && { set: { base: String(usual), was: String(usual), by: 'Ada', at: new Date().toISOString() } }) })),
       ...(project && { file: { path: '.agenity/rules/roles.md', waits: !!Object.keys(mine).length } }),
       roles: every().filter((r) => !(r.id in is.gone)).map((r) => ({
         id: r.id, kind: 'engineering', own: r.own, name: nameOf(r.id), what: holds(r, 'what'), text: holds(r, 'text'), skills: SKILLS.filter(([id]) => holds(r, `skills/${id}`) === 'yes').map(([id]) => id),
@@ -50,6 +52,11 @@ export function rolesSays(s: any, { method, path, query, body }: Call): Says {
   };
   if (method === 'GET') return answer();
   is.told.push(body);
+  if (path === '/rules/skills') {
+    if (body.value < 1 || body.value > 50) return [{ error: 'This is a number from 1 to 50.' }, 409];
+    is.life[body.number] = body.value;
+    return answer();
+  }
   const one = every().find((r) => r.id === body.role), taken = body.name && every().some((r) => r.id !== body.role && !(r.id in is.gone) && nameOf(r.id).toLowerCase() === body.name.toLowerCase());
   if (taken) return [{ error: `There is a role ${body.name} already.` }, 409];
   if (path === '/rules/roles' && method === 'POST') {
@@ -63,6 +70,7 @@ export function rolesSays(s: any, { method, path, query, body }: Call): Says {
     is.gone[body.role] = body.heir;
   } else if (path.endsWith('/back')) {
     const mine = is.set[project] ?? {};
+    for (const id of Object.keys(is.life)) if (!project && !body.role && ['skills', `life/${id}`].includes(body.field)) delete is.life[id];
     if (body.field === 'removed' || (!body.role && !body.field)) for (const id of Object.keys(is.gone)) if (!body.role || id === body.role) delete is.gone[id];
     for (const key of Object.keys(mine)) if ((!body.role || key.startsWith(`${body.role}/`)) && (!body.field || key.endsWith(`/${body.field}`) || (body.field === 'skills' && key.includes('/skills/')))) delete mine[key];
   } else {

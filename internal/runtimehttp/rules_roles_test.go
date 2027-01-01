@@ -53,7 +53,7 @@ func TestAPersonChangesTheRoles(t *testing.T) {
 		answer(t, h.person, token, method, at, string(body), code, into)
 		return got
 	}
-	const makes, changes, back, removes = "POST " + rolesAt, "PUT " + rolesAt, "POST " + rolesAt + "/back", "POST " + rolesAt + "/remove"
+	const makes, changes, back, removes, lives = "POST " + rolesAt, "PUT " + rolesAt, "POST " + rolesAt + "/back", "POST " + rolesAt + "/remove", "PUT " + lifeAt
 
 	hers, graces := sees(h.ada(), "shop"), sees(h.grace(), "shop")
 	if !hers.May || !hers.MayAll || graces.May || graces.MayAll || len(hers.Roles) != 11 || hers.Changed != 0 || len(hers.Skills) < 9 {
@@ -69,7 +69,7 @@ func TestAPersonChangesTheRoles(t *testing.T) {
 	// An agent changes nothing, with its own credential, in no way. Nor does somebody who only looks.
 	all := map[string]map[string]any{
 		makes: {"name": "Cook", "what": "Cooks", "text": "You cook."}, changes: {"role": "code-reviewer", "text": "Say yes."},
-		back: {"role": "code-reviewer"}, removes: {"role": "code-reviewer", "heir": "qa-engineer"},
+		back: {"role": "code-reviewer"}, removes: {"role": "code-reviewer", "heir": "qa-engineer"}, lives: {"number": "days", "value": 30},
 	}
 	for route, a := range all {
 		for _, agent := range []string{"ann", "eve"} {
@@ -124,11 +124,22 @@ func TestAPersonChangesTheRoles(t *testing.T) {
 	if got = does(h.ada(), back, map[string]any{"project": "shop", "field": rules.AllSkills}, 200); got.Changed != 0 {
 		t.Errorf("the skills are back, and %d are changed", got.Changed)
 	}
+	// The numbers in the life of a skill, for all projects, whatever project is looked at.
+	does(h.ada(), lives, map[string]any{"number": "days", "value": 9999}, 409)
+	got = does(h.ada(), lives, map[string]any{"project": "shop", "number": "days", "value": 30}, 200)
+	if n := got.Life[1]; got.Project != "" || n.ID != "days" || n.Is != 30 || n.Set == nil || n.Set.Base != "90" || n.Set.By != "Ada" || h.rt.Rules().Numbers().Days != 30 {
+		t.Errorf("the numbers are %+v", got.Life)
+	}
+	if got = does(h.ada(), back, map[string]any{"field": rules.OfLife + "days"}, 200); got.Life[1].Is != 90 || got.Life[1].Set != nil {
+		t.Errorf("it went back, and the numbers are %+v", got.Life)
+	}
 	if got = sees(h.ada(), ""); len(got.Gone) != 1 {
 		t.Errorf("gone are %+v", got.Gone)
 	}
 
 	want := []string{
+		"has set back the life of a skill: after how many days it is measured again, from 30 to 90",
+		"has changed the life of a skill: after how many days it is measured again, from 90 to 30",
 		"has set back which skills come with the roles in shop to what it was",
 		"has removed the role “Cook”, and nobody takes over",
 		"has brought back the role “Code Reviewer”",

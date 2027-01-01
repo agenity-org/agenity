@@ -43,6 +43,22 @@ writes the same address as the tab Roles, so neither can say something else, and
 measured ([0016](0016-skills-are-measured-by-model.md)) and holds in all projects: the line below the name of a skill says it for one model, which the filter chooses, and an open
 skill has its texts, what was measured, and the choice of a person. The tab "Skills" in Places is gone, and its addresses lead here.
 
+## The life of a skill
+
+On a model a skill is in one of these states, and a number that a person can change moves it:
+
+| State | When | What an agent is told |
+|---|---|---|
+| Tried | nobody has measured it on this model yet, or more than **90 days** ago | the whole text, or what the last measurement said |
+| In use | a text helps in more than **5 more of 100**, and in more than one of the pieces | the light text or the whole one |
+| Rests | the model does as well without | what good work has, in one sentence |
+| Retired | no role has it | nothing |
+
+A third number says for how many **cents** at most a skill is measured by itself. All three are those of record 0016, which were fixed in the program before; no number is new. They are
+rules like the others (`internal/rules`, area `skill-life`), for all projects, because what was measured holds in all. What was counted in a measurement is kept, so another number moves the
+skills at once, and an agent has it from its next start. A level that a person has chosen stays. A skill is retired by taking it from the last role, and a tick brings it back: there is no
+second switch for the same thing, and no time after which Agenity retires one by itself, because nothing is measured that could decide it. What every agent has, whatever its roles are, is in use.
+
 ## What was not chosen
 
 - **A model for each role.** The model is chosen for a ticket by its size and its kind, and a second place that says another one would hide why.

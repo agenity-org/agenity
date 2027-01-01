@@ -135,6 +135,7 @@ var deeds = map[string]deed{
 	"POST /api/v1/canon/rollback":                 {kind: history.OfSettings, says: "has set back what all agents are told"},
 	"POST " + rolesAt:                             {kind: history.OfSettings, says: "has made the role {it}", named: newRoleSays},
 	"PUT " + rolesAt:                              {kind: history.OfSettings, says: "has changed the role {it}", named: roleSaysChange, first: true},
+	"PUT " + lifeAt:                               {kind: history.OfSettings, says: "has changed the life of a skill: {it}", named: lifeSays, first: true},
 	"POST " + rolesAt + "/back":                   {kind: history.OfSettings, says: "{it}", named: roleSaysBack, first: true},
 	"POST " + rolesAt + "/remove":                 {kind: history.OfSettings, says: "has removed the role {it}", named: roleSaysGone, first: true},
 	"POST /api/v1/skills":                         {kind: history.OfSettings, says: "has added the skill {name}", other: "has added a skill"},

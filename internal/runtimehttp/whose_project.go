@@ -350,6 +350,7 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		"POST " + rolesAt + "/back":       aRuleOf,
 		"POST " + rolesAt:                 changes,
 		"POST " + rolesAt + "/remove":     changes,
+		"PUT " + lifeAt:                   changes,
 		"/api/v1/canon":                   changes,
 		"/api/v1/canon/history":           changes,
 		"/api/v1/canon/rollback":          changes,

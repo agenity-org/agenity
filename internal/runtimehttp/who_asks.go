@@ -195,6 +195,7 @@ var whoMay = map[string]access{
 	"PUT " + rolesAt:                                             aPerson,
 	"POST " + rolesAt:                                            aPerson,
 	"POST " + rolesAt + "/back":                                  aPerson,
+	"PUT " + lifeAt:                                              aPerson,
 	"POST " + rolesAt + "/remove":                                aPerson,
 	"GET /api/v1/economy":                                        aPerson,
 	"GET /api/v1/rounds":                                         aPerson,
