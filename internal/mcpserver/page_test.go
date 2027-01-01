@@ -47,7 +47,7 @@ func TestThePageOfATicket(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			page := p.server.Page(t.Context(), "hand", c.of, c.back)
 			for _, want := range []string{
-				fmt.Sprintf("Your ticket is #%d “Invoices for companies”", c.of.Number), "**Proven when:** the book-keeper finds one invoice for May\n", "> A company gets one invoice for a month.", fromOthers,
+				fmt.Sprintf("Your ticket is #%d “Invoices for companies”", c.of.Number), "**Proven when:** the book-keeper finds one invoice for May\n", fmt.Sprintf("`agenity.write_ticket` with number %d and column uat", c.of.Number), "> A company gets one invoice for a month.", fromOthers,
 				fmt.Sprintf("- #%d “The door opens”: it is in, and somebody has seen it work (hand)\n- #%d “Oil for the hinge”: nobody has begun with it\n\n", door, hinge),
 				"names\n- billing/invoice.go\n\n", "They stand in AGENTS.md. ", "\n- Invoice numbers must have no gaps (", "docs/lessons/invoice-numbers-must-have-no-gaps.md",
 			} {

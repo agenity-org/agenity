@@ -32,7 +32,7 @@ An agent that takes up a waiting ticket by itself (`column: in-progress`) has de
 has started, one on trial, and a lead without agents begin anew only between two tickets. None does while a person talks with it: within five minutes of their last
 word, or while it owes them an answer. A ticket that is given then goes into the conversation as it is, and one that waits already waits on.
 
-**4. One page of at most 6,000 characters is its first message:** the ticket with its proof, what was said when it came back, what it needs and how that ended (from the log), the
+**4. One page of at most 6,000 characters is its first message:** the ticket with its proof, how it is handed in, what was said when it came back, what it needs and how that ended (from the log), the
 files of the project that it names, where the rules stand, and the lessons that fit. What the page cannot hold it names with the tool that has it, and
 `agenity.look_back` finds what the agent did before. What others wrote is marked as theirs.
 

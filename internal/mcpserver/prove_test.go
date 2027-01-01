@@ -417,7 +417,7 @@ func TestSomebodyIsAskedToLook(t *testing.T) {
 	p := proving(t, "github")
 	n := p.made(map[string]any{"type": "bug"})
 	ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "in-progress"}, nil)
-	fails(t, p.lead, "prove", map[string]any{"number": n, "by": "eyes"}, "is not handed in yet")
+	fails(t, p.lead, "prove", map[string]any{"number": n, "by": "eyes"}, "hands it in: agenity.write_ticket")
 	ok(t, p.hand, "write_ticket", map[string]any{"number": n, "column": "uat"}, nil)
 	p.is(n)
 	if got := p.scribe.Unproven(p.h.Repo()); !slices.Equal(got, []int{n}) {
