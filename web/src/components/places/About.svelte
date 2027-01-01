@@ -7,7 +7,6 @@
 </script>
 
 <Set>
-  <p class="lede">{more.about.why}</p>
   <dl>
     {#if live.version}<dt>{more.about.version}</dt><dd>{live.version.replace(/^v/, '')}</dd>{/if}
     <dt>{more.about.source}</dt><dd><a href="https://github.com/agenity-org/agenity" target="_blank" rel="noreferrer noopener">github.com/agenity-org/agenity</a></dd>
@@ -21,4 +20,5 @@
     <dt><kbd>Ctrl</kbd> <kbd>M</kbd></dt><dd>{more.about.out} <kbd>Enter</kbd> {more.about.in}</dd>
     <dt><kbd>Esc</kbd></dt><dd>{more.about.close}</dd>
   </dl>
+  <p class="lede after">{more.about.why}</p>
 </Set>

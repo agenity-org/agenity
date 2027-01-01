@@ -83,7 +83,6 @@
   }
 </script>
 
-<p class="lede">{w.why}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if trouble && !error}<p class="bad" role="alert">{w.trouble(trouble)}</p>{/if}
 {#if welcome}<p class="good" role="status"><Icon name="check" size={18} /> {w.isConnected(welcome)}</p>{/if}
@@ -125,6 +124,7 @@
     {/each}
   </Rows>
 {/if}
+<p class="lede after">{w.why}</p>
 
 <style>
   .code { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s5); align-items: center; max-width: 44rem; margin-bottom: var(--s5); padding: var(--s4); background: var(--tint); }

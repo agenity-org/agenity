@@ -67,6 +67,8 @@ async function opens(page: Page, hash: string, project = 'bakery') {
 
 // What a page is for is one of these. Its name, tabs, choices, fields to search in and sentences about it are not.
 const THINGS = ['li', 'tr', 'article', 'canvas', 'textarea', '.xterm', '[role="img"]', '[role="listitem"]', '[role="row"]', '.empty', '.tile', '.row', 'dt', 'h2', 'h3', 'summary'].join(', ');
+// Two still begin lower, and must not go lower: the terminals, below their arrangement, and the skills, below the model that they are for.
+const LOWER: Record<string, number> = { '#/watch': 190, '#/places/skills': 200 };
 test('on every page what it is for begins right below its name', async ({ page }) => {
   test.slow();
   const far: Record<string, number> = {};
@@ -76,12 +78,12 @@ test('on every page what it is for begins right below its name', async ({ page }
       const top = document.querySelector('.top')!.getBoundingClientRect().bottom;
       const all = [...document.querySelectorAll<HTMLElement>(settings || things)].filter((e) => settings || (e.closest('#content, dialog[open]') && !e.closest('nav, fieldset, [role="radiogroup"], [role="search"], [role="toolbar"]')));
       return Math.round(Math.min(...all.map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0 && r.bottom > top).map((r) => r.top)) - top);
-    }, [THINGS, hash.startsWith('#/me') ? '#content .body :is(input, label, select, button, li, h2)' : '']); // one's own pages are there for their settings
+    }, [THINGS, hash.startsWith('#/me') || hash === '#/places/agents' ? '#content .body :is(input, label, select, button, li, h2, strong)' : '']); // these pages are there for their settings
     await expect.configure({ soft: true }).poll(begins, { message: `${hash}: there is something` }).toBeLessThan(5000);
     far[hash] = await begins();
   }
   console.log(`LOOK begins: ${JSON.stringify(far)}`);
-  expect(Object.entries(far).filter(([, px]) => px > 130), 'pixels below the bar at the top').toEqual([]);
+  expect(Object.entries(far).filter(([hash, px]) => px > (LOWER[hash] ?? 130)), 'pixels below the bar at the top').toEqual([]);
 });
 
 // These two are about how projects stand to each other.

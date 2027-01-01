@@ -43,7 +43,6 @@
 </script>
 
 <div class="skills">
-<p class="lede">{w.differs}</p>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if f}
   {#if model}
@@ -107,6 +106,7 @@
 {:else if !error}
   <Waiting what={w.waits} rows={5} />
 {/if}
+<p class="lede after">{w.differs}</p>
 </div>
 
 <style>
