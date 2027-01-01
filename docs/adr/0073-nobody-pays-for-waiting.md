@@ -69,4 +69,4 @@ in memory, and begin at nought with each start. There is no new table, no page a
 
 - A lead hears a few seconds later than it could see it.
 - The looks that are held and the turn that is ended count for an agent over all others at which it looks, so one that looks at two in turn gains nothing by that.
-- Agenity itself has no row that waits: it reads of the work as before, its looks are held, and its turn goes on.
+- Agenity itself has none of the tools that start an agent or look at one. It reads of the work as before, and its turn is never ended.
