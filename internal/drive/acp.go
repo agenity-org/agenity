@@ -465,6 +465,7 @@ type outbox struct {
 func newOutbox(to io.Writer) *outbox {
 	o := &outbox{}
 	o.some = sync.NewCond(&o.mu)
+	again := writeAgain // read here: this goroutine can end after whoever began it
 	go func() {
 		for {
 			o.mu.Lock()
@@ -485,7 +486,7 @@ func newOutbox(to io.Writer) *outbox {
 				if o.ended() { // the reader sees the end of the terminal too
 					return
 				}
-				time.Sleep(writeAgain) // else its line is away, and full
+				time.Sleep(again) // else its line is away, and full
 			}
 		}
 	}()
