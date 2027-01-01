@@ -256,7 +256,7 @@ test('without a box it says why, and offers nothing that changes nothing', async
 test('the name of Places and its tabs share one row, and it stays where it is', async ({ page }) => {
   await opened(page, 'light');
   const head = page.getByTestId('places').getByRole('heading', { level: 1 }), all = [];
-  for (const tab of ['', '/skills', '/rules', '/about']) {
+  for (const tab of ['', '/agents', '/rules', '/about']) {
     await page.goto(`${api.url}/app/#/places${tab}`);
     await expect(head).toHaveText('Places');
     await expect(page.getByTestId('places').locator('header p')).toHaveCount(0);
