@@ -16,6 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -186,7 +187,7 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 	outside := s.Scribe.NotIn(ctx, repo, t.Number)
 	if _, said := s.toMerge.Load(ticket); outside != "" && !said {
 		s.toMerge.Store(ticket, now)
-		return nil, s.fromItself(ctx, next.lead, fmt.Sprintf("Ticket #%d “%s” is handed in, and its change lies on the branch %s: the main branch does not have it. Merge it when its checks are green, or delete that branch at the Git server when nobody needs it. Until then no agent can prove the ticket.", t.Number, issue.Title, outside), forEverybody)
+		return nil, s.fromItself(ctx, s.rt.WhoDoes(next.lead, rules.MergeIt), fmt.Sprintf("Ticket #%d “%s” is handed in, and its change lies on the branch %s: the main branch does not have it. Merge it when its checks are green, or delete that branch at the Git server when nobody needs it. Until then no agent can prove the ticket.", t.Number, issue.Title, outside), forEverybody)
 	} else if outside == "" {
 		s.toMerge.Delete(ticket)
 	}

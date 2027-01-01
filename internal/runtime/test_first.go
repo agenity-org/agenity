@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/rules"
 )
 
 // The test of a ticket is written before the ticket is built, by somebody else (docs/adr/0072). Which ticket that is, who writes it and whether
@@ -53,7 +55,8 @@ func (r *Runtime) TestIsThere(name string, t Ticket) bool {
 	return true
 }
 
-// WhoTests is who writes the test of a ticket that an agent builds: the oldest helper of the same lead that has nothing to do and no ticket in
+// WhoTests is who writes the test of a ticket that an agent builds: a helper of the same lead, first one whose work
+// that is by the rules and then the oldest, that has nothing to do and no ticket in
 // its hands but those that wait for a test themselves. Without one it is "", and busy says that there are others that work now. not are those
 // that were asked before.
 func (r *Runtime) WhoTests(builder string, t Ticket, not []string) (name string, busy bool) {
@@ -76,12 +79,17 @@ func (r *Runtime) WhoTests(builder string, t Ticket, not []string) (name string,
 		}
 	}
 	r.mu.Unlock()
+	var names []string
 	for _, d := range idle {
 		if repo, err := r.whichRepo(d); err == nil && repo == t.Repo {
-			return d.spec.Name, false
+			names = append(names, d.spec.Name)
 		}
 	}
-	return "", busy
+	if len(names) == 0 {
+		return "", busy
+	}
+	is, _ := r.Standing(lead)
+	return r.DoersFirst(is.Team, rules.TestFirst, names)[0], false
 }
 
 // WritesTest lets an agent write the test of a ticket in a new conversation, before its own next ticket. It is false when it cannot begin one.

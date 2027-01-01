@@ -275,7 +275,7 @@ test('the point goes back in time with a hand, and all of the page with it', asy
   expect(new URL(page.url()).searchParams.get('at')).toMatch(/^2027-01-1\dT\d\d:\d\d:\d\dZ$/);
   await expect(pastBar(page)).toContainText('Nothing changes in it.');
   await expect(page.getByTestId('q-still')).toBeVisible();
-  await expect(page.getByTestId('raci')).toHaveCount(0); // who does what is only known of now
+  await expect(page.getByTestId('who')).toHaveCount(0); // who does what is only known of now
   const then = await title(page).textContent(), place = page.url();
   await page.screenshot({ path: info.outputPath('past.png') });
 

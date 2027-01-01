@@ -16,7 +16,7 @@ export const withTalk = (page: Page) => page.addInitScript(() => { if (self.orig
 /** The field at the bottom of a page: with whom one speaks, and what one says. */
 export const field = (page: Page) => page.getByTestId('field');
 
-const MORE = ['People', 'Connectors', 'Places', 'Records', 'Projects'];
+const MORE = ['People', 'Connectors', 'Places', 'Rules', 'Records', 'Projects'];
 /** Goes to a page of the menu. On a phone some of them stand behind More. */
 export async function go(page: Page, name: string) {
   if (wide(page) || !MORE.includes(name)) { await place(page, name).click(); return; }

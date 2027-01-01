@@ -37,8 +37,6 @@ type Role struct {
 	Description   string    `json:"description"`
 	PrimaryPrompt string    `json:"primary_prompt"` // role identity prompt; declares scope
 	DefaultSkills []string  `json:"default_skills"` // skill IDs auto-attached at spawn
-	Asks          []string  `json:"asks,omitempty"`  // the roles that it asks before it decides
-	Tells         []string  `json:"tells,omitempty"` // the roles that hear what it did
 	ReadOnly      bool      `json:"read_only"`
 	Source        string    `json:"source"` // "chepherd" | "user-{uuid}"
 	SortOrder     int       `json:"sort_order"`

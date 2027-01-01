@@ -1,0 +1,219 @@
+package runtimehttp
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/agenity-org/agenity/internal/rights"
+	"github.com/agenity-org/agenity/internal/rules"
+	"github.com/agenity-org/agenity/internal/trouble"
+)
+
+// The rules by which the agents work, for the page Rules (docs/adr/0075): what holds in a project or in all, and who has set it.
+// Only a person changes one. Which one may stands in inWhich: for a project whoever may change it, for all who may change Agenity.
+
+const whoDoesWhatAt = "/api/v1/rules/who-does-what"
+
+func (s *Server) rulesRoutes(mux router) {
+	mux.HandleFunc("GET "+whoDoesWhatAt, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, s.whoDoesWhat(r.Context(), r.URL.Query().Get("project")))
+	})
+	mux.HandleFunc("PUT "+whoDoesWhatAt, func(w http.ResponseWriter, r *http.Request) {
+		s.changesRules(w, r, func(ctx context.Context, book *rules.Book, a aboutWho) error {
+			return book.Give(ctx, s.me(ctx), a.Project, s.rt.Crew(a.Project), a.Work, a.Who, a.Part, a.Last)
+		})
+	})
+	mux.HandleFunc("POST "+whoDoesWhatAt+"/back", func(w http.ResponseWriter, r *http.Request) {
+		s.changesRules(w, r, func(ctx context.Context, book *rules.Book, a aboutWho) error {
+			return book.Back(ctx, a.Project, s.rt.Crew(a.Project), a.Work, a.Who)
+		})
+	})
+}
+
+// aboutWho is a cell: a kind of work, and a role or in a project an agent. Last is who gets the last word when it is taken away.
+type aboutWho struct{ Project, Work, Who, Part, Last string }
+
+func (s *Server) changesRules(w http.ResponseWriter, r *http.Request, do func(context.Context, *rules.Book, aboutWho) error) {
+	var a aboutWho
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&a); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "This cannot be read."})
+		return
+	}
+	book := s.rt.Rules()
+	if book == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "This Agenity keeps no rules."})
+		return
+	}
+	if a.Project != "" && !s.rt.Exists(a.Project) { // else its rules would wait for the next one of this name
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is no such project."})
+		return
+	}
+	// It is not cut off when the page goes away: then the page and the agents would know different rules.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+	defer cancel()
+	var no rules.Refusal
+	switch err := do(ctx, book, a); {
+	case errors.As(err, &no):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": no.Error()})
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "http: who does what: %v\n", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("This could not be written down.", err)})
+	default:
+		writeJSON(w, http.StatusOK, s.whoDoesWhat(r.Context(), a.Project))
+	}
+}
+
+type ruleColumn struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Agent bool     `json:"agent,omitempty"`
+	Roles []string `json:"roles,omitempty"` // of an agent, by their names
+	Leads bool     `json:"leads,omitempty"`
+}
+
+type ruleCell struct {
+	Part string     `json:"part"`
+	Base string     `json:"base"` // what it is when it goes back
+	Set  bool       `json:"set,omitempty"`
+	Was  string     `json:"was,omitempty"`
+	By   string     `json:"by,omitempty"`
+	At   *time.Time `json:"at,omitempty"`
+}
+
+type ruleRow struct {
+	ID      string              `json:"id"`
+	Name    string              `json:"name"`
+	Persons bool                `json:"persons,omitempty"` // the last word stays with the person
+	Cells   map[string]ruleCell `json:"cells"`
+}
+
+type ruleFile struct {
+	Path  string     `json:"path"`
+	At    *time.Time `json:"at,omitempty"`
+	Waits bool       `json:"waits,omitempty"`
+	Why   string     `json:"why,omitempty"`
+}
+
+type whoDoesWhat struct {
+	Project string       `json:"project"`
+	Columns []ruleColumn `json:"columns"`
+	Rows    []ruleRow    `json:"rows"`
+	Changed int          `json:"changed"`
+	May     bool         `json:"may"`
+	File    *ruleFile    `json:"file,omitempty"`
+}
+
+// whoDoesWhat is the whole table, as it holds for a project or with "" for all. In a project the columns are its agents. One
+// without agents has those of the roles.
+func (s *Server) whoDoesWhat(ctx context.Context, project string) whoDoesWhat {
+	book, crew := s.rt.Rules(), s.rt.Crew(project)
+	all := whoDoesWhat{Project: project, Columns: []ruleColumn{{ID: rules.Person}}, Changed: book.Set(project, crew)}
+	names := map[string]string{}
+	library := s.rt.RoleColumns()
+	for _, one := range library {
+		names[one.ID] = one.Name
+		if len(crew) == 0 {
+			all.Columns = append(all.Columns, ruleColumn{ID: one.ID, Name: one.Name})
+		}
+	}
+	for _, one := range crew {
+		has := ruleColumn{ID: one.ID, Name: one.Name, Agent: true, Leads: one.Leads}
+		for _, role := range one.Roles {
+			has.Roles = append(has.Roles, cmp.Or(names[role], role))
+		}
+		all.Columns = append(all.Columns, has)
+	}
+	for _, r := range book.Rows(project, crew) {
+		row := ruleRow{ID: r.Work.ID, Name: r.Work.Name, Persons: r.Work.OnlyAPerson(), Cells: map[string]ruleCell{}}
+		for id, c := range r.Cells {
+			if !slices.ContainsFunc(all.Columns, func(one ruleColumn) bool { return one.ID == id }) {
+				continue // a role that was taken out of the library
+			}
+			cell := ruleCell{Part: c.Part, Base: c.Base}
+			if c.Own != nil {
+				cell.Set, cell.Was, cell.By, cell.At = true, c.Own.Was, s.nameOf(c.Own.By), &c.Own.At
+			}
+			row.Cells[id] = cell
+		}
+		all.Rows = append(all.Rows, row)
+	}
+	all.May = s.rightHere(ctx).Has(rights.ChangeInstallation)
+	if project != "" {
+		all.May = s.right(ctx, project).Has(rights.ChangeProject)
+		if s.RuleFiles != nil {
+			is := s.RuleFiles.Of(project)
+			all.File = &ruleFile{Path: is.Path, Waits: is.Waits, Why: is.Why}
+			if !is.At.IsZero() {
+				all.File.At = &is.At
+			}
+		}
+	}
+	all.May = all.May && book != nil
+	return all
+}
+
+// aRuleOf is for whom a rule is: all projects or one of them.
+func aRuleOf(c *aCall) []aim {
+	var a struct{ Project string }
+	if c.body(&a); a.Project == "" {
+		return []aim{inAll(rights.ChangeInstallation, forAll)}
+	}
+	return []aim{ofProject(a.Project, rights.ChangeProject)}
+}
+
+// theCell says for the records which rule a person changes, from what and to what: “Merge it”, eyes: from “is asked before” to
+// “does it”. It is asked before it is done, and with nothing in it there is nothing that it says.
+func theCell(s *Server, _ *http.Request, of func(string) string) string {
+	project, work, who := of("project"), of("work"), of("who")
+	where := " in all projects"
+	if project != "" {
+		where = " in " + project
+	}
+	crew := s.rt.Crew(project)
+	if work == "" {
+		return "all of who does what" + where + " to what it was"
+	}
+	row := s.rt.Rules().Of(project, crew, work)
+	if row.Work.ID == "" {
+		return ""
+	}
+	called := func(id string) string {
+		if id == rules.Person {
+			return "the person"
+		}
+		for _, one := range slices.Concat(crew, s.rt.RoleColumns()) {
+			if one.ID == id {
+				return one.Name
+			}
+		}
+		return id
+	}
+	next, last := of("part"), of("last")
+	says := fmt.Sprintf("“%s”%s for %s: from “%s” to “%s”", row.Work.Name, where, called(who), rules.Says[row.Part(who)], rules.Says[next])
+	had := strings.Join(row.Last(), "")
+	switch gets := strings.Contains(next, rules.Last); {
+	case gets && had != who:
+		says += ", and the last word goes there from " + called(had)
+	case !gets && had == who && last != "":
+		says += ", and the last word goes to " + called(last)
+	}
+	return says
+}
+
+// theCellBack is the same for what goes back.
+func theCellBack(s *Server, r *http.Request, of func(string) string) string {
+	return theCell(s, r, func(name string) string {
+		if name != "part" || of("work") == "" {
+			return either(name == "last", "", of(name))
+		}
+		return s.rt.Rules().Of(of("project"), s.rt.Crew(of("project")), of("work")).Cells[of("who")].Base
+	})
+}

@@ -30,9 +30,9 @@ const lit = (page: Page) => bar(page).locator('[aria-current="page"]');
 const head = (page: Page) => content(page).getByRole('heading', { level: 1 });
 /** What stands over a page. Home says what it answers, and of one project its name. */
 const titled = (name: string, project = '') => (name === 'Home' ? project || 'How the work stands' : name);
-const PAGES = ['Home', 'Inbox', 'Agents', 'Board', 'Library'], ORGANIZATION = ['People', 'Connectors', 'Places', 'Records'];
+const PAGES = ['Home', 'Inbox', 'Agents', 'Board', 'Library'], ORGANIZATION = ['People', 'Connectors', 'Places', 'Rules', 'Records'];
 
-test('the menu has five pages and the four of the organization, and each opens with one tap and says what it is for', async ({ page }) => {
+test('the menu has five pages and the five of the organization, and each opens with one tap and says what it is for', async ({ page }) => {
   await open(page);
   await expect(bar(page).getByRole('link')).toHaveText(['Agenity', ...PAGES, ...ORGANIZATION]);
   await expect(bar(page).getByRole('group', { name: 'Your organization' }).getByRole('link')).toHaveText(ORGANIZATION);
@@ -66,7 +66,7 @@ test('Home has its tabs, and no page has a menu inside of it', async ({ page }) 
     await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
     expect(new URL(page.url()).hash).toBe(address);
   }
-  for (const to of ['#/', '#/people', '#/connectors', '#/places', '#/records', '#/me', '#/me/appearance', '#/board?', '#/agents', '#/agents/terminal', '#/library']) {
+  for (const to of ['#/', '#/people', '#/connectors', '#/places', '#/rules', '#/records', '#/me', '#/me/appearance', '#/board?', '#/agents', '#/agents/terminal', '#/library']) {
     await page.goto(`${api.url}/app/${to}`);
     await expect(head(page)).toBeVisible();
     expect(await content(page).getByRole('navigation').count(), `rows of tabs at ${to}`).toBeLessThanOrEqual(['#/library', '#/agents'].includes(to) ? 2 : 1); // there one also says whose it is, and who the agents are

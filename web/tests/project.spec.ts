@@ -83,18 +83,19 @@ test('a phone counts from the tickets where Agenity gives no course', () => {
   expect(costs([{ usd_used: 2, worth_usd: 10, tokens: 60 }, { usd_used: 1 }], 13)).toEqual({ paid: 3, worth: 10, tokens: 60, all: 13, each: 1, tokensEach: 60 / 13 });
 });
 
-for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const) test(`who does what is said in words, ${width} wide, ${theme}`, async ({ page }, info) => {
+for (const [width, theme] of [[390, 'light'], [390, 'dark'], [1360, 'light'], [1360, 'dark']] as const) test(`who does what is one tap away, in the rules of this project, ${width} wide, ${theme}`, async ({ page }, info) => {
   team();
   await page.setViewportSize({ width, height: 860 });
   await open(page, theme);
   const who = page.getByTestId('who');
   await expect(who.getByRole('heading', { level: 3 })).toHaveText('Who does what');
-  await expect(who.getByRole('row', { name: /^Frontend Developer/ }).getByRole('cell')).toHaveText([/^\s*$/, /^answers for it\s+does it\s*$/, /^is asked\s*$/, /^is told\s*$/]);
-  await expect(who).not.toContainText(/RACI|letters/);
-  expect(await who.locator('td *').evaluateAll((all) => all.map((e) => e.textContent!.trim()).filter((text) => /^[RACI]+$/.test(text)))).toEqual([]);
+  await expect(who.getByRole('table'), 'no page stands there twice').toHaveCount(0);
   await who.scrollIntoViewIfNeeded();
   await who.screenshot({ path: info.outputPath(`who-${width}-${theme}.png`) });
   expect(await paleTexts(page, '[data-testid="who"]')).toEqual([]);
+  await who.getByRole('link', { name: 'The rules for it' }).click();
+  await expect(page.getByTestId('who-does-what')).toContainText('Only in shop');
+  expect(new URL(page.url()).search).toBe('?project=shop');
 });
 
 for (const theme of ['light', 'dark']) {
@@ -107,10 +108,7 @@ for (const theme of ['light', 'dark']) {
     const works = ticketsAt(course, end).filter((t: any) => t.place === 'work');
     expect(works.length).toBeGreaterThan(0);
     for (const t of works) await expect(project(page).getByRole('listitem').filter({ hasText: t.title })).toContainText(`${t.points} point`);
-    const raci = page.getByTestId('raci');
-    await expect(raci.getByRole('columnheader')).toHaveText([/Role/, /You/, /Tech Lead.*leads.*Opus 5\.6/s, /builder.*DeepSeek Flash/s, /reader/]);
-    await expect(raci.getByRole('row', { name: /^Tech Lead/ })).toContainText(/answers for it\s+does it/);
-    await expect(raci.getByRole('row', { name: /^Backend Developer/ }).getByRole('cell')).toHaveText(['', 'answers for it', 'does it', 'is told']);
+
     await expect(project(page), 'no word that needs a legend').not.toContainText(/RACI|What the letters mean/);
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.screenshot({ path: info.outputPath(`project-overview-${theme}.png`) });
@@ -283,15 +281,6 @@ test('what was left undone stands there in one line, and only then', async ({ pa
   expect(await paleTexts(page, '.project')).toEqual([]);
 });
 
-test('the lead gives a role away, and the matrix follows', async ({ page }) => {
-  team();
-  await open(page);
-  await expect(page.getByTestId('raci')).toBeVisible();
-  api.raci.shop.rows[4].parts = { lead: 'A', newcomer: 'R' };
-  api.raci.shop.who.push({ name: 'newcomer', program: 'opencode' });
-  api.sessions.push(agent('newcomer', { team: 'shop' }));
-  await expect(page.getByTestId('raci').getByRole('columnheader', { name: /newcomer/ })).toBeVisible({ timeout: 15_000 });
-});
 
 test('the state, the costs and the board of a project, on two of them', async ({ page }) => {
   team();
@@ -312,7 +301,7 @@ test('the state, the costs and the board of a project, on two of them', async ({
   await show(page, 'State');
   await ofProject(page, 'blog');
   await unfolds(page);
-  await expect(project(page)).toContainText('Nobody here has a role yet.');
+
   await expect(content(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
   await page.reload(); // it stays where the person was
   await expect(content(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
@@ -329,7 +318,7 @@ test('a project fits on a phone', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   team();
   await open(page);
-  await expect(page.getByTestId('raci')).toBeVisible();
+  await expect(page.getByTestId('who')).toBeVisible();
   await page.screenshot({ path: info.outputPath('project-phone.png') });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(page.getByRole('group', { name: /What was proven/ })).toBeVisible();

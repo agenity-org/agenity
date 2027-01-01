@@ -17,6 +17,7 @@
   import Inbox from '../components/inbox/Inbox.svelte';
   import Library from '../components/library/LibraryPage.svelte';
   import Records from '../components/records/Records.svelte';
+  import Rules from '../components/rules/Rules.svelte';
   import { PLACES } from '../lib/address.js';
   import { itself } from '../lib/chats.svelte.js';
   import { here } from '../lib/here.svelte.js';
@@ -29,7 +30,7 @@
   import Waits from './Waits.svelte';
 
   let { nobody = false, asks = $bindable(false), onstarted = () => {} } = $props();
-  const PAGES = { home: Home, inbox: Inbox, agents: Agents, board: Board, library: Library, map: Library, projects: Projects, waits: Waits, records: Records, more: MorePage };
+  const PAGES = { home: Home, inbox: Inbox, agents: Agents, board: Board, library: Library, map: Library, projects: Projects, waits: Waits, rules: Rules, records: Records, more: MorePage };
   const place = $derived(here.under.place), begins = $derived(nobody && !itself() && ['home', 'inbox', 'agents', 'watch'].includes(place));
   const Shown = $derived(PAGES[place]);
   const its = $derived({ project: PLACES[place].one ? project.now : here.project, tab: here.tab, id: here.under.part });

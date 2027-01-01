@@ -70,7 +70,7 @@ func TestAgenityMergesNothingElsewhere(t *testing.T) {
 	p := proving(t, "github")
 	p.h.Push("ada", "work")
 	p.h.Changes()
-	fails(t, p.hand, "merge", map[string]any{"branch": "work"}, "this project is at GitHub", "Merge there as you did until now.")
+	fails(t, p.lead, "merge", map[string]any{"branch": "work"}, "this project is at GitHub", "Merge there as you did until now.")
 	if did := p.h.Changes(); len(did) != 0 {
 		t.Errorf("it did %q there", did)
 	}

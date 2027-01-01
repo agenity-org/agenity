@@ -142,7 +142,7 @@ func TestWhoBuiltItCannotProveIt(t *testing.T) {
 
 			h := p.h
 			h.Changes()
-			fails(t, p.hand, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open"}, "You have built ticket", "These did not build it: eyes, lead")
+			fails(t, p.hand, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open"}, "You have built ticket", "These did not build it: lead, eyes")
 			fails(t, p.hand, "prove", map[string]any{"number": n, "by": "hand"}, "hand has built ticket")
 			for _, args := range []map[string]any{{"closed": true}, {"column": "completed"}, {"column": "completed", "closed": true}} {
 				args["number"] = n

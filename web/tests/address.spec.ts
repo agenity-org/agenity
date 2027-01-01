@@ -34,7 +34,7 @@ test('each tab has an address, and the first one has that of its page', () => {
 test('what lies over a page says over which one, and each name that is lit is one of the menu', () => {
   for (const [place, { over, bar }] of places) {
     if (over) expect(read(write(below(place).place, below(place).what)), place).not.toBeNull();
-    expect(['home', 'inbox', 'agents', 'board', 'library', 'people', 'connectors', 'places', 'records', 'me', 'more'], place).toContain(bar);
+    expect(['home', 'inbox', 'agents', 'board', 'library', 'people', 'connectors', 'places', 'rules', 'records', 'me', 'more'], place).toContain(bar);
   }
 });
 

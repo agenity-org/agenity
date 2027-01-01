@@ -162,7 +162,7 @@ export default {
   project: {
     undone: { ticket: 'Work without a ticket', sent: 'Not sent yet', saved: 'Not saved yet' },
     who: 'Who does what',
-    noRoles: 'Nobody here has a role yet. The Tech Lead of a project carries all of them until it gives some away.',
+    rules: 'The rules for it',
     costs: 'Costs',
   },
 };

@@ -30,6 +30,7 @@ export const PLACES = {
   people: { bar: 'people', tabs: ['people', 'roles', 'who'], parts: 'any' },
   connectors: { bar: 'connectors' },
   places: { bar: 'places', tabs: ['all', 'agents', 'skills', 'rules', 'about'], parts: ['checks', 'clusters'] },
+  rules: { bar: 'rules', tabs: ['who'] }, // by what the agents work, in all projects or in the chosen one
   records: { bar: 'records', tabs: ['audit', 'storage'], parts: 'any' },
   me: { bar: 'me', tabs: ['profile', 'subscriptions', 'tell', 'appearance', 'voice', 'devices'] }, // the person's own pages
   more: { bar: 'more' }, // a phone: all that has no name in its bar

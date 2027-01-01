@@ -60,6 +60,7 @@ type Store interface {
 	Library() LibraryRepository
 	Sources() SourceRepository
 	Plans() PlanRepository
+	Rules() RuleRepository
 	History() HistoryRepository
 
 	// Close releases the underlying connection pool.

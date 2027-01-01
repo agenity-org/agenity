@@ -141,6 +141,8 @@ var deeds = map[string]deed{
 	"PATCH /api/v1/skills/{it}":                   {kind: history.OfSettings, says: "has changed the skill {it}"},
 	"DELETE /api/v1/skills/{it}":                  {kind: history.OfSettings, says: "has removed the skill {it}"},
 	"PUT /api/v1/skill-fit":                       {kind: history.OfSettings, says: "has changed which skills go to whom"},
+	"PUT " + whoDoesWhatAt:                        {kind: history.OfSettings, says: "has changed who does what: {it}", named: theCell, first: true},
+	"POST " + whoDoesWhatAt + "/back":             {kind: history.OfSettings, says: "has set back {it}", named: theCellBack, first: true},
 	"POST /api/v1/git-providers":                  {kind: history.OfSettings, says: "has connected a Git account"},
 	"PATCH /api/v1/git-providers/{it}":            {kind: history.OfSettings, says: "has changed a Git account"},
 	"PUT /api/v1/git-providers/{it}":              {kind: history.OfSettings, says: "has changed a Git account"},

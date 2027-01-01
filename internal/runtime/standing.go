@@ -270,6 +270,7 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 	}
 	spec.brought = r.broughtFor(spec)
 	spec.roles, spec.asksFirst = r.rolesOf(spec), r.Setup().AskFirst
+	spec.does, spec.merges, spec.live = r.whoDoesWhat(spec)
 	spec.skills, spec.asks = r.skillsOf(spec)
 	loaded := make([]string, len(spec.skills))
 	for i, one := range spec.skills {
