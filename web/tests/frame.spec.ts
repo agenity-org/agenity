@@ -2,7 +2,7 @@
 // menu, the top and the field are in menu.spec.ts. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts, rgb } from './contrast';
-import { arrange, arrangement, arrangements, at, bar, beside, chosen, go, inPane, newWork, ofProject, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk } from './page';
+import { arrange, arrangement, arrangements, at, bar, beside, chosen, go, inPane, newWork, ofProject, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { WORK, middle, speedOf } from './speed';
@@ -455,7 +455,7 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   api.news();
   await expect(one('ben0')).toContainText('#14 The menu');
   for (const [words, name] of [['frontend', 'ben0'], ['donau', 'ben1']]) {
-    await page.getByLabel('Find an agent').fill(words);
+    await writes(page, words);
     await expect(page.getByTestId('agent')).toHaveCount(1);
     await expect(one(name)).toBeVisible();
   }

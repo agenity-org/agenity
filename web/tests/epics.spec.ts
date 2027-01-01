@@ -1,7 +1,7 @@
 // The page Board: the backlog in its order, by epic and by kind, the sprint, the pipeline and the estimates, new tickets and new epics (docs/adr/0067).
 // The columns and the sheet of a ticket are in board.spec.ts.
-import { test, expect, type Locator, type Page } from '@playwright/test';
-import { content, place, tab, withoutLine } from './page';
+import { test, expect, type Page } from '@playwright/test';
+import { chooses, chosen, content, filter, opensFilter, ordersBy, place, tab, withoutLine, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { small } from './courses';
@@ -75,7 +75,6 @@ const backlog = (page: Page) => page.getByTestId('backlog');
 const rows = (page: Page) => backlog(page).getByTestId('ticket-row');
 const row = (page: Page, number: number) => backlog(page).locator(`[data-ticket="${number}"]`);
 const numbers = (page: Page) => rows(page).evaluateAll((all) => all.map((e) => Number((e as HTMLElement).dataset.ticket)));
-const list = (page: Page, name: string) => backlog(page).getByRole('combobox', { name });
 const epic = (page: Page, name: string) => backlog(page).getByRole('region', { name });
 const sheet = (page: Page) => page.getByRole('dialog');
 const heads = (page: Page) => backlog(page).locator('h2.head').evaluateAll((all) => all.map((e) => e.textContent!.replace(/\s+/g, ' ').trim()));
@@ -108,38 +107,40 @@ test('without sprints it says what is in work and what is next', async ({ page }
   await expect(page.getByTestId('whole').getByRole('listitem').nth(1)).toHaveText('In work 19');
 });
 
-test('one field to search in and three lists, and what they are at stands in the address', async ({ page }) => {
+test('the filter has a word, what it shows, the kind and the order, and what is chosen stands in the address', async ({ page }) => {
   bakery();
   await open(page);
-  const field = backlog(page).getByRole('searchbox', { name: 'Search 11 tickets' });
-  await field.fill('time order');
+  await expect((await opensFilter(page, 'Word in it')).getByRole('searchbox', { name: 'Search 11 tickets' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await writes(page, 'time order');
   await expect.poll(() => numbers(page)).toEqual([7, 9]); // each word: in the title, in the number, or in the name of the epic
   await expect(page).toHaveURL(/q=time/);
   await expect(backlog(page).getByRole('status')).toHaveText('2 found');
   expect(await heads(page)).toEqual(['This sprint, until 16:00 2 found']);
-  await field.fill('#11');
+  await writes(page, '#11');
   await expect.poll(() => numbers(page)).toEqual([11]);
 
   // Among what is open is none, but among all of them: it says so, and leads there.
-  await field.fill('door');
+  await writes(page, 'door');
   await expect(content(page).getByText('2 tickets fit among all of them, also those that are done.')).toBeVisible();
   await content(page).getByRole('button', { name: 'Look among all' }).click();
   await expect.poll(() => numbers(page)).toEqual([3, 20]);
-  await expect(list(page, 'Show')).toHaveValue('all');
-  await field.fill('nobody wrote this');
+  await expect(chosen(page, 'show')).toContainText('Everything');
+  await writes(page, 'nobody wrote this');
   await expect(content(page).getByText('No ticket fits')).toBeVisible();
-  await field.fill('');
-  await list(page, 'Show').selectOption({ label: 'Waits for you' });
+  await writes(page, '');
+  await chooses(page, 'Show', 'Waits for you');
   await expect.poll(() => numbers(page)).toEqual([7]);
-  await list(page, 'Show').selectOption({ label: 'Waits for others' });
+  await chooses(page, 'Show', 'Waits for others');
   await expect.poll(() => numbers(page)).toEqual([6]);
-  await list(page, 'Show').selectOption({ label: 'Without points' });
+  await chooses(page, 'Show', 'Without points');
   await expect.poll(() => numbers(page)).toEqual([12, 13]);
-  await list(page, 'Show').selectOption({ label: 'Done' });
+  await chooses(page, 'Show', 'Done');
   await expect.poll(() => numbers(page)).toEqual([2, 3]); // the newest first
-  await list(page, 'Show').selectOption({ label: 'Open' });
-  await expect(list(page, 'Kind').getByRole('option')).toHaveText(['Every kind', 'Story, 6 open', 'Bug, 1 open', 'Text, 1 open', 'Research, 1 open']);
-  await list(page, 'Kind').selectOption({ label: 'Bug, 1 open' });
+  await chooses(page, 'Show', 'Open');
+  await expect((await opensFilter(page, 'Kind')).getByRole('listitem')).toHaveText(['Every kind', /^Story\s*6$/, /^Bug\s*1$/, /^Text\s*1$/, /^Research\s*1$/]); // so many are open
+  await page.keyboard.press('Escape');
+  await chooses(page, 'Kind', 'Bug');
   await expect.poll(() => numbers(page)).toEqual([8]);
 
   // The address is all that is needed to see the same.
@@ -147,12 +148,15 @@ test('one field to search in and three lists, and what they are at stands in the
   await page.goto('about:blank');
   await page.goto(address);
   await expect.poll(() => numbers(page)).toEqual([8]);
-  // Another tab begins without it.
+  // Another tab begins without it, and here it is there again.
   await tab(page, 'Estimate').click();
+  await expect(chosen(page, 'kind')).toHaveCount(0);
   await tab(page, 'Backlog').click();
+  await expect.poll(() => numbers(page)).toEqual([8]);
+  await filter(page).getByRole('button', { name: 'Take Bug out of the filter' }).click();
   await expect.poll(() => numbers(page)).toHaveLength(9);
 
-  await list(page, 'Order').selectOption({ label: 'By kind' });
+  await ordersBy(page, 'By kind');
   expect(await heads(page)).toEqual(['Story6 open of 8', 'Bug1 open of 1', 'Text1 open of 1', 'Research1 open of 1'].map((s) => expect.stringMatching(new RegExp(s.replace(/^(\D+)(\d)/, '^$1.*$2')))));
   await expect(row(page, 11)).toContainText('Next sprint'); // the head does not say it here
 });
@@ -160,7 +164,7 @@ test('one field to search in and three lists, and what they are at stands in the
 test('by epic: one is open at a time, with how far it is, its text and its tickets', async ({ page }) => {
   bakery();
   await open(page, '#/board');
-  await list(page, 'Order').selectOption({ label: 'By epic' });
+  await ordersBy(page, 'By epic');
   const names = backlog(page).locator('section.epic');
   await expect(names).toHaveCount(4);
   expect(await names.evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))).toEqual(['Orders', 'Pay and tell', 'More bakeries', 'Without an epic']); // the closed one is not among what is open
@@ -183,7 +187,7 @@ test('by epic: one is open at a time, with how far it is, its text and its ticke
   await epic(page, 'Without an epic').getByRole('button').first().click();
   await expect.poll(() => numbers(page)).toEqual([10, 13]);
 
-  await list(page, 'Show').selectOption({ label: 'Everything' });
+  await chooses(page, 'Show', 'Everything');
   await expect(names).toHaveCount(5);
   await expect(epic(page, 'The door')).toContainText('1 ticket, closed');
 });
@@ -310,9 +314,7 @@ test('the sprint: what it has kept of its promise, what the last ones brought, a
   await expect(now.getByTestId('ticket-card')).toHaveCount(5);
   await expect(tab(page, 'Sprint')).toHaveText(/Sprint\s*5/);
   await expect(now.locator('[data-column="ready"]')).toContainText('Empty');
-  const ground = (on: Locator) => on.evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(await ground(now.getByText('In this sprint', { exact: true })), 'one look for what is chosen').toBe(await ground(tab(page, 'Sprint')));
-  await now.getByText('Every ticket').click();
+  await chooses(page, 'Tickets', 'Every ticket');
   await expect(now.getByTestId('ticket-card')).toHaveCount(12);
   await now.getByRole('button', { name: 'Order bread and choose a time' }).first().click(); // the goal
   await expect(sheet(page)).toContainText('Order bread and choose a time');
@@ -441,7 +443,7 @@ test('no line: the board that was there stays', async ({ page, context }) => {
   await open(page);
   await expect(row(page, 9)).toBeVisible();
   await withoutLine(page);
-  await list(page, 'Order').selectOption({ label: 'By epic' });
+  await ordersBy(page, 'By epic');
   await expect(epic(page, 'Pay and tell')).toBeVisible();
   await tab(page, 'Estimate').click();
   await expect(content(page).getByText('2 tickets have no points yet.')).toBeVisible();

@@ -26,7 +26,7 @@
   const f = w.frame, t = w.filter, PROJECT = 'project', MANY = 5, FEW = 3;
 
   // ─── what there is to choose ─────────────────────────────────────
-  const page = $derived(PLACES[here.under.place]), one = $derived(!!page.one);
+  const page = $derived(PLACES[here.under.place]), one = $derived(!!page.one || filter.one);
   const now = $derived(one ? project.now : here.project), several = $derived(project.all.length > 1);
   const waitsIn = (name) => inbox().projects[name] ?? 0;
   const inWords = (name) => (waitsIn(name) ? f.waitsIn(projectName(name), waitsIn(name)) : undefined);

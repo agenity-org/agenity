@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, content, go, tab, whose } from './page';
+import { bar, chooses, chosen, content, go, opensFilter, tab, whose, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { MADE, PAGE, made, news, version } from './stand-in/artifacts';
 
@@ -62,19 +62,19 @@ test('what agents made stands there, the newest first, and one sees of each what
 
 test('one looks for it by its name, its kind and its program, and the address holds that', async ({ page }) => {
   await begins(page);
-  await all(page).getByRole('combobox', { name: 'Kind' }).selectOption({ label: 'Document' });
+  await chooses(page, 'Kind', 'Document');
   await expect(tiles(page)).toHaveCount(2);
   await expect(all(page).getByRole('status').filter({ hasText: '2 artifacts' })).toHaveCount(1);
   await expect(page).toHaveURL(/\?.*kind=document.*#\/library/);
-  await all(page).getByRole('combobox', { name: 'Program' }).selectOption({ label: 'Agents of others' });
+  await chooses(page, 'Program', 'Agents of others');
   await expect(tiles(page).locator('b')).toHaveText(['What the check of the ovens found']);
   await page.reload();
   await expect(tiles(page).locator('b')).toHaveText(['What the check of the ovens found']);
-  await all(page).getByRole('searchbox', { name: 'Find by its name' }).fill('cake');
+  await writes(page, 'cake');
   await expect(all(page)).toContainText('Nothing like this');
   await all(page).getByRole('button', { name: 'Show all' }).click();
   await expect(tiles(page)).toHaveCount(6);
-  await expect(all(page).getByRole('combobox', { name: 'Kind' })).toHaveValue('');
+  await expect(chosen(page, 'kind')).toHaveCount(0);
 });
 
 test('mine, of the projects, of the organization: each has its own, and the chosen project is asked for', async ({ page }) => {
@@ -300,11 +300,11 @@ test('nothing yet, one, and one that is gone', async ({ page }) => {
   await begins(page);
   await expect(all(page)).toContainText('Nothing here yet');
   await expect(all(page)).toContainText('What an agent makes for a person comes here by itself');
-  await expect(all(page).getByRole('searchbox'), 'there is nothing to look for').toHaveCount(0);
+  await expect((await opensFilter(page)).getByRole('button', { name: /^(Kind|Program|Word in it)/ }), 'there is nothing to look for').toHaveCount(0);
+  await page.keyboard.press('Escape');
   is.has = MADE().slice(3, 4);
   news(api);
   await expect(tiles(page)).toHaveCount(1);
-  await expect(all(page).getByRole('searchbox')).toHaveCount(0);
   await tile(page, 'Opening hours').click();
   await expect(facts(page, 'Where it stays')).toBeVisible();
   is.has = [];
@@ -455,9 +455,9 @@ test('the files of a project are found by their name', async ({ page }) => {
   await expect(files.getByRole('listitem')).toHaveCount(30);
   await files.getByRole('button', { name: 'Show more' }).click();
   await expect(files.getByRole('listitem')).toHaveCount(60);
-  await files.getByRole('searchbox', { name: 'Find a file by its name' }).fill('plan 7');
+  await writes(page, 'plan 7');
   await expect(files.getByRole('listitem')).toHaveCount(11);
-  await files.getByRole('searchbox', { name: 'Find a file by its name' }).fill('cake');
+  await writes(page, 'cake');
   await expect(files).toContainText('No file like this');
 });
 

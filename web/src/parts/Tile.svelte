@@ -5,13 +5,14 @@
     title     its name
     more      what one reads second
     mark      a snippet at the left: a sign, a face
+    act       a snippet at the right end of its name: the one button about it
     state     one or two words: "Connected"
     tone      good, warn or bad: how that is
     children  what stands under it
 -->
 <script>
   import Icon from '../components/Icon.svelte';
-  let { title, more = '', href = undefined, onclick = undefined, mark, state = '', tone = '', children, ...rest } = $props();
+  let { title, more = '', href = undefined, onclick = undefined, mark, act, state = '', tone = '', children, ...rest } = $props();
   const opens = $derived(!!(href || onclick)), SIGN = { good: 'check', warn: 'info', bad: 'info' };
 </script>
 
@@ -19,6 +20,7 @@
   <span class="top">
     {#if mark}<span class="mark">{@render mark()}</span>{/if}
     <span class="words"><b>{title}</b>{#if more}<span class="more">{more}</span>{/if}</span>
+    {#if act}<span class="act">{@render act()}</span>{/if}
   </span>
   {#if state}<span class="state {tone}">{#if SIGN[tone]}<Icon name={SIGN[tone]} size={16} />{/if}{state}</span>{/if}
   {#if children}<span class="in">{@render children()}</span>{/if}
@@ -31,6 +33,7 @@
   .top { display: flex; align-items: flex-start; gap: var(--s3); }
   .mark { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--round-s); background: var(--tint); }
   .words { min-width: 0; display: grid; gap: 2px; }
+  .act { flex: none; margin: -6px 0 -6px auto; }
   .more { color: var(--soft); font-size: var(--small); }
   .state { display: inline-flex; align-items: center; gap: var(--s1); color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); }
   .good { color: var(--good); }

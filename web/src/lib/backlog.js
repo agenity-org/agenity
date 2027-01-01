@@ -29,10 +29,11 @@ const LAST = Number.MAX_SAFE_INTEGER;
 const turn = (a, b) => (a.rank || LAST) - (b.rank || LAST) || WHEN.indexOf(a.when) - WHEN.indexOf(b.when) || b.updated.localeCompare(a.updated);
 
 /** The tickets that fit all of it, in their order. Each word of q stands in the title, in the number or in the name of the epic. */
-export function chosen(cards, { q = '', show = 'open', kind = '' }, epicOf = () => '') {
+export function chosen(cards, { q = '', show = 'open', kind = '', epic = '', label = '', who = '' }, epicOf = () => '') {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean), fits = SHOWS[show] ?? SHOWS.open;
   return cards.filter((c) => {
-    if (!fits(c) || (kind && c.kind !== kind)) return false;
+    if (!fits(c) || (kind && c.kind !== kind) || (epic && (c.epic ?? 0) !== Number(epic))) return false;
+    if ((label && !c.labels?.some((l) => l.name === label)) || (who && !c.assignees?.includes(who))) return false;
     if (!words.length) return true;
     const says = `${c.title} #${c.number} ${epicOf(c.epic)}`.toLowerCase();
     return words.every((word) => says.includes(word));

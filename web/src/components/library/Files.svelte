@@ -9,11 +9,11 @@
   import { untrack } from 'svelte';
   import Icon from '../Icon.svelte';
   import Button from '../../parts/Button.svelte';
-  import Find from '../../parts/Find.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
+  import { offers } from '../../lib/filter.svelte.js';
   import { here, sift } from '../../lib/here.svelte.js';
   import { about, called, when } from '../../lib/library.js';
   import { known } from '../../lib/kept.svelte.js';
@@ -34,7 +34,11 @@
     if (mine === turn) gets = false;
   }
   $effect(() => { void path; void stands; untrack(read); });
-  const kinds = $derived(has && (has.kinds.length > 1 || kind) ? [{ label: t.kindLabel, value: kind, options: [{ id: '', label: t.everyKind }, ...has.kinds.map((k) => ({ id: k, label: k === 'unread' ? t.unread : w.library.kind(k) }))], onchange: (k) => { most = ONE; sift({ kind: k }); } }] : []);
+  const choose = (what) => { most = ONE; sift(what); };
+  offers(() => [
+    ...(has && (has.kinds.length > 1 || kind) ? [{ id: 'kind', label: t.kindLabel, every: t.everyKind, options: has.kinds.map((k) => ({ id: k, label: k === 'unread' ? t.unread : w.library.kind(k) })), onchange: (k) => choose({ kind: k }) }] : []),
+    { id: 'q', label: t.filesFind, word: true, onchange: (text) => choose({ q: text }) },
+  ]);
   const lies = (f) => (/^file:([^@#]+)/.exec(f.id)?.[1] ?? '');
 </script>
 
@@ -43,7 +47,6 @@
   {#if !has && trouble}<Trouble title={t.filesFailed} why={trouble} onagain={read} />
   {:else if !has}<Waiting what={t.filesLooking} rows={4} />
   {:else}
-    {#if q || kinds.length || has.total > 8}<div class="find"><Find value={q} label={t.filesFind} onfind={(text) => { most = ONE; sift({ q: text }); }} lists={kinds} /></div>{/if}
     <Rows label={t.filesTitle}>
       {#each has.files as f (f.id)}<Row title={called(f)} more={[w.library.kind(f.kind), lies(f), when(f.when, Date.now(), lang)].filter(Boolean).join(' · ')} onclick={() => onopen(f.id)}>{#snippet lead()}<Icon name={SIGN[f.kind] || 'text'} size={20} />{/snippet}</Row>{/each}
     </Rows>

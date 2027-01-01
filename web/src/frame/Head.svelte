@@ -9,6 +9,7 @@
 -->
 <script>
   import Icon from '../components/Icon.svelte';
+  import { here } from '../lib/here.svelte.js';
   import { choose, project, projectName } from '../lib/project.svelte.js';
   import { w } from '../words/index.js';
   import Pick from '../parts/Pick.svelte';
@@ -20,7 +21,7 @@
 <header class="head of-place" data-on={sun ? 'sun' : undefined}>
   {#if back}<a class="back" href={back.to}><Icon name="back" size={20} /><span>{back.name}</span></a>{/if}
   {#if name}{@render name()}{:else}<h1>{title}</h1>{/if}
-  {#if about && project.all.length > 1}
+  {#if about && project.all.length > 1 && !here.project}
     <span class="project"><Pick data-leads label={w.frame.project} value={now} onchange={(name) => choose(name)}>
       {#each project.all as p (p)}<option value={p}>{projectName(p)}</option>{/each}
     </Pick></span>

@@ -34,7 +34,7 @@
   $effect(followCrew);
   $effect(() => followAutomations(project));
 
-  const { all: agents, run, runs, count } = $derived(whoRuns(project));
+  const who = $derived(whoRuns(project)), { all: agents, run, runs } = $derived(who);
 
   // Who sees them as terminals is led there, each time they come to Team.
   $effect(() => { if (tab === 'now' && !id && shows.how === 'terminals') go(to('watch'), { replace: true }); });
@@ -51,16 +51,12 @@
 </script>
 
 {#snippet actions()}
+  {#if tab === 'now'}<Switch label={t.shown} options={hows} value={shows.how} onchange={chooses} data-testid="team-shows" />{/if}
   {#if size.beside && !comes && tab !== 'finished' && !live.none}<Button href={to('room')}>{w.frame.room}</Button>{/if}
   {#if mayIn(project, 'work.order')}<Button full sign="plus" onclick={onnew}>{t.new}</Button>{/if}
 {/snippet}
-{#snippet strip()}
-  {#if tab === 'now'}
-    <div class="how"><p role="status">{count ? t.running(count, agents.length + runs.length) : ''}</p><Switch label={t.shown} options={hows} value={shows.how} onchange={chooses} data-testid="team-shows" /></div>
-  {/if}
-{/snippet}
 
-<Page title={t.title} tabs={tabsOf(count)} {tab} {actions} {strip} data-testid="team">
+<Page title={t.title} tabs={tabsOf(who)} {tab} {actions} data-testid="team">
   {#if tab === 'agents'}<Agents {project} {onwork} />
   {:else if comes}<Automations {tab} {id} />
   {:else if tab === 'finished'}<Finished {project} {id} />
@@ -71,8 +67,3 @@
   {:else if id}<One {id} {tab} onclose={() => go(to('team', tab))} />{/if}
 </Page>
 {#if makes}<NewAgent {...makes} {project} onclose={made} />{/if}
-
-<style>
-  .how { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
-  p { margin: 0; color: var(--soft); font-size: var(--small); }
-</style>

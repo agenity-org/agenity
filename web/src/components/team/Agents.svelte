@@ -22,7 +22,8 @@
   import { calledOf } from '../../lib/chats.svelte.js';
   import { crewOf, fullBoxes } from '../../lib/crew.svelte.js';
   import { askOnto, canContinue } from '../../lib/continue.svelte.js';
-  import { to } from '../../lib/here.svelte.js';
+  import { offers } from '../../lib/filter.svelte.js';
+  import { here, to } from '../../lib/here.svelte.js';
   import { ITSELF, nowOf, onWhat, seenItself } from '../../lib/itself.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { byProject, projectName } from '../../lib/project.svelte.js';
@@ -33,11 +34,11 @@
   import { agentMenu, addAgent, menuAt, teamMenu, ticketLink } from '../../frame/does.svelte.js';
 
   let { project = '', onwork = () => {} } = $props();
-  const f = w.frame, SOME = 8; // with more agents than these there is a field to find one
+  const f = w.frame;
 
-  let find = $state('');
+  offers(() => [{ id: 'q', label: f.filter, word: true }]);
   const itself = $derived(seenItself());
-  const asked = $derived(find.trim().toLowerCase());
+  const asked = $derived(here.asks.q.trim().toLowerCase());
   const fits = (s) => !asked || [s.name, calledOf(s.name), forWhat(s), s.team, crewOf(s.name)?.ticket?.title].some((t) => (t || '').toLowerCase().includes(asked));
   const groups = $derived.by(() => {
     const by = new Map(live.teams.map((t) => [t.name || t, []]));
@@ -94,7 +95,6 @@
         <Empty title={f.noWork}>{f.noWorkWhy}{#snippet action()}<Button full onclick={onwork}>{f.newWork}</Button>{/snippet}</Empty>
       {:else if !live.known}<Waiting what={f.the.team} rows={4} />
       {:else}
-        {#if live.sessions.length > SOME || find}<input type="search" placeholder={f.filter} aria-label={f.filter} bind:value={find} />{/if}
         {#each groups as g (g.team)}
           <section aria-label={projectName(g.team)}>
             <div class="name">
@@ -177,5 +177,4 @@
   .menu { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: var(--size-tap); height: var(--size-tap); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
   @media (hover: hover) { .menu:hover { background: var(--tint); } }
   .acts { margin: var(--s1) 0 var(--s2) calc(44px + var(--s3)); }
-  input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); margin-top: var(--s3); padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: var(--round); background: var(--ground); color: var(--ink); font: inherit; }
 </style>

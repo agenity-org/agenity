@@ -14,6 +14,7 @@ export default {
   order: 'In which order',
   clear: 'Clear the filter',
   back: 'Back to the filter',
+  agent: 'Agent', everyAgent: 'Every agent',
   word: 'Word in it',
   says: (text) => `“${text}”`,
   inIt: (text) => `“${text}” in it`,

@@ -7,12 +7,12 @@
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Page from '../../parts/Page.svelte';
-  import Pick from '../../parts/Pick.svelte';
   import Tabs from '../../parts/Tabs.svelte';
   import { LEVELS, PARTS, usual } from '../../lib/artifacts.svelte.js';
+  import { aboutOne } from '../../lib/filter.svelte.js';
   import { away, go, here, open, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
-  import { choose, project as now, projectName } from '../../lib/project.svelte.js';
+  import { project as now } from '../../lib/project.svelte.js';
   import { w } from '../../words/index.js';
   import Artifact from './Artifact.svelte';
   import Artifacts from './Artifacts.svelte';
@@ -34,11 +34,13 @@
   const levels = $derived(Object.keys(LEVELS).map((l) => ({ id: l, label: t.level[l], title: t.sees[l], href: at(l, PARTS[l].includes(is) ? is : 'artifacts') })));
   const own = $derived(here.place === 'own' ? here.what : '');
   const ofOne = $derived(level === 'project' && is !== 'artifacts'); // it is about one repository, also when all projects are chosen
+  aboutOne(() => ofOne);
+  let comes = $state(false); // how artifacts come in is asked
 </script>
 
 {#snippet actions()}
-  {#if ofOne && !here.project && now.all.length > 1}<Pick label={t.project} value={now.now} onchange={(name) => choose(name)}>{#each now.all as name (name)}<option value={name}>{projectName(name)}</option>{/each}</Pick>{/if}
   <Tabs label={t.levels} tabs={levels} value={level} choice />
+  {#if is === 'artifacts'}<Button quiet sign="question" label={t.comes} onclick={() => (comes = true)} />{/if}
 {/snippet}
 
 {#if is === 'artifacts' && id}
@@ -46,7 +48,7 @@
 {:else}
   <Page title={t.title} tabs={parts} tab={is} {actions} data-testid="library-page">
     {#if is === 'artifacts'}
-      {#key level}<Artifacts {level} {project} />{/key}
+      {#key level}<Artifacts {level} {project} bind:comes />{/key}
     {:else if level === 'mine'}
       <Mine bind:question={() => id, (q) => go(to('library', 'memory', q))} bind:opened={() => own, (one) => { if (one) open(to('own', one), { replace: !!own }); else if (own) away(); }} />
     {:else if !now.now}

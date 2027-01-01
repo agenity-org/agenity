@@ -1,6 +1,6 @@
 <!--
   Backlog: every ticket of a project in the order in which they come (docs/adr/0067): in this sprint, in the next one, after that, without points, done;
-  or the same tickets by their epic, or by kind. One field to search in and three lists. What is chosen stands in the address, so it can be sent.
+  or the same tickets by their epic, or by kind. What of them stands here is chosen in the filter at the top.
   Of each part a few rows are drawn, and more when somebody asks for them.
 
     repo, of   whose tickets: lib/ticket.svelte.js
@@ -12,12 +12,12 @@
   import Icon from '../Icon.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
-  import Find from '../../parts/Find.svelte';
   import KindSign from '../../parts/KindSign.svelte';
   import Menu from '../../parts/Menu.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import { SHOWN, WHEN, chosen, partOf, under, wayOf } from '../../lib/backlog.js';
   import { intoEpic, shown } from '../../lib/board.svelte.js';
+  import { offers } from '../../lib/filter.svelte.js';
   import { here, sift } from '../../lib/here.svelte.js';
   import { mayIn } from '../../lib/rights.svelte.js';
   import { flash } from '../../lib/says.svelte.js';
@@ -34,26 +34,34 @@
   // ─── what is chosen ──────────────────────────────────────────────
   const by = $derived(w.orders[here.asks.by] ? here.asks.by : 'order'), show = $derived(SHOWN.includes(here.asks.show) ? here.asks.show : 'open');
   const kind = $derived(KINDS.includes(here.asks.kind) ? here.asks.kind : ''), q = $derived(here.asks.q);
+  const inOne = $derived(here.asks.in), label = $derived(here.asks.label), who = $derived(here.asks.who); // the epic, a label and an account at the Git server
   const whole = $derived(table.backlog), sprint = $derived(!!table.sprint), until = $derived(table.sprint?.until ?? table.next);
-  const lists = $derived([
-    { label: w.order, value: by, options: Object.entries(w.orders).map(([id, label]) => ({ id, label })), onchange: (id) => sift({ by: id === 'order' ? '' : id, epic: '' }) },
-    { label: w.shows, value: show, options: SHOWN.map((id) => ({ id, label: w.show[id] })), onchange: (id) => sift({ show: id === 'open' ? '' : id }) },
-    { label: w.kind, value: kind, options: [{ id: '', label: w.everyKind }, ...KINDS.filter((k) => whole.kinds[k]).map((k) => ({ id: k, label: w.ofKind(words.parts.kinds[k], whole.kinds[k].open) }))], onchange: (id) => sift({ kind: id }) },
+
+  const counted = (names) => [...names.reduce((all, name) => all.set(name, (all.get(name) ?? 0) + 1), new Map())].sort(([a], [b]) => a.localeCompare(b)).map(([id, count]) => ({ id, label: id, count }));
+  const labels = $derived(counted(table.cards.flatMap((c) => (c.labels ?? []).map((l) => l.name)))), people = $derived(counted(table.cards.flatMap((c) => c.assignees ?? [])));
+  offers(() => [
+    { id: 'show', label: w.shows, usual: 'open', value: show, options: SHOWN.map((id) => ({ id, label: w.show[id] })) },
+    { id: 'kind', label: w.kind, every: w.everyKind, value: kind, options: KINDS.filter((k) => whole.kinds[k]).map((k) => ({ id: k, label: words.parts.kinds[k], count: whole.kinds[k].open })) },
+    ...(table.epics.length ? [{ id: 'in', label: w.epicOf, every: w.everyEpic, ofProject: true, options: [...table.epics.map((e) => ({ id: String(e.number), label: e.name })), { id: '0', label: w.noEpic }] }] : []),
+    ...(labels.length ? [{ id: 'label', label: w.label, every: w.everyLabel, ofProject: true, options: labels }] : []),
+    ...(people.length ? [{ id: 'who', label: w.assigned, every: w.anybody, ofProject: true, options: people }] : []),
+    { id: 'by', label: w.order, order: true, usual: 'order', value: by, options: Object.entries(w.orders).map(([id, label]) => ({ id, label })), onchange: (id) => sift({ by: id === 'order' ? '' : id, epic: '' }) },
+    { id: 'q', label: w.search(whole.tickets), word: true },
   ]);
 
   // ─── what of it stands here ──────────────────────────────────────
   const cards = $derived(shown(repo, table).cards), names = $derived(new Map(table.epics.map((e) => [e.number, e.name]))), epicOf = (n) => names.get(n) ?? '';
-  const fits = $derived(chosen(cards, { q, show, kind }, epicOf)), heads = $derived(under(fits, by));
-  const asIs = $derived(!q && !kind && ['open', 'all'].includes(show)); // then a part is whole, and its numbers are the daemon's
+  const fits = $derived(chosen(cards, { q, show, kind, epic: inOne, label, who }, epicOf)), heads = $derived(under(fits, by));
+  const sifted = $derived(!!(q || kind || inOne || label || who)), asIs = $derived(!sifted && ['open', 'all'].includes(show)); // then a part is whole, and its numbers are the daemon's
   const parts = $derived.by(() => {
     if (by === 'order') return WHEN.filter((id) => heads.has(id)).map((id) => { const p = partOf(whole, id); return { id, title: w.when_(id, until), cards: heads.get(id), says: asIs ? w.many(p.tickets, id === 'unsized' ? 0 : p.points) : w.found(heads.get(id).length) }; });
     if (by === 'kind') return KINDS.filter((k) => heads.has(k)).map((k) => ({ id: k, kind: k, title: words.parts.kinds[k], cards: heads.get(k), says: asIs ? w.openOf(whole.kinds[k].open, whole.kinds[k].all) : w.found(heads.get(k).length) }));
-    const epics = table.epics.filter((e) => heads.has(e.number) || (!q && !kind && ((show === 'open' && !e.done && !e.closed) || show === 'all')));
+    const epics = table.epics.filter((e) => heads.has(e.number) || (!sifted && ((show === 'open' && !e.done && !e.closed) || show === 'all')));
     return [...epics, ...(heads.has(0) ? [{ number: 0, name: w.noEpic, ...table.no_epic }] : [])].map((e) => ({ id: e.number, epic: e, title: e.name, cards: heads.get(e.number) ?? [], says: asIs ? '' : w.found(heads.get(e.number)?.length ?? 0) }));
   });
   const opened = $derived(here.asks.epic === '' ? parts[0]?.id : Number(here.asks.epic)); // one epic at a time, at first the one that comes next
   let many = $state({}); // by what is chosen and by part: so many of its rows
-  const key = (id) => `${by} ${show} ${kind} ${q} ${id}`, rows = (id) => many[key(id)] ?? FEW;
+  const key = (id) => [by, show, kind, inOne, label, who, q, id].join(' '), rows = (id) => many[key(id)] ?? FEW;
   async function more(e, id, n) {
     const list = e.currentTarget.previousElementSibling;
     many[key(id)] = n + MORE;
@@ -73,7 +81,7 @@
     const next = requestAnimationFrame(() => { after = setTimeout(() => (below += 1)); });
     return () => { cancelAnimationFrame(next); clearTimeout(after); };
   });
-  const elsewhere = $derived(fits.length || show === 'all' ? 0 : chosen(cards, { q, show: 'all', kind }, epicOf).length);
+  const elsewhere = $derived(fits.length || show === 'all' ? 0 : chosen(cards, { q, show: 'all', kind, epic: inOne, label, who }, epicOf).length);
 
   // ─── into another epic ───────────────────────────────────────────
   const orders = $derived(mayIn(of.project, 'work.order'));
@@ -120,10 +128,9 @@
 {/snippet}
 
 <div class="backlog" data-testid="backlog">
-  <WholeBar {whole} {sprint} />
-  <Find label={w.search(whole.tickets)} value={q} onfind={(text) => sift({ q: text })} {lists}>{#if orders && by === 'epic'}<Button sign="plus" onclick={() => (writes = {})}>{w.newEpic}</Button>{/if}</Find>
+  <div class="whole-of"><WholeBar {whole} {sprint} />{#if orders && by === 'epic'}<Button sign="plus" onclick={() => (writes = {})}>{w.newEpic}</Button>{/if}</div>
   {#if refused}<Trouble title={refused.title} why={refused.why} />{/if}
-  <p class="heard" role="status">{q ? w.found(fits.length) : ''}</p>
+  <p class="heard" role="status">{sifted ? w.found(fits.length) : ''}</p>
 
   {#if by === 'epic' && parts.length}
     <div class="epics">
@@ -173,6 +180,9 @@
 
 <style>
   .backlog { container: backlog / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
+  .whole-of { display: flex; align-items: center; gap: var(--s4); }
+  .whole-of > :global(:first-child) { flex: 1; min-width: 0; }
+  .whole-of > :global(.button) { flex: none; }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); padding: var(--s1) var(--s3); font-size: var(--name); font-weight: var(--w-strong); line-height: 1.4; }
   .head > :global(.kind) { align-self: center; }
   small { color: var(--soft); font-size: var(--small); font-weight: var(--w-text); font-variant-numeric: tabular-nums; }

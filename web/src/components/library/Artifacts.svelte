@@ -4,17 +4,18 @@
 
     level     mine, project or organization
     project   the one that the page is about, '' for all that this person sees
+    comes     how they come in is asked
 -->
 <script>
   import { untrack } from 'svelte';
   import AsOf from '../../parts/AsOf.svelte';
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
-  import Find from '../../parts/Find.svelte';
   import Sheet from '../../parts/Sheet.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { LEVELS, artifactNews, list, programName } from '../../lib/artifacts.svelte.js';
+  import { offers } from '../../lib/filter.svelte.js';
   import { here, sift, to } from '../../lib/here.svelte.js';
   import { cameAt, known } from '../../lib/kept.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
@@ -22,7 +23,7 @@
   import { w } from '../../words/index.js';
   import ArtifactTile from './ArtifactTile.svelte';
 
-  let { level, project = '' } = $props();
+  let { level, project = '', comes = $bindable(false) } = $props();
   const t = w.artifacts, ONE = 60;
 
   const base = $derived({ level: LEVELS[level], team: level === 'organization' ? '' : project });
@@ -62,15 +63,14 @@
     adds = false;
   }
   // One that everything is by is no choice.
-  const lists = $derived(!has ? [] : [
-    ...(has.kinds.length > 1 || looks.kind ? [{ label: t.kindLabel, value: looks.kind, options: [{ id: '', label: t.everyKind }, ...has.kinds.map((k) => ({ id: k, label: t.kind(k) }))], onchange: (kind) => sift({ kind }) }] : []),
-    ...(has.programs.length > 1 || looks.program ? [{ label: t.programLabel, value: looks.program, options: [{ id: '', label: t.everyProgram }, ...has.programs.map((p) => ({ id: p.id, label: programName(p) }))], onchange: (program) => sift({ program }) }] : []),
-  ]);
+  offers(() => (!has || (!some && all.length < 2) ? [] : [
+    ...(has.kinds.length > 1 || looks.kind ? [{ id: 'kind', label: t.kindLabel, every: t.everyKind, options: has.kinds.map((k) => ({ id: k, label: t.kind(k) })) }] : []),
+    ...(has.programs.length > 1 || looks.program ? [{ id: 'program', label: t.programLabel, every: t.everyProgram, options: has.programs.map((p) => ({ id: p.id, label: programName(p) })) }] : []),
+    { id: 'q', label: t.find, word: true },
+  ]));
   const href = (a) => to('library', 'artifacts', a.id, { of: level === 'project' ? '' : level });
-  let comes = $state(false);
 </script>
 
-{#snippet how()}<Button quiet onclick={() => (comes = true)}>{t.comes}</Button>{/snippet}
 {#snippet every()}<Button onclick={() => sift({ q: '', kind: '', program: '' })}>{t.all}</Button>{/snippet}
 
 <div class="artifacts" data-testid="artifacts" aria-busy={gets && !!has}>
@@ -78,9 +78,6 @@
   {:else if !has}<Waiting what={t.looking} rows={6} />
   {:else}
     <AsOf of={path} at={cameAt(path)} />
-    <div class="head">
-      {#if some || all.length > 1}<Find value={looks.q} label={t.find} onfind={(q) => sift({ q })} {lists}>{@render how()}</Find>{:else}{@render how()}{/if}
-    </div>
     {#if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />{/if}
     <p class="unseen" role="status">{some ? t.list(has.total) : ''}</p>
     {#if all.length}

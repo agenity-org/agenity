@@ -38,7 +38,6 @@ export default {
   tabs: { now: 'At work', agents: 'Agents', scheduled: 'Scheduled', events: 'Event-driven', kagent: 'kagent', finished: 'Finished' },
   shown: 'How they are shown',
   hows: { steps: 'Steps', terminals: 'Terminals', list: 'List' },
-  running: (n, all) => (n < all ? `${n} of ${all} agents run` : n === 1 ? 'One agent runs' : `All ${n} run`),
   works: (n) => (n === 1 ? '1 works at this moment' : `${n} work at this moment`),
   nobodyRuns: 'Nobody works now',
   nobodyRunsWhy: (n) => (n === 1 ? '1 agent is stopped. Start it under Agents.' : `${n} agents are stopped. Start them under Agents.`),

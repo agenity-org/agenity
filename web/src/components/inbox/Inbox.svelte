@@ -9,6 +9,7 @@
 -->
 <script>
   import { untrack } from 'svelte';
+  import { offers } from '../../lib/filter.svelte.js';
   import { here, go, sift, to } from '../../lib/here.svelte.js';
   import { inbox } from '../../lib/chats.svelte.js';
   import { listAt, watchInbox } from '../../lib/inbox.svelte.js';
@@ -18,7 +19,6 @@
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Page from '../../parts/Page.svelte';
-  import Pick from '../../parts/Pick.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { w } from '../../words/index.js';
@@ -58,6 +58,7 @@
   });
 
   const counts = $derived(got?.counts ?? (project ? null : inbox()));
+  offers(() => (how || tab === 'asked' ? [] : [{ id: 'kind', label: t.kind, every: t.every, value: kind, options: Object.entries(t.kinds).map(([id, label]) => ({ id, label, count: (tab === 'open' && counts?.kinds[id]) || undefined })) }]));
   const tabs = $derived(SHOWS.map((s) => ({ id: s, label: t.tabs[s], href: to('inbox', s), count: s === 'done' ? undefined : counts?.[s] || undefined })));
   const groups = $derived(tab === 'open' ? GROUPS.map((g) => ({ id: g, name: t.groups[g], n: got?.groups?.[g] ?? 0, rows: rows.filter((i) => i.group === g) })).filter((g) => g.rows.length) : [{ id: tab, name: '', rows }]);
   const more = $derived(!ends && (older.length ? !ends : !!got?.more));
@@ -77,12 +78,6 @@
 </script>
 
 {#snippet actions()}
-  {#if !how && tab !== 'asked' && (!got || got.items.length || kind)}
-    <Pick label={t.whichKind} value={kind} onchange={(is) => sift({ kind: is })}>
-      <option value="">{t.every}</option>
-      {#each Object.keys(t.kinds) as k (k)}<option value={k}>{t.kindOf(t.kinds[k], tab === 'open' ? counts?.kinds[k] : 0)}</option>{/each}
-    </Pick>
-  {/if}
   <Button quiet sign="question" onclick={() => { how = !how; }} aria-expanded={how}>{how ? t.how.close : t.how.ask}</Button>
 {/snippet}
 

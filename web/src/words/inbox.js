@@ -9,9 +9,8 @@ export default {
 
   // The list.
   every: 'Every kind',
-  whichKind: 'Which kind is shown',
+  kind: 'Kind',
   kinds: { question: 'Questions', approval: 'Approvals', task: 'Tasks', answer: 'Answers', look: 'To look at', news: 'News' },
-  kindOf: (kind, n) => (n ? `${kind} (${n})` : kind),
   groups: { waits: 'Somebody waits for you', time: 'Has time', read: 'To read', later: 'Later' },
   unread: 'New to you.',
   /** What stands still until they answer. */

@@ -15,8 +15,8 @@
   import Icon from '../Icon.svelte';
   import WsPane from '../ws/WsPane.svelte';
   import * as T from '../ws/layoutWs.js';
-  import { agentIdentity } from '../../lib/agentIdentity.js';
   import { calledOf } from '../../lib/chats.svelte.js';
+  import { offers } from '../../lib/filter.svelte.js';
   import { go, here, to } from '../../lib/here.svelte.js';
   import { live } from '../../lib/live.svelte.js';
   import { size } from '../../lib/size.svelte.js';
@@ -36,6 +36,15 @@
   let { nobody = false, asks = $bindable(false), onstarted = () => {} } = $props();
   const d = theDesks(), f = w.frame, now = $derived(d.active);
   const { selectAgent } = d;
+  // Of the project that is chosen, as on every other page.
+  const mine = (s) => !here.project || (s?.team || 'default') === here.project;
+  const sessions = $derived(live.shown.filter(mine)), teams = $derived(live.teams.filter((t) => !here.project || (t.name || t) === here.project)), names = $derived(new Set(sessions.map((s) => s.name)));
+  const events = $derived(here.project ? live.events.filter((e) => names.has(e.actor) || names.has(e.subject)) : live.events);
+  // One agent alone is its pane alone, and without that all of them are back.
+  const paneOf = (name) => T.leaves(d.layout()).find((l) => l.widget === 'terminal' && l.config?.agent === name)?.id;
+  const alone = $derived((d.maximizedLeaf && T.findLeaf(d.layout(), d.maximizedLeaf)?.config?.agent) || '');
+  function onlyThis(name) { if (name) selectAgent(name); d.setMaxLeaf((name && paneOf(name)) || ''); }
+  offers(() => (nobody || d.roster.length < 2 ? [] : [{ id: 'agent', label: w.filter.agent, every: w.filter.everyAgent, value: d.roster.includes(alone) ? alone : '', options: d.roster.map((name) => ({ id: name, label: calledOf(name, true) })), onchange: onlyThis }]));
   untrack(() => d.looked(lastAgent()));
   $effect(() => followAutomations(here.project)); // how many come by themselves stands in the tabs
   const chooses = (how) => { shows.how = how; if (how !== 'terminals') go(to('team')); };
@@ -111,7 +120,7 @@
   {#if size.tight}<Button sign="back" label={w.team.toSteps} onclick={() => chooses('steps')} />{/if}
   <h1>{f.team}</h1>
   {#if !size.tight}
-    <div class="tabs-of"><Tabs label={f.team} tabs={tabsOf(whoRuns(here.project).count)} value="now" /></div>
+    <div class="tabs-of"><Tabs label={f.team} tabs={tabsOf(whoRuns(here.project))} value="now" /></div>
     <div class="how"><Switch label={w.team.shown} options={hows} value="terminals" onchange={chooses} data-testid="team-shows" /></div>
   {/if}
   <div class="actions">
@@ -127,23 +136,11 @@
   {#if nobody}
     <Later is="begin" sessions={live.sessions} {onstarted} bind:asks />
   {:else if now}
-    {#if d.selector}
-      <!-- More agents than panes: a click shows one that has none. -->
-      <div class="selector" role="toolbar" aria-label={f.whichPanes} data-testid="ws-agent-selector">
-        <span>{f.panesOf(d.visible.length, d.roster.length)}</span>
-        <div class="chips">
-          {#each d.roster as name (name)}
-            {@const on = d.visible.includes(name)}
-            <button aria-pressed={on} data-testid="ws-agent-chip" data-agent={name} data-on={on} onclick={() => selectAgent(name)}><i style:background={agentIdentity(name).color}></i>{calledOf(name, true)}</button>
-          {/each}
-        </div>
-      </div>
-    {/if}
     {#key now.id + '/' + live.rebuilds}
       <div class="stage-grid">
         {#if d.shown}<WsPane
           node={d.shown} tabs={d.tabs}
-          sessions={live.shown} teams={live.teams} events={live.events} focusedSession={d.focusedSession} selectedAgent={d.selected} refused={live.refused}
+          {sessions} {teams} {events} focusedSession={d.focusedSession && mine(d.focusedSession) ? d.focusedSession : null} selectedAgent={d.selected} refused={live.refused}
           focusedLeafId={d.focusedLeaf}
           onfocusleaf={d.onFocusLeaf} onsetratio={d.onSetRatio} onsetfixed={d.onSetFixed} onsetagent={d.onSetAgent} onsetwidget={d.onSetWidget}
           onleafctxmenu={paneMenu} onpickagent={selectAgent} onopenagentnew={d.openAgentInNewPane} onagentctxmenu={agentMenu} onteamctxmenu={teamMenu}
@@ -195,12 +192,6 @@
   .which { display: inline-flex; align-items: center; gap: var(--s2); max-width: 16rem; min-height: var(--size-tap); padding: 0 12px; border: 1px solid var(--edge); background: none; color: var(--ink); font: inherit; font-weight: var(--w-strong); cursor: pointer; }
   .which span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (hover: hover) { .which:hover { background: var(--tint); } }
-  .selector { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); padding: var(--s2) var(--s3); }
-  .selector > span { color: var(--soft); font-size: var(--small); }
-  .chips { display: flex; gap: var(--s1); min-width: 0; overflow-x: auto; }
-  .chips button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 18px; background: none; color: var(--ink); font: inherit; font-size: var(--small); cursor: pointer; }
-  .chips [aria-pressed='true'] { background: var(--ink); color: var(--ground); border-color: var(--ink); }
-  .chips i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px var(--ground); }
   p { margin: 0 0 var(--s3); color: var(--soft); }
   input { box-sizing: border-box; width: 100%; min-height: var(--size-tap); padding: 0 var(--s3); border: 1px solid var(--edge); border-radius: 0; background: var(--ground); color: var(--ink); font: inherit; }
   .save { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s1) var(--s2); margin-top: var(--s4); }

@@ -4,7 +4,7 @@ import { untrack } from 'svelte';
 import { comesBack, here, sift } from './here.svelte.js';
 import { w } from '../words/index.js';
 
-let given = $state.raw([]);
+let given = $state.raw([]), single = $state.raw([]);
 
 /**
  * What a page has to choose from, as long as it is there: offers(() => [kind, ...]). A kind:
@@ -28,6 +28,16 @@ export function offers(kinds) {
   $effect(() => comesBack(kinds().map((kind) => kind.id)));
 }
 
+/** The page that is open is about one project, also while none is chosen: aboutOne(() => tab === 'code'). Then the filter says which one. */
+export function aboutOne(is) {
+  $effect(() => {
+    if (!is()) return;
+    const mine = {};
+    untrack(() => { single = [...single, mine]; });
+    return () => { single = single.filter((one) => one !== mine); };
+  });
+}
+
 function whole(kind) {
   const usual = kind.usual ?? '', value = kind.value ?? (here.asks[kind.id] || usual);
   const options = kind.every ? [{ id: usual, label: kind.every }, ...kind.options] : kind.options ?? [];
@@ -42,6 +52,8 @@ const all = $derived(given.flatMap((one) => one.kinds).map(whole));
 export const filter = {
   /** The kinds of the page that is open. */
   get kinds() { return all; },
+  /** The open page is about one project. */
+  get one() { return single.length > 0; },
   /** What of it stays when one looks at the same page of another project. */
   get stays() { return Object.fromEntries(all.filter((kind) => !kind.ofProject).map((kind) => [kind.id, here.asks[kind.id]])); },
 };

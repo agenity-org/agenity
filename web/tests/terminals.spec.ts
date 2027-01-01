@@ -5,7 +5,7 @@ import { claudeCode, signInWindow } from './claude';
 import { paleTexts } from './contrast';
 import { agent, standIn, type StandIn } from './stand-in';
 import { agenity, endAll, notBuilt, soon } from './program';
-import { arrange } from './page';
+import { arrange, opensFilter } from './page';
 
 const pane = (page: Page, name: string) => page.locator(`.term-pane[data-agent="${name}"]`);
 const inside = (of: Locator) => of.locator('.xterm-helper-textarea');
@@ -308,8 +308,12 @@ test.describe('at every width, with the real program', () => {
         expect(await terminals(page)).toEqual(before);
         console.log(`LOOK ${at}: ${before.map((t) => `${t.name} ${t.cols}x${t.rows}`).join(', ')}`);
         await page.screenshot({ path: info.outputPath(`t-${arrangement.toLowerCase()}-${width}.png`) });
-        // Every agent is in sight, or one tap away under its name.
-        for (const name of names) await expect(pane(page, name).or(page.getByRole('tab', { name })).or(page.getByTestId('ws-agent-chip').filter({ hasText: name })).first(), `${at}: ${name}`).toBeVisible(soon);
+        // Every agent is in sight, or one tap away under its name, or in the filter.
+        for (const name of names) {
+          if (await pane(page, name).or(page.getByRole('tab', { name })).first().isVisible()) continue;
+          await expect((await opensFilter(page, 'Agent')).getByRole('button', { name }), `${at}: ${name}`).toBeVisible(soon);
+          await page.keyboard.press('Escape');
+        }
         const now = shape(await kept());
         made ||= now;
         expect(now, `${at}: the arrangement that was made stays as it was`).toBe(made);
