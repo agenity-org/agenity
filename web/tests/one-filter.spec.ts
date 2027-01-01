@@ -48,7 +48,6 @@ test.beforeEach(async ({ page }) => {
   api.rights = { bakery: { may: 'owns', can, people: [mine] }, zither: { may: 'owns', can, people: [mine, { name: 'Harper', may: 'orders' }] } };
   api.inProject.bakery = { may: 'owns', can, how: 'choose', asked: [], others: [], looks: [], changes: [], people: [{ ...ada, may: 'owns', since: '2026-12-01T00:00:00Z', by: '', you: true }] };
   api.skillFit = { checks: true, skills: [{ id: 'tdd', name: 'Tests first', asks: 'A test for each thing.', full: 'Write the test.', measurable: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { tdd: { level: 'light', by: 'person' } } }] };
-  await page.route('**/api/v1/roles', (r) => r.fulfill({ json: [{ id: 'qa', name: 'QA Engineer', category: 'quality', description: 'Finds what is wrong.', default_skills: [], sort_order: 1 }] }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
 });
@@ -67,8 +66,8 @@ async function opens(page: Page, hash: string, project = 'bakery') {
 
 // What a page is for is one of these. Its name, tabs, choices, fields to search in and sentences about it are not.
 const THINGS = ['li', 'tr', 'article', 'canvas', 'textarea', '.xterm', '[role="img"]', '[role="listitem"]', '[role="row"]', '.empty', '.tile', '.row', 'dt', 'h2', 'h3', 'summary'].join(', ');
-// One still begins lower, and must not go lower: the skills, below the model that they are for.
-const LOWER: Record<string, number> = { '#/places/skills': 200 };
+// A page that still begins lower, and must not go lower, would stand here with its number. There is none.
+const LOWER: Record<string, number> = {};
 test('on every page what it is for begins right below its name', async ({ page }) => {
   test.slow();
   const far: Record<string, number> = {};

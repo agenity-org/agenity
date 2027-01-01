@@ -37,7 +37,6 @@ export default {
   page: {
     title: 'People',
     inProjects: 'In the projects', inAgenity: 'In this Agenity', everybody: 'Everybody in this Agenity',
-    tabs: { people: 'People', roles: 'Roles of agents' },
     alone: 'Agenity asks nobody here who they are: whoever opens this page is you. With people who sign in as themselves, all of them stand here.',
   },
   lede: 'Each person comes in as themselves.',

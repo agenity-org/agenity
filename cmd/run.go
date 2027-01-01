@@ -295,7 +295,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	book.Before = func(project string) bool { return isLeftOf(stateDir, store.Channels(), project) }
 	rt.KnowRights(book)
-	ruled, err := keepsRules(rt, store.Rules())
+	ruled, err := keepsRules(rt, store.Rules(), stateDir)
 	if err != nil {
 		return fmt.Errorf("the rules by which the agents work: %w", err)
 	}

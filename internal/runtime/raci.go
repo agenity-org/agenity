@@ -126,7 +126,7 @@ func (r *Runtime) Crew(team string) rules.Crew {
 			lead = i
 		}
 		roles := r.carriedLocked(d, all)
-		if called := string(is.Role); len(roles) == 0 && slices.Contains(all, called) { // it was given none, and is called so in its team
+		if called := strings.Join(r.Rules().Carried([]string{string(is.Role)}), ""); len(roles) == 0 && slices.Contains(all, called) { // it was given none, and is called so in its team
 			roles = []string{called}
 		}
 		crew = append(crew, rules.Column{ID: d.id, Name: d.spec.Name, Roles: roles, Leads: leads})

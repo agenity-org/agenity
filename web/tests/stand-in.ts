@@ -13,9 +13,10 @@ import { plan, planSays } from './stand-in/plan';
 import { epics, epicsSays } from './stand-in/epics';
 import { artifacts, artifactsSays } from './stand-in/artifacts';
 import { history, historySays } from './stand-in/history';
+import { roles, rolesSays } from './stand-in/roles';
 import { rules, rulesSays } from './stand-in/rules';
 
-const PARTS = [inboxSays, planSays, epicsSays, artifactsSays, historySays, rulesSays];
+const PARTS = [inboxSays, planSays, epicsSays, artifactsSays, historySays, rulesSays, rolesSays];
 
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const TYPES: Record<string, string> = {
@@ -52,7 +53,7 @@ export const inCluster = ({ name, away }: { name: string; away?: string }) => (a
 export async function standIn() {
   const s = {
     url: '',
-    of: { inbox: inbox(), plan: plan(), epics: epics(), artifacts: artifacts(), history: history(), rules: rules() }, // the state of the parts, each in stand-in/<part>.ts
+    of: { inbox: inbox(), plan: plan(), epics: epics(), artifacts: artifacts(), history: history(), rules: rules(), roles: roles() }, // the state of the parts, each in stand-in/<part>.ts
     stars: null as string[] | null, // the projects that this person keeps at the top; null: never chosen
     starsNo: '', // why they cannot be kept
     calls: [] as string[], // "METHOD /path" of every call to the API

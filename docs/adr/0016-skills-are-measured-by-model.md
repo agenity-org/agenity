@@ -1,6 +1,6 @@
 # 0016: How much of a skill a model needs is measured
 
-- Status: accepted, 30 December 2026. It replaces point 1 of [0004](0004-skills-by-the-model-and-the-piece-of-work.md) and point 4 of [0014](0014-roles-are-not-agents.md)
+- Status: accepted, 30 December 2026. Its numbers (five per cent, 90 days, ten cents) can be changed by a person since [0079](0079-a-person-changes-the-roles.md). It replaces point 1 of [0004](0004-skills-by-the-model-and-the-piece-of-work.md) and point 4 of [0014](0014-roles-are-not-agents.md)
 - Patterns: policy apart from mechanism; configuration as data with a clear order of who counts most; measure before you optimise; graceful degradation
 
 ## The problem

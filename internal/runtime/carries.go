@@ -3,7 +3,6 @@ package runtime
 import (
 	"cmp"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -27,18 +26,31 @@ type RoleChoice struct {
 	What string `json:"what"`
 }
 
-// roleLibrary are the roles that there are, those of the person too.
-func (r *Runtime) roleLibrary() []roles.Role {
-	library, err := roles.NewStore(r.stateDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[agenity-roles] the roles cannot be read: %v\n", err)
-		return nil
+// RoleLibrary are the roles that there are now, as persons have set them (docs/adr/0079): in a project, or with "" in all.
+func (r *Runtime) RoleLibrary(project string) []roles.Role { return r.Rules().Library(project) }
+
+func (r *Runtime) roleLibrary() []roles.Role { return r.RoleLibrary("") }
+
+// rolesGiven are the roles that an agent was given. For one that a person has removed since it is who took over.
+func (r *Runtime) rolesGiven(d *desired) []string { return r.Rules().Carried(d.spec.Carries) }
+
+// Carriers are the agents that were given each role, by its ID. What a lead does because nobody else has it does not count.
+func (r *Runtime) Carriers(project string) map[string][]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	by := map[string][]string{}
+	for _, d := range r.desired {
+		if is, _ := r.standingLocked(d.spec.Name); d.led != "" || project != "" && is.Team != project {
+			continue
+		}
+		for _, id := range r.rolesGiven(d) {
+			by[id] = append(by[id], d.spec.Name)
+		}
 	}
-	all, err := library.List()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "[agenity-roles] the roles cannot be read: %v\n", err)
+	for _, names := range by {
+		slices.Sort(names)
 	}
-	return all
+	return by
 }
 
 func (r *Runtime) roleChoices() []RoleChoice {
@@ -94,12 +106,12 @@ func RightsByPerson(carries []string) Role {
 // The caller holds mu, and all is the library.
 func (r *Runtime) carriedLocked(d *desired, all []string) []string {
 	if d.plan == nil {
-		return d.spec.Carries
+		return r.rolesGiven(d)
 	}
 	given := map[string]bool{}
 	for _, h := range r.desired {
 		if off := h.state == stateOff || h.stopped; (!off || d.state == stateOff || d.stopped) && slices.Contains(h.above(), d.id) {
-			for _, id := range h.spec.Carries {
+			for _, id := range r.rolesGiven(h) {
 				given[id] = id != TechLead
 			}
 		}
@@ -134,7 +146,7 @@ func (r *Runtime) namesOfRoles(names map[string]string, a TeamAgent) (have []str
 	case d.plan != nil:
 		return []string{cmp.Or(names[TechLead], "Tech Lead") + " of this work"}
 	}
-	for _, id := range d.spec.Carries {
+	for _, id := range r.rolesGiven(d) {
 		if names[id] != "" {
 			have = append(have, names[id])
 		}
@@ -154,7 +166,7 @@ func (r *Runtime) NamesOfRoles() map[string][]string {
 	by := map[string][]string{}
 	for _, d := range r.desired {
 		var have []string
-		for _, id := range d.spec.Carries {
+		for _, id := range r.rolesGiven(d) {
 			if names[id] != "" {
 				have = append(have, names[id])
 			}
@@ -179,12 +191,11 @@ func (s Standing) Answers(ids ...string) bool {
 
 // rolesOf are the roles of an agent with their texts, for its briefing.
 func (r *Runtime) rolesOf(spec SpawnSpec) (have []roles.Role) {
-	library := r.roleLibrary()
-	carried := spec.Carries
+	carried := r.Rules().Carried(spec.Carries)
 	if now, is := r.Carried()[spec.Name]; is {
 		carried = now
 	}
-	for _, one := range library {
+	for _, one := range r.RoleLibrary(spec.Team) {
 		if slices.Contains(carried, one.ID) {
 			have = append(have, one)
 		}
@@ -232,7 +243,7 @@ func (r *Runtime) skillsThatFit(spec SpawnSpec) []string {
 		return spec.Skills
 	}
 	var want []string
-	for _, one := range r.roleLibrary() {
+	for _, one := range r.RoleLibrary(spec.Team) {
 		if slices.Contains(spec.Carries, one.ID) {
 			for _, id := range one.DefaultSkills {
 				if !slices.Contains(want, id) {

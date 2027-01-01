@@ -54,7 +54,7 @@ func (r *Runtime) fitTable() fit.Table {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-skills] what was measured here cannot be read, the table of Agenity counts: %v\n", err)
 	}
-	return t
+	return t.Under(r.Rules().Numbers())
 }
 
 // ---- what a person sees ----
@@ -78,6 +78,7 @@ type SkillText struct {
 	Light      string `json:"light,omitempty"`
 	Full       string `json:"full"`
 	Everybody  bool   `json:"everybody"`  // every model gets the full one
+	Always     bool   `json:"always"`     // and every agent, whatever its roles are
 	Measurable bool   `json:"measurable"` // Agenity has an exercise for it
 }
 
@@ -86,6 +87,7 @@ type ModelFit struct {
 	Program string               `json:"program"`
 	Model   string               `json:"model"`
 	Fits    map[string]fit.Entry `json:"fits"` // by the ID of the skill
+	States  map[string]fit.State `json:"states"`
 
 	ProgramName string `json:"program_name"` // both as a person reads them
 	ModelName   string `json:"model_name"`
@@ -122,7 +124,7 @@ func (r *Runtime) SkillFit() SkillFit {
 	if library, err := skills.NewStore(r.stateDir); err == nil {
 		all, _ := library.List(skills.ListOpts{})
 		for _, one := range all {
-			text := SkillText{ID: one.ID, Name: one.Name, What: one.Description, Asks: one.Asks, Light: one.Light, Full: one.EffectiveBody(), Everybody: !isPractice(one)}
+			text := SkillText{ID: one.ID, Name: one.Name, What: one.Description, Asks: one.Asks, Light: one.Light, Full: one.EffectiveBody(), Everybody: !isPractice(one), Always: one.Everybody}
 			text.Measurable = !text.Everybody && slices.ContainsFunc(fit.Exercises(), func(e fit.Exercise) bool { return e.Skill == one.ID })
 			if f.Skills = append(f.Skills, text); !text.Everybody {
 				practices = append(practices, one.ID)
@@ -131,9 +133,10 @@ func (r *Runtime) SkillFit() SkillFit {
 	}
 	table := r.fitTable()
 	for _, m := range r.modelsInUse() {
-		one := ModelFit{Program: m.program, Model: m.model, Fits: map[string]fit.Entry{}, ProgramName: programName(m.program), ModelName: modelName(m.program, m.model)}
+		one := ModelFit{Program: m.program, Model: m.model, Fits: map[string]fit.Entry{}, States: map[string]fit.State{}, ProgramName: programName(m.program), ModelName: modelName(m.program, m.model)}
 		for _, id := range practices {
-			one.Fits[id] = table.For(id, m.program, m.model)
+			is := table.For(id, m.program, m.model)
+			one.Fits[id], one.States[id] = is, table.State(is, time.Now())
 		}
 		f.Models = append(f.Models, one)
 	}
@@ -251,9 +254,9 @@ func (r *Runtime) begin(m usedModel, todo []fit.Exercise) error {
 }
 
 func (r *Runtime) unmeasured(m usedModel, all bool) (todo []fit.Exercise) {
-	table := r.fitTable()
+	table, now := r.fitTable(), time.Now()
 	for _, e := range fit.Exercises() {
-		if is := table.For(e.Skill, m.program, m.model); all || !is.Known() || is.Old(time.Now()) {
+		if is := table.For(e.Skill, m.program, m.model); all || table.State(is, now) == fit.Tried {
 			todo = append(todo, e)
 		}
 	}
@@ -304,7 +307,7 @@ func (r *Runtime) measure(m usedModel, todo []fit.Exercise, at func(step int, sk
 		if i%rounds < rounds-1 {
 			continue
 		}
-		if err := fit.Put(r.stateDir, fit.Entry{Skill: e.Skill, Program: m.program, Models: []string{fit.Name(m.model)}, Level: fit.Decide(counts), On: time.Now().UTC().Format(time.DateOnly), By: fit.Here, Counts: counts}); err != nil {
+		if err := fit.Put(r.stateDir, fit.Entry{Skill: e.Skill, Program: m.program, Models: []string{fit.Name(m.model)}, Level: fit.Decide(counts, r.Rules().Numbers().More), On: time.Now().UTC().Format(time.DateOnly), By: fit.Here, Counts: counts}); err != nil {
 			return err
 		}
 	}
@@ -378,7 +381,6 @@ func (r *Runtime) readIn(path string) ([]byte, error) {
 const (
 	rounds     = 2                   // of each exercise: one alone is too much chance
 	trialUSD   = 0.50                // at most for one agent
-	cheapUSD   = 0.10                // for a skill that nobody asked to measure
 	trialIn    = 3 * rounds * 40_000 // tokens for it, about: three agents in a round
 	trialOut   = 3 * rounds * 8_000  //
 	quietFive  = 50.0                // per cent: a subscription that is fuller is for the work
@@ -444,8 +446,8 @@ func (r *Runtime) measureNext() {
 	}
 }
 
-// cheapNow says whether measuring one skill costs so little that nobody has to be asked: less
-// than ten cents, or on a subscription that has room.
+// cheapNow says whether measuring one skill costs so little that nobody has to be asked: no more
+// cents than a person allows (internal/rules), or on a subscription that has room.
 func (r *Runtime) cheapNow(m usedModel) bool {
 	program, ok := register.Current().Program(m.program)
 	if !ok {
@@ -453,7 +455,7 @@ func (r *Runtime) cheapNow(m usedModel) bool {
 	}
 	if source, paid := sourceOf(program, m.model); paid && source.provider.Plan == nil {
 		p := source.model.Price
-		return p != nil && (p.In*trialIn+p.Out*trialOut)/1e6 <= cheapUSD
+		return p != nil && (p.In*trialIn+p.Out*trialOut)/1e6 <= float64(r.Rules().Numbers().Cents)/100
 	}
 	i := slices.IndexFunc(r.Economy(Everybody(), nil).Subscriptions, func(s SubscriptionLeft) bool { return s.ID == m.account })
 	if i < 0 {
