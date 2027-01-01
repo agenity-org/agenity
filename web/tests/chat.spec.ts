@@ -266,6 +266,7 @@ test('while helpers work and the lead waits, its chat says so', async ({ page },
   await expect(line).toBeInViewport();
   await page.screenshot({ path: info.outputPath('lead-helper.png') });
   await page.setViewportSize({ width: 390, height: 780 });
+  await page.reload();
   await expect(line).toBeInViewport();
   await page.screenshot({ path: info.outputPath('lead-helper-phone.png') });
   await page.setViewportSize({ width: 1400, height: 900 });

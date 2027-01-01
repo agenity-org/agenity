@@ -233,9 +233,9 @@ test('a person sets it up, works with two accounts of one server, and never sees
   await page.getByRole('radio', { name: /Opus 5.6/ }).check();
   await page.getByRole('button', { name: 'Use this model' }).click();
   await expect(rows).toContainText('I run on claude-opus-5-6', soon);
-  await show(page, 'All agents');
+  await page.goto(`http://127.0.0.1:${a.port}/app/#/agents/list`); // alone it has no list beside it
   await expect(page.getByTestId('agent-itself')).toContainText('Opus 5.6');
-  await page.goBack(); await page.goBack(); // the tab, and the page
+  await page.goBack();
   await screen.getByRole('textbox', { name: 'Write to Agenity' }).fill('Good night');
   await page.keyboard.press('Enter');
   await expect(rows).toContainText(/\[the person,[^\]]*\] Good night/, soon);

@@ -121,6 +121,8 @@ test('a file that lies in the copy of a helper is found there', async ({ page },
   await link(page, 'prices.html').click();
   await expect(page.locator('.changes').getByRole('alert')).toHaveText('“prices.html” does not lie in the folder of Tech Lead. It can still lie with somebody else of this project.');
   await expect(page.locator('.changes')).toContainText('What others of this project make lies in a copy of their own until they hand it over: helper');
+  const box = (await page.locator('.changes').boundingBox())!, page_ = (await page.getByTestId('agents').boundingBox())!;
+  expect(box.width, 'as wide as what stands above it').toBeGreaterThan(page_.width * 0.5);
   await page.screenshot({ path: info.outputPath('helper.png') });
   expect(await paleTexts(page, '.changes')).toEqual([]);
   await page.locator('.changes').getByRole('button', { name: 'helper', exact: true }).click();

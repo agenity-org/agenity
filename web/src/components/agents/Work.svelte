@@ -153,6 +153,6 @@
   .tries { flex: 0 0 auto; padding: 0 var(--side); }
   .tries:has(:global(li)) { padding-block: var(--s2); }
   .about { max-width: 40rem; }
-  .files { display: flex; flex-direction: column; height: min(36rem, 70vh); border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
+  .files { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: min(36rem, 70vh); border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
   .files > :global(*) { flex: 1; min-height: 0; }
 </style>

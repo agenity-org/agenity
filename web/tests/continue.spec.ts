@@ -198,7 +198,7 @@ test.describe('with a stand-in for the daemon', () => {
     await expect(talk.getByTestId('shift-line')).toHaveText('Goes on as Kimi K3.1 Pro now, with OpenCode, on "Kimi plan".');
     await expect(talk).toContainText('Next is the payment page.');
     await expect(talk).not.toContainText('Writes its note');
-    await expect(talk.locator('header')).toContainText('shop · Kimi K3.1 Pro');
+    await expect((await agentsList(page)).locator('[data-agent="tara"]'), 'on what it runs').toHaveAttribute('title', /Kimi K3.1 Pro/);
     await page.screenshot({ path: info.outputPath('continue-chat.png') });
     await show(page, 'Agents');
     await row(page, 'tara').click();

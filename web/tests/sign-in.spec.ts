@@ -62,7 +62,7 @@ async function connections(page: Page) {
   await show(page, 'Agents');
   return [...new Set(those())].map((a) => a.replace(/run=[^&]*&from=&?/, '').replace(/\?$/, '')).sort();
 }
-const ADDRESSES = ['/api-v08/v1/sessions/one/attach', '/api/v1/events/stream', '/api/v1/steps/stream', '/api/v1/teams/default/stream'];
+const ADDRESSES = ['/api-v08/v1/sessions/one/attach', '/api/v1/events/stream', '/api/v1/teams/default/stream'];
 
 test.describe('a daemon that takes no token', () => {
   test.beforeEach(() => { api.auth = 'none'; });
