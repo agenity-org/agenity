@@ -81,7 +81,7 @@ export async function organization(page: Page, name: string, itsTab?: string) { 
 // Where each thing that Agenity can be told to do stands.
 const OWN = ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices'];
 const TOLD: Record<string, [string, string?]> = {
-  People: ['People'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Places: ['Places'], Checks: ['Places'], Clusters: ['Places'], 'All agents': ['Places', 'All agents'], Skills: ['Places', 'Skills'],
+  People: ['People'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Places: ['Places'], Checks: ['Places'], Clusters: ['Places'], 'All agents': ['Places', 'All agents'], Skills: ['Rules', 'Skills'],
   'Project rules': ['Places', 'Project rules'], About: ['Places', 'About Agenity'],
 };
 /** Goes to where this is told: 'Appearance' of the person's own pages, 'Skills' of the organization, 'Costs and limits' at Home. */

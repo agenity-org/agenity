@@ -183,7 +183,8 @@ there are none.
 
 **How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (`shipped.yaml`, and `skill-fit.json` in the
 state folder for what was measured or chosen here), the exercises with planted faults (`pieces.yaml`) and the rule that decides. `internal/runtime/skill_fit.go` lets
-agents do the exercises, and `skillsOf` looks the version up at each start of an agent.
+agents do the exercises, and `skillsOf` looks the version up at each start of an agent. The page is the tab Skills of Rules, beside the ticks that say which skill comes with which
+role.
 
 **Who does what** ([ADR 0075](adr/0075-a-person-sets-the-rules.md)). `internal/rules` has the table of the kinds of work and the parts that each role has in them, as shipped and as
 persons have set it for all projects or for one (table `rules`). `internal/runtime/raci.go` asks it for the agents of a project with the roles that they carry now; the briefings say it, and

@@ -22,6 +22,7 @@
   import { go, to } from '../../lib/here.svelte.js';
   import { w } from '../../words/index.js';
   import { clockOf } from '../team/times.js';
+  import { tick } from './tick.js';
   let { all, project = '', id = '', may = false, busy = false, no = '', does, making = $bindable(null) } = $props();
   const t = w.rules, r = t.role, AT = '/rules/roles', FIELDS = ['name', 'what', 'text'];
   const one = $derived(all.roles.find((x) => x.id === id)), makes = $derived(may && all.mayAll && !project);
@@ -42,12 +43,6 @@
     const mine = key;
     if (!await does(`${AT}/back`, 'POST', { role: id, field })) return;
     if (!field) delete drafts[mine]; else if (drafts[mine]) delete drafts[mine][field];
-  }
-  /** A tick holds at once. Where it was not taken it is as it was. */
-  async function tick(e, skill) {
-    const role = one.id, box = e.currentTarget, on = box.checked;
-    const got = await does(AT, 'PUT', () => { const has = all.roles.find((x) => x.id === role)?.skills ?? []; return { role, skills: on ? [...has.filter((s) => s !== skill), skill] : has.filter((s) => s !== skill) }; });
-    if (!got) box.checked = !on;
   }
 
   /** The new one begins as this one is. What was written already stays. */
@@ -113,7 +108,7 @@
           {#each all.skills as s (s.id)}
             {@const set = one.set?.[`skills/${s.id}`]}
             <div class="skill">
-              <label><input type="checkbox" checked={one.skills.includes(s.id)} onchange={(e) => tick(e, s.id)} /> {s.name}</label>
+              <label><input type="checkbox" checked={one.skills.includes(s.id)} onchange={(e) => tick(e, { role: id, skill: s.id, roles: () => all.roles, does })} /> {s.name}</label>
               {#if set && may}<Button sign="reply" label={`${t.back}: ${s.name}`} {busy} onclick={() => back(`skills/${s.id}`)} />{/if}
             </div>
           {/each}

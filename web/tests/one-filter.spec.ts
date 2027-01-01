@@ -66,8 +66,8 @@ async function opens(page: Page, hash: string, project = 'bakery') {
 
 // What a page is for is one of these. Its name, tabs, choices, fields to search in and sentences about it are not.
 const THINGS = ['li', 'tr', 'article', 'canvas', 'textarea', '.xterm', '[role="img"]', '[role="listitem"]', '[role="row"]', '.empty', '.tile', '.row', 'dt', 'h2', 'h3', 'summary'].join(', ');
-// Two still begin lower, and must not go lower: the terminals, below their arrangement, and the skills, below the model that they are for.
-const LOWER: Record<string, number> = { '#/watch': 190, '#/places/skills': 200 };
+// One still begins lower, and must not go lower: the terminals, below their arrangement.
+const LOWER: Record<string, number> = { '#/watch': 190 };
 test('on every page what it is for begins right below its name', async ({ page }) => {
   test.slow();
   const far: Record<string, number> = {};

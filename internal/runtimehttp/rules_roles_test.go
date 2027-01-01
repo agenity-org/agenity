@@ -121,8 +121,15 @@ func TestAPersonChangesTheRoles(t *testing.T) {
 		t.Errorf("it is back, and a reviewer is %v", who)
 	}
 	does(h.ada(), removes, map[string]any{"role": cook}, 200)
+	if got = does(h.ada(), back, map[string]any{"project": "shop", "field": rules.AllSkills}, 200); got.Changed != 0 {
+		t.Errorf("the skills are back, and %d are changed", got.Changed)
+	}
+	if got = sees(h.ada(), ""); len(got.Gone) != 1 {
+		t.Errorf("gone are %+v", got.Gone)
+	}
 
 	want := []string{
+		"has set back which skills come with the roles in shop to what it was",
 		"has removed the role “Cook”, and nobody takes over",
 		"has brought back the role “Code Reviewer”",
 		"has removed the role “Code Reviewer”, and Cook takes over",

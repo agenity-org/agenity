@@ -95,6 +95,13 @@ test('a role that a person makes is there for the real agents, and after a new s
   await role.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row('Tester of the till')).toContainText('That the till counts right', soon);
   const id = decodeURIComponent(new URL(page.url()).hash.split('/').pop()!);
+  // Its skills from the other side: what is ticked there stands at the role.
+  await page.goto(`http://localhost:${a.port}/app/#/rules/skills`);
+  const skill = page.getByTestId('skills').getByRole('checkbox', { name: 'Token economy: Tester of the till' }), had = await skill.isChecked({ timeout: 30_000 });
+  await skill.setChecked(!had);
+  await expect(page.getByText('Saved', { exact: true })).toBeAttached(soon);
+  await page.reload();
+  await expect(skill).toBeChecked({ checked: !had, ...soon });
 
   const r = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ team: 'shop', agent: 'coder', cwd: a.work, stat_sheet: { model_tier: 'house/big' }, name: 'eyes', roles: [id] }) });
   expect(r.status, await r.text()).toBe(201);

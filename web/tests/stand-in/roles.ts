@@ -63,8 +63,8 @@ export function rolesSays(s: any, { method, path, query, body }: Call): Says {
     is.gone[body.role] = body.heir;
   } else if (path.endsWith('/back')) {
     const mine = is.set[project] ?? {};
-    if (!body.role || body.field === 'removed') for (const id of Object.keys(is.gone)) if (!body.role || id === body.role) delete is.gone[id];
-    for (const key of Object.keys(mine)) if (!body.role || key === `${body.role}/${body.field}` || (!body.field && key.startsWith(`${body.role}/`))) delete mine[key];
+    if (body.field === 'removed' || (!body.role && !body.field)) for (const id of Object.keys(is.gone)) if (!body.role || id === body.role) delete is.gone[id];
+    for (const key of Object.keys(mine)) if ((!body.role || key.startsWith(`${body.role}/`)) && (!body.field || key.endsWith(`/${body.field}`) || (body.field === 'skills' && key.includes('/skills/')))) delete mine[key];
   } else {
     const gets: Record<string, string> = { ...(body.name && { name: body.name }), ...(body.what && { what: body.what }), ...(body.text && { text: body.text }) };
     if (body.skills) for (const [id] of SKILLS) gets[`skills/${id}`] = body.skills.includes(id) ? 'yes' : 'no';

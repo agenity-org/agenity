@@ -23,6 +23,7 @@
   import { w } from '../../words/index.js';
   import { calledIn } from './called.js';
   import Roles, { blank } from './Roles.svelte';
+  import Skills from './Skills.svelte';
   import WhoDoesWhat from './WhoDoesWhat.svelte';
   let { project = '', tab = 'who', id = '' } = $props();
   const t = w.rules, r = t.role;
@@ -47,6 +48,8 @@
       news: () => r.saved,
     },
   };
+  // The skills are a part of the roles, seen from the other side: there only they are counted, and only they go back.
+  TABS.skills = { ...TABS.roles, changes: (all) => TABS.roles.changes(all).filter((one) => one.back.field.startsWith('skills/')), all: { field: 'skills' } };
   const is = $derived(TABS[tab] ?? TABS.who), shows = $derived(TABS[tab] ? tab : 'who'), at = $derived(is.path + (project ? `?project=${encodeURIComponent(project)}` : ''));
 
   // What was read, with its address: one tab never shows the answer of another one.
@@ -68,7 +71,8 @@
     });
   });
   $effect(() => onBack(read));
-  $effect(() => { void id; no = ''; });
+  $effect(() => { void id; void tab; no = ''; });
+  $effect(() => { void tab; lists = null; said = ''; });
   const may = $derived(!!all?.may && !isPast());
 
   /** One change after the other. Gives how it is now, or null where it was not taken: then `no` says why. */
@@ -90,13 +94,13 @@
   const give = (work, who, part, last = '') => busy || does(is.path, 'PUT', { work, who, part, last });
   const back = (what = {}) => busy || does(`${is.path}/back`, 'POST', what);
 
-  const changes = $derived(all ? is.changes(all) : []);
+  const changes = $derived(all ? is.changes(all) : []), changed = $derived(shows === 'skills' ? changes.length : all?.changed);
   function list(e) { const b = e.currentTarget.getBoundingClientRect(); lists = { x: b.right, y: b.bottom + 6 }; }
   const file = $derived(all?.file), lies = $derived(!file ? '' : file.why ? t.notInGit(file.path, file.why) : file.waits ? t.soonInGit(file.path) : file.at && changes.length ? t.inGit(file.path, clockOf(file.at)) : '');
 </script>
 
 {#snippet actions()}
-  {#if all?.changed}<Button sign="reply" aria-haspopup="dialog" onclick={list}>{t.changed(all.changed)}</Button>{/if}
+  {#if changed}<Button sign="reply" aria-haspopup="dialog" onclick={list}>{t.changed(changed)}</Button>{/if}
   <Button sign="records" label={t.log} href={to('records', '', '', { kind: 'settings' })} />
   {#if shows === 'roles' && may && all.mayAll && !project}<Button sun onclick={() => { no = ''; making = blank(); }}>{r.new}</Button>{/if}
 {/snippet}
@@ -106,6 +110,7 @@
   {#if no && shows === 'who'}<p class="trouble" role="alert">{no}</p>{/if}
   {#if all}
     {#if shows === 'roles'}<Roles {all} {project} {id} {may} {busy} {no} {does} bind:making />
+    {:else if shows === 'skills'}<Skills {all} {id} {may} {busy} {no} {does} />
     {:else}<WhoDoesWhat table={all} {project} {may} {busy} ongive={give} onback={(work, who) => back({ work, who })} />{/if}
     {#if lies}<p class="soft" class:trouble={!!file.why} data-testid="rules-file">{lies}</p>{/if}
   {:else if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />
@@ -123,7 +128,7 @@
         </li>
       {/each}
     </ul>
-    {#if may}<Button {busy} onclick={() => back()}>{t.allBack}</Button>{/if}
+    {#if may}<Button {busy} onclick={() => back(is.all)}>{t.allBack}</Button>{/if}
   </Popover>
 {/if}
 

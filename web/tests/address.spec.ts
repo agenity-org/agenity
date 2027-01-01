@@ -50,7 +50,7 @@ const MOVED: [string, object][] = [
   ['#/inbox/q7', is('inbox', 'open', 'q7')], ['#/settings', is('more')], ['#/settings/nothing', is('more')], ['#/settings/constructor', is('more')],
   ['#/settings/appearance', is('me', 'appearance')], ['#/settings/voice', is('me', 'voice')], ['#/settings/accounts', is('me', 'subscriptions')], ['#/settings/phones', is('me', 'devices')],
   ['#/settings/people', is('people')], ['#/settings/roles', is('rules', 'roles')], ['#/people/roles', is('rules', 'roles')], ['#/settings/clusters', is('places', 'all', 'clusters')], ['#/settings/checks', is('places', 'all', 'checks')], ['#/settings/costs', is('home', 'cost')],
-  ['#/settings/runtime', is('places', 'agents')], ['#/settings/skills', is('places', 'skills')], ['#/settings/rules', is('places', 'rules')], ['#/settings/about', is('places', 'about')],
+  ['#/settings/runtime', is('places', 'agents')], ['#/settings/skills', is('rules', 'skills')], ['#/places/skills', is('rules', 'skills')], ['#/settings/rules', is('places', 'rules')], ['#/settings/about', is('places', 'about')],
   // before 0.38
   ['', is('home')], ['#', is('home')], ['#chat', is('chat')], ['#project', is('home')], ['#team-room', is('room')], ['#talk', is('room')], ['#board', is('board')],
   ['#agents', is('watch', 'agents')], ['#work', is('watch', 'agents')], ['#terminal', is('watch', 'terminal')], ['#changes', is('watch', 'changes')], ['#My-Corner', is('watch', 'my-corner')],

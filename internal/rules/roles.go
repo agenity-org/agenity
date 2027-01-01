@@ -31,7 +31,8 @@ const (
 	RoleKind = "kind"
 	Removed  = "removed"
 
-	Nobody = "-"
+	Nobody    = "-"
+	AllSkills = "skills" // no field: what goes back when all skills do
 )
 
 // Leading is the role that there always is: each project has somebody who leads.
@@ -380,8 +381,8 @@ func (b *Book) lastOf(id string) string {
 // MustHaveHeir says whether somebody has to take over when a role is removed, for the reason of its parts alone.
 func (b *Book) MustHaveHeir(id string) bool { return b.lastOf(id) != "" }
 
-// RoleBack takes back what was changed in a role in a layer: one field, "skills/" and a skill, Removed, or with "" all of it but that
-// it was removed. Without a role it is everything in the layer. What a person has made is no change and stays.
+// RoleBack takes back what was changed in a role in a layer: one field, "skills/" and a skill, AllSkills, Removed, or with "" all of it
+// but that it was removed. Without a role it is that of every role, and with "" everything in the layer. What a person has made is no change and stays.
 func (b *Book) RoleBack(ctx context.Context, by, project, id, field string) error {
 	b.turn.Lock()
 	defer b.turn.Unlock()
@@ -397,11 +398,11 @@ func (b *Book) RoleBack(ctx context.Context, by, project, id, field string) erro
 			}
 		}
 		for skill := range r.Skills {
-			if !mine && (field == "" || field == "skills/"+skill) {
+			if !mine && (field == "" || field == AllSkills || field == "skills/"+skill) {
 				c.out(InSkills, inRole(r.ID, skill))
 			}
 		}
-		if project == "" && r.Gone != nil && (field == Removed || id == "") {
+		if project == "" && r.Gone != nil && (field == Removed || id == "" && field == "") {
 			if i := slices.IndexFunc(b.Library(""), func(other roles.Role) bool { return strings.EqualFold(other.Name, r.Name) }); i >= 0 {
 				return Refusal(fmt.Sprintf("There is another role %s now. Give that one another name first.", r.Name))
 			}

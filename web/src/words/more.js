@@ -1,9 +1,7 @@
 // The person's own devices, the checks, clusters and costs, and the page of a project.
 import { lang } from './lang.js';
 
-const day = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const hour = new Intl.DateTimeFormat(lang, { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-const on = (when) => (when ? ` on ${day.format(new Date(when))}` : '');
 const lasts = (minutes) => (minutes >= 90 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`);
 
 export default {
@@ -78,36 +76,6 @@ export default {
     keep: 'Keep',
     here: 'Connected now',
     used: (days) => (days < 1 ? 'Last used today' : days === 1 ? 'Last used yesterday' : `Last used ${days} days ago`),
-  },
-
-  skills: {
-    differs: 'How much more a model has to be told differs: Agenity measures it, and measures again when a new model comes.',
-    levels: { none: 'Nothing more', light: 'Light', full: 'Whole text' },
-    chosen: (when) => `You chose this${on(when)}.`,
-    here: (when) => `Measured here${on(when)}.`,
-    byAgenity: (when) => `Measured by Agenity${on(when)}.`,
-    unmeasured: 'Nobody has measured this model yet, so it gets the whole text.',
-    noExercise: 'Agenity has no exercise for this skill yet, so a model that it does not know gets the whole text.',
-    model: 'Model',
-    modelOn: (model, program) => `${model} on ${program}`,
-    measure: 'Measure now',
-    measuring: 'Measuring…',
-    failed: (model, why) => `${model} was not measured: ${why}`,
-    trial: (model, step, of) => `${model} is measured now${of ? `, part ${Math.max(step ?? 0, 1)} of ${of}` : ''}. Three agents at a time do the same exercise, each with another text. It takes a few minutes.`,
-    noModel: 'Once an agent works here, you see for its model how much it is told.',
-    told: (skill, model) => `${skill}: what ${model} is told`,
-    back: 'Take it back',
-    texts: 'The texts',
-    textsAndCounts: 'The texts and what was measured',
-    table: ['It was told', 'Faults found', 'False alarms'],
-    found: (n, of) => `${n} of ${of}`,
-    wrong: (n, tried) => `${n} in ${tried}`,
-    shortest: 'The shortest text that does about as well as the best one stays.',
-    everyModel: 'For every model',
-    everyModelWhy: 'No model can know these: they are about Agenity, or you wrote them.',
-    text: 'The text',
-    byItself: 'Measure a new model by itself, one skill after the other, when that costs less than ten cents each or a subscription has room',
-    waits: 'the skills',
   },
 
   costs: {

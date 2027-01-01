@@ -1,8 +1,9 @@
-// How much a model is told of a skill: what was measured, what a person chooses, a measurement.
+// The skills on the page Rules (docs/adr/0079): which ones come with which role, and how much a model is told of each one: what was measured, what a
+// person chooses, a measurement. The answers of the daemon are made up.
 import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
-import { tells } from './page';
+import { chooses, filter, tab, tells, tooSmall } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -30,39 +31,85 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-async function open(page: Page, theme = 'light') {
+async function open(page: Page, to = '#/rules/skills', { width = 1440, height = 900, theme = 'light' } = {}) {
+  await page.setViewportSize({ width, height });
   await page.addInitScript((t) => { localStorage.setItem('chepherd-theme', t); localStorage.setItem('chepherd-token', 'x'); }, theme);
-  await page.goto(api.url + '/app/#agents');
-  await tells(page, 'Skills');
+  await page.goto(`${api.url}/app/${to}`);
+  await expect(page.getByTestId('skills')).toContainText('on OpenCode');
 }
-const skill = (page: Page, name: string) => page.getByRole('listitem', { name });
+const row = (page: Page, name: string) => page.getByTestId('skills').getByRole('row', { name: new RegExp(`^${name}`) });
+const cell = (page: Page, name: string) => page.getByTestId('skills').getByRole('checkbox', { name, exact: true });
+const opens = (page: Page, name: string) => row(page, name).getByRole('link').click();
+const one = (page: Page) => page.getByTestId('skill');
 
-for (const theme of ['light', 'dark']) {
-  test(`what a model is told, and why (${theme})`, async ({ page }, info) => {
-    await open(page, theme);
-    const review = skill(page, 'Review of a change');
-    await expect(review).toContainText('Each finding names the file and the line.');
-    await expect(review.getByRole('radio', { name: 'Light' })).toBeChecked();
-    await expect(review).toContainText('Measured here on March 9, 2026.');
-    await expect(skill(page, 'Test first')).toContainText('Agenity has no exercise for this skill yet');
-    await expect(skill(page, 'Token economy').getByRole('radio')).toHaveCount(0);
-    await review.getByText('The texts and what was measured').click();
-    await expect(review.getByRole('row', { name: /^Nothing more/ })).toContainText('5 of 9');
-    expect(await paleTexts(page, '.skills')).toEqual([]);
-    await page.screenshot({ path: info.outputPath(`project-skills-${theme}.png`) });
-    await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Opus 5.6 on Claude Code' });
-    await expect(review.getByRole('radio', { name: 'Nothing more' })).toBeChecked();
-    await expect(review).toContainText('Its maker advises it.');
-  });
-}
+test('a person ticks which skills come with a role, and takes it back', async ({ page }) => {
+  await open(page);
+  await tells(page, 'People');
+  await tells(page, 'Skills');
+  await expect(cell(page, 'Test first: QA Engineer')).toBeChecked();
+  await cell(page, 'Test first: QA Engineer').uncheck();
+  await cell(page, 'Look for holes: QA Engineer').check();
+  await expect(page.getByRole('button', { name: '2 changed' })).toBeVisible();
+  expect(api.of.roles.told).toEqual([{ project: '', role: 'qa-engineer', skills: ['ui-look'] }, { project: '', role: 'qa-engineer', skills: ['ui-look', 'threat-modelling'] }]);
+
+  // The same is there at the role, and what was changed in its words is not counted here.
+  api.of.roles.set['']['architect/what'] = { is: 'The plan', was: 'x' };
+  await tab(page, 'Roles').click();
+  await expect(page.getByTestId('roles').getByRole('row', { name: /^QA Engineer/ })).toContainText('Look for holes, Use it as a user would');
+  await expect(page.getByRole('button', { name: '3 changed' })).toBeVisible();
+  await tab(page, 'Skills').click();
+  await page.getByRole('button', { name: '2 changed' }).click();
+  await page.getByRole('dialog', { name: 'What was changed here' }).getByRole('button', { name: 'All back to what it was' }).click();
+  await expect(cell(page, 'Test first: QA Engineer')).toBeChecked();
+  await expect(cell(page, 'Look for holes: QA Engineer')).not.toBeChecked();
+  expect(Object.keys(api.of.roles.set['']), 'the words of a role stay').toEqual(['architect/what']);
+
+  api.of.roles.no = 'This could not be written down.';
+  await cell(page, 'Test first: QA Engineer').click();
+  await expect(page.getByTestId('rules').getByRole('alert')).toHaveText('This could not be written down.');
+  await expect(cell(page, 'Test first: QA Engineer'), 'it is as it was').toBeChecked();
+});
+
+test('in a project a tick holds there alone, and the keys alone go through the grid', async ({ page }) => {
+  await open(page, '?project=shop#/rules/skills');
+  await cell(page, 'Test first: Product Owner').focus();
+  for (const key of ['ArrowDown', 'ArrowRight', 'Space']) await page.keyboard.press(key);
+  await expect(cell(page, 'Review of a change: Architect')).toBeFocused();
+  await expect(cell(page, 'Review of a change: Architect')).toBeChecked();
+  expect(api.of.roles.told).toEqual([{ project: 'shop', role: 'architect', skills: ['threat-modelling', 'estimates', 'code-review'] }]);
+  await expect(page.getByTestId('skills').locator('input[tabindex="0"]')).toHaveCount(1);
+  await page.goto(`${api.url}/app/#/rules/skills`);
+  await expect(cell(page, 'Review of a change: Architect')).not.toBeChecked();
+});
+
+test('what a model is told, and why, for the model that the filter chooses', async ({ page }) => {
+  await open(page);
+  await expect(row(page, 'Review of a change')).toContainText('Light. Faults found: 9 of 9 with it, 5 without');
+  await expect(row(page, 'Token economy')).toContainText('The same for every model');
+  await opens(page, 'Review of a change');
+  await expect(page).toHaveURL(/#\/rules\/skills\/code-review$/);
+  await expect(one(page)).toContainText('Each finding names the file and the line.');
+  await expect(one(page).getByRole('radio', { name: 'Light' })).toBeChecked();
+  await expect(one(page)).toContainText('Measured here on March 9, 2026.');
+  await expect(one(page).getByRole('row', { name: /^Nothing more/ })).toContainText('5 of 9');
+  await expect(one(page)).toContainText('Read the ticket first.');
+  await opens(page, 'Test first');
+  await expect(one(page)).toContainText('Agenity has no exercise for this skill yet');
+  await chooses(page, 'Model', 'Opus 5.6 on Claude Code');
+  await expect(one(page).getByRole('radio', { name: 'Nothing more' })).toBeChecked();
+  await expect(one(page)).toContainText('Its maker advises it.');
+  await expect(filter(page)).toContainText('Opus 5.6 on Claude Code');
+  await opens(page, 'Token economy');
+  await expect(one(page)).toContainText('Look with agenity.economy.');
+  await expect(one(page).getByRole('radio')).toHaveCount(0);
+});
 
 test('a person chooses, takes it back, and lets Agenity measure', async ({ page }) => {
-  await open(page);
-  const review = skill(page, 'Review of a change');
-  await review.getByText('Whole text', { exact: true }).first().click();
-  await expect(review).toContainText('You chose this on March 10, 2026.');
-  await review.getByRole('button', { name: 'Take it back' }).click();
-  await expect(review.getByRole('button', { name: 'Take it back' })).toHaveCount(0);
+  await open(page, '#/rules/skills/code-review');
+  await one(page).getByText('Whole text', { exact: true }).first().click();
+  await expect(one(page)).toContainText('You chose this on March 10, 2026.');
+  await one(page).getByRole('button', { name: 'Take it back' }).click();
+  await expect(one(page).getByRole('button', { name: 'Take it back' })).toHaveCount(0);
   await page.getByRole('checkbox', { name: /Measure a new model by itself/ }).uncheck();
   expect(api.skillFit.checks).toBe(false);
   await page.getByRole('button', { name: 'Measure now' }).click();
@@ -72,10 +119,27 @@ test('a person chooses, takes it back, and lets Agenity measure', async ({ page 
   await expect(page.getByRole('status').filter({ hasText: /./ })).toContainText('was not measured: the agent', { timeout: 10_000 });
 });
 
-test('the skills fit on a phone', async ({ page }, info) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await open(page);
-  await expect(skill(page, 'Test first')).toBeVisible();
-  await page.screenshot({ path: info.outputPath('project-skills-phone.png') });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+test('who may not change a rule reads the grid', async ({ page }) => {
+  api.of.roles.may = api.of.roles.mayAll = false;
+  await open(page, '#/rules/skills/code-review');
+  await expect(cell(page, 'Test first: QA Engineer')).toBeDisabled();
+  await expect(one(page).getByRole('radio', { name: 'Light' })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: /Measure a new model by itself/ })).toBeDisabled();
+});
+
+for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const theme of ['light', 'dark']) test(`it fits and can be read, ${width} wide, ${theme}`, async ({ page }, info) => {
+  api.of.roles.set = { '': { 'qa-engineer/skills/release': { is: 'yes', was: 'no' } } };
+  const check = async (name: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name}: the page itself does not slide`).toBeLessThanOrEqual(width);
+    const over = await page.locator('dialog[open]').count(), part = page.locator(over ? 'dialog[open]' : '[data-testid="rules"]').last();
+    expect(await paleTexts(page, over ? 'dialog[open]' : '[data-testid="rules"]'), name).toEqual([]);
+    if (width < 720) expect(await tooSmall(part, 'button, a, select, label'), name).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`${name}-${width}-${theme}.png`), animations: 'disabled' });
+  };
+  await open(page, '#/rules/skills', { width, height, theme });
+  await expect(row(page, 'Review of a change')).toContainText('9 of 9');
+  await check('skills');
+  await opens(page, 'Review of a change');
+  await expect(one(page)).toContainText('Measured here');
+  await check('skill');
 });

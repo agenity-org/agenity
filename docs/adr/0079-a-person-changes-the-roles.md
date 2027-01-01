@@ -1,4 +1,4 @@
-# 0079: A person changes the roles
+# 0079: A person changes the roles, and the skills that come with them
 
 - Status: accepted, 1 January 2027. It extends [0075](0075-a-person-sets-the-rules.md) (the store of the rules) and [0014](0014-roles-are-not-agents.md) (what a
   role is), and replaces the file in which the roles of a person lay
@@ -37,6 +37,11 @@ what differs there, next to `who-does-what.md`. It is a copy to read; what count
 
 Rules has a second tab, `#/rules/roles`, and an open role has an address. In a project the names of its agents stand below each role. A tick of a skill holds at once; the texts are
 saved together, and what is written and not yet saved stays while the page is open. The tab "Roles of agents" in People is gone, and its addresses lead here.
+
+A third tab, `#/rules/skills`, shows the same rules from the other side: a row for each skill, a column for each role, and a tick where the skill comes with the role. It reads and
+writes the same address as the tab Roles, so neither can say something else, and it counts and takes back only what is about skills. How much of a skill a model is told is
+measured ([0016](0016-skills-are-measured-by-model.md)) and holds in all projects: the line below the name of a skill says it for one model, which the filter chooses, and an open
+skill has its texts, what was measured, and the choice of a person. The tab "Skills" in Places is gone, and its addresses lead here.
 
 ## What was not chosen
 

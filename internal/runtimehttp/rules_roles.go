@@ -236,6 +236,8 @@ func roleSaysBack(s *Server, _ *http.Request, of func(string) string) string {
 	project, field := of("project"), of("field")
 	is := s.roleNamed(project, of("role"))
 	switch skill, one := strings.CutPrefix(field, "skills/"); {
+	case of("role") == "" && field == rules.AllSkills:
+		return "has set back which skills come with the roles" + whereSaid(project) + " to what it was"
 	case of("role") == "":
 		return "has set back all roles" + whereSaid(project) + " to what they were"
 	case is.ID == "":

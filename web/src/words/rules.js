@@ -1,8 +1,12 @@
 // Rules: by what the agents work (docs/adr/0075). The names of the kinds of work and of the roles come from the daemon.
+import { lang } from './lang.js';
+
+const day = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const on = (when) => (when ? ` on ${day.format(new Date(when))}` : '');
 const capital = (text) => text && text[0].toUpperCase() + text.slice(1);
 export default {
   title: 'Rules',
-  tabs: { who: 'Who does what', roles: 'Roles' },
+  tabs: { who: 'Who does what', roles: 'Roles', skills: 'Skills' },
   you: 'You',
   people: 'People',
   /** A part in a work, by its letters. */
@@ -36,6 +40,33 @@ export default {
     removes: (name) => `Remove ${name}`, heir: 'Who takes over?', heirIs: 'Takes over', heirNone: 'Nobody', choose: 'Choose a role',
     heirWhy: 'Agents have this role, or it has the last word in a work.',
     gone: 'Removed', goneTo: (heir) => (heir ? `${heir} took over` : 'Nobody took over'), again: (name) => `Bring back ${name}`,
+  },
+
+  /** How much of a skill a model is told, and what was measured (docs/adr/0016). */
+  skill: {
+    skill: 'Skill', changed: 'changed', table: ['It was told', 'Faults found', 'False alarms'],
+    everybody: 'The same for every model',
+    everybodyWhy: 'No model can know this: it is about Agenity, or you wrote it.',
+    counted: (level, found, without, of) => `${level}. Faults found: ${found} of ${of} with it, ${without} without`,
+    levels: { none: 'Nothing more', light: 'Light', full: 'Whole text' },
+    chosen: (when) => `You chose this${on(when)}.`,
+    here: (when) => `Measured here${on(when)}.`,
+    byAgenity: (when) => `Measured by Agenity${on(when)}.`,
+    unmeasured: 'Nobody has measured this model yet, so it gets the whole text.',
+    noExercise: 'Agenity has no exercise for this skill yet, so a model that it does not know gets the whole text.',
+    model: 'Model',
+    modelOn: (model, program) => `${model} on ${program}`,
+    measure: 'Measure now',
+    measuring: 'Measuring…',
+    failed: (model, why) => `${model} was not measured: ${why}`,
+    trial: (model, step, of) => `${model} is measured now${of ? `, part ${Math.max(step ?? 0, 1)} of ${of}` : ''}. Three agents at a time do the same exercise, each with another text. It takes a few minutes.`,
+    noModel: 'Once an agent works here, you see for its model how much it is told.',
+    told: (skill, model) => `${skill}: what ${model} is told`,
+    back: 'Take it back',
+    found: (n, of) => `${n} of ${of}`,
+    wrong: (n, tried) => `${n} in ${tried}`,
+    shortest: 'The shortest text that does about as well as the best one stays.',
+    byItself: 'Measure a new model by itself, one skill after the other, when that costs less than ten cents each or a subscription has room',
   },
 
   inGit: (path, when) => `In the repository as ${path}, written ${when}`,
