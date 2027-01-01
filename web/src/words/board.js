@@ -41,6 +41,8 @@ export default {
   waitsForYou: 'Waits for you',
   waitsFor: (name) => `Waits for ${name}`,
   held: (reds, name) => `Held: ${reds} red checks in a row. ${name ? `${name} decides how it goes on` : 'It waits in the Inbox'}`,
+  testFirst: (name) => `${name} writes its test first`,
+  noTest: 'It is built without a test of its own',
   waitsElsewhere: waits.ticketWaits, waitedElsewhere: waits.waited, whoWaits: waits.title,
   worksAt: (name) => `${name} works on it`,
   looksAt: (name) => `${name} looks whether it works`,
