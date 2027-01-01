@@ -314,11 +314,19 @@ func (r *Rounds) GoesOn(ctx context.Context, repo, of, by string, person bool, w
 	return nil
 }
 
-// Stands are the tickets of a repository that stand still, for their cards on the Board.
+// Stands are the tickets of a repository that stand still, or whose test is written first, for their cards on the Board.
 func (r *Rounds) Stands(repo string) map[int]board.Held {
+	held := map[int]board.Held{}
 	r.mu.Lock()
 	var all []Halted
 	if p := r.kept.Projects[repo]; p != nil {
+		for ticket, is := range p.Tests {
+			if is.State == "" && is.By != "" {
+				held[ticket] = board.Held{Test: is.By}
+			} else if is.State == testIsNone {
+				held[ticket] = board.Held{NoTest: true}
+			}
+		}
 		for of := range p.Circles {
 			if is, stands := r.haltedLocked(repo, of); stands && is.Ticket > 0 {
 				all = append(all, is)
@@ -326,9 +334,9 @@ func (r *Rounds) Stands(repo string) map[int]board.Held {
 		}
 	}
 	r.mu.Unlock()
-	held := map[int]board.Held{}
 	for _, is := range all {
-		one := board.Held{Reds: is.Reds}
+		one := held[is.Ticket]
+		one.Reds = is.Reds
 		if !is.Person {
 			one.By = r.Agents.Lead(is.Agent)
 		}

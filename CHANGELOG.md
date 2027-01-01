@@ -6,6 +6,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Added
 
+- **The test comes before the code.** When a story or a bug says how it is proven, another agent writes its test first. Agenity sees that it is red, and only then the ticket is built. The card says who writes the test. No ticket waits for it longer than 20 minutes.
 - **The Inbox has all that needs you, and only that.** Questions, a yes that somebody needs, something that only you can do, answers to what you asked, results to look at, and news. What holds the work up stands first and says how many tickets wait for it. Each has the form that it needs: choose one or several, a number, a date, a file, or a yes that says first what it does, with what, what it reaches and how it is undone. A yes counts once, and only for exactly what you saw: when it has changed meanwhile, you see the new one first. No agent can say it for you.
 - **What you ask an agent does not get lost.** Under "I asked" stands each of your questions, who works on it, since when, and what they do right now. You can leave the chat. The answer comes below your question, and the bell tells you. Under "Done" each question shows what you said.
 - **Ask back before you decide.** Write into the field below a question, and it goes to whoever asked. The question stays open, and the answer comes there. What does not suit you now comes back tomorrow at eight, with one tap.

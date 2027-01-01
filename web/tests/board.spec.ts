@@ -131,6 +131,16 @@ test('a ticket that stands still after red checks says so in one line, and who d
   await expect(sheet(page, 'Pay by link').getByTestId('ticket-held')).toHaveText('Held: 5 red checks in a row. It waits in the Inbox');
 });
 
+test('before a ticket is built its card says who writes its test', async ({ page }) => {
+  bakery();
+  api.board.cards.push(ticket(21, 'Pay by card', 'work', { agent: 'ben', held: { reds: 0, test: 'lead' } }), ticket(22, 'Pay by link', 'work', { agent: 'ben', held: { reds: 0, no_test: true } }));
+  await open(page);
+  await expect(card(page, 21)).toContainText(/\S+ writes its test first/);
+  await expect(card(page, 22)).not.toContainText('Held');
+  await card(page, 22).click();
+  await expect(sheet(page, 'Pay by link').getByTestId('ticket-test')).toHaveText('It is built without a test of its own');
+});
+
 test('news of the daemon stands on the board without a hand', async ({ page }) => {
   bakery();
   await open(page);

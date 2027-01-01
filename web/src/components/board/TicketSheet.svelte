@@ -164,7 +164,8 @@
     {:else if !sheet.error}<p><b>{w.notNamed}</b></p>{/if}
     <p class="soft">{w.rule(card.type, sheet.rule)}</p>
 
-    {#if card.held}<p class="gap-top" data-testid="ticket-held"><b>{w.held(card.held.reds, card.held.by && calledOf(card.held.by))}</b></p>{/if}
+    {#if card.held?.reds}<p class="gap-top" data-testid="ticket-held"><b>{w.held(card.held.reds, card.held.by && calledOf(card.held.by))}</b></p>{/if}
+    {#if card.held?.test || card.held?.no_test}<p class="gap-top" data-testid="ticket-test">{card.held.test ? w.testFirst(calledOf(card.held.test)) : w.noTest}</p>{/if}
     {#if card.elsewhere?.length}<p class="gap-top" data-testid="ticket-waits"><b>{w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))))}</b> <Button quiet href={to('waits')}>{w.whoWaits}</Button></p>{/if}
     {#if sheet.waited >= 60}<p class="soft">{w.waitedElsewhere(long(sheet.waited * 1000))}</p>{/if}
     {#if mine}

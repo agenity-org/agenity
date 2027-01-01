@@ -37,6 +37,7 @@ type halts struct {
 }
 
 func (n *halts) MayClose(context.Context, string, int) string { return "" }
+func (n *halts) Test(string, int) (delivery.Test, bool)       { return delivery.Test{}, false }
 
 func (n *halts) GoesOn(_ context.Context, _, of, by string, person bool, why, to string) error {
 	if of != n.of {

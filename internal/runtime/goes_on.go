@@ -385,7 +385,7 @@ func (r *Runtime) nextToGoOn(now time.Time) (*desired, *SessionInfo) {
 		id := r.byName[d.spec.Name]
 		info, sess := r.info[id], r.sessions[id]
 		if d.work.Cut == nil || d.state != stateRuns || info == nil || info.Exited || sess == nil || now.Before(d.tellAt) ||
-			r.quietLockedWhy(d) != "" || r.waitsLocked(d, now) > 0 || r.awaitsItsAgentsLocked(d, now) || r.isDueLocked(d, now) { // see anew.go
+			r.quietLockedWhy(d) != "" || r.waitsLocked(d, now) > 0 || r.awaitsItsAgentsLocked(d, now) || r.comesNextLocked(d, now) { // see anew.go
 			continue
 		}
 		if _, starting := answering.Load(sess); starting {
@@ -831,6 +831,8 @@ func (r *Runtime) goesOnLocked(d *desired, info *SessionInfo) string {
 	switch why := cmp.Or(r.quietLockedWhy(d), d.quiet); {
 	case r.isDueLocked(d, time.Now()):
 		return fmt.Sprintf("It begins a new conversation for ticket %d as soon as it has nothing to do", d.about.Next[0].Ticket.Number)
+	case r.comesNextLocked(d, time.Now()):
+		return fmt.Sprintf("It begins a new conversation for ticket %d as soon as the test of that is there", d.about.Next[0].Ticket.Number)
 	case d.work.Cut != nil && d.work.Stands:
 		return "It stays quiet: " + strings.TrimSuffix(why, ".")
 	case r.toldNowLocked(d) && info.Resumed:

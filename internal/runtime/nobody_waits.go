@@ -275,7 +275,7 @@ func (r *Runtime) howItIsLocked(d *desired, now time.Time) string {
 	} else if now.Sub(d.downSince) > r.pace.calm { // a whole service that is told to stop ends its agents first
 		return isDown
 	}
-	if d.stopped || d.begunLocked() || r.isDueLocked(d, now) {
+	if d.stopped || d.begunLocked() || r.comesNextLocked(d, now) {
 		return ""
 	}
 	if !p.Since.IsZero() {
@@ -305,7 +305,7 @@ func (r *Runtime) atWorkLocked(d *desired, now time.Time) bool {
 		return false
 	}
 	return !d.work.Turn.IsZero() || !d.promise.Since.IsZero() || r.toGoOnLocked(d) || len(d.work.Unread) > 0 || d.promise.News != nil ||
-		now.Sub(d.promise.Over) < waitsLate*r.pace.calm || d.begunLocked() || r.isDueLocked(d, now)
+		now.Sub(d.promise.Over) < waitsLate*r.pace.calm || d.begunLocked() || r.comesNextLocked(d, now)
 }
 
 // downLocked is why an agent does not run and does not come back by itself, "" for every other one.
@@ -356,7 +356,7 @@ func (r *Runtime) hasEndedLocked(d *desired, how string, halt *Halt, now time.Ti
 	tickets := ""
 	if first > 0 {
 		tickets = fmt.Sprintf(" Ticket #%d is not handed in%s.", first, comeAfter(after))
-	} else if d.about.Ticket.Number > 0 {
+	} else if d.about.Ticket.Number > 0 && !d.about.Test {
 		tickets = fmt.Sprintf(" Ticket #%d is handed in.", d.about.Ticket.Number)
 	}
 	words := ""
