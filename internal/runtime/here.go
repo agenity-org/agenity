@@ -54,6 +54,7 @@ func (r *Runtime) Here(person, on, agent string) {
 			if still {
 				delete(p.at, at)
 			}
+			with := now.with // another one can have its place by now
 			if p.mu.Unlock(); still {
 				r.hasLeft(person, with)
 			}

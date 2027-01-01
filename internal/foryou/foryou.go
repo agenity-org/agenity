@@ -589,6 +589,31 @@ func (l *List) Days(is func(Item) bool, now time.Time, days int) []Day {
 	return all
 }
 
+// GoesOn gives what agents have asked, what people have asked them and their last steps to those who have their place now: by the
+// lasting ID of the one before, that of the one who has it. Done once more it changes nothing.
+func (l *List) GoesOn(now map[string]string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	changed := false
+	for i := range l.kept.Items {
+		if o := &l.kept.Items[i]; now[o.By] != "" {
+			o.By, changed = now[o.By], true
+		}
+	}
+	for was, is := range now {
+		if step, there := l.kept.Steps[was]; there {
+			if delete(l.kept.Steps, was); step.At.After(l.kept.Steps[is].At) {
+				l.kept.Steps[is] = step
+			}
+			changed = true
+		}
+	}
+	if changed {
+		l.saveLocked()
+	}
+}
+
 // Renamed gives everything of a project to its new name.
 func (l *List) Renamed(from, to string) {
 	l.mu.Lock()

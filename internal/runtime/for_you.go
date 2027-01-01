@@ -68,7 +68,7 @@ func (r *Runtime) AsksPerson(from string, q foryou.Item) (foryou.Item, foryou.Wa
 		q.Choices = foryou.YesOrNo()
 	}
 	q = r.itemFrom(from, q.Kind, q)
-	at, _ := foryou.Goes(foryou.Happens{Kind: q.Kind, Asks: true, Here: r.IsWith(q.Person, q.By)})
+	at, _ := foryou.Goes(foryou.Happens{Kind: q.Kind, Asks: true, Here: r.IsWith(q.Person, q.By), Looks: q.Proof || q.Checks != ""})
 	q.Talking = at == foryou.InChat
 	q.InChat = q.Talking
 	q, was := r.forYou.Ask(q) // before the message: whoever hears of that finds the question
@@ -233,6 +233,7 @@ func passesKind(kind foryou.Kind, owed bool) bool {
 // TicketClosed ends the questions about a ticket: nobody needs their answer any more. It returns those that it has
 // ended: whoever asked waits for the answer, so whoever calls this lets them hear that none comes.
 func (r *Runtime) TicketClosed(repo string, number int) []foryou.Item {
+	r.nobodyWaitsFor(Ticket{Repo: repo, Number: number})
 	return r.endsAll(foryou.Closed, closedNow(number), func(i foryou.Item) bool { return i.Ticket == number && i.Repo == repo })
 }
 
@@ -264,9 +265,14 @@ func (r *Runtime) NoCheckAsks(id string) {
 
 // NobodyAsks ends the questions of agents that are gone for good.
 func (r *Runtime) NobodyAsks() {
-	gone := func(i foryou.Item) bool { return i.By != "" && i.By != itselfID && r.NameNow(i.By) == "" }
-	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", gone)
-	for _, i := range r.forYou.EndsAll(func(i foryou.Item) bool { return i.Kind == foryou.Asked && gone(i) }, foryou.Gone, "The agent that you asked is gone.", time.Now()) {
+	gone := map[string]bool{} // looked up before the list is locked: whoever holds mu can want the list
+	for _, i := range r.forYou.All(func(i foryou.Item) bool { return i.Open() && i.By != "" && i.By != itselfID }) {
+		if _, known := gone[i.By]; !known {
+			gone[i.By] = r.NameNow(i.By) == ""
+		}
+	}
+	r.endsAll(foryou.Gone, "The agent that wanted to know it is gone.", func(i foryou.Item) bool { return gone[i.By] })
+	for _, i := range r.forYou.EndsAll(func(i foryou.Item) bool { return i.Kind == foryou.Asked && gone[i.By] }, foryou.Gone, "The agent that you asked is gone.", time.Now()) {
 		r.wakeForPerson(i.Team)
 	}
 }

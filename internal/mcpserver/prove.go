@@ -140,6 +140,11 @@ func (s *Server) proveCall(args json.RawMessage, w who) (any, *rpcErr) {
 	s.noAnswer(w, s.rt.NoProof(runtime.RepoAddress(repo), a.Number), fmt.Sprintf("Ticket #%d “%s” does not work yet, I have looked. So nobody says now whether it works: ask again when it is repaired.", a.Number, did.Issue.Title))
 	s.changed(w, "ticket_changed", "did not work: ticket #%d in %s", a.Number, repo)
 	if to := s.rt.Repairs(did.Builders, holder.Agent, w.Name); to != "" {
+		if s.rt.SentBack(to, runtime.Ticket{Repo: repo, Number: a.Number}, a.Seen, true, false) {
+			answer["told"] = to
+			answer["note"] = "It came back for the second time, so " + to + " begins a new conversation for it, with what was seen each time. No message is needed."
+			return answer, nil
+		}
 		s.rt.WorksAt(to, a.Number, true)
 		no := s.tells(w, to, fmt.Sprintf("Ticket #%d “%s” does not work yet. I looked, and this is what I saw: %s\nIt is back in work, and yours. Repair the cause, hand it in again, and then somebody looks once more.", a.Number, did.Issue.Title, strings.TrimSpace(a.Seen)))
 		if no == nil {

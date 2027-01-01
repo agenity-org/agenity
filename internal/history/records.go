@@ -147,7 +147,10 @@ var phrases = map[ledger.Kind]struct {
 	}},
 	ledger.WorkStarted:    {"has begun to work on it", nil},
 	ledger.WorkHandedOver: {"has handed it over to", func(d ledger.Data) string { return "has handed it over to " + cmp.Or(line(d.To, 60), "somebody else") }},
-	ledger.WorkLaidDown:   {"has laid it down", nil},
+	ledger.WorkAnew: {"has begun a new conversation for it, has gone on with it in its conversation", func(d ledger.Data) string {
+		return either(d.How == ledger.Stays, "has gone on with it in its conversation", "has begun a new conversation for it")
+	}},
+	ledger.WorkLaidDown: {"has laid it down", nil},
 	ledger.WorkSubmitted: {"has handed it in with the pull request", func(d ledger.Data) string {
 		return either(d.Pull > 0, "has handed it in with the pull request "+strconv.Itoa(d.Pull), "has handed it in")
 	}},

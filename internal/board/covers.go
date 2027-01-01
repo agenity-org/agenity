@@ -33,6 +33,7 @@ func Now(stateDir string) func(ctx context.Context, repo string) ([]runtime.Tick
 		all, _, err := b.List(ctx, "all")
 		for _, i := range all {
 			one := runtime.TicketNow{Number: i.Number, Title: i.Title, Open: !i.Closed && i.Column != Columns[4].ID, Updated: i.Updated}
+			one.In = i.Column == Columns[2].ID || i.Column == Columns[3].ID
 			if i.Closed && i.Ended != nil {
 				one.Closed = *i.Ended
 			}

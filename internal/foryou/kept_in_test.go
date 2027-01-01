@@ -64,6 +64,41 @@ func filled(l *List) {
 	l.Put(Item{ID: "n1", Kind: News, Key: "epic.done/shop/7", Team: "shop", Title: "Done", At: at.Add(2 * time.Second)})
 }
 
+// Who has the place of another agent has what that one asked, and was asked, and its last step. It stands there once it was said, and
+// said again it writes nothing.
+func TestWhatWasAskedGoesOnWithWhoHasThePlace(t *testing.T) {
+	dir, book := t.TempDir(), &watched{InboxRepository: aBook(t)}
+	l := In(dir, book)
+	at := noon.UTC()
+	for _, i := range []Item{
+		{ID: "q", Kind: Question, By: "one", Text: "Which colour?", At: at},
+		{ID: "a", Kind: Asked, By: "one", Text: "How fast?", At: at},
+		{ID: "e", Kind: Task, By: "one", Text: "The key", At: at, Ended: at, How: Answered},
+		{ID: "o", Kind: Question, By: "other", Text: "Which name?", At: at},
+	} {
+		l.Add(i)
+	}
+	l.Went("one", Step{Text: "builds", At: at})
+	l.Went("three", Step{Text: "older", At: at.Add(-time.Hour)})
+	now := map[string]string{"one": "three", "two": "three"}
+	l.GoesOn(now)
+	for _, l := range []*List{l, In(dir, book)} {
+		for id, by := range map[string]string{"q": "three", "a": "three", "e": "three", "o": "other"} {
+			if is, _ := l.One(id); is.By != by {
+				t.Errorf("%s is of %q", id, is.By)
+			}
+		}
+		if got := l.LastStep("three").Text + l.LastStep("one").Text; got != "builds" {
+			t.Errorf("the last step is %q", got)
+		}
+	}
+	book.last = persistence.InboxChange{}
+	l.GoesOn(now)
+	if c := book.last; len(c.Items)+len(c.Notes)+len(c.RemoveItems)+len(c.RemoveNotes) != 0 {
+		t.Errorf("it is written again: %+v", c)
+	}
+}
+
 func TestTheListIsTheSameAfterARestart(t *testing.T) {
 	dir, book := t.TempDir(), &watched{InboxRepository: aBook(t)}
 	l := In(dir, book)

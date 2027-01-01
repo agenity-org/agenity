@@ -98,7 +98,7 @@ func TestAMessageIsHandedOn(t *testing.T) {
 		var stands, log, told []string
 		for _, o := range c.talk.st.Owes {
 			s := o.ID
-			if strings.HasPrefix(o.given(), maybeKnown) {
+			if strings.HasPrefix(o.given(), MaybeKnown) {
 				s += "*"
 			}
 			stands = append(stands, s+"="+o.Stands)

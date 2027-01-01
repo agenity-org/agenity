@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
 )
@@ -128,11 +129,18 @@ func (r *Runtime) GiveTicket(name string, t Ticket) error {
 		return fmt.Errorf("%q does not work in %s, so it cannot get a ticket of it", name, t.Repo)
 	}
 	beside := r.worksWithout(t)
+	r.mu.Lock()
+	d := r.desired[is.id]
+	r.mu.Unlock()
+	if d != nil {
+		r.hearsUse(d)
+	}
 	for _, d := range beside {
 		r.hearsUse(d) // until now it worked at what it worked at
 	}
 	events, err := r.gives(is.id, name, t, beside)
 	_ = r.logs(events...)
+	r.wakeShifts() // it may begin anew for it
 	return err
 }
 
@@ -146,18 +154,20 @@ func (r *Runtime) gives(id, name string, t Ticket, beside []*desired) ([]ledger.
 	}
 	var c changed
 	var had []*desired
+	r.getsTicketLocked(d, t, time.Now())
+	if slices.Contains(d.tickets, t) { // nobody else has it
+		return nil, r.saveLocked(d)
+	}
 	for _, other := range r.desired {
 		if has := slices.Contains(other.tickets, t); has && other != d {
 			other.tickets = slices.DeleteFunc(slices.Clone(other.tickets), func(o Ticket) bool { return o == t })
+			other.losesTicketLocked(t)
 			c.agents = append(c.agents, other)
 			had = append(had, other)
 		} else if !has && other == d {
 			d.tickets = append(slices.Clone(d.tickets), t)
 			c.agents = append(c.agents, d)
 		}
-	}
-	if len(c.agents) == 0 {
-		return nil, nil
 	}
 	if err := r.changeLocked(c); err != nil {
 		return nil, err

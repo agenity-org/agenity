@@ -20,13 +20,15 @@ type Happens struct {
 	Asks  bool // its words end with a question
 	Owed  bool // the person has asked for it or ordered it, and nobody has told them anything since
 	Here  bool // they are in this conversation now, at a page or a phone
+	Looks bool // they have to go and look at something before they can say it: whether a ticket works, whether a check may change
 	File  bool // it is a file
 	Among bool // agents write it to each other
 }
 
 // Goes says where something stands, and what it is there. First: are they talking with it right now? Then the chat. Else: does it
 // need them, or have they asked for it? Then the Inbox. Neither: no message. A yes to something that reaches people, costs money
-// or deletes, and what only a person can do, stand in the Inbox also while they talk.
+// or deletes, and what only a person can do, stand in the Inbox also while they talk. So does a question that they answer
+// somewhere else than in the conversation.
 func Goes(h Happens) (Place, Kind) {
 	kind := h.Kind
 	switch {
@@ -46,7 +48,7 @@ func Goes(h Happens) (Place, Kind) {
 	case Approval, Task, Look, News:
 		return InInbox, kind
 	case Question, Answer:
-		if h.Here {
+		if h.Here && !h.Looks {
 			return InChat, kind
 		}
 		return InInbox, kind

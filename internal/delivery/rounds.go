@@ -209,6 +209,9 @@ type Agents interface {
 	Tickets(agent, repo string) []int
 	// Lead leads the work of an agent, "" when there is none.
 	Lead(agent string) string
+	// ComesBack notes what was said about a ticket of an agent whose round was red. second: it is the second one in a row. It is
+	// true when the agent begins a new conversation for it that begins with that, so nobody has to tell it (docs/adr/0071).
+	ComesBack(agent, repo string, ticket int, said string, second bool) bool
 	// Tell gives an agent a message of Agenity itself.
 	Tell(agent, text string) error
 	// Person puts a line of Agenity itself before the person, in the talk with the team of an agent. It

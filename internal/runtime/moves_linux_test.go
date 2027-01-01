@@ -53,6 +53,7 @@ fi
 case "$1" in auth | --version) exec BIN/claude-signs "$@" ;; esac
 case $HOME in */container-*)
 	[ ! -f BIN/breaks ] || { echo "it breaks here"; exit 7; }
+	case "$*" in *--resume*) ;; *) [ ! -f BIN/full ] || { echo "no space left on device"; exit 7; } ;; esac # for a new conversation
 	if [ -f BIN/forgets ]; then # it begins a new conversation, whatever it is told
 		skip=
 		for a; do

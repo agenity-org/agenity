@@ -116,10 +116,14 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 		return
 	}
 	lead := r.Agents.Lead(job.Agent)
-	err := r.Agents.Tell(job.Agent, toAgent(job, line))
+	said := toAgent(job, line)
+	var err error
+	if job.State != Red || job.Ticket() == 0 || !r.Agents.ComesBack(job.Agent, job.Repo, job.Ticket(), said, job.Reds == 2) { // else it reads it on its page
+		err = r.Agents.Tell(job.Agent, said)
+	}
 	if err != nil && lead != "" && lead != job.Agent {
 		fmt.Fprintf(os.Stderr, "delivery: %s does not hear of its round, so %s does: %v\n", job.Agent, lead, err)
-		err = r.Agents.Tell(lead, job.Agent+" pushed this and is not here any more.\n"+toAgent(job, line))
+		err = r.Agents.Tell(lead, job.Agent+" pushed this and is not here any more.\n"+said)
 	} else if (job.State == Red && job.Reds == 2 || job.State == Broke) && lead != "" && lead != job.Agent {
 		err = r.Agents.Tell(lead, toLead(job))
 	}

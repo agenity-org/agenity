@@ -60,6 +60,23 @@ func (k *Keeper) Shelf(ctx context.Context, who Reader, words, kind string, from
 	return out, nil
 }
 
+// FilesIn are the files and folders of a project that a text names, such as a ticket, in their order.
+func (k *Keeper) FilesIn(who Reader, text string, most int) (all []string) {
+	p, _, _ := k.of(who.Project).now()
+	for _, at := range p.pointers(Address{Kind: File, Name: "."}, short(clean(text), 20000)) { // its links are read as those of a file at the top
+		if at.at.Kind == File && p.files[at.at.Name] && !slices.Contains(all, at.at.Name) && len(all) < most {
+			all = append(all, at.at.Name)
+		}
+	}
+	return all
+}
+
+// Has are those of these files that a project has.
+func (k *Keeper) Has(who Reader, names ...string) []string {
+	p, _, _ := k.of(who.Project).now()
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !p.files[name] })
+}
+
 // CodeMap says where the code of a project lies: the folders of one folder with the number of files in each, and the files that
 // lie in it directly. It is of the newest commit that was read, and names only.
 type CodeMap struct {

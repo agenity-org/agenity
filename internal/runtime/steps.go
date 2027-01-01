@@ -475,7 +475,7 @@ func (r *Runtime) readsRecord(ctx context.Context, d *desired, p *past, last boo
 	case !register.IsClaude(program):
 	case far != nil && path == "", far != nil && !last && acted.Equal(p.acted) && p.mark.File == path:
 	case far != nil:
-		more, failed := r.readsFile(p, path, far)
+		more, failed := r.readsFile(d, p, path, far)
 		if did, err = did || more, errors.Join(err, failed); failed == nil {
 			p.acted = acted
 		}
@@ -484,11 +484,11 @@ func (r *Runtime) readsRecord(ctx context.Context, d *desired, p *past, last boo
 			path = r.talkOf(&is)
 		}
 		if was := p.mark.File; was != "" && path != was { // the rest of the one before
-			more, _ := r.readsFile(p, was, nil)
+			more, _ := r.readsFile(d, p, was, nil)
 			did = did || more
 		}
 		if path != "" {
-			more, failed := r.readsFile(p, path, nil)
+			more, failed := r.readsFile(d, p, path, nil)
 			did, err = did || more, errors.Join(err, failed)
 		}
 	}
@@ -512,7 +512,7 @@ func latest(times ...time.Time) (last time.Time) {
 }
 
 // readsFile takes in what is new in a conversation of Claude Code. It is read before mu is taken, so nobody waits for it.
-func (r *Runtime) readsFile(p *past, path string, far *farRun) (did bool, err error) {
+func (r *Runtime) readsFile(d *desired, p *past, path string, far *farRun) (did bool, err error) {
 	at := int64(-1)
 	if path == p.mark.File {
 		at = p.mark.At
@@ -530,6 +530,9 @@ func (r *Runtime) readsFile(p *past, path string, far *farRun) (did bool, err er
 	if cuts {
 		end := bytes.IndexByte(part.bytes, '\n') + 1
 		part.from, part.bytes = part.from+int64(end), part.bytes[end:]
+	}
+	if far != nil {
+		r.usesThere(d, far, path, part)
 	}
 	alone := r.saidAlone()
 	p.mu.Lock()
@@ -623,7 +626,7 @@ func (r *Runtime) saidAlone() func(message string) bool {
 func (r *Runtime) hasEnded(ctx context.Context, id string, p *past) {
 	h := &r.pasts
 	if p.mark.File != "" && p.is.Raw.Far == "" {
-		_, _ = r.readsFile(p, p.mark.File, nil) // its last words, when its home is still there
+		_, _ = r.readsFile(nil, p, p.mark.File, nil) // its last words, when its home is still there
 	}
 	if _, err := r.readsTalk(ctx, id, p); err != nil {
 		r.pastFails(p, err)
@@ -654,7 +657,13 @@ func (r *Runtime) hasEnded(ctx context.Context, id string, p *past) {
 // lastSteps reads what an agent has done until now, before it is stopped or goes.
 func (r *Runtime) lastSteps(d *desired) {
 	h := &r.pasts
+	r.mu.Lock()
+	far := d.far != nil && d.far.Record != "" && r.desired[d.id] == d
+	r.mu.Unlock()
 	h.mu.Lock()
+	if h.all[d.id] == nil && h.book != nil && far { // FollowSteps has not seen it yet
+		h.all[d.id] = &past{talk: &history.Talk{}}
+	}
 	p := h.all[d.id]
 	h.mu.Unlock()
 	if p == nil {

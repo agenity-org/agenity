@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
@@ -341,6 +342,7 @@ func (d *desired) goneLocked(run *farRun) {
 // see keepsOnly.
 func (d *desired) forgetsTalkLocked() {
 	d.moves.OpenCode = nil
+	d.about.Goes, d.about.Turns, d.about.Used = "", 0, ledger.Tokens{}
 	d.forgetsRecordLocked()
 }
 

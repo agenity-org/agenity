@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -68,9 +69,9 @@ type terminal interface {
 
 // Only tests change these, see QuickForTests.
 var (
-	lookEvery = 500 * time.Millisecond
+	lookEvery = lasts(500 * time.Millisecond)
 	// After a message: how often it looks whether that still stands in the input.
-	enterPause = time.Second
+	enterPause = lasts(time.Second)
 )
 
 const (
@@ -173,7 +174,7 @@ func waitForWords(t terminal, words, asks string, most time.Duration) bool {
 		select {
 		case <-t.Done():
 			return false
-		case <-time.After(lookEvery / 2):
+		case <-time.After(lookEvery.is() / 2):
 		}
 	}
 }
@@ -234,6 +235,17 @@ func sayWhenSlow(done func() bool, say func()) bool {
 	return done()
 }
 
+// wait is how long something waits. Tests make it shorter while others may still read it.
+type wait struct{ atomic.Int64 }
+
+func lasts(d time.Duration) *wait {
+	w := &wait{}
+	w.Store(int64(d))
+	return w
+}
+
+func (w *wait) is() time.Duration { return time.Duration(w.Load()) }
+
 // enterAgain presses Enter while text still stands in the input of claude-code. As
 // long as it is busy with its start it takes a text and the Enter behind it for
 // one, and that Enter only makes a new line. It presses nothing when the input
@@ -245,7 +257,7 @@ func enterAgain(t terminal, text string, since time.Time) (stays bool) {
 		select {
 		case <-t.Done():
 			return false
-		case <-time.After(enterPause):
+		case <-time.After(enterPause.is()):
 		}
 		stands, seen := inInput(t, text)
 		if t.LastOperatorWrite().After(since) { // asked after the look, which takes time
@@ -262,7 +274,7 @@ func enterAgain(t terminal, text string, since time.Time) (stays bool) {
 
 func answerFirstQuestions(t terminal, name string, gateway bool) (ready bool) {
 	before, handled, changed, said := "", "", time.Now(), false
-	for every := lookEvery; ; {
+	for every := lookEvery.is(); ; {
 		select {
 		case <-t.Done():
 			return false
@@ -283,7 +295,7 @@ func answerFirstQuestions(t terminal, name string, gateway bool) (ready bool) {
 		if !drawn {
 			before, changed = now, time.Now()
 		}
-		every = lookEvery
+		every = lookEvery.is()
 		if time.Since(changed) > longStart {
 			every = lookLater
 			if q == nil && !said {
@@ -339,7 +351,7 @@ func choose(t terminal, q *firstQuestion) (answer string, ok bool) {
 			if time.Now().After(end) {
 				return "", false
 			}
-			time.Sleep(lookEvery / 5)
+			time.Sleep(lookEvery.is() / 5)
 			open, options, marked, _ = look(t)
 		}
 	}

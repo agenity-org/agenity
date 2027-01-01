@@ -77,7 +77,7 @@ func (r *replay) RingSnapshot() []byte {
 		r.next()
 	}
 	if !r.due.IsZero() && !time.Now().Before(r.due) {
-		r.hears, r.due = r.due.Add(lookEvery/2), time.Time{}
+		r.hears, r.due = r.due.Add(lookEvery.is()/2), time.Time{}
 		r.next()
 	}
 	return []byte(r.shown)
@@ -89,7 +89,7 @@ func (r *replay) Inject(b []byte) (int, error) {
 		return len(b), nil
 	}
 	if string(b) == enter {
-		r.due = time.Now().Add(lookEvery * 9 / 10)
+		r.due = time.Now().Add(lookEvery.is() * 9 / 10)
 	} else {
 		r.next()
 	}

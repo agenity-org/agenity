@@ -19,7 +19,7 @@ func shiftTools() []map[string]any {
 	return []map[string]any{
 		{"name": "agenity.hand_over", "description": "Give your work to the agent that goes on with it, when Agenity told you to hand over. Args: note (at most one page, for somebody who knows nothing: what stands in no ticket and in no commit).", "inputSchema": one("note")},
 		{"name": "agenity.take_over", "description": "Become the lead, when your briefing says that you take over from one. Call it once you know enough. The answer says what came meanwhile.", "inputSchema": none},
-		{"name": "agenity.look_back", "description": "Look for words in the conversation of the agent whose work you go on with. It returns at most eight short parts, the newest first. Args: find (a few words that stand together in one message).", "inputSchema": one("find")},
+		{"name": "agenity.look_back", "description": "Look for words in the conversation of the agent whose work you go on with, or in your own ones about earlier tickets. It returns at most eight short parts, the newest first. Args: find (a few words that stand together in one message).", "inputSchema": one("find")},
 	}
 }
 

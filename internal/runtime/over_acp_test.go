@@ -173,10 +173,16 @@ func (h *spokenHouse) ended(o *spoke, message string) {
 	})
 }
 
+// wanted is the row of an agent as it is now. What the daemon changes in it later is not in there.
 func (h *spokenHouse) wanted(name string) desired {
 	h.r.mu.Lock()
 	defer h.r.mu.Unlock()
-	return *h.r.wantedLocked(name)
+	d := *h.r.wantedLocked(name)
+	if d.took != nil {
+		t := *d.took
+		d.took = &t
+	}
+	return d
 }
 
 // What an agent hears, that it works, that it is done and what it says at the end: all without a key typed

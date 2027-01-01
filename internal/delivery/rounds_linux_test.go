@@ -66,6 +66,8 @@ type crew struct {
 	noted     bool     // that somebody had heard of a round stood on the disk before the person heard it
 	lead      string   // that leads ben: "lead", when it is "none" nobody
 	deaf      bool     // that one has ended
+	back      []string // what came back to an agent
+	anew      bool     // it begins a new conversation for the second time
 }
 
 func (c *crew) Repos() []string { return []string{c.b.repo} }
@@ -98,6 +100,12 @@ func (c *crew) Lead(string) string {
 }
 func (c *crew) Contained() bool    { return c.contained }
 func (c *crew) AllContained() bool { return c.contained && !c.beside }
+func (c *crew) ComesBack(agent, _ string, ticket int, said string, second bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.back = append(c.back, fmt.Sprintf("%s: #%d, second %v: %s", agent, ticket, second, said))
+	return c.anew && second
+}
 func (c *crew) Tell(agent, text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

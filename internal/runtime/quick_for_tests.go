@@ -10,8 +10,8 @@ import (
 // not. A package calls it in its TestMain, before the first test: nothing here may change while an
 // agent runs. The recordings of claude-code run in a time of their own, with the usual waits.
 func QuickForTests() {
-	lookEvery = 100 * time.Millisecond
-	enterPause = 200 * time.Millisecond
+	lookEvery.Store(int64(100 * time.Millisecond))
+	enterPause.Store(int64(200 * time.Millisecond))
 	betweenAgents = 50 * time.Millisecond
 	betweenSaves = 100 * time.Millisecond
 	itselfLooks = 300 * time.Millisecond

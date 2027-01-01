@@ -154,6 +154,18 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	if msg.ContextID == Itself && d.rt.HasItself() {
 		return d.toItself(ctx, msg)
 	}
+	if name := d.rt.willBegin(msg.ContextID, msg.From); name != "" && msg.From != "" && msg.From != "daemon" && d.taskStore != nil {
+		if text, err := a2a.ExtractText(msg); err == nil && text != "" {
+			msg.ContextID = name // its session is another one by then
+			task := d.workingTask(msg)
+			msg.TaskID = task.ID
+			d.persistTask(ctx, msg, task, "message/send") // before the row of the agent names it
+			if d.rt.keepsForNew(name, msg.From, task.ID) {
+				task.Status.Message = statusText(anewText)
+				return task, nil
+			}
+		}
+	}
 	// Accept ContextID as EITHER the session ID OR the @-name (#217).
 	// Runtime.GetByContextID tries r.info[ContextID] first (full ID),
 	// then r.byName[ContextID] (short name). Pre-#217 this was a
@@ -525,6 +537,12 @@ func (d *A2ADeliverer) sent(row *persistence.Task) (SentMessage, error) {
 // if it carried a line that is there already: the person reads one line of their own, and never this one.
 func (d *A2ADeliverer) TellToGoOn(name, text string) error {
 	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: a2a.AgentAlone, Parts: []a2a.Part{{Kind: "text", Text: text}}})
+	return err
+}
+
+// TellOnce is TellToGoOn with a message that has an ID already: a program that Agenity speaks with takes it once into one conversation.
+func (d *A2ADeliverer) TellOnce(name, id, text string) error {
+	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, TaskID: id, Talk: a2a.AgentAlone, Parts: []a2a.Part{{Kind: "text", Text: text}}})
 	return err
 }
 

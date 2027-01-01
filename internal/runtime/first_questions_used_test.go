@@ -348,7 +348,7 @@ func TestNoEnterForWhatAPersonTypes(t *testing.T) {
 	want := steps[1][0] + "do not"
 	for end := time.Now().Add(20 * time.Second); len(keys()) < len(want) && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 	}
-	time.Sleep(3 * enterPause)
+	time.Sleep(3 * enterPause.is())
 	if keys() != want {
 		t.Errorf("the agent got %q, want %q and no Enter", keys(), want)
 	}

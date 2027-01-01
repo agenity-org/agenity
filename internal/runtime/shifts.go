@@ -124,6 +124,7 @@ type took struct {
 	// back to that one and gets to no other one of the same maker, also not over a third maker.
 	Stays map[string]string `json:"stays,omitempty"`
 	Moved *moved            `json:"moved,omitempty"` // it is the same agent in another place, see moves.go
+	Anew  *anew             `json:"anew,omitempty"`  // it is the same agent in a new conversation, see anew.go
 }
 
 // mayGoOn says whether the work of an agent with this past may go on at to by itself.
@@ -219,6 +220,7 @@ func (r *Runtime) lookAtShifts(now time.Time) {
 	r.goOnWithMoney(halted)
 	r.sayWhoHasNoModel(halted)
 	r.movesByItself(now)
+	r.beginsAll(now)
 
 	r.mu.Lock()
 	if r.stopping {
@@ -644,6 +646,10 @@ func (r *Runtime) goOnWithShift(d *desired, now time.Time, all []room, h *Halt) 
 			r.remove(d)
 		}
 		return
+	case d.took != nil && d.took.Anew != nil && !d.took.Worked && d.shift == nil:
+		r.mu.Unlock()
+		r.worksAnew(d, now)
+		return
 	case d.took != nil && d.took.Back != nil && d.shift == nil:
 		r.mu.Unlock()
 		r.worksOrGoesBack(d, now, h)
@@ -933,7 +939,7 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 	n := &desired{
 		id: uuid.NewString(), spec: d.spec, created: d.created, named: d.named, moved: d.moved, repo: d.repo, tickets: d.tickets, icon: d.icon,
 		rounds: d.rounds, paused: d.paused, leadGone: d.leadGone, out: d.out, chosen: d.chosen, spent: d.spent, below: d.below, state: stateQueued,
-		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves, only: d.only,
+		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves, only: d.only, about: d.about,
 		before: append([]earlier{{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}}, d.before...),
 		took:   &took{Name: d.spec.Name, On: nameIn(all, d.spec.ClaudeAccount), Note: d.shift.Note, At: now, Since: d.shift.Asked, Begin: d.shift.Begin},
 	}
@@ -1050,6 +1056,8 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		}
 	}
 	asked, made, byPerson := d.shift.Asked, d.shift.Made, len(d.above()) == 0
+	n.wish, n.asked = d.wish, d.asked
+	n.takesPlaceLocked(d)
 	r.desired[n.id] = n
 	below, undo := r.belongToLocked(d.id, n.id)
 	r.pasts.goesOn(d.id, n.id)
@@ -1074,6 +1082,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 		r.drops(along)
 		return // nothing changed, and it is tried again
 	}
+	r.goOnFor(n)
 	r.handsOver(d, n, reason(to))
 	body := fmt.Sprintf("a new agent goes on as %q on %s", name, nameIn(all, account))
 	if along != nil {
@@ -1403,6 +1412,7 @@ func (r *Runtime) TakeOver(by Caller) (say string, err error) {
 	}
 	name, last, account, before, program := n.spec.Name, old.spec.Name, n.spec.ClaudeAccount, old.spec.ClaudeAccount, old.spec.AgentSlug
 	r.mu.Unlock()
+	r.goOnFor(n)
 	r.handsOver(old, n, reason(to))
 	if !made {
 		r.measured(time.Since(asked))
@@ -1476,6 +1486,8 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 	old.spec.Role, old.spec.startedBy, old.spec.further, old.spec.StatSheet.TokenBudgetUSD = RoleWorker, "", nil, 0
 	old.spent, old.below, old.out, old.created = Spent{}, Spent{}, true, wasNext.created
 	old.led, old.ends = n.id, time.Now().Add(answersFor)
+	n.takesPlaceLocked(old)
+	old.inPlaceOf = nil
 
 	if err := r.changeLocked(changed{agents: append(below, old, n)}); err != nil {
 		r.nameLocked(n, next)

@@ -349,3 +349,32 @@ func TestThePersonChecksOnceMore(t *testing.T) {
 		t.Error("it still stands")
 	}
 }
+
+// Each red round of a ticket is noted for its agent. The second in a row begins a new conversation, which has it on its page, so the agent gets no
+// message about it; its lead does.
+func TestTheSecondRedRoundBeginsAnew(t *testing.T) {
+	for _, anew := range []bool{true, false} {
+		b := circles(t)
+		b.agents.anew = anew
+		b.over("feat/x", Red, 7)
+		has(t, b.last("ben"), "The round of your push is red", "Repair it")
+		told := len(b.agents.heard("ben"))
+		b.over("feat/x", Red, 7)
+		if got := len(b.agents.heard("ben")) - told; (got == 0) != anew {
+			t.Errorf("anew %v: it got %d messages of the second", anew, got)
+		}
+		has(t, b.last("lead"), "Two rounds of ben on feat/x were red one after the other", `"ticket":7`)
+		b.over("feat/x", Broke, 7)
+		b.over("feat/x", Green, 7)
+		if len(b.agents.back) != 2 {
+			t.Fatalf("it came back %d times: %q", len(b.agents.back), b.agents.back)
+		}
+		has(t, b.agents.back[0], "ben: #7, second false: The round of your push is red", "check")
+		has(t, b.agents.back[1], "ben: #7, second true: The round of your push is red", "check")
+		b.over("feat/x", Red) // of no ticket
+		if len(b.agents.back) != 2 {
+			t.Errorf("without a ticket: %q", b.agents.back)
+		}
+		has(t, b.last("ben"), "The round of your push is red")
+	}
+}
