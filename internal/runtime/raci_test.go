@@ -1,18 +1,21 @@
 package runtime
 
 import (
+	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/agenity-org/agenity/internal/roles"
+	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/rules"
 )
 
-func (m Raci) row(t *testing.T, role string) map[string]string {
+func (m Raci) row(t *testing.T, work string) map[string]string {
 	t.Helper()
-	i := slices.IndexFunc(m.Rows, func(r RaciRow) bool { return r.Role == role })
+	i := slices.IndexFunc(m.Rows, func(r RaciRow) bool { return r.Work == work })
 	if i < 0 {
-		t.Fatalf("no row %s in %+v", role, m.Rows)
+		t.Fatalf("no row %s in %+v", work, m.Rows)
 	}
 	return m.Rows[i].Parts
 }
@@ -23,19 +26,19 @@ func TestTheMatrixFollowsTheRoles(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
 	m := r.Raci("x")
-	if m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 2 || m.Who[0].Name != "person" || !m.Who[1].Leads || len(m.Rows) != len(roles.Names()) {
+	if m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 2 || m.Who[0].Name != "person" || !m.Who[1].Leads || len(m.Rows) != len(rules.Works) {
 		t.Fatalf("a lead alone: %+v", m)
 	}
 	for _, row := range m.Rows {
 		want := map[string]string{"lead": "AR"}
-		switch row.Role {
-		case "product-owner":
+		switch row.Work {
+		case rules.WriteStories, rules.PutInOrder, rules.PutLive, "money":
 			want = map[string]string{"person": "A", "lead": "R"}
-		case "tech-lead", "scrum-master", "finance-manager":
+		case "shape", "report":
 			want["person"] = "I"
 		}
-		if len(row.Parts) != len(want) || row.Parts["lead"] != want["lead"] || row.Parts["person"] != want["person"] {
-			t.Errorf("%s of a lead alone: %v, want %v", row.Role, row.Parts, want)
+		if !maps.Equal(row.Parts, want) {
+			t.Errorf("%s of a lead alone: %v, want %v", row.Name, row.Parts, want)
 		}
 	}
 
@@ -45,38 +48,22 @@ func TestTheMatrixFollowsTheRoles(t *testing.T) {
 		}
 	}
 	m = r.Raci("x")
-	for role, want := range map[string]map[string]string{
-		"backend-developer":  {"lead": "A", "back": "R", "eyes": "I"},
-		"code-reviewer":      {"lead": "A", "eyes": "R", "back": "I"},
-		"frontend-developer": {"lead": "AR", "back": "C", "eyes": "I"},
-		"product-owner":      {"person": "A", "lead": "R", "eyes": "I"},
-		"tech-lead":          {"lead": "AR", "person": "I"},
+	for work, want := range map[string]map[string]string{
+		"code":             {"lead": "AR", "back": "R", "eyes": "I"}, // nobody else has the frontend
+		rules.ReadAgain:    {"lead": "A", "eyes": "R", "back": "I"},
+		rules.MergeIt:      {"lead": "AR", "eyes": "C", "back": "I"},
+		rules.PutLive:      {"person": "A", "lead": "C", "back": "R"},
+		rules.WriteStories: {"person": "A", "lead": "R", "eyes": "C"},
 	} {
-		got := m.row(t, role)
-		if len(got) != len(want) {
-			t.Errorf("%s: %v, want %v", role, got, want)
-		}
-		for name, part := range want {
-			if got[name] != part {
-				t.Errorf("%s: %s has %q, want %q", role, name, got[name], part)
-			}
-		}
-	}
-	for _, row := range m.Rows {
-		var last, does int
-		for _, part := range row.Parts {
-			last += strings.Count(part, "A")
-			does += strings.Count(part, "R")
-		}
-		if last != 1 || does < 1 {
-			t.Errorf("%s has %d with the last word and %d who do it: %v", row.Role, last, does, row.Parts)
+		if got := m.row(t, work); !maps.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", work, got, want)
 		}
 	}
 
 	if err := r.Stop("back"); err != nil {
 		t.Fatal(err)
 	}
-	if m = r.Raci("x"); m.row(t, "backend-developer")["lead"] != "AR" || len(m.Who) != 3 {
+	if m = r.Raci("x"); m.row(t, rules.PutLive)["lead"] != "R" || len(m.Who) != 3 {
 		t.Errorf("the role of a helper that is gone: %+v", m)
 	}
 	if m = r.Raci("nobody-here"); len(m.Rows) != 0 || len(m.Who) != 1 {
@@ -88,7 +75,7 @@ func TestTheMatrixFollowsTheRoles(t *testing.T) {
 func TestAStoppedProjectIsStillThere(t *testing.T) {
 	r := planHouse(t)
 	lead := someLead(t, r)
-	if _, _, err := r.SpawnFor(lead, SpawnSpec{Name: "back", Team: "x", AgentSlug: "coder", Carries: []string{"backend-developer"}, StatSheet: AgentStatSheet{ModelTier: "house/small"}}); err != nil {
+	if _, _, err := r.SpawnFor(lead, SpawnSpec{Name: "back", Team: "x", AgentSlug: "coder", Carries: []string{"devops-sre"}, StatSheet: AgentStatSheet{ModelTier: "house/small"}}); err != nil {
 		t.Fatal(err)
 	}
 	repo := "https://git.example/x/shop"
@@ -104,12 +91,12 @@ func TestAStoppedProjectIsStillThere(t *testing.T) {
 
 	stop("lead")
 	m := r.Raci("x")
-	if got := m.row(t, "backend-developer"); m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 3 || got["back"] != "R" || got["lead"] != "A" {
+	if got := m.row(t, rules.PutLive); m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 3 || got["back"] != "R" || got["lead"] != "C" {
 		t.Errorf("only the lead is stopped: %+v", m)
 	}
 	stop("back")
 	m = r.Raci("x")
-	if got := m.row(t, "backend-developer"); m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 3 || got["back"] != "R" || got["lead"] != "A" {
+	if got := m.row(t, rules.PutLive); m.Lead != "lead" || m.Goal != "Make it" || len(m.Who) != 3 || got["back"] != "R" || got["lead"] != "C" {
 		t.Errorf("all are stopped: %+v", m)
 	}
 	is, _ := r.Standing("lead")
@@ -125,32 +112,81 @@ func TestAStoppedProjectIsStillThere(t *testing.T) {
 	if _, err := r.Start("lead"); err != nil {
 		t.Fatal(err)
 	}
-	if m = r.Raci("x"); len(m.Who) != 2 || m.row(t, "backend-developer")["lead"] != "AR" {
+	if m = r.Raci("x"); len(m.Who) != 2 || m.row(t, rules.PutLive)["lead"] != "R" {
 		t.Errorf("the lead works again, and its helper does not: %+v", m)
 	}
 }
 
-// Whom to ask and whom to tell is in the briefing too, so the matrix is not only a picture.
-func TestAHelperKnowsWhomToAskAndToTell(t *testing.T) {
-	spec := SpawnSpec{Name: "eyes", roles: []roles.Role{}}
-	for _, one := range (&Runtime{stateDir: t.TempDir()}).roleLibrary() {
-		if one.ID == "code-reviewer" || one.ID == "backend-developer" {
-			spec.roles = append(spec.roles, one)
+// What stands in the matrix is what the agents read, and what Agenity lets them do. A change holds at once.
+func TestWhatTheRulesSayIsWhatTheAgentsHearAndMay(t *testing.T) {
+	r := planHouse(t)
+	lead := someLead(t, r)
+	book, err := rules.Open(t.Context(), noRows{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.KeepRules(book)
+	for name, carries := range map[string][]string{"back": {"backend-developer"}, "eyes": {"code-reviewer"}} {
+		if _, _, err := r.SpawnFor(lead, SpawnSpec{Name: name, Team: "x", AgentSlug: "coder", Carries: carries, StatSheet: AgentStatSheet{ModelTier: "house/small"}}); err != nil {
+			t.Fatal(err)
 		}
-		for _, id := range append(slices.Clone(one.Asks), one.Tells...) {
-			if roles.Names()[id] == "" && id != roles.Person {
-				t.Errorf("%s asks or tells %q, which is no role", one.ID, id)
+	}
+	reads := func(name string) string {
+		return renderAgentClaudeMD(r.asItIs(SpawnSpec{Name: name, AgentSlug: "coder"}), nil)
+	}
+	hears := func(name string, yes bool, texts ...string) {
+		t.Helper()
+		all := reads(name)
+		for _, text := range texts {
+			if strings.Contains(all, text) != yes {
+				t.Errorf("%s hears %q: %v, want %v", name, text, !yes, yes)
 			}
 		}
-		if one.ReadOnly && (len(one.Asks) == 0 || len(one.Tells) == 0) {
-			t.Errorf("%s asks or tells nobody", one.ID)
+	}
+	may := func(name string, want bool) {
+		t.Helper()
+		is, _ := r.Standing(name)
+		if got, who := r.MayDo(is, rules.MergeIt); got != want {
+			t.Errorf("%s may merge: %v, want %v. Who does is %q", name, got, want, who)
 		}
 	}
-	text := rolesText(spec)
-	if !strings.Contains(text, "Ask before you decide something that is theirs: Architect, Frontend Developer.") || !strings.Contains(text, "Tell when it is done: QA Engineer, DevOps") {
-		t.Error(text)
+	merges := "`agenity.merge` brings"
+	hears("lead", true, leadMerges, merges)
+	hears("lead", false, "The person has set who does this here")
+	hears("back", true, "- **Write the code**: you and lead. Told after: eyes. The last word: lead.", "Into the main branch lead brings your work")
+	hears("back", false, merges, "**Merge it**")
+	hears("eyes", true, "- **Read it a second time**: you. Told after: back. The last word: lead.", "Into the main branch lead brings")
+	may("lead", true)
+	may("back", false)
+	may("eyes", false)
+
+	crew := r.Crew("x")
+	eyes := crew[slices.IndexFunc(crew, func(c rules.Column) bool { return c.Name == "eyes" })].ID
+	if err := book.Give(t.Context(), "", "x", crew, rules.MergeIt, eyes, rules.Both, ""); err != nil {
+		t.Fatal(err)
 	}
-	if spec.Goal = "x"; strings.Contains(rolesText(spec), "Ask before") {
-		t.Error("a lead is told whom to ask")
+	if err := book.Give(t.Context(), "", "x", crew, rules.MergeIt, crew[0].ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	may("lead", false)
+	may("back", false)
+	may("eyes", true)
+	hears("eyes", true, merges, "- **Merge it**: you. The last word: you.")
+	hears("lead", true, "The person has set who does this here", "- **Merge it**: eyes. The last word: eyes.", "Into the main branch eyes brings each one")
+	hears("lead", false, leadMerges, merges)
+	hears("back", true, "Into the main branch eyes brings your work")
+	if got := r.WhoDoes("lead", rules.MergeIt); got != "eyes" {
+		t.Errorf("who merges is %q", got)
+	}
+	if got := r.DoersFirst("x", rules.ReadAgain, []string{"back", "lead", "eyes"}); !slices.Equal(got, []string{"eyes", "lead", "back"}) {
+		t.Errorf("who reads it again: %v", got)
 	}
 }
+
+// noRows keeps rules for a test.
+type noRows struct{}
+
+func (noRows) Rules(context.Context) ([]persistence.RuleRow, error)            { return nil, nil }
+func (noRows) ChangeRules(_ context.Context, _, _ []persistence.RuleRow) error { return nil }
+func (noRows) RenameRules(_ context.Context, _, _ string) error                { return nil }
+func (noRows) EndRules(_ context.Context, _ string) error                      { return nil }

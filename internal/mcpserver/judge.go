@@ -11,6 +11,7 @@ import (
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -124,9 +125,13 @@ func (s *Server) asksAboutChecks(w who, me runtime.Standing, repo string, one de
 	if !w.agent {
 		return nil, &rpcErr{Code: -32602, Message: "You are the person: say yes or no yourself. Nobody was asked."}
 	}
-	others := s.rt.NotBuilders(me.Teams, repo, wrote)
+	others, lead := s.rt.NotBuilders(me.Teams, repo, wrote), s.rt.LeadFor(w.Name)
+	if i := slices.Index(others, lead); i > 0 {
+		others = slices.Insert(slices.Delete(others, i, i+1), 0, lead)
+	}
+	others = s.rt.DoersFirst(me.Team, rules.ReadAgain, others)
 	to := by
-	switch lead := s.rt.LeadFor(w.Name); {
+	switch {
 	case by != "" && !runtime.IsPerson(by) && !slices.Contains(others, by):
 		words := fmt.Sprintf("%q cannot say yes to this: it has written it, or it is no agent at work in %s. Leave by out, and Agenity asks somebody.", by, repo)
 		if len(others) > 0 {
@@ -134,8 +139,6 @@ func (s *Server) asksAboutChecks(w who, me runtime.Standing, repo string, one de
 		}
 		return nil, &rpcErr{Code: -32000, Message: words}
 	case by != "":
-	case slices.Contains(others, lead):
-		to = lead
 	case len(others) > 0:
 		to = others[0]
 	default:

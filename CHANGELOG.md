@@ -129,6 +129,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Changed
 
+- **Your Tech Lead merges, and not every agent of the project.** Who counts the points, who reads a second time and who may ask to put something live follow the same table now, and so does what each agent is told. An agent that works alone does all of it, as before.
 - **What waits for you stands in one place.** Until now the same question stood at Home, in the chat and at the bell. Now Home and the bell show the first of the Inbox, and a tap leads there. The chat still has the answers to the last question above its field. Every number, also on the phone, is counted once, by Agenity itself. What waited for you before the update is in the Inbox after it.
 - **The columns of the Board are under Board, Sprint.** They have what the sprint has, and with one tap every ticket. Beside them stand the sprints that were under State: what this one has kept of its promise, and what the last ones brought. The checks after each push are under Board, Pipeline.
 - **Story, Bug, Test, Text and Research are small signs in their own colour.** Each ticket keeps its exact type. A question that somebody looks into is called "Research" now, and a document "Text".

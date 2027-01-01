@@ -295,6 +295,11 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	book.Before = func(project string) bool { return isLeftOf(stateDir, store.Channels(), project) }
 	rt.KnowRights(book)
+	ruled, err := keepsRules(rt, store.Rules())
+	if err != nil {
+		return fmt.Errorf("the rules by which the agents work: %w", err)
+	}
+	ruleFiles := rulesInRepositories(rt, ruled, stateDir)
 	phoneLasts, err := phoneDays(os.Getenv("CHEPHERD_PHONE_DAYS"))
 	if err != nil {
 		return err
@@ -596,6 +601,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if loadErr == nil { // else all agents would look as if they had ended
 		go rt.FollowSteps(shepCtx)
 	}
+	if loadErr == nil { // else no project would be there
+		go ruleFiles.Run(shepCtx)
+	}
 	go librarian.Work(shepCtx)
 	go knows.Fill(shepCtx)
 	fmt.Printf("✓ MCP server (HTTP/WS) listening on http://%s/mcp/ws\n", mcpListen)
@@ -625,6 +633,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.ChannelStore = store.Channels() // #657 epic #654 — Team Transcript
 		rs.Scribe = scribe
 		rs.Memory, rs.Lessons = knows, learned
+		rs.RuleFiles = ruleFiles
 		rs.Automations, rs.AutomationSecrets = automated, keychain.Active()
 		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production

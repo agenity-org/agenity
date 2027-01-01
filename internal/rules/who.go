@@ -44,6 +44,9 @@ type Work struct {
 	shipped  map[string]string
 }
 
+// OnlyAPerson says whether the last word stays with the person: nothing goes live without their yes (docs/adr/0059).
+func (w Work) OnlyAPerson() bool { return w.ID == PutLive }
+
 // Works are all of them, in the order in which a ticket meets them.
 var Works = []Work{
 	{WriteStories, "Write the stories", map[string]string{Person: Last, "product-owner": Does, "architect": Told, "tech-lead": Asked, "scrum-master": Told, "finance-manager": Asked, "qa-engineer": Asked}},
@@ -253,6 +256,32 @@ func (b *Book) Of(project string, crew Crew, work string) Row {
 // Part is that of one column.
 func (r Row) Part(id string) string { return r.Cells[id].Part }
 
+// Rank is 0 for who does the work, 1 for who only has the last word, and 2 for all others.
+func (r Row) Rank(id string) int {
+	switch part := r.Part(id); {
+	case hasDoes(part):
+		return 0
+	case hasLast(part):
+		return 1
+	}
+	return 2
+}
+
+// Last is who has the last word: always one.
+func (r Row) Last() []string { return r.Who(hasLast) }
+
+// Same says whether everybody has the same part in both.
+func (r Row) Same(as Row) bool {
+	for _, two := range [][2]Row{{r, as}, {as, r}} {
+		for id, one := range two[0].Cells {
+			if one.Part != two[1].Part(id) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Who are those with a part that is, in no order.
 func (r Row) Who(is func(part string) bool) (ids []string) {
 	for id, one := range r.Cells {
@@ -313,6 +342,9 @@ func (b *Book) Give(ctx context.Context, by, project string, crew Crew, work, id
 	if !known || last != "" && !knows {
 		return Refusal("There is nobody of this name in the table now. Load the page again.")
 	}
+	if w.OnlyAPerson() && (hasLast(part) && id != Person || last != "" && last != Person) {
+		return Refusal("Nothing goes live without the yes of a person, so the last word stays with you.")
+	}
 	b.turn.Lock()
 	defer b.turn.Unlock()
 	row := b.row(project, crew, w)
@@ -325,6 +357,9 @@ func (b *Book) Give(ctx context.Context, by, project string, crew Crew, work, id
 			want[holder] = now(holder).Base // it has the part that it had before it got the last word
 		}
 	case !hasLast(part) && holder == key:
+		if w.OnlyAPerson() {
+			return Refusal("Nothing goes live without the yes of a person, so the last word stays with you.")
+		}
 		if last == "" {
 			return needsAnother
 		}

@@ -34,10 +34,11 @@ type Book struct {
 	turn sync.Mutex // one change after the other: each is made from what holds
 	mu   sync.RWMutex
 	all  map[place]Rule
-
-	// Changed hears of each change afterwards, project is "" for all. It is set before anybody changes something.
-	Changed func(project string)
+	hear []func(project string)
 }
+
+// Tells says to somebody after each change what it was for: a project, or "" for all. It is called before anybody changes something.
+func (b *Book) Tells(hears func(project string)) { b.hear = append(b.hear, hears) }
 
 type place struct{ area, project, key string }
 
@@ -109,8 +110,8 @@ func (b *Book) write(ctx context.Context, area, project string, set map[string]R
 		b.all[place{area, project, key}] = one
 	}
 	b.mu.Unlock()
-	if b.Changed != nil {
-		b.Changed(project)
+	for _, hears := range b.hear {
+		hears(project)
 	}
 	return nil
 }

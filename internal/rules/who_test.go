@@ -194,8 +194,22 @@ func TestBeforeThereAreAgentsAProjectHasTheRoles(t *testing.T) {
 	if b.Set("shop", shop) != 2 {
 		t.Error("they are set there too")
 	}
-	give(t, b, "shop", nil, PutLive, Person, "", "devops-sre")
-	is(t, "the person gave it away", b.Of("shop", shop, PutLive), map[string]string{"l1": "A"})
+	give(t, b, "shop", nil, WriteStories, Person, "", "product-owner")
+	is(t, "the person gave it away", b.Of("shop", shop, WriteStories), map[string]string{"l1": "A", "r1": "C"})
+}
+
+func TestNothingGoesLiveWithoutAPerson(t *testing.T) {
+	b, _ := open(t)
+	for _, no := range [][3]string{{"devops-sre", "AR", ""}, {"devops-sre", "A", ""}, {Person, "I", "devops-sre"}, {Person, "", ""}} {
+		if err := b.Give(context.Background(), "", "", nil, PutLive, no[0], no[1], no[2]); err == nil {
+			t.Errorf("%v was taken", no)
+		}
+	}
+	give(t, b, "", nil, PutLive, "code-reviewer", "R", "")
+	give(t, b, "", nil, PutLive, Person, "AR", "")
+	if r := b.Of("", nil, PutLive); r.Part("code-reviewer") != "R" || r.Part(Person) != "AR" {
+		t.Errorf("who does it is theirs to say: %v", parts(r))
+	}
 }
 
 func TestWhoMay(t *testing.T) {

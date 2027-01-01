@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/rules"
 )
 
 // A ticket is proven when somebody who did not build it has seen it work (docs/adr/0035). Here is
@@ -241,12 +242,11 @@ func (r *Runtime) StillLooks(who ledger.By, since, now time.Time) bool {
 }
 
 // WhoCanLook are the agents that can look now whether a ticket works, in the name of the one who leads: they did not build it and can
-// go on. The first ones have no ticket of their own there.
+// go on. First come those whose work it is by the rules, and of them those that have no ticket of their own there.
 func (r *Runtime) WhoCanLook(lead, repo string, who []ledger.By) []string {
 	is, _ := r.Standing(lead)
 	names := r.NotBuilders(is.Teams, repo, who)
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	names = slices.DeleteFunc(names, func(name string) bool {
 		d := r.wantedLocked(name)
 		is, _ := r.standingLocked(name)
@@ -255,7 +255,8 @@ func (r *Runtime) WhoCanLook(lead, repo string, who []ledger.By) []string {
 	slices.SortStableFunc(names, func(a, b string) int {
 		return min(len(r.wantedLocked(a).tickets), 1) - min(len(r.wantedLocked(b).tickets), 1)
 	})
-	return names
+	r.mu.Unlock()
+	return r.DoersFirst(is.Team, rules.LookAtIt, names)
 }
 
 // NamedFile says whether an agent has this file in its folder, and how it is called from there. Where an agent works on

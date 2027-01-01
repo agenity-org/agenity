@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/project"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -78,8 +79,19 @@ func inATeam(s *Server, me runtime.Standing, a asked) no {
 
 // mayWrite is for the tool that changes tickets.
 func mayWrite(s *Server, me runtime.Standing, a asked) no {
+	theirs := me.Leads() || me.Answers("scrum-master") || s.rt.Has(me, rules.WriteStories, rules.PutInOrder) // the backlog is their work
+	if a.Points != nil {
+		if may, who := s.rt.MayDo(me, rules.CountPoints); !may {
+			return no{why: who + " says how many points a ticket has in this project. Leave them out, and say there when the ticket is bigger or smaller than that"}
+		} else if !theirs && a.Number > 0 && onlyPoints(a) && s.rt.Has(me, rules.CountPoints) {
+			if repo, err := s.rt.WhichRepo(me); err == nil && !slices.Contains(me.Tickets, runtime.Ticket{Repo: repo, Number: a.Number}) {
+				return no{}
+			}
+			return no{why: "it has this ticket itself, and how many points it has says somebody else. Tell whoever leads when it is bigger or smaller than that"}
+		}
+	}
 	switch {
-	case me.Leads(), me.Answers("scrum-master", "product-owner"): // the backlog is their work
+	case theirs:
 		return no{}
 	case a.Number == 0:
 		return no{why: "it changes only a ticket that it was given. " + capital(names(leading)) + " makes new ones"}
@@ -104,6 +116,12 @@ func mayWrite(s *Server, me runtime.Standing, a asked) no {
 		return no{why: fmt.Sprintf("ticket #%d was not given to it. %s can do that", a.Number, capital(names(leading)))}
 	}
 	return no{}
+}
+
+// onlyPoints says whether a call changes nothing but how big a ticket is.
+func onlyPoints(a asked) bool {
+	return a.Agent == "" && a.Assignee == nil && a.Free == nil && a.Hours == 0 && a.GoOn == "" && a.ProvenWhen == nil && a.Type == "" && a.Dropped == "" && a.Epic == nil &&
+		a.Title == nil && a.Text == nil && a.Column == nil && a.Closed == nil
 }
 
 // ticketCall does what one of the three tools is asked for.

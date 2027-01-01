@@ -128,7 +128,8 @@ func TestWhatEachRoleMayDo(t *testing.T) {
 			call := overPOST(base+"/mcp", start(t, rt, "a "+string(role), role), "")
 			start(t, rt, "for "+kind, runtime.RoleWorker)
 			for _, tool := range tools {
-				if got, may := ask(kind, call, tool), slices.Contains(strings.Fields(whoMay[tool]), kind); refused(got) == may {
+				writes := tool == "write_ticket" && role == "product-owner" // by the rules, see TestTheToolsFollowWhoDoesWhat
+				if got, may := ask(kind, call, tool), writes || slices.Contains(strings.Fields(whoMay[tool]), kind); refused(got) == may {
 					t.Errorf("a %s may use %s: %v, want %v: %s", role, tool, !may, may, got.Text)
 				}
 			}
