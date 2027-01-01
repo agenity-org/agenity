@@ -187,6 +187,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **Whether a ticket works is asked in your Inbox, also while you talk with the agent.** What you have to go and look at, and a change of what is checked, no longer stands between the messages of a chat.
+- **What an account used counts for its ticket when your installation brings that account.** Its tokens are on the Board and in the charts like those of any other.
+- **New work keeps the program, the model and the account that you chose**, also when your list of projects arrives after your choice.
 - **The number at the icon of the phone app goes down when you have answered.** When you answered in a notification at just the moment in which the phone went back to waiting for news, the number stayed until the next piece of news came.
 - **What you change on the main branch yourself is never held against an agent.** When a round of checks turned green in the very moment in which Agenity looked at the branches, it could forget which state was the last good one, and the next agent that pushed was asked about a test that you had taken away.
 - **`git` works in the box of a check on every computer.** Where a computer has settings of git for all its people (`/etc/gitconfig`), git in a box ended with an error, because a box may not read them. It leaves them alone now.
