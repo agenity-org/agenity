@@ -68,7 +68,7 @@ func (r *Runtime) AsksPerson(from string, q foryou.Item) (foryou.Item, foryou.Wa
 		q.Choices = foryou.YesOrNo()
 	}
 	q = r.itemFrom(from, q.Kind, q)
-	at, _ := foryou.Goes(foryou.Happens{Kind: q.Kind, Asks: true, Here: r.IsWith(q.Person, q.By)})
+	at, _ := foryou.Goes(foryou.Happens{Kind: q.Kind, Asks: true, Here: r.IsWith(q.Person, q.By), Looks: q.Proof || q.Checks != ""})
 	q.Talking = at == foryou.InChat
 	q.InChat = q.Talking
 	q, was := r.forYou.Ask(q) // before the message: whoever hears of that finds the question
