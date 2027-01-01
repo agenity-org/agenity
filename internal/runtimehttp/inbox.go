@@ -98,6 +98,7 @@ type inboxMore struct {
 	Why       string           `json:"why,omitempty"`
 	Meanwhile string           `json:"meanwhile,omitempty"`
 	Facts     []foryou.Fact    `json:"facts,omitempty"`
+	Lasts     string           `json:"lasts,omitempty"`
 	Choices   []string         `json:"choices,omitempty"`
 	Number    *foryou.Number   `json:"number,omitempty"`
 	Files     []shownThere     `json:"files,omitempty"`
@@ -109,6 +110,7 @@ type inboxMore struct {
 	Chose     []string         `json:"chose,omitempty"`
 	Did       bool             `json:"did,omitempty"` // what follows from the answer is done
 	Trouble   string           `json:"trouble,omitempty"`
+	Came      string           `json:"came,omitempty"` // what came of it, where that is more than that it is done
 	Kept      string           `json:"kept,omitempty"` // where it is kept, in words, and its address
 	Link      string           `json:"link,omitempty"`
 	Shown     string           `json:"shown"`          // see foryou.Item.Sign
@@ -394,8 +396,8 @@ func (s *Server) inFull(ctx context.Context, i foryou.Item) inboxRow {
 	i = s.asRead(ctx, s.asItIsNow(i))
 	row := s.inboxRowOf(i, s.who(ctx), time.Now())
 	_, rest := foryou.TitleOf(i)
-	m := &inboxMore{Text: rest, Why: i.Why, Meanwhile: i.Meanwhile, Facts: i.Facts, Choices: i.Choices, Number: i.Number, Opens: i.Opens, Artifact: i.Artifact, Thread: i.Thread, Said: i.Said, Chose: i.Chose,
-		Did: !i.Did.IsZero(), Trouble: i.Trouble, Kept: i.Where, Link: i.Link, Shown: i.Sign(), Chat: s.askedBack(i), About: s.Scribe.TitleOf(i.Repo, i.Ticket), Plan: i.Plan != "", Run: steps.RunIn(i)}
+	m := &inboxMore{Text: rest, Why: i.Why, Meanwhile: i.Meanwhile, Facts: i.Facts, Lasts: i.Lasts, Choices: i.Choices, Number: i.Number, Opens: i.Opens, Artifact: i.Artifact, Thread: i.Thread, Said: i.Said, Chose: i.Chose,
+		Did: !i.Did.IsZero(), Trouble: i.Trouble, Came: i.Came, Kept: i.Where, Link: i.Link, Shown: i.Sign(), Chat: s.askedBack(i), About: s.Scribe.TitleOf(i.Repo, i.Ticket), Plan: i.Plan != "", Run: steps.RunIn(i)}
 	for n, f := range i.Files {
 		m.Files = append(m.Files, shownThere{f.Name, f.Size, fmt.Sprintf("/api/v1/for-you/%s/files/%d", i.ID, n)})
 	}

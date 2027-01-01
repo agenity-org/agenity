@@ -48,6 +48,8 @@ type house struct {
 	front  func(sources.Kind) sources.Kind // what stands between Agenity and the stand-in, nil for nothing
 	items  func()                          // hears that somebody looks up what lies in a folder
 	noted  []string
+
+	services sources.Services
 }
 
 // asked is the database, and lets something happen once between the answer who has a file and what is done with it.
@@ -126,7 +128,7 @@ func (h *house) starts() {
 	}
 	h.memory = memory.New(memory.Options{Store: store.Memory(), Mirror: func(context.Context, string) (string, string, error) { return "", "", errors.New("no Git server") }})
 	h.store = &asked{SourceRepository: listens{store.Sources(), h}}
-	h.Keeper = sources.New(sources.Options{Store: h.store, Vault: h.vault, Memory: h.memory, Kinds: map[string]sources.Kind{microsoft.Name: kind, "folder": folders{}},
+	h.Keeper = sources.New(sources.Options{Store: h.store, Vault: h.vault, Memory: h.memory, Kinds: map[string]sources.Kind{microsoft.Name: kind, "folder": onDisk{}}, Services: h.services,
 		Carried: map[string]sources.Registration{microsoft.Name: {Client: "program"}}, Now: func() time.Time { return h.now },
 		Owners: owners{h}, Rests: func() bool { return h.rests }, Noted: func(what, person string) { h.noted = append(h.noted, what+" "+person) }})
 	h.memory.Behind(h.Keeper)
@@ -974,23 +976,23 @@ func TestAFileOfTwoGigabytes(t *testing.T) {
 	}
 }
 
-// folders is a second kind of source: a folder on this computer. It has no feed, no registration and other names for all, and
+// onDisk is a second kind of source: a folder on this computer. It has no feed, no registration and other names for all, and
 // the rest of the package does not notice.
-type folders struct{ sources.Kind }
+type onDisk struct{ sources.Kind }
 
 type folder struct{}
 
-func (folders) At() string                   { return "https://folder.dale.example" }
-func (folders) Abilities() sources.Abilities { return sources.Abilities{} }
-func (folders) As(func(ctx context.Context, refused bool) (string, error)) sources.Source {
+func (onDisk) At() string                   { return "https://folder.dale.example" }
+func (onDisk) Abilities() sources.Abilities { return sources.Abilities{} }
+func (onDisk) As(func(ctx context.Context, refused bool) (string, error)) sources.Source {
 	return folder{}
 }
-func (folders) Browser(_ sources.Ask, _, state, _ string) string { return state }
-func (folders) Redeem(_ context.Context, _ sources.Ask, _, code, _ string) (*sources.Grant, error) {
+func (onDisk) Browser(_ sources.Ask, _, state, _ string) string { return state }
+func (onDisk) Redeem(_ context.Context, _ sources.Ask, _, code, _ string) (*sources.Grant, error) {
 	return &sources.Grant{Access: "none", Renewal: "none", Ends: time.Now().Add(time.Hour), Account: sources.Account{Key: code, Name: code}}, nil
 }
 
-func (folder) Changes(_ context.Context, drive, _ string) (*sources.Changes, error) {
+func (folder) Changes(_ context.Context, drive string, _ []string, _ string) (*sources.Changes, error) {
 	c := &sources.Changes{}
 	return c, filepath.WalkDir(drive, func(at string, e os.DirEntry, err error) error {
 		if err != nil {

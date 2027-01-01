@@ -116,6 +116,17 @@ func (r *Runtime) madeBy(agent string) artifacts.New {
 	return n
 }
 
+// TakesIn takes files in that a service has given this agent.
+func (r *Runtime) TakesIn(ctx context.Context, agent, title, says string, files []artifacts.Incoming) (a artifacts.Artifact, err error) {
+	if r.library == nil {
+		return a, ErrNoLibrary
+	}
+	n := r.madeBy(agent)
+	n.How, n.Title, n.Says, n.Path, n.Files = artifacts.ByTool, title, says, files[0].Name, files
+	a, _, err = r.adds(ctx, agent, n)
+	return a, err
+}
+
 // Brought is what an automation has got from an agent that Agenity has not started, or has written itself.
 type Brought struct {
 	Repo, Person      string // of the automation

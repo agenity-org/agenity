@@ -23,6 +23,15 @@ func Open(rows persistence.LedgerRepository) Log { return book{rows} }
 type book struct{ rows persistence.LedgerRepository }
 
 func (b book) Append(ctx context.Context, events ...Event) error {
+	rows, err := rowsOf(events)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	return b.rows.Append(ctx, rows)
+}
+
+// rowsOf are the events as the store keeps them, in their order.
+func rowsOf(events []Event) ([]persistence.LedgerRow, error) {
 	now := time.Now()
 	rows := make([]persistence.LedgerRow, 0, len(events))
 	for _, e := range events {
@@ -30,22 +39,19 @@ func (b book) Append(ctx context.Context, events ...Event) error {
 			e.Learned = now
 		}
 		if err := Check(e); err != nil {
-			return err
+			return nil, err
 		}
 		who, err := json.Marshal(e.By)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		data, err := json.Marshal(e.Data)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		rows = append(rows, persistence.LedgerRow{ID: e.ID, At: kept(e.At), Learned: kept(e.Learned), Project: e.Project, Ticket: e.Ticket, Kind: string(e.Kind), Who: who, Data: data, Origin: e.From})
 	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return b.rows.Append(ctx, rows)
+	return rows, nil
 }
 
 // kept is a time as each store gives it back.

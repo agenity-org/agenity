@@ -29,7 +29,11 @@ type Thing struct {
 }
 
 func (k *Keeper) thing(p Project, s persistence.MemorySource) Thing {
-	return Thing{ID: addressOf(s).String(), Title: s.Title, Kind: s.Kind, Link: k.link(p, s, ""), When: &s.Changed, There: true}
+	t := Thing{ID: addressOf(s).String(), Title: s.Title, Kind: s.Kind, Link: k.link(p, s, ""), There: true}
+	if !s.Changed.IsZero() {
+		t.When = &s.Changed
+	}
+	return t
 }
 
 // missing is a thing without a source: a file of code, or a gap.

@@ -3,13 +3,10 @@ package connectors
 import (
 	"cmp"
 	"context"
-	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -222,46 +219,6 @@ func (s *Shelf) Agent(ctx context.Context, card string) (*colleague.Agent, bool,
 	return nil, false, nil
 }
 
-type documents struct{ service }
-
-// Names asks for what lies in the folder at the address (WebDAV, RFC 4918).
-func (d documents) Names(ctx context.Context) (names []string, err error) {
-	const what = `<?xml version="1.0"?><propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>`
-	req, err := http.NewRequestWithContext(ctx, "PROPFIND", d.address, strings.NewReader(what))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Depth", "1")
-	req.Header.Set("Content-Type", "application/xml")
-	if user, password, is := strings.Cut(d.key, ":"); is {
-		req.SetBasicAuth(user, password)
-	} else if d.key != "" {
-		req.Header.Set("Authorization", "Bearer "+d.key)
-	}
-	a, err := d.client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%s does not answer", d.name)
-	}
-	defer a.Body.Close()
-	if a.StatusCode != http.StatusMultiStatus {
-		return nil, statusError{d.name, a.StatusCode}
-	}
-	var all struct {
-		Responses []struct {
-			Href string `xml:"DAV: href"`
-		} `xml:"DAV: response"`
-	}
-	if xml.NewDecoder(io.LimitReader(a.Body, answer)).Decode(&all) != nil {
-		return nil, fmt.Errorf("%s answers something that Agenity does not understand", d.name)
-	}
-	for i, r := range all.Responses {
-		if i > 0 { // the first one is the folder itself
-			names = append(names, path.Base(r.Href))
-		}
-	}
-	return names, nil
-}
-
 // Found is what came of a try of one service.
 type Found struct {
 	Kind string `json:"kind"`
@@ -393,14 +350,17 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		}
 		return "Its card says that it is " + a.Name + ".", nil
 	case Tools:
-		all, err := tools{at}.Tools(ctx)
+		if err := at.covers(); err != nil {
+			return "", err
+		}
+		all, err := tools{at, it.toolServer(g)}.Tools(ctx)
 		if err != nil || len(all) == 0 {
 			return "It answers, and has no tools.", err
 		}
 		return fmt.Sprintf("It has %s: %s.", count(len(all), "tool", "tools"), few(all)), nil
 	case Documents:
 		all, err := documents{at}.Names(ctx)
-		return fmt.Sprintf("It has %s there. Agenity does not read from it into the library yet.", count(len(all), "document", "documents")), err
+		return fmt.Sprintf("It has %s there.", count(len(all), "file or folder", "files and folders")), err
 	case SignIn:
 		is, err := s.signInOf(it, g)
 		if err != nil {
@@ -429,15 +389,18 @@ func (s *Shelf) hasAccount(it Item, g Gift, at service) bool {
 	if at.client == nil { // nobody has typed its address yet
 		return s.accountFor(it, g, InHand()) != ""
 	}
-	if w, is := at.client.Transport.(*way); is {
-		return w.account != ""
-	}
-	return at.key != ""
+	return at.account() != ""
 }
 
 // hasSecret says whether an account has something that is kept in the store of accounts, also when it is not needed.
 func hasSecret(a Ask) bool {
 	return a.ID != "" && (a.With != WithFields || slices.ContainsFunc(a.Fields, func(f Field) bool { return f.Secret }))
+}
+
+// needs says whether nobody gets into a service without an account.
+func (it Item) needs(g Gift) bool {
+	a := it.ask(g.Account)
+	return hasSecret(a) && (a.With == WithBrowser || secretName(a) != "")
 }
 
 // secretName is what the secret of an account is called, "" when it asks for none. One that is only a hint is not needed.

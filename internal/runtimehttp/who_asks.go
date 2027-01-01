@@ -108,6 +108,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/sources/sign-in":                    aPerson,
 	"POST /api/v1/sources/code":                       aPerson,
 	"GET /api/v1/sources/code":                        aPerson,
+	"POST /api/v1/sources/services":                   aPerson, // with their own account there
 	"GET /api/v1/sources/{id}/drives":                 aPerson,
 	"GET /api/v1/sources/{id}/folders":                aPerson,
 	"POST /api/v1/sources/{id}/places":                aPerson,
@@ -232,6 +233,8 @@ var whoMay = map[string]access{
 	"POST /api/v1/connectors/{id}/account":                       aPerson,
 	"PUT /api/v1/connectors/{id}":                                aPerson,
 	"DELETE /api/v1/connectors/{id}":                             aPerson,
+	"POST /api/v1/connectors/{id}/ask-again":                     aPerson,
+	"POST /api/v1/connectors/{id}/tell-again":                    aPerson,
 	"POST /api/v1/connectors/read":                               aPerson,
 	"POST /api/v1/connectors/trial":                              aPerson,
 	"POST /api/v1/connectors":                                    aPerson,

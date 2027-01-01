@@ -1,6 +1,7 @@
 <!--
-  Elsewhere: what the person has connected from OneDrive and SharePoint for this project (docs/adr/0050): each account, its folders, how
-  they are, and what one can do. That somebody else has connected something is said nowhere.
+  Elsewhere: what the person has connected for this project from where their documents lie: each account, its folders, how they are, and
+  what one can do. Beside the one service that Agenity brings itself (docs/adr/0050) there is each that a connector brings (docs/adr/0086).
+  That somebody else has connected something is said nowhere.
 
     team      the project
     onnews    something has come or gone, so an answer can be another one now
@@ -13,10 +14,11 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { forgetKept, known } from '../../lib/kept.svelte.js';
+  import { to } from '../../lib/here.svelte.js';
   import { when } from '../../lib/library.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
-  import { cameBack, clock, PERMISSIONS } from '../../lib/sources.js';
+  import { cameBack, clock, isGiven, lies, PERMISSIONS } from '../../lib/sources.js';
   import { lang, say, w } from '../../words/index.js';
 
   let { team, onnews = () => {} } = $props();
@@ -65,26 +67,37 @@
     if (how === 'connected' && last && !last.places.length && !last.beside && !last.state) sheet = { of: last };
   }
 
-  async function does(id, what, then = () => {}) {
+  // at is the name of the service that it is about.
+  async function does(id, at, what, then = () => {}) {
     busy = id; wrong = null; said = null;
     try { const answer = await what(); leaving = ''; await then(answer); }
-    catch (e) { wrong = { id, why: t.why[e.answer?.state] || e.message }; }
+    catch (e) { wrong = { id, why: t.why[e.answer?.state]?.(at) || e.message }; }
     busy = '';
   }
   const at = (c, ...rest) => ['/sources', c.id, ...rest].map((p, i) => (i ? encodeURIComponent(p) : p)).join('/');
   // What was read is gone, also out of the memory of this page.
   async function without(text) { forgetKept(); said = text; await load(); onnews(); await tick(); says?.focus(); }
-  const leave = (c, p) => does(p.id, () => ask(at(c, 'places', p.id), 'DELETE'), ({ documents: n }) => without({ text: t.left(p.title, n, say(n)), good: true }));
-  const disconnect = (c) => does(c.id, () => ask(at(c), 'DELETE'), ({ documents: n, key }) => without({ text: (key ? t.gone : t.goneKept)(n, say(n)), good: key, link: true }));
-  const look = (c) => does(`${c.id} look`, () => ask(at(c, 'read'), 'POST'), load);
-  const answer = (c, p, gone) => does(`${p.id} ${gone}`, () => ask(at(c, 'places', p.id, 'answer'), 'POST', { gone }), load);
+  const leave = (c, p) => does(p.id, lies(c), () => ask(at(c, 'places', p.id), 'DELETE'), ({ documents: n }) => without({ text: t.left(p.title, n, say(n)), good: true }));
+  const disconnect = (c) => does(c.id, lies(c), () => ask(at(c), 'DELETE'), ({ documents: n, key }) => without(isGiven(c) ? { text: t.goneGiven(n, say(n)), good: true } : { text: (key ? t.gone : t.goneKept)(n, say(n)), good: key, link: true }));
+  const look = (c) => does(`${c.id} look`, lies(c), () => ask(at(c, 'read'), 'POST'), load);
+  const answer = (c, p, gone) => does(`${p.id} ${gone}`, lies(c), () => ask(at(c, 'places', p.id, 'answer'), 'POST', { gone }), load);
+
+  // The connected services that this person has not taken yet. They open with an account of this person, and with no other.
+  const services = $derived((is?.services ?? []).filter((s) => !is.connections.some((c) => c.service === s.id)));
+  const connects = (s) => does(`service ${s.id}`, s.name, () => ask('/sources/services', 'POST', { service: s.id }), async ({ id }) => {
+    await load();
+    const c = is.connections.find((c) => c.id === id);
+    if (c) sheet = { of: c };
+  });
+  const connectorOf = (c) => to('connectors', is.services?.find((s) => s.id === c.service)?.connector ?? '');
 
   const rests = (c) => c.state === 'resting'; // no sign-in helps
+  const shut = (c) => ['off', 'account'].includes(c.state); // it is put right where the connector stands
   const out = (c) => ['signed_out', 'admin', 'refused', 'registration'].includes(c.state); // only a sign-in helps
   const count = (c) => folders(c).reduce((n, p) => n + p.files, 0);
-  const connection = (c) => (c.state ? (t.state[c.state] || t.state.silent)(clock(c.until)) : !c.places.length && !c.beside ? t.fresh : c.reads ? t.reads : c.read ? t.fine(when(c.read, now, lang)) : '');
+  const connection = (c) => (isGiven(c) && rests(c) ? t.restsGiven : c.state ? (t.state[c.state] || t.state.silent)(clock(c.until), lies(c)) : !c.places.length && !c.beside ? t.fresh : c.reads ? t.reads : c.read ? t.fine(when(c.read, now, lang)) : '');
   const place = (p) => (p.new && !p.state ? t.first(p.files, say(p.files), say(p.files - p.unread)) : t.holds(p.files, say(p.files), p.unread, say(p.unread)));
-  const stops = (p) => (p.state === 'many' ? t.place.many(say(p.goes), say(p.of)) : t.place[p.state]);
+  const stops = (c, p) => (p.state === 'many' ? t.place.many(say(p.goes), say(p.of)) : p.state === 'gone' ? t.place.gone(lies(c)) : t.place[p.state]);
 </script>
 
 {#snippet asked(id, sentence, go, name)}
@@ -99,11 +112,11 @@
     {#if leaving !== p.id}<div class="acts">{#if p.url}<Button quiet href={p.url} target="_blank" rel="noopener noreferrer" label={t.openIt(p.title)}>{t.openThere}</Button>{/if}<Button quiet onclick={() => { leaving = p.id; wrong = null; }} label={t.leaveIt(p.title)}>{t.leave}</Button></div>{/if}
     {#if p.state}
       <div class="question">
-        <p class="needs">{stops(p)}</p>
+        <p class="needs">{stops(c, p)}</p>
         {#if p.state === 'gone' || p.state === 'many'}<div class="acts"><Button busy={busy === `${p.id} true`} onclick={() => answer(c, p, true)}>{p.state === 'gone' ? t.isGone : t.areGone}</Button><Button busy={busy === `${p.id} false`} onclick={() => answer(c, p, false)}>{t.again}</Button></div>{/if}
       </div>
     {/if}
-    {#if leaving === p.id}{@render asked(p.id, t.leaves(p.files, say(p.files)), () => leave(c, p), t.leaveIt(p.title))}{/if}
+    {#if leaving === p.id}{@render asked(p.id, t.leaves(p.files, say(p.files), lies(c)), () => leave(c, p), t.leaveIt(p.title))}{/if}
     {@render failed(p.id)}
   </li>
 {/snippet}
@@ -121,8 +134,9 @@
     {#each is.connections as c (c.id)}
       <article aria-label={c.account} data-testid="connection">
         <h3>{c.account}</h3>
-        <p class="how" class:needs={out(c) || rests(c)}>{connection(c)}</p>
+        <p class="how" class:needs={out(c) || rests(c) || shut(c)}>{connection(c)}</p>
         {#if out(c)}<div class="acts"><Button full onclick={() => (sheet = { again: c })} label={t.signInOf(c.account)}>{t.signIn}</Button></div>{/if}
+        {#if shut(c)}<div class="acts"><Button href={connectorOf(c)}>{c.state === 'account' ? t.accountFor(c.account) : t.toConnectors}</Button></div>{/if}
         {#if c.places.length}
           <ul>
             {#each c.places as p (p.id)}{@render folder(c, p)}{/each}
@@ -134,10 +148,10 @@
             {#each c.beside as p (p.id)}{@render folder(c, p)}{/each}
           </ul>
         {/if}
-        {#if leaving === c.id}{@render asked(c.id, t.disconnects(count(c), say(count(c)), !!c.beside?.length), () => disconnect(c), t.disconnectIt(c.account))}
+        {#if leaving === c.id}{@render asked(c.id, (isGiven(c) ? t.disconnectsGiven : t.disconnects)(count(c), say(count(c)), !!c.beside?.length, lies(c)), () => disconnect(c), t.disconnectIt(c.account))}
         {:else}
           <div class="acts">
-            {#if !out(c) && !rests(c)}
+            {#if !out(c) && !rests(c) && c.state !== 'off'}
               <Button full={!c.places.length} onclick={() => (sheet = { of: c })} label={t.addOf(c.account)}>{t.add}</Button>
               {#if c.places.length || c.beside}<Button busy={busy === `${c.id} look` || c.reads} onclick={() => look(c)} label={t.lookAt(c.account)}>{t.look}</Button>{/if}
             {/if}
@@ -150,7 +164,16 @@
       <p class="none">{t.none}</p>
     {/each}
     {#if is.rests}<p class="soft connects">{t.rests}</p>
-    {:else}<div class="acts connects"><Button onclick={() => { said = null; sheet = { again: null }; }}>{is.connections.length ? t.another : t.connect}</Button></div>{/if}
+    {:else}
+      <div class="acts connects">
+        <Button sign="plus" onclick={() => { said = null; sheet = { again: null }; }}>{is.connections.every(isGiven) ? t.connect : t.another}</Button>
+        {#each services as s (s.id)}
+          {#if s.account}<Button sign="plus" busy={busy === `service ${s.id}`} onclick={() => connects(s)}>{t.connectTo(s.name)}</Button>
+          {:else}<Button sign="plus" href={to('connectors', s.connector)}>{t.accountFor(s.name)}</Button>{/if}
+        {/each}
+      </div>
+      {#each services as s (s.id)}{@render failed(`service ${s.id}`)}{/each}
+    {/if}
     <p class="soft">{t.whose} {t.says}</p>
   {/if}
 </section>

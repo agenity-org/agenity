@@ -49,7 +49,7 @@
   To add users it sends you to admin.lake.example.
   It tells you, when you let it send its users: Send the lake_id too.
 * It is there for events: Lake ears.
-  It hears what happens here: step.done.
+  It hears what happens in the projects that use it: step.over.
 * It asks for an account: Lake account.
 * It asks for an account: Lake sign-in.
   The sign-in for Lake sign-in asks for these rights: read write.

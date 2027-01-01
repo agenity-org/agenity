@@ -98,11 +98,13 @@ type Person struct {
 
 // Event is something that happened.
 type Event struct {
-	ID      string    `json:"id"`
+	ID      string    `json:"id"` // the same each time the same thing is told
 	Kind    string    `json:"kind"`
 	Project string    `json:"project,omitempty"`
+	Ticket  int       `json:"ticket,omitempty"`
 	At      time.Time `json:"at"`
 	Says    string    `json:"says"`
+	Link    string    `json:"link,omitempty"` // to the page of Agenity, where it knows at which address people open it
 }
 
 // service is where a service of a connector is called: with an account, by a client that goes through its adapter when it
@@ -134,8 +136,9 @@ func (e statusError) Error() string {
 	return fmt.Sprintf("%s answers with an error (%d)", e.name, e.status)
 }
 
-// asks sends a question and reads the answer, a value of JSON.
-func (s service) asks(ctx context.Context, method, path string, header http.Header, body, into any) (http.Header, error) {
+// sends sends a question. The answer is a good one, and whoever gets it closes it. With an error that is an answer too, its header
+// comes along.
+func (s service) sends(ctx context.Context, method, path string, header http.Header, body any) (*http.Response, error) {
 	var send io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -166,31 +169,31 @@ func (s service) asks(ctx context.Context, method, path string, header http.Head
 		}
 		return nil, fmt.Errorf("%s does not answer", s.name)
 	}
-	defer a.Body.Close()
 	if a.StatusCode/100 != 2 {
-		return a.Header, statusError{s.name, a.StatusCode}
+		a.Body.Close()
+		return a, statusError{s.name, a.StatusCode}
+	}
+	return a, nil
+}
+
+// asks sends a question and reads the answer, a value of JSON.
+func (s service) asks(ctx context.Context, method, path string, header http.Header, body, into any) (http.Header, error) {
+	a, err := s.sends(ctx, method, path, header, body)
+	if a == nil {
+		return nil, err
+	}
+	defer a.Body.Close()
+	if err != nil {
+		return a.Header, err
 	}
 	if into == nil {
 		return a.Header, nil
 	}
 	b, err := io.ReadAll(io.LimitReader(a.Body, answer))
-	if err == nil && strings.HasPrefix(a.Header.Get("Content-Type"), "text/event-stream") {
-		b = lastEvent(b)
-	}
 	if err != nil || json.Unmarshal(b, into) != nil {
 		return a.Header, fmt.Errorf("%s answers something that Agenity does not understand", s.name)
 	}
 	return a.Header, nil
-}
-
-// lastEvent is the data of the last event of a stream.
-func lastEvent(b []byte) (data []byte) {
-	for _, l := range bytes.Split(b, []byte("\n")) {
-		if rest, is := bytes.CutPrefix(l, []byte("data:")); is {
-			data = bytes.TrimSpace(rest)
-		}
-	}
-	return data
 }
 
 type models struct{ service }
@@ -282,42 +285,6 @@ func (c code) Whose(ctx context.Context) (string, error) {
 	return cmp.Or(who.Login, who.Username, who.Name), nil
 }
 
-type tools struct{ service }
-
-// Tools are the names of what a server of tools has (MCP over HTTP).
-func (t tools) Tools(ctx context.Context) (names []string, err error) {
-	type call struct {
-		Version string `json:"jsonrpc"`
-		ID      int    `json:"id,omitempty"`
-		Method  string `json:"method"`
-		Params  any    `json:"params,omitempty"`
-	}
-	header := http.Header{"Accept": {"application/json, text/event-stream"}}
-	hello := map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "agenity", "version": "1"}}
-	back, err := t.asks(ctx, http.MethodPost, "", header, call{"2.0", 1, "initialize", hello}, &struct{}{})
-	if err != nil {
-		return nil, err
-	}
-	if id := back.Get("Mcp-Session-Id"); id != "" {
-		header.Set("Mcp-Session-Id", id)
-	}
-	if _, err := t.asks(ctx, http.MethodPost, "", header, call{"2.0", 0, "notifications/initialized", nil}, nil); err != nil {
-		return nil, err
-	}
-	var a struct {
-		Result struct {
-			Tools []struct{ Name string }
-		}
-	}
-	if _, err := t.asks(ctx, http.MethodPost, "", header, call{"2.0", 2, "tools/list", map[string]any{}}, &a); err != nil {
-		return nil, err
-	}
-	for _, one := range a.Result.Tools {
-		names = append(names, one.Name)
-	}
-	return names, nil
-}
-
 type signIn struct {
 	service
 	people     service // where the list of them is
@@ -386,10 +353,10 @@ func (e events) Hear(ctx context.Context, what Event) error {
 	if err != nil {
 		return err
 	}
-	h := hmac.New(sha256.New, []byte(e.key))
+	h := hmac.New(sha256.New, []byte(e.account()))
 	h.Write(b)
 	signed := e.service
-	signed.key = ""
+	signed.key = "" // the account signs, and it goes nowhere
 	_, err = signed.asks(ctx, http.MethodPost, "", http.Header{"X-Hub-Signature-256": {"sha256=" + hex.EncodeToString(h.Sum(nil))}}, json.RawMessage(b), nil)
 	return err
 }

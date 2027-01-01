@@ -34,7 +34,10 @@ echo "it builds"
 
 go build -o "$copy/agenity" .
 mkdir -p "$copy/home"
-port=$((20000 + RANDOM % 10000 * 2))
+# Below the ports that the system gives out by itself, and two on which nobody listens.
+taken() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+port=$((20000 + RANDOM % 6000 * 2))
+while taken "$port" || taken "$((port + 1))"; do port=$((20000 + RANDOM % 6000 * 2)); done
 HOME="$copy/home" "$copy/agenity" run --listen "127.0.0.1:$port" --mcp-listen "127.0.0.1:$((port + 1))" --state-dir "$copy/state" --cwd "$copy/home" > "$copy/says" 2>&1 &
 daemon=$!
 for _ in $(seq 120); do

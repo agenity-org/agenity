@@ -66,8 +66,8 @@
     {#if files.length}<ul role="list">{#each files as f, i (i)}<li><span>{f.name}, {w.home.bytes(f.size)}</span><Button sign="close" label={t.drop(f.name)} onclick={() => { files = files.filter((o) => o !== f); }} /></li>{/each}</ul>{:else}<p class="soft">{t.noFile}</p>{/if}
     <div class="does"><Button full={!files.length} onclick={() => picks.click()}>{t.chooseFile}</Button>{#if files.length}<Button full busy={reads} onclick={sendFiles}>{t.send}</Button>{/if}</div>
   {:else if is.form === 'yes'}
-    <div class="does">{#each is.choices as c, i (c)}<Button full={i === 0 && (is.over !== 'mcp' || /^yes\b/i.test(c))} onclick={() => one(c)}>{c}</Button>{/each}</div>
-    <p class="soft">{t.counts}</p>
+    <div class="does">{#each is.choices as c, i (c)}<Button full={i === 0 && !(is.over === 'rule' && is.choices.length > 2) && (is.over !== 'mcp' || /^yes\b/i.test(c))} onclick={() => one(c)}>{c}</Button>{/each}</div>
+    <p class="soft">{is.lasts || t.counts}</p>
   {:else if is.form === 'proof'}
     <div class="does">
       <Button full onclick={() => one(all[0])}>{all[0]}</Button>

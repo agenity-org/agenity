@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -95,16 +96,18 @@ func TestTheToolNamesTheKinds(t *testing.T) {
 
 // What a person has to know before a yes, how they answer, and by when: models write these in several forms too.
 func TestWhatAnApprovalSays(t *testing.T) {
-	for in, want := range map[string]string{
-		`{"facts": [{"name": "It reaches", "text": "41 customers"}, {"name": "The way back", "text": "none"}]}`: "[{It reaches 41 customers false} {The way back none false}]",
-		`{"facts": {"It reaches": "41 customers", "Costs": 12}}`:                                                "[{Costs 12 false} {It reaches 41 customers false}]",
-		`{"facts": "It reaches: 41 customers\nThere is no way back"}`:                                           "[{It reaches 41 customers false} { There is no way back false}]",
-		`{"facts": ["It reaches: 41 customers", "", 7]}`:                                                        "[{It reaches 41 customers false}]",
-		`{"facts": null}`: "[]",
+	for in, want := range map[string]facts{
+		`{"facts": [{"name": "It reaches", "text": "41 customers"}, {"name": "The way back", "text": "none"}]}`: {{Name: "It reaches", Text: "41 customers"}, {Name: "The way back", Text: "none"}},
+		`{"facts": {"It reaches": "41 customers", "Costs": 12}}`:                                                {{Name: "Costs", Text: "12"}, {Name: "It reaches", Text: "41 customers"}},
+		`{"facts": "It reaches: 41 customers\nThere is no way back"}`:                                           {{Name: "It reaches", Text: "41 customers"}, {Text: "There is no way back"}},
+		`{"facts": ["It reaches: 41 customers", "", 7]}`:                                                        {{Name: "It reaches", Text: "41 customers"}},
+		// How a value is laid out is for Agenity to say: what stands in rows is exactly what a call sends.
+		`{"facts": [{"name": "With", "text": "a boat", "warns": true, "rows": [{"name": "boat", "text": "Anna"}]}]}`: {{Name: "With", Text: "a boat"}},
+		`{"facts": null}`: nil,
 	} {
 		var a toPerson
-		if err := json.Unmarshal([]byte(in), &a); err != nil || fmt.Sprint(a.Facts) != want {
-			t.Errorf("%s: %v %v, want %s", in, a.Facts, err, want)
+		if err := json.Unmarshal([]byte(in), &a); err != nil || len(a.Facts) != len(want) || len(want) > 0 && !reflect.DeepEqual(a.Facts, want) {
+			t.Errorf("%s: %+v %v, want %+v", in, a.Facts, err, want)
 		}
 	}
 	for in, want := range map[string]string{`{"number": 3}`: "3 ", `{"number": "3"}`: "3 ", `{"number": {"is": 3, "unit": "agents"}}`: "3 agents", `{"number": "many"}`: "none", `{}`: "none"} {

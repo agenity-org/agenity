@@ -81,6 +81,10 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
     if (body.values.key) s.vault.push({ id: `key-${body.ask}-${s.vault.length}`, label: body.name || ask.name, provider: body.ask });
     return [{ ok: true }];
   }
+  if (what === 'ask-again') { one.used.yeses = one.used.yeses.filter((y: any) => y.project !== body.project || y.tool !== body.tool); return [{ ok: true }]; }
+  if (what === 'tell-again') { for (const h of one.used.hears) { delete h.fault; delete h.aside; } return [{ ok: true }]; }
+  if (body && 'everywhere' in body) { one.used.every = body.on; return [{ ok: true }]; }
+  if (body?.project) { one.used.in = [...one.used.in.filter((p: string) => p !== body.project), ...(body.on ? [body.project] : [])].sort(); return [{ ok: true }]; }
   if (is.waits) return [{ waits: [is.waits], error: `They finish their step first and go on with the next one: ${is.waits}.` }, 409];
   if (method === 'DELETE') {
     is.all = is.all.filter((c) => c !== one);

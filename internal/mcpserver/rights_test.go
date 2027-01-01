@@ -66,6 +66,8 @@ var whoMay = map[string]string{
 
 	"propose_automation": everybody, // it is off until a person switches it on, see TestAnAgentProposesAnAutomation
 	"propose_connector":  everybody, // a person says yes to it
+	"find_tools":         everybody, // of the services that the project uses
+	"use_tool":           everybody, // a person says yes to what changes something
 }
 
 // refused says whether the answer is that the caller may not do this.

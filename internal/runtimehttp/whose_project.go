@@ -183,6 +183,7 @@ var namesNone = map[string]string{
 	"POST /api/v1/sources/sign-in":        "the documents that who asks has connected",
 	"POST /api/v1/sources/code":           "the documents that who asks has connected",
 	"GET /api/v1/sources/code":            "the documents that who asks has connected",
+	"POST /api/v1/sources/services":       "the documents that who asks has connected",
 	"GET /api/v1/sources/{id}/drives":     "the documents that who asks has connected",
 	"GET /api/v1/sources/{id}/folders":    "the documents that who asks has connected",
 	"POST /api/v1/sources/{id}/read":      "the documents that who asks has connected",
@@ -235,10 +236,12 @@ var namesNone = map[string]string{
 	"/webrtc/offer":                       "a program of this Agenity itself",
 	"/webrtc/ice":                         "a program of this Agenity itself",
 
-	"GET /api/v1/connectors":               "the services that there are, and the accounts as /api/v1/vault names them",
-	"GET /api/v1/connectors/{id}/picture":  "a picture of a service",
-	"GET /api/v1/connectors/{id}/uses":     "what works with a service: names only of what who asks sees, see usesOf",
-	"POST /api/v1/connectors/{id}/account": "an account of who asks; an address for everybody is asked for there",
+	"GET /api/v1/connectors":                  "the services that there are, and the accounts as /api/v1/vault names them",
+	"GET /api/v1/connectors/{id}/picture":     "a picture of a service",
+	"GET /api/v1/connectors/{id}/uses":        "what works with a service: names only of what who asks sees, see usesOf",
+	"POST /api/v1/connectors/{id}/account":    "an account of who asks; an address for everybody is asked for there",
+	"POST /api/v1/connectors/{id}/ask-again":  "a yes of a project that ends: who may is asked there, and who does not see it hears the same as for none",
+	"POST /api/v1/connectors/{id}/tell-again": "what a service did not take, of each project that uses it: only for who may change this Agenity, which is asked there",
 
 	// The draft is theirs alone. What asks the Git server about its repository, or writes there, has a line in inWhich.
 	"PATCH /api/v1/arrivals/{id}":                     "what who asks brings along",

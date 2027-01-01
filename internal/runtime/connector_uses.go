@@ -42,6 +42,11 @@ func (r *Runtime) UsesOf(gives register.Entries) (all []ConnectorUse) {
 	return append(all, r.codeUses(gives)...)
 }
 
+// UsesTools says whether the agents of a project have tools of a connected server (docs/adr/0086).
+func (r *Runtime) UsesTools(project string) bool {
+	return slices.ContainsFunc(connectors.Here.ToolServers(), func(s connectors.ToolServer) bool { return r.Rules().Uses(project, s.Connector) })
+}
+
 // AccountOf is the kind of account that a subscription is, as the register names it.
 func AccountOf(s Subscription) string {
 	if p, is := register.Current().Provider(s.Maker); is {
@@ -52,7 +57,7 @@ func AccountOf(s Subscription) string {
 
 func (r *Runtime) voiceUses(gives register.Entries) (all []ConnectorUse) {
 	r.voice.mu.Lock()
-	c := r.voice.chosen
+	c := r.voiceNowLocked()
 	r.voice.mu.Unlock()
 	ofIt := func(p VoicePick) bool {
 		return slices.ContainsFunc(gives.Places, func(one register.Place) bool { return one.ID == p.Place }) ||

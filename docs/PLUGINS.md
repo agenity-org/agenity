@@ -54,8 +54,29 @@ faults:                          # your own sentences, by status or by the code 
 - **Names:** the `id` is for good, and neither it nor the `name` can be that of a connector that is there already.
 - **The file** has at most 256 KB. A field that Agenity does not know is an error, so nobody says yes to something that they did not read.
 - **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings.
-- **Tools, documents and events** can be connected and tried today. Your agents do not use them yet.
+- **Tools** are used in the projects that a person chooses on the page of the connector ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Mark a tool that only reads with `readOnlyHint` in its `annotations`: it goes at once. Every other one asks a person first. When its name, its schema or its marks change, they are asked anew.
+- **Events** go to your service from the projects that the row "Used in" names, see below.
+- **Documents** come into the Library from the folders that a person chooses, each with an account of their own ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Your server answers `PROPFIND` with `Depth: 1`, `GET` and `HEAD`, and gives each file a `getetag` that changes with its text, or at least its time and its size. With `429` or `503` and `Retry-After` you say when to come again. A folder that somebody may not open answers `403` or `404`, and `401` only when the account itself is wrong.
 - **A sign-in** is used as soon as the first person has signed in through it once and said yes ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md)). A list of its people (`form`, `address`) is not read yet.
+
+## What a service hears
+
+A connector with `events` gets a `POST` at its address for each thing that happens in a project that uses it ([ADR 0086](adr/0086-what-is-connected-is-used.md)):
+
+```json
+{"id": "0197…", "kind": "ticket.created", "project": "shop", "ticket": 12, "at": "2027-01-02T09:30:00Z", "says": "Ticket 12: An agent has written it down.", "link": "https://agenity.example.com/app/?project=shop#/ticket/12"}
+```
+
+- **Who calls:** `X-Hub-Signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the account as the key. Compare it before you read the body.
+- **Answer** with any 2xx within 15 seconds, and do your work after that. What you answer besides is not read.
+- **The same one can come twice,** with the same `id`. Keep the ones you have seen.
+- **In order** within one project. The next one comes after you have taken the one before.
+- **When you are away** it comes again: after 30 seconds, then ever later, for a day. With 400, 409, 413, 415 or 422 you say that you do not take this one, and it does not come again by itself.
+- **`link` and `ticket`** are not always there. "Try it" sends one of the kind `connector_tried`.
+
+`of` takes these, and none means all of them:
+
+`deploy.done`, `deploy.failed`, `deploy.restored`, `epic.done`, `flow.chosen`, `limit.reached`, `limit.reset`, `proof.asked`, `proof.failed`, `proof.passed`, `proofs.began`, `review.passed`, `review.returned`, `round.green`, `round.red`, `sprint.closed`, `sprint.opened`, `sprint.promised`, `sprint.reviewed`, `step.answered`, `step.asked`, `step.began`, `step.over`, `ticket.created`, `ticket.dropped`, `ticket.needs`, `ticket.parked`, `ticket.ready`, `ticket.reopened`, `ticket.sized`, `ticket.split`, `ticket.typed`, `ticket.voted`, `ticket.waits`, `work.anew`, `work.built`, `work.handed_over`, `work.laid_down`, `work.started`, `work.submitted`.
 
 ## An adapter, when the service has a form of its own
 

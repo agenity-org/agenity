@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { bar, chooses, place, tooSmall } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
@@ -88,6 +88,23 @@ test('a person connects an account with a key, a wrong one is refused, and anoth
   await one.getByRole('button', { name: 'Remove Second' }).click();
   await one.getByRole('button', { name: 'Yes, remove Second' }).click();
   await expect.poll(() => api.calls.filter((c) => c.startsWith('DELETE /api/v1/vault/'))).toHaveLength(1);
+});
+
+for (const width of [1440, 390]) test(`what is done with an account stands in its row, ${width} wide`, async ({ page }, info) => {
+  api.of.connectors.all.push(brings('dale', 'Dale', 'tools'));
+  api.vault.push({ id: 'k1', label: 'Dale account', provider: 'dale.account' });
+  await open(page, '#/connectors/dale', { width });
+  const one = side(page, 'Dale'), middle = async (it: Locator) => { const at = (await it.boundingBox())!; return at.y + at.height / 2; };
+  const removes = one.getByRole('button', { name: 'Remove Dale account' }), adds = one.getByRole('button', { name: 'Another account' });
+  await expect(removes).toBeVisible();
+  expect(Math.abs(await middle(removes) - await middle(one.getByText('Dale account', { exact: true })))).toBeLessThan(4);
+  expect(Math.abs(await middle(adds) - await middle(one.getByRole('heading', { name: '1 account' })))).toBeLessThan(4);
+  expect(await tooSmall(one, 'button')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`used-account-${width}.png`) });
+  await removes.click();
+  await expect(one.getByRole('button', { name: 'Yes, remove Dale account' })).toBeFocused();
+  await one.getByRole('button', { name: 'Keep it' }).click();
+  await expect(removes).toBeFocused();
 });
 
 test('one that is connected with a yes in the browser says where, and is there as soon as the yes is', async ({ page }) => {
@@ -296,6 +313,42 @@ test('in words: the person reads what Agenity is asked before it goes off', asyn
   await expect(page).toHaveURL(/#\/agents\/chat\/Agenity$/);
   await expect(page.locator('#content').getByRole('textbox').first()).toHaveValue(/Please write a connector for this: The speech service of our company/);
   expect(api.sent).toEqual([]);
+});
+
+for (const [width, theme] of [[1440, 'light'], [390, 'dark']] as const) test(`where a connector is used, and what goes there without a question, ${width} wide, ${theme}`, async ({ page }, info) => {
+  const is = api.of.connectors, at = '2027-01-02T09:00:00Z';
+  is.all.push(brings('dale', 'Dale', 'tools', { gives: [{ kind: 'tools', id: 'dale', name: 'Dale tools', on: true }, { kind: 'events', id: 'dale', name: 'Dale news', on: true }], asks: [],
+    used: { in: [], others: 2, yeses: [{ project: 'shop', server: 'dale', tool: 'rent_boat', by: 'Bob', at, mine: true }, { project: 'mill', server: 'dale', tool: 'sell_boat', at }], hears: [{ name: 'Dale news', last: at, aside: 2, fault: 'Dale answers 503.' }] } }));
+  await open(page, '#/connectors/dale', { width, theme });
+  const one = side(page, 'Dale'), row = (name: string) => one.getByRole('listitem').filter({ hasText: name });
+  await expect(row('Used in')).toContainText('2 projects that you do not see use it too.');
+  const all = one.getByRole('radiogroup', { name: 'Used in' }), ticks = one.getByRole('group', { name: 'Used in' }).getByRole('checkbox');
+  await ticks.first().focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => is.told).toHaveLength(1);
+  expect(is.told[0]).toEqual({ id: 'dale', project: is.all.at(-1).used.in[0], on: true });
+  await expect(ticks.first()).toBeChecked();
+  await one.getByText('Used in').scrollIntoViewIfNeeded();
+  expect(await tooSmall(one, 'button, label')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`used-sheet-${width}-${theme}.png`) });
+
+  await expect(row('rent_boat in shop')).toContainText('Goes without a question. Bob allowed it');
+  await expect(row('sell_boat in mill').getByRole('button'), 'only who may take it back').toHaveCount(0);
+  await one.getByRole('button', { name: 'Ask again before shop uses rent_boat' }).click();
+  await expect(row('rent_boat in shop')).toHaveCount(0);
+  await expect(row('What it has heard')).toContainText('2 did not arrive. The reason: Dale answers 503.');
+  await row('What it has heard').getByRole('button', { name: 'Send again' }).click();
+  await expect(row('What it has heard')).not.toContainText('did not arrive');
+  await all.getByRole('radio', { name: 'All' }).click();
+  await expect(ticks).toHaveCount(0);
+  expect(is.told.slice(1)).toEqual([{ 'ask-again': 'dale', project: 'shop', server: 'dale', tool: 'rent_boat' }, { 'tell-again': 'dale' }, { id: 'dale', everywhere: true, on: true }]);
+
+  is.change = false;
+  is.all.at(-1).used.hears = [{ name: 'Dale news', off: true, last: at, waits: 3 }];
+  await page.reload();
+  await expect(row('What it has heard')).toContainText('3 wait until it is switched on.');
+  await expect(row('Used in')).toContainText('Every project');
+  await expect(row('Used in').getByRole('radio')).toHaveCount(0);
 });
 
 test('what an agent has written waits for the yes of a person', async ({ page }) => {

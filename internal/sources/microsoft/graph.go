@@ -77,7 +77,7 @@ func (i item) is() sources.Item {
 func drive(id string) string { return "/drives/" + url.PathEscape(id) }
 
 // Changes implements sources.Source with the feed of a library. Only its root is documented to have one.
-func (f *files) Changes(ctx context.Context, in, mark string) (*sources.Changes, error) {
+func (f *files) Changes(ctx context.Context, in string, _ []string, mark string) (*sources.Changes, error) {
 	at := mark
 	if at == "" {
 		at = f.Graph + drive(in) + "/root/delta?$select=" + url.QueryEscape(fields) + "&$top=500"

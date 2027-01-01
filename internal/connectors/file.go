@@ -21,6 +21,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -515,7 +516,7 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	case g.By != "" && c.Adapter == "":
 		return errors.New("by: adapter, and this connector has none")
 	case g.By != "" && !slices.Contains(byAdapter, g.Kind):
-		return fmt.Errorf("an adapter cannot give %s: programs call them without Agenity, so they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
+		return fmt.Errorf("an adapter cannot give %s: they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
 	case !slices.Contains(forms, g.Form):
 		return fmt.Errorf("the form is %q, want one of %s", g.Form, strings.Join(forms, ", "))
 	case !isID.MatchString(g.ID):
@@ -544,6 +545,13 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	}
 	if g.SignIn != nil {
 		return c.checkSignIn(g.SignIn, fields)
+	}
+	if g.Events != nil {
+		for _, kind := range g.Events.Of {
+			if told := ledger.Told(); !slices.Contains(told, kind) {
+				return fmt.Errorf("of: nothing that happens is called %q. There are %s", kind, strings.Join(told, ", "))
+			}
+		}
 	}
 	_, err := c.entry(*g, nil)
 	return err

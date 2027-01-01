@@ -486,6 +486,11 @@ func (s *Server) takeOut(w http.ResponseWriter, r *http.Request) error {
 		req.Git = nil
 	}
 	left := s.leavesGit(id, req.Git)
+	if s.rt != nil {
+		if no := s.rt.VoiceWithout(id); no != nil {
+			fmt.Fprintf(os.Stderr, "[people] one is out, and the voice that they gave cannot be taken away: %v\n", no)
+		}
+	}
 	s.afterwards(id)
 	if err == nil && left != nil {
 		fmt.Fprintf(os.Stderr, "[people] one is out, and their Git accounts are not settled: %v\n", left)

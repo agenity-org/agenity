@@ -19,6 +19,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/agenity-org/agenity/internal/steps"
 )
 
 // An adapter is a program that is started for one call and ends with it, as RFC 3875 (CGI) says it: the call is in its
@@ -56,13 +59,17 @@ type Runner interface {
 	Run(ctx context.Context, c Call) (Done, error)
 }
 
-// Misbehaved is what an adapter did that it must not, or could not do. It is a sentence for a person.
-type Misbehaved struct{ says string }
+// Misbehaved is what an adapter did that it must not, or could not do. It is a sentence for a person, and after that the last line that
+// the adapter itself has written.
+type Misbehaved struct{ says, line string }
 
-func (m *Misbehaved) Error() string { return m.says }
+func (m *Misbehaved) Error() string { return strings.TrimSpace(m.says + " " + m.line) }
+
+// Apart are the words of Agenity in it, and those of the adapter.
+func (m *Misbehaved) Apart() (ours, theirs string) { return m.says, m.line }
 
 // ForPerson is for whoever calls an adapter without knowing it, see internal/places.
-func (m *Misbehaved) ForPerson() string { return m.says }
+func (m *Misbehaved) ForPerson() string { return m.Error() }
 
 const (
 	mostAnswer = 32 << 20 // some minutes of sound
@@ -123,7 +130,7 @@ func (s *Shelf) way(it Item, g Gift, address string) (*way, error) {
 		}
 		address = at
 	} else if at, _ := fill(g.Address, it.Values); (it.Origin == Own || inBraces.MatchString(g.Address)) && HostOf(address) != HostOf(at) && !it.reaches(HostOf(address), it.Values) {
-		return nil, &Misbehaved{fmt.Sprintf("The file of the connector %s does not name %s, so Agenity does not go there with its account.", it.Name, HostOf(address))}
+		return nil, &Misbehaved{says: fmt.Sprintf("The file of the connector %s does not name %s, so Agenity does not go there with its account.", it.Name, HostOf(address))}
 	}
 	w := &way{s: s, it: it, g: g, address: address, to: At(address)}
 	if g.By == ByAdapter {
@@ -156,7 +163,7 @@ func (t through) RoundTrip(req *http.Request) (*http.Response, error) {
 	it, ok := t.s.Get(id)
 	g, is := it.gift(parts[1], parts[2])
 	if !ok || !is || parts[2] == "" || !it.Is(g) {
-		return nil, &Misbehaved{"This connector is switched off, or it is not there any more."}
+		return nil, &Misbehaved{says: "This connector is switched off, or it is not there any more."}
 	}
 	w, err := t.s.way(it, g, "")
 	if err != nil {
@@ -203,7 +210,7 @@ func (w *way) calls(req *http.Request, path string) (*http.Response, error) {
 	a, err := w.answer(req, done, env[accountVariable])
 	var no *Misbehaved
 	if errors.As(err, &no) && w.it.trial == nil && w.it.mine == nil { // whoever tries it reads it there
-		w.s.troubled(w.it.ID, no.says)
+		w.s.troubled(w.it.ID, no.Error())
 	}
 	return a, err
 }
@@ -246,12 +253,17 @@ func (w *way) variables(req *http.Request, path string, length int) map[string]s
 
 // answer reads what an adapter wrote, and names one that hangs, lies or wants more than its file says.
 func (w *way) answer(req *http.Request, d Done, account string) (*http.Response, error) {
-	no := func(says string, of ...any) (*http.Response, error) {
-		says = fmt.Sprintf("The adapter of "+w.it.Name+" "+says, of...)
-		if len(account) >= 8 { // many read this
-			says = strings.ReplaceAll(says, account, "(its account)")
+	covered := func(text string) string { // many read this
+		if len(account) >= 8 {
+			text = strings.ReplaceAll(text, account, "(its account)")
 		}
-		return nil, &Misbehaved{says}
+		if steps.Fits([]byte(account)) == nil { // it can be written in another way too
+			text = without(account, text)
+		}
+		return text
+	}
+	no := func(says string, of ...any) (*http.Response, error) {
+		return nil, &Misbehaved{says: "The adapter of " + w.it.Name + " " + covered(fmt.Sprintf(says, of...))}
 	}
 	if len(d.Refused) > 0 { // also when it has an answer: what it did there nobody knows
 		return no("wanted to reach %s, which its file does not name. Agenity did not let it.", strings.Join(d.Refused, " and "))
@@ -263,7 +275,7 @@ func (w *way) answer(req *http.Request, d Done, account string) (*http.Response,
 		return no("did not come to an end, so Agenity has stopped it.")
 	}
 	if d.Code != 0 {
-		return no("ended with an error (%d). %s", d.Code, lastLine(d.Says))
+		return nil, &Misbehaved{fmt.Sprintf("The adapter of %s ended with an error (%d).", w.it.Name, d.Code), lastLine(covered(d.Says))}
 	}
 	r := textproto.NewReader(bufio.NewReader(bytes.NewReader(d.Out)))
 	header, err := r.ReadMIMEHeader()
@@ -274,7 +286,7 @@ func (w *way) answer(req *http.Request, d Done, account string) (*http.Response,
 	if s := header.Get("Status"); s != "" {
 		number, _, _ := strings.Cut(s, " ")
 		if status, err = strconv.Atoi(number); err != nil || status < 200 || status > 599 {
-			return no("gives an answer with the status %q, which is none.", s)
+			return no("gives an answer with the status %q, which is none.", cutTo(covered(s), 80))
 		}
 	}
 	header.Del("Status")
@@ -293,12 +305,12 @@ func (w *way) answer(req *http.Request, d Done, account string) (*http.Response,
 func lastLine(says string) string {
 	says = strings.TrimSpace(says)
 	says = strings.Map(func(r rune) rune {
-		if r < ' ' {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
 			return ' '
 		}
 		return r
 	}, says[strings.LastIndexByte(says, '\n')+1:])
-	return says[:min(len(says), 300)]
+	return cutTo(says, 300)
 }
 
 // runs starts an adapter: one that came with Agenity beside it, and that of anybody else only in a container of its own.
@@ -309,11 +321,11 @@ func (s *Shelf) runs(ctx context.Context, it Item, c Call) (Done, error) {
 	if it.Origin == BuiltIn {
 		run = process{}
 	} else if run == nil {
-		return Done{}, &Misbehaved{"The adapter of " + it.Name + " cannot be started. It runs only in a container of its own, and this Agenity starts none."}
+		return Done{}, &Misbehaved{says: "The adapter of " + it.Name + " cannot be started. It runs only in a container of its own, and this Agenity starts none."}
 	}
 	d, err := run.Run(ctx, c)
 	if err != nil && ctx.Err() == nil {
-		return d, &Misbehaved{"The adapter of " + it.Name + " cannot be started. " + sentence(err.Error())}
+		return d, &Misbehaved{says: "The adapter of " + it.Name + " cannot be started. " + sentence(err.Error())}
 	}
 	return d, err
 }

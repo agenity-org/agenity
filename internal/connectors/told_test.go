@@ -163,7 +163,7 @@ gives:
   - {kind: place, id: lake-place, name: Lake place, by: adapter, account: account, trust: own, for: [agents, programs], usd_per_hour: 0.35, internet: true, levels: [encrypted-memory], image: registry.lake.example/agent, get_key: "https://keys.lake.example/place"}
   - {kind: code, id: lake-code, name: Lake, form: gitea, address: "https://git.lake.example", client_id: made-up-client}
   - {kind: sign-in, id: lake-door, name: Lake door, address: "https://door.lake.example", client_id: made-up-door, scopes: [groups], with: {prompt: consent, access_type: offline}, world: true, people: {push: true, form: scim, address: "https://people.lake.example/scim", account: account, adds: true, id: lake_id, page: "https://admin.lake.example/users", hint: Send the lake_id too.}}
-  - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.done]}
+  - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.over]}
 `
 
 func lake(text string) Files {
@@ -233,7 +233,7 @@ func TestEachChangeIsNews(t *testing.T) {
 		{"https://plan.lake.example", "https://a.b.c"}:  {"It talks with a.b.c.", "It talks with plan.lake.example."},
 		{"api.lake.example, ", ""}:                      {"", "It talks with api.lake.example."},
 		{"scope: read write", "scope: everything"}:      {"The sign-in for Lake sign-in asks for these rights: everything.", "The sign-in for Lake sign-in asks for these rights: read write."},
-		{"of: [step.done]", "of: []"}:                   {"It hears what happens here: everything.", "It hears what happens here: step.done."},
+		{"of: [step.over]", "of: []"}:                   {"It hears what happens in the projects that use it: everything.", "It hears what happens in the projects that use it: step.over."},
 		{"{in: 1,", "{in: 3,"}:                          {"Changed for Lake: models.", ""},
 		{"args: [a], env: {B: c}", "args: [b]"}:         {"Changed for Lake voice: runs.", ""},
 		{"limits\", form: kimi", "other\", form: kimi"}: {"Changed for Lake: plan.", ""},
@@ -275,7 +275,7 @@ func TestEachChangeIsNews(t *testing.T) {
 	if it, err = s.Read(lake(less), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake door works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens here: step.done.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
+	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake door works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
 		t.Errorf("less: %q %q", news, gone)
 	}
 	_, ears, _ := strings.Cut(everything, "  - {kind: events")

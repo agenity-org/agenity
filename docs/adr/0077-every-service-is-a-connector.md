@@ -82,7 +82,7 @@ environment of its own. `agenity connector try` starts the adapter of whoever wr
 
 ## Consequences
 
-- Who signs in is still set when Agenity starts. A connector for the sign-in can be read and tried, and its page comes later. The same holds for tools, documents and events: nothing uses them yet.
+- Who signs in is still set when Agenity starts. A connector for the sign-in can be read and tried, and its page comes later. Who uses tools, documents and events is in [0086](0086-what-is-connected-is-used.md).
 - A connector of agents is there for everybody in this Agenity, with its one account. An automation with a key of its own uses that one.
 - Hosts are named in full, without wildcards. A provider that gives each program a host of its own cannot be reached that way.
 - Repositories by address are public ones. A private one is uploaded as a folder.

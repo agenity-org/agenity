@@ -209,7 +209,7 @@ var told = map[string]rule{
 	"gives.signin.people.hint": says("It tells you, when you let it send its users: %s"),
 
 	"gives.events.of": {always: true, says: func(t thing) string {
-		return fmt.Sprintf("It hears what happens here: %s.", cmp.Or(t.String(), "everything"))
+		return fmt.Sprintf("It hears what happens in the projects that use it: %s.", cmp.Or(t.String(), "everything"))
 	}},
 }
 

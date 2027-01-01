@@ -76,7 +76,7 @@ type Hit struct {
 	Head  string    `json:"head,omitempty"` // the headings above it
 	Text  string    `json:"text"`
 	Parts []Part    `json:"parts,omitempty"` // the same text, with the words that were asked for marked
-	When  time.Time `json:"when"`            // its source was last changed
+	When  time.Time `json:"when,omitzero"`   // its source was last changed. Nothing when its source does not say so
 	State string    `json:"state"`           // Current, Old, Amended or Moved
 	By    *Thing    `json:"by,omitempty"`    // what holds now instead of it
 	Moved []string  `json:"moved,omitempty"` // lines that it speaks of and that are not there any more

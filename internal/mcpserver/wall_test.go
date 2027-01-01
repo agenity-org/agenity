@@ -185,6 +185,8 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 
 		"propose_automation": "of the caller's own repository",
 		"propose_connector":  "for the installation, and only a person adds it",
+		"find_tools":         "of the services that the caller's own project uses",
+		"use_tool":           "of the services that the caller's own project uses",
 	}
 	for tool := range rights {
 		if _, is := wall[tool]; is == (free[tool] != "") {

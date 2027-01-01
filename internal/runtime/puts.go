@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -20,6 +21,9 @@ import (
 // against doing it twice: it is called again only when Agenity ended before it was done. An error lets the item wait
 // again, and the person reads its sentence.
 type AfterAnswer func(ctx context.Context, i foryou.Item) error
+
+// ErrGoesOn is what such a function gives back when it has only begun: it says itself when it is done, with Followed.
+var ErrGoesOn = errors.New("it goes on")
 
 type afterAnswers struct {
 	mu  sync.Mutex
@@ -87,7 +91,20 @@ func (r *Runtime) FollowsFrom(ctx context.Context, i foryou.Item) error {
 	} else {
 		err = do(ctx, i)
 	}
-	r.forYou.Did(i.ID, err, time.Now())
-	r.wakeForPerson(i.Team)
+	if errors.Is(err, ErrGoesOn) {
+		return nil
+	}
+	r.Followed(i.ID, i.Team, err)
 	return err
+}
+
+// Comes notes for the person what came of the answer to an item of a project, and Followed that all is done that follows from it.
+func (r *Runtime) Comes(id, project, words string) {
+	r.forYou.Comes(id, words)
+	r.wakeForPerson(project)
+}
+
+func (r *Runtime) Followed(id, project string, err error) {
+	r.forYou.Did(id, err, time.Now())
+	r.wakeForPerson(project)
 }

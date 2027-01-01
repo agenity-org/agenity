@@ -1,4 +1,4 @@
-// Documents that lie at Microsoft, in the Library (docs/adr/0050): somebody connects, chooses a folder, is told how it is, and takes it
+// Documents that lie elsewhere, in the Library (docs/adr/0050, 0086): somebody connects, chooses a folder, is told how it is, and takes it
 // away again. First with a stand-in for the daemon, which can be in every state, then the program itself with a stand-in for Microsoft.
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,7 +52,7 @@ async function open(page: Page, { to = '?project=shop#/library/sources', size = 
   await page.goto(`${api.url}/app/${to}`);
   if (there) await page.reload();
   await expect(bar(page)).toBeVisible();
-  await expect(section(page).getByRole('button', { name: /^Connect/ })).toBeVisible();
+  await expect(section(page).getByRole('button', { name: /^Connect/ }).first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -61,7 +61,7 @@ test('somebody signs in at Microsoft in their own browser, comes back to the Lib
   await page.route('https://login.example.com/**', (r) => { at = r.request().url(); return r.fulfill({ contentType: 'text/html', body: 'a page of Microsoft' }); });
   await open(page);
   await expect(section(page)).toContainText('No account is connected.');
-  await press(section(page), 'Connect');
+  await press(section(page), 'Connect OneDrive or SharePoint');
   await expect(connect(page)).toContainText('reads the folders that you choose, and nothing else');
   await press(connect(page), 'Sign in at Microsoft');
   await expect(page.getByText('a page of Microsoft')).toBeVisible();
@@ -100,18 +100,18 @@ const ends: Record<string, RegExp> = {
 for (const [how, says] of Object.entries(ends)) test(`each end of a sign-in is said in words, and once: ${how}`, async ({ page }) => {
   await open(page, { to: `?project=shop&source=${how}#/library/sources` });
   await expect(section(page).getByRole('status')).toHaveText(says);
-  await expect(section(page).getByRole('heading', { name: 'OneDrive and SharePoint' })).toBeFocused();
+  await expect(section(page).getByRole('heading', { name: 'Folders elsewhere' })).toBeFocused();
   if (how === 'admin') await expect(section(page).getByRole('status')).toContainText(api.sources.registration.client); // what the administrator has to look for
   await expect(choose(page)).toHaveCount(0);
   await page.reload();
-  await expect(section(page).getByRole('button', { name: 'Connect' })).toBeVisible();
+  await expect(section(page).getByRole('button', { name: 'Connect OneDrive or SharePoint' })).toBeVisible();
   await expect(section(page).getByRole('status')).toBeEmpty();
 });
 
 test('where the browser cannot come back there is a code, and the page goes on by itself', async ({ page }) => {
   api.sources.registration.browser = false;
   await open(page);
-  await press(section(page), 'Connect');
+  await press(section(page), 'Connect OneDrive or SharePoint');
   await expect(connect(page).getByRole('button', { name: 'Sign in at Microsoft' })).toHaveCount(0);
   await connect(page).getByText('SharePoint too').click();
   await expect(connect(page)).toContainText('sites that your administrator has opened');
@@ -147,13 +147,13 @@ test('where the browser cannot come back there is a code, and the page goes on b
 test('who has set up this Agenity makes it known to Microsoft, and nobody else can', async ({ page }) => {
   Object.assign(api.sources.registration, { client: '', tenant: '', may: false });
   await open(page);
-  await press(section(page), 'Connect');
+  await press(section(page), 'Connect OneDrive or SharePoint');
   await expect(connect(page)).toContainText('The person who has set it up can enter it here, once.');
   await expect(connect(page).getByRole('textbox')).toHaveCount(0);
 
   api.sources.registration.may = true;
   await open(page);
-  await press(section(page), 'Connect');
+  await press(section(page), 'Connect OneDrive or SharePoint');
   await expect(connect(page)).toContainText('http://localhost:9090/api/v1/sources/callback');
   await expect(connect(page)).toContainText('Sites.Selected');
   await connect(page).getByText('Every site').click();
@@ -286,12 +286,53 @@ test('what is taken away is gone here, also out of what the page kept, and the p
   await expect(section(page).getByRole('status')).toContainText('the sign-in could not be destroyed. Remove the permission at Microsoft now:');
 });
 
+test('folders of a service that a connector brings are chosen with an account of this person', async ({ page }) => {
+  api.sources.connections = [ann()];
+  api.sources.services = [{ id: 'meadow', connector: 'meadow', name: 'Meadow', account: true }, { id: 'lake/files', connector: 'lake', name: 'Lake', account: false }];
+  api.sources.folders['given/'] = [{ id: '/plans/', title: 'plans', holds: -1 }, { id: '/private/', title: 'private', holds: -1 }];
+  await open(page);
+  await expect(section(page).getByRole('link', { name: 'Give your account for Lake' })).toHaveAttribute('href', /#\/connectors\/lake$/);
+  api.sources.refuses['POST /services'] = [502, { error: 'It did not work at the service where the documents lie.', state: 'account' }];
+  await press(section(page), 'Connect Meadow');
+  await expect(section(page).getByRole('alert')).toHaveText('That was not done. Meadow does not open with an account of yours. Give it under Connectors.');
+  api.sources.refuses = {};
+  await press(section(page), 'Connect Meadow');
+  await expect(choose(page).getByRole('button', { name: 'Take all of “Meadow”' })).toBeVisible();
+  await expect(choose(page).getByRole('button', { name: /plans/ })).toHaveText('plans'); // it does not say how much lies in it
+  await choose(page).getByRole('button', { name: /plans/ }).click();
+  await press(choose(page), 'Take “plans”');
+  await expect(choose(page)).toBeHidden();
+  expect(api.sources.asked.slice(-2)).toEqual([{ what: 'POST /services', body: { service: 'meadow' } }, { what: 'POST /given/places', body: { team: 'shop', drive: 'given', folder: '/plans/', title: 'plans', url: '' } }]);
+  const its = section(page).getByRole('article', { name: 'Meadow' });
+  await expect(its.getByRole('listitem')).toContainText('Is read for the first time.');
+  await expect(section(page).getByRole('button', { name: 'Connect Meadow', exact: true })).toHaveCount(0);
+
+  // How it is, in words that name this service.
+  const c = api.sources.connections[1], places = [folder({ id: 'p7', title: 'plans', url: undefined, unread: 0 })];
+  for (const [state, says] of Object.entries({ off: 'Meadow is switched off or not there any more', account: 'Meadow does not open with an account of yours', busy: 'Meadow asks to wait until 13:20.', silent: 'Meadow does not answer.', resting: 'It rests, and nothing from here is found' })) {
+    Object.assign(c, { state, until: state === 'busy' ? '2027-01-06T09:20:00Z' : undefined, places });
+    await page.reload();
+    await expect(its, state).toContainText(says);
+    await expect(its, state).not.toContainText('Microsoft');
+    await expect(its.getByRole('link'), state).toHaveCount(state === 'off' || state === 'account' ? 1 : 0);
+    if (state === 'account') await expect(its.getByRole('link', { name: 'Give your account for Meadow' })).toHaveAttribute('href', /#\/connectors\/meadow$/);
+  }
+  Object.assign(c, { state: undefined, places: [{ ...places[0], state: 'gone' }] });
+  await page.reload();
+  await expect(its).toContainText('This folder is not at Meadow any more, or you may not open it any more.');
+  await press(its, 'Disconnect Meadow');
+  await expect(its).toContainText('What was read is deleted here: 41 documents. At Meadow nothing changes, and your account for it stays under Connectors.');
+  await press(its.getByRole('group', { name: 'Disconnect Meadow' }), 'Disconnect Meadow');
+  await expect(section(page).getByRole('status')).toHaveText('Disconnected. 41 documents are deleted here.');
+  await expect(section(page).getByRole('button', { name: 'Connect Meadow', exact: true })).toBeVisible();
+});
+
 test('what holds is said before a folder is chosen: who reads it, and what an agent could do with the sign-in', async ({ page }) => {
   api.sources.contained = false;
   api.sources.connections = [ann({ places: [] })];
   await open(page);
   await expect(section(page)).toContainText('is read only by the people who may open it');
-  await press(section(page), 'Connect another account');
+  await press(section(page), 'Connect another Microsoft account');
   await expect(connect(page)).toContainText('an agent could take this sign-in');
   await page.keyboard.press('Escape');
   await press(section(page), 'Add a folder of ann@bakery.example');
@@ -299,7 +340,7 @@ test('what holds is said before a folder is chosen: who reads it, and what an ag
   await page.keyboard.press('Escape');
   api.sources.contained = true;
   await page.reload();
-  await press(section(page), 'Connect another account');
+  await press(section(page), 'Connect another Microsoft account');
   await expect(connect(page)).toContainText('You sign in at Microsoft');
   await expect(connect(page)).not.toContainText('could take this sign-in');
 });
@@ -335,7 +376,7 @@ test('what does not work says so where it was pressed', async ({ page }) => {
   await expect(choose(page).getByRole('button', { name: /Suppliers/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(section(page).getByRole('button', { name: 'Add a folder of ann@bakery.example' })).toBeFocused();
-  await press(section(page), 'Connect another account');
+  await press(section(page), 'Connect another Microsoft account');
   await press(connect(page), 'Sign in at Microsoft');
   await expect(connect(page).getByRole('alert')).toContainText('does not take this application');
   await page.keyboard.press('Escape');
@@ -352,7 +393,9 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) {
     api.sources.connections = [
       ann({ places: [folder(), folder({ id: 'p2', title: 'Rent and insurance of the shop', state: 'many', goes: 30, of: 41 })], beside: [folder({ id: 'p3', title: 'Awnings', project: 'https://git.example/ann/a-kiosk-with-a-rather-long-name-at-the-harbour', files: 2, unread: 0 })] }),
       ann({ id: 'k2', account: 'a-rather-long-name-of-somebody@another-bakery.example', state: 'signed_out', places: [folder({ id: 'p9', title: 'Contracts', files: 1204, unread: 0 })] }),
+      { id: 'k3', kind: 'connector', service: 'meadow', account: 'Meadow', state: 'account', places: [folder({ id: 'p7', title: 'plans', url: undefined, unread: 0 })] },
     ];
+    api.sources.services = [{ id: 'meadow', connector: 'meadow', name: 'Meadow', account: false }, { id: 'pond', connector: 'pond', name: 'Pond', account: true }, { id: 'lake', connector: 'lake', name: 'Lake', account: false }];
     let n = 0;
     const shot = async (name: string) => { await page.mouse.move(1, 1); await page.waitForTimeout(250); await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-${++n}-${name}.png`) }); };
     const fits = async (root: string) => {
@@ -364,6 +407,8 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) {
     await section(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await shot('connected');
     await fits('[data-testid=library-elsewhere]');
+    await section(page).getByRole('button', { name: 'Connect Pond' }).scrollIntoViewIfNeeded();
+    await shot('services');
     await press(section(page), 'Disconnect ann@bakery.example');
     await section(page).getByRole('group', { name: 'Disconnect ann@bakery.example' }).scrollIntoViewIfNeeded();
     await shot('sure');
@@ -375,7 +420,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) {
     await shot('choose');
     await fits('[data-testid=source-choose]');
     await page.keyboard.press('Escape');
-    await press(section(page), 'Connect another account');
+    await press(section(page), 'Connect another Microsoft account');
     await shot('sign-in');
     await fits('[data-testid=source-connect]');
     await press(connect(page), 'Use a code instead');
@@ -386,7 +431,7 @@ for (const look of ['light', 'dark'] as const) for (const size of WIDTHS) {
     api.sources.connections = [];
     api.sources.registration.client = '';
     await page.reload();
-    await press(section(page), 'Connect');
+    await press(section(page), 'Connect OneDrive or SharePoint');
     await expect(connect(page).getByLabel('Application (client) ID')).toBeAttached();
     await shot('register');
     await fits('[data-testid=source-connect]');
@@ -421,7 +466,7 @@ test.describe('with the real program and a stand-in of Microsoft', () => {
     await shot('nothing');
 
     // Once: as whom it comes to Microsoft. Then the sign-in there, and back.
-    await press(section(page), 'Connect');
+    await press(section(page), 'Connect OneDrive or SharePoint');
     await expect(connect(page)).toContainText(`http://localhost:${a.port}/api/v1/sources/callback`);
     await connect(page).getByLabel('Application (client) ID').fill(at.client);
     await press(connect(page), 'Save and go on');
@@ -429,7 +474,7 @@ test.describe('with the real program and a stand-in of Microsoft', () => {
     await expect(page.getByRole('heading', { name: 'This is a stand-in, and not Microsoft' })).toBeVisible(soon);
     await page.getByRole('link', { name: 'nobody' }).click();
     await expect(section(page).getByRole('status')).toContainText('you said no', soon);
-    await press(section(page), 'Connect');
+    await press(section(page), 'Connect OneDrive or SharePoint');
     await press(connect(page), 'Sign in at Microsoft');
     await page.getByRole('link', { name: 'ann' }).click();
     await expect(choose(page).getByRole('button', { name: /Suppliers/ })).toBeVisible(soon);

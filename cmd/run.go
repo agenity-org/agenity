@@ -68,6 +68,8 @@ import (
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/agenity-org/agenity/internal/sources"
+	"github.com/agenity-org/agenity/internal/telling"
+	"github.com/agenity-org/agenity/internal/toolcalls"
 	"github.com/agenity-org/agenity/internal/vault"
 	"github.com/agenity-org/agenity/web"
 )
@@ -548,7 +550,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		connectors.Here.Boxes(adapters)
 		defer adapters.Close()
 	}
-	scribe := board.NewScribe(stateDir, ledger.Open(store.Ledger()), rt.Holding)
+	teller := &telling.Teller{Store: store.Tellings(), Shelf: connectors.Here, Project: rt.ProjectAt, Uses: func(project, connector string) bool { return rt.Rules().Uses(project, connector) },
+		Home: homeOf(publicURL, runFlagListen)} // docs/adr/0086
+	defer tells(teller)()
+	scribe := board.NewScribe(stateDir, ledger.Telling(store.Ledger(), telling.Hears(connectors.Here), connectors.Here.TellsFor, teller.News), rt.Holding)
 	scribe.Limits, scribe.TakesFlow = rt.LimitAt, func(ctx context.Context, repo string, hours int) error {
 		if project := rt.ProjectAt(repo); project != "" {
 			return ruled.TakesLimits(ctx, project, map[limits.ID]int{limits.SprintHours: hours})
@@ -570,6 +575,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if withKeys != nil {
 		mcpSrv.Steps, mcpSrv.StepFile = withKeys, rounds.FileOnMain
 	}
+	calls := &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: daemonDeliverer.TellToGoOn, Off: toolsOff(authToken != "" || prof.AuthMode != "none")} // docs/adr/0086
+	mcpSrv.Calls = calls
 	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"), func(folder string) bool { return runtime.EndsWithContainer(folder, stateDir) })) // docs/adr/0042
 	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
 		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
@@ -664,6 +671,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Profile = &prof
 		rs.ReconnectAfter = reconnectAfter
 		rs.PublicURL = publicURL
+		rs.Telling = teller
 		rs.Clusters = clusters
 		forClusters = func(mux *http.ServeMux) { rs.ForClusters(mux) }
 		rs.AgentCardStore = store.AgentCards()
@@ -901,6 +909,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		go withKeys.Run(shepCtx)
 		go tellsLater(shepCtx, withKeys, stepWorld{rt: rt, tell: daemonDeliverer.TellToGoOn, steps: &withKeys, stateDir: stateDir})
 	}
+	go calls.Opens(shepCtx)
 	go rt.FollowClaudeAccounts(shepCtx)
 	go rt.FollowShifts(shepCtx)
 

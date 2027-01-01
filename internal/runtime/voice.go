@@ -36,6 +36,7 @@ type OwnVoice struct {
 	Speak   string `json:"speak,omitempty"`  // the model that reads out
 	Voice   string `json:"voice,omitempty"`  // of Speak
 	KeyID   string `json:"key_id,omitempty"` // of the stored key for this address
+	By      string `json:"by,omitempty"`     // who gave it, "" for the first person
 }
 
 // VoiceChoice is what a person chose. It lies in voice.json in the state folder.
@@ -51,6 +52,42 @@ func (c VoiceChoice) of(half string) VoicePick {
 		return c.Listen
 	}
 	return c.Speak
+}
+
+// voiceNowLocked is the choice as it counts now: the own service of somebody who has no role here any more hears nobody, as long as that lasts.
+func (r *Runtime) voiceNowLocked() *VoiceChoice {
+	c := r.voice.chosen
+	if c == nil || c.Own == nil || c.Own.By == "" {
+		return c
+	}
+	if book := r.rights.Load(); book == nil || !book.StartsNothing(c.Own.By) {
+		return c
+	}
+	return r.withoutOwn(*c)
+}
+
+// withoutOwn is a choice without its own service. What that one did, does who does it when nobody has chosen.
+func (r *Runtime) withoutOwn(c VoiceChoice) *VoiceChoice {
+	for half, pick := range map[string]*VoicePick{speech.Listens: &c.Listen, speech.Speaks: &c.Speak} {
+		if _, at, ok := pick.found(half); ok && ofPerson(at) {
+			*pick = r.pickOf(nil, half)
+		}
+	}
+	c.Own = nil
+	return &c
+}
+
+// VoiceWithout forgets the own service that somebody gave who is out now.
+func (r *Runtime) VoiceWithout(person string) error {
+	r.voice.mu.Lock()
+	c := r.voice.chosen
+	if c == nil || c.Own == nil || person == "" || c.Own.By != person {
+		r.voice.mu.Unlock()
+		return nil
+	}
+	c = r.withoutOwn(*c)
+	r.voice.mu.Unlock()
+	return r.keepsVoice(*c)
 }
 
 // VoiceAccount is the kind of the stored key for an OwnVoice.
@@ -374,7 +411,7 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 func (r *Runtime) Speech(half string) (now VoiceNow, s speech.Service, done func()) {
 	r.voice.mu.Lock()
 	defer r.voice.mu.Unlock()
-	now, s, p := r.who(r.voice.chosen, half)
+	now, s, p := r.who(r.voiceNowLocked(), half)
 	if p == nil || now.State != VoiceReady {
 		return now, s, func() {}
 	}
@@ -541,11 +578,12 @@ func offered(at register.VoicePlace) bool {
 // the services whether they are there, and starts nothing.
 func (r *Runtime) Voice() VoiceState {
 	r.voice.mu.Lock()
-	c := r.voice.chosen
+	c := r.voiceNowLocked()
 	r.voice.mu.Unlock()
 	st := VoiceState{Chosen: c != nil, Voices: []VoiceOption{}}
-	if c != nil {
-		st.Own = c.Own
+	if c != nil && c.Own != nil {
+		own := *c.Own
+		own.By, st.Own = "", &own
 	}
 	var all sync.WaitGroup
 	for _, v := range allVoices() {
@@ -884,8 +922,8 @@ func tryVoice(ctx context.Context, s speech.Service, v register.Voice) error {
 func (r *Runtime) OwnVoice() *OwnVoice {
 	r.voice.mu.Lock()
 	defer r.voice.mu.Unlock()
-	if r.voice.chosen == nil {
-		return nil
+	if c := r.voiceNowLocked(); c != nil {
+		return c.Own
 	}
-	return r.voice.chosen.Own
+	return nil
 }

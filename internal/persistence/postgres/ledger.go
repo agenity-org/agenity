@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/persistence/tellingdb"
 )
 
 // LedgerRepository implements persistence.LedgerRepository against PostgreSQL.
@@ -29,7 +30,18 @@ func (r *LedgerRepository) Append(ctx context.Context, rows []persistence.Ledger
 	}
 	defer add.Close()
 	for _, e := range rows {
-		if _, err := add.ExecContext(ctx, e.ID, e.At.UTC(), e.Learned.UTC(), e.Project, e.Ticket, e.Kind, pgJSONOrEmpty(e.Who), pgJSONOrEmpty(e.Data), e.Origin); err != nil {
+		is, err := add.ExecContext(ctx, e.ID, e.At.UTC(), e.Learned.UTC(), e.Project, e.Ticket, e.Kind, pgJSONOrEmpty(e.Who), pgJSONOrEmpty(e.Data), e.Origin)
+		if err != nil {
+			return fmt.Errorf("postgres ledger Append %q: %w", e.ID, err)
+		}
+		n, err := is.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("postgres ledger Append %q: %w", e.ID, err)
+		}
+		if n == 0 {
+			continue // it was there already, and so was who has yet to hear of it
+		}
+		if err := tellingdb.Add(ctx, tx, e.ID, e.Project, e.Tells, time.Now()); err != nil {
 			return fmt.Errorf("postgres ledger Append %q: %w", e.ID, err)
 		}
 	}

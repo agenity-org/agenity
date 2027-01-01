@@ -46,7 +46,7 @@
   const waits = $derived(has?.scans?.waiting ? (has.scans.fetches ? 2000 : 10_000) : 0);
   $effect(() => { if (!waits) return; const again = setInterval(() => { if (!document.hidden) readAgain(); }, waits); return () => clearInterval(again); });
 
-  const elsewhere = $derived(id.startsWith('document:')); // it lies at Microsoft
+  const elsewhere = $derived(id.startsWith('document:')); // at a service that somebody has connected
   const file = $derived(id.startsWith('file:') || elsewhere);
   const written = $derived(file && !elsewhere && !has?.passages && !/\.(md|markdown|mdx|txt|rst|adoc)(@|#|$)/i.test(id)); // code: each line stays a line
   const parts = $derived(has && file && !elsewhere && !has.passages ? around(has) : ['', '', '']);

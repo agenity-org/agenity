@@ -354,7 +354,7 @@ test.describe('what each of them sees', () => {
     await expect(entry(page, 'Her key')).toContainText('connected by Grace');
     for (const name of ['hers', 'Her key']) await expect(entry(page, name).locator('button, select, input'), `there is nothing to press on ${name}`).toHaveCount(0);
     await expect(entry(page, 'work')).not.toContainText('connected by');
-    await expect(entry(page, 'work').getByRole('button')).toHaveText(['Sign in again', 'Remove']);
+    await expect(entry(page, 'work').getByRole('button')).toHaveText(['Remove', 'Sign in again']);
     await expect(entry(page, 'My key').getByRole('button')).toHaveText(['Remove']);
     await expect(entry(page, 'home').getByRole('combobox')).toHaveCount(1);
     await expect(page.getByText('Ada has chosen that for everybody here')).toBeVisible(); // it is her Agenity

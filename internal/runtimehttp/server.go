@@ -271,6 +271,7 @@ type Server struct {
 	// nobody has said it. A sign-in at a Git server comes back to it.
 	PublicURL    string
 	brought      broughtFolders // of connectors, see connectors.go
+	Telling      Telling        // tells connected services what happens, see connector_used.go. nil: nobody does
 	gitSignInsMu sync.Mutex
 	gitSignIns   map[string]gitSignIn
 	makingApps   singleflight.Group

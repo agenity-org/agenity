@@ -185,6 +185,15 @@ var phrases = map[ledger.Kind]struct {
 	ledger.LimitReset:     {"has its subscription back", nil},
 }
 
+// Says is what a kind of the ledger means, without who did it, and "" for one that is no record.
+func Says(kind ledger.Kind, d ledger.Data) string {
+	of := phrases[kind]
+	if of.says != nil {
+		return of.says(d)
+	}
+	return of.words
+}
+
 func count(n int, one string) string {
 	if n == 1 {
 		return "1 " + one
@@ -223,10 +232,7 @@ func actOf(r persistence.LedgerRow, at Place, only bool) (Act, error) {
 	case by.Person:
 		a.Who = ByPerson("?")
 	}
-	of := phrases[ledger.Kind(r.Kind)]
-	if a.Does = of.words; of.says != nil {
-		a.Does = of.says(d)
-	}
+	a.Does = Says(ledger.Kind(r.Kind), d)
 	return a, nil
 }
 

@@ -335,13 +335,13 @@ func (c *Computers) Reach(s places.Status) (address, account string, err error) 
 		return "", "", nil
 	}
 	if host := HostOf(s.Address); host == "" || host != HostOf(c.address) && !c.allowed(host) {
-		return "", "", &Misbehaved{c.Name + " sends Agenity to " + cmp.Or(host, "no address") + ", which its file does not name. Agenity does not go there."}
+		return "", "", &Misbehaved{says: c.Name + " sends Agenity to " + cmp.Or(host, "no address") + ", which its file does not name. Agenity does not go there."}
 	}
 	if !s.WithAccount {
 		return s.Address, "", nil
 	}
 	if account = c.account(s.Address); account == "" {
-		return "", "", &Misbehaved{c.Name + " sends Agenity to " + OriginOf(s.Address) + " with an account, and there is none that was given for that."}
+		return "", "", &Misbehaved{says: c.Name + " sends Agenity to " + OriginOf(s.Address) + " with an account, and there is none that was given for that."}
 	}
 	return s.Address, account, nil
 }

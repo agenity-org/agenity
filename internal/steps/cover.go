@@ -38,6 +38,9 @@ const (
 	behind = 8
 )
 
+// Covered stands where a key was.
+const Covered = covered
+
 type stretches map[[stretch]byte]bool
 
 func (s stretches) takes(reduced []byte) {
