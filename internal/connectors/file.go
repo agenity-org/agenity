@@ -601,14 +601,19 @@ func address(of string) error {
 	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil {
 		return fmt.Errorf("%q is no address", of)
 	}
-	host := strings.ToLower(strings.TrimRight(u.Hostname(), "."))
-	if strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII }) {
+	if !plainHost(u.Host) {
 		return fmt.Errorf("%q: the name of a host has plain letters, such as xn--bcher-kva.example for bücher.example", of)
 	}
-	if strings.HasSuffix(host, adapterHost) { // it would go with the account of that one
+	if host := strings.ToLower(strings.TrimRight(u.Hostname(), ".")); strings.HasSuffix(host, adapterHost) { // it would go with the account of that one
 		return fmt.Errorf("%q is for the adapter of a connector, and Agenity alone calls it", of)
 	}
 	return nil
+}
+
+// plainHost says that the name of a host has only letters that mean the same everywhere. It is asked before the name is made
+// small: that turns some other letters into plain ones, and a call goes to another host then.
+func plainHost(host string) bool {
+	return !strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII })
 }
 
 // asHost is the name of a host in the one form in which it is compared, with its port when that is not 443.
@@ -618,7 +623,7 @@ func asHost(typed string) (string, error) {
 	if err != nil {
 		host, port = name, "443"
 	}
-	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || len(host) > 253 || !isHost.MatchString(host) {
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || len(host) > 253 || !plainHost(typed) || !isHost.MatchString(host) {
 		return "", fmt.Errorf("reaches: %q is no name of a host. Write it like api.example.com, without a path", typed)
 	}
 	if port == "443" {
@@ -638,7 +643,7 @@ func HostOf(of string) string {
 	}
 	host, err := asHost(u.Host)
 	if err != nil {
-		return strings.ToLower(u.Host)
+		return u.Host
 	}
 	return host
 }

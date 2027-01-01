@@ -232,7 +232,9 @@ func (r *Runtime) answersInstead() {
 	t.mu.Unlock()
 	projects, ok := t.looksAtProjects()
 	t.mu.Lock()
-	if !ok || len(t.now) > 0 || len(t.waits) == 0 || t.waits[0].On != by.Person { // for somebody else it may be another model
+	// The model can have refused while the projects were looked at. Then passesBy has chosen another one for the same words.
+	refused := !chosen && !s.model.Speaks && slices.Contains(t.instead.refuses, s.choice())
+	if !ok || refused || len(t.now) > 0 || len(t.waits) == 0 || t.waits[0].On != by.Person { // for somebody else it may be another model
 		t.mu.Unlock()
 		return
 	}

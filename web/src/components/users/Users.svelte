@@ -120,6 +120,16 @@
   {#if changes && !alone}<Button sun onclick={() => { no = null; making = true; }}>{news[tab]}</Button>{/if}
 {/snippet}
 
+{#snippet row(one)}
+  {#snippet lead()}<Face person name={one.name} size={36} />{/snippet}
+  {#snippet tail()}
+    {#if one.roles.length}<span class="tag">{t.role(one.roles[0])}</span>{#if one.roles.length > 1}<span class="soft" title={one.roles.slice(1).map(t.role).join(', ')}>{t.more(one.roles.length - 1)}</span>{/if}
+    {:else if one.hidden}<span class="soft">{t.elsewhere(one.hidden)}</span>
+    {:else if !unknown(one)}<span class="none">{t.noRole}</span>{/if}
+  {/snippet}
+  <Row title={one.me ? t.you(one.name) : one.name} more={says(one)} href={to('users', 'users', one.id)} current={one.id === id} {lead} {tail} />
+{/snippet}
+
 <Page title={t.title} tabs={Object.entries(t.tabs).map(([id, label]) => ({ id, label, href: to('users', id) }))} {tab} {actions} data-testid="users" style="--size-beside: min(34rem, 42vw)">
   {#if isPast()}<p class="soft">{t.now}</p>{/if}
   {#if tab !== 'users' || !inside}<Wrong {no} at="page" />{/if}
@@ -131,18 +141,14 @@
       <div>
       {#if inside}
         {#key inside}<InProject team={inside} />{/key}
+        {@const waiting = users.filter((one) => one.kind === 'mail' && one.given.some((is) => is.scope === 'all' || is.project === inside))}
+        {#if waiting.length}<Rows label={t.states.waits} data-testid="users-wait">{#each waiting as one (one.id)}{@render row(one)}{/each}</Rows>{/if}
         <p class="all"><Button quiet href={to('users', '', '', { project: '' })}>{t.everybody}</Button></p>
       {:else}
         {#if open.length}
           <Rows label={t.title} data-testid="users-list">
             {#each open as one (one.id)}
-              {#snippet lead()}<Face person name={one.name} size={36} />{/snippet}
-              {#snippet tail()}
-                {#if one.roles.length}<span class="tag">{t.role(one.roles[0])}</span>{#if one.roles.length > 1}<span class="soft" title={one.roles.slice(1).map(t.role).join(', ')}>{t.more(one.roles.length - 1)}</span>{/if}
-                {:else if one.hidden}<span class="soft">{t.elsewhere(one.hidden)}</span>
-                {:else if !unknown(one)}<span class="none">{t.noRole}</span>{/if}
-              {/snippet}
-              <Row title={one.me ? t.you(one.name) : one.name} more={says(one)} href={to('users', 'users', one.id)} current={one.id === id} {lead} {tail} />
+              {@render row(one)}
             {/each}
           </Rows>
         {:else}<Empty title={t.nobody}>{t.nobodyWhy}</Empty>{/if}

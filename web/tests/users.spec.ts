@@ -168,9 +168,19 @@ test('where a company signs people in, an address is prepared, and the page says
   await expect(user(page)).toContainText('All of this holds as soon as somebody signs in with this address.');
   await expect(page.getByTestId('people-link')).toHaveCount(0);
   await expect(comes(page, 'Order work')).toHaveText(/^\s*boat\s*$/);
+  // In the project they stand below those who are in, and in another project they do not.
+  await page.goto(`${api.url}/app/?project=boat#/users`);
+  await expect(page.getByTestId('users-wait').getByRole('listitem')).toHaveText([/zoe@example\.org.*Builder/]);
+  await page.goto(`${api.url}/app/?project=shop#/users`);
+  await expect(content(page).getByText('In shop')).toBeVisible();
+  await expect(page.getByTestId('users-wait')).toHaveCount(0);
+  await page.goto(`${api.url}/app/?project=boat#/users`);
+  await page.getByTestId('users-wait').getByRole('link').click();
   await user(page).getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect.poll(last).toEqual(['DELETE', '/access/mail/zoe%40example.org', {}]);
+  await expect(page.getByTestId('users-wait')).toHaveCount(0);
+  await page.goto(`${api.url}/app/?#/users`);
   await expect(rows(page)).toHaveCount(4);
   // The name and the address come from the sign-in there.
   await rows(page).filter({ hasText: 'Grace' }).getByRole('link').click();

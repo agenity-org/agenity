@@ -67,7 +67,7 @@ func (to To) origins() []string {
 // Where nothing encrypts the way there it begins with http://. It is "" for what is no address.
 func OriginOf(address string) string {
 	u, err := url.Parse(address)
-	if err != nil || u.Hostname() == "" || u.User != nil {
+	if err != nil || u.Hostname() == "" || u.User != nil || !plainHost(u.Host) {
 		return ""
 	}
 	host := strings.ToLower(u.Host)

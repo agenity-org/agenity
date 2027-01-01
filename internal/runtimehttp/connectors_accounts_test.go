@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -73,21 +74,21 @@ func TestThePageNamesTheAddressOfAPlan(t *testing.T) {
 // hearsCalls is a service that notes the account of each call and understands every one.
 func hearsCalls(t *testing.T) (at string, heard func() string) {
 	t.Helper()
-	all := make(chan string, 99)
+	var mu sync.Mutex
+	var all strings.Builder // no end: a test that changes an address to and fro makes as many calls as it can
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		all <- r.Header.Get("Authorization")
+		mu.Lock()
+		all.WriteString(r.Header.Get("Authorization") + "\n")
+		mu.Unlock()
 		_, _ = w.Write([]byte(`{"text":"yes"}`))
 	}))
 	t.Cleanup(s.Close)
 	return s.URL, func() (is string) {
-		for {
-			select {
-			case one := <-all:
-				is += one + "\n"
-			default:
-				return is
-			}
-		}
+		mu.Lock()
+		defer mu.Unlock()
+		is = all.String()
+		all.Reset()
+		return is
 	}
 }
 

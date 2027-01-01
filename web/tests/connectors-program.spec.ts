@@ -49,7 +49,7 @@ faults:
 }
 const side = (page: Page, name: string) => page.getByRole('complementary', { name }).or(page.getByRole('dialog', { name }));
 /** The person brings it on the page, and sees each thing that they shall see before they say yes. */
-async function brings(page: Page, name: string, at: string, host: string, kind: string, works: string | RegExp) {
+async function brings(page: Page, name: string, at: string, talks: string, kind: string, works: string | RegExp) {
   await page.getByRole('link', { name: 'Add a connector' }).click();
   await side(page, 'Add a connector').getByRole('link', { name: /^Your own/ }).click();
   const own = side(page, 'Your own connector');
@@ -57,7 +57,7 @@ async function brings(page: Page, name: string, at: string, host: string, kind: 
   await own.getByLabel('Folder on this computer').setInputFiles(at);
   await own.getByRole('button', { name: 'Read it' }).click();
   await expect(own.getByTestId('own-gives')).toContainText(kind);
-  await expect(own.getByTestId('own-talks')).toHaveText(host);
+  await expect(own.getByTestId('own-talks'), 'an address that nothing encrypts stands there as one').toHaveText(talks);
   await own.getByLabel('Key').fill('wrong');
   await own.getByRole('button', { name: 'Try it' }).click();
   await expect(own.getByTestId('own-gives')).toContainText(`${name} does not know this key.`, soon);
@@ -79,14 +79,14 @@ test('a provider that nobody has heard of is a file, and does its work', async (
     'GET /Users': () => ({ totalResults: 2, Resources: [{ id: '1', userName: 'anna' }, { id: '2', userName: 'ben' }] }),
   });
   // An agent at a place of others finds its Agenity over a hub. Nobody has to answer there for the order.
-  const a = await program('none', { AGENITY_HUB_URL: 'http://127.0.0.1:9' }), host = (of: { at: string }) => new URL(of.at).host;
+  const a = await program('none', { AGENITY_HUB_URL: 'http://127.0.0.1:9' });
   const ask = (path: string, init: RequestInit = {}) => fetch(`http://127.0.0.1:${a.port}/api/v1${path}`, init);
 
   await page.goto(`http://127.0.0.1:${a.port}/app/#/connectors`);
   await expect(bar(page)).toBeVisible(soon);
-  await brings(page, 'Dale', file('Dale', `{kind: voice, address: "${voice.at}/v1", listens: {model: ear}, speaks: {model: mouth, voices: [anna]}}`), host(voice), 'Voice', 'Voice works');
-  await brings(page, 'Fell', file('Fell', `{kind: place, form: places, address: "${place.at}", trust: own, for: [agents], internet: true}`), host(place), 'Places', 'Places works');
-  await brings(page, 'Gill', file('Gill', `{kind: sign-in, address: "${signIn.at}", people: {form: scim, address: "${signIn.at}"}}`), host(signIn), 'Sign-in', 'It knows 2 people.');
+  await brings(page, 'Dale', file('Dale', `{kind: voice, address: "${voice.at}/v1", listens: {model: ear}, speaks: {model: mouth, voices: [anna]}}`), voice.at, 'Voice', 'Voice works');
+  await brings(page, 'Fell', file('Fell', `{kind: place, form: places, address: "${place.at}", trust: own, for: [agents], internet: true}`), place.at, 'Places', 'Places works');
+  await brings(page, 'Gill', file('Gill', `{kind: sign-in, address: "${signIn.at}", people: {form: scim, address: "${signIn.at}"}}`), signIn.at, 'Sign-in', 'It knows 2 people.');
   await page.screenshot({ path: info.outputPath('connectors-real.png') });
 
   await test.step('the voice writes down what somebody says', async () => {
