@@ -96,7 +96,7 @@ func conflict(words string, about ...any) error {
 	return Refusal{http.StatusConflict, fmt.Sprintf(words, about...)}
 }
 
-func notIn(n int) error {
+func notHandedIn(n int) error {
 	return conflict("Ticket #%d is not handed in yet, so there is nothing to look at. Whoever works at it pushes it and hands it in: agenity.write_ticket with its number and column uat.", n)
 }
 
@@ -242,11 +242,11 @@ func mayProve(issue Issue, is ledger.Ticket, log []ledger.Event, who []ledger.By
 	case len(who) == 0:
 		return Refusal{http.StatusForbidden, fmt.Sprintf("Nobody knows who built ticket #%d, so no agent can prove it: it could be the one that built it. Give it to the one that did (agent), or ask the person to look (by: \"operator\").", n)}
 	case !l.Passed && !is.Built && !is.Handed:
-		return notIn(n)
+		return notHandedIn(n)
 	case l.Passed && !is.Built && is.Handed:
 		return conflict("The pull request of ticket #%d is still open, so what people use does not have it yet. Look at it when it is merged.", n)
 	case l.Passed && !is.Built:
-		return notIn(n)
+		return notHandedIn(n)
 	case l.Passed && issue.Proven == "":
 		return missing("Ticket #%d does not say when it is proven. That comes first: agenity.write_ticket with proven_when.", n)
 	case saysNothing(l.Seen):
@@ -511,7 +511,7 @@ func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, 
 	case !is.Built && is.Handed:
 		return issue, conflict("The pull request of ticket #%d is still open. Ask when it is merged, and what people use has it.", number)
 	case !is.Built:
-		return issue, notIn(number)
+		return issue, notHandedIn(number)
 	case !to.Person && issue.Proven == "":
 		return issue, missing("Ticket #%d does not say when it is proven. That comes first: agenity.write_ticket with proven_when.", number)
 	case !to.Person && ledger.Built(who, to):
