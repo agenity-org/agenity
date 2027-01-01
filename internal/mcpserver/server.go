@@ -76,6 +76,7 @@ type Server struct {
 
 	rt           *runtime.Runtime
 	small        smallTalk
+	looks        looks
 	deliverer    a2a.Deliverer // v0.9.2: backs the agenity.send_to_session shim onto A2A SendMessage. Removed in v1.0.
 	httpListener net.Listener
 	httpServer   *http.Server
@@ -727,6 +728,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 	}
 	if w.agent && s.rt != nil && name != "said" && name != "report" {
 		s.rt.DoesInTask(w.Caller, stepOf(name, args))
+	}
+	if says := s.looksAgain(name, args, w); says != "" {
+		resp.Result = map[string]any{"says": says}
+		return resp
 	}
 	switch name {
 	case "projects", "pass_on", "new_project", "connect":
@@ -1387,7 +1392,7 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			return resp
 		}
 		s.changed(w, "agent_started", "started %q in the team %q as %s", a.Name, callerTeam, spec.Role)
-		resp.Result = map[string]any{"ok": true, "name": a.Name, "team": callerTeam}
+		resp.Result = map[string]any{"ok": true, "name": a.Name, "team": callerTeam, "says": startsNow}
 	case "stop_session":
 		// Terminate a session.
 		var a struct {
@@ -1599,9 +1604,12 @@ func splitLines(s string) []string {
 	return out
 }
 
+// startsNow is why nobody has to look at an agent that they have started, see runtime/nobody_waits.go.
+const startsNow = "It starts, and that can take some minutes. Write to it with what it is to do, and end your turn: you hear it when it is done, and also when it does not begin."
+
 // started is what a lead reads of an agent that it has started.
 func started(info *runtime.SessionInfo) map[string]any {
-	result := map[string]any{"id": info.ID, "name": info.Name}
+	result := map[string]any{"id": info.ID, "name": info.Name, "says": startsNow}
 	if info.Far == nil {
 		return result
 	}
@@ -1609,6 +1617,6 @@ func started(info *runtime.SessionInfo) map[string]any {
 	if info.Branch != "" {
 		says += fmt.Sprintf(" It has the repository from the git server, on the branch %s: push what it needs, and it pushes there what is to stay.", info.Branch)
 	}
-	result["place"], result["says"] = info.Where, says
+	result["place"], result["says"] = info.Where, startsNow+" "+says
 	return result
 }

@@ -93,6 +93,7 @@ type desired struct {
 	shift     *shift     // it is to hand over
 	took      *took      // it goes on with the work of another one, or is about to
 	about     about      // of which ticket its conversation is, and what comes after that, see anew.go
+	promise   promise    // who hears how its work ends, see nobody_waits.go
 	before    []earlier  // whose work that was, the last one first
 	inPlaceOf []string   // the lasting IDs of those whose place it has, the last one first, see inPlaceOfLocked
 	led       string     // it was the lead, and this one is it now: it only answers that one
@@ -132,6 +133,10 @@ type desired struct {
 	askedBoard   time.Time // whether its ticket is handed in, see asksWhetherIn
 	gives, tells bool      // somebody brings it what waits for it, or the page of its new conversation
 	waitsOn      bool      // one of the former has to wait once more
+
+	wroteTo   map[string]int // so often to each other agent, since Agenity runs
+	downSince time.Time      // it was seen then that it does not run any more
+	pressed   time.Time      // Agenity itself has pressed Esc in its terminal then, and no person
 
 	// Whether the source of its model answered it since its last start, or why not; see RefusedModel.
 	answered bool
@@ -221,6 +226,7 @@ type savedSpec struct {
 	Moves         *moves          `json:"moves,omitempty"`
 	Work          *work           `json:"work,omitempty"` // nil in a row of a version that did not note it
 	About         *about          `json:"about,omitempty"`
+	Promise       promise         `json:"promise,omitzero"`
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -282,7 +288,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		TicketRepo: d.repo, Tickets: d.tickets, Method: d.method,
 		Where: d.spec.Where, Far: d.far,
 		Shift: d.shift, Took: d.took, Before: d.before, InPlaceOf: d.inPlaceOf, Led: d.led, Rests: d.rests, Owed: d.owed, Last: d.last, Chosen: d.chosen, Volume: d.volume, WorthSaid: d.worthSaid,
-		Work: new(d.work), About: new(d.about),
+		Work: new(d.work), About: new(d.about), Promise: d.promise,
 	}
 	s.Through, s.ThroughOf = d.savedThrough()
 	if d.spent != (Spent{}) {
@@ -374,7 +380,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 		s.Work = &work{}
 	}
 	d := &desired{
-		work: *s.Work, older: older, about: *s.About,
+		work: *s.Work, older: older, about: *s.About, promise: s.Promise,
 		memberships: in, plan: s.Plan, far: s.Far, leadGone: s.LeadGone, through: s.throughOf(), others: s.Others, knows: s.Knows, only: s.Only, missing: s.Missing, spent: *s.Spent, below: *s.Below, worthSaid: s.WorthSaid,
 		id: row.AgentID, conversation: row.ConversationID, start: s.Start, tookFrom: s.TookFrom, attempts: row.Attempts, stops: s.Stops, lastError: row.LastError,
 		repo: s.TicketRepo, tickets: s.Tickets, method: s.Method, wish: *s.Wish,
@@ -749,6 +755,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 			r.desired = map[string]*desired{}
 		}
 		r.desired[d.id] = d
+		r.gaveLocked(spec.startedBy, d, d.created)
 		if spec.Member {
 			m := &Membership{AgentName: spec.Name, TeamName: spec.Team, Role: MembershipRole(spec.Role), BriefOverride: spec.MemberBrief, JoinedAt: d.created}
 			r.memberships[m.key()] = m

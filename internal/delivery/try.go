@@ -666,6 +666,11 @@ func (r *Rounds) TriesOf(agent string) (all []Try) {
 	return all
 }
 
+// TriesNow is whether something that an agent tries waits or runs.
+func (r *Rounds) TriesNow(agent string) bool {
+	return slices.ContainsFunc(r.TriesOf(agent), func(t Try) bool { return t.State == Waits || t.State == Runs })
+}
+
 // Busy are the tries that wait or run now, for a person.
 type Busy struct {
 	Tries []Try `json:"tries"`

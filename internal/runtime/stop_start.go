@@ -33,6 +33,12 @@ func (r *Runtime) StopNow(by Doer, name string, anyway bool) error {
 		return fmt.Errorf("runtime.Stop: %w", err)
 	}
 	r.did(by, "agent_stopped", fmt.Sprintf("agent %q was stopped", name), map[string]any{"name": name})
+	r.mu.Lock()
+	d := r.wantedLocked(name)
+	r.mu.Unlock()
+	if d != nil {
+		r.isEnded(d, by, "has stopped it")
+	}
 	r.broadcast()
 	if notSaved != nil {
 		notSaved = fmt.Errorf("%q is stopped now, but it starts again when Agenity does, because %w. Stop it once more when Agenity can write again", name, notSaved)

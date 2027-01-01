@@ -209,7 +209,10 @@ func (r *Runtime) StepEnds(ctx context.Context, by Caller) string {
 	}
 	missing := r.endOf(ctx, d, func() bool { return true })
 	if missing != "" {
-		r.TurnBegins(by) // it goes on with that
+		r.mu.Lock()
+		d.promise.Over = time.Time{} // it goes on with that, in the same turn
+		r.turnLocked(d, true)
+		r.mu.Unlock()
 	}
 	return missing
 }

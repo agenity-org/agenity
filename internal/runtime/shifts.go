@@ -939,7 +939,7 @@ func (r *Runtime) successorLocked(d *desired, now time.Time, account string, all
 	n := &desired{
 		id: uuid.NewString(), spec: d.spec, created: d.created, named: d.named, moved: d.moved, repo: d.repo, tickets: d.tickets, icon: d.icon,
 		rounds: d.rounds, paused: d.paused, leadGone: d.leadGone, out: d.out, chosen: d.chosen, spent: d.spent, below: d.below, state: stateQueued,
-		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves, only: d.only, about: d.about,
+		volume: cmp.Or(d.volume, volumeOf(d.id)), moves: d.moves, only: d.only, about: d.about, promise: d.promise,
 		before: append([]earlier{{d.home, d.claudeHome, d.conversation, d.spec.Cwd, d.spec.folder.at, d.spec.folder.real}}, d.before...),
 		took:   &took{Name: d.spec.Name, On: nameIn(all, d.spec.ClaudeAccount), Note: d.shift.Note, At: now, Since: d.shift.Asked, Begin: d.shift.Begin},
 	}
@@ -1477,6 +1477,7 @@ func (r *Runtime) leadsNextLocked(old, n *desired) error {
 	n.spent, n.below = n.spent.plus(old.spent), old.below
 	n.tickets, n.rounds, n.leadGone, n.out, n.icon, n.paused, n.created = old.tickets, old.rounds, old.leadGone, old.out, old.icon, old.paused, old.created
 	n.method, n.asked, n.wish, n.only = old.method, old.asked, old.wish, both(old.only, n.only)
+	n.promise, old.promise = old.promise, promise{}
 	n.named, n.moved, old.named = old.named, old.moved, time.Now().UTC()
 	took := *n.took
 	took.From, took.Worked = "", true
