@@ -60,6 +60,7 @@ const (
 
 	WorkStarted    Kind = "work.started"
 	WorkHandedOver Kind = "work.handed_over" // To, ToID, ToModel, Why. A lead can have no ticket, and nobody can have had it
+	WorkAnew       Kind = "work.anew"        // Why: Next or Back, WasTalk and Talk, and what the agent has used in WasTalk; How: Stays when it went on in that one (docs/adr/0071)
 	WorkLaidDown   Kind = "work.laid_down"   // How: which label it has lost, or Back
 	WorkSubmitted  Kind = "work.submitted"   // Pull; or How: Uat or Completed, the label that it got
 	WorkBuilt      Kind = "work.built"       // Pull. It is merged
@@ -103,7 +104,7 @@ const (
 // kinds are all of them, true for those that are about one ticket.
 var kinds = map[Kind]bool{
 	TicketCreated: true, TicketSized: true, TicketVoted: true, TicketTyped: true, TicketSplit: true, TicketParked: true, TicketDropped: true, TicketReopened: true, TicketReady: true, TicketNeeds: true, TicketOwn: true, TicketWaits: true,
-	WorkStarted: true, WorkHandedOver: false, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
+	WorkStarted: true, WorkHandedOver: false, WorkAnew: true, WorkLaidDown: true, WorkSubmitted: true, WorkBuilt: true, ReviewPassed: true, ReviewReturned: true, RoundGreen: false, RoundRed: false,
 	StepAsked: false, StepAnswered: false, StepBegan: false, StepOver: false,
 	DeployDone: false, DeployFailed: false, DeployRestored: false, ProofsBegan: false, ProofAsked: true, ProofPassed: true, ProofFailed: true,
 	FlowChosen: false, SprintOpened: false, SprintPromised: false, SprintClosed: false, SprintReviewed: false, EpicDone: false,
@@ -150,6 +151,8 @@ type Data struct {
 	// Account is the subscription that gave these tokens, by the ID that it has in this Agenity: a number that Agenity has drawn, and
 	// no address and no name. What a person reads for it is looked up when they may see it (docs/adr/0066).
 	Account string `json:"account,omitempty"`
+	WasTalk string `json:"was_talk,omitempty"` // the conversation of an agent before, by its ID
+	Talk    string `json:"talk,omitempty"`     // and the one that it has now
 
 	Run       string `json:"run,omitempty"`       // the number of a run, or of one that a proof points to
 	Shown     string `json:"shown,omitempty"`     // Picture, Link or Output: what others can look at
@@ -190,6 +193,13 @@ const (
 // Asked is Why a size changes after the work has begun: what was asked for is another thing now.
 // That it was more work than somebody thought is no reason (docs/adr/0032).
 const Asked = "asked"
+
+// Why the work of an agent goes on in a new conversation: it got its next ticket, or this one came back to it (Back). And How,
+// when that could not be.
+const (
+	Next  = "next"
+	Stays = "stays"
+)
 
 // Why the work of an agent goes on with another one.
 const (
@@ -243,6 +253,8 @@ func Check(e Event) error {
 		return errors.New("how and why are one word each: what somebody wrote stays at the ticket")
 	case !anAccount.MatchString(d.Account):
 		return errors.New("a subscription is named by the ID that it has in Agenity, never by an address")
+	case !anAccount.MatchString(d.WasTalk), !anAccount.MatchString(d.Talk):
+		return errors.New("a conversation is named by its ID")
 	case e.Kind == EpicDone && (d.Nr < 1 || len(d.Tickets) == 0):
 		return errors.New("an epic that is done has a number and tickets")
 	case e.Kind == TicketCostly && (d.Nr < 1 || d.Times < 1):

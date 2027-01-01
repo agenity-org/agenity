@@ -75,3 +75,28 @@ func whereTheCodeIs(t *testing.T, store persistence.Store) {
 		t.Errorf("#9 has changed %d files, %v", changed, err)
 	}
 }
+
+// A ticket names files as somebody writes them, and those count that the project has.
+func TestTheFilesThatATextNames(t *testing.T) {
+	inBoth(t, func(t *testing.T, store persistence.Store) {
+		r := newRepo(t)
+		r.commit("feat: begin", decided)
+		k := keeper(store, map[string]*repo{shop: r})
+		who := Reader{Project: shop}
+		if got := k.FilesIn(who, "docs/how.md", 9); len(got) != 0 || len(k.Has(who, "docs/how.md")) != 0 {
+			t.Errorf("before anybody has read it: %v", got)
+		}
+		k.mustRead(t, shop)
+		const text = "Read docs/how.md and [the colours](docs/adr/0002-colours.md). `internal/order/write.go:2-3` has it, docs/how.md as well, and not internal/none.go."
+		got := k.FilesIn(who, text, 9)
+		if want := []string{"docs/how.md", "docs/adr/0002-colours.md", "internal/order/write.go"}; !slices.Equal(got, want) {
+			t.Errorf("it names %v, and not %v", got, want)
+		}
+		if got := k.FilesIn(who, text, 2); len(got) != 2 {
+			t.Errorf("at most two: %v", got)
+		}
+		if got := k.Has(who, "AGENTS.md", "docs/how.md"); !slices.Equal(got, []string{"docs/how.md"}) {
+			t.Errorf("it has %v", got)
+		}
+	})
+}

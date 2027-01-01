@@ -135,6 +135,11 @@ type Tokens struct {
 	Out    int64 `json:"out"`
 }
 
+// Plus is both together.
+func (t Tokens) Plus(more Tokens) Tokens {
+	return Tokens{Calls: t.Calls + more.Calls, In: t.In + more.In, Cached: t.Cached + more.Cached, Out: t.Out + more.Out}
+}
+
 // before is the order in which things happened. A second of a Git server can have several: a
 // ticket is there before anything happens to it, what is merged was offered and handed in before,
 // and the server counts what it writes down.
