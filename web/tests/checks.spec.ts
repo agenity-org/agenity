@@ -253,14 +253,16 @@ test('without a box it says why, and offers nothing that changes nothing', async
   await expect(settings.getByLabel('Minutes for a check')).toHaveValue('10');
 });
 
-test('under the name of Places stands what the open tab is about, and nothing is said twice', async ({ page }) => {
+test('the name of Places and its tabs share one row, and it stays where it is', async ({ page }) => {
   await opened(page, 'light');
-  const says = page.getByTestId('places').locator('header p, .name p').first(), all = [];
-  for (const [tab, line] of [['', 'Where each part of the work runs.'], ['/skills', 'What good work has is the same for every agent.'], ['/rules', 'What every agent of a project reads, whatever its role is.']]) {
+  const head = page.getByTestId('places').getByRole('heading', { level: 1 }), all = [];
+  for (const tab of ['', '/skills', '/rules', '/about']) {
     await page.goto(`${api.url}/app/#/places${tab}`);
-    await expect(says).toHaveText(line);
-    await expect(page.locator('#content').getByText(line)).toHaveCount(1);
-    all.push((await page.getByRole('navigation', { name: 'Places' }).boundingBox())!.y);
+    await expect(head).toHaveText('Places');
+    await expect(page.getByTestId('places').locator('header p')).toHaveCount(0);
+    const tabs = (await page.getByRole('navigation', { name: 'Places' }).boundingBox())!, name = (await head.boundingBox())!;
+    expect(Math.abs(tabs.y + tabs.height / 2 - name.y - name.height / 2), 'one row').toBeLessThan(3);
+    all.push(tabs.y);
   }
   expect(new Set(all).size, 'the tabs stay where they are').toBe(1);
 });

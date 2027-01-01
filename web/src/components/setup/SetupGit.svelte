@@ -171,5 +171,5 @@
 <style>
   .told:has(p:not([hidden])) { margin-block: var(--s2) var(--s4); } /* the ring of the keyboard lies around it, and not over the button below */
   .better { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-block: var(--s3); }
-  .better p { flex: 0 0 100%; }
+  .better p { flex: 1 1 20rem; } /* what it offers stands at the end of its row, where there is room */
 </style>

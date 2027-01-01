@@ -10,6 +10,7 @@
   .set :global(h2) { margin: 0 0 var(--s1); font-size: var(--title); }
   .set :global(h3) { margin-bottom: var(--s2); font-size: 1.0625rem; }
   .set :global(.lede) { max-width: 40rem; margin-bottom: var(--s4); color: var(--soft); }
+  .set :global(.lede.after) { margin: var(--s5) 0 0; }
   .set :global(.part) { max-width: 44rem; margin-bottom: var(--s6); }
   .set > :global(.field) { max-width: 40rem; margin-bottom: var(--s5); }
   .set :global(.field-label) { display: flex; gap: var(--s2); align-items: baseline; margin-bottom: var(--s2); font-weight: var(--w-strong); }

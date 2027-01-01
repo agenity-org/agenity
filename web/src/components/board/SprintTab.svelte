@@ -11,10 +11,11 @@
   import { courseOf, follow } from '../../lib/courses.svelte.js';
   import { unitOf } from '../../lib/course.js';
   import { mayIn } from '../../lib/rights.svelte.js';
+  import { offers } from '../../lib/filter.svelte.js';
+  import { here } from '../../lib/here.svelte.js';
   import { ended, unpackSprints } from '../../lib/sprints.js';
   import { openOf } from '../../lib/backlog.js';
   import { w as words } from '../../words/index.js';
-  import Choice from '../home/Choice.svelte';
   import Bars from '../state/Bars.svelte';
   import SprintChoice from '../state/SprintChoice.svelte';
   import SprintSheet from '../state/SprintSheet.svelte';
@@ -28,7 +29,9 @@
   const one = $derived(table.sprint ? unpackSprints({ all: [table.sprint] }).all[0] : null), over = $derived(ended(is));
   const title = (n) => table.cards.find((c) => c.number === n)?.title || course?.byNumber.get(n)?.title || b.ticket(n);
 
-  let every = $state(false), many = $state(false), read = $state.raw(null), chooses = $state(false);
+  const every = $derived(here.asks.columns === 'every'); // the columns have only what the sprint has, or every ticket
+  offers(() => (table.sprint_columns ? [{ id: 'columns', label: b.itsTickets, usual: 'sprint', options: Object.entries(b.inSprint).map(([id, label]) => ({ id, label })) }] : []));
+  let many = $state(false), read = $state.raw(null), chooses = $state(false);
   const bars = $derived((many ? over : over.slice(0, FEW)).map((s) => ({
     id: s.from, name: w.span(s, Date.now()), value: s.proven, says: w.brought(s, unit), more: w.result(s, unit), parts: w.kinds.map(([kind]) => [kind, s[kind]]), onclick: () => (read = s),
   })));
@@ -37,7 +40,8 @@
 <div class="all" data-testid="sprint">
   {#if one || is}
     <div class="two">
-      <Tile title={one ? b.when_('now', one.until) : w.now}>
+      {#snippet length()}{#if is && mayIn(of.project, 'work.order')}<Button onclick={() => (chooses = true)}>{is.off ? w.switchOn : w.howLong}</Button>{/if}{/snippet}
+      <Tile title={one ? b.when_('now', one.until) : w.now} act={length}>
         <div class="in">
           {#if one?.promise}
             <Of n={one.kept} all={one.promise} unit={(n) => w.promises(n, unit)} />
@@ -45,7 +49,6 @@
           {:else}<p>{one ? w.first(one, unit) : is.off ? w.off : w.none(openOf(table.backlog))}</p>{/if}
           {#if one?.added.length || one?.back.length}<p>{[w.cameIn(one, unit), w.cameBack(one, unit)].filter(Boolean).join(' ')}</p>{/if}
           {#if one}<p class="soft">{w.nothingWaits}</p>{/if}
-          {#if is && mayIn(of.project, 'work.order')}<div><Button onclick={() => (chooses = true)}>{is.off ? w.switchOn : w.howLong}</Button></div>{/if}
         </div>
       </Tile>
       {#if over.length}
@@ -56,7 +59,6 @@
       {/if}
     </div>
   {/if}
-  {#if table.sprint_columns}<Choice label={b.itsTickets} options={Object.entries(b.inSprint).map(([id, label]) => ({ id, label }))} value={every ? 'every' : 'sprint'} onpick={(id) => (every = id === 'every')} />{/if}
   <div class="columns"><Board {repo} project={name} bare inSprint={!every} onopen={(card) => onopen(card.number, card.title)} /></div>
 </div>
 

@@ -29,6 +29,7 @@
   import { EMPTY, leadOn, loadRegister } from '../../lib/register.js';
   import ProjectPicker from '../setup/ProjectPicker.svelte';
   import { ask, onSetupChanged } from '../../lib/setup.js';
+  import { here } from '../../lib/here.svelte.js';
   import { AT_ONCE, free, startLead, takes, tellLead, there, trustFolder } from '../../lib/lead.js';
   import { haltAdvice } from '../../lib/agentHalt.js';
   import { calledOf } from '../../lib/chats.svelte.js';
@@ -106,7 +107,7 @@
   const goesTo = $derived(second ? undefined : leads.find((s) => s.name === who) || leads[0]);
   const ready = $derived(!!wish.value.trim() && (!!goesTo || (runs && named)));
 
-  const mine = $derived(sessions.filter((s) => s.plan && s !== goesTo).sort((a, b) => (b.team === standing.now) - (a.team === standing.now)));
+  const mine = $derived(sessions.filter((s) => s.plan && s !== goesTo && (!here.project || s.team === here.project)).sort((a, b) => (b.team === standing.now) - (a.team === standing.now)));
 
   // The name of the new folder and of the team, out of the first words that say something.
   const EMPTY_WORDS = new Set('a an and are as at be can could do for from help i in is it me my of on our please so some that the this to us want we with would you your build create make need new'.split(' '));

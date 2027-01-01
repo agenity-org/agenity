@@ -35,18 +35,9 @@ const step = {
 
 export default {
   title: 'Team',
-  why: 'Who works for you, on what, and whether it goes on.',
-  whys: {
-    now: 'Everybody who works at this moment, whatever program they are.',
-    scheduled: 'What comes by the clock, does one thing and is gone.',
-    events: 'What comes when something happens, does one thing and is gone.',
-    kagent: 'Agents that belong to others and do something for you.',
-    finished: 'What each agent did, called and made. Tap one to read it.',
-  },
   tabs: { now: 'At work', agents: 'Agents', scheduled: 'Scheduled', events: 'Event-driven', kagent: 'kagent', finished: 'Finished' },
   shown: 'How they are shown',
   hows: { steps: 'Steps', terminals: 'Terminals', list: 'List' },
-  running: (n, all) => (n < all ? `${n} of ${all} agents run` : n === 1 ? 'One agent runs' : `All ${n} run`),
   works: (n) => (n === 1 ? '1 works at this moment' : `${n} work at this moment`),
   nobodyRuns: 'Nobody works now',
   nobodyRunsWhy: (n) => (n === 1 ? '1 agent is stopped. Start it under Agents.' : `${n} agents are stopped. Start them under Agents.`),
@@ -54,6 +45,7 @@ export default {
   heads: ['Agent', 'What it does, or when it comes', 'Runs on', 'State'],
   ordered: (by) => `Ordered by ${by || 'you'}`, orderedOn: (by, whose) => `Ordered by ${by || 'you'}, on ${whose ? `the subscription of ${whose}` : 'your subscription'}`,
   new: 'New agent',
+  newShort: 'New',
 
   // One step
   step,

@@ -2,8 +2,6 @@
 const you = (does) => does.replace(/^has /, 'have ').replace(/^goes /, 'go ').replace(/^trusts /, 'trust ');
 export default {
   title: 'Records',
-  why: 'Who did what, and when: people and agents in one log.',
-  whys: { storage: 'What is kept of all the work, where it lies, and how long.' },
   tabs: { audit: 'Audit', storage: 'Storage' },
   find: 'Find in what was done',
   who: 'Who',

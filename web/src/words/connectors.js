@@ -1,7 +1,6 @@
 // Connectors: what the agents can reach outside of Agenity, told apart by kind.
 export default {
   title: 'Connectors',
-  why: 'What your agents can reach outside of Agenity.',
   git: 'Git',
   gitWhy: 'The code and the tickets of a project lie there.',
   models: 'Models and voice',

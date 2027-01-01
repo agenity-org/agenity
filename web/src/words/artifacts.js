@@ -5,7 +5,7 @@ const some = (n, one, more, number = n) => (n === 1 ? `1 ${one}` : `${number} ${
 export default {
   title: 'Library',
   tabs: { artifacts: 'Artifacts', files: 'Files', memory: 'Memory', relations: 'Relations', sources: 'Sources', code: 'Code map' },
-  levels: 'Whose it is',
+  levels: 'Whose',
   level: { mine: 'Mine', project: 'Projects', organization: 'Organization' },
   sees: { mine: 'Only you see it.', project: 'Everybody in the project sees it, and its agents read it.', organization: 'Everybody sees it.' },
   project: 'Project',

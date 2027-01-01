@@ -2,7 +2,7 @@
 // event or from others, and the search in what the finished ones did. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, field, place, tab } from './page';
+import { bar, chooses, chosen, field, place, tab, writes } from './page';
 import { speedOf, WORK } from './speed';
 import { agent, standIn, type StandIn } from './stand-in';
 import { ago, gone, step, work } from './stand-in/history';
@@ -42,7 +42,7 @@ const content = (page: Page) => page.locator('#content');
 const tile = (page: Page, id: string) => page.locator(`[data-testid="agent-tile"][data-agent="${id}"]`);
 const one = (page: Page) => page.getByTestId('one-agent');
 const steps = (page: Page) => page.getByTestId('steps');
-const shows = (page: Page, how: string) => page.getByTestId('team-shows').getByText(how, { exact: true }).click();
+const shows = (page: Page, how: string) => page.getByTestId('team-shows').getByRole('radio', { name: how }).check();
 /** The page is as wide as the screen and not a letter wider. */
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -245,7 +245,7 @@ test('the finished ones are found by words, by kind and by time, the address car
   api.of.history.steps['p1'] = work(20);
   await open(page, '#/team');
   await tab(page, 'Finished').click();
-  const rows = page.getByTestId('finished').locator('[data-agent]'), find = content(page).getByRole('searchbox', { name: 'Find in what they did' });
+  const rows = page.getByTestId('finished').locator('[data-agent]');
   await expect(rows).toHaveCount(50);
   await expect(rows.first(), 'what came of it stands there without opening it').toContainText('The settings survive an update now.');
   await expect(rows.nth(2)).toContainText(' 1 step ·');
@@ -257,24 +257,24 @@ test('the finished ones are found by words, by kind and by time, the address car
   await expect(rows).toHaveCount(64);
   await expect(rows.first()).toContainText('kai');
   await expect(content(page).getByRole('button', { name: 'Show earlier ones' }), 'there are no more').toHaveCount(0);
-  await find.fill('survive an update');
+  await writes(page, 'survive an update');
   await expect(rows).toHaveCount(1);
   await expect(page).toHaveURL(/q=survive/);
   await rows.first().click();
   await expect(one(page)).toHaveAttribute('data-agent', 'p1');
   await expect(rows, 'the search stays while one reads').toHaveCount(1);
   await page.reload();
-  await expect(find).toHaveValue('survive an update');
+  await expect(chosen(page, 'q')).toContainText('survive an update');
   await expect(rows).toHaveCount(1);
-  await find.fill('');
-  await content(page).getByRole('combobox', { name: 'What kind' }).selectOption({ label: 'What came by itself' });
+  await writes(page, '');
+  await chooses(page, 'What kind', 'What came by itself');
   await expect(rows).toHaveText([/Morning look/]);
-  await content(page).getByRole('combobox', { name: 'What kind' }).selectOption({ label: 'All kinds' });
-  await content(page).getByRole('combobox', { name: 'Since' }).selectOption({ label: '30 days' });
+  await chooses(page, 'What kind', 'All kinds');
+  await chooses(page, 'Since', '30 days');
   await expect(rows).toHaveCount(4);
-  await content(page).getByRole('combobox', { name: 'Whose' }).selectOption({ label: 'Grace' });
+  await chooses(page, 'Whose', 'Grace');
   await expect(rows).toHaveText([/dev-4/]);
-  await find.fill('nothing like it');
+  await writes(page, 'nothing like it');
   await expect(content(page)).toContainText('Nobody fits what you look for');
 });
 

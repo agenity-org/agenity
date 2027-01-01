@@ -3,14 +3,12 @@
   import Button from '../../parts/Button.svelte';
   import Empty from '../../parts/Empty.svelte';
   import Field from '../../parts/Field.svelte';
-  import { untrack } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import more from '../../words/more.js';
 
   const w = more.rules;
 
-  let { teams = [], team = '' } = $props();
-  let name = $state(untrack(() => team));
+  let { name = '' } = $props();
   let text = $state('');
   let draft = $state('');
   let says = $state('');
@@ -18,7 +16,6 @@
   let busy = $state(false);
   const changed = $derived(draft !== text);
 
-  $effect(() => { if (!name && teams.length) name = teams[0].name; });
   $effect(() => { if (name) load(name); });
   async function load(of) {
     says = error = '';
@@ -37,12 +34,6 @@
   <Empty title={w.none}>{w.noneWhy}</Empty>
 {:else}
   <div class="rules">
-    <Field label={w.project}>
-      <select bind:value={name}>
-        {#each teams as t (t.name)}<option value={t.name}>{t.name}</option>{/each}
-        {#if !teams.some((t) => t.name === name)}<option value={name}>{name}</option>{/if}
-      </select>
-    </Field>
     <Field label={w.of(name)} trouble={error}><textarea rows="14" bind:value={draft} placeholder={w.example}></textarea></Field>
     <div class="foot">
       <Button full onclick={save} {busy} disabled={!changed}>{busy ? w.saving : w.save}</Button>

@@ -3,6 +3,7 @@
   chosen each one stands there with who is in it. The person's own name and devices stand under their picture.
 -->
 <script>
+  import Button from '../../parts/Button.svelte';
   import Page from '../../parts/Page.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
@@ -23,7 +24,7 @@
   const all = $derived(project.all.filter((name) => live.rights?.[name])), one = $derived(all.includes(here.project) ? here.project : (all.length === 1 ? all[0] : ''));
 </script>
 
-<Page title={t.title} why={t.why} tabs={TABS} tab={tab === 'roles' ? 'roles' : 'people'} data-testid="people-page">
+<Page title={t.title} tabs={TABS} tab={tab === 'roles' ? 'roles' : 'people'} data-testid="people-page">
   <Set>
     {#if tab === 'roles'}<WsRoles />
     {:else if tellsApart()}
@@ -39,15 +40,17 @@
           </Rows>
         </section>
       {/if}
-      <section aria-label={t.inAgenity}>
+      {#if several() && here.project && live.rights?.[here.project]}<p class="all"><Button quiet href={to('people', '', '', { project: '' })}>{t.everybody}</Button></p>
+      {:else}<section aria-label={t.inAgenity}>
         {#if several()}<h2>{t.inAgenity}</h2>{/if}
         <WsPeople />
-      </section>
+      </section>{/if}
     {:else}<p class="lede">{t.alone}</p>{/if}
   </Set>
 </Page>
 
 <style>
+  .all { margin-top: var(--s5); }
   section:not(:first-child), :global([data-testid='project-people']) + section { margin-top: var(--s6); }
   h2 { margin: 0 0 var(--s2); font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
 </style>

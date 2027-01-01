@@ -17,11 +17,15 @@
   const t = w.me;
 </script>
 
-<Page title={t.tabs[tab]} why={t.why[tab]} narrow data-testid="me-{tab}">
-  {#if tab === 'subscriptions'}<Subscriptions />
+<Page title={t.tabs[tab]} narrow data-testid="me-{tab}">
+  {#if tab === 'subscriptions'}<Subscriptions /><p class="soft">{t.notForSignIn}</p>
   {:else if tab === 'tell'}<Tell />
   {:else if tab === 'appearance'}<Appearance />
   {:else if tab === 'voice'}<Voice />
   {:else if tab === 'devices'}<Set><WsPhones /></Set>
   {:else}<Profile />{/if}
 </Page>
+
+<style>
+  .soft { margin-top: var(--s4); color: var(--soft); font-size: var(--small); }
+</style>

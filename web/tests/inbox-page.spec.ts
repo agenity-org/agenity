@@ -2,7 +2,7 @@
 // stand-in for the daemon.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { go, tab, withoutLine } from './page';
+import { chooses, go, tab, withoutLine } from './page';
 import { LARGE, speedOf, WORK } from './speed';
 import { agent, standIn, type StandIn } from './stand-in';
 import { thing } from './stand-in/inbox';
@@ -61,7 +61,6 @@ for (const [screen, theme] of [['phone', 'light'], ['phone', 'dark'], ['middle',
     // What holds somebody up stands first, and each group says how many there are.
     await expect(page.getByTestId('inbox').getByRole('heading', { level: 2 })).toHaveText(['Somebody waits for you2', 'Has time2', 'To read2', 'Later1']);
     await expect(rows(page)).toHaveCount(7);
-    await expect(page.getByText('What needs you, and answers to what you asked. It stays until you have dealt with it.')).toBeVisible(); // answers and news stand here too
     await expect(row(page, 'Which bank account')).toContainText('2 tickets wait');
     await expect(row(page, 'Which bank account').getByText('New to you.')).toBeAttached();
     await expect(row(page, 'Shall the logo').getByText('New to you.')).toHaveCount(0);
@@ -240,10 +239,10 @@ test('what one has asked says who has it and by when, and the answer stands belo
 test('one kind alone, one project alone, and the numbers are those of the daemon', async ({ page }) => {
   day();
   await open(page);
-  await page.getByLabel('Which kind is shown').selectOption('approval');
+  await chooses(page, 'Kind', 'Approvals');
   await expect(rows(page)).toHaveCount(1);
   await expect(page).toHaveURL(/kind=approval/);
-  await page.getByLabel('Which kind is shown').selectOption('news');
+  await chooses(page, 'Kind', 'News');
   await expect(rows(page)).toHaveText([/The epic Settings is done/]);
   await page.goto(`${api.url}/app/?project=reader#/inbox`);
   await expect(rows(page)).toHaveCount(1);

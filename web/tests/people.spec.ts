@@ -2,7 +2,7 @@
 // how somebody goes. The way in and out with the real program (program.ts), the rest with a stand-in for the daemon.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { content, go, show, signsOut, tells, theRed, tab } from './page';
+import { content, go, ofProject, show, signsOut, tab, tells, theRed } from './page';
 import { agenity, endAll, notBuilt, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent, sheet } from './start';
@@ -400,7 +400,7 @@ test.describe('what each of them sees', () => {
     await expect(inShop(page).getByRole('heading', { name: 'In shop' })).toBeVisible();
     await expect(members(page)).toHaveCount(7);
     // With no project chosen each one stands there with who is in it, and leads to them.
-    await page.getByTestId('top-projects').getByRole('link', { name: 'All', exact: true }).click();
+    await ofProject(page);
     const each = page.getByTestId('in-projects').getByRole('listitem');
     await expect(each).toHaveText([/shop.*\+3/, /boat.*G\s*A/]);
     await each.nth(1).getByRole('link').click();

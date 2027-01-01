@@ -38,7 +38,6 @@
   }
 </script>
 
-<p class="lede">{w.why}</p>
 {#if error}<p class="bad" role="alert">{error} <Button quiet onclick={load}>{more.again}</Button></p>{/if}
 {#if loading}<Waiting what={w.waits} rows={5} />{/if}
 {#each Object.entries(w.areas) as [area, title] (area)}
@@ -58,6 +57,7 @@
     {/each}
   {/if}
 {/each}
+<p class="lede after">{w.why}</p>
 
 <style>
   h3 { margin: var(--s5) 0 var(--s1); font-size: var(--small); color: var(--soft); }

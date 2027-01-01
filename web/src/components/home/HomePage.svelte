@@ -27,6 +27,7 @@
   import { SPANS, followNumbers, numbersAt } from '../../lib/numbers.svelte.js';
   import { choose, project as projects, projectName } from '../../lib/project.svelte.js';
   import { inIt, looksIn } from '../../lib/rights.svelte.js';
+  import { size } from '../../lib/size.svelte.js';
   import { long } from '../../words/state.js';
   import { w } from '../../words/index.js';
   import Strip from '../inbox/Strip.svelte';
@@ -72,7 +73,7 @@
 {#snippet ofNow(it)}{#if !isPast() || moves()}<div class="now" class:hides={isPast()} inert={isPast()}>{@render it()}</div>{/if}{/snippet}
 {#snippet strips()}<Strip {project} />{/snippet}
 {#snippet strip()}{#if !pane}{@render ofNow(strips)}{/if}{#if room}<div class:hides={!wrong}>{@render leads()}</div>{/if}{/snippet}
-{#snippet begins()}<Button sun sign="plus" onclick={onwork}>{f.newWork}</Button>{/snippet}
+{#snippet begins()}<Button sun sign="plus" label={f.newWork} onclick={onwork}>{size.tight ? f.newShort : f.newWork}</Button>{/snippet}
 {#snippet actions()}
   {#if p && inIt(one).length}<Faces people={inIt(one)} onclick={isPast() ? undefined : () => go(to('people', '', '', { project: one }))} />{/if}
   {#if shows || (!got && projects.all.length)}{@render ofNow(begins)}{/if}
@@ -89,7 +90,7 @@
 {#snippet none()}<Empty title={f.noWork} action={pane || isPast() ? undefined : begins}>{f.noWorkWhy}</Empty>{/snippet}
 
 <OneMoment>
-  <Page title={one ? projectName(one) : n.title} why={adds && !bare && !numbers.waits ? n.left(adds.left, adds.of, adds.unit) : t.why[tab]} tabs={pane ? [] : TABS} {tab} {strip} actions={pane ? undefined : actions} wide data-testid="home-page">
+  <Page title={one ? projectName(one) : n.title} says={adds && !bare && !numbers.waits ? n.left(adds.left, adds.of, adds.unit) : ''} tabs={pane ? [] : TABS} {tab} {strip} actions={pane ? undefined : actions} wide data-testid="home-page">
     {#if !seen()}<AsOf of={numbersAt(numbers.of ?? null)} at={cameAt(numbersAt(numbers.of ?? null))} />{/if}
     {#if !got}
       {#if numbers.trouble}{@render failed()}{:else}<Waiting what={n.what} rows={5} />{/if}
