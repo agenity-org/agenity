@@ -70,6 +70,10 @@ type pace struct {
 	apart time.Duration // between two of them, so that not all load their conversation together
 	team  time.Duration // the longest that a lead waits for its agents
 	again time.Duration // in this time one is told twice at most
+
+	// Who hears how the work of an agent ends, see nobody_waits.go.
+	calm time.Duration // so long after the end of its turn, and so long the news waits for more
+	late time.Duration // it has not begun by then
 }
 
 var usualPace = pace{
@@ -83,6 +87,8 @@ var usualPace = pace{
 	apart:  5 * time.Second,
 	team:   3 * time.Minute,
 	again:  10 * time.Minute,
+	calm:   3 * time.Second,
+	late:   10 * time.Minute,
 }
 
 // LoadAgents reads which agents should run. With comeBack they are queued for

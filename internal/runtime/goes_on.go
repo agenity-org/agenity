@@ -78,6 +78,7 @@ type WorkHooks struct {
 	Tell    func(name, text string) error                                        // gives an agent a message that stands in no chat
 	Once    func(name, id, text string) error                                    // the same under this ID: no conversation gets it twice
 	Page    func(ctx context.Context, name string, t Ticket, back string) string // with which an agent begins a conversation about a ticket; back is why it came back
+	Tries   func(name string) bool                                               // whether something runs that an agent tries, and hears of when it is over
 }
 
 // TicketNow is a ticket as it stands now.
@@ -178,6 +179,7 @@ func (r *Runtime) getsMessage(id, from, message string) {
 		d.far.Worked = true
 	}
 	d.gets(id, message)
+	r.wroteLocked(from, d)
 	d.work.reads(message)
 	d.work.Unread = append(d.work.Unread, message)
 	if d.far != nil {
@@ -225,6 +227,7 @@ func (r *Runtime) HasRead(by Caller, message string) {
 	if was := d.work.reads(message); was || d.work.Turn.IsZero() {
 		if d.work.Turn.IsZero() {
 			d.work.Turn = time.Now()
+			d.promise.goesOn()
 		}
 		_ = r.saveLocked(d)
 	}
@@ -269,6 +272,9 @@ func (r *Runtime) turnLocked(d *desired, runs bool) {
 	if !runs {
 		r.castsLocked(d, d.work.Turn)
 		d.about.Turns++
+		d.promise.Over = time.Now()
+	} else {
+		d.promise.goesOn()
 	}
 	d.work.Turn = time.Time{}
 	if runs {
@@ -357,6 +363,7 @@ func (r *Runtime) goesOn(ctx context.Context) {
 		}
 		now := time.Now()
 		r.isAlive(now)
+		r.tellsWhoWaits(now)
 		if d, info := r.nextToGoOn(now); d != nil {
 			r.goOn(ctx, d, info)
 		} else {

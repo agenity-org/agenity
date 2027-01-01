@@ -1199,6 +1199,7 @@ func (r *Runtime) tellVain(run *farRun, why string, until time.Time) {
 	why += fmt.Sprintf(" It goes on trying until %s UTC, and is taken away then.", until.UTC().Format("15:04"))
 	r.RecordEvent(Event{Kind: "agent_calls_in_vain", Actor: "runtime", Body: fmt.Sprintf("agent %q has not begun. %s", name, why), Meta: map[string]any{"name": name}})
 	if lead != "" {
+		r.knowsIt(run.agent, false)
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q has not begun, so do not wait for it. %s", name, why))
 	}
 }
@@ -1272,6 +1273,7 @@ func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 	if !came {
 		r.RecordEvent(Event{Kind: "agent_computer_gone", Actor: "runtime", Body: fmt.Sprintf("agent %q did not begin. %s", name, sentence(errors.New(why))), Meta: map[string]any{"name": name}})
 		if lead != "" {
+			r.knowsIt(d, true)
 			r.typeTo(lead, fmt.Sprintf("[agenity] %q did not begin, so nothing of its work is lost: %s Take it away with agenity.stop_session, and start it again when that is repaired.", name, sentence(errors.New(why))))
 		}
 		return
@@ -1289,6 +1291,7 @@ func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 	case back:
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, and Agenity tells it to go on, or tells you that it does not. So start no other one, and do not give it the same order again.", name, sentence(errors.New(why)), what))
 	default:
+		r.knowsIt(d, true)
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q does not run any more: %s %s If its work is not done, take it away with agenity.stop_session and start another one of the same name. It goes on from the branch.", name, sentence(errors.New(why)), what))
 	}
 }

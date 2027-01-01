@@ -33,6 +33,7 @@ type Pull struct {
 	Open   bool   `json:"open"`
 	Merged bool   `json:"merged"`
 	Title  string `json:"title"`
+	Clash  bool   `json:"-"` // the server says that it cannot be merged as it is: both sides have changed the same lines. A Gitea says so too while it looks
 
 	Files   string `json:"files,omitempty"` // how many it changes, "" when the server does not say it; a GitLab says "1000+"
 	Added   *int   `json:"added,omitempty"` // lines
@@ -109,11 +110,17 @@ func (b *Board) Merge(ctx context.Context, number int, commit string) error {
 		at = judge
 	}
 	err := at.pulls().merge(ctx, number, commit)
-	for n := 0; n < 15 && notYet(err); n++ {
+	for n := 0; n < 15 && notYet(err); n++ { // after that it has looked, and a Gitea says the same of a clash
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Second):
 			err = at.pulls().merge(ctx, number, commit)
+		}
+	}
+	switch status(err) {
+	case http.StatusConflict, http.StatusMethodNotAllowed, http.StatusUnprocessableEntity, http.StatusNotAcceptable:
+		if is, no := b.pulls().pull(ctx, number); no == nil && is.Clash && is.Open && is.Commit == commit {
+			return Refusal{http.StatusConflict, clash(is)}
 		}
 	}
 	switch status(err) {
@@ -124,6 +131,12 @@ func (b *Board) Merge(ctx context.Context, number int, commit string) error {
 		return Refusal{http.StatusConflict, fmt.Sprintf("%s does not merge pull request #%d now: it does not fit to the newest state of the project, or a check or a review is still missing.", b.at.name, number)}
 	}
 	return b.explainPull(err, "merge there")
+}
+
+// clash is what whoever wants to merge reads when both sides have changed the same lines.
+func clash(p Pull) string {
+	return fmt.Sprintf("Pull request #%d cannot go in as it is: it and “%s” have changed the same lines. Asking again changes nothing. Whoever built it brings the newest state in and keeps what both wanted: on the branch “%s” git fetch, git merge origin/%s, solve it, run the tests, commit and push to the same branch. Then it can be merged.",
+		p.Number, p.Into, p.Branch, p.Into)
 }
 
 // notYet says whether the server is still looking at what was pushed just now. A Gitea says so.
@@ -195,6 +208,7 @@ type hubPull struct {
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 	MergedAt  *time.Time `json:"merged_at"`
+	Mergeable *bool      `json:"mergeable"`     // null while a GitHub looks
 	Files     *int       `json:"changed_files"` // these three only where one alone is asked for
 	Added     *int       `json:"additions"`
 	Removed   *int       `json:"deletions"`
@@ -210,7 +224,8 @@ type hubPull struct {
 }
 
 func (p hubPull) pull() Pull {
-	is := Pull{Number: p.Number, URL: link(p.HTMLURL), Commit: p.Head.SHA, Into: p.Base.Ref, Branch: p.Head.Ref, Author: p.User.Login, Open: p.State == "open", Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Added: p.Added, Removed: p.Removed}
+	is := Pull{Number: p.Number, URL: link(p.HTMLURL), Commit: p.Head.SHA, Into: p.Base.Ref, Branch: p.Head.Ref, Author: p.User.Login, Open: p.State == "open", Merged: p.Merged || p.MergedAt != nil, Title: p.Title, Added: p.Added, Removed: p.Removed,
+		Clash: p.Mergeable != nil && !*p.Mergeable && !strings.HasPrefix(strings.ToLower(p.Title), "wip")}
 	if p.Files != nil {
 		is.Files = strconv.Itoa(*p.Files)
 	}
@@ -408,10 +423,11 @@ type labPull struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 	MergedAt    *time.Time `json:"merged_at"`
 	Files       string     `json:"changes_count"`
+	Clash       bool       `json:"has_conflicts"`
 }
 
 func (p labPull) pull() Pull {
-	return Pull{Number: p.IID, URL: link(p.WebURL), Commit: p.SHA, Into: p.Target, Branch: p.Branch, Author: p.Author.Username, Open: p.State == "opened", Merged: p.State == "merged", Title: p.Title, Files: p.Files}
+	return Pull{Number: p.IID, URL: link(p.WebURL), Commit: p.SHA, Into: p.Target, Branch: p.Branch, Author: p.Author.Username, Open: p.State == "opened", Merged: p.State == "merged", Title: p.Title, Files: p.Files, Clash: p.Clash}
 }
 
 func (g gitlab) offer(ctx context.Context, from Fork, branch, title, text string) (Pull, error) {
