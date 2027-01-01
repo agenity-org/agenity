@@ -117,7 +117,7 @@ const number = (page: Page, name: RegExp) => page.getByRole('spinbutton', { name
 
 test('the life of a skill: what is where, and the numbers that move it', async ({ page }) => {
   await open(page);
-  await expect(life(page)).toHaveText(/1 Tried\s*helps in\s*more of 100\s*1 In use\s*as good without it\s*4 Rests\s*no role has it\s*1 Retired/);
+  await expect(life(page)).toHaveText(/1 Tried\s*helps in\s*more of 100\s*1 In use\s*as good without it\s*4 Rests\s*no role has it\s*1 Retired/, { useInnerText: true }); // what is seen
   await expect(row(page, 'Token economy')).toContainText('Retired');
   await cell(page, 'Token economy: Product Owner').check();
   await expect(row(page, 'Token economy')).toContainText('In use, the same for every model');

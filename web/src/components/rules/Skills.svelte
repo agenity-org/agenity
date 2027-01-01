@@ -101,7 +101,7 @@
 <div>
   <div class="life" class:short={one} role="group" aria-label={s.life} data-testid="life">
     {#each lives as { state, n } (state)}
-      {#if state === 'use'}<span class="step"><span class="only">{s.states.use}: </span>{s.steps.more[0]} {@render number('more')} {s.steps.more[1]}</span>{:else if s.steps[state]}<span class="step why">{s.steps[state]}</span>{/if}
+      {#if state === 'use'}<span class="step"><span class="only">{s.states.use}:&nbsp;</span>{s.steps.more[0]} {@render number('more')} {s.steps.more[1]}</span>{:else if s.steps[state]}<span class="step why">{s.steps[state]}</span>{/if}
       <span class="chip {state}">{#if n !== null}<b>{n}</b>{' '}{/if}{s.states[state]}</span>
     {/each}
   </div>
@@ -217,7 +217,7 @@
   @media (max-width: 1199px) { .why { display: none; } }
   @media (max-width: 719px) {
     .only { display: inline; }
-    .life { flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s1); }
+    .life { flex-wrap: wrap; justify-content: space-between; gap: var(--s2) var(--s1); }
     .chip { padding-inline: var(--s2); font-size: var(--small); }
     .step { order: 1; flex: 1 0 100%; }
   }
