@@ -23,7 +23,7 @@
   import { w } from '../../words/index.js';
   import NewOwner from './NewOwner.svelte';
 
-  let { team } = $props();
+  let { team, after = null } = $props(); // after: whenever this is another one, the list is read again
   const p = w.people.inProject, id = $props.id();
   const at = $derived(`/teams/${encodeURIComponent(team)}/people`);
 
@@ -36,7 +36,7 @@
   async function load() {
     try { all = await ask(at); error = ''; } catch (e) { error = e?.message || String(e); }
   }
-  $effect(() => { load(); const again = setInterval(load, 30_000); return () => clearInterval(again); });
+  $effect(() => { void after; load(); const again = setInterval(load, 30_000); return () => clearInterval(again); });
   $effect(() => onBack(load));
 
   const decides = $derived(!!all?.can.includes('people.change'));
@@ -123,7 +123,7 @@
       {#each all.asked as one (one.mail)}
         {#snippet lead()}<Face person name={one.mail} size={36} />{/snippet}
         {#snippet back()}<Button quiet label={p.takeBackOf(one.mail)} {busy} onclick={() => takeBack(one)}>{p.takeBack}</Button>{/snippet}
-        <Row title={one.mail} more={inLine(p.rights[one.may], also(one), p.waits)} {lead} tail={decides && one.may ? back : undefined} />
+        <Row title={one.mail} more={inLine(p.rights[one.may], also(one), p.waits)} href={to('users', 'users', one.mail)} {lead} tail={decides && one.may ? back : undefined} />
       {/each}
     </Rows>
 

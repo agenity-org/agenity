@@ -168,18 +168,30 @@ test('where a company signs people in, an address is prepared, and the page says
   await expect(user(page)).toContainText('All of this holds as soon as somebody signs in with this address.');
   await expect(page.getByTestId('people-link')).toHaveCount(0);
   await expect(comes(page, 'Order work')).toHaveText(/^\s*boat\s*$/);
-  // In the project they stand below those who are in, and in another project they do not.
-  await page.goto(`${api.url}/app/?project=boat#/users`);
-  await expect(page.getByTestId('users-wait').getByRole('listitem')).toHaveText([/zoe@example\.org.*Builder/]);
+  // In the project they stand once among those who are in, and in another project they do not.
+  for (const name of ['boat', 'shop']) api.inProject[name] = { may: 'owns', can: ['people.change'], how: 'address', asked: [], others: [], looks: [], changes: [], people: [] };
+  const inProject = page.getByTestId('project-people'), there = inProject.getByRole('listitem').filter({ hasText: /@example\.org/ });
   await page.goto(`${api.url}/app/?project=shop#/users`);
-  await expect(content(page).getByText('In shop')).toBeVisible();
-  await expect(page.getByTestId('users-wait')).toHaveCount(0);
+  await expect(inProject.getByRole('heading')).toHaveText('In shop');
+  await expect(there).toHaveCount(0);
   await page.goto(`${api.url}/app/?project=boat#/users`);
-  await page.getByTestId('users-wait').getByRole('link').click();
+  await expect(there).toHaveText([/zoe@example\.org.*Builder/]);
+  await expect(content(page).getByText('zoe@example.org')).toHaveCount(1);
+  // Who is prepared while the project is chosen stands there at once.
+  await page.getByRole('button', { name: 'New user' }).click();
+  await sheet.getByLabel('E-mail').fill('paul@example.org');
+  if (await sheet.getByRole('button', { name: 'Prepare it' }).isDisabled()) await sheet.getByRole('button', { name: 'Give a role' }).click();
+  await sheet.getByRole('button', { name: 'Prepare it' }).click();
+  await expect(there).toHaveCount(2, { timeout: 4_000 });
+  await there.filter({ hasText: 'paul' }).getByRole('link').click();
+  await user(page).getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(there).toHaveCount(1, { timeout: 4_000 });
+  await there.getByRole('link').click();
   await user(page).getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect.poll(last).toEqual(['DELETE', '/access/mail/zoe%40example.org', {}]);
-  await expect(page.getByTestId('users-wait')).toHaveCount(0);
+  await expect(there).toHaveCount(0);
   await page.goto(`${api.url}/app/?#/users`);
   await expect(rows(page)).toHaveCount(4);
   // The name and the address come from the sign-in there.

@@ -319,7 +319,8 @@ export async function standIn() {
     const [, project, about] = path.match(/^\/api\/v1\/teams\/([^/]+)\/(people|open)$/) ?? [];
     if (project) {
       const all = s.inProject[project], since = new Date().toISOString();
-      if (method === 'GET') return all ? json(all) : json({ error: 'There is no project with this name here.' }, 404);
+      const prepared = s.of.users.grants.filter((g: any) => g.kind === 'mail' && (g.scope === 'all' || g.project === project));
+      if (method === 'GET') return all ? json({ ...all, asked: [...(all.asked ?? []), ...prepared.map((g: any) => ({ mail: g.who, may: g.role, since: g.since }))] }) : json({ error: 'There is no project with this name here.' }, 404);
       s.aboutPeople.push([method, project, about, method === 'DELETE' ? query.toString() : body]);
       if (s.inProjectNo) return json({ error: s.inProjectNo }, 409);
       if (about === 'open') {

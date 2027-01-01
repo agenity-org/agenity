@@ -140,9 +140,7 @@
     {:else}
       <div>
       {#if inside}
-        {#key inside}<InProject team={inside} />{/key}
-        {@const waiting = users.filter((one) => one.kind === 'mail' && one.given.some((is) => is.scope === 'all' || is.project === inside))}
-        {#if waiting.length}<Rows label={t.states.waits} data-testid="users-wait">{#each waiting as one (one.id)}{@render row(one)}{/each}</Rows>{/if}
+        {#key inside}<InProject team={inside} after={all} />{/key}
         <p class="all"><Button quiet href={to('users', '', '', { project: '' })}>{t.everybody}</Button></p>
       {:else}
         {#if open.length}
