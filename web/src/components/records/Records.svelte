@@ -75,7 +75,7 @@
 
 {#snippet actions()}{#if tab === 'audit' && all?.length}<Button busy={takes} onclick={out}>{t.out}</Button>{/if}{/snippet}
 
-<Page title={t.title} why={t.whys[tab] ?? t.why} tabs={Object.entries(t.tabs).map(([id, label]) => ({ id, label, href: to('records', id) }))} {tab} {actions} data-testid="records">
+<Page title={t.title} tabs={Object.entries(t.tabs).map(([id, label]) => ({ id, label, href: to('records', id) }))} {tab} {actions} data-testid="records">
   {#if tab === 'storage'}<Storage />
   {:else}
     {#if wrong}<p class="trouble" role="alert">{wrong}</p>{/if}

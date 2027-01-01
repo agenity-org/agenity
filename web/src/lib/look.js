@@ -139,7 +139,8 @@ export const LETTERS = {
 export const SPACE = { 1: 4, 2: 8, 3: 12, 4: 18, 5: 28, 6: 40, 7: 56, 8: 76 };
 // How round a corner is: of what one taps, of what holds something, and of what is a pill or a circle.
 export const ROUND = { 'round-s': 8, round: 12, 'round-full': 999 };
-export const SIZE = { tap: 44, stroke: 2, ring: 3, side: 18, sideWide: 28, rail: 236, talk: 372, sheet: 640, page: 1180, own: 860, beside: 460 };
+// A finger needs 44 pixels; in the row at the head of a page, where the hand holds a mouse, 34 are enough (docs/adr/0074).
+export const SIZE = { tap: 44, mouse: 34, stroke: 2, ring: 3, side: 18, sideWide: 28, rail: 236, talk: 372, sheet: 640, page: 1180, own: 860, beside: 460 };
 // From these widths on there are two columns, the names at the left, and the conversation beside everything.
 export const WIDE = { two: 760, rail: 960, beside: 1100, talk: 1240 };
 export const MOTION = { quick: 120, slow: 220, ease: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };

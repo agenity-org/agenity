@@ -4,7 +4,6 @@ const things = (n) => (n === 1 ? '1 ticket' : `${n} tickets`);
 export default {
   title: 'Inbox',
   tabs: { open: 'For me', asked: 'I asked', done: 'Done' },
-  whyOf: { open: 'What needs you, and answers to what you asked. It stays until you have dealt with it.', asked: 'What you have asked, who works on it, and the answer below your question.', done: 'What is answered, read or over.' },
   what: 'your Inbox',
   thing: 'this',
 

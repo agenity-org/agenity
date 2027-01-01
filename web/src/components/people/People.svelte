@@ -23,7 +23,7 @@
   const all = $derived(project.all.filter((name) => live.rights?.[name])), one = $derived(all.includes(here.project) ? here.project : (all.length === 1 ? all[0] : ''));
 </script>
 
-<Page title={t.title} why={t.why} tabs={TABS} tab={tab === 'roles' ? 'roles' : 'people'} data-testid="people-page">
+<Page title={t.title} tabs={TABS} tab={tab === 'roles' ? 'roles' : 'people'} data-testid="people-page">
   <Set>
     {#if tab === 'roles'}<WsRoles />
     {:else if tellsApart()}

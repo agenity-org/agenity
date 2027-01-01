@@ -31,7 +31,7 @@
   /** An address says whose it is only where that is not what everybody expects. */
   const at = (l, p) => to('library', p, '', { of: l === usual(p) ? '' : l });
   const parts = $derived(PARTS[level].map((p) => ({ id: p, label: t.tabs[p], href: at(level, p) })));
-  const levels = $derived(Object.keys(LEVELS).map((l) => ({ id: l, label: t.level[l], href: at(l, PARTS[l].includes(is) ? is : 'artifacts') })));
+  const levels = $derived(Object.keys(LEVELS).map((l) => ({ id: l, label: t.level[l], title: t.sees[l], href: at(l, PARTS[l].includes(is) ? is : 'artifacts') })));
   const own = $derived(here.place === 'own' ? here.what : '');
   const ofOne = $derived(level === 'project' && is !== 'artifacts'); // it is about one repository, also when all projects are chosen
 </script>
@@ -44,7 +44,7 @@
 {#if is === 'artifacts' && id}
   {#key id}<Artifact {id} back={at(level, 'artifacts')} {onopen} />{/key}
 {:else}
-  <Page title={t.title} why={level === 'mine' && is === 'memory' ? w.mine.why : t.sees[level]} tabs={parts} tab={is} {actions} data-testid="library-page">
+  <Page title={t.title} tabs={parts} tab={is} {actions} data-testid="library-page">
     {#if is === 'artifacts'}
       {#key level}<Artifacts {level} {project} />{/key}
     {:else if level === 'mine'}

@@ -31,7 +31,7 @@
 <style>
   .button {
     position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); max-width: 100%; min-width: var(--size-tap); min-height: var(--size-tap);
-    padding: var(--s2) 16px; border: 1px solid var(--edge); border-radius: var(--round-s); background: none; color: var(--ink); font-weight: var(--w-strong); line-height: 1.2; text-align: start; text-decoration: none;
+    padding: 6px 16px; border: 1px solid var(--edge); border-radius: var(--round-s); background: none; color: var(--ink); font-weight: var(--w-strong); line-height: 1.2; text-align: start; text-decoration: none;
     overflow-wrap: anywhere; cursor: pointer; transition: background var(--quick), color var(--quick);
   }
   @media (hover: hover) { .button:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); } }

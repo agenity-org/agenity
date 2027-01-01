@@ -179,7 +179,6 @@ export default {
   numbers,
   page: {
     tabs: { progress: 'Progress', quality: 'Quality', cost: 'Speed and cost' },
-    why: { progress: 'How far the work is, and when it is done.', quality: 'What was proven, and what the checks say.', cost: 'How long things take, and what they use.' },
   },
   project: 'Project',
   all: 'All projects',

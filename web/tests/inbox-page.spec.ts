@@ -61,7 +61,6 @@ for (const [screen, theme] of [['phone', 'light'], ['phone', 'dark'], ['middle',
     // What holds somebody up stands first, and each group says how many there are.
     await expect(page.getByTestId('inbox').getByRole('heading', { level: 2 })).toHaveText(['Somebody waits for you2', 'Has time2', 'To read2', 'Later1']);
     await expect(rows(page)).toHaveCount(7);
-    await expect(page.getByText('What needs you, and answers to what you asked. It stays until you have dealt with it.')).toBeVisible(); // answers and news stand here too
     await expect(row(page, 'Which bank account')).toContainText('2 tickets wait');
     await expect(row(page, 'Which bank account').getByText('New to you.')).toBeAttached();
     await expect(row(page, 'Shall the logo').getByText('New to you.')).toHaveCount(0);

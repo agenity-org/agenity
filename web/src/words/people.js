@@ -36,7 +36,6 @@ export default {
   title: 'People',
   page: {
     title: 'People',
-    why: 'Who may do what: in a project, in this Agenity, and which work its agents can take on.',
     inProjects: 'In the projects', inAgenity: 'In this Agenity',
     tabs: { people: 'People', roles: 'Roles of agents' },
     alone: 'Agenity asks nobody here who they are: whoever opens this page is you. With people who sign in as themselves, all of them stand here.',

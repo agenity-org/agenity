@@ -35,14 +35,6 @@ const step = {
 
 export default {
   title: 'Team',
-  why: 'Who works for you, on what, and whether it goes on.',
-  whys: {
-    now: 'Everybody who works at this moment, whatever program they are.',
-    scheduled: 'What comes by the clock, does one thing and is gone.',
-    events: 'What comes when something happens, does one thing and is gone.',
-    kagent: 'Agents that belong to others and do something for you.',
-    finished: 'What each agent did, called and made. Tap one to read it.',
-  },
   tabs: { now: 'At work', agents: 'Agents', scheduled: 'Scheduled', events: 'Event-driven', kagent: 'kagent', finished: 'Finished' },
   shown: 'How they are shown',
   hows: { steps: 'Steps', terminals: 'Terminals', list: 'List' },

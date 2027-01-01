@@ -17,7 +17,7 @@
   const t = w.me;
 </script>
 
-<Page title={t.tabs[tab]} why={t.why[tab]} narrow data-testid="me-{tab}">
+<Page title={t.tabs[tab]} narrow data-testid="me-{tab}">
   {#if tab === 'subscriptions'}<Subscriptions />
   {:else if tab === 'tell'}<Tell />
   {:else if tab === 'appearance'}<Appearance />

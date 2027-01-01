@@ -60,7 +60,7 @@
   {/if}
 {/snippet}
 
-<Page title={t.title} why={t.whys[tab] ?? t.why} tabs={tabsOf(count)} {tab} {actions} {strip} data-testid="team">
+<Page title={t.title} tabs={tabsOf(count)} {tab} {actions} {strip} data-testid="team">
   {#if tab === 'agents'}<Agents {project} {onwork} />
   {:else if comes}<Automations {tab} {id} />
   {:else if tab === 'finished'}<Finished {project} {id} />

@@ -264,7 +264,8 @@ for (const [width, height] of [[390, 780], [720, 1000], [1440, 900]]) for (const
       if (document.scrollingElement!.scrollWidth > innerWidth) no.push('the page is wider than the screen');
       for (const e of document.querySelectorAll('.frame :is(button, select, a[href])')) if (seen(e) && !e.closest('p, .skip, .home, [data-testid=board], .prose')) {
         const r = e.getBoundingClientRect();
-        if (r.height < 43.5 || r.width < 43.5) no.push(`${called(e)} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
+        const need = innerWidth < 720 ? 43.5 : e.closest('.page header .tabs') ? 27.5 : e.closest('.top, .page header') ? 33.5 : 43.5; // a mouse finds what is smaller in the bar and at the head of a page
+        if (r.height < need || r.width < need) no.push(`${called(e)} is ${Math.round(r.width)} by ${Math.round(r.height)}`);
       }
       for (const e of document.querySelectorAll('.top *, #content h1, #content h1 + *')) if (seen(e) && e.getBoundingClientRect().right > innerWidth + 1) no.push(`${called(e)} stands outside`);
       const ids = [...document.querySelectorAll('[id]')].map((e) => e.id), twice = ids.filter((id, i) => ids.indexOf(id) !== i);

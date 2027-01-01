@@ -17,7 +17,6 @@
   let { tab = 'all', project = '', id = '' } = $props();
   const t = w.places, TABS = ['all', 'agents', 'skills', 'rules', 'about'].map((id) => ({ id, label: t.tabs[id], href: to('places', id) }));
   const team = $derived(project || (live.sessions.find((s) => s.name === lastAgent())?.team ?? ''));
-  const whys = { agents: w.more.runtime.why, skills: w.more.skills.why, rules: w.more.rules.why, about: w.more.about.why }; // each tab says what it is about
   let parts = $state({});
   // What a link leads to comes into sight, also when what stands above it is still on its way and pushes it down.
   $effect(() => {
@@ -31,7 +30,7 @@
   });
 </script>
 
-<Page title={t.title} why={whys[tab] ?? t.why} tabs={TABS} {tab} data-testid="places">
+<Page title={t.title} tabs={TABS} {tab} data-testid="places">
   {#if tab === 'agents'}<Agents />
   {:else if tab === 'skills'}<Set><WsSkills /></Set>
   {:else if tab === 'rules'}<Set><WsTeamText teams={live.teams} {team} /></Set>

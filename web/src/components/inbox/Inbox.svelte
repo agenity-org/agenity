@@ -86,7 +86,7 @@
   <Button quiet sign="question" onclick={() => { how = !how; }} aria-expanded={how}>{how ? t.how.close : t.how.ask}</Button>
 {/snippet}
 
-<Page title={how ? t.how.ask : t.title} why={how ? '' : t.whyOf[tab]} tabs={how ? [] : tabs} {tab} {actions} data-testid="inbox">
+<Page title={how ? t.how.ask : t.title} tabs={how ? [] : tabs} {tab} {actions} data-testid="inbox">
   {#if how}<How />
   {:else}
   <div class="list">
