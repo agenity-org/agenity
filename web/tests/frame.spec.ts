@@ -2,7 +2,7 @@
 // menu, the top and the field are in menu.spec.ts. The answers of the daemon are made up.
 import { expect, test, type Page } from '@playwright/test';
 import { paleTexts, rgb } from './contrast';
-import { arrange, arrangement, arrangements, at, bar, beside, chosen, go, inPane, newWork, ofProject, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk, writes } from './page';
+import { agentsList, arrange, arrangement, arrangements, at, bar, beside, chosen, go, inPane, newWork, ofProject, own, ownPages, place, restsAt, show, tab, tells, theRed, unfolds, withTalk, writes } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { long } from './courses';
 import { WORK, middle, speedOf } from './speed';
@@ -78,7 +78,7 @@ test('beside a project stands the conversation with its own lead, and the head s
   // With Agenity itself one speaks about all of them, so it stays.
   await talk.getByRole('button', { name: /^All conversations/ }).click();
   await page.getByTestId('chat-row').first().click();
-  await expect(page.getByTestId('conversation').getByRole('heading', { level: 2 }), 'in the Chat, where all of them are').toHaveText('Agenity');
+  await expect(page.getByTestId('conversation').getByRole('heading', { level: 2 }), 'on the page Agents, where all of them are').toHaveText('Agenity');
   await place(page, 'Home').click();
   await expect(head).toHaveText('Agenity');
   await other('blog');
@@ -94,7 +94,7 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`who hears "that" 
   await withTalk(page);
   const box = page.getByTestId('chat-box'), wide = width > 1240;
   const says = async (words: string) => {
-    if (!wide) { await go(page, 'Chat'); if (!(await box.count())) await page.getByTestId('chat-row').filter({ hasText: 'Agenity' }).first().click(); }
+    if (!wide) { await go(page, 'Agents'); if (!(await page.getByRole('button', { name: /^Agenity\. / }).count())) await (await agentsList(page)).locator('[data-agent="Agenity"]').click(); }
     await box.fill(words);
     await box.press('Enter');
     await expect.poll(() => api.sent.at(-1)?.body).toBe(words);
@@ -106,7 +106,7 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`who hears "that" 
   if (wide && await page.getByTestId('conversation').getByRole('heading', { level: 2 }).innerText() !== 'Agenity') { await page.getByRole('button', { name: /^All conversations/ }).click(); await page.getByTestId('chat-row').filter({ hasText: 'Agenity' }).first().click(); }
   expect(await says('Stop that, please')).toEqual({ place: 'board', project: 'band', ...there });
   await page.goto(`${api.url}/app/?project=shop#/agent/ben`);
-  await expect(page.locator('[data-place="agent"]')).toBeVisible();
+  await expect(page.locator('[data-place="agents"] .term-pane')).toBeVisible();
   if (wide) expect((await says('And him')).agent, 'it is his page').toBe('ben');
   await page.goto(`${api.url}/app/?project=shop&at=2026-01-01T09:00:00Z#/home/quality`);
   await expect(page.locator('[data-place="home"]')).toBeVisible();
@@ -122,14 +122,14 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that onl
   api.itself = { state: 'idle' };
   await page.setViewportSize({ width, height });
   await open(page, { to: '#/library' });
-  const calls = place(page, 'Team').getByRole('img', { name: 'An agent needs you' }), all = page.locator('[data-testid="agent"], [data-testid="agent-tile"]'), red = all.locator('.needs');
-  await expect(place(page, 'Team')).toBeVisible();
+  const calls = place(page, 'Agents').getByRole('img', { name: 'An agent needs you' }), all = page.locator('[data-testid="agent"], [data-testid="agent-tile"]'), red = all.locator('.needs');
+  await expect(place(page, 'Agents')).toBeVisible();
   await expect(calls, 'one waits for its limit and one has a lead that was told: the person can do nothing').toHaveCount(0);
-  await go(page, 'Team'); await tab(page, 'Agents').click();
+  await show(page, 'All agents');
   await expect(page.getByTestId('agent')).toHaveCount(4);
-  await expect(red, 'and Team says it the same way').toHaveCount(0);
-  await expect(page.locator('.agents section h2').first()).toHaveText('shop'); // who has no project stands after the projects
-  await expect(page.locator('.agents section h2').last()).toHaveText('Without a project');
+  await expect(red, 'and the list says it the same way').toHaveCount(0);
+  await expect(content(page).locator('section h2').first()).toHaveText('shop'); // who has no project stands after the projects
+  await expect(content(page).locator('section h2').last()).toHaveText('Without a project');
   api.sessions[2].halt = { kind: 'sign_in' };
   api.news();
   await expect(red).toHaveText(/sign-in/i);
@@ -142,7 +142,7 @@ for (const [width, height] of [[390, 844], [1360, 860]]) test(`an agent that onl
   (api.sessions[2] as any).chat = { needs: undefined }; // it is the subscription of somebody else, who alone can sign in to it
   api.news();
   await expect(calls, 'this person cannot do it').toHaveCount(0);
-  await expect(all.filter({ hasText: /sign-in/i }), 'Team says it all the same').toHaveCount(1);
+  await expect(all.filter({ hasText: /sign-in/i }), 'its tile says it all the same').toHaveCount(1);
   await expect(red).toHaveCount(0);
   Object.assign(api.sessions[2], { chat: {}, halt: { kind: 'plan' } });
   api.news();
@@ -263,26 +263,22 @@ test('on a phone each of the pages is one tap away from anywhere, and shows what
     ['Home', async () => { await expect(page.getByTestId('numbers')).toBeInViewport(); await expect(page.getByTestId('waits-for-you').getByRole('link').first()).toBeInViewport(); }],
     ['Inbox', () => expect(page.getByTestId('in-row').first()).toBeInViewport()], // how far it is, and what waits for the person
     ['Board', () => expect(page.getByText('The first issue')).toBeInViewport()],
-    ['Chat', () => expect(page.getByTestId('chat-box')).toBeInViewport()],
-    ['Team', () => expect(page.getByTestId('agent-tile').first()).toBeInViewport()], // who works, on what, and whether it goes on
-    ['More', () => expect(page.getByTestId('more').getByRole('link', { name: /^Library/ })).toBeInViewport()],
+    ['Agents', () => expect(page.getByTestId('chat-box')).toBeInViewport()],
+    ['Library', () => expect(content(page).getByRole('heading', { level: 1, name: 'Library' })).toBeInViewport()],
+    ['More', () => expect(page.getByTestId('more').getByRole('link', { name: /^People/ })).toBeInViewport()],
   ];
   for (const from of ['#/', '#/home/quality', '#/inbox', '#/board', '#/chat/ann', '#/team', '#/agent/ben/files', '#/watch/terminal', '#/library', '#/people/roles', '#/me/voice', '#/projects', '#/room']) {
     for (const [name, shows] of says) {
       await page.evaluate((h) => { location.hash = h; }, from);
       await expect(bar(page)).toBeVisible();
-      const inside = from !== '#/' && !!(await place(page, name).getAttribute('aria-current')); // one is there already: then to its beginning
       await place(page, name).click();
-      if (inside && name === 'Chat') await expect(page.getByTestId('chat-row')).toHaveCount(3);
-      else if (inside && name === 'Team') await expect(page.getByTestId('agent-tile')).toHaveCount(2);
-      else await shows();
-      if (name === 'Team' && from === '#/') for (const one of ['ben', 'ann']) { // the terminal of each stands beside its steps, and from there that of the other is one tap away
-        await place(page, 'Team').click();
-        await page.getByTestId('agent-tile').filter({ hasText: one }).getByRole('link', { name: one }).click();
-        await page.getByTestId('one-agent').getByRole('link', { name: 'Terminal' }).click();
+      await shows();
+      if (name === 'Agents' && from === '#/') for (const one of ['ben', 'ann']) { // the terminal of each is a tile, and from there that of the other stands in the list
+        await tab(page, 'Terminal').click();
+        await page.locator(`[data-testid="agent-tile"][data-agent="${one}"]`).getByRole('link').click();
         await expect(page.locator(`.term-pane[data-agent="${one}"]`)).toBeInViewport();
         const other = one === 'ben' ? 'ann' : 'ben';
-        await page.getByTestId('agents-strip').getByRole('link', { name: other }).click();
+        await (await agentsList(page)).locator(`[data-agent="${other}"]`).click();
         await expect(page.locator(`.term-pane[data-agent="${other}"]`)).toBeInViewport();
       }
     }
@@ -296,7 +292,7 @@ test('500 tickets, 20 agents and their talk on a phone: each place stands with t
   api.board = { server: 'GitHub', cards: Array.from({ length: 500 }, (_, i) => ticket(i + 1, `Piece ${i + 1} of what the bakery wants to have`, ['wishes', 'ready', 'work', 'built', 'proven'][i % 5], { points: [1, 2, 3, 5, 8][i % 5] })) } as any;
   api.course = { shop: long(50_000, 500, now) } as any;
   api.messages = Array.from({ length: 2000 }, (_, i) => ({ id: `m${i}`, author: i % 2 ? names[i % 20] : 'operator', body: `Piece ${i} is **done**, see #${1 + (i % 500)}, and a longer line about what comes after it.`, created_at: new Date(now - (2000 - i) * 60_000).toISOString(), delivered: i % 2 ? undefined : [names[(i + 1) % 20]] })) as any;
-  const SHOWS: Record<string, string> = { Board: '[data-testid=ticket-row]', Chat: '[data-testid=chat-row]', Team: '[data-testid=agent-tile]', More: '[data-testid=more]', Home: '[data-testid=numbers]' };
+  const SHOWS: Record<string, string> = { Board: '[data-testid=ticket-row]', Agents: '[data-testid=chat-box]', More: '[data-testid=more]', Home: '[data-testid=numbers]' };
   const first: Record<string, number[]> = {}, then: Record<string, number[]> = {}, cards: number[] = [], ones: number[] = [];
   for (let phone = 0; phone < 3; phone++) { // each one comes to every place the first time once
     const context = await browser.newContext({ hasTouch: true, isMobile: true, deviceScaleFactor: 3, viewport: { width: 390, height: 844 } }), page = await context.newPage(), speed = await speedOf(page);
@@ -304,7 +300,7 @@ test('500 tickets, 20 agents and their talk on a phone: each place stands with t
     await page.goto(`${api.url}/app/?project=shop`);
     await expect(page.getByTestId('numbers')).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(3000); // the pieces of the other places are fetched while the page rests
-    for (let round = 0; round < 3; round++) for (const name of ['Board', 'Chat', 'Team', 'More', 'Home']) {
+    for (let round = 0; round < 3; round++) for (const name of ['Board', 'Agents', 'More', 'Home']) {
       const { is, pieces, one } = await speed.weighs(() => speed.tap(name, SHOWS[name]));
       expect(is.stands, `${name} stands`).toBe(true);
       if (name === 'Board') cards.push(is.count);
@@ -318,7 +314,7 @@ test('500 tickets, 20 agents and their talk on a phone: each place stands with t
   console.log(`MEASURED ${JSON.stringify({ places: took, all: { first, then, cards, ones } })}`);
   await info.attach('measured', { body: JSON.stringify(took) });
   // By place: the first time, and later, which says more. Measured were at most 0.74, 0.66, 0.62, 0.31 and 0.81 later; with each place there twice at least 0.97, 0.97, 0.81, 0.35 and 1.05.
-  const MOST: Record<string, [number, number]> = { Board: [1.7, 0.85], Chat: [1.3, 0.82], Team: [1.1, 0.72], More: [0.55, 0.33], Home: [0.9, 0.92] };
+  const MOST: Record<string, [number, number]> = { Board: [1.7, 0.85], Agents: [1.3, 0.82], More: [0.55, 0.33], Home: [0.9, 0.92] };
   for (const [name, [first, then]] of Object.entries(MOST)) { expect.soft(took[name].first, `${name}, the first time`).toBeLessThan(first * WORK); expect.soft(took[name].then, `${name}, later`).toBeLessThan(then * WORK); }
   expect(Math.max(...cards), 'cards that are laid out when the board stands').toBeLessThan(40);
 });
@@ -391,9 +387,9 @@ test('a phone opens where the person was, and with Agenity itself when it is alo
   // A wide page does the same, and stays there.
   await page.setViewportSize({ width: 1400, height: 900 });
   await again('');
-  await expect(lit(page)).toContainText('Chat');
+  await expect(lit(page)).toContainText('Agents');
   await page.waitForTimeout(1000);
-  await expect(lit(page)).toContainText('Chat');
+  await expect(lit(page)).toContainText('Agents');
 });
 
 test('the project stands in the address, holds for each place, and the way back leads to the one before', async ({ page }) => {
@@ -442,7 +438,7 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   await expect(menu.first()).toHaveText('Watch');
   await expect(menu.nth(1)).toHaveText('Continue with …');
   await page.keyboard.press('Escape');
-  expect(await paleTexts(page, '.team')).toEqual([]);
+  expect(await paleTexts(page, '#content')).toEqual([]);
   await page.screenshot({ path: info.outputPath(`team-${phone ? 'phone' : 'computer'}.png`) });
   const ticket = one('ben1').getByRole('link', { name: /^#13/ }), row = (await one('ben1').boundingBox())!, size = (await ticket.boundingBox())!;
   expect(size.height, 'a finger hits it').toBeGreaterThanOrEqual(43.5);
@@ -461,7 +457,7 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   }
   const at = (await one('ben1').boundingBox())!;
   await page.mouse.click(at.x + at.width / 2, at.y + 14); // anywhere in the row but on the ticket
-  await expect(page).toHaveURL(/#\/agent\/ben1$/);
+  await expect(page).toHaveURL(/#\/agents\/terminal\/ben1$/);
 });
 
 for (const [theme, phone] of [['light', true], ['dark', false]] as const) test(`the settings of an agent and of a team: each row says how it is, opens alone, and can be read, ${theme}, ${phone ? 'phone' : 'computer'}`, async ({ page }, info) => {
@@ -539,7 +535,7 @@ test('what is refused in the settings of an agent is said where it was asked', a
 test('who goes back finds a long page as far down as they left it', async ({ page }) => {
   api.sessions = Array.from({ length: 60 }, (_, i) => agent(`a${String(i).padStart(2, '0')}`, { team: 'shop', repo_url: 'https://github.com/example/app' }));
   await open(page, { to: '#/team/agents' });
-  const one = page.getByTestId('agent').filter({ hasText: 'a40' }), list = page.locator('[data-place="team"] .page');
+  const one = page.getByTestId('agent').filter({ hasText: 'a40' }), list = content(page).locator('.scrolls');
   await one.scrollIntoViewIfNeeded();
   const down = await list.evaluate((e) => Math.round(e.scrollTop));
   expect(down).toBeGreaterThan(500);
@@ -549,17 +545,15 @@ test('who goes back finds a long page as far down as they left it', async ({ pag
   await expect(one).toBeInViewport();
   expect(Math.abs(await list.evaluate((e) => Math.round(e.scrollTop)) - down)).toBeLessThan(3);
   await place(page, 'Board').click();
-  await place(page, 'Team').click(); // not the way back: it begins at the top
-  await expect(page.getByTestId('agent-tile').first()).toBeInViewport();
-  await tab(page, 'Agents').click();
+  await show(page, 'All agents'); // not the way back: it begins at the top
   await expect(page.getByTestId('agent').first()).toBeInViewport();
 });
 
-test('under Team stands the chosen project, and under All each of them, however many there are', async ({ page }, info) => {
+test('in the list of all agents stands the chosen project, and without one each of them, however many there are', async ({ page }, info) => {
   const name = (i: number) => `team-${String(i).padStart(2, '0')}`, all = Array.from({ length: 14 }, (_, i) => name(i));
   api.sessions = all.map((team, i) => agent(`a${i}`, { team }));
   await open(page, { phone: true, to: '?project=team-13#/team/agents' });
-  const names = page.locator('[data-place="team"] .agents section h2');
+  const names = content(page).locator('section h2');
   await expect(names).toHaveText(['team-13']);
   await expect(names.first()).toBeInViewport();
   await ofProject(page);
@@ -653,10 +647,10 @@ test('the messages that name a ticket are one tap from its sheet, wherever it li
   await page.evaluate(() => { location.href = '/app/?project=shop#/ticket/7'; });
   await page.getByRole('dialog', { name: 'The order page' }).getByRole('button', { name: '2 messages in the team room name it' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/room\/7$/);
+  await expect(page).toHaveURL(/#\/agents\/room\/7$/);
   await expect(page.getByTestId('transcript-filter-chip')).toContainText('Only what names #7');
   await page.getByRole('button', { name: 'Show all messages' }).click();
-  await expect(page).toHaveURL(/#\/room$/);
+  await expect(page).toHaveURL(/#\/agents\/room$/);
   await expect(page.getByTestId('transcript-filter-chip')).toHaveCount(0);
 });
 
@@ -789,14 +783,14 @@ for (const phone of [false, true]) {
     await open(page, { phone });
     await expect(page.getByTestId('chat-box')).toBeVisible();
     // Where there is no agent yet, new work asks for what is missing. The way back stays, also after a reload.
-    await go(page, 'Team');
+    await go(page, 'Agents'); await tab(page, 'Terminal').click();
     await page.locator('#content').getByRole('button', { name: 'New work' }).click();
     await expect(page.getByTestId('setup')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('setup')).toBeVisible();
     await page.keyboard.press('Escape'); // it lies over the page
     await expect(page.getByTestId('setup')).toHaveCount(0);
-    await go(page, 'Chat');
+    await go(page, 'Agents');
     await expect(page.getByTestId('chat-box')).toBeVisible();
     await expect(page.getByTestId('setup')).toHaveCount(0);
   });

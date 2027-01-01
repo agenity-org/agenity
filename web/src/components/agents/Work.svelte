@@ -8,7 +8,7 @@
     state     '' and 'now' who works, 'stopped' who is stopped
 -->
 <script>
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import CalmInspector from '../calm/CalmInspector.svelte';
   import Tries from '../Tries.svelte';
   import Steps from '../team/Steps.svelte';
@@ -21,7 +21,7 @@
   import Empty from '../../parts/Empty.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { doesNow, placeOf } from '../../lib/agent.js';
-  import { calledOf, modelOf, runsOn } from '../../lib/chats.svelte.js';
+  import { calledOf, chatOf, looksAt, modelOf, runsOn } from '../../lib/chats.svelte.js';
   import { crewOf } from '../../lib/crew.svelte.js';
   import { go, here, sift, to } from '../../lib/here.svelte.js';
   import { ITSELF, isItself, seenItself, stateOf } from '../../lib/itself.svelte.js';
@@ -42,18 +42,21 @@
   $effect(() => (view === 'tiles' ? followAll() : undefined));
   const isOff = (s) => !!(s.exited || isStopped(s));
   const ticketOf = (s) => { const ticket = crewOf(s.name)?.ticket; return ticket ? `${w.home.ticket(ticket.number)} ${ticket.title}` : ''; };
-  const who = $derived(whoRuns(project)), stopped = $derived(who.all.filter(isOff));
+  const who = $derived(whoRuns(project)), stopped = $derived(who.all.filter(isOff)), run = $derived(of === 'stopped' ? stopped : who.run);
+  // Who has ordered it is said where more than one person has agents at work, and on whose subscription it is where that is somebody else's.
+  const several = $derived(run.some((s) => { const its = lastOf(idOf(s)); return its?.by || its?.account_of; }) || who.runs.some(({ of }) => !of.mine && of.owner_name));
+  const ordered = (by = '', whose = undefined) => (whose !== undefined && whose !== by ? w.team.orderedOn(by, whose) : several ? w.team.ordered(by) : '');
   const tiles = $derived.by(() => {
     if (view !== 'tiles') return [];
     const itself = !project && of !== 'stopped' && seenItself();
     return [
       ...(itself && itself.state !== 'off' ? [{ key: ITSELF, name: calledOf(ITSELF), under: f.knowsAll, runs: runsOn(itself), now: { says: stateOf(itself), works: itself.state === 'works' }, screen: !itself.paid && itself, steps: [], href: to('agents', 'terminal', ITSELF) }] : []),
-      ...(of === 'stopped' ? stopped : who.run).map((s) => { const its = lastOf(idOf(s)); return {
-        key: s.name, name: calledOf(s.name), under: [project ? '' : projectName(s.team), ticketOf(s)].filter(Boolean).join(' · '), runs: [modelOf(s) || its?.program_name, placeOf(s)].filter(Boolean).join(' · '),
+      ...run.map((s) => { const its = lastOf(idOf(s)); return {
+        key: s.name, name: calledOf(s.name), under: [project ? '' : projectName(s.team), ticketOf(s), ordered(its?.by, its?.account_of)].filter(Boolean).join(' · '), runs: [modelOf(s) || its?.program_name, placeOf(s)].filter(Boolean).join(' · '),
         now: doesNow(s, f), screen: !s.exited && s.live !== false && s, steps: its?.steps ?? [], theirs: its?.theirs, menu: s.name, href: to('agents', 'terminal', s.name),
       }; }),
       ...(of === 'stopped' ? [] : who.runs).map(({ run, of: auto }) => ({
-        key: `run-${run.id}`, name: auto.name, under: [auto.project?.split('/').pop(), run.why].filter(Boolean).join(' · '), runs: run.on ?? '', now: { says: f.works, works: true },
+        key: `run-${run.id}`, name: auto.name, under: [auto.project?.split('/').pop(), run.why, ordered(auto.mine ? '' : auto.owner_name)].filter(Boolean).join(' · '), runs: run.on ?? '', now: { says: f.works, works: true },
         steps: (run.steps ?? []).map((s, n) => ({ n, at: s.at, kind: 'called', of: 'tool', title: s.what })), href: to('agents', 'steps', `run-${run.id}`),
       })),
     ];
@@ -72,6 +75,9 @@
   const node = $derived({ id: 'agent', kind: 'leaf', widget: 'terminal', config: { agent: name } });
   const now = $derived(!one ? null : its ? { says: stateOf(one), works: one.state === 'works' } : doesNow(one, f));
   $effect(() => { if (view === 'terminal' && one) sees(name); });
+  // What one says in the field at the bottom goes to the one whose terminal is there.
+  const speaks = $derived(view === 'terminal' && chatOf(name) ? name : '');
+  $effect(() => (speaks ? untrack(() => looksAt(speaks)) : undefined));
 </script>
 
 {#snippet head(one)}

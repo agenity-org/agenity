@@ -47,6 +47,9 @@
   // ---- who stands in the middle ----
   const talk = $derived(tab === 'chat' ? chatOf(id) || nowTalking() : null);
   const who = $derived(tab === 'room' || tab === 'list' ? null : whoIs(talk?.name ?? id));
+  // One that ends while somebody looks at it stays there: what it did stands under its ID.
+  const ids = new Map();
+  const whose = $derived.by(() => { if (who?.id) ids.set(id, who.id); return who?.id || ids.get(id) || id; });
   const key = $derived(who ? who.name || who.id : ''), called = $derived(!who ? '' : who.of?.name ?? (who.name ? calledOf(who.name, true) : ''));
   $effect(() => { if (here.place === 'agents' && tab === 'chat' && id) choose(id); });
   // Its name changes when a person gives it another one, or a lead hands over: the address goes with it.
@@ -100,7 +103,7 @@
       {:else if !id}<div class="scrolls"><Empty title={w.team.one.gone}>{w.team.one.goneWhy}</Empty></div>
       {:else if who.kind === 'auto'}<div class="scrolls"><div class="reads"><OneAutomation of={who.of} onedit={() => (makes = { of: who.of })} onclose={() => go(to('agents', 'list', '', { state: tabOf(who.of) }))} /></div></div>
       {:else if who.kind === 'itself'}<div class="scrolls"><div class="reads">{@render about()}</div></div>
-      {:else}<div class="scrolls" {@attach stays(`agents ${tab} ${key}`)}><div class="reads"><One id={who.id || id} view={tab} {files} {about} /></div></div>{/if}
+      {:else}<div class="scrolls" {@attach stays(`agents ${tab} ${key}`)}><div class="reads"><One id={whose} view={tab} {files} {about} /></div></div>{/if}
     </div>
     {#if aside}<AgentList {...list} {folded} onfold={turns} onpick={picks} />{/if}
   </div>
