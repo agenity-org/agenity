@@ -1269,6 +1269,23 @@ func TestWhatIsOfSomebodyElse(t *testing.T) {
 	}
 }
 
+// Whoever has written something goes on with it after the lock, while others change what the engine has.
+func TestWhatSomebodyHasWrittenStaysTheirOwn(t *testing.T) {
+	w := newWorld(t)
+	a := Automation{ID: "a", Name: "Mine", Project: shop, When: When{Call: true}}
+	r := Run{ID: "r", Automation: "a", Cause: "c", State: Waits, At: w.now, What: "mine"}
+	w.e.mu.Lock()
+	defer w.e.mu.Unlock()
+	if err := w.e.saveLocked(w.ctx, &a, &r); err != nil {
+		t.Fatal(err)
+	}
+	w.e.all["a"].Name, w.e.runs["r"].What = "theirs", "theirs"
+	if a.Name != "Mine" || r.What != "mine" {
+		t.Errorf("what others change in the engine changes what its writer has: %q, %q", a.Name, r.What)
+	}
+	delete(w.e.runs, "r")
+}
+
 func TestTheOldRunsGo(t *testing.T) {
 	w := newWorld(t)
 	id := w.make(Automation{When: When{Call: true}, Limits: Limits{DayTokens: mostTokens}})

@@ -101,7 +101,7 @@ func TestGitMakesNothingThatIsNotOnTheList(t *testing.T) {
 				if name == "a git that was ended" {
 					continue // there git can do nothing
 				}
-				if out := sh(t, filepath.Join(dir, "w"), "git status --short >/dev/null && git rev-parse HEAD"); len(strings.TrimSpace(out)) != 40 {
+				if out := sh(t, filepath.Join(dir, "w"), "git status --short >/dev/null 2>&1 && git rev-parse HEAD"); len(strings.TrimSpace(out)) != 40 {
 					t.Errorf("git says %q", out)
 				}
 			}
@@ -131,7 +131,7 @@ func TestAFolderOfGitWithAnythingElseIsNotPlain(t *testing.T) {
 		"a link to another":               `ln -s ../other.git .git`,
 		"settings with another name":      `cp config config.more`,
 		"addresses in the old way":        `mkdir remotes && printf 'URL: ext::x\n' >remotes/origin`,
-		"addresses in the oldest way":     `echo x >branches/origin`,
+		"addresses in the oldest way":     `mkdir -p branches && echo x >branches/origin`,
 		"objects over http":               `mkdir -p objects/info && echo x >objects/info/http-alternates`,
 		"objects in a folder of its own":  `mkdir objects/theirs`,
 		"a file that nobody knows":        `: >whatever`,

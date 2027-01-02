@@ -292,7 +292,7 @@ func (e *Engine) complain(what string, err error) {
 // ─── what is written ─────────────────────────────────────────────
 
 // saveLocked writes automations and runs in one step. The caller holds mu, and gives copies: what is in memory
-// changes only when it stands in the store.
+// changes only when it stands in the store. It is a copy too, so what a caller has stays its own after the lock.
 func (e *Engine) saveLocked(ctx context.Context, a *Automation, runs ...*Run) error {
 	c := persistence.AutomationChange{}
 	if a != nil {
@@ -321,7 +321,7 @@ func (e *Engine) saveLocked(ctx context.Context, a *Automation, runs ...*Run) er
 		if was := e.all[a.ID]; was != nil {
 			*was = *a
 		} else {
-			e.all[a.ID] = a
+			e.all[a.ID] = new(*a)
 		}
 	}
 	for _, r := range runs {
@@ -333,8 +333,8 @@ func (e *Engine) saveLocked(ctx context.Context, a *Automation, runs ...*Run) er
 		case at != nil:
 			*at = *r
 		case slices.Contains(open, r.State):
-			at = r
-			e.runs[r.ID] = r
+			at = new(*r)
+			e.runs[r.ID] = at
 		default:
 			at = r
 		}
