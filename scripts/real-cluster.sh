@@ -933,6 +933,8 @@ point_8() {
   begins_fay
   us=$(ourselves) fay=$(pod fay | calm)
   does PUT rounds/settings '{"memory_mib": 1024, "disk_mib": 1024}'
+  # Nobody is asked about a ticket that goes round in circles unless a person wants to be (docs/adr/0098). This one does.
+  does PUT rules/limits '{"limit": "circles-ask", "value": 1, "known": true}'
   # As long as no check has passed within so little, nobody knows whether the change or the limit is wrong.
   pushes unknown 'say Hello' <<< "$big"
   comes_out broke 180
@@ -974,7 +976,7 @@ END
   [ "$(ourselves)" = "$us" ] || fail "a Pod of Agenity began again: $us, now $(ourselves)"
   [ "$(pod fay | calm)" = "$fay" ] || fail "fay has another Pod"
   within 30 "no Pod of a round is left" no_box
-  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. After these three red ones the next push waited until the person had said in the Inbox that it goes on. No Pod of Agenity or of an agent noticed"
+  seen "nobody knows, as long as no check has passed within the limit. After one has: red, and the page says that it was the memory, and the disk, and how much the box had. The check that ended our programs is red as well. After these three red ones the next push waited until the person, who wants to be asked about that, had said in the Inbox that it goes on. No Pod of Agenity or of an agent noticed"
 }
 
 on_step() { is_check '.state == "runs" and .step == "check"'; }
