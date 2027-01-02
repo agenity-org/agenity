@@ -1484,6 +1484,11 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 		return
 	}
 	info, why := r.info[r.byName[d.spec.Name]], r.whyItDoesNot(d, h)
+	if r.apart() && d.spec.Where != "" && cmp.Or(d.took.Back.Where, here) == here {
+		// It has no place to go back to: nobody runs there any more. And that its account or its money is at its end is no fault of its
+		// container. It stays there, the page says what it waits for, and it goes on when that is over.
+		why = d.whyNoStart()
+	}
 	begun := d.spec.Where == "" || d.far != nil && d.far.Begun
 	began := time.Time{} // to fetch a large repository takes minutes, and in those its program has not run
 	if info != nil {

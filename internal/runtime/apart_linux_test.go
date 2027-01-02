@@ -333,6 +333,59 @@ func TestWhoGetsNoAnswerKeepsItsContainer(t *testing.T) {
 	}
 }
 
+// Its account, its money or its model can be at the end when it gets its container, or a moment later. It stays in it with each of
+// them, and is there when that is over. Only when its program does not run it has no container.
+func TestWhoIsHaltedKeepsItsContainer(t *testing.T) {
+	for _, kind := range []string{HaltSignIn, HaltLimit, HaltModel, HaltPlan, HaltDay, HaltMoney, "refused"} {
+		t.Run(kind, func(t *testing.T) {
+			m := newMovers(t)
+			m.signsIn(m.r, "work", "max")
+			m.lead()
+			m.works("ada", m.clones("ada"))
+			m.says("ada", "remember pear", "noted")
+			m.r.mu.Lock()
+			m.r.wantedLocked("ada").moves.Stays = true // it ran beside Agenity
+			m.r.mu.Unlock()
+			m.r.Shutdown(5 * time.Second)
+
+			byDefault(t)
+			m.starts(false)
+			m.watches()
+			bring(t, m.r)
+			halted := func(is bool) (id string) {
+				m.r.mu.Lock()
+				defer m.r.mu.Unlock()
+				d := m.r.wantedLocked("ada")
+				if d.state != stateRuns || d.far == nil || !d.far.Begun && !d.far.Asks {
+					return ""
+				}
+				until := time.Now().Add(time.Hour)
+				switch d.halt, d.refused = nil, ""; {
+				case is && kind == "refused":
+					d.refused = "the model does not answer"
+				case is:
+					d.halt = &Halt{Kind: kind, Until: &until, at: time.Now()}
+				}
+				return d.far.ID
+			}
+			was := ""
+			m.looks("it is there", func() bool { was = halted(true); return was != "" })
+			for limit := time.Now().Add(time.Second); time.Now().Before(limit); time.Sleep(50 * time.Millisecond) {
+				halted(true)
+				m.look()
+			}
+			if is := halted(false); is != was {
+				t.Fatalf("it had the container %q, and now %q", was, is)
+			}
+			if d := m.one("ada"); d.behind != "" || d.moves.Failed != 0 {
+				t.Errorf("it is %q after %d tries", d.behind, d.moves.Failed)
+			}
+			m.looks("nothing of the move is left", m.settled("ada", "kubernetes"))
+			m.says("ada", "what do you know", "ada knows [pear]")
+		})
+	}
+}
+
 // A computer without podman and Docker, and a cluster in which Agenity may make no containers: nobody starts, and everybody who asks reads
 // what is needed. Who ran there before waits, and the person reads that once for all. With the word of whoever runs the installation they
 // run there again, and the page says what that means.

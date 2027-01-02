@@ -594,13 +594,6 @@ func (r *Runtime) chosenNextLocked(d *desired) bool {
 // whyItDoesNot is why an agent that a person has just chosen does not work, "" as long as it may.
 // The caller holds mu.
 func (r *Runtime) whyItDoesNot(d *desired, h *Halt) string {
-	said := func() string {
-		why := d.lastError
-		if d.output != "" {
-			why += ": " + d.output
-		}
-		return strings.TrimSuffix(cmp.Or(why, "nobody knows why"), ".")
-	}
 	if h == nil {
 		h = d.halt
 	}
@@ -617,8 +610,19 @@ func (r *Runtime) whyItDoesNot(d *desired, h *Halt) string {
 		return "its maker does not let agents use this subscription"
 	case d.refused != "" && !d.answered:
 		return d.refused
+	}
+	return d.whyNoStart()
+}
+
+// whyNoStart is why its program does not run, "" when nothing says so. The caller holds mu.
+func (d *desired) whyNoStart() string {
+	switch {
 	case d.state == stateFailed, d.state == stateOff && d.lastError != "", d.state == stateWaiting && d.tries > 0:
-		return said()
+		why := d.lastError
+		if d.output != "" {
+			why += ": " + d.output
+		}
+		return strings.TrimSuffix(cmp.Or(why, "nobody knows why"), ".")
 	case d.state == stateStopped && d.ended != "": // its program ended by itself, and no person stopped it
 		return strings.TrimSuffix(d.ended, ".")
 	}

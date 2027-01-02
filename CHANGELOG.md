@@ -315,6 +315,7 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **An agent keeps its container when its subscription or its money is used up.** An agent that got a container of its own, and whose account was at its limit at that moment, lost the container again, and it was tried once more every five minutes. Now it stays there, the page says what it waits for, and it goes on when that is over.
 - **A place of documents that you switch off is not asked any more, also when Agenity is just going through its folders.** Until now it went on through all that were left. You read that it is switched off, and once it is on again the next round goes through them, without a wait.
 - **What an agent uses for a ticket stands at that ticket, also when it has several.** When it went right on with its next ticket after the one before was proven, what it used for that one counted as planning, at no ticket. Now it stands at the next ticket from then on, in the numbers of the ticket and in all that add them up. What was counted before the update stays as it is.
 - **"Try it" always ends, and says which host does not answer.** When the network where Agenity runs was closed for a service that you connected, the try stood still until the page said that Agenity does not answer. A host that says nothing is given up after ten seconds now, and the sentence names it. One that is there and only slow has its time as before, such as a model that is loaded with the first question.
