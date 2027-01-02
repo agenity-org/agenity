@@ -15,9 +15,10 @@
   import Rows from '../../parts/Rows.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { calledOf } from '../../lib/chats.svelte.js';
+  import { calledOf, onNews } from '../../lib/chats.svelte.js';
   import { offers } from '../../lib/filter.svelte.js';
   import { here, to } from '../../lib/here.svelte.js';
+  import { onTicketNews } from '../../lib/home.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { ticketLink } from '../../frame/does.svelte.js';
@@ -26,7 +27,7 @@
   import { w } from '../../words/index.js';
   import Storage from './Storage.svelte';
   let { project = '', tab = 'audit' } = $props();
-  const t = w.records, PAGE = 100;
+  const t = w.records, PAGE = 100, REST = 3000; // an agent at work is news many times a second
 
   let all = $state.raw(null), next = $state(''), people = $state.raw([]), trouble = $state(''), busy = $state(false), turn = 0;
   const q = $derived(here.asks.q ?? ''), who = $derived(here.asks.who ?? ''), kind = $derived(here.asks.kind ?? ''), since = $derived(here.asks.since ?? '');
@@ -58,6 +59,24 @@
     busy = false;
   }
   $effect(() => { project; q; who; kind; since; if (tab === 'audit') untrack(read); });
+
+  // What comes while the page is open stands above what was read. An answer that does not come changes nothing.
+  async function newer() {
+    const mine = turn, got = await ask(`/records${asks()}`).catch(() => null);
+    if (!got || mine !== turn || busy) return;
+    const last = got.next ? (all ?? []).findIndex((r) => r.id === got.records.at(-1)?.id) : -1;
+    if (last < 0) next = got.next ?? '';
+    all = last < 0 ? got.records : [...got.records, ...all.slice(last + 1)];
+    trouble = '';
+    if (got.people) people = got.people;
+  }
+  $effect(() => {
+    if (tab !== 'audit') return;
+    let timer = 0, at = Date.now();
+    const soon = () => { if (!document.hidden) timer ||= setTimeout(() => { timer = 0; at = Date.now(); newer(); }, Math.max(0, at + REST - Date.now())); };
+    const ends = [onNews(soon), onTicketNews(soon)];
+    return () => { clearTimeout(timer); for (const end of ends) end(); };
+  });
 
   offers(() => (tab !== 'audit' ? [] : [
     { id: 'who', label: t.who, every: t.everybody, options: [{ id: 'people', label: several ? t.people : t.you }, ...(several ? people.map((x) => ({ id: `person:${x.id}`, label: x.me ? t.me : x.name })) : []), { id: 'agents', label: t.agents }] },

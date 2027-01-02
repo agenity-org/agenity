@@ -82,8 +82,9 @@ export function historySays(s: any, call: Call): Says {
     if (stops) { is.interrupted.push(decodeURIComponent(stops[1])); return [{ ok: true }]; }
     if (is.no) return [{ error: is.no }, 503];
     const pages = (all: any[]) => {
-      const from = Number(query.get('before') ?? 0), most = Number(query.get('limit') ?? 50);
-      return { some: all.slice(from, from + most), next: from + most < all.length ? String(from + most) : '' };
+      const before = query.get('before'), from = before ? all.findIndex((one) => one.id === before) + 1 : 0, most = Number(query.get('limit') ?? 50);
+      const some = all.slice(from, from + most);
+      return { some, next: from + most < all.length ? some.at(-1).id : '' }; // as the daemon: what comes in above moves nothing
     };
     const words = (query.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean), has = (one: any) => words.every((w) => JSON.stringify(one).toLowerCase().includes(w));
     const since = query.get('since') ?? '', team = query.get('team') ?? '';
