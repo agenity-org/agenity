@@ -36,11 +36,16 @@ function order(message) {
   return { word: line('word'), why, run: why ? line('smaller') : line('run'), tries: why ? undefined : line('try'), knows: line('knows'), repeated: /^> word: /m.test(message) };
 }
 
+const WAITS = 'sleep 2';
 /** What the model says next, from the whole conversation. */
 function next(r) {
   const names = (r.tools ?? []).map((t) => t.function.name);
   const tool = (end) => names.find((t) => t === end || t.endsWith(`_${end}`));
-  if (!tool('get_task')) return { text: 'A conversation' }; // it is asked for a title
+  if (!tool('get_task')) {
+    if (!names.length || /\btitle\b/i.test(text(r.messages[0]?.content).slice(0, 400))) return { text: 'A conversation' }; // it is asked for a title
+    // The first request of a turn can come before the program has Agenity's tools. It waits a moment, and with the next request they are there.
+    return { call: [tool('bash') ?? tool('shell'), { command: WAITS, description: 'waits for its tools' }] };
+  }
   const there = new Set(), read = new Set(), calls = new Map(), done = new Set();
   let orders = [], heard = ''; // since its last answer, and all that was ever printed for it
   // Agenity repeats the last order after a break. One that it still has and had not begun is that same one, and is done once.
@@ -67,6 +72,7 @@ function next(r) {
     }
     if (m.role === 'tool') {
       const call = calls.get(m.tool_call_id);
+      if (call?.arguments?.includes(`"${WAITS}"`)) continue; // no order of anybody
       if (call?.name === tool('get_task')) {
         read.add(JSON.parse(call.arguments).taskID);
         gets(order(text(m.content)));
