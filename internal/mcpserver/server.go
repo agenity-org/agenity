@@ -945,6 +945,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.rt.HeardPerson(w.Caller)
 			saved.Person = s.rt.WhoIsPerson(saved.Person, rec.CreatedAt)
 			s.rt.AnswersTo(w.Caller, saved.Talk, saved.Person)
+		} else if s.rt != nil && len(saved.For) > 0 {
+			s.rt.HeardFor(w.Caller, saved.For)
 		} else if s.rt != nil {
 			s.rt.Heard(w.Caller, inputMsg.From)
 		}
@@ -963,6 +965,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			if name := s.rt.NameOfPerson(saved.Person); name != "" { // there are several
 				resp.Result.(map[string]any)["person"] = name
 			}
+		}
+		if s.rt != nil && len(saved.For) > 0 {
+			resp.Result.(map[string]any)["waits"] = s.rt.WhoWaits(saved.For) + " " + runtime.TellThem
 		}
 	case "set_scorecard":
 		var a struct {

@@ -519,10 +519,12 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	rt.OnStartedAgain(daemonDeliverer.SendMissed)
 	var mcpSrv *mcpserver.Server
 	var rounds *delivery.Rounds
+	var calls *toolcalls.Calls
 	rt.KeepWork(runtime.WorkHooks{Talked: daemonDeliverer.Talked, Message: daemonDeliverer.Message, Told: runtimehttp.ToldPerson(store.Channels()), Tickets: board.Now(stateDir), Tell: daemonDeliverer.TellToGoOn,
 		Once: daemonDeliverer.TellOnce, Page: func(ctx context.Context, name string, t runtime.Ticket, back string) string {
 			return mcpSrv.Page(ctx, name, t, back)
-		}, Tries: func(name string) bool { return rounds != nil && rounds.TriesNow(name) }})
+		}, Tries: func(name string) bool { return rounds != nil && rounds.TriesNow(name) },
+		Calls: func(name string) bool { return calls != nil && calls.Runs(name) }})
 	rt.TalkOverACP(runtime.Spoken{
 		Log:   store.Conversations(),
 		Again: daemonDeliverer.Again,
@@ -575,7 +577,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if withKeys != nil {
 		mcpSrv.Steps, mcpSrv.StepFile = withKeys, rounds.FileOnMain
 	}
-	calls := &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: daemonDeliverer.TellToGoOn, Off: toolsOff(authToken != "" || prof.AuthMode != "none")} // docs/adr/0086
+	calls = &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: daemonDeliverer.TellWaiting, Off: toolsOff(authToken != "" || prof.AuthMode != "none")} // docs/adr/0086
 	mcpSrv.Calls = calls
 	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"), func(folder string) bool { return runtime.EndsWithContainer(folder, stateDir) })) // docs/adr/0042
 	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {

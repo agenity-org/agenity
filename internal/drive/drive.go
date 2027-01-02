@@ -60,6 +60,8 @@ type Message struct {
 	Says string // what stands in the chat, when that is not the same
 	// Before is how often it was offered to the turn that ran. The driver counts that.
 	Before int `json:",omitempty"`
+	// For are the people who wait for what comes of a message of Agenity itself. The answer to it is theirs.
+	For []ToldData `json:",omitempty"`
 }
 
 // Answer is that to a question of the program.
@@ -170,7 +172,8 @@ type (
 		Says   string `json:"says,omitempty"`
 		Person string `json:"person,omitempty"` // as Message.Person
 		// At is when the message came, in an event about it that is later than that.
-		At time.Time `json:"at,omitzero"`
+		At  time.Time  `json:"at,omitzero"`
+		For []ToldData `json:"for,omitempty"` // as Message.For
 	}
 	ToolData struct {
 		Name  string          `json:"name,omitempty"`

@@ -326,24 +326,31 @@ func (r *Runtime) says(session, id string, msg a2a.Message, text string) (over b
 		return false, nil
 	}
 	from, name := cmp.Or(msg.From, "daemon"), ""
+	var waits []drive.ToldData
 	if IsPerson(from) {
 		r.takesPart(o.by, msg.Person) // before the look at the card: it can be the reason for a new one
 		name = r.NameOfPerson(msg.Person)
+	} else if len(msg.For) > 0 {
+		name = r.WhoWaits(msg.For) + " Your last words in this turn go to them as your answer."
+		for _, w := range msg.For {
+			waits = append(waits, drive.ToldData{From: "operator", Talk: w.Talk, Person: w.Person, At: w.At})
+		}
 	}
 	whole := wholeMessage(id, from, name, text)
 	if r.card(o.by, false) != "" {
 		whole += fmt.Sprintf("\n\n[agenity] Before anything else, call agenity.get_task with taskID=%s: beside this message it gives you what you have to know "+
 			"about the person for whom you work.", id)
 	}
-	return r.tells(session, drive.Message{ID: id, From: from, Talk: msg.Talk, Person: msg.Person, Text: whole, Says: text})
+	return r.tells(session, drive.Message{ID: id, From: from, Talk: msg.Talk, Person: msg.Person, Text: whole, Says: text, For: waits})
 }
 
-// wholeMessage is a message as a program reads it that gets all of it at once. person is the name of who wrote it, when there are several.
+// wholeMessage is a message as a program reads it that gets all of it at once. person is the name of who wrote it, when there are several, and
+// beside a message of Agenity itself what there is to say of the people who wait for the answer, when there are any.
 func wholeMessage(id, from, person, text string) string {
 	answer := fmt.Sprintf("Answer with agenity.send_to_session to %q when an answer is wanted.", from)
 	switch {
 	case from == "daemon": // nobody has that name
-		from, answer = "Agenity", "Agenity itself says that. Nobody waits for an answer."
+		from, answer = "Agenity", "Agenity itself says that. "+cmp.Or(person, "Nobody waits for an answer.")
 	case IsPerson(from):
 		answer = "This is the person. Your last words in this turn go to them as your answer."
 		if person != "" {
@@ -436,6 +443,8 @@ func (o *spoke) reacts(e drive.Event) bool {
 		if IsPerson(d.From) {
 			r.HeardPerson(by)
 			r.AnswersTo(by, d.Talk, r.WhoIsPerson(d.Person, d.At))
+		} else if len(d.For) > 0 {
+			r.HeardFor(by, waiters(d.For))
 		} else if d.From != "" {
 			r.Heard(by, d.From)
 		}
@@ -519,11 +528,22 @@ func (o *spoke) lastWords(e drive.Event, of drive.AnswerData, goesOn bool) saidL
 	return last
 }
 
-// saysNotTaken tells whoever wrote a message that the agent never got it.
+// waiters are the people who wait for what comes of a message of Agenity itself.
+func waiters(all []drive.ToldData) (who []a2a.Waiter) {
+	for _, d := range all {
+		who = append(who, a2a.Waiter{Talk: d.Talk, Person: d.Person, At: d.At})
+	}
+	return who
+}
+
+// saysNotTaken tells whoever wrote a message that the agent never got it, and whoever waits for what comes of one of Agenity itself.
 func (o *spoke) saysNotTaken(e drive.Event) {
 	var d drive.ToldData
 	if e.Read(&d); IsPerson(d.From) {
 		o.r.saysNotAnswered(o.by.Name, inTheChat(string(o.conv), e.ID), d.Talk, o.r.WhoIsPerson(d.Person, d.At), d.Says, e.Text)
+	}
+	for i, w := range waiters(d.For) {
+		o.r.saysNotAnswered(o.by.Name, inTheChat(string(o.conv), fmt.Sprintf("%s#%d", e.ID, i+1)), w.Talk, o.r.WhoIsPerson(w.Person, w.At), "", e.Text)
 	}
 }
 

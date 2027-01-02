@@ -230,6 +230,12 @@ func (a *ACP) Session(c Conversation) (id string) {
 	return id
 }
 
+// WorksFor are those who wait for what the agent does at this moment, nobody when it works for itself or not at all.
+func (a *ACP) WorksFor(ctx context.Context, c Conversation) (who []Asker, err error) {
+	err = a.in(ctx, c, func(t *talk) error { who = slices.Clone(t.worksFor()); return nil })
+	return who, err
+}
+
 // Now is how a conversation stands at this moment.
 type Now struct {
 	Open    bool      // the program takes messages
@@ -308,7 +314,7 @@ func (t *talk) takesOver(ctx context.Context) error {
 		if o.Stands == began && works {
 			continue // the program has it, so it is one of those that wait for an answer
 		}
-		waits = slices.DeleteFunc(slices.Clone(waits), func(a Asker) bool { return a.ID == o.ID })
+		waits = slices.DeleteFunc(slices.Clone(waits), func(a Asker) bool { return a.of(o.ID) })
 		m := o.Message
 		m.Says, m.Before = t.a.wrote(last, m), 0
 		t.takes(m)

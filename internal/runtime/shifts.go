@@ -1029,6 +1029,7 @@ func (r *Runtime) nextHelper(d *desired, from string, now time.Time, all []room)
 	r.mu.Lock()
 	name := d.spec.Name
 	if r.desired[d.id] != d || d.shift == nil || d.shift.To != to || d.stopped && !d.stands() || session == "" && d.state == stateStarting || !along.stillLocked(r, d) ||
+		r.coming[d.id] > 0 || to != nil && to.ByItself && r.isToldLocked(d) || // it is told something just now, and would take it to its grave
 		!saved.IsZero() && r.quietLocked(d, time.Now()) < time.Since(saved) {
 		r.mu.Unlock()
 		release()

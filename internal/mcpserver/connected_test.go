@@ -13,11 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/connectors/toolstest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/history"
+	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -41,9 +43,9 @@ func listed(t *testing.T, base, credential string) (names []string) {
 	return names
 }
 
-// The whole road of an agent to a connected tool server: it sees the two tools where a person lets its project use one, reads at
-// once, asks before it changes something, hears what came of it, and the records know it. Its files lie in the Library.
-func TestAnAgentUsesAConnectedToolServer(t *testing.T) {
+// byTheLake is an Agenity that has the tool server of the tests connected.
+func byTheLake(t *testing.T) (*runtime.Runtime, persistence.Store, *rules.Book, *toolstest.Server) {
+	t.Helper()
 	newRuntime(t) // the stand-in of a program, and a home of its own
 	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "agenity.db"))
 	if err != nil {
@@ -74,11 +76,18 @@ func TestAnAgentUsesAConnectedToolServer(t *testing.T) {
 		return ""
 	})
 	t.Cleanup(func() { connectors.Here.Accounts(nil) })
+	return rt, store, book, there
+}
+
+// The whole road of an agent to a connected tool server: it sees the two tools where a person lets its project use one, reads at
+// once, asks before it changes something, hears what came of it, and the records know it. Its files lie in the Library.
+func TestAnAgentUsesAConnectedToolServer(t *testing.T) {
+	rt, _, book, there := byTheLake(t)
 
 	var mu sync.Mutex
 	var heard []string
 	s := New(rt)
-	s.Calls = &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: func(agent, text string) error {
+	s.Calls = &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: func(agent, text string, _ []a2a.Waiter) error {
 		mu.Lock()
 		defer mu.Unlock()
 		heard = append(heard, agent+": "+text)
@@ -182,5 +191,91 @@ func TestAnAgentUsesAConnectedToolServer(t *testing.T) {
 	slices.Sort(did)
 	if err != nil || !slices.Equal(did, []string{"has used the tool find_boat of Lake", "has used the tool rent_boat of Lake"}) {
 		t.Errorf("the records say %q, %v", did, err)
+	}
+}
+
+// The same road of an agent in its terminal for a person who has asked for it: they read in the chat what came of the call, under their own
+// message and once, whatever they have said to it.
+func TestWhoAskedReadsWhatCameOfTheCall(t *testing.T) {
+	rt, store, book, there := byTheLake(t)
+	if err := book.UseIn(t.Context(), "", "hand-team", "lake", true); err != nil {
+		t.Fatal(err)
+	}
+	there.Answers(func(string, map[string]any) any { return "Anna is yours until four." })
+	d := runtime.NewA2ADeliverer(rt)
+	d.SetTaskStore(store.Tasks(), "daemon")
+	s := NewWithDeliverer(rt, d)
+	s.SetTaskStore(store.Tasks())
+	s.Calls = &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: d.TellWaiting}
+	rt.WhenSaid(toolcalls.Follows, s.Calls.Said)
+	var mu sync.Mutex
+	var chat []string
+	rt.OnAnswer(func(e runtime.HumanInboxEntry) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		chat = append(chat, rt.ForYou().To(e.ID)+": "+e.Body)
+		return true
+	})
+	hand := overPOST(serve(t, s)+"/mcp", start(t, rt, "hand", runtime.RoleWorker), "")
+	ends := func(words string, want ...string) {
+		t.Helper()
+		rt.EndsTurn(runtime.Caller{ID: rt.By("hand").ID, Name: "hand"}, words)
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(chat, want) {
+			t.Errorf("the chat has %q, want %q", chat, want)
+		}
+	}
+	var want []string
+	for i, c := range []struct{ chose, came string }{{toolcalls.Once, "It was done."}, {toolcalls.No, "the person says no"}} {
+		talk := "talk-" + c.chose
+		task, err := d.Deliver(t.Context(), a2a.Message{Role: "user", Kind: "message", From: "operator", Talk: talk, ContextID: "hand", Parts: []a2a.Part{{Kind: "text", Text: "Is Anna free?"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok(t, hand, "get_task", map[string]any{"taskID": task.ID}, nil)
+		ok(t, hand, "use_tool", map[string]any{"connector": "lake", "tool": "rent_boat", "arguments": map[string]any{"boat": "Anna", "day": i}}, nil)
+		want = append(want, talk+": I wait for your yes.")
+		ends("I wait for your yes.", want...)
+
+		open := rt.ForYou().Waiting(foryou.Approval)
+		if len(open) != 1 {
+			t.Fatalf("%+v", open)
+		}
+		said, _ := rt.ForYou().Says(open[0].ID, foryou.Reply{Chose: []string{c.chose}, Text: c.chose, Sign: open[0].Sign()}, time.Now())
+		if err := rt.FollowsFrom(t.Context(), said); err != nil {
+			t.Fatal(err)
+		}
+		var told runtime.SentMessage
+		for end := time.Now().Add(20 * time.Second); told.ID == ""; time.Sleep(10 * time.Millisecond) {
+			for _, m := range d.Talked() {
+				if m.From == "daemon" && strings.Contains(m.Text, c.came) {
+					told = m
+				}
+			}
+			if time.Now().After(end) {
+				t.Fatal("it never hears what came of its call")
+			}
+		}
+		if text := ok(t, hand, "get_task", map[string]any{"taskID": told.ID}, nil); !strings.Contains(text, "The person waits for what comes of it. Tell them with agenity.send_to_session") {
+			t.Errorf("it reads %s", text)
+		}
+		want = append(want, talk+": This came of it: "+c.came)
+		ends("This came of it: "+c.came, want...)
+		ends("Nothing else.", want...)
+	}
+
+	// What it does for nobody goes to nobody.
+	if err := d.TellToGoOn("hand", "Go on."); err != nil {
+		t.Fatal(err)
+	}
+	all := d.Talked()
+	if text := ok(t, hand, "get_task", map[string]any{"taskID": all[len(all)-1].ID}, nil); strings.Contains(text, "waits for what comes") {
+		t.Errorf("it reads %s", text)
+	}
+	ok(t, hand, "use_tool", map[string]any{"connector": "lake", "tool": "rent_boat", "arguments": map[string]any{"boat": "Berta"}}, nil)
+	ends("I have asked for Berta.", want...)
+	if open := rt.ForYou().Waiting(foryou.Approval); len(open) != 1 || strings.Contains(string(open[0].Exactly), "talk-") {
+		t.Errorf("somebody waits for it: %+v", open)
 	}
 }

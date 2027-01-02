@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/toolstest"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -33,6 +34,7 @@ type lake struct {
 
 	mu    sync.Mutex
 	heard []string
+	waits [][]a2a.Waiter // for each of them
 	deaf  bool
 }
 
@@ -79,13 +81,13 @@ func atTheLake(t *testing.T) *lake {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Calls = &Calls{Rt: rt, Shelf: shelf, Tell: func(agent, text string) error {
+	l.Calls = &Calls{Rt: rt, Shelf: shelf, Tell: func(agent, text string, waits []a2a.Waiter) error {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if l.deaf {
 			return errors.New("it is away")
 		}
-		l.heard = append(l.heard, agent+": "+text)
+		l.heard, l.waits = append(l.heard, agent+": "+text), append(l.waits, waits)
 		return nil
 	}}
 	rt.WhenSaid(Follows, l.Said)
@@ -148,6 +150,21 @@ func (l *lake) says(i foryou.Item, chose, words string) error {
 		l.Fatalf("the answer does not count: %v", took)
 	}
 	return l.Rt.FollowsFrom(l.Context(), i)
+}
+
+func (l *lake) until(what string, is func() bool) {
+	l.Helper()
+	for end := time.Now().Add(30 * time.Second); !is(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			l.Fatal("never: " + what)
+		}
+	}
+}
+
+func (l *lake) isDeaf(is bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.deaf = is
 }
 
 // over waits until all that follows from the answer is done.

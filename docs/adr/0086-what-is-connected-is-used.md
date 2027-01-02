@@ -31,7 +31,7 @@ says about it. There are three answers, and below them stands what the first one
 | Only this time | Agenity makes this call | asks again |
 | No | nothing | asks again; exactly this call not for a day |
 
-The turn of the agent ends with the question. Agenity makes the call after the yes, exactly the one that the person has read, and the agent hears what came of it.
+The turn of the agent ends with the question. Agenity makes the call after the yes, exactly the one that the person has read, and the agent hears what came of it. With the question Agenity notes for whom the agent worked in that turn; they get the last words of the turn in which it hears the result, as the answer to their own message.
 
 **5. A yes is for a tool as it was then.** A checksum over the address, the name, the schema and the marks stands with it. When one of them changes, the yes does not count any more
 and the next call asks. What may go without a question stands on the sheet, each with "Ask again". It ends too when the project does not use the connector any more, and when the

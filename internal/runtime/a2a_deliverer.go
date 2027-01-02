@@ -151,6 +151,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	if err := d.rt.marks(&msg); err != nil {
 		return d.failedTask(msg, err.Error()), err
 	}
+	msg.For = d.rt.stillWait(msg.ContextID, msg.For)
 	if msg.ContextID == Itself && d.rt.HasItself() {
 		return d.toItself(ctx, msg)
 	}
@@ -173,8 +174,8 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// out with -32603 even though those IDs are the canonical chepherd
 	// session handle.
 	sess, info := d.rt.GetByContextID(msg.ContextID)
-	if info == nil || sess == nil {
-		why := d.rt.WhyNot(msg.ContextID)
+	if why := d.rt.leaves(info); info == nil || sess == nil || why != nil {
+		why = cmp.Or(why, d.rt.WhyNot(msg.ContextID))
 		failed := d.failedTask(msg, cmp.Or(why, errors.New("target session not found")).Error())
 		d.persistTask(ctx, msg, failed, "message/send")
 		if why != nil {
@@ -201,6 +202,12 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// new program since. The message is noted for the one that gets it.
 	if now, is := d.rt.GetByContextID(msg.ContextID); now != nil && is != nil {
 		sess, info = now, is
+	}
+	if why := d.rt.leaves(info); why != nil {
+		msg.TaskID = task.ID
+		failed := d.failedTask(msg, why.Error())
+		d.persistTask(ctx, msg, failed, "message/send")
+		return failed, why
 	}
 	if msg.From != "" && msg.From != "daemon" {
 		d.rt.getsMessage(info.ID, msg.From, task.ID)
@@ -246,7 +253,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 	// back begins its rounds then, and they may not type into an open question.
 	send := func() error {
 		sess.Tell()
-		if err := d.injectKnock(sess, info.AgentSlug, task.ID, from); err != nil {
+		if err := d.injectKnock(sess, info.AgentSlug, task.ID, from, msg.For...); err != nil {
 			return err
 		}
 		d.rt.waitsNoMore(info.AgentID, task.ID)
@@ -262,7 +269,7 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		// (bounded by CHEPHERD_REKNOCK_MAX). claude-code follows the bare marker
 		// reliably (it has the briefing pattern-detector), so it's excluded.
 		if info.AgentSlug != "" && !register.IsClaude(info.AgentSlug) {
-			go d.reKnockWatch(sess, info.AgentSlug, task.ID, from, info.ClaudeAccount)
+			go d.reKnockWatch(sess, info.AgentSlug, task.ID, from, info.ClaudeAccount, msg.For...)
 		}
 		return nil
 	}
@@ -313,7 +320,7 @@ func (d *A2ADeliverer) neverSent(msg a2a.Message, taskID string) {
 // the inline ACTION-REQUIRED directive appended (they don't reliably act
 // on the bare marker); claude-code gets the bare marker (its briefing
 // pattern-detector handles it).
-func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }, agentSlug, taskID, from string) error {
+func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }, agentSlug, taskID, from string, waits ...a2a.Waiter) error {
 	marker := knock.FormatKnockFor(agentSlug, taskID, from)
 	// Strip the trailing \n from the Marker wire format before PTY
 	// injection. The \n is correct for log/pipe contexts but toxic for
@@ -328,7 +335,11 @@ func (d *A2ADeliverer) injectKnock(sess interface{ Inject([]byte) (int, error) }
 	// Append an explicit, inline directive so the model calls get_task FIRST.
 	// claude-code keeps the exact bare marker (it follows the briefing already).
 	if agentSlug != "" && !register.IsClaude(agentSlug) && from == "daemon" { // nobody has that name
-		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read what Agenity tells you, then do what it says. Do this now as your first tool call; do not read files, list directories, or plan first. Nobody waits for an answer.", taskID)
+		answer := "Nobody waits for an answer."
+		if len(waits) > 0 {
+			answer = d.rt.WhoWaits(waits) + " " + TellThem
+		}
+		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read what Agenity tells you, then do what it says. Do this now as your first tool call; do not read files, list directories, or plan first. %s", taskID, answer)
 	} else if agentSlug != "" && !register.IsClaude(agentSlug) && from == Itself { // it says in the message when it waits for an answer
 		markerForPTY += fmt.Sprintf(" — ACTION REQUIRED: immediately call the agenity.get_task tool with taskID \"%s\" to read what Agenity tells you, then do what it says. Do this now as your first tool call; do not read files, list directories, or plan first. Answer it only when the message asks you to.", taskID)
 	} else if agentSlug != "" && !register.IsClaude(agentSlug) {
@@ -466,7 +477,7 @@ func (d *A2ADeliverer) persistTask(ctx context.Context, msg a2a.Message, task *a
 		return
 	}
 	ctx = context.WithoutCancel(ctx) // who has sent it may be gone by now, and the agent gets it all the same
-	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Private: msg.Private, Place: msg.Place}
+	saved := a2a.SavedMessage{Message: msg, Talk: msg.Talk, Person: msg.Person, Private: msg.Private, Place: msg.Place, For: msg.For}
 	if d.onMessage != nil && msg.Talk == "" {
 		saved.Channels = d.onMessage(ctx, msg.From, msg.ContextID)
 	}
@@ -535,8 +546,11 @@ func (d *A2ADeliverer) sent(row *persistence.Task) (SentMessage, error) {
 
 // TellToGoOn gives an agent a message of Agenity itself; see WorkHooks. It stands in no Talk, as
 // if it carried a line that is there already: the person reads one line of their own, and never this one.
-func (d *A2ADeliverer) TellToGoOn(name, text string) error {
-	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: a2a.AgentAlone, Parts: []a2a.Part{{Kind: "text", Text: text}}})
+func (d *A2ADeliverer) TellToGoOn(name, text string) error { return d.TellWaiting(name, text, nil) }
+
+// TellWaiting is TellToGoOn with something for which these people wait: what the agent says to it goes to them, as the answer to their message.
+func (d *A2ADeliverer) TellWaiting(name, text string, waits []a2a.Waiter) error {
+	_, err := d.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: name, Talk: a2a.AgentAlone, For: waits, Parts: []a2a.Part{{Kind: "text", Text: text}}})
 	return err
 }
 
@@ -615,6 +629,7 @@ func (d *A2ADeliverer) Again(message string) error {
 	}
 	msg := saved.Message
 	msg.TaskID, msg.Talk, msg.Person, msg.Private = row.ID, saved.Talk, d.rt.WhoIsPerson(saved.Person, row.CreatedAt), saved.Private
+	msg.For = saved.For
 	_, err = d.Deliver(ctx, msg)
 	return err
 }

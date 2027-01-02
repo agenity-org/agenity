@@ -53,17 +53,21 @@ const (
 type Calls struct {
 	Rt    *runtime.Runtime
 	Shelf *connectors.Shelf
-	Tell  func(agent, text string) error
+	// Tell gives an agent a message of Agenity itself. waits are the people who wait for what it makes of that.
+	Tell func(agent, text string, waits []a2a.Waiter) error
 	// Off says why no agent can change anything with a tool here, "" when one can.
 	Off string
 
-	mu   sync.Mutex           // two calls of the same thing are one question
-	late map[string]notHeard  // by the item: what its agent could not hear yet
-	busy map[string]time.Time // the items whose call is on its way
-	yet  []string             // the items whose call could not be written down, so that it has not gone out yet
+	mu   sync.Mutex          // two calls of the same thing are one question
+	late map[string]notHeard // by the item: what its agent could not hear yet
+	busy map[string]notHeard // the items whose call is on its way
+	yet  []string            // the items whose call could not be written down, so that it has not gone out yet
 }
 
-type notHeard struct{ agent, name, project, text string }
+type notHeard struct {
+	agent, name, project, text string
+	waits                      []a2a.Waiter
+}
 
 // call is what comes back with the answer: exactly this one, of the tool as they have read it.
 type call struct {
@@ -71,8 +75,20 @@ type call struct {
 	Tool   string          `json:"tool"`
 	Sum    string          `json:"sum"`
 	Args   json.RawMessage `json:"args"`
-	Agent  string          `json:"agent"` // its lasting ID
-	Name   string          `json:"name"`  // what it was called then
+	Agent  string          `json:"agent"`         // its lasting ID
+	Name   string          `json:"name"`          // what it was called then
+	For    []a2a.Waiter    `json:"for,omitempty"` // who waited then for what the agent did
+}
+
+// isSame is whether a question was about this very call, whoever waited for it. now is the call without them.
+func isSame(asked foryou.Item, now []byte) bool {
+	var is call
+	if json.Unmarshal(asked.Exactly, &is) != nil {
+		return false
+	}
+	is.For = nil
+	was, err := json.Marshal(is)
+	return err == nil && bytes.Equal(was, now)
 }
 
 // Asker is the agent that calls.
@@ -180,7 +196,13 @@ func (c *Calls) asks(by Asker, at connectors.ToolServer, t connectors.Tool, args
 	if err != nil {
 		return err
 	}
-	exactly, err := json.Marshal(call{at.ID, t.Name, t.Sum, args, by.ID, by.Name})
+	one := call{Server: at.ID, Tool: t.Name, Sum: t.Sum, Args: args, Agent: by.ID, Name: by.Name}
+	alone, err := json.Marshal(one)
+	if err != nil {
+		return err
+	}
+	one.For = c.Rt.WaitersOf(runtime.Caller{ID: by.ID, Name: by.Name})
+	exactly, err := json.Marshal(one)
 	if err != nil {
 		return err
 	}
@@ -189,7 +211,7 @@ func (c *Calls) asks(by Asker, at connectors.ToolServer, t connectors.Tool, args
 	now := time.Now()
 	waits := 0
 	for _, i := range c.Rt.ForYou().All(func(i foryou.Item) bool { return i.Does == Follows && i.Team == by.Project }) {
-		same := bytes.Equal(i.Exactly, exactly)
+		same := isSame(i, alone)
 		switch {
 		case i.Open() && same:
 			return nil
@@ -298,9 +320,9 @@ func (c *Calls) begins(i foryou.Item, is call, first func()) {
 		return
 	}
 	if c.busy == nil {
-		c.busy = map[string]time.Time{}
+		c.busy = map[string]notHeard{}
 	}
-	c.busy[i.ID] = time.Now()
+	c.busy[i.ID] = notHeard{agent: is.Agent, name: is.Name, project: i.Team}
 	go func() {
 		first()
 		over := c.goes(i, is)
@@ -310,6 +332,14 @@ func (c *Calls) begins(i foryou.Item, is call, first func()) {
 			c.yet = append(c.yet, i.ID)
 		}
 	}()
+}
+
+// Runs is whether a call of this agent is on its way after a yes, or is over and the agent has not heard of it yet.
+func (c *Calls) Runs(agent string) bool {
+	c.mu.Lock()
+	all := append(slices.Collect(maps.Values(c.busy)), slices.Collect(maps.Values(c.late))...)
+	c.mu.Unlock()
+	return slices.ContainsFunc(all, func(n notHeard) bool { return c.name(call{Agent: n.agent, Name: n.name}, n.project) == agent })
 }
 
 // holds ends the other questions about a tool that is allowed here for good now. Whoever asked makes the call again: so no call goes
@@ -359,7 +389,7 @@ func (c *Calls) ends(which func(foryou.Item, call) (why, hears string)) {
 			continue
 		}
 		if _, was := c.Rt.ForYou().End(o.ID, foryou.Closed, why, time.Now()); was && hears != "" {
-			c.tells(o.ID, notHeard{is.Agent, is.Name, o.Team, hears})
+			c.tells(o.ID, notHeard{is.Agent, is.Name, o.Team, hears, is.For})
 		}
 	}
 }
@@ -380,7 +410,7 @@ func (c *Calls) name(is call, project string) string {
 // goes makes the call that somebody has answered, or finds out what became of it, and tells the agent. It is false when nothing went out
 // and nobody was told anything, because the store did not take that it begins: the yes holds, and the call goes when it can.
 func (c *Calls) goes(i foryou.Item, is call) bool {
-	told := notHeard{is.Agent, is.Name, i.Team, ""}
+	told := notHeard{is.Agent, is.Name, i.Team, "", is.For}
 	over := func(came, text string) {
 		if came != "" {
 			c.Rt.Comes(i.ID, i.Team, came)
@@ -459,7 +489,7 @@ func (c *Calls) goes(i foryou.Item, is call) bool {
 func (c *Calls) tells(item string, n notHeard) {
 	name := c.name(call{Agent: n.agent, Name: n.name}, n.project)
 	if name != "" {
-		if err := c.Tell(name, n.text); err != nil {
+		if err := c.Tell(name, n.text, n.waits); err != nil {
 			fmt.Fprintf(os.Stderr, "[tools] %s does not hear yet what became of its call: %v\n", name, err)
 			c.mu.Lock()
 			defer c.mu.Unlock()

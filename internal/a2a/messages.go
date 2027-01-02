@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 )
 
 // Message is the A2A v1.0 Message envelope. Carries a role + parts
@@ -78,6 +79,17 @@ type Message struct {
 	// Place is what the person had in front of them on the page, as one line of JSON. Only a message to Agenity
 	// itself has it, and the daemon writes it.
 	Place string `json:"-"`
+
+	// For are the people who wait for what comes of a message that Agenity itself writes: what the agent says to it is
+	// their answer. As with Talk, no request can say it.
+	For []Waiter `json:"-"`
+}
+
+// Waiter is a person who waits for what an agent does now.
+type Waiter struct {
+	Talk   string    `json:"talk,omitempty"`   // the message in the chat with which they have asked for it
+	Person string    `json:"person,omitempty"` // by their ID, "" for the first one
+	At     time.Time `json:"at,omitzero"`      // when that was written down: who it is can depend on it
 }
 
 // AgentAlone is the Talk of what Agenity itself tells one agent: to go on after a restart, how its round has ended. It stands in no
@@ -123,6 +135,8 @@ type SavedMessage struct {
 	Private string `json:"agenity_private,omitempty"`
 	// Place is Message.Place.
 	Place string `json:"agenity_place,omitempty"`
+	// For is Message.For.
+	For []Waiter `json:"agenity_for,omitempty"`
 	// Channels are the IDs of the ones in whose Talk the message stands. It is nil in a row
 	// that does not say so: one of a version before, or a task that came another way.
 	Channels []string `json:"chepherd_channels"`

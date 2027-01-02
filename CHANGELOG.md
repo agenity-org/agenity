@@ -279,6 +279,8 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 
 ### Repaired
 
+- **You read in the chat what came of a call that needed your yes.** The agent answers you under your own message as soon as the tool has answered, and also when you said no or when the call did not end. That holds after a restart of Agenity, too.
+- **An agent hears what it is told while it moves.** What comes in the moment in which it goes into a container of its own, or on to another subscription, waits until it runs there. And it does not begin to move while a tool works on a call to which you have said yes.
 - **On a phone the tab that is chosen is in sight.** When the page became narrower after it was open, as when you turn the phone, the chosen tab could lie beyond the edge. Now it does not, on every page with tabs.
 - **The keys in a list say what they are for, also those of a voice or an agent of others.** They had no name there.
 - **A file of an agent stays open while you read it.** Under Results, and beside the terminals, it closed again by itself after a few seconds, and a long list went back to its beginning.
