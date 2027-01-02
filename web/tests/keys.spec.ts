@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   Object.assign(api.steps, {
     keys: [{ id: 'k1', label: 'web-deploy' }, { id: 'k2', label: 'test-shop' }], templates: [{ title: 'Run a command on a server', key: 'A key of its own.', step: { name: 'run-on-server', does: 'Runs one command.', program: { text: 'ssh\n' } } }],
     steps: [
-      step(SHOP, 'put-live', 'Puts the site live.'), step(SHOP, 'fill-test-shop', 'Fills the test shop with data.', { starts: 'lead', keys: [{ name: 'TOKEN', from: { kind: 'vault', id: 'k2' } }], standing: [{ sum: 'x', choices: { TARGET: 'testers' }, a_day: 5, from: 8, to: 18, zone: 'UTC', since: ago(60), person: '' }] }),
+      step(SHOP, 'put-live', 'Puts the site live.', { each: true }), step(SHOP, 'fill-test-shop', 'Fills the test shop with data.', { starts: 'lead', keys: [{ name: 'TOKEN', from: { kind: 'vault', id: 'k2' } }], standing: [{ sum: 'x', choices: { TARGET: 'testers' }, a_day: 5, from: 8, to: 18, zone: 'UTC', since: ago(60), person: '' }] }),
       step(BLOG, 'send-letter', 'Sends the letter.', { never: true, keys: [{ name: 'MAIL', from: { kind: 'mounted', id: 'mail-key' } }] }),
     ],
     runs: [{ id: 'r1', repo: SHOP, step: 'put-live', values: { APP_VERSION: '1.4.1' }, agent: 'lea', state: 'failed', words: 'It ended with 4.', asked: ago(70), began: ago(66), over: ago(65) }],

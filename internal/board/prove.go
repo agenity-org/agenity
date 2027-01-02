@@ -628,6 +628,7 @@ type ToProve struct {
 	Asked  ledger.By // who was asked to look, nobody when it names nobody
 	Since  time.Time // when they were asked, zero when nobody was
 	Them   bool      // the person was asked since it is in
+	Tried  int       // so many agents were
 	In     time.Time // since when it is in
 	From   time.Time // before that nobody can say it: a chore is proven after a day. Zero for all that can be said at once
 	Agents bool      // an agent can say it, see mayProve. Else only the person can
@@ -656,6 +657,9 @@ func (s *Scribe) ToProve(ctx context.Context, repo string) (all []ToProve) {
 			if e.Ticket == i.Number && e.Kind == ledger.ProofAsked {
 				one.Since = later(one.Since, e.At)
 				one.Them = one.Them || e.Data.How == ledger.Person && e.At.After(one.In) // the log puts it behind that, also when the clock of the server is ahead
+				if e.Data.How != ledger.Person && e.At.After(one.In) {
+					one.Tried++
+				}
 			}
 		}
 		if is.Asked == "" {

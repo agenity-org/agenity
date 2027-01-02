@@ -425,13 +425,16 @@ metadata: {name: git}
 spec: {selector: {is: git}, ports: [{port: 3000}]}
 END
 from=$SECONDS
-# Two agents run beside Agenity for a while (point 3). The values of the chart say that its Pod needs more then.
+# Two agents run beside Agenity for a while (point 3), which an installation has to allow. The values of the chart say that its Pod needs
+# more then. Point 16 is without that.
 helm install agenity deploy/chart --namespace "$ns" --wait --timeout 4m \
   --set "image.repository=$image/agenity,image.tag=here" \
   --set "elsewhere.kubernetes.enabled=true,elsewhere.kubernetes.signIns.enabled=true" \
   --set "elsewhere.kubernetes.image.repository=$image/agents,elsewhere.kubernetes.image.tag=here" \
   --set "resources.limits.memory=2Gi" \
   --set "nodeSelector.kubernetes\.io/hostname=$house" | grep STATUS
+k set env "statefulset/$agenity" -c chepherd AGENITY_AGENTS_BESIDE=1 > /dev/null
+k rollout status "statefulset/$agenity" --timeout=240s > /dev/null
 say "the chart is installed and ready: $((SECONDS - from)) s"
 k get pods --watch --output-watch-events -o json > "$work/pods" 2> /dev/null &
 open
@@ -1688,7 +1691,7 @@ END
 
   # Agenity has the way out, so no agent runs beside it. What hal has written is in no repository, so it does not run, and the page says
   # where that lies. A person lets it begin anew: then it has a Pod, and so has a new one without a repository.
-  within 120 "the page says why hal does not run" page_says hal "each agent has a container of its own, and it has none yet"
+  within 120 "the page says why hal does not run" page_says hal "Each agent has a container of its own, and it has none yet"
   page_says hal "its files are in $lies" > /dev/null || fail "it does not say where the files of hal are: $(on_page hal)"
   does POST sessions/hal/start-fresh
   within 120 "hal runs in a Pod" works hal
@@ -1699,7 +1702,7 @@ END
     fail "an agent begins beside Agenity"
   fi
   say "beside Agenity: $(jq -r .error "$work/answer")"
-  grep -qF "no agent runs in the container of Agenity itself" "$work/answer" || fail "it does not say why: $(cat "$work/answer")"
+  grep -qF "No agent runs in the container of Agenity itself" "$work/answer" || fail "it does not say why: $(cat "$work/answer")"
   said=$(beside_us)
   [ -z "$said" ] || fail "an agent runs in the container of Agenity: $said"
 

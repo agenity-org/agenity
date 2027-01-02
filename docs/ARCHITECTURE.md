@@ -190,7 +190,7 @@ at once as far as it stays inside what the person has set: helpers at the same t
 (`usd_per_day` in the register; for a source without one 20 dollars more than the person knows of), and what they have named for this work. The rest of a plan waits for
 their yes, and the lead works on inside the limits ([ADR 0028](adr/0028-a-lead-decides-and-goes-on.md)). `agenity.plan_answered` notes what the person said to it: a no and a
 smaller number count at once, a yes only when they have written to the lead since ([ADR 0013](adr/0013-a-yes-is-a-word-in-the-conversation.md)). With
-the limit `ask-first` ("Ask me before bigger work") every plan waits for a yes. Agenity itself puts a plan that waits before the person, as a question like every other
+the limit `ask-first` ("You are asked before bigger work begins") every plan waits for a yes. Agenity itself puts a plan that waits before the person, as a question like every other
 one (`internal/runtime/plan_asks.go`), and a yes or a no under it counts at once.
 `reserve` in `internal/runtime/desired.go` refuses what goes over the plan, or over the number that the person has set for one lead. The lead writes a decision as a line
 "Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
@@ -225,8 +225,8 @@ All numbers are events of the kind `measured` in the log of the project (`intern
 **Each push of an agent is checked** ([ADR 0030](adr/0030-each-push-is-checked-in-a-round.md)). `internal/delivery` asks the Git servers for new commits (`rounds.go`), merges
 each with the main branch in a folder of its own and runs the commands `setup`, `check` and `walk` of the project's `mise.toml` on it (`round.go`). Where podman is on the computer, each round has a container of its own
 ([ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md), `boxes.go`, `internal/places/podman.go`), and as many run at once as have room; where Agenity runs in a cluster and can start Pods there, each has a Pod, which reaches
-port 9092 of Agenity and nothing else (`Rounds.Door`, `jobForm` in `internal/pods/pod.go`); else they run beside Agenity, one at a
-time. A person can choose a cluster somewhere else that calls this Agenity ([ADR 0045](adr/0045-a-cluster-of-your-own-calls-its-agenity.md), `internal/buildings`): then each round has a Pod there and nowhere else,
+port 9092 of Agenity and nothing else (`Rounds.Door`, `jobForm` in `internal/pods/pod.go`); else no check runs and the page says why, or, with `AGENITY_AGENTS_BESIDE=1`, they run beside Agenity,
+one at a time. A person can choose a cluster somewhere else that calls this Agenity ([ADR 0045](adr/0045-a-cluster-of-your-own-calls-its-agenity.md), `internal/buildings`): then each round has a Pod there and nowhere else,
 and waits while that cluster does not answer. A box has nothing of the computer and no network: its line ([ADR 0007](adr/0007-agents-call-home.md)) is the standard input and output of the container, or in a cluster a WebSocket to that port, the commit comes in over it, and
 what its programs fetch goes out over it to a few hosts (`gate.go`). The main branch alone fills the store of tools and packages (`stock.go`). The result
 goes to the commit as a status, to the ticket, and once to the agent that pushed (`words.go`). It is green, red, or `broke`: nobody knows, because podman, the cluster, the computer, the network or a server
@@ -301,18 +301,20 @@ long it lasts at this speed, and what each agent has cost, or would have cost wh
 own project.
 
 The daemon picks the way at its own start (`DetectRuntime` in `internal/runtime/container.go`): podman when it has the image
-`chepherd-agent:latest`, else Docker when it runs, else no containers. `CHEPHERD_FORCE_BAREEXEC=1` forces the last one. With Docker but
+`chepherd-agent:latest`, else Docker when it runs, else none, and then no agent starts here and each says what is missing. In a cluster Agenity starts a Pod for each
+agent where the installation allows it, else none starts either. An agent without a container of its own, beside Agenity, is only for an installation that has allowed it with
+`AGENITY_AGENTS_BESIDE=1` ([ADR 0094](adr/0094-only-agenity-runs-in-its-container.md)): the two columns on the right. `CHEPHERD_FORCE_BAREEXEC=1` looks for no podman and no Docker. With Docker but
 without the image no agent starts, and the answer says how to build it.
 
-| | A container for each agent | Without containers | One Pod on Kubernetes |
+| | A container for each agent | Without containers, only where that is allowed | One Pod on Kubernetes, only where that is allowed |
 |---|---|---|---|
-| When | podman has the agent image, or Docker runs | Neither | Daemon and agents in one container |
+| When | podman has the agent image, or Docker runs | Neither, and `AGENITY_AGENTS_BESIDE=1` | Daemon and agents in one container, and `AGENITY_AGENTS_BESIDE=1` |
 | Home | Its own, `agents/<place>/home` | The person's real home, shared by all agents. Claude Code has its settings and conversations in a folder of its own, `agents/<place>/home/.claude` | One home, shared by all agents; Claude Code as on the left |
 | Files it sees | Its home, its secrets, its work folder, a volume at `/workspace` | Everything the person can read | Everything in the container |
 | User | `agenity run` on Linux: your own user number. `scripts/start.sh`: a user of the image | The daemon's | The daemon's |
 | Variables of the daemon | A short list, and those named in `AGENITY_AGENT_ENV` | All but Agenity's own secrets and those that describe your terminal | As without containers |
 | What separates two agents | Processes, and files except in a work folder that both have | Nothing | Nothing |
-| Who starts one there | Whoever gives work in the project | The same, of those whom somebody here has let in, and not only a sign-in service ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md), 12) | As without containers |
+| Who starts one there | Whoever gives work in the project. Who is here only because a sign-in service knows them does so as soon as somebody gives them a role ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md), 12) | The same | The same |
 
 - Agenity sets no limits on CPU, memory or outgoing traffic of agents. It starts none without memory for it (below). Without containers and in one Pod
   an agent, with all that it starts, comes 10 steps of `nice` after the daemon, the voice and Agenity itself (`internal/ptyhost/session/after_linux.go`): it has
@@ -390,11 +392,11 @@ Claude Code and OpenCode run there. The others need a key of the person beside t
 waits for. A conversation does not move between computers, so *Handoff* refuses there.
 
 **On Kubernetes** there are two ways.
-- **A Pod for each agent:** `elsewhere.kubernetes.enabled=true` in the chart (`deploy/chart/`, off by default, Kubernetes 1.30 or newer). A second
+- **A Pod for each agent:** what the chart does by itself (`deploy/chart/`, `elsewhere.kubernetes.enabled`, Kubernetes 1.30 or newer). A second
   program creates the Pods, with five rights for Pods in one namespace, two for claims when each account of Claude has a disk, and no other, and an admission policy holds them to one form
   ([ADR 0008](adr/0008-programs-run-in-places.md)). A cluster with a policy of its own switches ours off
   (`elsewhere.kubernetes.admissionPolicy=false`) and finds the Pods by the label `app.kubernetes.io/component: agent-pod`.
-  With `elsewhere.kubernetes.signIns.enabled=true` a person signs in to Claude once for each account; without it in the terminal of each new Pod. See *Claude accounts* below.
+  A person signs in to Claude once for each account; with `elsewhere.kubernetes.signIns.enabled=false` in the terminal of each new Pod. See *Claude accounts* below.
   - **Who goes there** when nobody names a place (`PlaceFor` in `internal/runtime/choices.go`): an agent whose model comes through Agenity, so
     OpenCode, and Claude Code and Codex only with the sign-ins there (Codex with a disk for each account). An agent of a lead goes only when the lead has a repository with an account for it and
     names no other folder, and one of a person only with the address of a repository: when the Pod fails, what is not pushed goes with it. Agenity itself stays beside the daemon.
@@ -454,6 +456,8 @@ More about messages:
   an answer or a remark of the work. `internal/runtime/claude_reads.go` brings the lines, from where it stopped, and at most the last 8 MB. When the file cannot be understood, the last words come from the hook, as before.
 - An agent's message stands under its own name, whatever name it sends: its credential says who it is (section 6).
 - Agents other than Claude Code get up to two more knocks if they do not fetch the task (`internal/runtime/a2a_reknock.go`).
+- Nobody waits for the yes of a person who has not switched that on ([ADR 0098](adr/0098-nobody-waits-for-a-yes-by-default.md)). `Runtime.MayAsk` (`internal/runtime/may_ask.go`) is the one place
+  that says so, from the limits of the area "You are asked". Whoever would ask looks there first and has a way of its own without the person, and `AsksNoMore` ends the questions of a kind that is off.
 - The person has a conversation with each agent, the Chat ([ADR 0018](adr/0018-a-conversation-with-one-agent.md),
   `internal/runtimehttp/chats.go`, `web/src/components/chat/`). It is the part of the team's transcript that the two wrote each other, and a
   message there goes to this agent alone. The stream of the events says when something is new.
@@ -585,7 +589,7 @@ An agent in a Pod or on another computer has worked on meanwhile: nothing of it 
 | An agent hears it twice | That it is told stands in its row before the message goes out (at most once for each restart) |
 | Agenity ends between the two | The row says too that its turn runs, so the next Agenity finds a turn that was cut off, and tells it |
 | Agenity ends again and again | Nobody is told more than twice in ten minutes. The next time waits until they are over |
-| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once, and a word of theirs lets the work go on. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed. Such ends can lie so far apart that three never fall into one hour, so there six times within 12 hours are a limit too (`allNight`). Its lead hears once that it stands still, and nothing of later ends while nobody gives it something to do. Start and Restart are a word of the person too |
+| An agent that goes on brings the next end about, as with a build that uses up the memory (`stands_still.go`) | After three times within an hour in vain it is told no more (a circuit breaker). A commit or a closed ticket says that it was not in vain; six times are the limit all the same. The person reads it once. It is tried again after an hour, then after pauses that double up to twelve hours, and at once after a word of theirs. The same holds for one agent whose own container ends again and again. A new container has no record of earlier commits, so there it is three times, whatever was pushed. Such ends can lie so far apart that three never fall into one hour, so there six times within 12 hours are a limit too (`allNight`). Its lead hears once that it stands still, and nothing of later ends while nobody gives it something to do. Start and Restart are a word of the person too |
 | Many conversations are loaded in one moment | One agent after the other, five seconds apart |
 | It is paused, its money or the day of its source of models is used up, its subscription is full or signed out | It stays quiet, its lead reads why, and it is told as soon as that is over. One that somebody stopped is told nothing |
 | Agenity was killed | It writes twice a minute that it runs, and at once when the memory gets low or when it is told to stop (`last-alive`). So the next one can say since when it was away, and what is known of the reason |
@@ -687,11 +691,11 @@ the live state, such as the terminals, is in the memory of one process. A second
   everybody below it and the teams that they are in. The lists show nobody else, and a tool that names somebody else is refused. A person,
   and a shepherd, see all. Agenity itself passes messages on from one project to another; it has four tools for that and no others (`internal/mcpserver/itself.go`). `agenity.grant_channel` lets one team see another (`read`) or write to it too (`write`, `both`); only a person may.
 - Both are rules of the tools, not a wall between processes: see the next line, and `none` below.
-- **Without containers** all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
+- **Without containers**, where that is allowed, all agents and the person are one user of the machine. An agent can read what the person can read, the token too.
   So can everybody who was let in, with the help of an agent.
 - **The check after a push runs code that an agent wrote.** With podman, and in a cluster, it has a container of its own: no file, socket, account or network of the computer, limits for
   memory, processors, processes, disk and time, and only the hosts that the person allows. How a step ended says our own program in there, which hides itself from the code that it
-  runs, and what the code prints is believed by nobody. Without podman it runs as the user of the daemon, behind walls of a process (`internal/delivery/box_linux.go`): an environment
+  runs, and what the code prints is believed by nobody. Without one it does not run. Only with `AGENITY_AGENTS_BESIDE=1` it then runs as the user of the daemon, behind walls of a process (`internal/delivery/box_linux.go`): an environment
   made from nothing, and by Landlock and seccomp no file but its own, no socket file but those that it opens itself (`internal/delivery/sockets_linux.go`), no port of Agenity. Where agents have containers of their own and the
   computer cannot do that either, no check runs. What stays open say [ADR 0039](adr/0039-each-round-has-a-box-of-its-own.md) and [ADR 0030](adr/0030-each-push-is-checked-in-a-round.md).
 - **The page check** (`internal/runtimehttp/own_page.go`) stands in front of all routes of the dashboard's port. It refuses a request to the
@@ -754,10 +758,10 @@ and nobody proves a ticket by them.
   ([adr/0035](adr/0035-proven-poker-and-sprints.md)). What each type of ticket needs stands in `internal/ledger/proof.go`, and `internal/board/prove.go` looks up what a program can:
   whether a check with that name stands in the code of the main branch, whether the tickets exist that a review names, whether another change went through a pipeline since then.
 - A ticket that waits for its proof always has somebody who is asked ([adr/0057](adr/0057-somebody-is-asked-whether-it-works.md)). When the one who leads has let its step or ten quiet minutes pass, `internal/runtimehttp/asks_in_place.go`
-  asks in its place, each minute and without a model: another agent that did not build it (`internal/runtime/proofs.go`), else the person, with the question that `agenity.prove` makes. Several questions of a project are one card and one call
+  asks in its place, each minute and without a model: another agent that did not build it (`internal/runtime/proofs.go`), else a helper (`helper.go`), else the person where they want to be asked (`proof-ask`), with the question that `agenity.prove` makes. Several questions of a project are one card and one call
   (`with` in `internal/foryou`, `components/home/Proofs.svelte`). `proofs` of `GET /api/v1/home` says who looks at what waits.
 - Projects ask each other with `agenity.ask` ([adr/0054](adr/0054-projects-ask-each-other.md)). `internal/asks` keeps each ask with its state in `asks.json`, and says what happens next and who waits in a circle, without a
-  clock, a network or a model. `internal/runtimehttp/asks.go` does it: it tells the leads at the end of a turn and asks the person at last, as one more duty of what keeps the Inbox. The log gets that a ticket waits and that it waits no
+  clock, a network or a model. `internal/runtimehttp/asks.go` does it: it tells the leads at the end of a turn, at last that the one who asked goes on without it, as one more duty of what keeps the Inbox. The log gets that a ticket waits and that it waits no
   more (`ticket.waits`), and `internal/ledger/waits.go` takes that time out of what counts as work. `GET /api/v1/asks` is the page `#/waits`.
 - `GET /api/v1/teams/{name}/tickets/{number}` is all that there is to say about one ticket (`internal/board/sheet.go`): its way, who worked on it
   with how many tokens, what was seen, what it changes and what was said. On the page it is a sheet over the place where one is
@@ -772,7 +776,7 @@ and nobody proves a ticket by them.
   `internal/people` says whose each one is. `cmd/automation_events.go` tells it what has happened, from the log, the rounds and the reader of the Git server. `internal/colleague` speaks A2A 1.0 with agents of others, kagent first, and `internal/runtimehttp/automation_calls.go`
   is the way in from outside: a signed call, or A2A, each with the secret of that one automation.
 - After three red rounds in a row a ticket stands still until somebody decides how it goes on ([adr/0070](adr/0070-a-ticket-does-not-go-round-in-circles.md)). `internal/delivery/circle.go` counts them for each ticket, in the state
-  of the rounds, and `GoesOn` there is the only way out but a green round: `agenity.write_ticket` (`go_on`, or another agent), a move of the person on the Board, their answer in the Inbox (`cmd/brake.go`). `internal/ledger/costly.go`
+  of the rounds, and `GoesOn` there is the only way out but a green round: `agenity.write_ticket` (`go_on`, or another agent), a move of the person on the Board, their answer in the Inbox where they want to be asked (`circles-ask`, `cmd/brake.go`). `internal/ledger/costly.go`
   says which tickets have used three and five times what is usual, and `internal/board/costly.go` asks it when tokens are counted and notes in the log who has heard it.
 - Nothing new begins where too much was done again ([adr/0081](adr/0081-work-that-is-done-in-one-go.md)). `internal/delivery/shut.go` keeps the shut places in the state of the rounds, each with the ticket that opens it. `MayBegin` is asked before an
   agent gives out or begins a ticket, and never for one that has begun: that one is the matter of the breaker above.
@@ -833,7 +837,7 @@ asks no service of Anthropic ([ADR 0005](adr/0005-only-claude-code-signs-in-to-c
   put a new file in the place of the old one.
 - **In a Pod of its own an agent gets the folder of its account from a disk of the cluster** ([ADR 0027](adr/0027-a-pod-gets-the-folder-of-its-account.md)). By default each account has a
   claim there, `<installation>-account-<account>`, which the program that creates Pods makes (`internal/pods/claims.go`), all its Pods run on one node, and Agenity has nothing of what is on it. Somebody signs in there once for each account, in a small container that the page
-  opens (`StartLoginThere` in `internal/runtime/signs_in_there.go`). Until then the agents of the account start and stay beside Agenity (`StartsIn`), so none waits for a person. That it was done Agenity knows from
+  opens (`StartLoginThere` in `internal/runtime/signs_in_there.go`). An agent of an account that has not signed in there begins there all the same and asks for it in its terminal. With `AGENITY_AGENTS_BESIDE=1` it starts and stays beside Agenity until then (`StartsIn`). That it was done Agenity knows from
   `claude auth status` in a container, and keeps as a time for each account (`signed-in-there.json`).
 - **With `signIns.volume: shared` it gets the same folder as an agent here.** `claude-accounts/` is then a volume
   of its own, and the Pod sees `<id>/.claude` of it and nothing else. The order for the Pod names the account (`Order.SignIn`), and
@@ -937,7 +941,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 | `github.com` with its store of releases | The daemon | Once for each version: the three programs that look for what is not safe. `AGENITY_SAFE_PROGRAMS` names a folder that has them |
 | `registry.npmjs.org`, `storage.googleapis.com`, `playwright.download.prss.microsoft.com` | The daemon, never a check | Once for each version of Playwright that the lock file of a project names: its Chromium, about 360 MB (`internal/browsers`, [ADR 0058](adr/0058-a-browser-for-the-checks.md)). `cdn.playwright.dev` where one of them does not answer |
 | `get.helm.sh`, `github.com` | The daemon | Once for each version of Helm or crane, when a step names it |
-| The hosts that a step with a key names | The daemon, which opens the connection for the box of the step | While it runs, after a yes |
+| The hosts that a step with a key names | The daemon, which opens the connection for the box of the step | While it runs, once a person has accepted the step |
 | `osv-vulnerabilities.storage.googleapis.com` | The daemon | Once a day: what is known of all libraries of npm, Go, Python and the other kinds that its projects have. It names none of them. `AGENITY_SAFE_DATA` is another address with the same lists |
 | `docker.io` | podman | The built-in git server, when chosen with `scripts/start.sh` |
 | The hub (`--hub-url`, else `signal.openova.io`) or that of an invitation, and public STUN servers | The daemon | Once a person has invited somebody or was invited, and no address of its own is there |
@@ -952,7 +956,7 @@ When a subscription is nearly used up, other agents on the person's next one go 
 `agenity run --help` lists the flags. Settings without a flag that operators use: `CHEPHERD_CONTAINER_NETWORK` (another network for the
 agents' containers), `CHEPHERD_MCP_URL` (another address of the tools), `CHEPHERD_DEFAULT_MODEL` (for agents without a model of their own),
 `CHEPHERD_EXTRA_MCP_JSON` (more tool servers for every agent), `CHEPHERD_NO_HOST_CLAUDE` (no account "This computer"),
-`AGENITY_AGENTS_APART=1` (no agent and no code of a project runs in the container of Agenity itself, [ADR 0094](adr/0094-only-agenity-runs-in-its-container.md)), `AGENITY_SHIFT_RULES` (when agents hand over to the next subscription), `AGENITY_ROUNDS=off` (no checks after a push), `AGENITY_MISE` (the program mise that is there already), `AGENITY_SAFE_PROGRAMS` (a folder with the programs that look for what is not safe, and those of the steps), `AGENITY_STEP_KEYS` (a folder with keys that only steps get, one file for each, as a vault outside or a cluster lays them there)
+`AGENITY_AGENTS_BESIDE=1` (agents, and the code of a project, may run in the container of Agenity itself, or directly on the computer; without it each has a container of its own, and `AGENITY_AGENTS_APART=1` says so against it, [ADR 0094](adr/0094-only-agenity-runs-in-its-container.md)), `AGENITY_SHIFT_RULES` (when agents hand over to the next subscription), `AGENITY_ROUNDS=off` (no checks after a push), `AGENITY_MISE` (the program mise that is there already), `AGENITY_SAFE_PROGRAMS` (a folder with the programs that look for what is not safe, and those of the steps), `AGENITY_STEP_KEYS` (a folder with keys that only steps get, one file for each, as a vault outside or a cluster lays them there)
 and `AGENITY_SAFE_DATA` (another address for what is known of libraries).
 
 ## 8. Departures from the engineering standards
@@ -964,7 +968,7 @@ Agenity is measured against the standards of the [OpenOva platform](https://gith
 | SQLite, not PostgreSQL | It needs no server on a laptop | One replica, no failover |
 | Vault file, not OpenBao | It works without a platform | Whoever reads the state folder reads the secrets |
 | Model calls go straight to the vendor | Claude Code signs in with a person's own plan | Every agent holds a sign-in or a key; nobody counts the use |
-| Agents in one Pod are not separated | It needs nothing of the cluster | **All agents of a workspace share one trust level**, also with the daemon. With `elsewhere.kubernetes.enabled` each has a Pod of its own |
+| Agents in one Pod are not separated, where an installation allows that | It needs nothing of the cluster | It is off unless whoever runs the installation sets `AGENITY_AGENTS_BESIDE=1`. Then **all agents of a workspace share one trust level**, also with the daemon |
 | With a company, the daemon does not sign people in itself | A gate in front does it, and nobody has to sign in twice ([ADR 0029](adr/0029-people-sign-in-as-themselves.md)) | It checks the token of the sign-in service itself, on each request |
 | Python: `graphify`, `scripts/lean-coder.py`, `scripts/tool-coder.py` | They are older than the rule | The rule is about new code |
 | Logs are plain text; no metrics, no traces | Not done yet. `internal/ptyhost/server/metrics.go` exists and is not called | A prefix in brackets in the logs. `/healthz`: the version, the number of sessions, how the daemon is set up |

@@ -97,7 +97,7 @@ func (r *Runtime) setupWith(s *Setup, places *[]string, gitAccount *string, fini
 		s.Places = []string{}
 		for _, id := range *places {
 			if id == here && r.apart() {
-				return SetupRefusal(besideNobody("") + ".")
+				return SetupRefusal(r.besideNobody("") + ".")
 			}
 			i := slices.IndexFunc(register.Current().Places, func(p register.Place) bool { return p.ID == id })
 			if i < 0 {

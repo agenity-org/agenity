@@ -13,6 +13,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/asks"
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -159,6 +160,7 @@ func TestALeadAsksAnotherProject(t *testing.T) {
 	}
 }
 
+// Nobody is asked what becomes of it: whoever asked goes on without it, and hears it when something comes after all.
 func TestALeadThatDoesNothingAboutAnAsk(t *testing.T) {
 	h := between(t)
 	number := h.handsInNothing("Pay by card")
@@ -167,30 +169,36 @@ func TestALeadThatDoesNothingAboutAnAsk(t *testing.T) {
 	h.hears("after ten minutes", h.minute(10))
 	h.hears("after 16", h.minute(16), []string{"bea", "Once more"})
 	h.hears("after 32", h.minute(32), []string{"ann", "Nothing has come yet of ask-1", "heard it twice"})
+	if n := h.waitsAt(number); n != 1 {
+		t.Fatalf("the log says that %d wait", n)
+	}
+	h.hears("after 48", h.minute(48), []string{"ann", "goes on without it", fmt.Sprintf("#%d waits for it no more", number), "kind decision"})
+	h.hears("a minute later", h.minute(49))
+	if n := h.waitsAt(number); n != 0 {
+		t.Errorf("the log says that %d still wait", n)
+	}
+	for n := 64; n < 400; n += 16 {
+		h.hears("and after that", h.minute(n))
+	}
 	if q := h.questions(); len(q) != 0 {
-		t.Fatalf("the person is asked too early: %+v", q)
+		t.Errorf("the person is asked %+v", q)
 	}
-	h.hears("after 48", h.minute(48))
-	q := h.questions()
-	if len(q) != 1 || q[0].Ask != "ask-1" || q[0].Ticket != number || q[0].From != "ann" || !strings.Contains(q[0].Text, "bank") || len(q[0].Choices) != 2 {
-		t.Fatalf("the person is asked %+v", q)
-	}
-	h.wantsOf("ann", map[string]any{"to": "bank", "what": "And the docs of it", "ticket": number})
-	h.hears("another one", h.minute(49), []string{"bea", "ask-2"})
-	for n := 65; n < 400; n += 16 {
-		h.minute(n)
-	}
-	if again := h.questions(); len(again) != 1 || again[0].ID != q[0].ID {
-		t.Errorf("the person is asked again: %+v", again)
-	}
+	h.wantsOf("bea", map[string]any{"do": "answer", "id": "ask-1", "text": "0.5 is out."})
+	h.hears("after all", h.minute(401), []string{"ann", "The answer to ask-1", "> 0.5 is out."})
+}
 
-	h.answersIt(h.page(), q[0], goWithout, http.StatusCreated)
-	if a, _ := h.rt.Asks().One("ask-1"); a.State != asks.TakenBack || a.Heard.IsZero() {
-		t.Errorf("the person goes on without it: %+v", a)
+// What an Agenity before this one has asked about that ends by itself, and the lead goes on.
+func TestAQuestionAboutAnAskEndsByItself(t *testing.T) {
+	h := between(t)
+	told := h.goesOn()
+	h.wantsOf("ann", map[string]any{"to": "bank", "what": "Release version 0.5, please"})
+	h.minute(0)
+	old, _ := h.rt.AsksPerson("ann", foryou.Item{Kind: foryou.Question, Text: "bank has not reacted. What now?", Choices: []string{"Ask them once more", "Go on without it"}, Ask: "ask-1"})
+	h.rt.AsksNoMore()
+	if is, _ := h.rt.ForYou().One(old.ID); is.Open() || !strings.Contains(is.Said, "goes on without it") {
+		t.Errorf("it is asked still: %+v", is)
 	}
-	if got := strings.Join(h.chat("ann"), "\n"); !strings.Contains(got, goWithout) {
-		t.Errorf("its lead does not hear that: %s", got)
-	}
+	h.hears("its lead", told(), []string{"ann", "not asked any more", "ask-1", "Go on without it"})
 }
 
 // handsInNothing is a new ticket on which nobody works yet.
@@ -202,27 +210,23 @@ func (h *asking) handsInNothing(title string) int {
 	return made.Number
 }
 
-func TestThePersonHasThemAskedOnceMore(t *testing.T) {
+// A lead that says when it is done and then is silent: the other one does not wait for that either.
+func TestATimeThatIsOverStopsNobody(t *testing.T) {
 	h := between(t)
 	h.wantsOf("ann", map[string]any{"to": "bank", "what": "Release version 0.5, please"})
-	for _, n := range []int{0, 16, 32, 48} {
-		h.minute(n)
-	}
-	q := h.questions()
-	if len(q) != 1 {
-		t.Fatalf("the person is asked %+v", q)
-	}
-	h.answersIt(h.page(), q[0], askOnce, http.StatusCreated)
-	h.hasRead("ann")
-	h.hears("then", h.minute(49), []string{"bea", "ask-1"})
+	h.minute(0)
 	h.wantsOf("bea", map[string]any{"do": "take", "hours": 2})
 	h.hears("it does it", h.minute(60))
 	h.hears("its time is over", h.minute(125), []string{"bea", "the time that it gave is over"})
+	var heard []string
 	for _, n := range []int{141, 157, 173, 189, 500} {
-		h.minute(n)
+		heard = append(heard, h.minute(n)...)
+	}
+	if got := strings.Join(heard, "\n"); strings.Count(got, "goes on without it") != 1 {
+		t.Errorf("the one who asked hears %s", got)
 	}
 	if q := h.questions(); len(q) != 0 {
-		t.Errorf("the person is asked a second time: %+v", q)
+		t.Errorf("the person is asked %+v", q)
 	}
 }
 

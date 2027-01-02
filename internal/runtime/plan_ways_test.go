@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -34,9 +35,10 @@ func startsOne(t *testing.T, r *Runtime, by Caller, name, model string) (Caller,
 	return Caller{ID: info.AgentID, Name: name}, nil
 }
 
-// TestHelpersWithoutTheirLead: A person removed the lead: its helpers start nobody and wait for a person before they use more money.
+// TestHelpersWithoutTheirLead: A person removed the lead: what the project allows holds for its helpers, and no money more than it had.
 func TestHelpersWithoutTheirLead(t *testing.T) {
 	r := planHouse(t)
+	limitIs(t, r, "", limits.Together, 2)
 	lead := someLead(t, r)
 	if _, err := r.ProposePlan(lead, Plan{How: "x", Together: 2, USD: 3, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
 		t.Fatal(err)
@@ -64,13 +66,54 @@ func TestHelpersWithoutTheirLead(t *testing.T) {
 	}
 	started := 0
 	for i := range 3 {
-		if _, err := startsOne(t, r, ada, fmt.Sprintf("late%d", i), "house/big"); err == nil {
+		if _, err = startsOne(t, r, ada, fmt.Sprintf("late%d", i), "house/big"); err == nil {
 			started++
 		}
 	}
-	_, err = r.ModelFor(ada, "house")
-	if started > 0 || err == nil {
-		t.Errorf("after the lead was removed its helper started %d of 3 with a model that nobody approved (approved: 1 at a time); its next call of the model: %v", started, err)
+	if started != 1 || err == nil || !strings.Contains(err.Error(), "at most 2 at the same time") {
+		t.Errorf("after the lead was removed its helper started %d of 3, and 2 may be there: %v", started, err)
+	}
+	if _, err = r.ModelFor(ada, "house"); err == nil {
+		t.Error("the money was used up, and it uses more")
+	}
+}
+
+// What is left of the money of a lead that is gone its helpers share, and after a no they start nobody.
+func TestWhatALeadLeaves(t *testing.T) {
+	for _, no := range []bool{false, true} {
+		r := planHouse(t)
+		lead := someLead(t, r)
+		if _, err := r.ProposePlan(lead, Plan{How: "x", Together: 2, USD: 30, Agents: []PlannedAgent{{Program: "coder", Model: "house/small", Does: "x"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := answers(r, true, 2, 30); err != nil {
+			t.Fatal(err)
+		}
+		ada, err := startsOne(t, r, lead, "ada", "house/small")
+		ok(t, err)
+		_, err = startsOne(t, r, lead, "bob", "house/small")
+		ok(t, err)
+		call, err := r.ModelFor(ada, "house")
+		ok(t, err)
+		r.CountModel(call, Spent{Out: 1_000_000}) // $10 of $30
+		if no {
+			r.mu.Lock()
+			r.wantedLocked("lead").plan.State = PlanStopped
+			r.mu.Unlock()
+		}
+		ok(t, r.Stop("lead"))
+		r.mu.Lock()
+		hers, his := r.wantedLocked("ada").spec.StatSheet.TokenBudgetUSD, r.wantedLocked("bob").spec.StatSheet.TokenBudgetUSD
+		r.mu.Unlock()
+		if hers != 20 || his != 10 {
+			t.Errorf("of the $20 that are left ada may use up to %v with the $10 that she used, and bob %v", hers, his)
+		}
+		if _, err := r.ModelFor(ada, "house"); err != nil {
+			t.Errorf("there is money left, and she waits: %v", err)
+		}
+		if _, err := startsOne(t, r, ada, "late", "house/small"); (err != nil) != no || no && !strings.Contains(err.Error(), "said no to the plan") {
+			t.Errorf("after a no %v: %v", no, err)
+		}
 	}
 }
 

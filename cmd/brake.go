@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/delivery"
@@ -19,8 +20,9 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// brakeDesk asks the person what becomes of a ticket that goes round in circles, or that has used far more than usual
-// (docs/adr/0070), and tells whoever leads what they have said. It also says where nothing new begins (docs/adr/0081).
+// brakeDesk asks the person what becomes of a ticket that goes round in circles (docs/adr/0070), and tells whoever leads what they have said.
+// Where they are not asked (docs/adr/0098) they read what becomes of it, and always that one has used far more than usual. It also says where
+// nothing new begins (docs/adr/0081).
 type brakeDesk struct {
 	rt   *runtime.Runtime
 	tell func(agent, text string) error
@@ -52,6 +54,7 @@ func keepsBrakes(rt *runtime.Runtime, tell func(agent, text string) error, scrib
 	rt.WhenSaid("brake", d.said(goesOn))
 	rt.WhenSaid("anew", d.saidOfPlace(opens))
 	scribe.OnCostly(d.costly)
+	rt.ForYou().EndsAll(func(i foryou.Item) bool { return i.Does == "brake" && strings.HasPrefix(i.Key, "costly/") }, foryou.Closed, "You are not asked this any more: the ticket goes on.", time.Now())
 }
 
 func (d brakeDesk) said(goesOn func(ctx context.Context, repo, of, by string, person bool, why, to string) error) runtime.AfterAnswer {
@@ -88,11 +91,24 @@ func (d brakeDesk) Stops(is delivery.Halted) {
 	for _, w := range is.Went {
 		facts = append(facts, foryou.Fact{Name: "It went on before", Text: w.By + ": " + w.Why})
 	}
-	d.asks("circle", aBrake{is.Repo, is.Of, is.Agent}, foryou.Item{
+	i := foryou.Item{
 		Title: capitalised(calledHere(is.Of)) + " goes round in circles",
-		Text:  fmt.Sprintf("%d checks in a row were red, the last one at %s. Nothing more is checked for it until you say how it goes on. With yes it gets %d more.", is.Reds, last.Step, is.More),
+		Text:  fmt.Sprintf("%d checks in a row were red, the last one at %s. ", is.Reds, last.Step),
 		Facts: facts,
-	})
+	}
+	switch {
+	case !is.Unasked:
+		i.Text += fmt.Sprintf("Nothing more is checked for it until you say how it goes on. With yes it gets %d more.", is.More)
+		d.asks("circle", aBrake{is.Repo, is.Of, is.Agent}, i)
+		return
+	case !is.Aside:
+		i.Text += is.Lead + " decides: cut it smaller, give it to another agent, or put it aside."
+	case is.Ticket > 0:
+		i.Text += "Nobody leads " + is.Agent + ", so it was put aside. Move it on the Board, and it goes on."
+	default:
+		i.Text += "Nobody leads " + is.Agent + ", so nothing more is checked for it."
+	}
+	d.news(fmt.Sprint("circle/", is.Since.Unix()), is.Repo, is.Of, i)
 }
 
 // Goes is delivery.Desk.
@@ -170,17 +186,21 @@ func (d brakeDesk) costly(repo string, is ledger.Costly) {
 			"\n- Cut it smaller: write the pieces with agenity.write_ticket, each with a branch of its own, and take this one away with dropped."+
 			"\n- Give it to another agent, or to one with another model (agenity.spawn): agenity.write_ticket with number %s and agent."+
 			"\n- Let it go on, when it is nearly there: then you do nothing."+
-			"\nYou hear this once. At %d times the person decides.", of, used, of, d.rt.LimitAt(repo, limits.CostlyPerson))
+			"\nYou hear this once. At %d times the person hears it too.", of, used, of, d.rt.LimitAt(repo, limits.CostlyPerson))
 		if err := d.tell(d.leadOf(agent), text); err != nil {
 			fmt.Fprintf(os.Stderr, "ledger: nobody hears what ticket #%s of %s has used: %v\n", of, repo, err)
 		}
 	}
 	if is.Hears(ledger.ToPerson) {
-		d.asks("costly", aBrake{repo, of, agent}, foryou.Item{
-			Title: "Ticket #" + of + " uses far more than usual",
-			Text:  "It " + used + " It goes on while you decide.",
-		})
+		d.news("costly", repo, of, foryou.Item{Title: "Ticket #" + of + " uses far more than usual", Text: "It " + used + " It goes on."})
 	}
+}
+
+// news is what the person reads and nobody waits for.
+func (d brakeDesk) news(what, repo, of string, i foryou.Item) {
+	i.Kind, i.Team, i.Repo, i.Key = foryou.News, planDesk{d.rt}.projectAt(repo), repo, brakeKey(what, repo, of)
+	i.Ticket, _ = strconv.Atoi(of)
+	d.rt.Puts(i)
 }
 
 func (d brakeDesk) asks(what string, b aBrake, i foryou.Item) {

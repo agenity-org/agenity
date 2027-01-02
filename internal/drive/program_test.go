@@ -20,6 +20,7 @@ const (
 	testAs     = "DRIVE_TEST_AS"
 	testWindow = "DRIVE_TEST_WINDOW" // of the carrier
 	testAlone  = "DRIVE_TEST_ALONE"
+	testApart  = "DRIVE_TEST_APART"
 )
 
 func TestMain(m *testing.M) {
@@ -49,7 +50,7 @@ func asCarrier() int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	alone, _ := time.ParseDuration(os.Getenv(testAlone))
-	c := &Carrier{Alone: alone, Dir: os.Args[1], Command: os.Args[2:], Env: os.Environ(), In: os.Stdin, Out: os.Stdout}
+	c := &Carrier{Alone: alone, Apart: os.Getenv(testApart) != "", Dir: os.Args[1], Command: os.Args[2:], Env: os.Environ(), In: os.Stdin, Out: os.Stdout}
 	for i, e := range c.Env {
 		if strings.HasPrefix(e, testAs+"=carrier") {
 			c.Env[i] = testAs + "=program"

@@ -30,7 +30,10 @@ func leadsTo(path string) (string, error) {
 func (r *Runtime) gitOfAnAgent(cwd string) error {
 	gitAnew.Lock()
 	defer gitAnew.Unlock()
-	if err := r.gitBelow(cwd); err != nil {
+	err := r.gitBelow(cwd)
+	if errors.Is(err, apart.ErrNoAnswer) { // it can be asked again
+		return fmt.Errorf("its repository could not be looked at: %w", err)
+	} else if err != nil {
 		return staysError{error: fmt.Errorf("its repository cannot be opened safely: %w", err)}
 	}
 	return nil

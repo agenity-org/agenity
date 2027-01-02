@@ -239,6 +239,7 @@ func oneAlone(t *testing.T) (h *twoPeople, comesIn func(name string) (token, id 
 	h.can.Store(true)
 	h.ada = func() string { return firstToken }
 	h.asked("ann", "shop", "tech-lead")
+	limitIs(t, h.rt, limits.AgentsAsk, 1)
 	bank := h.agent("ann", "question", "Which bank shall the starfish use?", "why=It is your money.")
 	doctor := h.agent("ann", "question", "Which doctor shall the seahorse see?", "why=It is your knee.")
 	h.agent("ann", "question", "Which boat shall the walrus take?", "why=You sail it.")
@@ -384,6 +385,7 @@ func TestWhatWaitsStaysWithWhoWasFirst(t *testing.T) {
 	answer(t, h.person, eve(), "GET", "/api/v1/people", "", 200, nil)
 	h.asked("ann", "shop", "tech-lead")
 	h.writes(eve(), "ann", "good morning")
+	limitIs(t, h.rt, limits.AgentsAsk, 1)
 	open := h.agent("ann", "question", "Which bank shall the starfish use?", "why=It is your money.")
 	h.passes(eve(), "feed the cormorant", "Feed the cormorant.", &[]string{})
 	h.person.steps = func() map[string]bool { return map[string]bool{"ann": true} }

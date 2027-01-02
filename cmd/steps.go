@@ -36,8 +36,8 @@ func openSteps(rt *runtime.Runtime, rounds *delivery.Rounds, keys *stepKeys, tel
 	asks := runtimehttp.StepAsks{Rt: rt, Known: known, Vault: keys.vault.Load, Between: rounds.Between, Cluster: func(id string) string { return runtimehttp.ClusterCalled(clusters, id) }}
 	var all *steps.Steps
 	all, err := steps.Open(steps.Options{
-		Limits: rt.LimitAt,
-		Dir:    filepath.Join(stateDir, "steps"), Key: keys.get, Alone: rt.StaysAlone, Main: rounds.GreenMain, People: runtimehttp.StepPeople{Known: known, Rt: rt}, World: stepWorld{rt, tell, &all, stateDir, asks, out},
+		Limits: rt.LimitAt, MayAsk: rt.MayAskAt,
+		Dir: filepath.Join(stateDir, "steps"), Key: keys.get, Alone: rt.StaysAlone, Main: rounds.GreenMain, People: runtimehttp.StepPeople{Known: known, Rt: rt}, World: stepWorld{rt, tell, &all, stateDir, asks, out},
 		Boxes: delivery.StepBoxes{Rounds: rounds, Programs: &safety.Programs{Dir: filepath.Join(stateDir, "safety", "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")}},
 		Off: func() string {
 			if !signsIn {
@@ -166,6 +166,9 @@ func (w stepWorld) Asks(r steps.Run, step steps.Step, _ []steps.Run) (string, er
 	return w.asks.Asks(*w.steps, r, step)
 }
 
+func (w stepWorld) Offers(step steps.Step)    { w.asks.Offers(step) }
+func (w stepWorld) Settled(repo, name string) { w.asks.Settled(repo, name) }
+
 func (w stepWorld) Ends(question, why string) {
 	w.rt.ForYou().End(question, foryou.Gone, why, time.Now())
 }
@@ -181,7 +184,7 @@ func (w stepWorld) Hears(r steps.Run) {
 	case steps.Asked:
 		log(r.Agent, ledger.StepAsked, "")
 	case steps.Waits:
-		if r.Yes != nil && r.Yes.Itself {
+		if r.Yes != nil && (r.Yes.Itself || r.Yes.Step) {
 			log(r.Agent, ledger.StepAsked, "")
 			log("", ledger.StepAnswered, "itself")
 		} else if r.Words == "" {

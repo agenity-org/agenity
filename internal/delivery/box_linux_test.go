@@ -22,6 +22,7 @@ import (
 
 // The test program is the box too, as Agenity is.
 func TestMain(m *testing.M) {
+	os.Setenv("CHEPHERD_AGENTS_BESIDE", "1") // most rounds of these tests run without a box
 	standin.Main()
 	if len(os.Args) > 1 && os.Args[1] == BoxCommand {
 		diskOfTests()

@@ -67,7 +67,7 @@ func (s *LocalRuntimeSpawner) Mode() string { return "podman-sidecar" }
 
 func (s *LocalRuntimeSpawner) Spawn(_ context.Context, req SpawnRequest) (*SpawnArtifact, error) {
 	if !req.Own && apart.Only() && s.cr.Name() == "bare" {
-		return nil, errors.New(besideNobody(""))
+		return nil, errors.New(besideNone)
 	}
 	if podman, ok := s.cr.(*PodmanRuntime); ok {
 		if err := podman.copyImage(); err != nil {

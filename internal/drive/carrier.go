@@ -41,6 +41,9 @@ type Carrier struct {
 	// stand still. 0 is never, for an agent that may not do all.
 	Alone time.Duration
 
+	// Apart: it runs in a container that no other agent has. That is the limit of what it may delete, and nobody is asked.
+	Apart bool
+
 	In  io.Reader // the terminal
 	Out io.Writer
 
@@ -296,7 +299,7 @@ func (c *Carrier) allows(run string, question []byte) {
 	}
 	once := slices.IndexFunc(p.Options, func(o offered) bool { return o.Kind == allowOnce })
 	here, _ := os.Getwd()
-	if once < 0 || ForPerson(p.Tool.tool(), here) {
+	if once < 0 || !c.Apart && ForPerson(p.Tool.tool(), here) {
 		return
 	}
 	id := replyTo(m.ID)

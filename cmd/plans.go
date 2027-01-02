@@ -14,15 +14,12 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// planDesk lays the question about a new plan into the Inbox (docs/adr/0066). One of a project takes the place of the one
-// before it, and a yes to what was shown before does not count.
+// planDesk tells in the Inbox that the end of a project has moved, and offers a new plan (docs/adr/0066, 0098). Nothing waits for that. One of a
+// project takes the place of the one before it, and a yes to what was shown before does not count.
 type planDesk struct{ rt *runtime.Runtime }
 
-// The answers. The first one is the yes.
-const (
-	drawThePlan = "Draw the new plan"
-	keepThePlan = "Keep the plan"
-)
+// The one thing to do about it. Who keeps the plan does nothing.
+const drawThePlan = "Draw the new plan"
 
 // aPlan is what comes back with the answer.
 type aPlan struct {
@@ -35,6 +32,17 @@ type aPlan struct {
 func keepsPlans(scribe *board.Scribe, plans persistence.PlanRepository, rt *runtime.Runtime) {
 	scribe.Plans, scribe.Desk = plans, planDesk{rt}
 	rt.WhenSaid("plan", planSaid(scribe.PlanSaid))
+	asked := func(i foryou.Item) bool { return i.Does == "plan" && i.Kind == foryou.Approval }
+	for _, i := range rt.ForYou().EndsAll(asked, foryou.Gone, "You are not asked this any more: the plan stays until you draw a new one.", time.Now()) {
+		rt.Puts(offersPlan(i.Team, i.Repo, i.Exactly, strings.TrimPrefix(i.Title, aNewPlan), i.Text, i.Facts))
+	}
+}
+
+const aNewPlan = "A new plan for "
+
+func offersPlan(team, repo string, exactly []byte, project, text string, facts []foryou.Fact) foryou.Item {
+	return foryou.Item{Kind: foryou.News, Team: team, Repo: repo, Key: planKey(repo), Does: "plan", Exactly: exactly, Title: "The end of " + project + " has moved",
+		Text: text + " Nothing waits for you: the plan stays until you draw a new one.", Facts: facts, Choices: []string{drawThePlan}}
 }
 
 func planSaid(say func(ctx context.Context, repo string, number int, asked time.Time, yes bool) error) runtime.AfterAnswer {
@@ -59,15 +67,13 @@ func (d planDesk) AskPlan(q board.NewPlan) error {
 	if q.Came.Came == 0 {
 		came = fmt.Sprintf("Nothing came in since the first plan, and %s %s done.", points(q.Came.Done), are(q.Came.Done))
 	}
-	d.rt.Puts(foryou.Item{Kind: foryou.Approval, Team: name, Repo: q.Project, Key: planKey(q.Project), Does: "plan", Exactly: exactly,
-		Title: "A new plan for " + nameOr(name, q.Project),
-		Text:  fmt.Sprintf("The work left now ends likely on %s, %s the plan. %s", day(q.Ends), farFrom(q.Was.In(in), q.Ends.In(in)), came),
-		Facts: []foryou.Fact{
-			{Name: "What it does", Text: fmt.Sprintf("Draws a new line from today, with %s left, to %s. Dates and speed are held against it from then on.", points(q.Left), day(q.Ends))},
+	d.rt.Puts(offersPlan(name, q.Project, exactly, nameOr(name, q.Project),
+		fmt.Sprintf("The work left now ends likely on %s, %s the plan. %s", day(q.Ends), farFrom(q.Was.In(in), q.Ends.In(in)), came),
+		[]foryou.Fact{
+			{Name: "What a new plan does", Text: fmt.Sprintf("Draws a new line from today, with %s left, to %s. Dates and speed are held against it from then on.", points(q.Left), day(q.Ends))},
 			{Name: "What stays", Text: "The first plan, as it was. Everybody still sees what came in after it."},
 			{Name: "Way back", Text: "A later plan can take its place. The lines before it stay."},
-		},
-		Choices: []string{drawThePlan, keepThePlan}})
+		}))
 	return nil
 }
 

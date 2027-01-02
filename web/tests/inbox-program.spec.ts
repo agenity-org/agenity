@@ -52,21 +52,48 @@ console.log('bypass permissions on');
 const row = (page: Page, title: string) => page.getByTestId('in-row').filter({ hasText: title }), item = (page: Page) => page.getByTestId('in-item'), form = (page: Page) => page.getByTestId('in-form');
 const bell = (page: Page, says: RegExp) => expect(page.getByTestId('bell')).toHaveAccessibleName(says, soon);
 
-for (const [screen, size] of [['phone', { width: 390, height: 844 }], ['computer', { width: 1440, height: 900 }]] as const) test(`an agent asks, the person answers in the Inbox, and it hears exactly that, ${screen}`, async ({ page }, info) => {
+const heard = () => (existsSync(join(bin, 'heard')) ? readFileSync(join(bin, 'heard'), 'utf8') : '');
+/** An agent that asks everything, and a person who wants to be asked, or has said nothing. */
+async function starts(page: Page, size: { width: number; height: number }, asked: boolean) {
   test.setTimeout(180_000);
   writeFileSync(join(bin, 'claude'), CLAUDE(bin));
   chmodSync(join(bin, 'claude'), 0o755);
   const a = await program('none', { PATH: `${bin}:${process.env.PATH}` }), account = join(a.home, 'state', 'claude-accounts', 'claude-1');
-  const heard = () => (existsSync(join(bin, 'heard')) ? readFileSync(join(bin, 'heard'), 'utf8') : ''), looks = (name: string) => page.screenshot({ path: info.outputPath(`real-${name}-${screen}.png`), animations: 'disabled' });
-  const closes = async () => { if (screen === 'phone') { await page.getByRole('button', { name: 'Close' }).click(); await expect(item(page)).toHaveCount(0); } };
   mkdirSync(join(account, '.claude'), { recursive: true });
   writeFileSync(join(account, '.claude', '.credentials.json'), 'made up');
   writeFileSync(join(account, 'account.json'), JSON.stringify({ id: 'claude-1', name: 'First', added: '2026-01-01T00:00:00Z' }));
   await page.setViewportSize(size);
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
   await page.goto(`http://localhost:${a.port}/app/#/board`);
+  if (asked) expect((await fetch(`http://127.0.0.1:${a.port}/api/v1/rules/limits`, { method: 'PUT', body: JSON.stringify({ project: '', limit: 'agents-ask', value: 1, known: true }) })).status).toBe(200);
   const started = await fetch(`http://127.0.0.1:${a.port}/api/v1/sessions`, { method: 'POST', body: JSON.stringify({ name: 'lead', team: 'shop', goal: 'Ask me everything', agent: 'claude-code', cwd: a.work, claude_token_id: 'claude-1' }) });
   expect(started.status, await started.text()).toBe(201);
+  return a;
+}
+
+test('as shipped nobody is asked: the agent goes on by itself, and only what needs their hands stands in the Inbox as a task', async ({ page }, info) => {
+  await starts(page, { width: 1440, height: 900 }, false);
+  await bell(page, /2 things/); // the task, and the first word about what they have ordered
+  expect(heard()).not.toContain('REFUSED');
+  await go(page, 'Home');
+  const news = page.getByTestId('home-news').filter({ hasText: 'Send the invitation to 214 readers?' });
+  await expect(news).toContainText('Decided: I go on with “Send it”: Send the invitation to 214 readers? The letter is written. It reaches: 214 people. The way back: There is none.', soon);
+  await expect(page.getByRole('listitem').filter({ has: news }).getByRole('button', { name: 'Take back' })).toBeVisible();
+  await expect(page.getByTestId('waits-for-you')).not.toContainText('invitation');
+  await page.screenshot({ path: info.outputPath('asked-nobody-home-1440.png'), animations: 'disabled' });
+  await go(page, 'Inbox');
+  await expect(page.getByTestId('in-row')).toHaveCount(2, soon);
+  await row(page, 'On which evenings').click();
+  await expect(item(page)).toContainText('I go on with “Monday”: On which evenings is the kitchen open?', soon);
+  await expect(form(page)).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('asked-nobody-inbox-1440.png'), animations: 'disabled' });
+  await row(page, 'Say by when').click();
+  await expect(form(page)).toBeVisible();
+});
+
+for (const [screen, size] of [['phone', { width: 390, height: 844 }], ['computer', { width: 1440, height: 900 }]] as const) test(`an agent asks, the person answers in the Inbox, and it hears exactly that, ${screen}`, async ({ page }, info) => {
+  const a = await starts(page, size, true), looks = (name: string) => page.screenshot({ path: info.outputPath(`real-${name}-${screen}.png`), animations: 'disabled' });
+  const closes = async () => { if (screen === 'phone') { await page.getByRole('button', { name: 'Close' }).click(); await expect(item(page)).toHaveCount(0); } };
 
   // The person is elsewhere on the page: all three stand in the Inbox, and the numbers are the same everywhere.
   await bell(page, /3 things/);

@@ -86,7 +86,7 @@ func (w *lastWords) plain() string {
 // run returns what git said. Nobody is asked for a password, and git goes with
 // everything that it started when it is cut off.
 func (g gitRun) run() (string, error) {
-	if apart.Only() { // who ran beside Agenity could write into the home of this computer
+	if apart.Anew() { // who ran beside Agenity could write into the home of this computer
 		g = g.withoutTheirs(true)
 	}
 	if g.ctx == nil {

@@ -134,7 +134,7 @@
       <Field label={t.minutes}><input type="number" min="1" max="120" bind:value={it.minutes} /></Field>
       <Field label={t.back}><input bind:value={it.back} /></Field>
     </div>
-    <p class="hint">{t.acceptSays}</p>
+    <p class="hint">{t.acceptSays(all?.each || was?.each)}</p>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
   </div>
   {#snippet actions()}<Button full busy={busy === 'accept'} onclick={accept}>{t.accept}</Button>{/snippet}

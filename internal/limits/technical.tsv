@@ -49,8 +49,9 @@ internal/a2a	ErrCodeVersionNotSupported	-32009	§5.4 VersionNotSupportedError
 internal/a2a	webhookHTTPTimeout	5 s	webhook h t t p timeout
 internal/a2a	webhookInitialBackoff	250 ms	webhook initial backoff
 internal/a2a	webhookMaxAttempts	3	webhook max attempts
-internal/apart	Holds	2	the step of record 0094 that this build keeps
+internal/apart	Holds	3	the step of record 0094 that this build keeps
 internal/apart	mostGitSettings	4 MiB	most git settings
+internal/apart	movesAside.n	2	n
 internal/arrive	MostBytes	24 MiB	of all that is given at once, unpacked
 internal/arrive	MostFiles	400	most files
 internal/arrive	TakeIn.n	2	n
@@ -965,6 +966,7 @@ internal/runtimehttp	mostFinished	300	most finished
 internal/runtimehttp	mostGiven	45 MiB	bytes of an answer with files, as it comes
 internal/runtimehttp	mostListed	200	most listed
 internal/runtimehttp	mostLog	512 KiB	how much of a log a page gets
+internal/runtimehttp	mostLook	2	so many agents are asked about a ticket where the person is not
 internal/runtimehttp	mostLooked	64 KiB	how much of a body is looked at for the name of something
 internal/runtimehttp	mostModels	20	how many models of an address of one's own a lead can choose from
 internal/runtimehttp	mostNames	400	letters
@@ -1023,9 +1025,7 @@ internal/signin	BeginLasts	10 min	how long somebody can take at the service
 internal/signin	away	30 s	after a service has not answered
 internal/signin	mostWaits	1000	sign-ins whose page has not taken its session yet
 internal/signin	trialLasts	30 min	from the sign-in to the yes
-internal/sources/port	AtOnce	20	how many items MayRead takes
 internal/sources	SignInLasts	10 min	how long a person can take for it in their browser
-internal/sources/port	Unknown	-1	what a folder holds when its source does not say
 internal/sources	compares.broken	3	a folder above it is not known
 internal/sources	compares.in	1	in
 internal/sources	compares.out	2	out
@@ -1047,6 +1047,8 @@ internal/sources/folders	share	20	one part of so many of the time is spent with 
 internal/sources/folders	soonest	4 min	so that the next round does it, and not the one after it
 internal/sources/folders	together	5	questions to one service at once
 internal/sources/folders	waits	5 min	when a service asks to wait and does not say how long
+internal/sources/port	AtOnce	20	how many items MayRead takes
+internal/sources/port	Unknown	-1	what a folder holds when its source does not say
 internal/speech	piece	1024	as the page makes it
 internal/speech	rate	16000	as the page makes it
 internal/speech	wavHeader	44	as the page makes it
@@ -1057,6 +1059,7 @@ internal/steps	behind	8	how many bytes that are written already stay in sight, f
 internal/steps	cover.keeps.bracket	2	bracket
 internal/steps	cover.keeps.escape	1	escape
 internal/steps	cover.where.address	6	digits, of the first byte in the line of a dump
+internal/steps	mostInVain	3	so often the very same step can end badly within a day, and then something has to change first
 internal/steps	mostMinutes	120	most minutes
 internal/steps	mostOf	40	values, settings, keys, hosts, and what a list has
 internal/steps	mostPrinted	2 MiB	most printed
@@ -1075,7 +1078,7 @@ internal/style	Title	65535	aqua
 internal/style	TitleRule	8900346	lightskyblue
 internal/telling	firstWait	30 s	after the first time that a service does not take one, twice as long after each other one
 internal/telling	keepsOff	30 d	so long one that did not arrive can be sent again
-internal/texts	Register	[]Text{ {ID: Everybody, Name: "For everybody", Who: "Every agent, first of all", Most: usually, Marks: []Mark{ {Name: "m… 3481c80c	all of them, in the order of the page
+internal/texts	Register	[]Text{ {ID: Everybody, Name: "For everybody", Who: "Every agent, first of all", Most: usually, Marks: []Mark{ {Name: "m… 30f2e24a	all of them, in the order of the page
 internal/texts	ofATicket	3000	what somebody reads on top of a ticket
 internal/texts	usually	8000	letters that a text has room for, where nothing smaller is said
 internal/toolcalls	mostAbout	300	letters of what its server says of a tool

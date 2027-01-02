@@ -128,13 +128,18 @@ home:
   signIns: true
 
 elsewhere:
+  # Agents and checks may run beside Agenity in its own Pod, where no Pod of their own can be made. They
+  # are not separated from it then and share its memory. Only for an installation with very little room,
+  # with an image.repository that also holds the programs of the agents.
+  beside: false
   # Each in a Pod of its own. Agenity gets no right in the cluster for that: a small second
   # program (`agenity pods`) with an account of its own creates the Pods, in its namespace and
   # in one form: no root, no rights in the cluster, no folder of a node, no Secret, a root
   # folder that is read-only, and the limits below. A policy of the cluster holds it to that
   # form, for which the cluster needs Kubernetes 1.30.
   kubernetes:
-    enabled: false
+    # Without this, and without "beside" above, no agent starts.
+    enabled: true
     # That policy (ValidatingAdmissionPolicy) is an object of the whole cluster, the only one of
     # this chart. Take it out only where the cluster has one of its own for these Pods: without
     # any, the right to create Pods reaches each Secret, volume and account of the namespace.
@@ -150,8 +155,9 @@ elsewhere:
     images: []
     # Each round of checks after a push gets such a Pod too (docs/adr/0039), with the image of agents. It
     # runs code that nobody has read, so it reaches one port of Agenity and nothing else, and has no name
-    # server. The network of the cluster has to hold a NetworkPolicy for that. Agenity tries it, and
-    # where it does not hold, it checks beside itself and says so.
+    # server. The network of the cluster has to hold a NetworkPolicy for that. Agenity tries it.
+    # Where it does not hold, no check runs and the page says why; only with "beside" above Agenity
+    # checks beside itself then, and says so.
 
     # What the cluster keeps for each agent (the request of its Pod). It can use more for a while,
     # as a build does: up to 2 processors and 4096 MiB (its limit), as long as its node has them.
@@ -170,7 +176,7 @@ elsewhere:
     # A Pod sees the folder of its own account only, and Claude Code reads and renews the sign-in
     # there itself. Whoever turns this on later signs in once more for each account.
     signIns:
-      enabled: false
+      enabled: true
       # account: each account has a disk of its own, which the program that creates Pods
       #   makes when it is needed. A disk of any cloud does (ReadWriteOnce). All agents of one account
       #   run on one node, two accounts can be on two. Somebody signs in once for each account, in the

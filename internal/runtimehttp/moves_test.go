@@ -18,6 +18,7 @@ import (
 // cannot be.
 func TestThePageMovesAnAgent(t *testing.T) {
 	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1") // all agents of this installation share one container
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "1")
 	program := filepath.Join(t.TempDir(), "opencode")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
 		t.Fatal(err)

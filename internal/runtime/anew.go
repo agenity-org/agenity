@@ -40,6 +40,7 @@ type about struct {
 	Used   ledger.Tokens `json:"used,omitzero"`   // by its model
 	Test   bool          `json:"test,omitempty"`  // it writes the test of that ticket, which somebody else builds, see test_first.go
 	Reads  bool          `json:"reads,omitempty"` // it reads what somebody else has built for that ticket, see second_reader.go
+	Once   bool          `json:"once,omitempty"`  // it was started for one look at what somebody else has built, see helper.go
 
 	// Goes is the conversation that it goes on with although a newer one was begun, of a program that is spoken with.
 	Goes drive.Conversation `json:"goes,omitempty"`
@@ -90,7 +91,7 @@ func (a *about) nextOwn() int {
 
 // takes makes a ticket the one that this conversation is about.
 func (a *about) takes(t Ticket) {
-	a.Ticket, a.In, a.Back, a.Said, a.Test, a.Reads = t, false, 0, nil, false, false
+	a.Ticket, a.In, a.Back, a.Said, a.Test, a.Reads, a.Once = t, false, 0, nil, false, false, false
 	a.drops(t)
 }
 

@@ -17,7 +17,7 @@ var gitsOfAgenity = map[string]struct {
 	n   int
 	why string
 }{
-	"internal/apart/git.go":                 {2, "it reads a text that it is given, in no repository, and asks where the git folder lies that is a plain one and has its settings from there"},
+	"internal/apart/git.go":                 {1, "it only answers: it reads a text that it is given, in no repository, and it says where the git folder lies that is a plain one and has its settings from there"},
 	"internal/runtime/git.go":               {1, "it reads a text that it is given, in no repository"},
 	"internal/runtime/git_identity.go":      {3, "it only reads a value, two of them of the person and one of a text that it is given"},
 	"internal/runtime/git_clone.go":         {1, "it speaks to a server for a new clone or a copy of Agenity's own, without the settings of the home"},

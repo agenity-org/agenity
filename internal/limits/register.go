@@ -4,6 +4,14 @@ import "fmt"
 
 // The limits of Agenity. An ID stands in the rules of persons and in the files of their projects, and stays as it is.
 const (
+	AskFirst   ID = "ask-first"
+	ToolsAsk   ID = "tools-ask"
+	AgentsAsk  ID = "agents-ask"
+	CirclesAsk ID = "circles-ask"
+	ReadersAsk ID = "readers-ask"
+	ProofAsk   ID = "proof-ask"
+	StepsAsk   ID = "steps-ask"
+
 	RedChecks    ID = "red-checks"
 	MoreChecks   ID = "more-checks"
 	TestFirst    ID = "test-first"
@@ -48,8 +56,8 @@ const (
 	AgainFew     ID = "again-few"
 	AgainReads   ID = "again-reads"
 
-	Together      ID = "together"
-	AskFirst      ID = "ask-first"
+	Together ID = "together"
+
 	NoPlan        ID = "no-plan"
 	ToAndFro      ID = "to-and-fro"
 	ToItself      ID = "to-itself"
@@ -84,9 +92,9 @@ const (
 	CallMemory    ID = "connector-memory"
 	ToolTime      ID = "tool-time"
 	ToolLetters   ID = "tool-letters"
-	ToolsAsk      ID = "tools-ask"
-	ToolsAsked    ID = "tools-asked"
-	TellTime      ID = "tell-time"
+
+	ToolsAsked ID = "tools-asked"
+	TellTime   ID = "tell-time"
 
 	SprintHours   ID = "sprint-hours"
 	SprintPromise ID = "sprint-promise"
@@ -140,6 +148,21 @@ var noOrYes = []Choice{{0, "no"}, {1, "yes"}}
 // Register are all of them, in the order of the page.
 var Register = []Limit{
 	// ─── Quality ─────────────────────────────────────────────────
+	{ID: AskFirst, Area: Asked, Name: "You are asked before bigger work begins", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "Bigger work begins, and you read the plan meanwhile."},
+	{ID: AgentsAsk, Area: Asked, Name: "You are asked when an agent wants a yes or has a question", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "Agents reach people outside, spend money and delete on their own best answer, and you read it as a decision."},
+	{ID: ToolsAsk, Area: Asked, Name: "You are asked before a connected tool changes something", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "Agents use every connected tool on their own, also one that changes or deletes something."},
+	{ID: StepsAsk, Area: Asked, Name: "You are asked before each run of a step with a key", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "A step that you have accepted runs without you, within its limits."},
+	{ID: CirclesAsk, Area: Asked, Name: "You are asked when the checks of a ticket fail again and again", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "The lead cuts such a ticket smaller, gives it to another agent or puts it aside, and you read that."},
+	{ID: ReadersAsk, Area: Asked, Name: "You are asked when nobody else can read or judge a change", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "Agenity starts a helper that reads, and without one the ticket waits."},
+	{ID: ProofAsk, Area: Asked, Name: "You are asked when nobody else can look whether a ticket works", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "A helper looks, and work goes on upon a ticket at which nobody has looked."},
+
 	{ID: RedChecks, Area: Quality, Name: "Red checks in a row before a ticket stands still", Unit: "times", Least: 1, Most: 20, Shipped: 3, Looser: More,
 		Means: "A ticket may go round longer before anybody looks."},
 	{ID: MoreChecks, Area: Quality, Name: "Further tries once somebody has let it go on", Unit: "times", Least: 1, Most: 20, Shipped: 2, Looser: More,
@@ -224,8 +247,7 @@ var Register = []Limit{
 	// ─── Work ────────────────────────────────────────────────────
 	{ID: Together, Area: Work, Name: "Agents at work at the same time, for one lead", Unit: "agents", Least: 1, Most: 50, Shipped: 5, Looser: More,
 		Means: "Your subscriptions are used up sooner."},
-	{ID: AskFirst, Area: Work, Name: "You are asked before bigger work begins", Shipped: 0, Looser: Less, Choices: noOrYes,
-		Means: "Bigger work begins, and you read the plan meanwhile."},
+
 	{ID: NoPlan, Area: Work, Name: "Helpers that a lead starts without a plan", Unit: "helpers", Least: 1, Most: 50, Shipped: 3, Looser: More,
 		Means: "More begins before you have seen a plan."},
 	{ID: ToAndFro, Area: Work, Name: "Messages to and fro between two agents without a pause", Unit: "messages", Least: 2, Most: 200, Shipped: 30, Looser: More,
@@ -288,8 +310,7 @@ var Register = []Limit{
 		Means: "An agent waits longer for a tool that hangs."},
 	{ID: ToolLetters, Area: Work, Name: "An agent reads of the answer of a connected tool", Unit: "letters", Least: 1000, Most: 200000, Shipped: 20000, Looser: More,
 		Means: "Each turn after it pays for more words from outside."},
-	{ID: ToolsAsk, Area: Work, Name: "You are asked before a connected tool changes something", Shipped: 0, Looser: Less, Choices: noOrYes,
-		Means: "Agents use every connected tool on their own, also one that changes or deletes something."},
+
 	{ID: ToolsAsked, Area: Work, Name: "Calls of connected tools that wait for a yes", Unit: "calls", Least: 1, Most: 50, Shipped: 5, Looser: More,
 		Means: "More questions lie in your Inbox at the same time."},
 	{ID: TellTime, Area: Work, Name: "A connected service is told again for", Unit: "hours", Least: 1, Most: 168, Shipped: 24, Looser: More, All: true,
@@ -315,9 +336,9 @@ var Register = []Limit{
 	{ID: QuietTicket, Area: Time, Name: "An automation can begin when nothing happened at a ticket for", Unit: "hours", Least: 1, Most: 720, Shipped: 48, Looser: More,
 		Means: "An automation that watches for this begins later."},
 	{ID: AskAgain, Area: Time, Name: "Another project is reminded of a question after", Unit: "minutes", Least: 1, Most: 1440, Shipped: 15, Looser: More, All: true,
-		Means: "A question between two projects lies longer before you hear of it."},
+		Means: "A question between two projects lies longer before whoever asked goes on without it."},
 	{ID: AskTaken, Area: Time, Name: "What another project has taken is due after", Unit: "hours", Least: 1, Most: 336, Shipped: 24, Looser: More, All: true,
-		Means: "A project waits longer for another one before anybody asks."},
+		Means: "A project waits longer for another one before it goes on without it."},
 	{ID: AsksKept, Area: Time, Name: "Questions between projects are kept for", Unit: "days", Least: 1, Most: 365, Shipped: 30, All: true},
 	{ID: InboxKept, Area: Time, Name: "What is done stays in your Inbox for", Unit: "days", Least: 1, Most: 365, Shipped: 30, All: true},
 	{ID: LibraryKept, Area: Time, Name: "What was taken out of the Library can come back for", Unit: "days", Least: 1, Most: 365, Shipped: 7, Looser: Less, All: true,

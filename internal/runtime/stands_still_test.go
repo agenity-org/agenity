@@ -61,7 +61,7 @@ func TestARestartLoopEnds(t *testing.T) {
 	h.round("told to stop")
 	until(t, "the person reads it", func() bool { return len(h.stood()) > 0 })
 	const line = "crew: Agenity has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, the work stands still now. " +
-		"The last time it was told to stop from outside, as an update does, or a cluster that takes it for dead. Write here, and it goes on."
+		"The last time it was told to stop from outside, as an update does, or a cluster that takes it for dead. It is tried again in an hour, and then after longer pauses. Write here, and it goes on at once."
 	if got := h.stood(); !slices.Equal(got, []string{line}) {
 		t.Errorf("the person reads %q", got)
 	}
@@ -79,6 +79,47 @@ func TestARestartLoopEnds(t *testing.T) {
 	has(t, "the lead", h.hears("lead")[3], "do it once") // it has heard that already
 	h.round("told to stop")
 	h.heardTimes(5, 5)
+}
+
+// Nobody has to come for it: after a pause it is tried once, and each pause is longer than the one before. The person reads it only the first time.
+func TestWhatStandsStillIsTriedAgain(t *testing.T) {
+	h := newWorkHouse(t)
+	h.helper("ann", SpawnSpec{})
+	h.says("lead", "ann", "Measure the page.", true)
+	h.pace = quick
+	for range 4 {
+		h.round("told to stop")
+	}
+	until(t, "the person reads it", func() bool { return len(h.stood()) > 0 })
+	h.heardTimes(3, 3)
+	passes := func(length time.Duration) {
+		for _, name := range []string{"ann", "lead"} {
+			h.change(name, func(d *desired) { d.work.Stood = d.work.Stood.Add(-length) })
+		}
+	}
+	hears := func(n int) func() bool {
+		return func() bool { return len(h.hears("ann")) == n && len(h.hears("lead")) == n }
+	}
+	passes(firstPause)
+	until(t, "both are told again", hears(4))
+	h.round("told to stop")
+	h.heardTimes(4, 4)
+	passes(firstPause)
+	time.Sleep(100 * time.Millisecond)
+	h.heardTimes(4, 4)
+	passes(firstPause)
+	until(t, "both are told once more", hears(5))
+	if got := h.stood(); len(got) != 0 {
+		t.Errorf("the person reads it again: %q", got)
+	}
+	h.change("ann", func(d *desired) {
+		if d.work.Times = 9; d.work.pause() != aNight {
+			t.Errorf("the longest pause is %s", d.work.pause())
+		}
+		if d.work.Stood = time.Now().Add(-2*aNight - time.Minute); d.work.stood(time.Now()) != 0 {
+			t.Error("after a night of good work it still counts")
+		}
+	})
 }
 
 // The word of the person starts the count again also before anybody stands still, and an hour does.
@@ -161,7 +202,7 @@ func TestWorkThatWentForwardGoesOn(t *testing.T) {
 	if got := h.stood(); len(got) != 1 || !strings.Contains(got[0], "in vain, ann stands still now.") {
 		t.Errorf("the person reads %q", got)
 	}
-	has(t, "the lead", h.hears("lead")[3], "- `ann` came back with its conversation. It stays quiet: Agenity ended again and again within an hour in the middle of its work. It goes on when the person writes.",
+	has(t, "the lead", h.hears("lead")[3], "- `ann` came back with its conversation. It stays quiet: Agenity ended again and again within an hour in the middle of its work. It is tried again at ",
 		"- `bob` came back with its conversation. Agenity has told it to go on.")
 
 	h.mu.Lock() // a ticket of the project is closed: that is work of the lead

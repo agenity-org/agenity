@@ -176,6 +176,22 @@ test('each kind of answer has its form, and gives exactly that', async ({ page }
   ]);
 });
 
+test('news can offer something, and nothing waits for it', async ({ page }, info) => {
+  its().list = [thing('news', 'The end of shop has moved', { form: 'yes', over: 'rule', from: 'Agenity', back: false, shown: 'sign-9', text: 'The work left now ends 3 days after the plan. Nothing waits for you: the plan stays until you draw a new one.', choices: ['Draw the new plan'] })];
+  await open(page);
+  await row(page, 'The end of shop').click();
+  await expect(form(page)).toContainText('If you want');
+  await expect(item(page)).not.toContainText('Tomorrow');
+  await expect(item(page)).not.toContainText('Your yes');
+  await page.screenshot({ path: info.outputPath('asked-news-1440.png') });
+  await page.setViewportSize(SCREENS.phone);
+  await page.screenshot({ path: info.outputPath('asked-news-390.png'), animations: 'disabled' });
+  await expect(says(page)).toHaveCount(0);
+  await form(page).getByRole('button', { name: 'Draw the new plan' }).click();
+  await expect(page.getByTestId('in-said')).toContainText('It is being done now.');
+  expect(sent().map(({ choices, shown }) => ({ choices, shown }))).toEqual([{ choices: ['Draw the new plan'], shown: 'sign-9' }]);
+});
+
 test('one can ask back, and it stays open; own words are an answer', async ({ page }) => {
   const [bank] = day();
   await open(page);

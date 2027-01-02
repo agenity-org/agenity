@@ -307,14 +307,14 @@ func (g access) saysGrant(is Grant) string {
 // ─── what somebody may ───────────────────────────────────────────
 
 // canLocked is what a person has in a project at a time by all that is given, without a look that they have opened. A right for
-// everything counts only in a project that is written down: a name that is none gives nobody anything. A stranger only reads where agents run
-// beside Agenity, whatever they have: what one can change there, a text or a role, is what an agent goes by.
+// everything counts only in a project that is written down: a name that is none gives nobody anything. A stranger only reads, whatever they
+// have, see let_in.go.
 func (b *Book) canLocked(project, person string, at time.Time) Can {
 	if person == Nobody || b.awayLocked(person) {
 		return 0
 	}
 	can := b.givenLocked(project, b.setLocked(project, person).Can(), b.access.reach[person], at)
-	if can&^Reading != 0 && b.startsNothingLocked(person, at) {
+	if can&^Reading != 0 && b.strangerLocked(person, at) {
 		can &= Reading
 	}
 	return can
@@ -331,8 +331,8 @@ func (b *Book) givenLocked(project string, can Can, reach []reach, at time.Time)
 	return can
 }
 
-// hereLocked is what a person has in the installation. The first person has all that can be given there, and a stranger nothing where agents run
-// beside Agenity: whoever may change users could make one of their own there who counts as let in.
+// hereLocked is what a person has in the installation. The first person has all that can be given there, and a stranger nothing: whoever may
+// change users could make one of their own who counts as let in.
 func (b *Book) hereLocked(person string, at time.Time) (can Can) {
 	switch {
 	case person == Nobody, b.awayLocked(person):
@@ -345,7 +345,7 @@ func (b *Book) hereLocked(person string, at time.Time) (can Can) {
 			can |= one.can & InInstallation
 		}
 	}
-	if can != 0 && b.startsNothingLocked(person, at) {
+	if can != 0 && b.strangerLocked(person, at) {
 		return 0
 	}
 	return can

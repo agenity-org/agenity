@@ -128,9 +128,7 @@ func (s *Server) answersTo(ctx context.Context, q foryou.Item) string {
 	if q.Plan != "" {
 		more = ". " + s.rt.NextOnPlan(q) + strings.TrimPrefix(more, ".")
 	}
-	if q.Ask != "" {
-		more = ". Agenity does what they say about it, so do nothing about it yourself" + more
-	}
+
 	text := q.Text
 	if q.Title != "" {
 		text = q.Title + ". " + text
@@ -217,7 +215,7 @@ func (s *Server) answersQuestion(w http.ResponseWriter, r *http.Request) {
 // takesBack tells the agent that a decision does not hold any more.
 func (s *Server) takesBack(w http.ResponseWriter, r *http.Request) {
 	s.ends(w, r, foryou.Decision, foryou.TakenBack, func(d foryou.Item, words string) string {
-		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and ask before you decide this again."+s.rt.BetweenYou(s.who(r.Context()))) + "\n" + words
+		return about("Takes back your decision", d.Text, ". Undo what followed from it where that is possible, and do not decide it like that again."+s.rt.BetweenYou(s.who(r.Context()))) + "\n" + words
 	})
 }
 
@@ -275,7 +273,7 @@ func (s *Server) ends(w http.ResponseWriter, r *http.Request, kind foryou.Kind, 
 // saysToPlan lets a plan hold, or takes it away, when that is what the person has answered to the question about it. Other
 // words the lead reads and notes. When it cannot be, the question waits again.
 func (s *Server) saysToPlan(ctx context.Context, q foryou.Item, words string) error {
-	s.saysToAsk(q, words)
+
 	is, yes := runtime.PlanWord(words)
 	if q.Plan == "" || !is {
 		return nil
@@ -355,6 +353,8 @@ func (s *Server) KeepsForYou(ctx context.Context) {
 func (s *Server) endsWhatIsOver(ctx context.Context) {
 	s.rt.NobodyAsks()
 	s.rt.NoProject()
+	s.rt.AsksNoMore()
+	s.rt.EndsHelpers()
 	s.rt.AsksAboutPlans()
 	s.rt.ForYou().Sweep(time.Now())
 	if s.rt.ForYou().ComesBack(time.Now()) && s.transcripts != nil {

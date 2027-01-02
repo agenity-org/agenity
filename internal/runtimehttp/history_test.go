@@ -22,6 +22,7 @@ import (
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -162,6 +163,7 @@ func TestWhatPeopleDoIsInTheRecords(t *testing.T) {
 	answer(t, h.person, h.ada(), "GET", "/api/v1/records?since=yesterday", "", 400, nil)
 
 	// Of an answer it says what was asked for and who asked, and never the words: these are for one person. No request says its own.
+	limitIs(t, h.rt, limits.AgentsAsk, 1)
 	asks := h.agent("ann", "question", "Which bank shall the starfish use?", "why=It is your money.")
 	needs := h.agent("ann", "approval", "Sell the starfish", "why=It is yours.", "facts=It reaches: everybody")
 	answer(t, h.person, h.ada(), "POST", "/api/v1/for-you/"+asks+"/answer", `{"text":"The one of my aunt.","it":"a pelican"}`, 0, nil)

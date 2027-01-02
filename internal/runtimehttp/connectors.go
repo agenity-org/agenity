@@ -422,7 +422,10 @@ func (s *Server) usesOf(ctx context.Context, it connectors.Item, kind, gift stri
 		}
 		all = append(all, u)
 	}
-	return slices.Concat(all, s.automationUses(ctx, it, kind, gift), s.folderUses(ctx, it, kind, gift), s.jobUses(ctx, it, kind))
+	for _, more := range [][]runtime.ConnectorUse{s.automationUses(ctx, it, kind, gift), s.folderUses(ctx, it, kind, gift), s.jobUses(ctx, it, kind)} {
+		all = append(all, more...)
+	}
+	return all // never null: nobody is an empty list
 }
 
 // folderUses are the folders of a connector that persons have connected to the Library. That somebody else has some is said without

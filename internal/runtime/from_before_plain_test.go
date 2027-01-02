@@ -401,7 +401,7 @@ func TestTheFilesGoAlongWhereNoGitRuns(t *testing.T) {
 	for name, text := range map[string]string{
 		"README.md": "changed\n", "new.go": "package new\n", "-a name with\nall in it": "x", ".agenity/state.md": "what is open\n", "deploy/server.pem": "a key", "deploy/odd": "-----BEGIN PRIVATE KEY-----\n",
 		"pem_test.go": strings.Repeat("//\n", 100) + "-----BEGIN PRIVATE KEY-----\n", "node_modules/one.js": "x", "build/out": "x", "closed.txt": "x", "closed/in": "x", "graphify-out/x": "x", "lib/part/.git/config": "x",
-		"lib/part/p.go": "package p\n", "large.bin": large, ".git/whatever": "x",
+		"lib/part/p.go": "package p\n", "large.bin": large, ".git/whatever/x": "x",
 	} {
 		write(t, filepath.Join(own, name), text)
 	}
@@ -456,7 +456,7 @@ func TestTheFilesGoAlongWhereNoGitRuns(t *testing.T) {
 		if isThere(filepath.Join(next, "large.bin")) == small || !isThere(filepath.Join(next, "pem_test.go")) || isThere(filepath.Join(next, "lib", "part", ".git")) || isThere(filepath.Join(next, ".git", "whatever")) || m.git1(next, "rev-parse", "HEAD") != head {
 			t.Error("something else came along than its files")
 		}
-		if !isThere(filepath.Join(own, "large.bin")) || !isThere(filepath.Join(own, ".git", "whatever")) {
+		if !isThere(filepath.Join(own, "large.bin")) || !isThere(filepath.Join(own, ".git", "whatever", "x")) {
 			t.Error("something is deleted")
 		}
 	}
@@ -491,9 +491,10 @@ func TestTheWorkInAFurtherTreeComesOut(t *testing.T) {
 		plants   func(t *testing.T, own, evil string)
 		files    bool // only its files come
 	}{
-		"in it":              {"workspaces/a", "workspaces/a/.trees/side", nil, false},
-		"beside it":          {"workspaces/b", "workspaces/b-side", nil, false},
-		"with more in there": {"workspaces/c", "workspaces/c-side", func(t *testing.T, own, _ string) { write(t, filepath.Join(own, ".git", "whatever"), "") }, true},
+		"in it":                              {"workspaces/a", "workspaces/a/.trees/side", nil, false},
+		"beside it":                          {"workspaces/b", "workspaces/b-side", nil, false},
+		"with more in there":                 {"workspaces/c", "workspaces/c-side", func(t *testing.T, own, _ string) { write(t, filepath.Join(own, ".git", "whatever", "x"), "") }, true},
+		"with a file of somebody's in there": {"workspaces/f", "workspaces/f-side", func(t *testing.T, own, _ string) { write(t, filepath.Join(own, ".git", "whatever"), "") }, false},
 		"with settings elsewhere": {"workspaces/d", "workspaces/d-side", func(t *testing.T, own, evil string) {
 			at := filepath.Join(makes(filepath.Join(r.stateDir, "workspaces", "other")), ".git")
 			gitIn(t, filepath.Dir(at), "", "config", "core.fsmonitor", evil)

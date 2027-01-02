@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
@@ -31,8 +32,11 @@ func aTeam(t *testing.T) *talkers {
 	return h
 }
 
+// gives lets the agents have the tools, in a project whose person wants to be asked. What goes on where nobody is asked: may_ask_test.go.
 func (h *talkers) gives() {
 	h.t.Helper()
+	limitIs(h.t, h.rt, limits.AgentsAsk, 1)
+	limitIs(h.t, h.rt, limits.ProofAsk, 1)
 	tools := mcpserver.NewWithDeliverer(h.rt, h.deliverer)
 	tools.Scribe, tools.Memory = h.person.Scribe, h.person.Memory
 	tools.Readers, tools.Opens = ReadersOf(h.rt, h.person.People), OpensFor(h.rt, h.person.People)

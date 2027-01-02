@@ -138,7 +138,7 @@ asks:
     await page.getByRole('button', { name: 'Take it away' }).click();
     await expect(sheet(page)).toBeHidden(soon);
     await page.goto(`${at}#/library/sources`);
-    await expect(section(page)).toContainText('No account is connected.', soon);
+    await expect(section(page)).toContainText('No place of documents is connected', soon);
     await find('What does the heliotrope flour cost?');
     await expect(answer).toContainText('I find nothing about this', soon);
   });

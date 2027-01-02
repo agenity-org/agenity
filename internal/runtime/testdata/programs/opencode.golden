@@ -6,7 +6,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.config/opencode/AGENTS.md (3501 bytes, c262fc52ef265ec7eb9084b7c4f)
+text state/agents/a1/home/.config/opencode/AGENTS.md (3470 bytes, 2223d22609a320c3a92f8b29d92)
 also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
@@ -72,7 +72,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env OPENCODE_MODEL=source/model-1
-text state/agents/a1/home/.config/opencode/AGENTS.md (3501 bytes, c262fc52ef265ec7eb9084b7c4f)
+text state/agents/a1/home/.config/opencode/AGENTS.md (3470 bytes, 2223d22609a320c3a92f8b29d92)
 also state/agents/a1/home/.config/opencode/agenity/index.js
 file state/agents/a1/home/.config/opencode/opencode.json
 {
@@ -134,6 +134,7 @@ also state/whose-files.json
 ##### in the person's home, no account, no model
 arg /usr/local/bin/opencode
 arg --standalone
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
@@ -165,7 +166,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
-text state/sessions/a1/AGENTS.md (3495 bytes, bae7885c6fde064d8788f990feb)
+text state/sessions/a1/AGENTS.md (3464 bytes, 3ccb24d51e196e3cba57403bc48)
 also state/sessions/a1/agenity/index.js
 file state/sessions/a1/opencode.json
 {
@@ -208,6 +209,7 @@ also state/whose-files.json
 ##### in the person's home, every account, a model and a prompt
 arg /usr/local/bin/opencode
 arg --standalone
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
@@ -240,7 +242,7 @@ file state/sessions/a1/.mcp.json
     }
   }
 }
-text state/sessions/a1/AGENTS.md (3495 bytes, bae7885c6fde064d8788f990feb)
+text state/sessions/a1/AGENTS.md (3464 bytes, 3ccb24d51e196e3cba57403bc48)
 also state/sessions/a1/agenity/index.js
 file state/sessions/a1/opencode.json
 {

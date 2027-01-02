@@ -154,7 +154,7 @@ export default {
       looksItself: 'Agenity looks itself, too, from the first green check of a project on: what comes to the main branch without one, it tells you once, with who, what and the way back.',
       rules: 'Rules of your projects',
       ruleFor: (path) => `Make the rule for ${path}`,
-      beside: (service) => `Here your agents have no container of their own. So each of them can read the files of Agenity, also the key that ${service} makes now: with it, all that you choose there is open to them, until you take the key back at ${service}. To keep it from them, run Agenity where Docker or Podman is.`,
+      beside: (service) => `Here your agents have no container of their own. So each of them can read the files of Agenity, also the key that ${service} makes now: with it, all that you choose there is open to them, until you take the key back at ${service}. Whoever runs the installation has allowed that with AGENITY_AGENTS_BESIDE. Without it, each agent has a container of its own and reads none of this.`,
       trouble: ({ kind, until, lacks = [] }, { owner, server, service }) => {
         const names = { contents: 'the code', pull_requests: 'pull requests', issues: 'tickets', statuses: 'the state of a commit', checks: 'the results of checks', actions: 'the results of builds', workflows: 'workflows', metadata: 'names' };
         const what = lacks.map((l) => names[l] ?? l).sort().join(', ');

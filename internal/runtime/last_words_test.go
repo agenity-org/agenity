@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/google/uuid"
 )
 
@@ -132,6 +133,7 @@ func TestThePersonReadsTheEndOfWhatWasBegun(t *testing.T) {
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			r, dir, _ := methodHouse(t)
+			limitIs(t, r, "", limits.AgentsAsk, 1)
 			joins(t, r, "helper", "worker", dir, "mine")
 			joins(t, r, "other", "worker", dir, "")
 			r.mu.Lock()

@@ -3,6 +3,7 @@ package runtime
 import (
 	"cmp"
 	"math"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
@@ -92,6 +93,11 @@ func (r *Runtime) leadsFrom() float64 { return float64(r.Limit("", limits.LeadPo
 // patience is how often an agent is told to go on before it stands still, see stands_still.go.
 type patience struct{ vain, hour int }
 
+// Who stood still already is tried once.
 func (r *Runtime) patience(d *desired) patience {
-	return patience{r.Limit(d.spec.Team, limits.InVain), r.Limit(d.spec.Team, limits.AnHour)}
+	p := patience{r.Limit(d.spec.Team, limits.InVain), r.Limit(d.spec.Team, limits.AnHour)}
+	if d.work.stood(time.Now()) > 0 {
+		p.vain = 1
+	}
+	return p
 }

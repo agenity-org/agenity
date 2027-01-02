@@ -8,6 +8,8 @@ export default {
   worksAs: 'Works as',
   runsOn: 'Runs on',
   thisOne: 'This installation',
+  // Only where whoever runs the installation has allowed it (docs/adr/0094)
+  beside: 'This installation, beside Agenity, without a container of its own',
   active: 'Last active',
   notYet: 'not yet',
   now: 'now',

@@ -24,7 +24,7 @@ func Command(ctx context.Context, program string, args ...string) *exec.Cmd {
 // environment is that of Agenity. Where no agent runs beside it Python loads only the modules of the image, and none out of the home or the
 // folder in which it starts: an agent that ran here before could have written them.
 func environment() []string {
-	if !apart.Only() {
+	if !apart.Anew() {
 		return os.Environ()
 	}
 	return append(os.Environ(), "PYTHONNOUSERSITE=1", "PYTHONSAFEPATH=1")

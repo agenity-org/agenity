@@ -73,12 +73,13 @@ export function Answers({ is, typed, onwrite, ongive }: { is: Item; typed: strin
         <>
           <View style={s.row}>{(is.choices ?? []).map((c, i) => <Button key={c} full={!i && !(is.over === 'rule' && is.choices!.length > 2) && (is.over !== 'mcp' || /^yes\b/i.test(c))} onPress={() => one(c)}>{c}</Button>)}{is.run && is.choices?.[1] ? <Button aria-expanded={opens} onPress={() => setOpens(!opens)}>{steps.no}</Button> : null}</View>
           {is.run && is.choices?.[1] ? because(is.choices[1], steps.whyNot) : null}
-          <Text of="small" soft>{is.lasts || t.counts}</Text>
+          {is.lasts || is.kind !== 'news' ? <Text of="small" soft>{is.lasts || t.counts}</Text> : null}
         </>
       );
       case 'proof': return <><View style={s.row}><Button full onPress={() => one(all[0])}>{all[0]}</Button>{all[1] ? <Button aria-expanded={opens} onPress={() => setOpens(!opens)}>{all[1]}</Button> : null}</View>{all[1] ? because(all[1], board.whatNot) : null}</>;
       default: return <><SayBox value={typed} onwrite={onwrite} label={t.form.text} placeholder={t.mineHere} onsend={said} testID="in-own" />{yours}</>;
     }
   };
-  return <View style={[s.form, is.kind === 'approval' && s.approval, is.kind === 'task' && s.task]} role="group" aria-label={(t.form as Record<string, string>)[is.form] ?? t.form.text} testID="in-form"><Text of="strong" role="heading">{(t.form as Record<string, string>)[is.form] ?? t.form.text}</Text>{form()}</View>;
+  const head = is.kind === 'news' ? t.ifYouWant : (t.form as Record<string, string>)[is.form] ?? t.form.text; // news can offer something, and nothing waits for it (docs/adr/0098)
+  return <View style={[s.form, is.kind === 'approval' && s.approval, is.kind === 'task' && s.task]} role="group" aria-label={head} testID="in-form"><Text of="strong" role="heading">{head}</Text>{form()}</View>;
 }

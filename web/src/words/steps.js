@@ -27,7 +27,7 @@ export default {
   drop: 'Take away',
   dropSure: (name) => `Take the step ${name} away? What it did stays, and its log too.`,
   keepIt: 'Keep it',
-  who: { ask: 'Asks you each time.', never: 'Only you can run it.' },
+  who: { ask: 'Asks you each time.', goes: 'Runs when an agent asks for it. Nobody is asked.', never: 'Only you can run it.' },
   stillAsk: 'Ask me each time',
   /** A yes from now on: for what, how often and when. */
   within: (s) => `${Object.keys(s.choices || {}).length ? `for ${Object.entries(s.choices).map(([name, is]) => (/^\d+$/.test(is) ? `${name} ${is}` : is)).join(', ')}, ` : ''}up to ${amount(s.a_day, 'time', 'times')} a day${s.from === s.to ? '' : `, ${s.from}:00 to ${s.to}:00`}`,
@@ -61,7 +61,7 @@ export default {
   program: 'The program',
   noProgram: 'The program could not be read.',
   readAgain: 'Try it again',
-  yesFrom: 'Yes from now on…',
+  yesFrom: 'Yes from now on…', setLimits: 'Set limits…',
   no: 'No, because…',
   whyNot: 'Why not? The agent reads it.',
   limits: (choices, code, free) => `It runs without asking you${choices.length ? ` when it is for ${choices.join(', ')}` : ''}, as long as the step stays as it is and its last run ended well.${free.length ? ` The agent chooses each time: ${free.join(', ')}. That can also be an older one.` : ''}${code ? ' The commit has to be the newest of the main branch, with green checks.' : ''}`,
@@ -76,7 +76,7 @@ export default {
 
   // the form
   accept: 'I have read it, accept',
-  acceptSays: 'From then on agents can ask for it, and you are asked each time.',
+  acceptSays: (each) => `From then on agents can ask for it, and ${each ? 'you are asked each time' : 'it runs with its key without asking you. Under Rules, Keys you can change that'}.`,
   name: 'Name',
   nameWhy: 'Small letters and dashes. Agents ask for it by this name.',
   does: 'What it does, in one sentence',

@@ -32,6 +32,7 @@ import (
 const asContainer, asFirst, asAgenity = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS", "TEST_IS_AGENITY"
 
 func TestMain(m *testing.M) {
+	os.Setenv("CHEPHERD_AGENTS_BESIDE", "1") // the agents of these tests have no container
 	standin.Main()
 	switch {
 	case len(os.Args) >= 2 && os.Args[1] == delivery.BoxCommand: // a step of a round, see rounds_linux_test.go

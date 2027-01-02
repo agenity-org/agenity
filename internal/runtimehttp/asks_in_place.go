@@ -28,6 +28,7 @@ const (
 	againInVain = 10 * time.Minute // so long nobody tries again what a Git server has just refused
 	onItsWay    = time.Minute      // so long a question can take from the log to the list of the person
 	mostToOpen  = 3
+	mostLook    = 2 // so many agents are asked about a ticket where the person is not: one that is there, and one that is started for it
 )
 
 // inVain is when nobody could be asked about a ticket.
@@ -55,6 +56,7 @@ func (v *inVain) was(ticket string, now time.Time) {
 type asksNext struct {
 	lead          string // in whose name
 	agent, person bool   // which of them can be
+	nobody        bool   // where neither can, the work goes on all the same
 }
 
 // asksInPlace asks about all tickets that wait for their proof, and of which nobody is asked any more.
@@ -123,6 +125,8 @@ func (s *Server) isDue(repo string, t board.ToProve, now time.Time) (next asksNe
 	switch {
 	case t.Asked.Agent != "":
 		since, is = t.Since, !s.rt.StillLooks(t.Asked, t.Since, now) // and one is enough
+	case t.Asked.Person && !s.rt.MayAskAt(repo, limits.ProofAsk): // that was before
+		since, next.agent = t.Since, t.Agents
 	case t.Asked.Person && said:
 		since, next.agent = q.Ended, t.Agents
 	case t.Asked.Person: // nobody is there any more who would hear the answer
@@ -134,7 +138,10 @@ func (s *Server) isDue(repo string, t board.ToProve, now time.Time) (next asksNe
 	if next.agent || t.Asked == (ledger.By{}) {
 		is = idle || let && !t.Asked.Person // what it let pass was before they have said something
 	}
-	next.lead, next.person = lead, !said
+	if next.lead, next.person = lead, !said; !s.rt.MayAskAt(repo, limits.ProofAsk) { // docs/adr/0098
+		next.person, next.agent, next.nobody = false, t.Agents && t.Tried < mostLook, true
+		return next, (is || t.Asked.Person) && lead != "" && (next.agent || !s.nobodyLooked(repo, t))
+	}
 	return next, is && lead != "" && (next.agent || next.person)
 }
 
@@ -189,8 +196,18 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 	} else if outside == "" {
 		s.toMerge.Delete(ticket)
 	}
+	no := "nobody knows who has built it, or nothing shows yet that it holds"
 	if next.agent && issue.Proven != "" && outside == "" {
-		for _, name := range s.rt.WhoCanLook(next.lead, repo, s.Scribe.Builders(repo, t.Number, holder)) {
+		can := s.rt.WhoCanLook(next.lead, repo, s.Scribe.Builders(repo, t.Number, holder))
+		if next.nobody && (t.Tried > 0 || len(can) == 0) {
+			name, err := s.rt.HelperFor(next.lead, rules.LookAtIt, runtime.Ticket{})
+			if err != nil {
+				can, no = nil, strings.TrimSuffix(err.Error(), ".")
+			} else {
+				can = []string{name}
+			}
+		}
+		for _, name := range can {
 			is, err := s.Scribe.AsksForProof(ctx, repo, t.Number, by, s.rt.By(name), holder, "", sign)
 			if errors.As(err, &board.Builder{}) {
 				continue
@@ -203,6 +220,14 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 			}
 			return nil, s.fromItself(ctx, name, board.AsksToLook(s.rt.TextAt, repo, is, why), forEverybody)
 		}
+	}
+	if next.nobody && outside == "" {
+		if issue.Proven == "" {
+			no = "it does not say when it is proven"
+		} else if t.Tried >= mostLook {
+			no = "the agents that were asked have not said it"
+		}
+		return nil, s.saysNobodyLooked(ctx, b, repo, next.lead, t, issue.Title, no)
 	}
 	if !next.person {
 		return nil, nil
@@ -218,6 +243,27 @@ func (s *Server) asksSomebody(ctx context.Context, repo string, t board.ToProve,
 	q := board.AsksThem(repo, is, why)
 	q.Opens = opens
 	return &q, nil
+}
+
+func unseenKey(repo string, t board.ToProve) string {
+	return fmt.Sprintf("unseen/%s#%d/%d", repo, t.Number, t.In.Unix())
+}
+
+func (s *Server) nobodyLooked(repo string, t board.ToProve) bool {
+	key := unseenKey(repo, t)
+	return len(s.rt.ForYou().All(func(i foryou.Item) bool { return i.Key == key })) > 0
+}
+
+// saysNobodyLooked says once at a ticket, to the one who leads and to the person that nobody has looked whether it works. What builds on it goes on.
+func (s *Server) saysNobodyLooked(ctx context.Context, b *board.Board, repo, lead string, t board.ToProve, title, why string) error {
+	if s.nobodyLooked(repo, t) {
+		return nil
+	}
+	is, _ := s.rt.Standing(lead)
+	s.rt.Puts(foryou.Item{Kind: foryou.News, Team: is.Team, Repo: repo, Ticket: t.Number, Key: unseenKey(repo, t), Title: fmt.Sprintf("Nobody has looked whether ticket #%d works", t.Number),
+		Text: fmt.Sprintf("Ticket #%d “%s” is built, and nobody has looked whether it works: %s. What builds on it goes on. When you want to look yourself, say it at the ticket.", t.Number, title, why)})
+	_, err := b.Comment(ctx, t.Number, board.SignedBy(fmt.Sprintf("Nobody has looked whether this works: %s. What builds on it goes on.", why), runtime.Itself))
+	return errors.Join(err, s.fromItself(ctx, lead, fmt.Sprintf("Nobody has looked whether ticket #%d “%s” works: %s. Here the person is not asked. Do not wait for it: go on, also with what builds on it. Whoever can look at it later says it with agenity.prove.", t.Number, title, why), forEverybody))
 }
 
 // ─── what they are to look at ────────────────────────────────────

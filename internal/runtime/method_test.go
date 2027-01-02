@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // methodHouse is a repository with a lead in it, which has a place for tickets. The first look is
@@ -288,8 +290,10 @@ func TestWhenNobodyIsReminded(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "a question is open":
+				limitIs(t, r, "", limits.AgentsAsk, 1)
 				r.HumanInbox("mine", "Shall the page be blue or green? ")
 			case "an alert that asks":
+				limitIs(t, r, "", limits.AgentsAsk, 1)
 				r.HumanInbox("mine", "[question] Say which colour.")
 			case "a helper there at work":
 				joins(t, r, "helper", RoleWorker, dir, "mine")
@@ -311,6 +315,7 @@ func TestWhenNobodyIsReminded(t *testing.T) {
 func TestWhatThePersonIsAskedAboutIsSent(t *testing.T) {
 	for _, sends := range []bool{true, false} {
 		r, dir, _ := methodHouse(t)
+		limitIs(t, r, "", limits.AgentsAsk, 1)
 		hasRemote(t, dir)
 		r.HeardPerson(the("mine"))
 		r.HumanInbox("mine", "What shall it say?")

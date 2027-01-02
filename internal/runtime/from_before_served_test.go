@@ -241,3 +241,49 @@ func TestTheRealProgramKeepsWhatPeopleHave(t *testing.T) {
 	}
 	t.Logf("its settings were %q and are %q", config, got(t, filepath.Join(repo, "config")))
 }
+
+// With the real Gitea: a project gives nothing of another one, whatever list of further objects it had, and a fork is whole without one.
+func TestTheRealProgramKeepsTheObjectsOfEachProject(t *testing.T) {
+	r := withRealGitea(t)
+	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	must1(EnsureEmbeddedGitea(r.stateDir, "bank"))(t)
+	g := realServer{t, info.CloneURLBase}
+	admin, in := g.admin(r), filepath.Join(giteaDir(r.stateDir), "repositories")
+	g.does(admin, "POST", "/orgs", map[string]any{"username": "others"})
+	g.does(admin, "POST", "/repos/"+giteaOwner+"/bank/forks", map[string]any{"organization": "others", "name": "bank"})
+	pushes := func(path, text string) (commit string) {
+		t.Helper()
+		work := t.TempDir()
+		g.gitDoes(admin, work, "clone", "-q", g.base+"/"+path+".git", ".")
+		put(t, filepath.Join(work, "plan.txt"), text)
+		g.gitDoes(admin, work, "add", "plan.txt")
+		g.gitDoes(admin, work, "commit", "-q", "-m", text)
+		g.gitDoes(admin, work, "push", "-q", "origin", "HEAD")
+		return g.gitDoes(admin, work, "rev-parse", "HEAD")
+	}
+	pushes("others/bank", "of the fork")
+	all, _ := filepath.Glob(filepath.Join(in, "*", "*.git", "objects", "info", "alternates"))
+	if more, _ := filepath.Glob(filepath.Join(in, "others", "bank.git", "objects")); len(all) > 0 || len(more) != 1 {
+		t.Errorf("the server itself makes lists of further objects %q, or no fork %q", all, more)
+	}
+	r.endBuiltInGit()
+
+	list := filepath.Join(in, giteaOwner, "shop.git", "objects", "info", "alternates")
+	put(t, list, "../../bank.git/objects\n")
+	t.Setenv("CHEPHERD_AGENTS_APART", "1")
+	must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	if isThere(list) {
+		t.Error("the list is still there")
+	}
+	commit, mine, shop := pushes(giteaOwner+"/bank", "for bank alone"), t.TempDir(), g.login(r, "shop")
+	g.gitDoes(shop, mine, "init", "-q")
+	if out, err := g.git(shop, mine, "fetch", "-q", g.base+"/"+giteaOwner+"/shop.git", commit); err == nil {
+		t.Errorf("the login of shop gets a commit of bank: %s", out)
+	}
+	fork := t.TempDir()
+	g.gitDoes(admin, fork, "clone", "-q", g.base+"/others/bank.git", ".")
+	if got(t, filepath.Join(fork, "plan.txt")) != "of the fork" {
+		t.Error("the fork has lost what was pushed to it")
+	}
+	g.gitDoes(admin, fork, "fsck", "--full")
+}

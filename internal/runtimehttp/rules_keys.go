@@ -49,6 +49,7 @@ type keyStep struct {
 	Starts   string           `json:"starts"`
 	ByRules  string           `json:"by_rules"` // who that is where the table says it
 	Standing []steps.Standing `json:"standing,omitempty"`
+	Each     bool             `json:"each,omitempty"`    // somebody is asked before each run
 	Nobodys  bool             `json:"nobodys,omitempty"` // nobody answers for it
 	Mine     bool             `json:"mine,omitempty"`    // whoever reads this is asked, and can say yes from now on
 	Asks     string           `json:"asks,omitempty"`    // who is asked when it is somebody else
@@ -97,7 +98,7 @@ func (s *Server) theKeys(ctx context.Context, project string) theKeys {
 			if at.Project == "" && !mine && !first {
 				continue
 			}
-			one := keyStep{keyProject: at, Name: step.Name, Does: step.Does, Keys: calledKeys(step, labels), Starts: step.StartsNow(), ByRules: live, Standing: step.Standing, Nobodys: step.Accepted == nil, Mine: mine, May: mine || first}
+			one := keyStep{keyProject: at, Name: step.Name, Does: step.Does, Keys: calledKeys(step, labels), Starts: step.StartsNow(), ByRules: live, Standing: step.Standing, Each: step.Each && len(step.Standing) == 0, Nobodys: step.Accepted == nil, Mine: mine, May: mine || first}
 			if step.Accepted != nil {
 				one.Asks = s.notMe(ctx, step.Accepted.Person)
 			}

@@ -19,6 +19,7 @@ func bareServer(t *testing.T) (s *Server, home, state string) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "1")
 	rt, err := runtime.New(state)
 	if err != nil {
 		t.Fatal(err)

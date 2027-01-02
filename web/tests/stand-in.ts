@@ -33,8 +33,8 @@ const TYPES: Record<string, string> = {
 
 const REGISTER = JSON.parse(readFileSync(new URL('./register.json', import.meta.url), 'utf8'));
 /** What the daemon says of the place here and of a program where none runs beside Agenity. */
-const NOT_HERE = { ready: false, missing: 'It is not allowed here. In this installation no agent runs in the container of Agenity itself: each has one of its own.' };
-const WAITS = { waits: 'Codex cannot run in a container of its own yet, and in this installation no agent runs in that of Agenity itself.' };
+const NOT_HERE = { ready: false, missing: 'No agent runs in the container of Agenity itself: each has one of its own.' };
+const WAITS = { waits: 'Codex cannot run in a container of its own yet, and no agent runs in that of Agenity itself.' };
 const MODELS = new Map<string, string>(REGISTER.providers.flatMap((p: any) => (p.models ?? []).flatMap((m: any) => [[m.id, m.name], [`${p.id}/${m.id}`, m.name]])));
 const VOICES = JSON.parse(readFileSync(new URL('./voices.json', import.meta.url), 'utf8')); // before anybody has chosen
 const BROUGHT = JSON.parse(readFileSync(new URL('./bring.json', import.meta.url), 'utf8'));

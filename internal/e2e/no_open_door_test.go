@@ -59,6 +59,7 @@ func TestMain(m *testing.M) {
 }
 
 func withProgram(m *testing.M) int {
+	os.Setenv("CHEPHERD_AGENTS_BESIDE", "1") // the agents of these tests have no container
 	dir, err := os.MkdirTemp("", "agenity-e2e-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -141,7 +142,7 @@ func newDaemon(t *testing.T, bin, stateDir string, env []string, args ...string)
 			d.cmd.Env = append(d.cmd.Env, kv)
 		}
 	}
-	d.cmd.Env = append(d.cmd.Env, "HOME="+t.TempDir(), "CHEPHERD_FORCE_BAREEXEC=1", "AGENITY_SAFE_PROGRAMS="+t.TempDir(), "AGENITY_SAFE_DATA=http://127.0.0.1:1") // no test fetches 300 MB
+	d.cmd.Env = append(d.cmd.Env, "HOME="+t.TempDir(), "CHEPHERD_FORCE_BAREEXEC=1", "AGENITY_AGENTS_BESIDE=1", "AGENITY_SAFE_PROGRAMS="+t.TempDir(), "AGENITY_SAFE_DATA=http://127.0.0.1:1") // no test fetches 300 MB
 	d.cmd.Env = append(d.cmd.Env, env...)
 	return d
 }

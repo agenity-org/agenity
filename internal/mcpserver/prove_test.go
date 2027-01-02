@@ -21,6 +21,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -441,6 +442,7 @@ func TestSomebodyIsAskedToLook(t *testing.T) {
 	}
 	fails(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open"}, "Name the check that holds it")
 
+	isAsked(t, p.rt, limits.ProofAsk, 1) // shipped is "no", see docs/adr/0098
 	fails(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "please check"}, "what only the person can see")
 	ok(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "whether the red of the door is the red of your shop, on the first page"}, nil)
 	waits := p.rt.ForYou().Waiting(foryou.Question)

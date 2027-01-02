@@ -80,6 +80,7 @@ type Yes struct {
 	Person string `json:"person"`
 	At     Moment `json:"at"`
 	Itself bool   `json:"itself,omitempty"`
+	Step   bool   `json:"step,omitempty"`   // it was to the step, and nobody is asked before a run: see asks
 	Behind string `json:"behind,omitempty"` // the last run at its place that was over by then
 }
 
@@ -146,8 +147,9 @@ type Options struct {
 	Alone  func() (over func(), err error)
 	People People // nil: whoever has accepted a step is who they were
 	World  World
-	Now    func() Moment // nil for the clock of this computer
-	Limits limits.Reads  // those of the work, by the repository
+	Now    func() Moment                          // nil for the clock of this computer
+	Limits limits.Reads                           // those of the work, by the repository
+	MayAsk func(repo string, when limits.ID) bool // whether something waits for the person there (docs/adr/0098). nil: nothing does
 }
 
 // People says whose something is. The first person of an installation is "": that is a place, and another human can come
@@ -169,6 +171,8 @@ type World interface {
 	Ends(question, why string)  // nobody has to answer it any more
 	Waits(question string) bool // it stands before the person
 	Hears(r Run)                // its state is another one
+	Offers(step Step)           // an agent proposes it
+	Settled(repo, name string)  // nobody has to read a proposal any more
 }
 
 // Steps are those of an installation.
@@ -194,6 +198,7 @@ const (
 	mostRuns = 1000
 
 	mostPrinted = 2 << 20
+	mostInVain  = 3         // so often the very same step can end badly within a day, and then something has to change first
 	yesHolds    = time.Hour // until it begins
 	aDay        = 24 * time.Hour
 
@@ -311,7 +316,7 @@ func (s *Steps) Accept(step Step, person string) (Step, error) {
 		return Step{}, err
 	}
 	sum := step.Sum()
-	step.Proposed, step.Standing, step.Accepted, step.Starts = nil, nil, &Accepted{person, s.Now()}, ByRules
+	step.Proposed, step.Standing, step.Accepted, step.Starts, step.Each = nil, nil, &Accepted{person, s.Now()}, ByRules, false
 	s.mu.Lock()
 	i := s.atLocked(step.Repo, step.Name)
 	was, known := "", false
@@ -329,7 +334,7 @@ func (s *Steps) Accept(step Step, person string) (Step, error) {
 		s.kept.Steps = append(s.kept.Steps, step)
 	} else {
 		old := s.kept.Steps[i]
-		if step.Starts = old.Starts; old.Sum() == sum && known && was == person {
+		if step.Starts, step.Each = old.Starts, old.Each; old.Sum() == sum && known && was == person {
 			step.Standing = old.Standing
 		}
 		s.kept.Steps[i] = step
@@ -345,6 +350,9 @@ func (s *Steps) Accept(step Step, person string) (Step, error) {
 	}
 	s.mu.Unlock()
 	s.tell(gone)
+	if err == nil {
+		s.World.Settled(step.Repo, step.Name)
+	}
 	return step, err
 }
 
@@ -385,16 +393,19 @@ func (s *Steps) Drop(repo, name string, proposal bool) error {
 	}
 	s.mu.Unlock()
 	s.tell(gone)
+	if err == nil {
+		s.World.Settled(repo, name)
+	}
 	return err
 }
 
-// Allow says whether agents may ask for a step at all. Whatever ran by itself does not from then on.
+// Allow says whether agents may ask for a step at all. When they may, each run is asked from then on, whatever ran by itself before.
 func (s *Steps) Allow(repo, name string, never bool) error {
 	return s.changes(repo, name, func(step *Step) (why string, ends func(*Run) bool, no error) {
-		if step.Never, step.Standing = never, nil; never {
+		if step.Never, step.Each, step.Standing = never, !never, nil; never {
 			return "Agents may not ask for this step any more.", byAnAgent, nil
 		}
-		return "This step does not run by itself any more. Ask again, and a person says yes.", func(r *Run) bool { return r.Yes != nil && r.Yes.Itself }, nil
+		return "This step does not run by itself any more. Ask again, and a person says yes.", func(r *Run) bool { return r.Yes != nil && (r.Yes.Itself || r.Yes.Step) }, nil
 	})
 }
 
@@ -437,6 +448,7 @@ func (s *Steps) Stands(repo, name, sum, person string, choices map[string]string
 				return "", nil, fmt.Errorf("say for which %s your yes counts: %s", cmp.Or(v.About, v.Name), v.Offers())
 			}
 		}
+		step.Each = false
 		step.stands(Run{Sum: sum, Values: choices}, person, s.Now(), from)
 		return "", func(*Run) bool { return false }, nil
 	})
@@ -466,7 +478,7 @@ func (s *Steps) changes(repo, name string, how func(*Step) (why string, ends fun
 // Propose keeps what an agent offers. It runs nothing before a person has accepted it.
 func (s *Steps) Propose(step Step, agent, why string) error {
 	step.Minutes, step.Place = cmp.Or(step.Minutes, 10), cmp.Or(strings.TrimSpace(step.Place), step.Name+" of "+step.Repo)
-	step.Accepted, step.Standing, step.Never, step.Starts = nil, nil, false, ByRules
+	step.Accepted, step.Standing, step.Never, step.Starts, step.Each = nil, nil, false, ByRules, false
 	step.Proposed = &Proposed{Agent: agent, Why: plain(why, 500), At: s.Now()}
 	try := step
 	try.Keys = slices.Clone(step.Keys) // where they come from a person says
@@ -477,6 +489,14 @@ func (s *Steps) Propose(step Step, agent, why string) error {
 	if err := try.Check(); err != nil {
 		return err
 	}
+	if err := s.keeps(step); err != nil {
+		return err
+	}
+	s.World.Offers(step)
+	return nil
+}
+
+func (s *Steps) keeps(step Step) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.kept.Proposals = slices.DeleteFunc(s.kept.Proposals, func(p Step) bool { return p.Repo == step.Repo && p.Name == step.Name })
@@ -491,6 +511,13 @@ func (s *Steps) Propose(step Step, agent, why string) error {
 	}
 	s.kept.Proposals = append(s.kept.Proposals, step)
 	return s.saveLocked()
+}
+
+// asks says whether somebody is asked before a run of this step that an agent wants. Who has accepted it and given it its key has said yes to it,
+// so nobody is, unless they have switched that on, for everything or for this step, or have said from now on within limits: what is over those they
+// are asked.
+func (s *Steps) asks(step Step) bool {
+	return step.Each || slices.ContainsFunc(step.Standing, func(st Standing) bool { return s.stands(step, st) }) || s.MayAsk != nil && s.MayAsk(step.Repo, limits.StepsAsk)
 }
 
 // ─── what an agent asks for ──────────────────────────────────────
@@ -584,6 +611,15 @@ func (s *Steps) Ask(ctx context.Context, w Wish) (Run, error) {
 		return *did, nil
 	} else if stands != nil {
 		r.State, r.Yes = Waits, &Yes{Person: stands.Person, At: r.Asked, Itself: true}
+	} else if !s.asks(step) {
+		if did := s.didLocked(r); did != nil {
+			s.mu.Unlock()
+			return *did, nil
+		} else if n := s.inVainLocked(r); n >= mostInVain {
+			s.mu.Unlock()
+			return Run{}, fmt.Errorf("it has ended badly %d times today with just these values. Look for the reason and change something before you ask again", n)
+		}
+		r.State, r.Yes = Waits, &Yes{Person: who, At: r.Asked, Step: true, Behind: s.lastOverLocked(r.Place)}
 	} else if open >= s.Limits.Of(r.Repo, limits.StepsAsked) {
 		s.mu.Unlock()
 		return Run{}, fmt.Errorf("%d steps of this project wait for a yes of the person already. Wait for one of them", open)
@@ -715,9 +751,8 @@ func (s *Steps) byItselfLocked(step Step, r Run) (stands *Standing, did *Run) {
 			}
 		}
 		last := s.lastLocked(func(o *Run) bool { return o.Place == r.Place })
-		if last != nil && last.Repo == r.Repo && last.Step == r.Step && last.Sum == r.Sum && last.State == Done && maps.Equal(last.Values, r.Values) && last.Commit == r.Commit && r.Commit != "" {
-			one := *last
-			return nil, &one
+		if did := s.didLocked(r); did != nil {
+			return nil, did
 		}
 		if n >= st.ADay || last != nil && last.State != Done && !last.State.Open() {
 			continue
@@ -725,6 +760,31 @@ func (s *Steps) byItselfLocked(step Step, r Run) (stands *Standing, did *Run) {
 		return &step.Standing[i], nil
 	}
 	return nil, nil
+}
+
+// didLocked is the last run at its place when it has done the very same already.
+func (s *Steps) didLocked(r Run) *Run {
+	last := s.lastLocked(func(o *Run) bool { return o.Place == r.Place })
+	if last == nil || last.State != Done || r.Commit == "" || !last.same(r) {
+		return nil
+	}
+	one := *last
+	return &one
+}
+
+func (r *Run) same(as Run) bool {
+	return r.Repo == as.Repo && r.Step == as.Step && r.Sum == as.Sum && maps.Equal(r.Values, as.Values) && r.Commit == as.Commit
+}
+
+// inVainLocked is how often the very same has ended badly within a day.
+func (s *Steps) inVainLocked(r Run) (n int) {
+	now := s.Now()
+	for _, o := range s.kept.Runs {
+		if o.same(r) && o.Began != nil && !o.State.Open() && o.State != Done && o.Began.within(aDay, now) {
+			n++
+		}
+	}
+	return n
 }
 
 // lastLocked is the one of these runs that was the last to begin, whenever it was asked for.
@@ -775,6 +835,9 @@ func (s *Steps) agedLocked(r Run, now Moment) string {
 	step := s.kept.Steps[i]
 	if who, known := s.answers(step); !known || who != s.whoIs(r.Person, r.Asked) {
 		return "Whoever was asked does not answer for this step any more. Ask again."
+	}
+	if !s.asks(step) {
+		return "Nobody is asked before a run of this step any more. Ask for it again, and it runs."
 	}
 	if !r.Asked.surely(s.Limits.Long(r.Repo, limits.StepWaits), now) { // what is there and what is green is another thing by then
 		return "Nobody has answered it for " + s.Limits.Says(r.Repo, limits.StepWaits) + ". Ask again if it is still needed."
@@ -979,6 +1042,7 @@ type Shown struct {
 	Proposals []Step `json:"proposals"`
 	Runs      []Run  `json:"runs"` // the newest first
 	Off       string `json:"off,omitempty"`
+	Each      bool   `json:"each,omitempty"` // somebody is asked before each run of a step that is accepted now, see asks
 }
 
 // Repos are the repositories for which there is a step, or a proposal for one.
@@ -996,11 +1060,12 @@ func (s *Steps) Repos() (all []string) {
 
 // Show is all of a project.
 func (s *Steps) Show(ctx context.Context, repo string) Shown {
-	is := Shown{Steps: []Step{}, Proposals: []Step{}, Runs: []Run{}, Off: s.off(ctx, "")}
+	is := Shown{Steps: []Step{}, Proposals: []Step{}, Runs: []Run{}, Off: s.off(ctx, ""), Each: s.MayAsk != nil && s.MayAsk(repo, limits.StepsAsk)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, one := range s.kept.Steps {
 		if one.Repo == repo {
+			one.Each = s.asks(one)
 			one.Standing = slices.DeleteFunc(slices.Clone(one.Standing), func(st Standing) bool { return !s.stands(one, st) })
 			if who, known := s.answers(one); known {
 				one.Accepted = &Accepted{who, one.Accepted.At}

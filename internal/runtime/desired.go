@@ -54,7 +54,7 @@ type desired struct {
 	far                  *farRun  // on another computer, see elsewhere.go
 	loaded               []string // the skills that it got at its last start, nil before
 	saidNoModel          string   // the session of which whoever started it knows that its model is not there
-	leadGone             string   // the name of the lead that was above it, see withoutLeadLocked
+	leadGone             string   // the name of the lead that was above it, when the person had said no to its plan, see withoutLeadLocked
 	paused               bool
 	lets                 Lets   // for its next start alone, and not saved: see no_agent_reads.go
 	home                 string // the name whose home it has: a rename does not move the home
@@ -116,6 +116,7 @@ type desired struct {
 	worked   time.Time // it used a tool then, as its program has said
 	over     time.Time // its program said then that its turn is over
 	asked    time.Time // it has asked the person something then, and they have not answered
+	ownWay   string    // the message of the person after which it was told to take its own best answer, see asksNobody
 	seen     int64     // so much had its screen printed when the end of its last step was looked at
 	looked   bool      // that is being done
 	unlooked bool      // another one worked in its folder when its last step ended, so nobody has looked at that yet
@@ -201,9 +202,9 @@ type savedSpec struct {
 	StartedBy     string          `json:"started_by,omitempty"` // the ID of an agent
 	Further       []string        `json:"further,omitempty"`    // those above that one
 	Plan          *Plan           `json:"plan,omitempty"`
-	LeadGone      string          `json:"lead_gone,omitempty"`
-	Through       bool            `json:"through,omitempty"`    // the first person
-	ThroughOf     []string        `json:"through_of,omitempty"` // the others
+	LeadGone      string          `json:"lead_refused,omitempty"` // lead_gone, before 0098, was written after every lead
+	Through       bool            `json:"through,omitempty"`      // the first person
+	ThroughOf     []string        `json:"through_of,omitempty"`   // the others
 	Missing       time.Time       `json:"missing,omitzero"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`

@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// openTo are those who are here only because a sign-in service knows them. beside says whether agents run on the computer of Agenity itself.
-func openTo(b *Book, beside *bool, strangers ...string) {
-	b.Strangers(func(person string) bool { return slices.Contains(strangers, person) }, func() bool { return *beside })
+// openTo are those who are here only because a sign-in service knows them.
+func openTo(b *Book, strangers ...string) {
+	b.Strangers(func(person string) bool { return slices.Contains(strangers, person) })
 }
 
 func gives(t *testing.T, b *Book, is Grant) Grant {
@@ -25,22 +25,23 @@ func orders(who, by string) Grant {
 	return Grant{Kind: ToPerson, Who: who, Role: string(Orders), Scope: ForProject, Project: "shop", By: by}
 }
 
-func TestAStrangerBeginsNothingBesideAgenity(t *testing.T) {
-	b, beside := twoProjects(t), true
-	openTo(b, &beside, "eve")
+func TestAStrangerBeginsNothing(t *testing.T) {
+	b := twoProjects(t)
+	openTo(b, "eve")
 	if err := b.Begins("hers", "eve"); !errors.Is(err, ErrNotLetIn) || b.Known("hers") {
 		t.Errorf("she has begun a project: %v", err)
 	}
 	for _, one := range []string{"", "ada", "dan"} { // the first person, and two whom nobody calls a stranger
 		ok(t, b.Begins("of-"+one, one))
 	}
-	beside = false
+	role := gives(t, b, orders("eve", "ada"))
 	ok(t, b.Begins("hers", "eve"))
 	if got := b.In("hers", "eve"); got != Owns.Can() {
-		t.Errorf("where agents have containers of their own she has %q", got)
+		t.Errorf("she is let in and has %q", got)
 	}
-	beside = true // they have none any more: what is hers stays hers, and she only reads it
-	if got := b.In("hers", "eve"); got != Reading {
+	_, err := b.TakesBack(role.ID, "ada", both)
+	ok(t, err)
+	if got := b.In("hers", "eve"); got != Reading { // what is hers stays hers
 		t.Errorf("she has %q", got)
 	}
 	if !b.StrangerIn("hers") || b.StrangerIn("shop") {
@@ -82,15 +83,15 @@ func TestWhoHasLetSomebodyIn(t *testing.T) {
 		}, true},
 	} {
 		t.Run(what, func(t *testing.T) {
-			b, beside := twoProjects(t), true
-			openTo(b, &beside, "eve", "mallory")
+			b := twoProjects(t)
+			openTo(b, "eve", "mallory")
 			one.gives(t, b)
-			if b.Stranger("eve") == one.in || b.StartsNothing("eve") == one.in {
-				t.Errorf("a stranger: %v, starts nothing: %v", b.Stranger("eve"), b.StartsNothing("eve"))
+			if b.StartsNothing("eve") == one.in {
+				t.Errorf("starts nothing: %v", b.StartsNothing("eve"))
 			}
 			again := aBook(t, b.repo.(*disk))
-			openTo(again, &beside, "eve", "mallory")
-			if again.Stranger("eve") == one.in {
+			openTo(again, "eve", "mallory")
+			if again.StartsNothing("eve") == one.in {
 				t.Error("after a restart it is another way")
 			}
 			if b.In("shop", "eve").Has(OrderWork) && !one.in {
@@ -102,7 +103,7 @@ func TestWhoHasLetSomebodyIn(t *testing.T) {
 
 // Eve has a role with all that one can give, for everything, from somebody who is let in no more.
 func TestAStrangerOnlyReadsWhateverTheyHave(t *testing.T) {
-	b, beside := twoProjects(t), true
+	b := twoProjects(t)
 	all, err := b.MakeRole("Everything", Givable, "")
 	ok(t, err)
 	_, hers, err := b.Gives(Grant{Kind: ToPerson, Who: "mallory", Role: all.ID, Scope: ForAll}, "", nil) // no project: the shop is not the first person's
@@ -111,7 +112,7 @@ func TestAStrangerOnlyReadsWhateverTheyHave(t *testing.T) {
 	ok(t, err)
 	_, err = b.TakesBack(hers.ID, "", both)
 	ok(t, err)
-	openTo(b, &beside, "eve", "mallory")
+	openTo(b, "eve", "mallory")
 	if in, here := b.In("shop", "eve"), b.Here("eve"); in != Reading || here != 0 {
 		t.Errorf("she has %q in the shop, and %q here", in, here)
 	}
@@ -120,15 +121,15 @@ func TestAStrangerOnlyReadsWhateverTheyHave(t *testing.T) {
 			t.Errorf("%s she gives somebody a role: %v", what, err)
 		}
 	}
-	beside = false
+	gives(t, b, Grant{Kind: ToPerson, Who: "eve", Role: string(Looks), Scope: ForProject, Project: "site", By: ""})
 	if in, here := b.In("shop", "eve"), b.Here("eve"); in != Givable&InProject || here != Givable&InInstallation {
-		t.Errorf("where agents have containers of their own she has %q in the shop, and %q here", in, here)
+		t.Errorf("she is let in and has %q in the shop, and %q here", in, here)
 	}
 }
 
 func TestNobodyIsAStrangerWithoutASignInService(t *testing.T) {
 	b := twoProjects(t)
-	if b.Stranger("eve") || b.StartsNothing("eve") || b.StrangerIn("shop") {
+	if b.StartsNothing("eve") || b.StrangerIn("shop") {
 		t.Error("she is one")
 	}
 	ok(t, b.Begins("hers", "eve"))
@@ -137,9 +138,9 @@ func TestNobodyIsAStrangerWithoutASignInService(t *testing.T) {
 func TestARoleThatHasEndedLetsNobodyIn(t *testing.T) {
 	d := onDisk(t)
 	synctest.Test(t, func(t *testing.T) {
-		b, beside := aBook(t, d), true
+		b := aBook(t, d)
 		ok(t, b.Begins("shop", "ada"))
-		openTo(b, &beside, "eve")
+		openTo(b, "eve")
 		one := orders("eve", "ada")
 		one.Until = time.Now().Add(time.Hour)
 		gives(t, b, one)

@@ -197,8 +197,7 @@ var namesNone = map[string]string{
 	"POST /api/v1/speech/say":             "a voice reads a text that is sent",
 	"POST /api/v1/speech/begin":           "it is made ready",
 	"GET /api/v1/speech/files/{sum}":      "a voice, by its sum",
-	"GET /api/v1/voice":                   "the voice that who asks has chosen",
-	"PUT /api/v1/voice":                   "the voice for everybody here: whoever is let in chooses it (docs/adr/0029, 6)",
+	"GET /api/v1/voice":                   "the voice with which everybody here speaks",
 	"POST /api/v1/voice/connect":          "who asks speaks with Agenity, see seesAgent for what that tells them",
 	"/api/v1/vault":                       "the keys of who asks",
 	"/api/v1/vault/":                      "a key of who asks",
@@ -323,6 +322,7 @@ func init() { // the readers ask the server, which asks the table: as a variable
 			return changes(c)
 		},
 		"PUT /api/v1/setup": always(inAll(rights.ChangeInstallation, forAll)),
+		"PUT /api/v1/voice": always(inAll(rights.ChangeInstallation, "Everybody here speaks with this voice, and you may not change it. Ask the person whose Agenity this is.")),
 
 		"GET " + accessAt:                     each, // accessOf leaves out what somebody may not know
 		"POST " + accessAt + "/roles":         keepsUsers,
@@ -1141,7 +1141,7 @@ func noSuch(name string) *no {
 	return &no{http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is nothing with the name %q in a project that you are in.", name)}}
 }
 
-// strangersMay are the calls with which a stranger writes something all the same while they only read here (internal/rights/let_in.go): what
+// strangersMay are the calls with which a stranger writes something all the same though they only read here (internal/rights/let_in.go): what
 // they have read, where they are, their own way to sign in. No other sees any of it, and no agent. Every other call that changes something is
 // refused in front of its route, whatever the route asks for itself, so a new one is closed to them until it stands here. What takes something
 // away is asked as it is for everybody: their own things they can always take with them.

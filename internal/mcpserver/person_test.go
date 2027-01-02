@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -51,6 +52,7 @@ func TestFilesInAnotherForm(t *testing.T) {
 
 func TestAQuestionSaysWhy(t *testing.T) {
 	s, rt := newServerWithRuntime(t)
+	isAsked(t, rt, limits.AgentsAsk, 1)
 	asks := func(why string) (string, *rpcErr) {
 		got, no := s.tellsPerson("qa", toPerson{Body: "Which bank account?", Kind: "question", Why: why})
 		return fmt.Sprint(got), no
@@ -130,6 +132,7 @@ func TestWhatAnApprovalSays(t *testing.T) {
 // An approval says what it does before it is sent. Each time it is asked for it is another one: the yes from before counts for nothing.
 func TestAnApprovalCountsOnce(t *testing.T) {
 	s, rt := newServerWithRuntime(t)
+	isAsked(t, rt, limits.AgentsAsk, 1)
 	asks := func(reaches ...string) (map[string]any, *rpcErr) {
 		a := toPerson{Title: "Send the invitation", Body: "The invitation goes to all customers.", Kind: "approval", Choices: choices{"Yes, send it", "No"}, Due: "2027-01-08"}
 		for _, one := range reaches {

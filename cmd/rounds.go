@@ -38,7 +38,7 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	dir := filepath.Join(stateDir, "rounds")
 	site, noBox := siteOfBoxes(rt, tools)
 	r, err := delivery.New(delivery.Options{
-		Limits: rt.LimitAt, Texts: rt.TextAt,
+		Limits: rt.LimitAt, MayAsk: rt.MayAskAt, Texts: rt.TextAt,
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
 		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
 		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Desk: brakeDesk{rt, tell}, Testers: roundTesters{rt}, Safety: searchIn(rt, filepath.Join(stateDir, "safety")),

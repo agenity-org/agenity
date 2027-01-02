@@ -119,7 +119,7 @@ func startOf(t *testing.T, slug string, bare, full bool) string {
 			t.Fatal(err)
 		}
 	}
-	for k, v := range map[string]string{"HOME": home, "PATH": "/nowhere", "TMPDIR": root, "CHEPHERD_MCP_URL": "ws://127.0.0.1:1/mcp", "CHEPHERD_FORCE_BAREEXEC": "1"} {
+	for k, v := range map[string]string{"HOME": home, "PATH": "/nowhere", "TMPDIR": root, "CHEPHERD_MCP_URL": "ws://127.0.0.1:1/mcp", "CHEPHERD_FORCE_BAREEXEC": "1", "CHEPHERD_AGENTS_BESIDE": "1"} {
 		_ = os.Setenv(k, v)
 	}
 	r, err := New(state)

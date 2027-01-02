@@ -102,7 +102,7 @@
           {#each limits as one (one.id)}
             {@const can = may && !(project && one.all)}{@const loose = asks?.id === one.id ? asks : null}
             <li class:asked={loose} class:current={at === one.id} data-limit={one.id}>
-              <div class="name">{one.name}{#if loose}<p class="loose" role="alert">{loose.means}</p>{/if}</div>
+              <div class="name">{l.under(area, one.name)}{#if loose}<p class="loose" role="alert">{loose.means}</p>{/if}</div>
               <div class="value">
                 {#if !can}<b>{limitSays(one, one.is)}</b>
                 {:else if one.choices}

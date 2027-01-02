@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -49,24 +50,41 @@ var gitKept = map[string]*regexp.Regexp{
 
 const mostGitSettings = 4 << 20
 
-// settingsAnew is the text of the settings that stay, of what stands in a file of git's.
-func settingsAnew(was []byte, hooks bool) ([]byte, error) {
+// ErrNoAnswer is for a git that did not come to its end: it was ended, its time was over, or it did not even begin. That says nothing about the
+// folder, so whoever asked can ask again.
+var ErrNoAnswer = errors.New("git was ended before it answered")
+
+// asks runs a git that only answers, in an environment without what this one says about git. no is that git itself has come to its end and
+// answers with no.
+func asks(dir string, in io.Reader, env []string, args ...string) (said string, no bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	// git reads the text that it is given, follows no include in it and looks for no repository around it.
-	cmd := exec.CommandContext(ctx, "git", "config", "--no-includes", "--file", "-", "--list", "-z")
-	cmd.Stdin, cmd.Dir = bytes.NewReader(was), string(filepath.Separator)
-	cmd.Env = append(os.Environ(), "GIT_DIR="+os.DevNull, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "LC_ALL=C")
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir, cmd.Stdin = dir, in
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") }), env...)
 	out, err := cmd.Output()
-	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && ctx.Err() == nil {
-		return nil, notPlain("its settings cannot be read")
+	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.Exited() && ctx.Err() == nil {
+		return "", true, nil
 	} else if err != nil {
+		return "", false, fmt.Errorf("%w: %w", ErrNoAnswer, err)
+	}
+	return string(out), false, nil
+}
+
+// settingsAnew is the text of the settings that stay, of what stands in a file of git's.
+func settingsAnew(was []byte, hooks bool) ([]byte, error) {
+	// git reads the text that it is given, follows no include in it and looks for no repository around it.
+	out, no, err := asks(string(filepath.Separator), bytes.NewReader(was), []string{"GIT_DIR=" + os.DevNull, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "LC_ALL=C"},
+		"config", "--no-includes", "--file", "-", "--list", "-z")
+	if err != nil {
 		return nil, fmt.Errorf("its settings cannot be read: %w", err)
+	} else if no {
+		return nil, notPlain("its settings cannot be read")
 	}
 	var all bytes.Buffer
 	all.WriteString("# Written by Agenity: only what says how this repository is kept, where it comes from and who commits.\n" +
-		"# What stood here before is in config.before, and git does not read it.\n")
-	for entry := range strings.SplitSeq(string(out), "\x00") {
+		"# What stood here before is in config.before, and git does not read it. A file in this folder that git neither makes nor reads has \".before\" at the end of its name too.\n")
+	for entry := range strings.SplitSeq(out, "\x00") {
 		key, value, has := strings.Cut(entry, "\n")
 		first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
 		if first < 1 || !has {
@@ -107,22 +125,26 @@ const (
 )
 
 const (
-	gitHash = `(?:[0-9a-f]{40}|[0-9a-f]{64})`
-	gitWord = `[A-Za-z0-9_][A-Za-z0-9_.-]*`
-	refWord = `[^./\x00-\x1f\x7f][^/\x00-\x1f\x7f]*` // a part of the name of a branch never begins with a dot
+	gitHash  = `(?:[0-9a-f]{40}|[0-9a-f]{64})`
+	gitWord  = `[A-Za-z0-9_][A-Za-z0-9_.-]*`
+	refWord  = `[^./\x00-\x1f\x7f][^/\x00-\x1f\x7f]*` // a part of the name of a branch never begins with a dot
+	gitTable = `0x[0-9a-f]+-0x[0-9a-f]+-[0-9a-f]+\.(?:ref|log)`
 
-	gitEach      = `(?:HEAD|ORIG_HEAD|FETCH_HEAD|gc\.log|gc\.pid)(?:\.lock)?|info/(?:sparse-checkout|attributes|exclude)(?:\.lock)?|(?:refs|logs)(?:/` + refWord + `)+`
-	gitEachIn    = `info|(?:refs|logs)(?:/` + refWord + `)*`
+	gitEach      = `(?:HEAD|ORIG_HEAD|FETCH_HEAD|gc\.log|gc\.pid)(?:\.lock)?|info/(?:sparse-checkout|attributes|exclude)(?:\.lock)?|(?:refs|logs/refs)(?:/` + refWord + `)+|logs/[A-Z][A-Z_]*(?:\.lock)?`
+	gitEachIn    = `info|logs|(?:refs|logs/refs)(?:/` + refWord + `)*`
 	gitWhole     = `(?:config|description|packed-refs|shallow)(?:\.lock)?|packed-refs\.new|shallow_\w+|config\.before|config\.agenity|hooks/` + gitWord + `|info/(?:grafts|refs|refs_\w+)`
 	gitWholeIn   = `hooks|branches`
-	gitObjects   = `(?:objects/(?:tmp_objdir-)?(?:incoming|bulk-fsync)-\w+/|objects/)(?:[0-9a-f]{2}/(?:[0-9a-f]{38}|[0-9a-f]{62}|tmp_obj_\w+)|pack/(?:(?:pack|loose)-` + gitHash + `\.(?:pack|idx|rev|bitmap|mtimes|keep|promisor)|multi-pack-index(?:-` + gitHash + `\.(?:bitmap|rev))?(?:\.lock)?|\.?tmp[-_]` + gitWord + `))|objects/(?:tmp_obj_\w+|maintenance\.lock|info/(?:packs(?:_\w+)?|alternates(?:\.lock|\.agenity)?|commit-graph(?:\.lock)?|tmp_graph_\w+|commit-graphs/(?:commit-graph-chain(?:\.lock)?|graph-` + gitHash + `\.graph|tmp_graph_\w+)))`
-	gitObjectsIn = `objects|(?:objects/(?:tmp_objdir-)?(?:incoming|bulk-fsync)-\w+)(?:/(?:pack|[0-9a-f]{2}))?|objects/(?:pack|info|info/commit-graphs|[0-9a-f]{2})`
+	gitObjects   = `(?:objects/(?:tmp_objdir-)?(?:incoming|bulk-fsync)-\w+/|objects/)(?:[0-9a-f]{2}/(?:[0-9a-f]{38}|[0-9a-f]{62}|tmp_obj_\w+)|pack/(?:(?:pack|loose)-` + gitHash + `\.(?:pack|idx|rev|bitmap|mtimes|keep|promisor)|multi-pack-index(?:-` + gitHash + `\.(?:bitmap|rev))?(?:\.lock)?|multi-pack-index\.d/(?:multi-pack-index-chain(?:\.lock)?|multi-pack-index-` + gitHash + `\.(?:midx|bitmap|rev)|tmp_midx_\w+)|\.?tmp[-_]` + gitWord + `))|objects/(?:tmp_obj_\w+|maintenance\.lock|info/(?:packs(?:_\w+)?|alternates(?:\.lock|\.agenity)?|commit-graph(?:\.lock)?|tmp_graph_\w+|commit-graphs/(?:commit-graph-chain(?:\.lock)?|graph-` + gitHash + `\.graph|tmp_graph_\w+)))`
+	gitObjectsIn = `objects|(?:objects/(?:tmp_objdir-)?(?:incoming|bulk-fsync)-\w+)(?:/(?:pack|[0-9a-f]{2}))?|objects/(?:pack|pack/multi-pack-index\.d|info|info/commit-graphs|[0-9a-f]{2})`
 	gitWork      = `(?:index|config\.worktree)(?:\.lock)?|next-index-\d+\.lock|index\.stash\.\d+(?:\.lock)?|sharedindex(?:\.` + gitHash + `|_\w+)|AUTO_MERGE(?:\.lock)?|(?:MERGE|CHERRY_PICK|REVERT|REBASE)_HEAD(?:\.lock)?|MERGE_(?:MODE|MSG|RR|AUTOSTASH)(?:\.lock)?|SQUASH_MSG|` +
 		`(?:COMMIT|TAG|NOTES)_EDITMSG|EDIT_DESCRIPTION|ADD_EDIT\.patch|addp-hunk-edit\.diff|NOTES_MERGE_(?:REF|PARTIAL)(?:\.lock)?|NOTES_MERGE_WORKTREE/` + gitHash + `|BISECT_(?:ANCESTORS_OK|EXPECTED_REV|FIRST_PARENT|HEAD|LOG|NAMES|RUN|START|TERMS)(?:\.lock)?|` +
 		`(?:rebase-merge|rebase-apply|sequencer)/` + gitWord + `|rr-cache/` + gitHash + `/(?:preimage|postimage|thisimage)(?:\.\d+)?|lost-found/(?:commit|other)/` + gitHash +
+		// The branches in the newer way, in tables. Tools keep more than hooks beside them and in hooks/_, and none runs in a git of Agenity.
+		// The names with "before" are from movesAside.
+		`|reftable/(?:tables\.list(?:\.lock)?|` + gitTable + `(?:\.(?:lock|temp\.\w+))?)|hooks/(?:_/)?[^/\x00-\x1f\x7f]+|[^/\x00-\x1f\x7f]+\.before(?:\.\d+)?` +
 		// Git LFS keeps what it loads there, OpenCode which project this is, and Agenity who commits.
 		`|lfs/(?:objects/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{64}|lockcache\.db|(?:tmp|incomplete|cache|logs)(?:/` + gitWord + `)+)|opencode|agenity-identity(?:\.lock)?`
-	gitWorkIn = `NOTES_MERGE_WORKTREE|rebase-merge|rebase-apply|sequencer|rr-cache(?:/` + gitHash + `)?|lost-found(?:/(?:commit|other))?|lfs(?:/objects(?:/[0-9a-f]{2}(?:/[0-9a-f]{2})?)?|(?:/(?:tmp|incomplete|cache|logs)(?:/` + gitWord + `)*))?`
+	gitWorkIn = `reftable|hooks/_|NOTES_MERGE_WORKTREE|rebase-merge|rebase-apply|sequencer|rr-cache(?:/` + gitHash + `)?|lost-found(?:/(?:commit|other))?|lfs(?:/objects(?:/[0-9a-f]{2}(?:/[0-9a-f]{2})?)?|(?:/(?:tmp|incomplete|cache|logs)(?:/` + gitWord + `)*))?`
 )
 
 // gitMakes are the names in each kind: of the files, and of the folders. modules and worktrees hold folders of git's again, see gitFolders.
@@ -132,8 +154,42 @@ var gitMakes = map[kind][2]*regexp.Regexp{
 	treeOne:  {onlyThese(gitEach, gitWork, `commondir`, `gitdir`, `locked`), onlyThese(gitEachIn, gitWorkIn)},
 }
 
+// gitReads are the names at the top of such a folder for which git looks by itself, those on the list and the others, and the words with which it
+// names a state, for a newer git can have one more. They count also when only large and small letters differ: not each disk tells them apart.
+var gitReads = regexp.MustCompile("(?i)" + onlyThese(gitEach, gitEachIn, gitWhole, gitWholeIn, gitObjectsIn, gitWork, gitWorkIn, `\.git|git-daemon-export-ok|commondir|gitdir|locked|remotes|worktrees|modules`,
+	`.*_HEAD(?:\.lock)?|(?:AUTO|BISECT|MERGE|NOTES|REBASE)_.*`).String())
+
+// plainName is the name of a file as people and programs write one, with nothing in it that one does not see.
+var plainName = regexp.MustCompile(`^[A-Za-z0-9_.,+~#@-](?:[A-Za-z0-9 _.,+~#@()=-]*[A-Za-z0-9_+~#@)-])?$`)
+
 func onlyThese(names ...string) *regexp.Regexp {
 	return regexp.MustCompile(`^(?:` + strings.Join(names, "|") + `)$`)
+}
+
+// gitBegins is what stands at the beginning of a file that git writes below refs, which is all of it, and below logs. A branch can have any name
+// there, so the names alone would leave room for a whole folder of git's. An empty one, or one of zeros, is what a
+// computer leaves that went off while git wrote. A list of tables names files beside it and no others.
+var gitBegins = []struct{ in, with *regexp.Regexp }{
+	{onlyThese(`refs/.*`), regexp.MustCompile(`^(?:` + gitHash + `\s*|ref: refs/[^\x00-\x1f\x7f]+\s*|this repository uses the reftable format\n|\x00*)$`)},
+	{onlyThese(`reftable/tables\.list`), regexp.MustCompile(`^(?:` + gitTable + `\n)*$`)},
+	{onlyThese(`logs/.*`), regexp.MustCompile(`^(?:` + gitHash + ` ` + gitHash + ` |\x00|$)`)},
+}
+
+// begins says whether this file holds what git writes under such a name.
+func begins(path, name string) (bool, error) {
+	for _, of := range gitBegins {
+		if !of.in.MatchString(name) {
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return false, err
+		}
+		defer f.Close()
+		first, err := io.ReadAll(io.LimitReader(f, 64<<10))
+		return of.with.Match(first), err
+	}
+	return true, nil
 }
 
 // NotPlain is why a folder of git's is none in which Agenity runs git: something in it is not what git itself makes there, or cannot be read.
@@ -156,6 +212,7 @@ func unread(name string, err error) error {
 type Folder struct {
 	At, Common string
 	of         kind
+	aside      []string // the names of the plain files at its top that git neither makes nor reads
 }
 
 // gitFolders says whether a folder of git's is a plain one. It is asked here alone, for the work of an agent, for a copy and for a repository
@@ -166,7 +223,7 @@ func gitFolders(dir string, of kind) ([]Folder, error) {
 	if of == treeOne {
 		common = filepath.Dir(filepath.Dir(dir))
 	}
-	all := []Folder{{dir, common, of}}
+	all := []Folder{{At: dir, Common: common, of: of}}
 	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
 		rel, _ := filepath.Rel(dir, path)
 		name := filepath.ToSlash(rel)
@@ -189,13 +246,21 @@ func gitFolders(dir string, of kind) ([]Folder, error) {
 				return notPlain("the folder %q in its git folder is none that git makes", name)
 			}
 			return nil
-		case !e.Type().IsRegular() || !gitMakes[of][0].MatchString(name):
+		case e.Type().IsRegular() && gitMakes[of][0].MatchString(name):
+		case e.Type().IsRegular() && of != bareOne && plainName.MatchString(name) && !gitReads.MatchString(name):
+			all[0].aside = append(all[0].aside, name) // the text of a commit, what an editor keeps
+		default:
 			return notPlain("%q in its git folder is no file that git makes", name)
 		}
 		if is, err := e.Info(); err != nil {
 			return unread(name, err)
 		} else if is.Mode().Perm()&0o444 == 0 {
 			return unread(name, fs.ErrPermission)
+		}
+		if is, err := begins(path, name); err != nil {
+			return unread(name, err)
+		} else if !is {
+			return notPlain("in %q in its git folder stands something that git does not write there", name)
 		}
 		return nil
 	})
@@ -242,19 +307,14 @@ func gitFoldersIn(in string, modules bool) (all []Folder, err error) {
 
 // named lets git itself say which folder of git's it uses in dir, and where the settings of that one are.
 func named(dir string) (at, common string, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-c", "safe.directory=*", "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir")
-	cmd.Dir = dir
-	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") }), Quiet()...)
-	cmd.Env = append(cmd.Env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir), "LC_ALL=C")
-	out, err := cmd.Output()
-	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
-		return "", "", notPlain("git itself takes its git folder for none")
-	} else if err != nil {
+	out, no, err := asks(dir, nil, append(Quiet(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir), "LC_ALL=C"),
+		"-c", "safe.directory=*", "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir")
+	if err != nil {
 		return "", "", err
+	} else if no {
+		return "", "", notPlain("git itself takes its git folder for none")
 	}
-	at, common, _ = strings.Cut(strings.TrimSuffix(string(out), "\n"), "\n")
+	at, common, _ = strings.Cut(strings.TrimSuffix(out, "\n"), "\n")
 	return at, common, nil
 }
 
@@ -310,6 +370,9 @@ func settled(dir, in string, of kind, hooks bool) ([]Folder, error) {
 		return nil, err
 	}
 	for _, f := range all {
+		if err := movesAside(f); err != nil {
+			return nil, err
+		}
 		if err := settingsIn(f, in, hooks); err != nil {
 			return nil, err
 		}
@@ -320,6 +383,33 @@ func settled(dir, in string, of kind, hooks bool) ([]Folder, error) {
 		}
 	}
 	return all, nil
+}
+
+// movesAside gives each file at the top of one that git neither makes nor reads a name that no git looks for, now or later. Nothing of it is lost.
+func movesAside(f Folder) error {
+	if len(f.aside) == 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(f.At)
+	if err != nil {
+		return unread(".", err)
+	}
+	defer root.Close()
+	for _, name := range f.aside {
+		to := name + ".before"
+		for n := 2; ; n++ {
+			if _, err := root.Lstat(to); errors.Is(err, fs.ErrNotExist) {
+				break
+			} else if err != nil {
+				return unread(to, err)
+			}
+			to = fmt.Sprintf("%s.before.%d", name, n)
+		}
+		if err := root.Rename(name, to); err != nil {
+			return unread(name, err)
+		}
+	}
+	return nil
 }
 
 // settingsIn writes the settings of one anew. It is known to be plain.
@@ -353,13 +443,22 @@ func settingsIn(f Folder, in string, hooks bool) error {
 			return err
 		}
 	}
+	if f.of == bareOne { // a copy and a repository that is served have all of their objects themselves
+		if err := root.Remove(others); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return unread(others, err)
+		}
+		return nil
+	}
 	return objectsInside(root, f.At, in)
 }
 
-// objectsInside strikes out each folder that git would take objects from and that lies elsewhere.
+// others is the list of further folders from which git takes objects.
+const others = "objects/info/alternates"
+
+// objectsInside strikes out each folder that git would take objects from, but for one that lies in in and has all of its objects itself: git
+// goes on from each of them to those that it names.
 func objectsInside(root *os.Root, dir, in string) error {
-	const list = "objects/info/alternates"
-	was, err := small(root, list)
+	was, err := small(root, others)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -378,18 +477,42 @@ func objectsInside(root *os.Root, dir, in string) error {
 		if !filepath.IsAbs(at) {
 			at = filepath.Join(dir, "objects", at)
 		}
-		if real, err := filepath.EvalSymlinks(at); err != nil {
+		real, err := filepath.EvalSymlinks(at)
+		if err != nil {
 			continue
-		} else if rel, err := filepath.Rel(in, real); err == nil && filepath.IsLocal(rel) {
+		}
+		if rel, err := filepath.Rel(in, real); err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if all, err := hasAll(real); err != nil {
+			return err
+		} else if all {
 			stay = append(stay, line...)
 		}
 	}
 	if bytes.Equal(was, stay) {
 		return nil
 	} else if len(stay) == 0 {
-		return unread(list, root.Remove(list))
+		return unread(others, root.Remove(others))
 	}
-	return lay(root, list, stay, 0o644)
+	return lay(root, others, stay, 0o644)
+}
+
+// hasAll says whether a folder of objects has all that it has in itself: no link in it, and no list of further ones.
+func hasAll(dir string) (bool, error) {
+	err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		rel, _ := filepath.Rel(dir, path)
+		if name := filepath.ToSlash(rel); err != nil {
+			return unread(name, err)
+		} else if !e.IsDir() && !e.Type().IsRegular() || name == "info/alternates" || name == "info/http-alternates" {
+			return notPlain("%q leads further", name)
+		}
+		return nil
+	})
+	if errors.As(err, &NotPlain{}) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // small reads a file of git's that is a file, and no link.
@@ -432,15 +555,16 @@ func noPath(err error) error {
 const marker = ".apart" // in a folder of copies: they were made since no agent runs beside Agenity
 
 // Copies looks after a folder in which Agenity has copies of repositories, those that pattern finds in it, before the first git works there.
-// Whoever ran beside Agenity could write into them. So the first time that Only holds they are thrown away, and each is made anew when
-// somebody needs it. Every later time their settings are written anew, because the mark of the first time could be written too.
+// Whoever ran beside Agenity could write into them. So the first time that Anew holds they are thrown away, and each is made anew when
+// somebody needs it. Every later time their settings are written anew, because the mark of the first time could be written too; one where that
+// does not work, for whatever reason, is made anew as well.
 func Copies(dir, pattern string) error {
 	if is, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	} else if !is.IsDir() {
-		if !Only() {
+		if !Anew() {
 			return nil
 		}
 		return fmt.Errorf("%s is no folder", dir)
@@ -450,7 +574,7 @@ func Copies(dir, pattern string) error {
 		return err
 	}
 	defer root.Close()
-	if !Only() {
+	if !Anew() {
 		if err := root.Remove(marker); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

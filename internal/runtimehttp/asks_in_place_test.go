@@ -18,6 +18,7 @@ import (
 	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -469,6 +470,7 @@ func TestAQuestionInPlaceOfTheLeadComesOnce(t *testing.T) {
 	h.letsItPassToo(second)
 
 	h.comeBack()
+	limitIs(t, h.rt, limits.ProofAsk, 1)
 	h.keeps()
 	h.reads()
 	h.wants("after a restart", fmt.Sprint("#", first))

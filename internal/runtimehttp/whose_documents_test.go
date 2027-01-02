@@ -272,7 +272,7 @@ func TestWhoMayOpenItReadsIt(t *testing.T) {
 	h.at.Put("s", "5", "", "awning.md", "# The awning\n\nThe wisteria awning costs 7,341 dirhams.")
 	h.at.Allow("/sites/legal")
 	for token, as := range map[string]string{h.ada(): "ada", h.grace(): "grace"} {
-		h.signsIn(token, as, `{"sites":true}`)
+		h.signsIn(token, as, `{"kind":"cabinet","sites":true}`)
 		all := h.has(token).Connections
 		if w := h.does(token, "POST", "/api/v1/sources/"+all[len(all)-1].ID+"/places", `{"team":"letters","drive":"s","title":"Contracts"}`, nil); w.Code != 200 {
 			t.Fatal(w.Code, w.Body)

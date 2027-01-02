@@ -31,17 +31,17 @@ const (
 	Nothing   Step = iota
 	TellsLead      // the one who leads the asked project hears it
 	TellsAgain
-	TellsLate  // it took it, and the time that it gave is over
-	SaysSilent // the one who asked hears that nothing comes
-	AsksPerson
+	TellsLate   // it took it, and the time that it gave is over
+	SaysSilent  // the one who asked hears that nothing comes
+	GoesWithout // the one who asked waits no longer. The ask stays, and when something comes after all it hears that
 )
 
 // Next is the next step about an ask that is open. up is since when this program runs: before that nobody could do anything. How long
 // whoever is asked can do nothing about it before the next one hears that, and when something is due that was taken without a time, are
 // two limits.
 //
-// The lead that is asked hears it twice, then the one who asked hears that nothing came, and at last, once, the person. What
-// was taken is left alone until its time. A new lead has heard nothing yet.
+// The lead that is asked hears it twice, then the one who asked hears that nothing came, and at last, once, that it goes on without it
+// (docs/adr/0098). What was taken is left alone until its time. A new lead has heard nothing yet.
 func (a Ask) Next(lead Lead, up, now time.Time, reads limits.Reads) Step {
 	if !a.Open() || a.With != "" {
 		return Nothing
@@ -75,8 +75,8 @@ func (a Ask) Next(lead Lead, up, now time.Time, reads limits.Reads) Step {
 		return TellsLate
 	case times == 1 && lead.Hears() && quiet >= again:
 		return TellsAgain
-	case a.Person.IsZero() && (now.Sub(latest(a.Silent, up)) >= again && !a.Silent.IsZero() || quiet >= silent+2*again):
-		return AsksPerson // also when the one who asked could hear nothing itself
+	case a.Without.IsZero() && (now.Sub(latest(a.Silent, up)) >= again && !a.Silent.IsZero() || quiet >= silent+2*again):
+		return GoesWithout // also when the one who asked could hear nothing itself
 	case a.Silent.IsZero() && quiet >= silent:
 		return SaysSilent
 	}

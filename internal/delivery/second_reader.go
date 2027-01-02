@@ -85,9 +85,12 @@ type Readers interface {
 	HowReads(name, repo string, ticket int) (works, over bool)
 	// EndsRead lets it go on with its own work. One that was started for this ends.
 	EndsRead(name, repo string, ticket int, started bool)
-	// AsksPerson lays it before the person, and TakesBack says why nobody has to answer any more.
+	// Starts starts one for this and lets it read, where the person is not asked (docs/adr/0098). err is why nobody can be started.
+	Starts(repo, agent string, ticket int, how string) (name string, err error)
+	// AsksPerson lays it before the person, and TakesBack says why nobody has to answer any more. NobodyReads tells them that it waits, and why.
 	AsksPerson(repo string, is Reading)
 	TakesBack(repo, branch, why string)
+	NobodyReads(repo string, is Reading, why string)
 }
 
 // Reading is how far the second look at a ticket is, for its page.
@@ -131,6 +134,7 @@ type reading struct {
 	Warned  bool      `json:"warned,omitempty"`
 	Asked   []string  `json:"asked,omitempty"`  // and have said nothing, or could not
 	Person  bool      `json:"person,omitempty"` // it lies before the person
+	Vain    time.Time `json:"vain,omitzero"`    // nobody was there, and Agenity could start nobody then
 
 	Read   string    `json:"read,omitempty"` // the commit of the last answer
 	Passed bool      `json:"passed,omitempty"`
@@ -266,7 +270,7 @@ func (r *Rounds) opensRead(ctx context.Context, job Round) (*reading, error) {
 			is.Seen, is.Told = job.Commit, job.Commit
 		}
 		is.Commit, is.Since = job.Commit, time.Now()
-		is.Asked, is.Person, is.Started = nil, false, time.Time{}
+		is.Asked, is.Person, is.Started, is.Vain = nil, false, time.Time{}, time.Time{}
 		is.Agent, is.AgentID = job.Agent, job.AgentID
 		if len(job.Tickets) > 0 {
 			is.Tickets = job.Tickets
@@ -368,9 +372,6 @@ func (r *Rounds) readGoesOn(repo, branch string) {
 		r.dropsRead(repo, branch, "Its branch is gone.")
 		return
 	}
-	if !is.open() || head != is.Commit || is.Person { // a newer push is checked first
-		return
-	}
 	sets := func(do func(one *reading)) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -378,6 +379,15 @@ func (r *Rounds) readGoesOn(repo, branch string) {
 		is = *kept
 		_ = r.keepLocked()
 		r.tellsLocked(repo)
+	}
+	if is.Person && is.open() && !r.may(repo, limits.ReadersAsk) {
+		if _, _, person := r.Readers.WhoReads(repo, is.Agent, is.Who, func(string) bool { return true }); !person { // it lies there from before
+			sets(func(one *reading) { one.Person = false })
+			r.Readers.TakesBack(repo, branch, "You are not asked this any more: an agent reads it.")
+		}
+	}
+	if !is.open() || head != is.Commit || is.Person { // a newer push is checked first
+		return
 	}
 	now, ticket, takes := time.Now(), is.ticket(), r.Limits.Long(repo, limits.ReadTakes) // so long one reads, and so long a lead has to start one
 	lead := r.Readers.Lead(is.Agent)
@@ -422,12 +432,12 @@ func (r *Rounds) readGoesOn(repo, branch string) {
 			return
 		}
 		if name == "" {
-			if !person && lead != "" {
-				if sets(func(one *reading) { one.Started = now }); r.Agents.Tell(lead, is.toStart(branch, r.Limits.Says(repo, limits.ReadTakes))) == nil {
+			if !person && lead != "" && is.Vain.IsZero() {
+				if sets(func(one *reading) { one.Started = now }); r.Agents.Tell(lead, is.toStart(branch, r.Limits.Says(repo, limits.ReadTakes), r.may(repo, limits.ReadersAsk))) == nil {
 					return
 				}
 			}
-			r.asksToRead(repo, branch, is, sets)
+			r.asksToRead(repo, branch, is, person, sets)
 			return
 		}
 		sets(func(one *reading) { one.By, one.Begun, one.Told = name, now, one.Commit })
@@ -437,7 +447,7 @@ func (r *Rounds) readGoesOn(repo, branch string) {
 		sets(func(one *reading) { one.leaves() })
 	}
 	if is.By == "" && now.Sub(is.Started) >= takes { // the lead has started nobody
-		r.asksToRead(repo, branch, is, sets)
+		r.asksToRead(repo, branch, is, false, sets)
 	}
 }
 
@@ -447,10 +457,29 @@ func (is *reading) leaves() {
 	is.By, is.Helper, is.Begun, is.Told, is.Seen, is.Idle, is.Warned = "", false, time.Time{}, "", "", time.Time{}, false
 }
 
-func (r *Rounds) asksToRead(repo, branch string, is reading, sets func(func(*reading))) {
-	sets(func(one *reading) { one.Person = true })
-	is.Person = true
-	r.Readers.AsksPerson(repo, is.shown(branch))
+// asksToRead lays it before the person where they want that, or where it is theirs by the rules. Else Agenity starts somebody, and when it cannot,
+// the change waits for the next agent that can read it, and the person hears why.
+func (r *Rounds) asksToRead(repo, branch string, is reading, theirs bool, sets func(func(*reading))) {
+	now := time.Now()
+	if theirs || r.may(repo, limits.ReadersAsk) {
+		sets(func(one *reading) { one.Person = true })
+		is.Person = true
+		r.Readers.AsksPerson(repo, is.shown(branch))
+		return
+	}
+	if !is.Vain.IsZero() && now.Sub(is.Vain) < r.Limits.Long(repo, limits.ReadTakes) {
+		return
+	}
+	name, err := r.Readers.Starts(repo, is.Agent, is.ticket(), r.howToRead(repo, is, branch))
+	if err != nil {
+		if sets(func(one *reading) { one.Started, one.Vain = time.Time{}, now }); is.Vain.IsZero() {
+			r.Readers.NobodyReads(repo, is.shown(branch), err.Error())
+		}
+		return
+	}
+	sets(func(one *reading) {
+		one.By, one.Helper, one.Begun, one.Told, one.Started, one.Vain = name, true, now, one.Commit, now, time.Time{}
+	})
 }
 
 // pushedLocked are those that have pushed a branch, and who has written the test of its tickets.

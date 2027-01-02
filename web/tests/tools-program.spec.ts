@@ -124,7 +124,7 @@ for (const [screen, size] of [['phone', { width: 390, height: 844 }], ['computer
   await test.step('the person wants to be asked, and switches it on from there', async () => {
     await sheet(page).getByRole('link', { name: 'Change: Asks you first' }).click();
     await expect(page).toHaveURL(/#\/rules\/limits\/tools-ask$/, soon);
-    await expect(page.locator('#content')).toContainText('You are asked before a connected tool changes something', soon);
+    await expect(page.locator('#content')).toContainText('Before a connected tool changes something', soon);
     await looks('switch');
     await page.getByLabel('You are asked before a connected tool changes something').selectOption('yes');
     await expect.poll(async () => (await ask('/connectors')).connectors.find((c: any) => c.id === 'lake').used.asks, soon).toBe('yes');

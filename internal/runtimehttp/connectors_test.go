@@ -154,6 +154,9 @@ func TestAPersonAddsAProviderOfTheirOwn(t *testing.T) {
 
 	var all asConnectors
 	call("GET", "", "", 200, &all)
+	if b := call("GET", "/dale/uses", "", 200, nil).Body.String(); strings.TrimSpace(b) != `{"uses":[]}` {
+		t.Errorf("nobody uses it yet, and the page gets %s", b)
+	}
 	is := all.one(t, "dale")
 	if is.Origin != connectors.Own || is.By != "Ada" || len(is.Accounts) != 1 || !is.Accounts[0].Mine || is.From != "a folder" {
 		t.Errorf("it is there as %+v", is)

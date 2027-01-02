@@ -54,6 +54,17 @@ test('a question is answered with one tap, the number falls, and it stands in Do
 });
 const toBack = (page: Page) => page.getByRole('button', { name: 'Back', exact: true }).last().click();
 
+test('news can offer something, and nothing waits for it', async ({ app, agenity }) => {
+  lay(agenity, one('moved', { kind: 'news', form: 'yes', acts: false, back: false, over: 'rule', group: 'read', unread: true, title: 'The end of the bookshop has moved', text: 'The end of the bookshop has moved', choices: ['Draw the new plan'] }));
+  const page = await app('/inbox');
+  await rows(page).filter({ hasText: 'has moved' }).click();
+  await expect(item(page).getByRole('group', { name: t.ifYouWant })).toBeVisible();
+  await expect(item(page)).not.toContainText(t.waitsNot);
+  await item(page).getByRole('button', { name: 'Draw the new plan' }).click();
+  await expect(page.getByTestId('in-said')).toContainText(t.isBeingDone);
+  expect(agenity.state.gave.at(-1)).toEqual({ id: 'moved', choices: ['Draw the new plan'], shown: 'as-moved' });
+});
+
 test('each form gives exactly what it asks for', async ({ app, agenity }) => {
   lay(agenity, one('many', { form: 'many', choices: ['By post', 'By bike', 'By hand'] }), one('number', { form: 'number', number: { is: 5, from: 1, to: 6, unit: 'minutes' } }), one('date', { form: 'date' }), one('works', { kind: 'task', form: 'proof', choices: ['It works', 'It does not work'] }), one('words', {}), one('file', { kind: 'task', form: 'file' }));
   const page = await app('/inbox/many'), gave = () => agenity.state.gave.at(-1);

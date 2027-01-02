@@ -120,8 +120,8 @@ const errNoBox = 125
 // ErrNoWalls says that a program did not run because nothing would keep it from the rest.
 var ErrNoWalls = errors.New("this computer cannot keep the code of a round apart from your files. It needs Linux 5.13 or newer, with Landlock")
 
-// ErrNotBeside says that a program did not run because this installation gives it a container of its own, or nothing.
-var ErrNotBeside = errors.New("in this installation the code of a project runs only in a container of its own")
+// ErrNotBeside says that a program did not run because it gets a container of its own, or nothing. See apart.Only.
+var ErrNotBeside = errors.New("the code of a project runs only in a container of its own")
 
 // runBox runs a program in a box and writes what it says to out. self is how this program is called.
 // When ctx ends, all that the program has started ends, and the error is the cause of ctx.

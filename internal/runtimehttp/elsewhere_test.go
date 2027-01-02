@@ -95,6 +95,7 @@ func TestThePageStartsAnAgentElsewhere(t *testing.T) {
 // Where the cluster takes agents, one of the page goes there without anybody naming the place, but
 // not when its work would be lost there or was begun here.
 func TestThePageNamesNoPlace(t *testing.T) {
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "1")
 	s, _, _ := bareServer(t)
 	bin := t.TempDir()
 	for _, program := range []string{"opencode", "claude"} { // both are here too

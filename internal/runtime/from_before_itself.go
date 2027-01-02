@@ -26,7 +26,7 @@ var keptOf = map[*signer]staying{
 // itselfAlone does that for what does not depend on an account, and gives Claude Code without one a settings folder of its own: else it would
 // take that of the home. For anybody else it does nothing.
 func (r *Runtime) itselfAlone(d *desired, spec *SpawnSpec) (env []string, err error) {
-	if !spec.itself || !r.apart() {
+	if !spec.itself || !r.anew() {
 		return nil, nil
 	}
 	if err := r.emptiedIn(filepath.Join("sessions", spec.place)); err != nil {
@@ -47,7 +47,7 @@ func (r *Runtime) itselfAlone(d *desired, spec *SpawnSpec) (env []string, err er
 // a repository.
 func (r *Runtime) ownWorkspace(name string) (folder string, err error) {
 	folder = filepath.Join(r.stateDir, "workspaces", name)
-	if err := os.MkdirAll(folder, 0o755); err != nil || !r.apart() {
+	if err := os.MkdirAll(folder, 0o755); err != nil || !r.anew() {
 		return folder, err
 	}
 	return folder, r.emptiedIn(filepath.Join("workspaces", name))
@@ -66,7 +66,7 @@ func (r *Runtime) emptiedIn(in string) error {
 // ownOnly empties the settings folder that Agenity itself has in its claudeHome but for what it keeps. For anybody else it does nothing.
 func (r *Runtime) ownOnly(spec SpawnSpec) error {
 	of := signerFor(spec.AgentSlug)
-	if !spec.itself || !r.apart() || of == nil {
+	if !spec.itself || !r.anew() || of == nil {
 		return nil
 	}
 	in, err := filepath.Rel(r.stateDir, spec.claudeHome)
@@ -143,7 +143,7 @@ func emptied(root *os.Root, folder string, stays staying) error {
 // openCodeAlone are the variables with which OpenCode finds nothing of the home when it is Agenity itself: no settings, no plugin, no program
 // that it has fetched and no sign-in, which can bring settings too. The key of its plan is in its environment.
 func (r *Runtime) openCodeAlone(spec SpawnSpec) (env []string) {
-	if !spec.itself || !r.apart() || register.Adapter(spec.AgentSlug) != openCode {
+	if !spec.itself || !r.anew() || register.Adapter(spec.AgentSlug) != openCode {
 		return nil
 	}
 	own := filepath.Join(r.stateDir, "sessions", spec.place, "home") // itselfAlone has emptied what it lies in

@@ -100,7 +100,7 @@
       <div class="do">
         {#if !all.off && one.mine}<Button onclick={() => { over = { what: 'run' }; }}>{t.run}</Button>{/if}
         <Button onclick={() => { over = { what: 'form', step }; }}>{t.change}</Button>
-        {#if one.mine && !step.never}<Button onclick={() => { yes = true; }}>{t.yesFrom}</Button>{/if}
+        {#if one.mine && !step.never}<Button onclick={() => { yes = true; }}>{step.each ? t.yesFrom : t.setLimits}</Button>{/if}
         <Button quiet onclick={() => { wrong = ''; over = { what: 'drop' }; }}>{t.drop}</Button>
       </div>
     {/if}

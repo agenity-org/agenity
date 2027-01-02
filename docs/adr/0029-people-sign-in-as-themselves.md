@@ -64,7 +64,7 @@ people, see [0062](0062-a-project-belongs-to-people.md).
 | A message, a yes or a no | who said it: in the message, in the plan, in the events, and in a message to a project of another Agenity by the name that they have here, as soon as several people use this one. Agenity counts who has written to a lead since it proposed its plan. When it was one, the yes is theirs. When there were several, the lead says whose it is, and can name nobody else |
 | A phone | whose it is; it acts as this person and as nobody else, and only as long as the company lets them in (see 10) |
 | A subscription, a key of a model | who connected it. That is noted before the key is stored: when either fails, there is no key, for one without a note would be the first person's. The work of nobody else runs on it, and nobody else changes it (see 6a) |
-| A voice | who connected it. Everybody here speaks with it; nobody else writes over it or takes it away. There is room for one voice at an address of one's own, so the next person takes another way until it is removed |
+| A voice | who connected it. Everybody here speaks with it, so it is chosen by the first person and by whoever may change what counts for everybody; nobody else writes over it or takes it away. There is room for one voice at an address of one's own, so the next person takes another way until it is removed |
 | A question, a decision, something to look at, what is kept "for me" | for whom it is. Nobody else reads, answers or keeps it (see 6c) |
 | The conversation with Agenity itself | each person has their own. Nobody else reads it, over any route. What goes on to a project is Agenity's own short text (see 6b) |
 

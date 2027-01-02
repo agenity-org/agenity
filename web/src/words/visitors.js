@@ -46,8 +46,8 @@ export default {
     computerWhy: 'Linux, or macOS 13 or newer.',
     install: { title: 'Install it and start it', text: 'It is one program. It goes into .local/bin in your home, and nobody has to be an administrator for that. It runs until you press Ctrl+C.' },
     open: { title: 'Open the page', text: 'Agenity prints the address of its page and the file in which your sign-in token stands. Open the address, and paste the token.' },
-    missing: { title: 'See whether something is missing', text: 'Your agents are programs of their makers: Claude Code for Claude, Codex for ChatGPT, OpenCode for other models. Without containers they have to be on your computer. This command looks for git, for Claude Code and for the image of your agents, and says how to get what is not there.' },
-    boxes: { title: 'Give each agent a container of its own', text: 'Without podman or Docker your agents work directly on your computer, with your files and your rights, and are not kept apart from each other. For anything that you do not trust, build their image in a clone of the repository first, and start Agenity again.' },
+    missing: { title: 'See whether something is missing', text: 'Your agents are programs of their makers: Claude Code for Claude, Codex for ChatGPT, OpenCode for other models. They are in the image that your agents run in. This command looks for git and for that image, and says how to get what is not there.' },
+    boxes: { title: 'Give each agent a container of its own', text: 'Each agent works in a container of its own, apart from your files and from the others. For that your computer needs podman or Docker, and the image of the agents: build it once in a clone of the repository, and start Agenity again. Until then no agent starts, and each says what is missing.' },
 
     cluster: 'In your cluster',
     clusterWhy: 'Kubernetes 1.30 or newer, with helm and kubectl on your computer.',

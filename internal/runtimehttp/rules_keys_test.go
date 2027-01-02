@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/steps"
 )
 
@@ -98,6 +99,13 @@ func TestAPersonSaysWhoStartsAStep(t *testing.T) {
 	h.works("a proposal", h.all.Propose(steps.Step{Repo: stepRepo, Name: "roll-back", Does: "Goes back.", Program: steps.Program{Text: "echo 1"}, Minutes: 5}, "ann", "We need it."))
 	if is := h.keys(h.grace(), "shop").Proposals; len(is) != 1 || is[0].Name != "roll-back" || is[0].Agent != "ann" {
 		t.Errorf("what an agent proposes: %+v", is)
+	}
+	if is := h.rt.ForYou().Waiting(foryou.Task); len(is) != 1 || is[0].Title != "Read the step roll-back and give it its key" || is[0].From != "ann" || is[0].Team != "shop" {
+		t.Errorf("the person hears of it: %+v", is)
+	}
+	h.works("nobody wants it", h.all.Drop(stepRepo, "roll-back", true))
+	if is := h.rt.ForYou().Waiting(foryou.Task); len(is) != 0 {
+		t.Errorf("it waits all the same: %+v", is)
 	}
 	answer(t, h.person, h.grace(), "GET", keysAt+"?project=crew", "", 404, nil) // she is not in that one
 }

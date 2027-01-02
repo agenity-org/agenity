@@ -235,7 +235,7 @@ func giteaCommand(program, dir string, args ...string) *exec.Cmd {
 // ensureGiteaProgram is ensureGitea with the program. giteaMu is held.
 func ensureGiteaProgram(stateDir, program string) (*EmbeddedGiteaInfo, error) {
 	dir := giteaDir(stateDir)
-	anew, home := apart.Only() && !giteaRun.runs(stateDir), filepath.Join(dir, "home")
+	anew, home := apart.Anew() && !giteaRun.runs(stateDir), filepath.Join(dir, "home")
 	if anew {
 		home = dir // giteaFolderAnew makes the one in it
 	}

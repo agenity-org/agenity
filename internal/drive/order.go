@@ -24,6 +24,7 @@ type Order struct {
 	Terminal []string          `json:"terminal"`        // the program as an Agenity starts it that types
 	Alone    int               `json:"alone,omitempty"` // seconds, see Carrier.Alone
 	Brings   *Brings           `json:"brings,omitempty"`
+	Apart    bool              `json:"apart,omitempty"` // in a container of its own, see Carrier.Apart
 }
 
 func (o Order) String() string { return string(line(o)) }
@@ -54,7 +55,7 @@ func Carry(order string) (int, error) {
 	defer back()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
 	defer stop()
-	c := &Carrier{Dir: o.Dir, Command: o.Program, Env: withEnv(os.Environ(), o.Env), Alone: time.Duration(o.Alone) * time.Second, In: os.Stdin, Out: os.Stdout}
+	c := &Carrier{Dir: o.Dir, Command: o.Program, Env: withEnv(os.Environ(), o.Env), Alone: time.Duration(o.Alone) * time.Second, Apart: o.Apart, In: os.Stdin, Out: os.Stdout}
 	if o.Brings != nil {
 		c.First = func(ctx context.Context) error { return o.Brings.gives(ctx, o.Dir, withEnv(os.Environ(), nil)) }
 	}

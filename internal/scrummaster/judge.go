@@ -67,7 +67,7 @@ func DefaultJudgeConfig() JudgeConfig {
 // tokens are inference-only and break the SDK).
 func CallJudge(cfg JudgeConfig, userPrompt string) (*Verdict, error) {
 	if apart.Only() { // it may do everything here, and it reads what sessions have written
-		return nil, fmt.Errorf("in this installation no model runs beside Agenity, so nobody judges a session")
+		return nil, fmt.Errorf("no model runs beside Agenity, so nobody judges a session")
 	}
 	if cfg.SystemPromptPath == "" {
 		return nil, fmt.Errorf("judge.md path not configured")

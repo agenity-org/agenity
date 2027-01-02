@@ -277,7 +277,9 @@ func (r *Runtime) loginFor(spec SpawnSpec) (gitLogin, bool) {
 func (r *Runtime) MoveTo(name, place string, said ...Lets) error {
 	all := r.placesFor(name)
 	i := slices.IndexFunc(all, func(o PlaceOption) bool { return o.ID == place })
-	if i < 0 {
+	if i < 0 && place == here && r.apart() {
+		return SetupRefusal(r.besideNobody("") + ".")
+	} else if i < 0 {
 		return SetupRefusal("This agent cannot run there.")
 	} else if !all[i].Now && all[i].Why != "" {
 		return SetupRefusal("It cannot move now. " + all[i].Why)

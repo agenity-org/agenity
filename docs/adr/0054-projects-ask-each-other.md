@@ -1,6 +1,6 @@
 # 0054: Projects ask each other, and everybody sees who waits for whom
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Step 4 of point 3 is replaced by [0098](0098-nobody-waits-for-a-yes-by-default.md): the lead that asked goes on without it, and no person is asked
 - Patterns: a contract between two bounded contexts (each project keeps its own tickets, agents and memory, and an ask is all that goes between them); a state machine that the daemon keeps, and never a model;
   choreography: each side acts on the state of the ask and nobody orders the other; a transactional outbox (the list is the truth, the log gets its events from it at least once, idempotent by their ID); idempotent by
   meaning; the watchdog of 0057 with one more duty; detection of a deadlock in a graph of who waits for whom

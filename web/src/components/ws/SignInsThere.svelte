@@ -1,7 +1,7 @@
 <!--
   SignInsThere: the question for each account of a subscription that nobody has signed in to in the cluster of
-  this installation yet. Until then its agents work in this installation and share its container, so nobody waits for the
-  answer, and only the settings ask. When an agent does nothing before the sign-in, Home says that too, under "For you".
+  this installation yet. An agent of it has a container there all the same and asks in its terminal: then Home says that too,
+  under "For you". Only where agents may run beside Agenity they work there until then, and only the settings ask.
   The button opens the sign-in of its maker's own program in a small container there.
 
   Props:

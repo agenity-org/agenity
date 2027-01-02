@@ -66,17 +66,33 @@ func (b *byService) comesNew(user string) (token, id string) {
 // letsIn gives somebody the smallest role, by the first person. What it returns takes it away again.
 func (b *byService) letsIn(id string) (takesBack func()) {
 	b.t.Helper()
-	book := b.s.rt.Rights()
-	_, role, err := book.Gives(rights.Grant{Kind: rights.ToPerson, Who: id, Role: string(rights.Looks), Scope: rights.ForAll}, "", nil)
+	return hasRole(b.t, b.s, id, string(rights.Looks))
+}
+
+// hasRole gives somebody a role for everything, by the first person. What it returns takes it away again.
+func hasRole(t *testing.T, s *Server, id, role string) (takesBack func()) {
+	t.Helper()
+	book := s.rt.Rights()
+	_, is, err := book.Gives(rights.Grant{Kind: rights.ToPerson, Who: id, Role: role, Scope: rights.ForAll}, "", nil)
 	if err != nil {
-		b.t.Fatal(err)
+		t.Fatal(err)
 	}
 	return func() {
-		b.t.Helper()
-		if _, err := book.TakesBack(role.ID, "", nil); err != nil {
-			b.t.Fatal(err)
+		t.Helper()
+		if _, err := book.TakesBack(is.ID, "", nil); err != nil {
+			t.Fatal(err)
 		}
 	}
+}
+
+// changesAll lets somebody change what counts for everybody here.
+func changesAll(t *testing.T, s *Server, id string) (takesBack func()) {
+	t.Helper()
+	role, err := s.rt.Rights().MakeRole("Changes what counts for all", rights.ChangeInstallation, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hasRole(t, s, id, role.ID)
 }
 
 // hasAnotherPlace sets up a place for agents that is not the computer of Agenity.
@@ -147,9 +163,6 @@ func (is anOpenTerminal) types(keys, shows string, within time.Duration) string 
 	}
 	return ""
 }
-
-// allBeside is an Agenity whose agents run on its own computer.
-func allBeside() bool { return true }
 
 // touches are the aims of a call as the server reads them, see inWhich.
 func (h *apartment) touches(route, person string, c sentCall) (all []aim) {
@@ -265,7 +278,7 @@ func TestAStrangerOnlyReadsOnAnyRoute(t *testing.T) {
 	h.works("a right of somebody else", err)
 	_, err = book.TakesBack(hers.ID, "", nil)
 	h.works("to take it back", err)
-	book.Strangers(func(person string) bool { return stranger && (person == h.graceID || person == mallory.ID) }, allBeside)
+	book.Strangers(func(person string) bool { return stranger && (person == h.graceID || person == mallory.ID) })
 	var others []func() string
 	before, grace, n := h.runsNow(), h.grace(), 0
 	for _, phone := range []bool{false, true} {
@@ -331,7 +344,7 @@ func TestAStrangerOnlyReadsOnAnyRoute(t *testing.T) {
 func TestWhatLetsSomebodyIn(t *testing.T) {
 	n := sends(t, true)
 	book := n.person.rt.Rights()
-	book.Strangers(n.person.People.ByOpenDoor, allBeside)
+	book.Strangers(n.person.People.ByOpenDoor)
 	makers := n.group(n.ada(), "Makers")
 	for what, one := range map[string]struct {
 		lets func(id string) // after they have come
@@ -372,10 +385,32 @@ func TestWhatLetsSomebodyIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, id := range map[string]string{"added": boss.ID, "by a link": n.graceID, "the first person": ""} {
-		if book.Stranger(id) {
+		if book.StartsNothing(id) {
 			t.Errorf("%s is a stranger", what)
 		}
 	}
+}
+
+// The first person gives the group of the service in which everybody is a role for everything. So each of them works, also who comes later, and
+// whoever is not in it only reads.
+func TestARoleOfTheGroupOfEverybodyLetsEachOfThemWork(t *testing.T) {
+	b := withAService(t)
+	b.connects(true)
+	for user, groups := range map[string][]string{"u-eve": {"everyone"}, "u-dan": {"everyone"}, "u-sam": nil} {
+		b.there.Has(signintest.User{ID: user, Name: user, Mail: user + "@example.org", Groups: groups})
+	}
+	eve, _ := b.comesNew("u-eve") // so the group is known here
+	b.refuses(eve, "/api/v1/teams", `{"name":"of-eve"}`)
+	groups := b.s.rt.Rights().Groups()
+	if len(groups) != 1 {
+		t.Fatalf("there are %+v", groups)
+	}
+	answer(t, b.s, firstToken, "POST", accessAt+"/grants", fmt.Sprintf(`{"kind":"group","who":%q,"role":"looks","scope":"all"}`, groups[0].ID), 200, nil)
+	answer(t, b.s, eve, "POST", "/api/v1/teams", `{"name":"of-eve"}`, 201, nil)
+	dan, _ := b.comesNew("u-dan")
+	answer(t, b.s, dan, "POST", "/api/v1/teams", `{"name":"of-dan"}`, 201, nil)
+	sam, _ := b.comesNew("u-sam")
+	b.refuses(sam, "/api/v1/teams", `{"name":"of-sam"}`)
 }
 
 // refuses wants that somebody hears that nobody has let them in yet.

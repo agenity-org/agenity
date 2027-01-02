@@ -14,6 +14,7 @@ import (
 
 func TestChangesOfAnAgentInTheAPI(t *testing.T) {
 	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "1")
 	h := newHousehold(t)
 	dir := filepath.Join(h.repos, "a")
 	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {

@@ -26,7 +26,7 @@ export function keysSays(s: any, { method, path, query, body }: Call): Says {
       proposals: all.proposals.filter(wanted).map((step: any) => ({ ...row(step), starts: '', by_rules: '', agent: step.proposed.agent })),
       steps: all.steps.filter(wanted).map((step: any) => {
         const last = all.runs.find((r: any) => r.step === step.name && r.began);
-        return { ...row(step), keys: (step.keys ?? []).map(label), starts: startsOf(step), by_rules: is.live, standing: step.standing, nobodys: !step.accepted, mine: !!step.accepted && !is.asks, may: is.may, asks: is.asks, ...(last && { last: { state: last.state, at: last.began } }) };
+        return { ...row(step), keys: (step.keys ?? []).map(label), starts: startsOf(step), by_rules: is.live, standing: step.standing, each: step.each, nobodys: !step.accepted, mine: !!step.accepted && !is.asks, may: is.may, asks: is.asks, ...(last && { last: { state: last.state, at: last.began } }) };
       }),
     }];
   }
@@ -35,7 +35,7 @@ export function keysSays(s: any, { method, path, query, body }: Call): Says {
   if (s.stepNo) return [{ error: s.stepNo }, 409];
   const step = all.steps.find((one: any) => one.name === body.name);
   if (path.endsWith('/stands')) step.standing = [{ sum: body.sum, choices: body.choices, since: { wall: new Date().toISOString() }, person: '', ...body.from }];
-  else if (path.endsWith('/allow')) Object.assign(step, { never: !!body.never, standing: undefined });
+  else if (path.endsWith('/allow')) Object.assign(step, { never: !!body.never, each: !body.never, standing: undefined });
   else {
     const to = body.who, from = startsOf(step);
     if (to !== from && to !== 'person' && (to === 'every' || from === 'person') && !body.known) return [{ error: WIDE[to] ?? WIDE.lead, loose: '' }, 409];

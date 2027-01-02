@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/agenity-org/agenity/internal/apart"
 	agentruntime "github.com/agenity-org/agenity/internal/runtime"
 	stylepkg "github.com/agenity-org/agenity/internal/style"
 )
@@ -32,8 +34,8 @@ var doctorCmd = &cobra.Command{
 
   - git  (for the repositories that agents work in)
   - claude (Claude Code CLI, and whether somebody is signed in to it on this machine)
-  - the agent image, with podman or docker: whether it is of this version, and
-    whether agents in containers reach Agenity's tools
+  - the agent image, with podman or docker: whether it is there and of this version,
+    and whether agents in containers reach Agenity's tools
 
 It also finds the service that 'agenity init' of an older version left behind.
 
@@ -157,10 +159,16 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// checkAgentImage says whether the agent image has to be built again. An image
-// that is not there is no fault here: agents can run without containers.
+// checkAgentImage says whether the agent image has to be built, for the first time or again. An
+// image that is not there is no fault only in a cluster, where each agent has a Pod, and where the
+// installation lets agents run without a container.
 func checkAgentImage() (c checkResult, ok bool) {
+	build := ""
 	for _, w := range [][2]string{{"podman", "make agent-image"}, {"docker", "docker build -t chepherd-agent:latest -f Dockerfile.agent ."}} {
+		if _, err := exec.LookPath(w[0]); err != nil {
+			continue
+		}
+		build = cmp.Or(build, "Build it with `"+w[1]+"` in a clone of the repository") // podman goes first, as at the start of Agenity
 		out, err := exec.Command(w[0], "image", "inspect", "--format",
 			`{{index .Config.Labels "org.agenity.claude-code"}}`, "chepherd-agent:latest").Output()
 		if err != nil {
@@ -173,7 +181,11 @@ func checkAgentImage() (c checkResult, ok bool) {
 		}
 		return c, true
 	}
-	return c, false
+	if !apart.Only() || os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		return c, false
+	}
+	return checkResult{name: "agent image", hint: "each agent runs in a container of its own, and without the image none starts here. " +
+		cmp.Or(build, "Docker or podman is needed: install one of them, build the image as the README says") + ", and start Agenity again"}, true
 }
 
 // oldService matches the service that `agenity init` wrote up to 0.9.9. It starts

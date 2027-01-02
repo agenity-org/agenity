@@ -71,7 +71,7 @@ type Line struct {
 // FormOf is the form of an item, by what it is where nobody has chosen one.
 func FormOf(i Item) Form {
 	switch {
-	case i.Kind == Approval:
+	case i.Kind == Approval, i.Kind == News && len(i.Choices) > 0: // news can offer something. Nothing waits for that
 		return AYes
 	case i.Kind == Look:
 		return ToKeep
@@ -110,9 +110,9 @@ func (i Item) OursToRead() bool {
 	return i.Does != "" || slices.Equal(i.Choices, YesOrNo())
 }
 
-// Agreed is whether the person has said yes to an approval of which OursToRead holds: the first choice is the yes there.
+// Agreed is whether the person has said yes to an approval of which OursToRead holds, or to what news offers: the first choice is the yes there.
 func (i Item) Agreed() bool {
-	return i.Kind == Approval && i.How == Answered && len(i.Chose) == 1 && len(i.Choices) > 0 && i.Chose[0] == i.Choices[0]
+	return (i.Kind == Approval || i.Kind == News) && i.How == Answered && len(i.Chose) == 1 && len(i.Choices) > 0 && i.Chose[0] == i.Choices[0]
 }
 
 // Acts is whether something is wanted from the person, and not only that they read it.
@@ -125,12 +125,12 @@ func (i Item) ReadBy(person string) time.Time { return i.Reads[person] }
 
 // Put lays something there that the daemon itself has made. With a key the same thing is there once for each person:
 // what is open and has changed since is replaced in its place, and what was answered in these very words is not asked
-// again. News with a key come once for good.
+// again. News with a key come once for good, but those that offer something.
 func (l *List) Put(i Item) (Item, Was) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.loadLocked()
-	if i.Key != "" && i.Kind == News {
+	if i.Key != "" && i.Kind == News && len(i.Choices) == 0 {
 		if _, was := l.kept.Once[i.Key+" "+i.Person]; was {
 			return i, Known
 		}
@@ -149,6 +149,9 @@ func (l *List) Put(i Item) (Item, Was) {
 			return o, Same
 		case o.Open():
 			i.ID, i.At, i.Thread, i.Asked, i.Times = o.ID, o.At, o.Thread, i.At, o.Times+1
+			if i.Kind == News { // whoever has read it is not called again by each new number
+				i.Reads = o.Reads
+			}
 			l.kept.Items[n] = i
 			l.saveLocked()
 			return i, Changed
@@ -266,7 +269,7 @@ func (l *List) Undone(does string) []Item {
 
 // TakesBack ends what was laid there with this key, because nobody needs it any more.
 func (l *List) TakesBack(key, why string, now time.Time) []Item {
-	return l.EndsAll(func(i Item) bool { return i.Key == key && key != "" && i.Acts() }, Closed, cmp.Or(why, "Nobody needs it any more."), now)
+	return l.EndsAll(func(i Item) bool { return i.Key == key && key != "" && (i.Acts() || len(i.Choices) > 0) }, Closed, cmp.Or(why, "Nobody needs it any more."), now)
 }
 
 // changes does something with the item that has this ID, and is false when there is none.

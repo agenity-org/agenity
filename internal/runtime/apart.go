@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,32 +16,85 @@ import (
 
 // Only Agenity runs in the container of Agenity (docs/adr/0094).
 //
-// An installation can say that no agent runs there. Then a start has one way: a container of its own. Who has chosen something else
+// A start has one way: a container of its own, from podman or Docker on a computer and as a Pod in a cluster. Who has chosen something else
 // before, a person or what is stored of an agent, is not asked: the place is no choice any more (Setup.MayRunIn). A way that
-// nobody has thought of ends where the process would begin, in Spawn and in the spawner behind it.
+// nobody has thought of ends where the process would begin, in Spawn and in the spawner behind it. Only who runs the installation can let
+// agents run beside Agenity (apart.Only).
 
-// apart is whether it is so here. Where podman or Docker gives each agent a container, it is so anyway.
+// apart is whether an agent without a place of its own does not start here. Where podman or Docker gives each one a container, they all have one.
 func (r *Runtime) apart() bool { return apart.Only() && r.sharedHome() }
 
+// anew is whether what lies here from before counts for nothing, see apart.Anew.
+func (r *Runtime) anew() bool { return apart.Anew() && r.sharedHome() }
+
+const besideNone = "No agent runs in the container of Agenity itself: each has one of its own"
+
+// hasItsOwn is whether an agent runs in a container of its own, and not beside Agenity.
+func (r *Runtime) hasItsOwn(spec SpawnSpec) bool {
+	return !spec.itself && (spec.Where != "" && spec.Where != here || !r.sharedHome())
+}
+
 // besideNobody is why a program does not start there.
-func besideNobody(slug string) string {
+func (r *Runtime) besideNobody(slug string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.besideNobodyLocked(slug)
+}
+
+func (r *Runtime) besideNobodyLocked(slug string) string {
+	if why := r.givesNoneLocked(); why != "" {
+		return "Each agent gets a container of its own, and it gets none here: " + why
+	}
 	if program, known := register.Current().Program(slug); known && !runsElsewhere(program) {
 		return noneElsewhere(program)
 	}
-	return "In this installation no agent runs in the container of Agenity itself: each has one of its own"
+	return besideNone
 }
 
 // noneElsewhere is the same for a program that no other container takes either.
 func noneElsewhere(p register.Program) string {
-	return cmp.Or(p.Name, p.ID) + " cannot run in a container of its own yet, and in this installation no agent runs in that of Agenity itself"
+	return cmp.Or(p.Name, p.ID) + " cannot run in a container of its own yet, and no agent runs in that of Agenity itself"
+}
+
+// givesNoneLocked is why no agent at all gets a container here, and what to do. "" where the cluster of this installation gives each one.
+func (r *Runtime) givesNoneLocked() string {
+	for _, p := range r.far.places {
+		if p.Brought && !p.Stranger {
+			return ""
+		}
+	}
+	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+		return "this installation may start none in its cluster. Whoever runs it allows that in the Helm chart (elsewhere.kubernetes.enabled)"
+	}
+	if bare, is := r.containerRuntime.(*BareExecRuntime); is && bare.Why != "" {
+		return bare.Why
+	}
+	return noPodman
 }
 
 func (r *Runtime) notBeside(spec SpawnSpec) *CouldRead {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.notBesideLocked(spec)
+}
+
+func (r *Runtime) notBesideLocked(spec SpawnSpec) *CouldRead {
 	if spec.Where != "" && spec.Where != here || spec.itself || !r.apart() {
 		return nil
 	}
-	return &CouldRead{Apart: besideNobody(spec.AgentSlug)}
+	return &CouldRead{Apart: r.besideNobodyLocked(spec.AgentSlug)}
 }
+
+// besideSays is for the log, at the start of Agenity: what whoever runs the installation has set, and what it means. "" where each agent has a
+// container of its own.
+func besideSays(cr ContainerRuntime) string {
+	if apart.Only() || cr.Name() != "bare" {
+		return ""
+	}
+	return "AGENITY_AGENTS_BESIDE is set. " + besideMeans
+}
+
+const besideMeans = "Agents and the checks of a project can run beside Agenity, without a container of their own. They share its memory, and can read and change what it keeps, its sign-ins among it."
 
 // NotBeside is nil where an agent on this program may start at a place. It is for who wants to lay a folder for it first, and says also
 // why no other place takes one now.
@@ -64,14 +119,17 @@ func (r *Runtime) NotBeside(slug, where string) error {
 const (
 	outAgain = 5 * time.Minute // its agent does not work meanwhile, so sooner than triedAgain
 	outNote  = "It did not run when it got a container of its own, so it wrote no note. What is certain stands in the ticket, in the commits and in the folder."
-	outSoon  = "In this installation each agent has a container of its own, and it gets one now"
+	outSoon  = "Each agent has a container of its own, and it gets one now"
 )
 
 // cannotGoOut is why an agent that ran there has no container of its own yet. With a staysError its work cannot go along as it is.
 func (r *Runtime) cannotGoOut(d *desired) (cluster string, err error) {
 	r.mu.Lock()
-	spec, name := d.spec, d.spec.Name
+	spec, name, none := d.spec, d.spec.Name, r.givesNoneLocked()
 	r.mu.Unlock()
+	if none != "" {
+		return "", staysError{errors.New(none), "Your agents do not run. Each has a container of its own, and it gets none here: " + none + ". Nothing of them is lost."}
+	}
 	if program, _ := register.Current().Program(spec.AgentSlug); !runsElsewhere(program) {
 		return "", staysError{error: errors.New(noneElsewhere(program))}
 	}
@@ -88,7 +146,7 @@ func (r *Runtime) cannotGoOut(d *desired) (cluster string, err error) {
 	return cluster, nil
 }
 
-// movesOut is movesByItself where none runs beside Agenity. Those that did before this installation said so do not run, so nobody waits for
+// movesOut is movesByItself where none runs beside Agenity. Those that did before that was so do not run, so nobody waits for
 // a good moment, and all go at once, each with its work and what it knows.
 func (r *Runtime) movesOut(now time.Time) {
 	r.mu.Lock()
@@ -123,7 +181,7 @@ func (r *Runtime) movesOut(now time.Time) {
 }
 
 func (d *desired) goesOutLocked(cluster string, now time.Time) {
-	if d.behind == "" { // what was tried before this installation said so does not count
+	if d.behind == "" { // what was tried before that was so does not count
 		d.moves.Failed = 0
 	}
 	d.behind, d.lastError, d.output, d.rests = outSoon, outSoon, "", nil
@@ -134,7 +192,7 @@ func (d *desired) goesOutLocked(cluster string, now time.Time) {
 // each reason that does not go away by itself.
 func (r *Runtime) staysOutLocked(d *desired, err error, now time.Time) string {
 	why, known := strings.TrimSuffix(err.Error(), "."), d.behind != ""
-	says := fmt.Sprintf("%s does not run. In this installation each agent has a container of its own, and it has none yet: %s", d.spec.Name, why)
+	says := fmt.Sprintf("%s does not run. Each agent has a container of its own, and it has none yet: %s", d.spec.Name, why)
 	if lies := d.spec.Cwd; lies != "" {
 		says += ". Nothing of it is lost: its files are in " + lies
 	}
@@ -152,10 +210,12 @@ func (r *Runtime) staysOutLocked(d *desired, err error, now time.Time) string {
 			return ""
 		}
 	}
-	if d.moves.Said == why {
+	told := d.moves.Said == why || first.all != "" && slices.ContainsFunc(r.everybodyLocked(), func(o *desired) bool { return o.moves.Said == why })
+	if d.moves.Said = why; told {
 		return ""
+	} else if first.all != "" {
+		return first.all
 	}
-	d.moves.Said = why
 	says += "."
 	if program, _ := register.Current().Program(d.spec.AgentSlug); runsElsewhere(program) {
 		says += ` "Start" tries it again. With "Start fresh" it begins there without them.`

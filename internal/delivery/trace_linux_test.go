@@ -12,9 +12,15 @@ import (
 
 // shelf is a log of tickets that stands still.
 type shelf struct {
-	has  board.Worked
-	is   board.Repeats
-	said []string
+	has   board.Worked
+	is    board.Repeats
+	said  []string
+	aside []int
+}
+
+func (s *shelf) SetsAside(_ context.Context, _ string, ticket int) error {
+	s.aside = append(s.aside, ticket)
+	return nil
 }
 
 func (s *shelf) Worked(context.Context, string) (board.Worked, error) { return s.has, nil }

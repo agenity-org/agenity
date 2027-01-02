@@ -23,7 +23,7 @@ func TestAnAgentOfAStrangerWaitsWhereverItWouldRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	stranger := true
-	book.Strangers(func(person string) bool { return stranger && person == "eve" }, func() bool { return true })
+	book.Strangers(func(person string) bool { return stranger && person == "eve" })
 	r := &Runtime{desired: map[string]*desired{}, memory: func() memoryLeft { return memoryLeft{} }}
 	r.KnowRights(book)
 	for _, where := range []string{"", "kubernetes"} {

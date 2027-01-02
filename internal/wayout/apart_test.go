@@ -21,7 +21,8 @@ func TestTheWayOutStaysUnused(t *testing.T) {
 		return nil, &net.OpError{Op: "dial", Err: syscall.ETIMEDOUT}
 	}
 	calls := Around(&http.Transport{DialContext: directly}).For("learn", nil)
-	const why = ": this installation has a way out for the calls to what is connected, and Agenity does not use it, because agents can run in its own container here. Whoever runs the installation closes that with AGENITY_AGENTS_APART=1."
+	const why = ": this installation has a way out for the calls to what is connected, and Agenity does not use it, because agents may run in its own container here. Whoever runs the installation has allowed that with AGENITY_AGENTS_BESIDE, and closes it by taking that out."
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "1")
 	for _, says := range []string{"", "0"} {
 		t.Setenv("CHEPHERD_AGENTS_APART", says)
 		direct = nil
@@ -44,16 +45,18 @@ func TestTheWayOutStaysUnused(t *testing.T) {
 	if dialed, log := o.did(); len(dialed) != 0 || log != "" {
 		t.Errorf("the way out was asked: %q\n%s", dialed, log)
 	}
-	t.Setenv("CHEPHERD_AGENTS_APART", "1")
-	if Unused() != "" {
-		t.Errorf("it is used, and the log says %q", Unused())
+	for _, says := range [][2]string{{"1", "1"}, {"", ""}} { // the older word wins, and without any it is used
+		t.Setenv("CHEPHERD_AGENTS_APART", says[0])
+		t.Setenv("CHEPHERD_AGENTS_BESIDE", says[1])
+		if Unused() != "" {
+			t.Errorf("%q: it is used, and the log says %q", says, Unused())
+		}
 	}
 	c, err := Over("learn", directly)(t.Context(), "tcp", "learn.example.com:443")
 	if err != nil {
 		t.Fatalf("with it: %v", err)
 	}
 	c.Close()
-	t.Setenv("CHEPHERD_AGENTS_APART", "")
 	t.Setenv("CHEPHERD_WAY_OUT", "")
 	if got, _ := gets(t, calls, "https://learn.example.com"); strings.Contains(got, "way out") {
 		t.Errorf("there is none, and a person reads %q", got)

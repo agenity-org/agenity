@@ -71,6 +71,7 @@
   $effect(() => { if (sent || is?.ended) untrack(() => tick().then(() => { if (!document.activeElement || document.activeElement === document.body) whole?.querySelector('.panel')?.focus({ preventScroll: true }); })); });
 
   const kind = $derived(is?.kind ?? row?.kind), form = $derived(is?.form), acts = $derived(!!is?.acts && !is.ended);
+  const offers = $derived(kind === 'news' && form === 'yes' && !is.ended); // one can do something about it, and nothing waits for that (docs/adr/0098)
   const from = $derived(is?.to || is?.from || row?.from || ''), who = $derived(calledOf(from));
   const mine = $derived(!!is?.to); // they have asked it themselves
   const title = $derived(is?.title ?? row?.title ?? w.parts.messages[kind] ?? t.title);
@@ -95,7 +96,7 @@
   let form_ = $state(), step = $state.raw(null); // step: what a step with a key would run
   const yours = $derived(is?.how === 'answered' || is?.how === 'in the chat');
   // What Agenity does by itself it does for each answer but the last, which is the no.
-  const yes = $derived(kind === 'approval' && yours && !!is.chose?.length && (is.over === 'rule' ? is.chose[0] !== is.choices?.at(-1) : is.chose[0] === is.choices?.[0]));
+  const yes = $derived(['approval', 'news'].includes(kind) && yours && !!is.chose?.length && (kind === 'news' ? true : is.over === 'rule' ? is.chose[0] !== is.choices?.at(-1) : is.chose[0] === is.choices?.[0]));
 </script>
 
 {#snippet line(l)}
@@ -152,7 +153,7 @@
           <p><b>{t.youSaid(sent.body)}</b></p>
           {#if sent.noLine}<p>{t.noLine} <Button quiet onclick={() => throwAway(sent.id)}>{t.notSent}</Button></p>{:else}<p class="soft">{t.sends}</p>{/if}
         </div>
-      {:else if acts}
+      {:else if acts || offers}
         <Answers bind:this={form_} {is} bind:typed={own.value} {ticket} onsent={() => { wrong = ''; }} />
         {#if is.run && step?.same}<StepYes {is} of={step} onno={(text) => form_.gives({ choices: [is.choices[1]], text }, `${is.choices[1]}: ${text}`, text)} onsent={() => { watch.again(); onnews(); }} />{/if}
       {:else if is.ended && kind !== 'answer'}

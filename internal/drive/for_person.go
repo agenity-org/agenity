@@ -8,7 +8,8 @@ import (
 
 // ForPerson is whether only a person may allow what a program asks for (docs/adr/0065): it wants to delete something outside of the
 // folder dir in which its agent works, or does not say where. In its own folder it may do all, for there the history of the project
-// brings back what is gone. Agenity and the carrier both ask here, so nobody says yes while Agenity is away either.
+// brings back what is gone. Agenity and the carrier both ask here, so nobody says yes while Agenity is away either. Neither does for an
+// agent in a container of its own: that is the limit (docs/adr/0098).
 func ForPerson(t ToolData, dir string) bool {
 	if t.Kind != "delete" {
 		return false

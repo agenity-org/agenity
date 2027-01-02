@@ -82,7 +82,9 @@ func (r *Runtime) Choices(by Order) Choices {
 	for _, p := range set.Places {
 		one := PlaceChoice{Place: p, Accounts: r.accountsOf(p.Account)}
 		if p.ID == here && setup.apart {
-			one.Ready, one.Missing = false, "It is not allowed here. "+besideNobody("")+"."
+			one.Ready, one.Missing = false, r.besideNobody("")+"."
+		} else if p.ID == here && r.sharedHome() {
+			one.ByItself = besideMeans + " Whoever runs the installation has set that with AGENITY_AGENTS_BESIDE."
 		} else if p.ID != here {
 			one.Missing, one.Code = r.farOffer(ctx, p.ID, one.Accounts)
 			one.Ready = p.Ready && one.Missing == ""
@@ -107,7 +109,7 @@ func (r *Runtime) modelsFor(by Order) Choices {
 	for _, p := range set.Programs {
 		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}, held: r.canBeHeld(p)}
 		if r.apart() && !runsElsewhere(p) {
-			one.Waits = noneElsewhere(p) + "."
+			one.Waits = r.besideNobody(p.ID) + "."
 		}
 		for _, s := range set.Providers {
 			if via := register.Fits(p, s); via != "" {

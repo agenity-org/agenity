@@ -78,6 +78,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- if .Values.elsewhere.beside }}
+            - name: AGENITY_AGENTS_BESIDE
+              value: "1"
+            {{- end }}
             {{- if .Values.elsewhere.kubernetes.enabled }}
             - name: AGENITY_PODS_URL
               value: http://{{ include "chepherd.fullname" . }}-pods.{{ default .Release.Namespace .Values.elsewhere.kubernetes.namespace }}.svc:9091

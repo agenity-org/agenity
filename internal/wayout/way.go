@@ -36,7 +36,7 @@ func Unused() string {
 	if os.Getenv("CHEPHERD_WAY_OUT") == "" || apart.Only() {
 		return ""
 	}
-	return "this installation has a way out for the calls to what is connected, and Agenity does not use it, because agents can run in its own container here. Whoever runs the installation closes that with AGENITY_AGENTS_APART=1"
+	return "this installation has a way out for the calls to what is connected, and Agenity does not use it, because agents may run in its own container here. Whoever runs the installation has allowed that with AGENITY_AGENTS_BESIDE, and closes it by taking that out"
 }
 
 func tokenFile() string {

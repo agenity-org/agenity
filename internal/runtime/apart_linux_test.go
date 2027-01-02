@@ -43,14 +43,20 @@ func (m *movers) watches() *watched {
 	return w
 }
 
-const onlyApart = "no agent runs in the container of Agenity itself"
+const onlyApart = "No agent runs in the container of Agenity itself"
 
-// Where an installation says that only Agenity runs in its container, every way to start an agent gives it a container of its own, or ends
-// with a sentence.
+// byDefault is an installation in a cluster that sets nothing. The other tests of this package say that agents may run beside Agenity, see
+// TestMain.
+func byDefault(t *testing.T) {
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "")
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+}
+
+// Every way to start an agent gives it a container of its own, or ends with a sentence. Nobody has to set anything for that.
 func TestNoAgentBeginsBesideAgenity(t *testing.T) {
 	m := newMovers(t)
 	m.signsIn(m.r, "work", "max")
-	t.Setenv("CHEPHERD_AGENTS_APART", "1")
+	byDefault(t)
 	m.watches()
 	boss := m.far("boss")
 	by := Caller{ID: boss.AgentID, Name: "boss"}
@@ -154,9 +160,9 @@ func TestNoAgentBeginsBesideAgenity(t *testing.T) {
 func TestTheSpawnerBeginsNoneBesideAgenity(t *testing.T) {
 	one := &LocalRuntimeSpawner{cr: &BareExecRuntime{}}
 	if _, err := one.Spawn(t.Context(), SpawnRequest{Name: "ada", Argv: []string{"true"}}); err != nil {
-		t.Fatalf("without the setting: %v", err)
+		t.Fatalf("where the installation lets it: %v", err)
 	}
-	t.Setenv("CHEPHERD_AGENTS_APART", "1")
+	byDefault(t)
 	if _, err := one.Spawn(t.Context(), SpawnRequest{Name: "ada", Argv: []string{"true"}}); err == nil || !strings.Contains(err.Error(), onlyApart) {
 		t.Errorf("an agent: %v", err)
 	}
@@ -171,7 +177,7 @@ func TestTheSpawnerBeginsNoneBesideAgenity(t *testing.T) {
 // Nobody is signed in to the account in the cluster. The agent starts there all the same and asks in its terminal.
 func TestAnAgentAsksForItsSignInThere(t *testing.T) {
 	m := newMovers(t)
-	t.Setenv("CHEPHERD_AGENTS_APART", "1")
+	byDefault(t)
 	m.watches()
 	info, _, err := m.r.Spawn(SpawnSpec{Name: "ada", AgentSlug: "claude-code", RepoURL: m.git, ClaudeTokenID: "work", Team: "crew", ByPerson: true})
 	if err != nil || info.Where != "kubernetes" {
@@ -185,7 +191,7 @@ func TestAnAgentAsksForItsSignInThere(t *testing.T) {
 	})
 }
 
-// Agents ran beside Agenity, and the installation begins to say that none may. They come back in containers of their own, with what was in
+// Agents ran beside Agenity, and the next Agenity lets none do so. They come back in containers of their own, with what was in
 // no commit and with what they knew, also one that a person had kept here. What cannot go along is said to the person, who decides.
 func TestWhoRanBesideAgenityGetsAContainerOfItsOwn(t *testing.T) {
 	m := newMovers(t)
@@ -215,7 +221,7 @@ func TestWhoRanBesideAgenityGetsAContainerOfItsOwn(t *testing.T) {
 	write(t, filepath.Join(alone, "notes.md"), "of cyd\n")
 	m.r.Shutdown(5 * time.Second)
 
-	t.Setenv("CHEPHERD_AGENTS_APART", "1")
+	byDefault(t)
 	m.starts(false)
 	m.watches()
 	bring(t, m.r)
@@ -239,7 +245,7 @@ func TestWhoRanBesideAgenityGetsAContainerOfItsOwn(t *testing.T) {
 	if waits == nil || !strings.Contains(waits.Reason, alone) || !strings.Contains(waits.Without, alone) {
 		t.Fatalf("who has no repository is %+v", waits)
 	}
-	if m.chat("cyd does not run. In this installation each agent has a container of its own") != 1 || m.chat(alone) != 1 {
+	if m.chat("cyd does not run. Each agent has a container of its own") != 1 || m.chat(alone) != 1 {
 		t.Errorf("the person has read %q", m.heard())
 	}
 	if _, err := m.r.StartNow(itDoes, "cyd", true, true, LetsRead); err == nil || !strings.Contains(err.Error(), alone) {
@@ -253,5 +259,100 @@ func TestWhoRanBesideAgenityGetsAContainerOfItsOwn(t *testing.T) {
 	}
 	if all := running(m.r); !slices.Contains(all, "cyd") {
 		t.Errorf("there run %q", all)
+	}
+}
+
+// A computer without podman and Docker, and a cluster in which Agenity may make no containers: nobody starts, and everybody who asks reads
+// what is needed. Who ran there before waits, and the person reads that once for all. With the word of whoever runs the installation they
+// run there again, and the page says what that means.
+func TestWhereNobodyGetsAContainerNoAgentStarts(t *testing.T) {
+	m := newMovers(t)
+	m.signsIn(m.r, "work", "max")
+	m.lead()
+	m.works("ada", m.clones("ada"))
+	if !m.r.AgentsBeside() {
+		t.Error("the installation allows it, and nobody says that agents run beside Agenity")
+	}
+	m.r.Shutdown(5 * time.Second)
+
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "")
+	if m.r.AgentsBeside() {
+		t.Error("no agent can run beside Agenity, and somebody says that they do")
+	}
+	m.starts(false)
+	m.r.PlacesElsewhere(nil)
+	m.watches()
+	bring(t, m.r)
+	for range 5 {
+		m.look()
+	}
+	for _, where := range []struct{ cluster, needs string }{
+		{"", "this computer has neither podman nor Docker. Install one of them and start Agenity again"},
+		{"10.0.0.1", "this installation may start none in its cluster. Whoever runs it allows that in the Helm chart (elsewhere.kubernetes.enabled)"},
+	} {
+		t.Setenv("KUBERNETES_SERVICE_HOST", where.cluster)
+		for how, starts := range map[string]func() error{
+			"a new one": func() error {
+				_, _, err := m.r.Spawn(SpawnSpec{Name: "new", AgentSlug: "claude-code", RepoURL: m.git, Team: "crew", ClaudeTokenID: "work", ByPerson: true, Lets: LetsRead})
+				return err
+			},
+			"one that ran before":  func() error { _, err := m.r.StartNow(itDoes, "ada", true, true, LetsRead); return err },
+			"one that begins anew": func() error { _, err := m.r.StartNow(itDoes, "ada", false, true, LetsRead); return err },
+			"a move":               func() error { return m.r.MoveTo("ada", here, LetsRead) },
+		} {
+			if err := starts(); err == nil || !strings.Contains(err.Error(), where.needs) {
+				t.Errorf("%q, %s: %v", where.cluster, how, err)
+			}
+		}
+		c := m.r.Choices(Order{})
+		if at := c.Places[slices.IndexFunc(c.Places, func(p PlaceChoice) bool { return p.ID == here })]; at.Ready || !strings.Contains(at.Missing, where.needs) {
+			t.Errorf("%q: the page says %v, %q", where.cluster, at.Ready, at.Missing)
+		}
+	}
+	if all := running(m.r); len(all) != 0 {
+		t.Errorf("there run %q", all)
+	}
+	if got := m.heard(); m.chat("Your agents do not run. Each has a container of its own, and it gets none here: this computer has neither podman nor Docker") != 1 || len(got) != 1 {
+		t.Errorf("the person has read %q", got)
+	}
+	m.r.Shutdown(5 * time.Second)
+
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "1")
+	m.starts(false)
+	m.r.PlacesElsewhere(nil)
+	bring(t, m.r)
+	m.looks("they run beside Agenity", func() bool { return m.settled("boss", "")() && m.settled("ada", "")() })
+	c := m.r.Choices(Order{})
+	if at := c.Places[slices.IndexFunc(c.Places, func(p PlaceChoice) bool { return p.ID == here })]; !at.Ready || !strings.Contains(at.ByItself, "without a container of their own") {
+		t.Errorf("the page says %v, %q, %q", at.Ready, at.Missing, at.ByItself)
+	}
+	if got := besideSays(m.r.containerRuntime); !strings.Contains(got, "AGENITY_AGENTS_BESIDE") || besideSays(&PodmanRuntime{}) != "" {
+		t.Errorf("the log says %q", got)
+	}
+}
+
+// Agenity says what is missing on this computer, and not always the same.
+func TestWhatIsMissingForAContainerOnThisComputer(t *testing.T) {
+	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "")
+	for _, c := range []struct {
+		there []string
+		why   string
+	}{
+		{nil, noPodman},
+		{[]string{"podman"}, noImage},
+		{[]string{"podman", "docker"}, noImage},
+		{[]string{"docker"}, noDocker},
+	} {
+		bin := t.TempDir()
+		for _, name := range c.there {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", bin)
+		if bare, is := DetectRuntime().(*BareExecRuntime); !is || bare.Why != c.why {
+			t.Errorf("with %q it says %+v", c.there, bare)
+		}
 	}
 }

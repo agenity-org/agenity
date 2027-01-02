@@ -51,7 +51,7 @@ export function does(state: State, id: string, what: string, given: any): [numbe
   if (what === 'answer') { over(state, id, 'answered', [given.choices?.join(', '), given.text, given.number, given.date].filter((x) => x !== undefined).join(': '), given.choices); return [201, { item: itemOf(state, id) }]; }
   const now = (state.did[id] ??= {});
   if (what === 'say') now.thread = [...(is.thread ?? []), { id: given.id, me: true, text: given.text, at: new Date().toISOString() }];
-  if (what === 'read') { now.unread = false; if (!ACTS.includes(is.kind) && is.kind !== 'asked' && is.form !== 'keep') over(state, id, 'read'); }
+  if (what === 'read') { now.unread = false; if (!ACTS.includes(is.kind) && is.kind !== 'asked' && is.form !== 'keep' && !is.choices?.length) over(state, id, 'read'); }
   if (what === 'later') Object.assign(now, given.until ? { later: given.until, group: 'later' } : { later: undefined, group: is.holds ? 'waits' : 'time' });
   return [200, itemOf(state, id)];
 }

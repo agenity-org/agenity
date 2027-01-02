@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/steps"
 )
@@ -23,6 +24,8 @@ func (w aWorld) Asks(r steps.Run, _ steps.Step, _ []steps.Run) (string, error) {
 func (aWorld) Ends(string, string) {}
 func (aWorld) Waits(string) bool   { return true }
 func (aWorld) Hears(steps.Run)     {}
+func (aWorld) Offers(steps.Step)   {}
+func (aWorld) Settled(_, _ string) {}
 func (aWorld) Off(context.Context, string) string {
 	return ""
 }
@@ -36,7 +39,7 @@ func (aWorld) Do(ctx context.Context, j steps.Job, _ io.Writer) (steps.Ended, er
 
 func withSteps(t *testing.T, s *Server) *steps.Steps {
 	t.Helper()
-	all, err := steps.Open(steps.Options{Dir: t.TempDir(), Boxes: aWorld{}, World: aWorld{s.rt}, Off: func() string { return "" },
+	all, err := steps.Open(steps.Options{MayAsk: s.rt.MayAskAt, Dir: t.TempDir(), Boxes: aWorld{}, World: aWorld{s.rt}, Off: func() string { return "" },
 		Main: func(context.Context, string, string) (steps.Head, error) {
 			return steps.Head{Commit: strings.Repeat("a", 40), Green: true}, nil
 		},
@@ -84,6 +87,11 @@ func TestAnAgentAsksForAStep(t *testing.T) {
 	}
 
 	var run struct{ Run, State, Next, With string }
+	ok(t, p.lead, "step", map[string]any{"name": "publish", "values": map[string]any{"APP_VERSION": "1.4.1", "TARGET": "test"}}, &run)
+	if run.State != "waits" || !strings.Contains(run.Next, "It may run") || len(p.server.rt.ForYou().Waiting(foryou.Approval)) != 0 {
+		t.Errorf("nobody is asked: %+v", run)
+	}
+	isAsked(t, p.rt, limits.StepsAsk, 1)
 	ok(t, p.lead, "step", map[string]any{"name": "publish", "values": map[string]any{"app_version": "1.4.2", "TARGET": "test"}, "ticket": 1, "why": "It is built."}, &run)
 	if run.State != "asked" || !strings.Contains(run.Next, "do not ask again") || !strings.Contains(run.With, "APP_VERSION 1.4.2") {
 		t.Errorf("%+v", run)
@@ -134,6 +142,7 @@ func TestAnAgentAsksForAStep(t *testing.T) {
 // Whoever looks at a ticket can show the run of a step. What it printed comes from Agenity, and not from the agent.
 func TestAProofShowsARunOfAStep(t *testing.T) {
 	p := proving(t, "gitea")
+	isAsked(t, p.rt, limits.StepsAsk, 1)
 	all := withSteps(t, p.server)
 	repo := runtime.RepoAddress(p.h.Repo())
 	for _, repo := range []string{repo, "https://git.example.org/ada/other"} {

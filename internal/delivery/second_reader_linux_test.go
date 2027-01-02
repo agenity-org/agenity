@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ type eyes struct {
 	over   bool           // the turn of the one that reads is over
 	gone   bool           // it does not work any more
 	alone  bool           // nobody leads
+	full   bool           // nobody can be started
 	looked int            // so often somebody wanted the files
 	does   []string       // what they were let do
 }
@@ -99,6 +101,23 @@ func (e *eyes) EndsRead(name, _ string, ticket int, started bool) {
 		return
 	}
 	e.note("%s is done with #%d", name, ticket)
+}
+
+func (e *eyes) Starts(_, agent string, ticket int, _ string) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.full {
+		e.note("nobody can be started")
+		return "", errors.New("the project has all its helpers")
+	}
+	e.note("nora is started for #%d of %s", ticket, agent)
+	return "nora", nil
+}
+
+func (e *eyes) NobodyReads(_ string, is Reading, why string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.note("the person reads that nobody can read %s: %s", is.Branch, why)
 }
 
 func (e *eyes) AsksPerson(_ string, is Reading) {
@@ -558,12 +577,85 @@ func TestNobodyComes(t *testing.T) {
 	}
 }
 
+// Nobody is there who can read it, and the person is not asked: Agenity starts somebody, who never is the one that has built it. When it can start
+// nobody, the ticket waits, the person reads that once, and it is tried again. What was asked before is taken back.
+func TestAReaderIsStartedWhereNobodyIsAsked(t *testing.T) {
+	takes := limits.Reads(nil).Long("", limits.ReadTakes)
+	for _, alone := range []bool{true, false} {
+		e := &eyes{path: "auth/", alone: alone}
+		b := readers(t, e)
+		b.unasked = true
+		commit := b.push("feat/x", "sign in (#12)", map[string]string{"auth/login.go": "one\n"})
+		b.checked(commit, Green)
+		if !alone { // the lead hears it first
+			if e.did() != "" {
+				t.Errorf("before the lead has had its time: %s", e.did())
+			}
+			has(t, b.last("lead"), "Agenity starts one")
+			b.readAges(takes)
+			b.readOn()
+		}
+		if e.did() != "nora is started for #12 of ben" {
+			t.Fatalf("%s", e.did())
+		}
+		b.readOn()
+		has(t, b.rounds.MayMerge(t.Context(), b.repo, "feat/x", commit), "nora reads it")
+		has(t, b.reads("nora"), "+one")
+		has(t, b.says("nora"), "passed")
+		if got := b.rounds.MayMerge(t.Context(), b.repo, "feat/x", commit); got != "" {
+			t.Error(got)
+		}
+		e.is(func() { e.over = true })
+		b.readOn()
+		has(t, e.did(), "nora ends")
+	}
+
+	e := &eyes{path: "auth/", alone: true, full: true}
+	b := readers(t, e)
+	b.unasked = true
+	commit := b.push("feat/x", "sign in (#12)", map[string]string{"auth/login.go": "one\n"})
+	b.checked(commit, Green)
+	b.readOn()
+	once := "nobody can be started; the person reads that nobody can read feat/x: the project has all its helpers"
+	if e.did() != once {
+		t.Fatalf("%s", e.did())
+	}
+	has(t, b.rounds.MayMerge(t.Context(), b.repo, "feat/x", commit), "tries that again")
+	b.readAges(takes)
+	b.readOn()
+	if e.did() != once+"; nobody can be started" {
+		t.Fatalf("%s", e.did())
+	}
+	b.readAges(takes)
+	e.is(func() { e.full = false })
+	b.readOn()
+	has(t, e.did(), "nora is started for #12 of ben")
+}
+
+func TestWhatLayBeforeThePersonIsReadWhereNobodyIsAsked(t *testing.T) {
+	for _, theirs := range []bool{true, false} {
+		e := &eyes{path: "auth/", alone: true, person: theirs}
+		b := readers(t, e)
+		commit := b.push("feat/x", "sign in (#12)", map[string]string{"auth/login.go": "one\n"})
+		b.checked(commit, Green)
+		b.unasked = true
+		b.readOn()
+		want := "the person is asked about feat/x"
+		if !theirs { // who has given it to themself under “Who does what” reads it
+			want += "; the person is not asked any more about feat/x; nora is started for #12 of ben"
+		}
+		if e.did() != want {
+			t.Errorf("%s", e.did())
+		}
+	}
+}
+
 // readAges moves all that is known of a reading into the past.
 func (b *bench) readAges(by time.Duration) {
 	b.rounds.mu.Lock()
 	defer b.rounds.mu.Unlock()
 	is := b.rounds.projectLocked(b.repo).Reads["feat/x"]
-	for _, at := range []*time.Time{&is.Since, &is.Started, &is.Begun, &is.Idle} {
+	for _, at := range []*time.Time{&is.Since, &is.Started, &is.Begun, &is.Idle, &is.Vain} {
 		if !at.IsZero() {
 			*at = at.Add(-by)
 		}

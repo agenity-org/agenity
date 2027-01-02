@@ -28,8 +28,9 @@ import (
 // The accounts to which a program signs in itself (signers.go), in the cluster of this installation, where each
 // has a disk of its own that Agenity does not see (FarPlace.Apart). A person signs in there once for each account.
 //
-// No agent waits for that. While nobody has signed in there, an agent on the account starts and
-// stays in this installation, and the page asks the person once for each account. Whoever answers
+// While nobody has signed in there, an agent on the account starts there all the same and asks in
+// its terminal, and the page asks the person once for each account. Only where agents may run beside
+// Agenity (apart.go) it starts and stays here until then, and waits for nothing. Whoever answers
 // gets the program's own sign-in in a small container with the disk of the account, as in the
 // window for an account here (claude_login.go). Then its agents may go there (moves.go).
 //
@@ -114,9 +115,9 @@ func (r *Runtime) clusterApart() (id string, place FarPlace, is bool) {
 	return id, place, one.Ready && r.Setup().MayRunIn(one)
 }
 
-// StartsIn is where an agent starts for which place was chosen: there, or in this installation while
-// nobody has signed in to its account there. Only an agent that cannot run here goes there all
-// the same, and asks in its terminal. The account of spec stays the one that this looked at.
+// StartsIn is where an agent starts for which place was chosen: there, also while nobody has signed in to
+// its account there, and then it asks in its terminal. Where agents may run beside Agenity, one that can
+// run here starts here until somebody has signed in. The account of spec stays the one that this looked at.
 func (r *Runtime) StartsIn(where string, spec *SpawnSpec) string {
 	r.mu.Lock()
 	place, is := r.far.places[where]

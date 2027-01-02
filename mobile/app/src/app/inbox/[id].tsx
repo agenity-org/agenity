@@ -100,6 +100,7 @@ export default function OneThing() {
                 : mine && !is.answer && is.state !== 'answered' ? <Way s={s} is={is} who={called} />
                 : sent ? <View style={s.panel} role="status"><Text of="strong">{t.youSaid(sent.says)}</Text>{sent.noLine ? <><Text>{t.noLine}</Text><Button onPress={() => drop(sent.id)}>{t.notSent}</Button></> : <Text soft>{sent.arrived ? (sent.missed ? t.toldLater : t.told)(called || frame.agenity) : t.sends}</Text>}</View>
                 : acts ? stale ? <Text of="strong" role="status" style={s.red}>{steps.changed}</Text> : <Answers is={is} typed={text} onwrite={write} ongive={gives} />
+                : kind === 'news' && form === 'yes' && !is.ended ? <Answers is={is} typed={text} onwrite={write} ongive={gives} />
                 : is.ended && kind !== 'answer' ? <Over s={s} is={is} who={called || frame.agenity} mine={mine} missed={!!last?.missed} /> : null}
               {wrong ? <Text of="strong" role="alert" style={s.red}>{wrong}</Text> : null}
 
@@ -163,7 +164,7 @@ function Way({ s, is, who }: { s: Styles; is: Item; who: string }) {
 /** How it ended: what they have said and what came of it, or why nobody needs it any more. */
 function Over({ s, is, who, mine, missed }: { s: Styles; is: Item; who: string; mine: boolean; missed: boolean }) {
   const theirs = is.how === 'answered' || is.how === 'in the chat', over = t.over as Record<string, string>;
-  const yes = is.kind === 'approval' && theirs && !!is.chose?.length && (is.over === 'rule' ? is.chose[0] !== is.choices?.at(-1) : is.chose[0] === is.choices?.[0]); // what Agenity does by itself it does for each answer but the last, which is the no
+  const yes = ['approval', 'news'].includes(is.kind) && theirs && !!is.chose?.length && (is.kind === 'news' ? true : is.over === 'rule' ? is.chose[0] !== is.choices?.at(-1) : is.chose[0] === is.choices?.[0]); // what Agenity does by itself it does for each answer but the last, which is the no
   const became = is.run ? (yes ? steps.saidYes : steps.saidNo) : is.came ? is.came : is.did ? t.isDone : yes && is.over === 'rule' ? t.isBeingDone : is.how === 'answered' && !mine ? (missed ? t.toldLater : t.told)(who) : '';
   return (
     <View style={s.panel} role="status" testID="in-said">

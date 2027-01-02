@@ -74,11 +74,16 @@ type Halted struct {
 	Went   []Word
 	Person bool // nobody else lets it go on
 	More   int  // so many more it gets when somebody does
+
+	Unasked bool   // the person is not asked, see limits.CirclesAsk: they read what becomes of it
+	Lead    string // who decides then, "" when nobody does
+	Aside   bool   // and so it was put aside
+	Since   time.Time
 }
 
 // Desk lies before the person.
 type Desk interface {
-	// Stops asks what becomes of it. The same a second time is the same question.
+	// Stops asks what becomes of it, or tells it where the person is not asked. The same a second time is the same question.
 	Stops(Halted)
 	// Goes takes that question back, and says why nobody has to answer it any more.
 	Goes(repo, of, why string)
@@ -152,7 +157,7 @@ func (r *Rounds) countsLocked(one *Round, now time.Time) {
 	case c.Since != nil:
 		one.Stop = stillStands
 	case c.Reds >= most:
-		one.Stop, c.Since, c.Person = stopsHere, &now, len(c.Went) > 0
+		one.Stop, c.Since, c.Person = stopsHere, &now, len(c.Went) > 0 && r.may(one.Repo, limits.CirclesAsk)
 	}
 }
 
@@ -176,7 +181,13 @@ func (r *Rounds) haltedLocked(repo, of string) (is Halted, stands bool) {
 	is.Ticket, _ = strconv.Atoi(of)
 	last := c.First[len(c.First)-1]
 	is.Agent, is.Branch = last.Agent, last.Branch
+	is.Unasked, is.Aside, is.Since = !r.may(repo, limits.CirclesAsk), c.Asked && !c.Person, *c.Since
 	return is, true
+}
+
+// may says whether this waits for the person there, see docs/adr/0098.
+func (r *Rounds) may(repo string, when limits.ID) bool {
+	return r.MayAsk != nil && r.MayAsk(repo, when)
 }
 
 // asksPerson puts before the person what stands still and nobody else decides: a word was given already, or no lead is there who
@@ -186,14 +197,17 @@ func (r *Rounds) asksPerson() {
 	var all []Halted
 	for repo, p := range r.kept.Projects {
 		for of, c := range p.Circles {
-			if is, stands := r.haltedLocked(repo, of); stands && !c.Asked {
+			if is, stands := r.haltedLocked(repo, of); stands && (!c.Asked || is.Person && is.Unasked) { // that one lies there from before
 				all = append(all, is)
 			}
 		}
 	}
 	r.mu.Unlock()
 	for _, is := range all {
-		if lead := r.Agents.Lead(is.Agent); !is.Person && lead != "" && lead != is.Agent {
+		if is.Lead = r.Agents.Lead(is.Agent); is.Unasked {
+			r.unasked(is)
+			continue
+		} else if !is.Person && is.Lead != "" && is.Lead != is.Agent {
 			continue
 		}
 		is.Person = true
@@ -211,6 +225,32 @@ func (r *Rounds) asksPerson() {
 	}
 }
 
+// unasked is asksPerson where the person is not asked: the lead decides each time, and where nobody leads the ticket is put aside. They read both.
+func (r *Rounds) unasked(is Halted) {
+	if is.Person { // it lies before them from before
+		if r.Desk != nil {
+			r.Desk.Goes(is.Repo, is.Of, "You are not asked this any more.")
+		}
+		if is.Lead != "" && r.Agents.Tell(is.Lead, toDecide(is)) != nil {
+			is.Lead = ""
+		}
+	}
+	if is.Aside = is.Lead == ""; is.Aside && is.Ticket > 0 && r.Work != nil {
+		if err := r.Work.SetsAside(context.Background(), is.Repo, is.Ticket); err != nil { // it stands still all the same
+			fmt.Fprintf(os.Stderr, "delivery: ticket #%d is not put aside: %v\n", is.Ticket, err)
+		}
+	}
+	if r.Desk != nil && (is.Aside || len(is.Went) > 0) {
+		r.Desk.Stops(is)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c := r.kept.Projects[is.Repo].Circles[is.Of]; c != nil && c.Since != nil && c.Reds == is.Reds && (c.Person || c.Asked != is.Aside) {
+		c.Person, c.Asked = false, is.Aside
+		_ = r.keepLocked()
+	}
+}
+
 // tellStop is what is said instead of "repair it" when a ticket stands still. The person was asked before.
 func (r *Rounds) tellStop(job Round) {
 	r.mu.Lock()
@@ -220,6 +260,7 @@ func (r *Rounds) tellStop(job Round) {
 		return
 	}
 	lead := r.Agents.Lead(job.Agent)
+	is.Lead = lead
 	own := lead == "" || lead == job.Agent
 	if err := r.Agents.Tell(job.Agent, toStopped(job, is, lead)); err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: %s does not hear that %s stands still: %v\n", job.Agent, calledOf(is.Of), err)
@@ -227,12 +268,17 @@ func (r *Rounds) tellStop(job Round) {
 	if own || job.Stop != stopsHere {
 		return
 	}
-	text := toDecide(job, is)
+	text := toDecide(is)
 	if is.Person {
 		text = toLeadAsWell(job, is)
 	}
 	if err := r.Agents.Tell(lead, text); err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: %s does not hear that %s stands still: %v\n", lead, calledOf(is.Of), err)
+		if is.Unasked {
+			is.Lead = "" // nobody decides, as where nobody leads
+			r.unasked(is)
+			return
+		}
 		r.mu.Lock()
 		if c := r.kept.Projects[is.Repo].Circles[is.Of]; c != nil && c.Since != nil {
 			c.Person = true
@@ -281,11 +327,15 @@ func (r *Rounds) GoesOn(ctx context.Context, repo, of, by string, person bool, w
 		return ErrGoes
 	}
 	c := r.kept.Projects[repo].Circles[of]
+	another := to != "" && !slices.ContainsFunc(c.First, func(one RedRound) bool { return one.Agent == to }) // who has not tried it yet
 	no := ""
 	switch {
 	case person:
-	case c.Person:
+	case c.Person && !is.Unasked:
 		no = fmt.Sprintf("Only the person lets %s go on now, after %d red rounds in a row. It lies in their Inbox. You can still cut it smaller.", calledOf(of), is.Reds)
+	case is.Unasked && another:
+	case is.Unasked && len(c.Went) > 0:
+		no = fmt.Sprintf("%s went on before, and it is red again: %d rounds in a row. So it goes on only with an agent that has not tried it yet. Else cut it smaller, or put it aside with the column parked.", capital(calledOf(of)), is.Reds)
 	case by == is.Agent:
 		no = fmt.Sprintf("You have pushed what was red, so your lead says how %s goes on, and not you.", calledOf(of))
 	case strings.TrimSpace(why) == "" && (to == "" || to == is.Agent):
@@ -390,6 +440,11 @@ func toStopped(job Round, is Halted, lead string) string {
 	}
 	text := fmt.Sprintf("%s, and that makes %d in a row for %s. Stop here: change nothing more for it and push nothing, because what is pushed for it is not checked now. ", what, is.Reds, calledOf(is.Of))
 	switch {
+	case is.Unasked && lead == job.Agent:
+		text += "You lead this work, so you decide. " + is.listed() + is.ways() + " Else go on with other work."
+	case is.Unasked && lead == "":
+		text += "Nobody leads you and the person is not asked, so it is put aside until somebody moves it on the Board. " + is.listed() +
+			"\nYou can cut it smaller: write the pieces as tickets of their own with agenity.write_ticket, each with a branch of its own, and take this one away with dropped. Else go on with other work, or end your turn."
 	case lead == "" || lead == job.Agent: // it decides nothing alone, and it can prepare something
 		text += "Nobody leads you, so the person decides how it goes on, and it lies in their Inbox. You hear it. " + is.listed() +
 			"\nWithout them you can cut it smaller: write the pieces as tickets of their own with agenity.write_ticket, each with a branch of its own, and take this one away with dropped. Else go on with other work, or end your turn."
@@ -402,17 +457,27 @@ func toStopped(job Round, is Halted, lead string) string {
 }
 
 // toDecide is for the lead: what stopped it, and what it can do.
-func toDecide(job Round, is Halted) string {
-	ways := fmt.Sprintf("\n- Cut it smaller: write the pieces with agenity.write_ticket, each with a branch of its own, and take this one away with dropped."+
-		"\n- Give it to another agent, or to one with another model (agenity.spawn): agenity.write_ticket with number %d and agent."+
-		"\n- Let %s go on: agenity.write_ticket with number %d and go_on, which says what is different now."+
-		"\nThe last two give it %s, and when that is red the person decides.", is.Ticket, job.Agent, is.Ticket, is.more())
+func toDecide(is Halted) string {
+	return fmt.Sprintf("%s red for %s. %s was told to stop, what is pushed for it is not checked now, and it waits for you. %s\nLook why it goes round in circles before you choose:%s You hear this once.\n%s",
+		inARow(is.Reds), calledOf(is.Of), is.Agent, is.listed(), is.ways(), is.message("round.stopped"))
+}
+
+// ways are what a lead can do. Where the person is not asked the same agent goes on once, and not when it has built what it leads.
+func (is Halted) ways() string {
 	if is.Ticket == 0 {
-		ways = "\n- It names no ticket. Write one with agenity.write_ticket, cut so small that it can be done, and let it begin on a new branch with that number in the message of each commit." +
+		return "\n- It names no ticket. Write one with agenity.write_ticket, cut so small that it can be done, and let it begin on a new branch with that number in the message of each commit." +
 			"\n- Or let it be."
 	}
-	return fmt.Sprintf("%s red for %s. %s was told to stop, what is pushed for it is not checked now, and it waits for you. %s\nLook why it goes round in circles before you choose:%s You hear this once.\n%s",
-		inARow(is.Reds), calledOf(is.Of), job.Agent, is.listed(), ways, is.message("round.stopped"))
+	ways := fmt.Sprintf("\n- Cut it smaller: write the pieces with agenity.write_ticket, each with a branch of its own, and take this one away with dropped."+
+		"\n- Give it to another agent, or to one with another model (agenity.spawn): agenity.write_ticket with number %d and agent.", is.Ticket)
+	again := fmt.Sprintf("\n- Let %s go on: agenity.write_ticket with number %d and go_on, which says what is different now.", is.Agent, is.Ticket)
+	switch {
+	case !is.Unasked:
+		return ways + again + fmt.Sprintf("\nThe last two give it %s, and when that is red the person decides.", is.more())
+	case len(is.Went) > 0 || is.Lead == is.Agent:
+		return ways + fmt.Sprintf("\n- Put it aside: agenity.write_ticket with number %d and the column parked.\nAnother agent has %s.", is.Ticket, is.more())
+	}
+	return ways + again + fmt.Sprintf("\nThe last two give it %s, and when that is red it goes on smaller, with another agent, or not at all.", is.more())
 }
 
 // inARow and more are numbers of rounds in a sentence.

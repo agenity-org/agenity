@@ -65,7 +65,7 @@ func withBook(t *testing.T, s *Server) {
 	if s.People != nil {
 		book.KnowsPeople(s.People.IsHere)
 		book.Awaits(s.People.Awaits)
-		book.Strangers(s.People.ByOpenDoor, s.rt.AgentsBeside)
+		book.Strangers(s.People.ByOpenDoor)
 	}
 	book.Tells(s.HasLess)
 	s.rt.KnowRights(book)

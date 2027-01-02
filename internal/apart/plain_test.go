@@ -2,6 +2,7 @@ package apart
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,10 +43,19 @@ func TestGitMakesNothingThatIsNotOnTheList(t *testing.T) {
 		"a commit taken back": "REVERT_HEAD", "a search for a bad commit": "BISECT_RUN", "the same with other words": "BISECT_HEAD", "further work trees": "worktrees/in/BISECT_LOG",
 		"much in a further work tree": "worktrees/side/rebase-merge/done", "modules": "modules/mod/ule/worktrees/w/gitdir", "modules in a further tree": "worktrees/side/modules/mod/ule/HEAD",
 		"some of the files": "config.worktree", "all in one pack": "objects/pack/*.mtimes", "kept up by itself": "refs/prefetch", "notes and words": "ADD_EDIT.patch", "an index in parts": "sharedindex.*",
-		"several servers": "refs/remotes/up/HEAD", "what was lost": "lost-found/*/*",
+		"several servers": "refs/remotes/up/HEAD", "what was lost": "lost-found/*/*", "a log of each name": "logs/ORIG_HEAD",
+		"branches in tables": "reftable/tables.list", "the same in a further tree": "worktrees/side/reftable/tables.list", "an index of packs in parts": "objects/pack/multi-pack-index.d/multi-pack-index-chain",
 	}
+	version, minor := sh(t, t.TempDir(), "git version"), 0
+	if _, err := fmt.Sscanf(version, "git version 2.%d", &minor); err != nil {
+		t.Fatalf("%q: %v", version, err)
+	}
+	newer := map[string]int{"branches in tables": 45, "the same in a further tree": 45, "an index of packs in parts": 47, "all in one pack": 37} // since git 2.45, and so on
 	for name, does := range map[string]string{
 		"a clone":                     ``,
+		"branches in tables":          `cd .. && git init -q --ref-format=reftable new && cd new && echo a >a && git add a && git commit -qm a && for n in 1 2 3 4; do git branch b$n; done; git tag -a v1 -m v1; cd .. && rm -rf w && mv new w`,
+		"the same in a further tree":  `cd .. && git init -q --ref-format=reftable new && rm -rf w && mv new w && cd w && git commit -q --allow-empty -m a && git worktree add -q -b side .trees/side && cd .trees/side && git commit -q --allow-empty -m b; git bisect start`,
+		"an index of packs in parts":  `git repack -qd; git multi-pack-index write --incremental; echo x >x; git add x; git commit -qm x; git repack -qd; git multi-pack-index write --incremental --bitmap || git multi-pack-index write --incremental`,
 		"stashes":                     `echo x >a.txt; git stash -q; echo y >n; git stash -qu; git stash pop`,
 		"a merge":                     clash + `git config rerere.enabled true; git merge --autostash main`,
 		"a merge that is done":        clash + `git config rerere.enabled true; git merge --autostash main; echo r >a.txt; git add a.txt; git commit -qm merged`,
@@ -59,7 +69,7 @@ func TestGitMakesNothingThatIsNotOnTheList(t *testing.T) {
 		"a search for a bad commit":   `for n in 1 2 3 4 5 6; do git commit -q --allow-empty -m $n; done; git bisect start; git bisect bad; git bisect good HEAD~6; git bisect skip; git bisect run false`,
 		"the same with other words":   `git bisect start --term-old=x --term-new=y --first-parent --no-checkout HEAD HEAD~1`,
 		"further work trees":          `git worktree add -q -b side ../side; git worktree lock ../side; git worktree add -q .trees/in; cd .trees/in; echo s >a.txt; git stash; git fetch -q; git bisect start; git bisect bad; git bisect good HEAD~1`,
-		"much in a further work tree": `git worktree add -q -b side .trees/side HEAD~1; cd .trees/side; git update-ref refs/worktree/x HEAD; git config extensions.worktreeConfig true; git config --worktree a.b c; git sparse-checkout set --cone deep; git update-index --split-index; echo z >a.txt; git commit -qam z; git rebase main`,
+		"much in a further work tree": `git worktree add -q -b side .trees/side HEAD~1; cd .trees/side; git update-ref refs/worktree/x HEAD; git config extensions.worktreeConfig true; git config --worktree a.b c; git sparse-checkout init --cone; git sparse-checkout set deep; git update-index --split-index; echo z >a.txt; git commit -qam z; git rebase main`,
 		"modules":                     `git submodule -q add "$OLDPWD/far.git" mod/ule; git submodule -q add --name a.b "$OLDPWD/far.git" z; git commit -qm m; git -C mod/ule worktree add -q ../../w; git submodule -q deinit -f z`,
 		"modules in a further tree":   `git submodule -q add "$OLDPWD/far.git" mod/ule; git commit -qm m; git worktree add -q -b side .trees/side; cd .trees/side; git submodule -q update --init`,
 		"some of the files":           `git sparse-checkout set --cone deep; git sparse-checkout set --no-cone /deep/; git sparse-checkout set --sparse-index --cone deep`,
@@ -69,12 +79,16 @@ func TestGitMakesNothingThatIsNotOnTheList(t *testing.T) {
 		"an index in parts":           `git update-index --split-index; git update-index --untracked-cache; echo i >i; git add i`,
 		"several servers":             `git fetch -q origin main:x; git push -q origin HEAD:refs/heads/pushed; git pull -q; git remote add up "$OLDPWD/first"; git fetch -q --all --tags; git remote set-head up -a`,
 		"what was lost":               `echo lost | git hash-object -w --stdin; git commit -q --allow-empty -m l; git reset -q --hard HEAD~1; git reflog expire --expire=now --all; git fsck --lost-found`,
+		"a log of each name":          `git config core.logAllRefUpdates always; git commit -q --allow-empty -m l; git reset -q --hard HEAD~1; git update-ref refs/other/x HEAD; git fetch -q origin main:y; git reflog expire --expire=now --all`,
 		"hooks of its own":            `printf '#!/bin/sh\n' >.git/hooks/pre-commit; chmod +x .git/hooks/pre-commit`,
 		"Git LFS":                     `mkdir -p .git/lfs/objects/ab/cd .git/lfs/tmp .git/lfs/cache/locks/refs/heads/main; : >.git/lfs/objects/ab/cd/abcd$(printf %060d 0); : >.git/lfs/lockcache.db; : >.git/lfs/cache/locks/refs/heads/main/verifiable`,
 		"a git that was ended":        `: >.git/index.lock; : >.git/objects/pack/tmp_pack_aBc1; : >.git/HEAD.lock; : >.git/refs/heads/main.lock`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			if since := newer[name]; minor < since {
+				t.Skipf("git 2.%d makes that, and this is %s", since, version)
+			}
 			dir := t.TempDir()
 			origin(t, dir)
 			for _, how := range []string{"", "--depth=1", "--filter=blob:none --sparse"} {
@@ -95,7 +109,7 @@ func TestGitMakesNothingThatIsNotOnTheList(t *testing.T) {
 				if err != nil {
 					t.Errorf("%s: %v", how, err)
 				}
-				if want := map[string]int{"further work trees": 3, "much in a further work tree": 2, "modules": 4, "modules in a further tree": 4}[name]; len(all) != max(want, 1) {
+				if want := map[string]int{"further work trees": 3, "much in a further work tree": 2, "modules": 4, "modules in a further tree": 4, "the same in a further tree": 2}[name]; len(all) != max(want, 1) {
 					t.Errorf("it has %d folders of git's: %v", len(all), all)
 				}
 				if name == "a git that was ended" {
@@ -129,12 +143,12 @@ func TestAFolderOfGitWithAnythingElseIsNotPlain(t *testing.T) {
 		"a folder of git's in it":         `cp -r "$FAR" .git`,
 		"a file that names another":       `printf 'gitdir: ../other.git\n' >.git`,
 		"a link to another":               `ln -s ../other.git .git`,
-		"settings with another name":      `cp config config.more`,
 		"addresses in the old way":        `mkdir remotes && printf 'URL: ext::x\n' >remotes/origin`,
 		"addresses in the oldest way":     `mkdir -p branches && echo x >branches/origin`,
 		"objects over http":               `mkdir -p objects/info && echo x >objects/info/http-alternates`,
 		"objects in a folder of its own":  `mkdir objects/theirs`,
-		"a file that nobody knows":        `: >whatever`,
+		"a name that git may know":        `: >STASH_HEAD`,
+		"a list of tables elsewhere":      `mkdir -p reftable && echo ../../other.git/reftable/0x01-0x01-01.ref >reftable/tables.list`,
 		"a folder that nobody knows":      `mkdir whatever`,
 		"a name with another case":        `: >CommonDir`,
 		"a name with a space at the end":  `: >'HEAD '`,
@@ -156,6 +170,11 @@ func TestAFolderOfGitWithAnythingElseIsNotPlain(t *testing.T) {
 		"branches that are a link":        `mv refs ../refs; ln -s ../refs refs`,
 		"a branch that is a link":         `ln -s ../../config refs/heads/x`,
 		"a branch with a dot":             `: >refs/heads/.x`,
+		"a folder of git's in the logs":   `mkdir -p logs && cp -r "$FAR" logs/x`,
+		"one in the logs of branches":     `mkdir -p logs/refs && cp -r "$FAR" logs/refs/x`,
+		"one among the branches":          `cp -r "$FAR" refs/heads/x`,
+		"a log that is none":              `mkdir -p logs && cp config logs/HEAD`,
+		"a branch that is none":           `cp config refs/heads/x`,
 		"branches that are a file":        `rm -rf refs; : >refs`,
 		"a folder that cannot be listed":  `chmod 0311 refs`,
 		"all of it cannot be listed":      `chmod 0311 .`,
@@ -181,7 +200,7 @@ func TestAFolderOfGitWithAnythingElseIsNotPlain(t *testing.T) {
 		"with a module in there": {"w/.git", func(dir, in string) error { _, err := CloneFolder(dir, in); return err }, []string{}},
 	}
 	// In a copy and in a repository that is served there is no work, and so nothing of it.
-	only := map[string]string{"settings of a work tree": `cp config config.worktree`, "a module": `mkdir -p modules && cp -r "$FAR" modules/x`, "an index": `: >index`, "a merge": `cp HEAD MERGE_HEAD`}
+	only := map[string]string{"a file that nobody knows": `: >whatever`, "settings with another name": `cp config config.more`, "settings of a work tree": `cp config config.worktree`, "a module": `mkdir -p modules && cp -r "$FAR" modules/x`, "an index": `: >index`, "a merge": `cp HEAD MERGE_HEAD`}
 	for kind, is := range kinds {
 		lays := map[string]string{}
 		for name, one := range everywhere {
@@ -267,5 +286,91 @@ func must[T any](v T, err error) func(t *testing.T) T {
 			t.Fatal(err)
 		}
 		return v
+	}
+}
+
+// Of the further folders from which a clone takes objects one stays that lies where it may and has all that it has itself. What leads on from there,
+// with a list of its own or with a link, would lead anywhere.
+func TestAFurtherFolderOfObjectsLeadsNowhereElse(t *testing.T) {
+	for name, one := range map[string]struct {
+		lay   string
+		stays bool
+	}{
+		"as git makes it":          {`:`, true},
+		"it has a list of its own": {`mkdir -p in/first/.git/objects/info && printf '%s\n' "$PWD/far.git/objects" >in/first/.git/objects/info/alternates`, false},
+		"it has a link":            {`ln -s "$PWD/far.git/objects/pack" in/first/.git/objects/zz`, false},
+		"all of it is a link":      {`rm -rf in/first/.git/objects && ln -s "$PWD/far.git/objects" in/first/.git/objects`, false},
+		"it lies elsewhere":        {`printf '%s\n' "$PWD/far.git/objects" >in/w/.git/objects/info/alternates`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			origin(t, dir)
+			sh(t, dir, `mkdir in && mv first in/ && git clone -q --shared in/first in/w && `+one.lay)
+			if _, err := CloneFolder(filepath.Join(dir, "in", "w", ".git"), filepath.Join(dir, "in")); err != nil {
+				t.Fatal(err)
+			}
+			_, err := os.Stat(filepath.Join(dir, "in", "w", ".git", "objects", "info", "alternates"))
+			if (err == nil) != one.stays {
+				t.Errorf("the line stays: %v", err)
+			}
+			if one.stays {
+				sh(t, dir, `git -C in/w fsck && git -C in/w log --stat`)
+			}
+		})
+	}
+}
+
+// What people, their editors and agents lay beside the files of git's gets another name, and the work in there can be taken along. What git looks
+// for by itself is never among it.
+func TestAPlainFileBesideThoseOfGitGetsAnotherName(t *testing.T) {
+	laid := []string{"MSG", "commit-msg.txt", ".COMMIT_EDITMSG.swp", "config.bak", "a name with spaces (2).txt", "HEAD~", "x"}
+	for _, top := range []string{".git", ".git/worktrees/side", ".git/modules/mod"} {
+		t.Run(top, func(t *testing.T) {
+			dir := t.TempDir()
+			origin(t, dir)
+			sh(t, dir, `git clone -q far.git w && cd w && git worktree add -q -b side ../side && git submodule -q add "$OLDPWD/far.git" mod && git commit -qm mod && mkdir -p .git/hooks/_ && : >.git/hooks/_/husky.sh && : >.git/hooks/.pre-commit.swp`)
+			at := filepath.Join(dir, "w", filepath.FromSlash(top))
+			for round := 1; round <= 2; round++ {
+				for _, name := range laid {
+					if err := os.WriteFile(filepath.Join(at, name), []byte(name+strings.Repeat("!", round)), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for range 2 { // the second time it is as git and Agenity have made it
+					if _, err := CloneFolder(filepath.Join(dir, "w", ".git"), dir); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for _, name := range laid {
+				if _, err := os.Lstat(filepath.Join(at, name)); err == nil {
+					t.Errorf("%q is where it was", name)
+				}
+				for end, want := range map[string]string{".before": name + "!", ".before.2": name + "!!"} {
+					if b, err := os.ReadFile(filepath.Join(at, name+end)); err != nil || string(b) != want {
+						t.Errorf("%q holds %q, %v", name+end, b, err)
+					}
+				}
+			}
+			if out := sh(t, filepath.Join(dir, "w"), `git status --short && git log --oneline && git -C ../side status --short && git -C mod rev-parse HEAD`); out == "" {
+				t.Error("git says nothing")
+			}
+		})
+	}
+	for _, name := range []string{"commondir", "CommonDir", "gitdir", ".Git", "head", "Config", "config.Worktree", "REFS", "Packed-Refs", "index.LOCK", "remotes", "worktrees", "modules", "Shallow", "NEW_HEAD", "BISECT_MORE", "HEAD ", "HEAD.", "MSG\n", "\u200cHEAD"} {
+		t.Run("not "+name, func(t *testing.T) {
+			dir := t.TempDir()
+			origin(t, dir)
+			sh(t, dir, `git clone -q far.git w`)
+			at := filepath.Join(dir, "w", ".git", name)
+			if err := os.WriteFile(at, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := CloneFolder(filepath.Dir(at), dir); !errors.As(err, &NotPlain{}) {
+				t.Errorf("it is taken for a plain one: %v", err)
+			} else if b, err := os.ReadFile(at); err != nil || string(b) != "x" {
+				t.Errorf("it was touched: %q, %v", b, err)
+			}
+		})
 	}
 }

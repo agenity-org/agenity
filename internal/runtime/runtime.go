@@ -948,6 +948,9 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if p, ok := cr.(*PodmanRuntime); ok {
 		p.stateDir = stateDir
 	}
+	if says := besideSays(cr); says != "" {
+		fmt.Fprintln(os.Stderr, "[agenity] "+says)
+	}
 	// #270 — derive a stable 8-char UUID from the absolute state-dir
 	// path so two chepherd binaries with distinct state-dirs spawn
 	// distinct container-name pools. SHA256 of the resolved absolute
@@ -1183,6 +1186,8 @@ type SpawnSpec struct {
 	// allows. See plan.go.
 	Goal      string
 	asksFirst bool       // it waits for a yes before bigger work, see limits.AskFirst
+	asksOwn   bool       // and for an answer to its own questions, see limits.AgentsAsk
+	asksSteps bool       // and before each run of a step with a key, see limits.StepsAsk
 	says      texts.Says // what it reads, see texts.go
 	forAll    bool       // a person has changed the text for everybody
 
@@ -2322,6 +2327,7 @@ func (r *Runtime) inbox(m told) {
 	if !m.quiet {
 		r.lays(m, e, with, foryou.Happens{Kind: kind, Asks: isQuestion(m.body), Owed: owed}, of)
 	}
+	r.asksNobody(m, of)
 	if told != nil {
 		told(e.Team)
 	}

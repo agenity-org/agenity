@@ -1,6 +1,6 @@
 # 0057: A ticket that waits for its proof always has somebody who is asked
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Since [0098](0098-nobody-waits-for-a-yes-by-default.md) a helper looks where no agent is there, and the person is asked only where somebody has switched that on
 - Patterns: a watchdog that takes over an overdue duty, in the daemon and without a model; derived state in place of a stored flag; an idempotent request (the same ticket is never asked about
   twice); a digest in place of single notifications
 - Builds on: [0026](0026-agenity-holds-the-method.md) (the end of a step), [0031](0031-each-kind-of-message-has-its-own-way.md) (questions to the person), [0035](0035-proven-is-the-last-step.md)

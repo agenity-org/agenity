@@ -70,17 +70,19 @@ one key for it, of which only the sum is kept. It is shown once, and a new one e
 
 **11. Everything stands in the history,** with who did it, and what the service did stands there as done by the service. No token, code or secret is in it, nor in a log, an address or an error.
 
-**12. Where agents run on the computer of Agenity, somebody new only reads** (`internal/rights/let_in.go`). Without containers an agent is the same user as Agenity, and whoever gives it work can read what Agenity
-can. So where agents run like that, work is for those whom somebody here has let in: added, given a link, or given a role, to them or to a group of theirs. Whoever is here only because the service knows them begins
-no project, and gives no work to an agent or a shell, by no way, on the page, on the phone and through an agent. That holds wherever the agent would run: another place for agents changes nothing. Nor do they change
-anything, whatever role has come to them: a text or a rule is what an agent goes by, and whoever may change users could make one who counts as let in. So they read what they were given to read, and that is all. Two
+**12. Whoever has no role reads, and that is all, wherever agents run** (`internal/rights/let_in.go`). Work is for those whom somebody here has let in: added, given a link, or given a role, to them or to a group
+of theirs. Whoever is here only because the service knows them begins no project, and gives no work to an agent or a shell, by no way, on the page, on the phone and through an agent. What they would begin needs the
+computers, the places and the keys of this Agenity, and so it is for those who were given that. Where agents run on the computer of Agenity itself ([0094](0094-only-agenity-runs-in-its-container.md)) whoever gives
+them work can also read what Agenity can. Nor do they change anything, whatever role has come to them: a text or a rule is what an agent goes by, and whoever may change users could make one who counts as let in. Two
 places hold that: what somebody may is worked out without more than reading for them, and in front of all routes stands a short list of what they can write (`strangersMay` in
-`internal/runtimehttp/whose_project.go`), so a route that asks for no right, as the one for the voice of everybody, is closed to them too, and a new one until somebody has thought about it. They
-read why, and who can change it. What they give each other lets nobody in.
+`internal/runtimehttp/whose_project.go`), so a route that asks for no right is closed to them too, and a new one until somebody has thought about it. They read why, and who can change it. What they give each other
+lets nobody in.
+
+Whoever wants all who come in to work gives a role to a group of the service in which they all are, under Users: each of its members is let in by that, also who comes later (`TestARoleOfTheGroupOfEverybodyLetsEachOfThemWork`).
 
 It is asked at every use. So when the last role of somebody is taken away, their agents hear nothing more of them from that moment, also in a terminal that is open. What runs goes on with what it has to do until
 its end. None of it is started anew, here or in another place, also not when Agenity starts: it waits, and says why, until somebody lets them in again. What they have pushed is checked beside Agenity only behind
-walls that keep its files from it. At "Everybody there" the page says so as long as agents run like that, and whoever comes in reads it in the place of the first steps, before they set anything up.
+walls that keep its files from it. At "Everybody there" the page says that whoever comes in needs a role, and where to give one; whoever comes in reads it in the place of the first steps, before they set anything up.
 
 ## Who could do what (STRIDE)
 
@@ -93,7 +95,7 @@ walls that keep its files from it. At "Everybody there" the page says so as long
 | Information disclosure | Somebody reads logs, addresses, `people.json` | No secret is in them, only sums |
 | Denial of service | Many begin a sign-in; a service does not answer | Nothing is kept of one that began; a service is asked once for all who wait, and again only after a pause |
 | Elevation of privilege | A group with a name that has a role here, at another service; a push that names the first person | A group is known by issuer and name; the push touches nobody who is not of its service, and gives no role |
-| | Somebody new gives work to an agent that runs as the user of Agenity, or changes what it goes by | Both are for those whom somebody here has let in, asked where a role is asked, at every use, and again at each start |
+| | Somebody without a role gives work to an agent, or changes what it goes by, or what counts for everybody | Both are for those whom somebody here has let in, asked where a role is asked, at every use, and again at each start |
 
 ## What was left
 
@@ -101,15 +103,16 @@ walls that keep its files from it. At "Everybody there" the page says so as long
 - **A link between an address and a person without a yes of the service:** whoever can type an address there would be that person here.
 - **Asking the service every few minutes for all people:** it is asked about whoever is here, when they are here. All others come by the push.
 - **Several services at once:** two could say the same address of two people. It is one organization for each Agenity.
-- **Work in another place for somebody new,** while other agents run beside Agenity: then each way to an agent has to know where that one runs. One rule for all of them is asked in one place.
+- **Another rule where each agent has a container of its own:** one more agent needs a place, and can need a key, wherever it runs. One rule for all is asked in one place.
+- **A group "Everybody there" that Agenity makes itself,** for a service that names no groups: a group made under Users, or a role for each person, does the same and says who is in it.
 
 ## What follows
 
 - Whoever goes from a gate to a connector gives the roles to the groups once more, for the groups are those of another issuer.
 - Between the last yes and the next one somebody who was removed there is still in here: 15 minutes at most with the page open, and with only a phone up to the limit. The push makes it at once.
 - Any role lets somebody in, also one to read. When it ends, what runs for them goes on until its end, hears nothing more of them, and nothing new begins.
-- Where agents run on the computer of Agenity, a project whose only owner has no role any more that somebody gave who is in is changed by the first person, and by whoever may do that in all projects.
-- Where agents run on the computer of Agenity, an agent in another place that was working for somebody without a role any more is not taken up again after a start of Agenity. Its work stays there until somebody lets
+- A project whose only owner has no role any more that somebody gave who is in is changed by the first person, and by whoever may do that in all projects.
+- An agent in another place that was working for somebody without a role any more is not taken up again after a start of Agenity. Its work stays there until somebody lets
   them in or ends it.
 - **Not built yet:** a list of people at an address of the service, for one that cannot send; making and switching off a user there from the page Users;
   signing out at the service too. The fields `form`, `address` and `adds` of a connector's file are read and checked, and nothing uses them yet.

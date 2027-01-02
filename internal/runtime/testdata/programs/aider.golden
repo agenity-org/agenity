@@ -7,7 +7,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (3384 bytes, 38880a80ef765dac6411c4181de)
+text state/agents/a1/home/.claude/CLAUDE.md (3353 bytes, ec54c21135beac99837b042bb79)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -41,7 +41,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env OPENAI_API_KEY=value-of-openai-api
-text state/agents/a1/home/.claude/CLAUDE.md (3384 bytes, 38880a80ef765dac6411c4181de)
+text state/agents/a1/home/.claude/CLAUDE.md (3353 bytes, ec54c21135beac99837b042bb79)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -68,6 +68,7 @@ also state/whose-files.json
 arg /usr/local/bin/aider
 arg --yes-always
 arg --no-auto-commits
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
@@ -105,6 +106,7 @@ arg /usr/local/bin/aider
 arg --yes-always
 arg --no-auto-commits
 env ANTHROPIC_API_KEY=value-of-anthropic-api
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1

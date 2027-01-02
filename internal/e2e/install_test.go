@@ -73,7 +73,7 @@ func newInstallation(t *testing.T, node bool) *installation {
 			t.Fatal(err)
 		}
 	}
-	i.env = []string{"HOME=" + i.home, "PATH=" + tools, "TMPDIR=" + dir, "CHEPHERD_FORCE_BAREEXEC=1",
+	i.env = []string{"HOME=" + i.home, "PATH=" + tools, "TMPDIR=" + dir, "CHEPHERD_FORCE_BAREEXEC=1", "AGENITY_AGENTS_BESIDE=1",
 		fmt.Sprintf("CHEPHERD_MCP_LISTEN=127.0.0.1:%d", freeTCPPort(t)), fmt.Sprintf("CHEPHERD_PORT=%d", port), "CHEPHERD_CWD=" + i.work}
 	return i
 }

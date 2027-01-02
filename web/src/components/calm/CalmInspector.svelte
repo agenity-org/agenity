@@ -103,7 +103,7 @@
       {#if calledOf(s.name) !== s.name}<div class="fact"><dt>{w.frame.handle}</dt><dd>@{s.name}</dd></div>{/if}
       {#if named && modelOf(s)}<div class="fact"><dt>{a.model}</dt><dd>{modelOf(s)}</dd></div>{/if}
       {#if named && (s.program_name || s.agent)}<div class="fact"><dt>{a.program}</dt><dd>{s.program_name || s.agent}</dd></div>{/if}
-      {#if named || !s.where}<div class="fact"><dt>{a.runsOn}</dt><dd>{s.where ? s.far?.place ?? s.where : a.thisOne}</dd></div>{/if}
+      {#if named || !s.where}<div class="fact"><dt>{a.runsOn}</dt><dd>{s.where ? s.far?.place ?? s.where : s.container_runtime === 'bare' ? a.beside : a.thisOne}</dd></div>{/if}
       {#if named || is !== 'live'}<div class="fact"><dt>{a.active}</dt><dd>{s.idle_seconds == null || s.idle_seconds < 0 ? a.notYet : s.idle_seconds < 6 ? a.now : a.ago(s.idle_seconds)}</dd></div>{/if}
       {#if !repo && !s.where && s.cwd}<div class="fact"><dt>{a.folder}</dt><dd>{s.cwd}</dd></div>{/if}
       {#if s.branch}<div class="fact"><dt>{a.branch}</dt><dd>{s.branch}</dd></div>{/if}

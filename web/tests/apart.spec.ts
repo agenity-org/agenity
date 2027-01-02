@@ -21,8 +21,8 @@ test.afterEach(async () => {
   expect(pageErrors, 'errors on the page').toEqual([]);
 });
 
-const NOT_HERE = 'It is not allowed here. In this installation no agent runs in the container of Agenity itself: each has one of its own.';
-const WAITS = 'Codex cannot run in a container of its own yet, and in this installation no agent runs in that of Agenity itself.';
+const NOT_HERE = 'No agent runs in the container of Agenity itself: each has one of its own.';
+const WAITS = 'Codex cannot run in a container of its own yet, and no agent runs in that of Agenity itself.';
 async function open(page: Page, at: string, { theme = 'light', width = 1440 } = {}) {
   await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
   await page.addInitScript((t) => { localStorage.setItem('chepherd-token', 'x'); localStorage.setItem('chepherd-theme', t); }, theme);
@@ -68,4 +68,15 @@ test('who ran there reads what does not go along before it begins anew', async (
   await page.getByRole('menuitem', { name: 'Start fresh', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText(`begins a new one. ${without}`);
   await expect(page.getByRole('dialog')).not.toContainText('Its files stay');
+});
+
+test('an agent that an installation lets run beside Agenity says so, and one in a container does not', async ({ page }) => {
+  api.apart = false;
+  api.sessions = [agent('ann', { team: 'shop', container_runtime: 'bare' }), agent('ben', { team: 'shop', container_runtime: 'podman' })];
+  await open(page, '#agents');
+  const runsOn = page.locator('.inspector .fact', { has: page.getByText('Runs on', { exact: true }) }).locator('dd');
+  for (const [name, says] of [['ann', 'This installation, beside Agenity, without a container of its own'], ['ben', 'This installation']]) {
+    await page.locator('.srow', { has: page.getByText(name, { exact: true }) }).click();
+    await expect(runsOn).toHaveText(says);
+  }
 });

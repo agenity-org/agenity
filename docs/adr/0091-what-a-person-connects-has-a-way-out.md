@@ -54,8 +54,8 @@ service. An agent elsewhere whose git goes through Agenity reaches only the one 
 workspace, that is a way of its own with hosts that stand in the program or in the chart, and never in a field that a person types.
 
 **7. The way out is used only where no agent runs in the Pod of Agenity itself.** An agent there would have the user of Agenity. It would read what that user reads, whatever the mode of a file is,
-and have the same network address, so the token would be no border between the two. `AGENITY_AGENTS_APART=1` says that none runs there, and Agenity then starts none there
-([0094](0094-only-agenity-runs-in-its-container.md)). Without it Agenity does not use the way out, and says so.
+and have the same network address, so the token would be no border between the two. Agenity starts none there unless the installation allows it with
+`AGENITY_AGENTS_BESIDE=1` ([0094](0094-only-agenity-runs-in-its-container.md)). With that Agenity does not use the way out, and says so.
 
 **8. One line for each connection,** as JSON on standard output: when, for which connector (its ID), which host, and the verdict. Nothing else of the call stands there, no address in numbers and no
 token. The line of a refusal has its reason:
@@ -86,7 +86,7 @@ that stands in the environment of Agenity, but never for an agent of others: its
 | `AGENITY_WAY_OUT_TOKEN_FILE` | Where its token lies. By itself `/var/run/agenity/way-out/token` |
 | `AGENITY_WAY_OUT_KEYS` | Where it gets the public keys of the cluster: `/keys` of the program that starts Pods |
 | `AGENITY_WAY_OUT_NOT` | Domains that are called directly, with commas between them. The way out gets the same ones with `--not`, and refuses them |
-| `AGENITY_AGENTS_APART` | `1`: no agent runs beside Agenity. Without it the way out is not used |
+| `AGENITY_AGENTS_BESIDE` | `1`: agents may run beside Agenity. With it the way out is not used, unless `AGENITY_AGENTS_APART=1` is there too, which wins |
 
 ## Where it lies
 

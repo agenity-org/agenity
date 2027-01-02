@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/browsers"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -33,6 +34,8 @@ type bench struct {
 	log    *events
 	limit  time.Duration
 	rounds *Rounds
+	// unasked: the person has not switched on that they are asked, as Agenity is shipped.
+	unasked bool
 	// site gives each round a container, none is the way beside Agenity.
 	site    Site
 	others  func() []Cluster // that the person can choose instead, see inBuilding
@@ -262,7 +265,7 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 
 func (b *bench) open() *Rounds {
 	b.t.Helper()
-	r, err := New(Options{Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
+	r, err := New(Options{MayAsk: func(string, limits.ID) bool { return !b.unasked }, Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
 		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety, Browsers: b.browser})
 	if err != nil {
 		b.t.Fatal(err)

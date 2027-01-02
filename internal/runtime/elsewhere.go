@@ -1316,7 +1316,7 @@ func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 	case lead == "":
 	case back && stands && !works: // its lead has heard that it stands still, and each line costs a turn
 	case back && stands:
-		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, but Agenity does not tell it to go on: this has happened again and again. Give it a smaller or another piece with agenity.send_to_session, or take it away with agenity.stop_session.", name, sentence(errors.New(why)), what))
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, but Agenity does not tell it to go on for a while: this has happened again and again. Give it a smaller or another piece with agenity.send_to_session, or take it away with agenity.stop_session.", name, sentence(errors.New(why)), what))
 	case back:
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, and Agenity tells it to go on, or tells you that it does not. So start no other one, and do not give it the same order again.", name, sentence(errors.New(why)), what))
 	default:

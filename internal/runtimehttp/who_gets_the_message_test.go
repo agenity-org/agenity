@@ -95,7 +95,9 @@ func (h *household) fails(name string) {
 	}
 	for limit := time.Now().Add(10 * time.Second); time.Now().Before(limit); time.Sleep(5 * time.Millisecond) {
 		if _, info := h.rt.Get(name); info != nil && info.Exited {
-			return
+			if why, _ := h.rt.Ended(name); why != "" { // is noted a moment after the end
+				return
+			}
 		}
 	}
 	h.t.Fatalf("%s is not in the list as one that ended", name)

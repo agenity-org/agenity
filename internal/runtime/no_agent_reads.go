@@ -88,7 +88,7 @@ func (e *CouldRead) ForPerson() string {
 
 // couldReadLocked is that question: nil when an agent may start where this one wants to.
 func (r *Runtime) couldReadLocked(spec SpawnSpec) *CouldRead {
-	if no := r.notBeside(spec); no != nil {
+	if no := r.notBesideLocked(spec); no != nil {
 		return no
 	}
 	if spec.Where != "" && spec.Where != here || spec.itself || !r.sharedHome() {

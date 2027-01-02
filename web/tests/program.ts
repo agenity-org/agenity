@@ -108,7 +108,7 @@ export async function program(mode: 'none' | 'local', settings: Record<string, s
   if (first) writeFileSync(join(home, '.profile'), first);
   const port = await freePort(), tools = await freePort();
   const start = () => spawn(PROGRAM, ['run', '--headless', '--no-shepherd', '--state-dir', state, '--listen', `127.0.0.1:${port}`, '--mcp-listen', `127.0.0.1:${tools}`], {
-    env: { PATH: process.env.PATH, HOME: home, CHEPHERD_FORCE_BAREEXEC: '1', AGENITY_AUTH_MODE: mode, ...settings }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: process.env.PATH, HOME: home, CHEPHERD_FORCE_BAREEXEC: '1', AGENITY_AGENTS_BESIDE: '1', AGENITY_AUTH_MODE: mode, ...settings }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let runs = start();
   const a = {

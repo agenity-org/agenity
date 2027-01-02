@@ -237,7 +237,7 @@ func (r *Runtime) Beside(name string) (cwd, repo, account string, err error) {
 func (r *Runtime) farRepositoryFor(name string) (repo, account string, noAccount bool, err error) {
 	r.mu.Lock()
 	info, gone := r.agentLocked(name)
-	if d := r.wantedLocked(name); gone != nil && d != nil && r.notBeside(d.spec) != nil { // it runs nowhere until it has its container
+	if d := r.wantedLocked(name); gone != nil && d != nil && r.notBesideLocked(d.spec) != nil { // it runs nowhere until it has its container
 		info, gone = d.infoLocked(), nil
 		info.folder = d.spec.folder
 	}

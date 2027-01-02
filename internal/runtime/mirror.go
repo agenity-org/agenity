@@ -97,7 +97,7 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 // gitInCopy is git in such a copy. Nothing that somebody has laid into it starts there.
 func gitInCopy(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)...)
-	if apart.Only() {
+	if apart.Anew() {
 		cmd.Env = append(os.Environ(), apart.Quiet()...)
 	}
 	return cmd

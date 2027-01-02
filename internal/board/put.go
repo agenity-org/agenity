@@ -71,6 +71,24 @@ func (s *Scribe) Puts(ctx context.Context, repo string, number int, to, said str
 	return put, nil
 }
 
+// SetsAside puts a ticket aside for Agenity itself, because nobody decides how it goes on (docs/adr/0098). What is proven stays.
+func (s *Scribe) SetsAside(ctx context.Context, repo string, number int) error {
+	ends, err := s.turn(ctx, repo, number)
+	if err != nil {
+		return err
+	}
+	defer ends()
+	at, err := s.sees(ctx, repo, number)
+	if err != nil || slices.Contains([]string{ledger.Parked, ledger.Proven}, at.is.Column()) {
+		return err
+	}
+	if err := s.puts(ctx, repo, at.b, at.issue, at.is, ledger.Parked, ledger.By{}); err != nil {
+		return err
+	}
+	_, err = s.look(ctx, repo, at.b, number)
+	return err
+}
+
 // Sizes are the cards that the person can give. What is bigger is several tickets.
 var Sizes = []int{1, 2, 3, 5, 8}
 

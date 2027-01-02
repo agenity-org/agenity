@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -24,8 +25,11 @@ type asksFor struct {
 	No           string             `json:"no"`
 }
 
+// asks is whether only a person may allow it. Nobody is asked about an agent in a container of its own: that is its limit.
+func (o *spoke) asks(t drive.ToolData) bool { return !o.apart && drive.ForPerson(t, o.dir) }
+
 func (o *spoke) rules(q drive.AsksData) (drive.Answer, bool) {
-	if drive.ForPerson(q.Tool, o.dir) {
+	if o.asks(q.Tool) {
 		return drive.Answer{}, false
 	}
 	return drive.AllowOnce(q, inItsBox)
@@ -35,7 +39,7 @@ func (o *spoke) asksPerson(e drive.Event) {
 	var q drive.AsksData
 	e.Read(&q)
 	yes, can := drive.AllowOnce(q, "")
-	if !drive.ForPerson(q.Tool, o.dir) || !can {
+	if !o.asks(q.Tool) || !can {
 		return
 	}
 	is := asksFor{Conversation: o.conv, Request: strings.TrimPrefix(e.ID, "asks:"), Yes: yes.Option}
@@ -74,6 +78,31 @@ func (o *spoke) waitsNoMore(request string) {
 
 // answersProgram gives a program what the person has said to its approval.
 func (r *Runtime) answersProgram(ctx context.Context, i foryou.Item) error {
+	return r.givesProgram(ctx, i, cmp.Or(r.NameOfPerson(i.Person), "the person"), "their answer in the Inbox", i.Agreed())
+}
+
+// allowsInItsOwn says yes to what an Agenity before this one has asked about an agent that has a container of its own.
+func (r *Runtime) allowsInItsOwn(ctx context.Context) {
+	for _, i := range r.forYou.All(func(i foryou.Item) bool { return i.Open() && i.Does == asksOverACP }) {
+		r.mu.Lock()
+		d := r.desired[i.By]
+		own := d != nil && r.hasItsOwn(d.spec)
+		r.mu.Unlock()
+		if !own {
+			continue
+		}
+		if _, ended := r.forYou.End(i.ID, foryou.Gone, "You are not asked this any more: its own container is the limit of what it deletes.", time.Now()); !ended {
+			continue
+		}
+		if r.givesProgram(ctx, i, "rule", inItsBox, true) != nil { // its conversation is not open again yet
+			r.forYou.Again(i.ID)
+			continue
+		}
+		r.wakeForPerson(i.Team)
+	}
+}
+
+func (r *Runtime) givesProgram(ctx context.Context, i foryou.Item, by, why string, yes bool) error {
 	var is asksFor
 	if err := json.Unmarshal(i.Exactly, &is); err != nil {
 		return err
@@ -81,8 +110,11 @@ func (r *Runtime) answersProgram(ctx context.Context, i foryou.Item) error {
 	r.spoken.mu.Lock()
 	acp := r.spoken.acp
 	r.spoken.mu.Unlock()
-	a := drive.Answer{Option: is.No, By: cmp.Or(r.NameOfPerson(i.Person), "the person"), Why: "their answer in the Inbox"}
-	if i.Agreed() {
+	if acp == nil {
+		return drive.ErrNoneSuch
+	}
+	a := drive.Answer{Option: is.No, By: by, Why: why}
+	if yes {
 		a.Option = is.Yes
 	}
 	if err := acp.Answer(ctx, is.Conversation, is.Request, a); errors.Is(err, drive.ErrNoneSuch) || errors.Is(err, drive.ErrClosed) {

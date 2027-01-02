@@ -130,8 +130,7 @@ type Book struct {
 	awaited func(person string) bool // see Awaits
 	lost    func(person string)      // see Tells
 
-	byOpenDoor func(person string) bool // see Strangers, as the next one
-	beside     func() bool
+	byOpenDoor func(person string) bool // see Strangers
 
 	// These belong to whoever has change.
 	clock     *time.Timer // for the next end, see nextEnd
@@ -368,7 +367,7 @@ func asked(all []If) error {
 	return nil
 }
 
-// Begins makes a new project the one of a person, and of nobody else, see Free. A stranger begins none where agents run beside Agenity.
+// Begins makes a new project the one of a person, and of nobody else, see Free. A stranger begins none.
 func (b *Book) Begins(project, person string) error {
 	b.change.Lock()
 	defer b.change.Unlock()

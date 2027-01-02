@@ -325,13 +325,13 @@ var errOldClaude = errors.New("this Claude Code cannot keep its sign-in apart fr
 // sign-in.
 func (r *Runtime) foldersFor(id string) (in claudeFolders, done func(), err error) {
 	done = func() {}
-	if id == hostAccount && !r.apart() {
+	if id == hostAccount && !r.anew() {
 		return in, done, nil
 	}
 	if err := r.signInIsHere(id); err != nil {
 		return in, done, err
 	}
-	if r.apart() && signerOf(id) == claudeSigns && !r.claudeApart() {
+	if r.anew() && signerOf(id) == claudeSigns && !r.claudeApart() {
 		return in, done, errOldClaude
 	}
 	in.of, in.signIn = signerOf(id), r.signInFolder(id)
@@ -388,7 +388,7 @@ func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.S
 			gets = append(gets, configFolderEnv, signInFolderEnv)
 		}
 	}
-	if r.apart() { // an agent of before could write in the home
+	if r.anew() { // an agent of before could write in the home
 		gets = slices.DeleteFunc(gets, func(name string) bool { return name == "HOME" || name == "TMPDIR" })
 	}
 	var env []string
@@ -400,7 +400,7 @@ func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.S
 		}
 	}
 	env = append(env, "DISABLE_AUTOUPDATER=1")
-	if r.apart() { // and no browser is on the machine of Agenity: the window shows the address
+	if r.anew() { // and no browser is on the machine of Agenity: the window shows the address
 		env = append(env, "HOME="+in.home, "TMPDIR="+in.home, "BROWSER=true")
 	}
 	switch {

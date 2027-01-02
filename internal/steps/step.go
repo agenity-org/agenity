@@ -43,6 +43,7 @@ type Step struct {
 
 	Never    bool       `json:"never,omitempty"`  // no agent may ask for it
 	Starts   string     `json:"starts,omitempty"` // which agents may, see ByRules
+	Each     bool       `json:"each,omitempty"`   // whoever has accepted it wants to be asked before each run of this one, see asks
 	Standing []Standing `json:"standing,omitempty"`
 
 	Accepted *Accepted `json:"accepted,omitempty"`
@@ -152,7 +153,7 @@ type Proposed struct {
 
 // Sum is of all that decides what happens. What was allowed for one sum is not for another one.
 func (s Step) Sum() string {
-	s.Never, s.Starts, s.Standing, s.Accepted, s.Proposed = false, "", nil, nil, nil
+	s.Never, s.Starts, s.Each, s.Standing, s.Accepted, s.Proposed = false, "", false, nil, nil, nil
 	s.Program.Commit = "" // the same text is the same program
 	text, _ := json.Marshal(s)
 	sum := sha256.Sum256(text)

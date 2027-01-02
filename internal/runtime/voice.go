@@ -16,6 +16,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/speech"
 )
 
@@ -54,13 +55,14 @@ func (c VoiceChoice) of(half string) VoicePick {
 	return c.Speak
 }
 
-// voiceNowLocked is the choice as it counts now: the own service of somebody who has no role here any more hears nobody, as long as that lasts.
+// voiceNowLocked is the choice as it counts now: the own service of somebody who may not choose the voice of everybody any more hears nobody,
+// as long as that lasts.
 func (r *Runtime) voiceNowLocked() *VoiceChoice {
 	c := r.voice.chosen
 	if c == nil || c.Own == nil || c.Own.By == "" {
 		return c
 	}
-	if book := r.rights.Load(); book == nil || !book.StartsNothing(c.Own.By) {
+	if book := r.rights.Load(); book == nil || book.Here(r.WhoIsPerson(c.Own.By, time.Time{})).Has(rights.ChangeInstallation) {
 		return c
 	}
 	return r.withoutOwn(*c)

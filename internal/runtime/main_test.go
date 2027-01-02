@@ -10,6 +10,7 @@ import (
 var usualLook, usualEnter = lookEvery.Load(), enterPause.Load()
 
 func TestMain(m *testing.M) {
+	os.Setenv("CHEPHERD_AGENTS_BESIDE", "1") // the agents of most tests have no container
 	QuickForTests()
 	os.Exit(m.Run())
 }

@@ -347,7 +347,7 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool, said ...Le
 		r.mu.Unlock()
 		return nil, err
 	}
-	if r.notBeside(d.spec) != nil { // it ran there before none may, see apart.go
+	if r.notBesideLocked(d.spec) != nil { // it ran there before none may, see apart.go
 		r.mu.Unlock()
 		if info, err := r.startsOut(d, goesOn); info != nil || err != nil {
 			return info, err

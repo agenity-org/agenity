@@ -280,6 +280,8 @@ func (s *Steps) lapsedLocked(r Run, now Moment) string {
 		if stands, _ := s.byItselfLocked(step, r); stands == nil {
 			return "The yes from before does not cover it any more: a person has taken it back, its hours are over, or the last run at " + step.Place + " did not end well."
 		}
+	case r.Yes.Step && s.asks(step):
+		return "A person wants to be asked before a run of this step now."
 	case last != nil && last.State != Done && last.ID != r.Yes.Behind:
 		return "The run before it at " + step.Place + " (" + last.Step + ", " + last.ID + ") did not end well, and that was after the yes. Look at it first."
 	}

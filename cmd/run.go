@@ -305,7 +305,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	book.Limits = rt.Limit
 	book.KnowsPeople(known.IsHere)
 	book.Awaits(known.Awaits)
-	book.Strangers(known.ByOpenDoor, rt.AgentsBeside)
+	book.Strangers(known.ByOpenDoor)
 	rt.KnowRights(book)
 	ruled, err := keepsRules(rt, store.Rules(), stateDir)
 	if err != nil {
