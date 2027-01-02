@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	"github.com/agenity-org/agenity/internal/asks"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/connectors/toolstest"
@@ -191,6 +192,28 @@ func TestAnAgentUsesAConnectedToolServer(t *testing.T) {
 	slices.Sort(did)
 	if err != nil || !slices.Equal(did, []string{"has used the tool find_boat of Lake", "has used the tool rent_boat of Lake"}) {
 		t.Errorf("the records say %q, %v", did, err)
+	}
+}
+
+// A connected service is no project: whoever asks it as one hears how its tools are used, and no other project is asked in its place.
+func TestAConnectedServiceIsNoProject(t *testing.T) {
+	rt, _, book, _ := byTheLake(t)
+	s := New(rt)
+	s.Calls = &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: func(string, string, []a2a.Waiter) error { return nil }}
+	base, credential := serve(t, s), start(t, rt, "hand", runtime.RoleShepherd)
+	hand := overPOST(base+"/mcp", credential, "")
+	if err := book.UseIn(t.Context(), "", "hand-team", "lake", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{"Lake", "lake", " LAKE "} {
+		fails(t, hand, "ask", map[string]any{"do": "ask", "to": to, "what": "Is the boat Anna free?", "why": "I want to go out."}, "Lake is a connected service and no project", `connector \"lake\"`)
+	}
+	if all := rt.Asks().All(func(asks.Ask) bool { return true }); len(all) > 0 {
+		t.Errorf("the other project was asked %v", all)
+	}
+	var found struct{ Next string }
+	if text := ok(t, hand, "find_tools", map[string]any{"words": "rent a boat"}, &found); !strings.Contains(found.Next, "Agenity then asks the person by itself") {
+		t.Errorf("what is found does not say how it is used: %s", text)
 	}
 }
 

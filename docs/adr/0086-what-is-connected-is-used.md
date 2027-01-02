@@ -11,7 +11,7 @@
 
 ## Tools
 
-**1. Two tools of Agenity, and no more.** `agenity.find_tools` takes words and gives back at most eight tools, each with its connector, its name, a line and its schema.
+**1. Two tools of Agenity, and no more.** `agenity.find_tools` takes words and gives back at most eight tools, each with its connector, its name, a line and its schema, and says that `agenity.use_tool` is the next call, also for a tool that needs a yes. A lead that asks a connected service as if it were a project (`agenity.ask`) hears that it is none, and no project is asked in its place.
 `agenity.use_tool` takes the connector, the tool and the arguments. An agent whose project uses no tool server sees neither, and its briefing says nothing of them. The list
 of a big tool server is tens of thousands of tokens that each turn of each agent would pay for.
 

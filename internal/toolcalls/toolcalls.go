@@ -107,6 +107,25 @@ func (c *Calls) servers(project string) []connectors.ToolServer {
 	return slices.DeleteFunc(c.Shelf.ToolServers(), func(s connectors.ToolServer) bool { return !c.Rt.Rules().Uses(project, s.Connector) })
 }
 
+// Named is the service of a project that somebody means with these words, by its name or its ID and in any spelling of them.
+func (c *Calls) Named(project, words string) (is connectors.ToolServer, found bool) {
+	plain := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				return unicode.ToLower(r)
+			}
+			return -1
+		}, s)
+	}
+	words = plain(words)
+	for _, s := range c.servers(project) {
+		if words != "" && (words == plain(s.Name) || words == plain(s.ID)) {
+			return s, true
+		}
+	}
+	return is, false
+}
+
 // Any says whether the agents of a project have some tool server at all.
 func (c *Calls) Any(project string) bool { return len(c.servers(project)) > 0 }
 

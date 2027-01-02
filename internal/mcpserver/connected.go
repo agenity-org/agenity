@@ -60,6 +60,13 @@ func (s *Server) findsTools(args json.RawMessage, w who) (any, *rpcErr) {
 	}
 	found := s.Calls.Find(context.Background(), by.Project, a.Words)
 	is := map[string]any{"note": toolcalls.Outside, "tools": found.Tools}
+	if len(found.Tools) > 0 {
+		is["next"] = "Call agenity.use_tool with connector, tool and arguments as they stand here."
+		if slices.ContainsFunc(found.Tools, func(t toolcalls.Found) bool { return t.Asks }) {
+			is["next"] = "Call agenity.use_tool with connector, tool and arguments as they stand here, also where asks_a_person stands: " +
+				"Agenity then asks the person by itself, and nobody else has to be asked."
+		}
+	}
 	if len(found.Others) > 0 {
 		is["others"] = found.Others
 		if len(found.Tools) == 0 {
