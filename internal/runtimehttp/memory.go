@@ -77,7 +77,7 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 	case "read":
 		s.readsAgain(r.Context(), who.Project)
 	case "scans":
-		s.Memory.FetchScanFiles(r.Context())
+		s.Memory.FetchScanFiles(r.Context(), who.Project)
 	}
 	switch part {
 	case "", "read", "scans", "lesson":
@@ -115,7 +115,7 @@ func (s *Server) teamMemory(w http.ResponseWriter, r *http.Request, team, part s
 			answer, err = memory.CodeMap{Parts: []memory.CodePart{}, Files: []memory.Thing{}}, nil
 		}
 	case "stores":
-		answer = map[string]any{"stores": s.Memory.Homes()}
+		answer = map[string]any{"stores": s.Memory.HomesOf(who.Project)}
 	default:
 		http.NotFound(w, r)
 		return

@@ -2,7 +2,6 @@ package register
 
 import (
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -12,7 +11,7 @@ import (
 func TestTheVoicesThatAreShipped(t *testing.T) {
 	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
 	s := again()
-	want := map[string]string{"browser": "browser", "device": "device", "small": "here kubernetes", "own": "service"}
+	want := map[string]string{"browser": "browser", "own": "service"}
 	if len(s.Voices) != len(want) {
 		t.Errorf("%d voices", len(s.Voices))
 	}
@@ -23,26 +22,11 @@ func TestTheVoicesThatAreShipped(t *testing.T) {
 			if p.About == "" {
 				t.Errorf("%s at %s does not say who gets the sound", v.ID, p.Place)
 			}
-			if len(p.Files) > 0 && (!regexp.MustCompile(`^https://\S+/resolve/[0-9a-f]{40}/\S+/$`).MatchString(p.From) || len(p.Files) != 17) {
-				t.Errorf("%s: %d files from %s, which can be others tomorrow", v.ID, len(p.Files), p.From)
-			}
-			if p.Program == nil {
-				continue
-			}
-			if !regexp.MustCompile(`@sha256:[0-9a-f]{64}$`).MatchString(p.Program.Image) {
-				t.Errorf("%s: %s can be another image tomorrow", v.ID, p.Program.Image)
-			}
-			urls := regexp.MustCompile(`https://\S+`).FindAllString(p.Program.Settings.Text, -1)
-			for _, u := range urls {
-				if !regexp.MustCompile(`/resolve/[0-9a-f]{40}/`).MatchString(u) {
-					t.Errorf("%s: %s can be another model tomorrow", v.ID, u)
-				}
-			}
-			if len(urls) != 4 {
-				t.Errorf("%s: %d models", v.ID, len(urls))
+			if p.Program != nil || len(p.Files) > 0 {
+				t.Errorf("%s: a program or a model is somebody's, and has a connector of its own", v.ID)
 			}
 		}
-		if got := strings.Join(at, " "); got != want[v.ID] || v.Listens == nil || (v.Speaks == nil) != (v.ID == "device") {
+		if got := strings.Join(at, " "); got != want[v.ID] || v.Listens == nil || v.Speaks == nil {
 			t.Errorf("%s runs at %q, want %q", v.ID, got, want[v.ID])
 		}
 		if strings.Contains(v.About+v.Needs+v.Costs, "—") {

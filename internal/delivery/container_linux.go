@@ -257,7 +257,7 @@ var takesOf = func(is *syscall.Stat_t) int64 { return is.Blocks * 512 }
 
 // watchDisk ends a step that writes too much, or when the disk of the computer has nearly no room
 // left. Without root nobody can give a folder a size, so what lies there is counted again and again,
-// as Kubernetes does it. Counting costs: it takes a twentieth of the time at most.
+// as a cluster does it. Counting costs: it takes a twentieth of the time at most.
 func watchDisk(spec Spec, end func(limit string)) {
 	const pause = 200 * time.Millisecond
 	var next time.Time

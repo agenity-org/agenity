@@ -91,6 +91,19 @@ func OriginOf(address string) string {
 	return ""
 }
 
+// toolAt is the same for an address that only a tool of the image knows, such as that of a database: without its user and its path, but
+// with what stands behind the "?". That can say how the way there is encrypted, or even another host.
+func toolAt(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" || !plainHost(u.Host) {
+		return ""
+	}
+	if _, has := u.User.Password(); has {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: strings.ToLower(u.Host), RawQuery: u.RawQuery}).String()
+}
+
 // Goes says whether an account of this kind may go there now. given is what its person gave it for, and nil for one that was
 // there before Agenity wrote that down. Such a one goes where it always went, and to no address that somebody types later.
 func (s *Shelf) Goes(kind string, given []string, to To) bool {
@@ -253,7 +266,10 @@ func (it Item) goal(address string) To {
 }
 
 // calledAt is an address that a connector calls, and the account that it shows there.
-type calledAt struct{ account, address string }
+type calledAt struct {
+	account, address string
+	tool             bool // one of the image goes there, see toolAt
+}
 
 // untilPath is an address up to its path. What a person types behind that changes nothing about where an account goes.
 var untilPath = regexp.MustCompile(`^(?i:https?://)?[^/?#]*`)
@@ -267,6 +283,9 @@ func (to calledAt) origin(values map[string]string) string {
 	if err != nil {
 		return ""
 	}
+	if to.tool {
+		return toolAt(at)
+	}
 	return OriginOf(at)
 }
 
@@ -277,12 +296,17 @@ const anyAccount = "*"
 func (it Item) addresses() (all []calledAt) {
 	add := func(account, address string) {
 		if address != "" {
-			all = append(all, calledAt{account, address})
+			all = append(all, calledAt{account: account, address: address})
 		}
 	}
 	for _, g := range it.Gives {
-		if g.By != ByAdapter || it.Origin != Own { // see way.hosts
+		if g.knownToTool() {
+			all = append(all, calledAt{g.Account, g.Address, true})
+		} else if g.Way == nil && (g.By != ByAdapter || it.Origin != Own) { // see way.hosts. No account goes to a server of WayGift, see inFile
 			add(g.Account, g.Address)
+		}
+		if g.Voice != nil && g.Voice.Page != nil { // its model, without an account
+			add("", g.Voice.Page.From)
 		}
 		if g.SignIn != nil && g.SignIn.People != nil {
 			add(g.SignIn.People.Account, g.SignIn.People.Address)
@@ -325,6 +349,10 @@ func (s *Shelf) accountFor(it Item, g Gift, to To) string {
 	now, ok := s.Get(it.ID)
 	if !ok || now.sum != it.sum || now.Origin != it.Origin || !now.Is(g) {
 		return ""
+	}
+	if it.Given {
+		key, _ := it.keyOf(g.Account, to)
+		return key
 	}
 	s.mu.Lock()
 	accounts := s.accounts

@@ -31,9 +31,11 @@ import (
 // agent runs it as `agenity git-login`.
 const asContainer, asFirst, asAgenity = "TEST_IS_A_CONTAINER", "TEST_IS_THE_FIRST_PROCESS", "TEST_IS_AGENITY"
 
+func init() { standin.Registers() }
+
 func TestMain(m *testing.M) {
 	os.Setenv("CHEPHERD_AGENTS_BESIDE", "1") // the agents of these tests have no container
-	standin.Main()
+	standin.Main(nil)
 	switch {
 	case len(os.Args) >= 2 && os.Args[1] == delivery.BoxCommand: // a step of a round, see rounds_linux_test.go
 		os.Exit(delivery.ServeBox(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))

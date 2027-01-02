@@ -5,6 +5,7 @@ const MANY = { decision: ['decision', 'decisions'], lesson: ['lesson', 'lessons'
 // Files that Agenity knows by their names only: how they are called, their number, and why.
 const UNREAD = {
   pdf: ['PDF, not read', ['PDF', 'PDFs'], 'Agenity has not read this PDF yet. It knows only its name.'],
+  nobody: ['PDF, not read yet', ['PDF that is still to be read', 'PDFs that are still to be read'], 'Nobody has read this PDF yet, so Agenity knows only its name. It tries again every few minutes. Who reads PDF files can be chosen under Connectors.'],
   scan: ['Scan, not read yet', ['scan that is still to be read', 'scans that are still to be read'], 'The pages of this file are pictures, and none of them is read yet. Until then Agenity knows only its name.'],
   empty: ['Picture without text', ['picture without text', 'pictures without text'], 'Agenity has looked at this file and found no text on it that it could read.'],
   figure: ['Picture in a text', ['picture in a text', 'pictures in texts'], 'A text of this project shows this picture, so it belongs to that text. What stands on it is not read.'],
@@ -48,7 +49,8 @@ export default {
     ofProject: 'Pages that are pictures',
     ofFile: 'Pages of this file that are pictures',
     says: (read, pages) => `${read} of ${pages} read`,
-    reads: 'Agenity reads them one after the other, behind the work of the agents. What is read can be found at once.',
+    reads: (by) => `${by || 'Agenity'} reads them one after the other, behind the work of the agents. What is read can be found at once.`,
+    nobody: (why) => `Nobody reads pages that are pictures for this project: ${why}. You can choose somebody under Connectors.`,
     tight: 'The memory is nearly used up where Agenity runs, so these pages wait. It goes on by itself as soon as there is room.',
     never: 'This Agenity came without what it takes to read pictures, so it knows only the names of these files.',
     needs: (size) => `To read them, Agenity needs ${size} MB more, once. They come from where Agenity itself comes from, and your files stay where they are.`,
@@ -125,7 +127,7 @@ export default {
   stores: {
     title: 'Databases that help',
     lede: 'Agenity keeps what it has read in a database of its own, and that is enough. Two others can stand beside it. Nobody sees through them what they may not open.',
-    name: { relations: 'Neo4j', meaning: 'PostgreSQL with pgvector' },
+    name: { relations: 'Copy of the relations', meaning: 'Search by meaning' },
     does: {
       relations: 'Holds a copy of how things belong together, for whoever wants to look at it with its own tools. Agenity does not ask it.',
       meaning: 'Finds what means the same in other words, also in another language.',
@@ -135,10 +137,11 @@ export default {
     silent: (when) => `Does not answer${when && ` since ${when}`}.`,
     until: { relations: '', meaning: ' Until then Agenity uses its own database.' },
     later: 'What it misses, it gets when it is back.',
-    wrong: (why) => `Cannot be connected as it is named in the settings: ${why}`,
+    wrong: (why) => `Cannot be connected as it is set up: ${why}`,
+    off: 'Not used in this project.',
     none: {
-      relations: 'Not connected. Whoever runs this Agenity can connect one that you have.',
-      meaning: 'Not connected. Whoever runs this Agenity can install it together with Agenity in Kubernetes, or connect one that you have.',
+      relations: 'Nobody does it here. One that you have can be connected at Connectors.',
+      meaning: 'Nobody does it here, so the words alone are compared. One that you have can be connected at Connectors.',
     },
   },
 

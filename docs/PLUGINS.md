@@ -41,8 +41,8 @@ faults:                          # your own sentences, at most 50, by status, by
 | `kind` | `form`, the first is the usual one | More in the file |
 |---|---|---|
 | `models` | `openai-chat`, `anthropic-messages`, `gemini`, `program` | `models`, empty: Agenity asks the service |
-| `voice` | `openai-audio` | `listens`, `speaks`, `costs`, `hears` |
-| `place` | `places`, `kubernetes` | `trust` (`own`, `checked`, `stranger`), `for` (`agents`, `programs`), `usd_per_hour`, `internet` |
+| `voice` | `openai-audio` | `listens`, `speaks`, `costs`, `hears`; `beside`: see [A voice on the same computer](#a-voice-on-the-same-computer) |
+| `place` | `places`, `kubernetes`; `image` is for what is part of Agenity, see [What starts containers](#what-starts-containers) | `trust` (`own`, `checked`, `stranger`), `for` (`agents`, `programs`), `usd_per_hour`, `internet` |
 | `code` | `github`, `gitlab`, `gitea`, `bitbucket` | `service`: what is so there, see [A Git service](#a-git-service) |
 | `agents` | `a2a` | the address of the card |
 | `tools` | `mcp` | |
@@ -50,6 +50,14 @@ faults:                          # your own sentences, at most 50, by status, by
 | `sign-in` | `openid-connect` | `client_id`, `people` (`push`: the service can send them as SCIM 2.0; `id`: the word of the ID token that has the ID it sends them with; `page` and `hint`: where and how one sets that up there; `form`: `scim` or `list`, `address`) |
 | `events` | `signed-call` | `of`, empty: everything |
 | `map` | `json`; `image` is for the tools that are part of Agenity | see [A tool of your own for a job](#a-tool-of-your-own-for-a-job) |
+| `pdf` | `json`; `image` as above | the same |
+| `scans` | `json`; `image` as above | `letters`: the alphabets that you read, such as `[Latin, Greek]` |
+| `way` | `stun` | see [A way between two devices](#a-way-between-two-devices) |
+| `keys` | `json`; `image` is for the tools that are part of Agenity | see [A safe for secrets](#a-safe-for-secrets) |
+| `meaning`, `relations` | `json`; `image` as above | the same place |
+| `meaning-model` | `openai-embeddings`; `image` as above | `model`; the same place |
+| `safety` | `json`; `image` as above | `looks_for` (`library`, `secret`, `code`), see [the same place](#a-tool-of-your-own-for-a-job) |
+| `release` | `program` | `program`, `steps`, and no address: see [the same place](#a-tool-of-your-own-for-a-job) |
 
 - **An address that only the person knows:** `address: "{server}"`, and a field with the id `server`.
 - **An account:** one key at most, and as many other fields as you need. With `with: browser` and an `address`, the person signs in there (RFC 8628) and copies nothing.
@@ -62,7 +70,7 @@ faults:                          # your own sentences, at most 50, by status, by
 - **A place** that does not say whose its computers are counts as that of a stranger, and no agent runs there.
 - **Names:** the `id` is for good, and neither it nor the `name` can be that of a connector that is there already.
 - **The file** has at most 256 KB. A field that Agenity does not know is an error, so nobody says yes to something that they did not read.
-- **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings. So is what a Git service says of an address, a header or a file that runs there. So are three fields of a maker:
+- **Variables and files of the installation** (`env`, `settings`, and `setting` at a field, the variable that fills it; that of a secret names the file which has it) are only for the connectors that the installation itself brings. So is what a Git service says of an address, a header or a file that runs there. So are three fields of a maker:
   - `programs`: the coding programs that read its key from `env`, where Agenity can tell them its address. A program that knows your maker by itself says so in its own file, under `keys`, and gets the keys named there and no more. A file that replaces a maker and says nothing of `programs` keeps those that it had.
   - `starts` at a model: agents for whom nobody chose one begin with it, 1 is the first.
   - `hosts`, with `form: program`: the hosts that the program of your maker talks with, such as `[api.hill.example, login.hill.example]`. An agent in a container of its own gets to these through Agenity, at port 443, and to no other ([ADR 0092](adr/0092-an-agent-reaches-the-maker-of-its-model.md)). A file that replaces a maker and says nothing of `hosts` keeps those that it had.
@@ -92,7 +100,7 @@ A connector with `events` gets a `POST` at its address for each thing that happe
 
 ## An adapter, when the service has a form of its own
 
-Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `code`, `agents`, `events`, `documents` and `map`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
+Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `code`, `agents`, `events`, `documents`, `map`, `pdf`, `scans`, `keys`, `meaning`, `meaning-model`, `relations` and `safety`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
 
 - The call is in `REQUEST_METHOD`, `PATH_INFO`, `QUERY_STRING`, `CONTENT_TYPE` and `HTTP_...`; its body is on standard input. A library for CGI, such as that of Go, puts `SCRIPT_NAME` before the path: take it off.
 - The answer goes to standard output: `Status: 200`, `Content-Type: ...`, an empty line, the body. What you write to standard error is shown when it fails.
@@ -146,6 +154,158 @@ Some jobs one tool at a time does, and Agenity brings one along: a folder in [`c
 - **How long:** a service has 30 minutes for a map. An adapter has 60 seconds and 32 MB, as for every call.
 - **When you cannot,** answer with an error, such as 500. The person reads once that you did not draw it, the agent works on with the files, and Agenity tries again after an hour, a day, a week.
 
+**The pages of documents** are two jobs, so one tool can do both or only one ([ADR 0099](adr/0099-who-reads-pdf-files-and-scans-is-a-choice.md)). `pdf` opens PDF files, and `scans` reads what stands on the picture of a page:
+
+| Kind | Call | Answer |
+|---|---|---|
+| `pdf` | `POST /read` `{file}` | `{title, count, pages: [{width, height, words, pictures, hidden, comments, drawn}]}`, or `{why: "password"}`, `{why: "broken"}` |
+| `pdf` | `POST /draw` `{file, page}`, from 1 | `{picture, width, height}`: the page as PNG or JPEG, for who reads scans |
+| `scans` | `POST /read` `{picture, width, height}`, a JPEG | `{words, dark}`, or `{unreadable: true}`. `dark` is how many lines nobody can make out |
+
+- **`file` and `picture`** are in Base64. Lengths are points, 72 to an inch, from the top left corner.
+- **A word** is `{text, left, right, base, size, bold, turn, joined}`. `base` is the line that it stands on, `size` the size of its letters, `turn` 90, 180 or 270 when it does not stand upright, clockwise. `joined` says that it goes on where the one before it ends. A whole line can be one word. Agenity itself finds headings, columns, tables and paragraphs by where the words stand.
+- **Of a PDF page** `drawn` is the part of it, from 0 to 1, that has something on it when its letters are taken away. Say it: a page with hardly a word and something on it goes to who reads scans. `pictures` is how many it has that are more than an ornament, `hidden` the places with words that nobody sees, and `comments` the notes of a reader. A word with `laid: true` is one that the program of a scanner has laid over its picture, unseen. When a page lies on its side, give `width` and `height` as it is read.
+- **What you get:** the PDF files or the pages of the projects for which somebody has chosen you, and nothing before that. Before a file goes into the memory it is looked through for keys and passwords, and that is after you have read it.
+- **When you do not answer,** or say 401, 429 or 5xx, the file waits and comes again within minutes. With 400, 413, 415 or 422 you say that you cannot read this one, and it does not come again until it changes.
+- **How long:** a service has 5 minutes for a file or a page. An adapter has 60 seconds and 32 MB, as for every call.
+
+## A voice on the same computer
+
+A `voice` with `beside` is a program that Agenity starts next to itself when somebody chooses it, and ends when nobody does ([ADR 0102](adr/0102-small-tools-and-addresses-are-connectors.md)). Nobody types an address or a key:
+
+```yaml
+version: agenity.org/v1
+kind: connector
+id: dale
+name: Dale
+about: Listens and speaks on your own computer.
+page: https://dale.example.com
+picture: sign.svg
+gives:
+  - kind: voice
+    listens: {model: ear}
+    speaks: {model: mouth, voices: [anna]}
+    beside:
+      image: registry.example.com/voice@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      args: [--host, "{host}", --port, "{port}"]   # {cores} is there too
+      key_env: KEY              # the variable in which it finds the key that Agenity makes for it
+      path: /v1                 # where it answers in the form openai-audio
+      keeps: /models            # the folder that stays
+      fetches_mib: 700
+      memory_mib: 2048
+      cores: 4
+```
+
+It needs a place where Agenity can start containers. The people read before the yes what it fetches and how much memory it takes.
+
+## A way between two devices
+
+Two computers, or a computer and a phone, speak with each other directly. To find the way each asks a STUN server how the internet sees it. `gives: [{kind: way, address: "stun:stun.example.com:3478"}]`, or `address: "stun:{host}"` with a field for it. No account goes there, and nothing of what the two say.
+
+**All that are switched on are asked at once,** and each answer is one more way to try, so there is nothing to choose between them: switch on what you like, and off what you do not. A phone asks those of its computer. With none the devices find each other in one network, and over the relay of a hub that has one.
+
+## A safe for secrets
+
+It keeps the keys to what people noted, and the secrets of automations ([ADR 0102](adr/0102-small-tools-and-addresses-are-connectors.md)). `gives: [{kind: keys, address: "https://dale.example.com/safe"}]`, or no address and an `adapter`. Once it is added and has its account, somebody chooses it: Connectors, "Safe for secrets", "Change". The choice is for all projects, and "This computer" is always there. These calls come to the address, in JSON:
+
+| Call | Answer |
+|---|---|
+| `PUT /keys/{name}` `{value}` | nothing. It is there when you have answered, and an older one of this name is gone |
+| `GET /keys/{name}` | `{value}`, as it came. 404: there is none of this name |
+| `DELETE /keys/{name}` | nothing, and it is gone for good, also each older version. 404: there is none of this name |
+
+- **A name** can have slashes, such as `automation/0197…/call`. In the address they are written as `%2F`; an adapter reads it decoded in `PATH_INFO`.
+- **404 means that it is not there.** When you are closed, or the account may not do it, answer with another status and a sentence: Agenity then waits, and makes no new key.
+- **How long:** 10 seconds for a call, and 60 for an adapter.
+- **What comes to you:** nothing before you are chosen. The key of a person comes the next time that person needs it, a new secret of an automation at once. When another safe is chosen you are still asked for what you have, and nothing new comes.
+
+**Search by meaning** ([ADR 0100](adr/0100-who-searches-by-meaning-is-a-choice.md)). Three jobs, and each can be done by a tool of its own. One does them for all projects; a project can only go without.
+
+- **`meaning`** is a store that finds which passages are the nearest to a question. It gets numbers and addresses, no text.
+- **`meaning-model`** makes those numbers from a text. So it gets the texts of your projects, and what people and agents look for. It belongs to the store: you choose it in the same sheet. Agenity calls `POST /embeddings` at your address or your adapter as OpenAI has it, with the `model` of your file.
+- **`relations`** is a copy of how things belong together, for people who look into it with its own tools. Agenity does not ask it.
+
+`gives: [{kind: meaning, address: "https://dale.example.com/near"}]`, and these calls come to the address, in JSON:
+
+| Call | Answer |
+|---|---|
+| `POST /begin` `{index}` | `{up_to}`: you have everything of this index up to here, 0 when it is new. You make room for it |
+| `POST /take` `{index, up_to, put, gone}` | keep what is in `put` in place of what you had of it, forget what is in `gone`, note `up_to`. All of it or nothing. It can come twice |
+| `POST /near` `{index, project, numbers, kinds, readers, limit}` | `{passages: [{source, id, near}]}`, the nearest first. `near` is the cosine, 1 is the same |
+| `POST /drop` `{index}` | forget all of it. It can come twice |
+
+- **`put`** is `[{project, address, source, set, kind, passages: [{id, numbers}]}]`, and `gone` is `[{project, address}]`. A source is known by its project and its address.
+- **`readers`** is `{sets, sources, without}`: look only at sources whose `set` is in `sets` or whose `source` is in `sources`, and at none in `without`. Agenity looks up what you answer in its own database, and nobody reads there what is not for them.
+- **For `relations`** the same calls without `/near`. In place of `passages` each source has `says: [{id, kind, target, sort}]`.
+- **How long:** an answer to `/near` has 5 seconds, then the person gets what the words alone have found. Nobody gets an error.
+- **When you come back** with less than Agenity has given you, it fills you anew. When another store is chosen, it is filled from the beginning, and yours gets `/drop`.
+
+**What is not safe** (`safety`). Each change is looked through before it is merged, and the main branch once a day, for three things. Each has a tool of its own, chosen apart ([ADR 0101](adr/0101-who-looks-for-what-is-not-safe-is-a-connector.md)): `looks_for: library` finds libraries with a known vulnerability, `secret` finds passwords and keys, `code` finds insecure code. `gives: [{kind: safety, looks_for: secret, address: "https://dale.example.com/safe"}]`, or no address and an `adapter`. A tool that does two of them has two lines in `gives`, each with an `id`. One call comes to the address, in JSON:
+
+| Call | Answer |
+|---|---|
+| `POST /look` `{looks_for, files: [{name, path, kind, text}]}` | `{found: [...]}`, for `library` also `{libraries: [{file, name, version}]}`: every library in the files, whether something is known of it or not. `{unread: {"<name>": "why"}}` names what you could not read |
+
+One of `found` is `{file, line, end, rule, level, words, repair}`. `file` is the `name` that you got, `rule` your name for what is wrong, `level` is `critical`, `high`, `medium` or `low`, `words` and `repair` are one line each. For a library also `{library, version, also, fixed, evil}`: its other names, the first version without the fault, and whether the library itself is made to do harm.
+
+- **What you get:** for `library` the lock files, with `kind` as the OSV schema names it (`npm`, `Go`, `PyPI`). For `secret` the texts of the project, and for `code` its code. Of a change only the files in it. The page says to whoever adds your connector which files go to you.
+- **You only say what you see.** Agenity says what is new, what somebody has set aside, and what stops a change. So leave nothing out because it is old. Of a secret people see the file, the line and your `rule`, so the secret itself has no place in `rule`.
+- **How much:** at most 8 MiB of files in one call, more of them come in several. All calls for one change have five minutes together, and an adapter has 60 seconds and 32 MB for each.
+- **An answer without `found`,** or for `library` without `libraries`, counts as none. Nothing found is `{"found": []}`.
+- **When you are away** (no answer, 401, 403, 404, 429, 502, 503, 504), the change goes on, and the person reads that nobody has looked and why. Any other error can be the fault of the change: once you have worked in a project, the change waits there, as for a check that broke.
+- **When you change** the connector, Agenity has all files looked at again. Between two calls you keep nothing.
+
+**A program for a step with a key** (`release`). Such a step brings a version to where people use it, and a person has accepted its text ([ADR 0059](adr/0059-an-agent-asks-for-a-step-and-never-holds-its-key.md)). Your connector brings the program that the step calls, and can propose whole steps ([ADR 0101](adr/0101-who-looks-for-what-is-not-safe-is-a-connector.md)). Nothing is called at an address:
+
+```yml
+version: agenity.org/v1
+kind: connector
+id: dale
+name: Dale
+about: Lifts a version onto the machines of Dale.
+gives:
+  - kind: release
+    program:
+      name: lift                     # as a step calls it. Leave it out when that is the id of your connector
+      version: 1.4.0
+      from: https://get.dale.example.com/lift/1.4.0/   # the folder with the files
+      packed: lift                   # its name in a .tar.gz. Leave it out when the file is the program itself
+      files:
+        linux/amd64: {name: lift-amd64.tar.gz, sha256: 1f2c6f5d0a4be0c7a5b7c1c9f9b8a0f35c0e6f0c3a7b1d2e4f5a6b7c8d9e0f12}
+    steps:                           # optional: a person reads one, fills in what is missing and accepts it
+      - title: Lift a version
+        key: An account that can lift this one project and nothing else.
+        step:
+          name: lift-version
+          does: Lifts a version of {PROJECT} at {SERVER}.
+          program:
+            text: |
+              set -euo pipefail
+              lift "$SERVER" "$PROJECT" "$APP_VERSION" --token "$LIFT_TOKEN"
+          values: [{name: APP_VERSION, about: The version, kind: version}]
+          settings:
+            - {name: SERVER, about: Its server}
+            - {name: PROJECT, about: Its name there, text: "{image}"}
+          keys: [{name: LIFT_TOKEN, about: Lifts this project}]
+          hosts: ["{SERVER}"]
+          place: "{PROJECT} at {SERVER}"
+          minutes: 10
+```
+
+- **Where it runs:** in the box of a step that a person has accepted, with the keys and hosts of that step, and nowhere else. It is fetched when a step needs it first, and has to have the sum that your file says. Linux only.
+- **A step** has the names of `POST /api/v1/steps`: `name`, `does`, `program`, `values`, `settings`, `keys`, `hosts`, `work`, `place`, `minutes`, `undoes`, `back`. In `does`, `hosts` and `place` a name in `{ }` is the setting of that name. In the `text` of a setting `{repository}` is `owner/name` of the project, `{image}` the same in small letters, and `{registry}` where its Git service keeps images, empty when that is not known.
+- **Another program in a new version of your connector** is not what the person has accepted. The step says so and waits until somebody has read it and accepted it once more.
+- **Two connectors can bring one program,** under the same `name`. Who brings it is chosen under "Released to", for all projects or for one. With "Nobody" the steps that need it do not run, and an agent that asks for one reads why.
+
+## What starts containers
+
+On the computer of Agenity each agent gets a container from an engine, and an engine is a folder in [`connectors/`](../connectors) too ([ADR 0105](adr/0105-where-agents-run-is-a-connector-too.md)). It works beside Agenity and with its rights, so it is part of the image: a change of
+this repository, and no folder that a person adds. Yours from outside is a service with `form: places`.
+
+1. `connectors/<id>/connector.yaml` with `gives: [{kind: place, form: image}]`, and `sign.svg`.
+2. A Go file beside it with `func init() { places.Bring(file, func() places.Engine { ... }) }`. The questions that it answers are in [`internal/places/engine.go`](../internal/places/engine.go). [`connectors/docker`](../connectors/docker) is the shortest example, [`connectors/podman`](../connectors/podman) can also give a check a container without a network.
+3. `go generate ./connectors`, and it is there: under Connectors, "Agents run on", a person can choose it. Nothing else of the program knows its name, and a test is red if it does.
+
 ## A Git service
 
 `agenity connector new --kind code dale` writes an example that works. Once it is added, its repositories can be chosen, its tickets stand on the Board, agents push to it, offer and merge pull requests there, and the result of the checks stands at the commit. `gives` has the kind `code`, `by: adapter` and the `address` of the server; git itself uses that address, `/owner/name` behind it, and the account from Agenity's own store. One connector speaks with one server. For another one add the folder again under another `id`.
@@ -197,6 +357,18 @@ The adapter answers these calls, in JSON. `AGENITY_REPOSITORY` is `owner/name`; 
 - **What it says is checked.** An answer about another ticket or another repository than the one asked for, an address that is not below the repository, a commit that is none, a pull request that is open and merged, a file whose `id` is none of git, and a list without an end are refused, and the person reads what the adapter did. So is the name of a branch in which git or a shell could read something else: it begins with a letter, a digit or `_`, and then also `.` `/` `-` `+` `@` `=` `#` `,` and `%` can stand there. In a list only the one thing that has such a name is left out. What was merged is read again.
 - **The account stands in nothing that it says.** What it writes when something fails, many read. Agenity takes the account out of it, also its secret half alone and in the forms in which it goes over the network.
 - **A call ends with its service.** When somebody switches your connector off while a call goes on, its container ends.
+
+## What is not a connector
+
+What somebody else makes, or what could be exchanged for another product, is a connector. Fixed in the program is only the work of Agenity itself: tickets, conversations, rules, rights, the Inbox and the history. Beside that stand
+
+- **parts of the system:** git, a shell, tar, and what else belongs to the computer or to its image;
+- **the database of Agenity,** SQLite or PostgreSQL, chosen when it is installed: without it nothing else can be read, also not which connectors there are;
+- **libraries** that are built into the program.
+
+A test holds this (`internal/connectors/outside_test.go`). It reads the code of the daemon and finds by itself each program that it starts, each address outside that it knows, and what its images are built from. Each of them has a line in `internal/connectors/testdata/outside.tsv` with its job: `connector`, `to move`, `part of the system`, or `stays` with the reason. Without a line the test is red, and also when a line is left of something that is gone.
+
+`to move` is what was fixed in the program before this rule. The number of these lines only gets less. So a new tool is a connector from its first day: a folder in `connectors/<id>/`, and nothing of it in the program. What lies there needs no line. The test does not see what a program does that Agenity starts, and not which libraries are built in. Code that speaks for one product without starting it or naming an address gets its line from whoever finds it: `made for <product>`, with the place.
 
 ## Add it
 

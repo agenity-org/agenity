@@ -626,6 +626,7 @@ func build(plugs Entries, added, files []string, why string) *Set {
 		}
 	}
 	s.Problems = append(s.Problems, keysOf(providers, programs)...)
+	heardBy(voices, plugs.Voices)
 	for _, p := range providers {
 		for i, m := range p.Models {
 			p.Models[i].Name = cmp.Or(m.Name, s.NameIn(p.ID, m.ID))
@@ -633,6 +634,26 @@ func build(plugs Entries, added, files []string, why string) *Set {
 	}
 	s.Programs, s.Providers, s.Places, s.Git, s.Voices = inOrder(programs), inOrder(providers), inOrder(places), inOrder(servers), inOrder(voices)
 	return s
+}
+
+// heardBy names the program in the page for each voice OnDevice whose file says none, such as that of an installation which keeps
+// the model at an address of its own: it is that of the connectors.
+func heardBy(voices map[string]Voice, plugged []Voice) {
+	by := ""
+	for _, v := range plugged {
+		if at, is := v.Place(OnDevice); is {
+			by = cmp.Or(by, at.By)
+		}
+	}
+	for id, v := range voices {
+		v.At = slices.Clone(v.At)
+		for i := range v.At {
+			if v.At[i].Place == OnDevice {
+				v.At[i].By = cmp.Or(v.At[i].By, by)
+			}
+		}
+		voices[id] = v
+	}
 }
 
 // inThePlaceOf is a maker of a file that replaces another one of the same account. What the file says nothing of stays as it

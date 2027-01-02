@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/speech"
 )
@@ -44,7 +46,7 @@ case "$1" in
 info) cat info ;;
 run)
   if [ -e refuse ]; then cat refuse >&2; exit 125; fi
-  printf '%s\n' "$@" > args; printf '%s' "$LLAMA_API_KEY" > key; rm -f code oom; echo > running ;;
+  printf '%s\n' "$@" > args; printf '%s' "$REED_KEY" > key; rm -f code oom; echo > running ;;
 wait) while [ -e running ]; do sleep 0.02; done; cat code 2>/dev/null || echo 143 ;;
 inspect) if [ -e running ]; then echo "true false 0"; else echo "false $(cat oom 2>/dev/null || echo false) $(cat code 2>/dev/null || echo 143)"; fi ;;
 stop|rm) rm -f running ;;
@@ -58,6 +60,7 @@ esac
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	nobodyThere(t, r)
+	connectorstest.ComesWith(t, connectorstest.NearVoice, connectorstest.PageVoice)
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	e.takes(r, name)
 	over := make(chan struct{})
@@ -67,7 +70,7 @@ esac
 }
 
 func (e *engine) takes(r *Runtime, name string) {
-	r.containerRuntime = map[string]ContainerRuntime{"podman": &PodmanRuntime{}, "docker": &DockerRuntime{}}[name]
+	r.containerRuntime = map[string]ContainerRuntime{"podman": inPodman(), "docker": inDocker()}[name]
 	r.voice.pace = voicePace{look: 10 * time.Millisecond, still: 10 * time.Second, pause: 10 * time.Millisecond, unseen: 10 * time.Second, settled: time.Hour, lastWord: 10 * time.Second}
 }
 
@@ -231,25 +234,25 @@ func TestTheVoicesToChoose(t *testing.T) {
 	if o, ok := option(t, r, "small", register.Here); !ok || o.Missing != "" {
 		t.Errorf("small models here: %+v", o)
 	}
-	if _, ok := option(t, r, "small", register.OnKubernetes); ok {
+	if _, ok := option(t, r, "small", register.InCluster); ok {
 		t.Error("there is no cluster here")
 	}
 	if e.starts() > 0 {
 		t.Error("whoever only looks starts nothing")
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
-	if o, ok := option(t, r, "small", register.OnKubernetes); !ok || !strings.Contains(o.Missing, "voice.small.enabled") {
+	if o, ok := option(t, r, "small", register.InCluster); !ok || !strings.Contains(o.Missing, "voice.small.enabled") {
 		t.Errorf("on a cluster: %+v", o)
 	}
 	if _, ok := option(t, r, "small", register.Here); ok {
 		t.Error("a daemon on a cluster has no machine of its own")
 	}
-	if err := r.ChooseVoice(VoiceChoice{Listen: VoicePick{"small", register.OnKubernetes}}); err == nil || !strings.Contains(err.Error(), "voice.small.enabled") {
+	if err := r.ChooseVoice(VoiceChoice{Listen: VoicePick{"small", register.InCluster}}); err == nil || !strings.Contains(err.Error(), "voice.small.enabled") {
 		t.Errorf("chosen all the same: %v", err)
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 
-	r.programs[register.Here].(*besideAgenity).is = &engineFacts{4, 1000, ""}
+	r.programs[register.Here].(*besideAgenity).is = &places.Machine{Cores: 4, MemoryMiB: 1000}
 	if o, _ := option(t, r, "small", register.Here); o.Missing != "This machine has 1.0 GB of memory. It needs 2.0 GB." {
 		t.Errorf("on a small machine: %q", o.Missing)
 	}
@@ -275,8 +278,10 @@ func TestTheVoicesToChoose(t *testing.T) {
 func TestThePagesVoices(t *testing.T) {
 	r, _ := voiceEngine(t, "podman")
 	_ = connectors.Here.ComesWith(nil) // what is shipped, and nobody asks a service
-	if _, is := connectors.Here.Get("iogrid"); !is {
-		t.Skip("the page's voices are those with the folder iogrid, and it is not here")
+	for _, id := range []string{"iogrid", "llama-cpp", "tinyasr"} {
+		if _, is := connectors.Here.Get(id); !is {
+			t.Skip("the page's voices are those with the folder " + id + ", and it is not here")
+		}
 	}
 	for _, half := range []string{speech.Listens, speech.Speaks} {
 		better, at, _ := VoicePick{"better", "iogrid"}.found(half)
@@ -393,7 +398,7 @@ func TestTheSmallVoiceRunsHere(t *testing.T) {
 	done()
 	port := strings.TrimSuffix(strings.TrimPrefix(s.Address, "http://127.0.0.1:"), "/v1")
 	for _, want := range []string{"-p 127.0.0.1:" + port + ":" + port + " ", "--host 0.0.0.0 --port " + port + " ", "--memory 2048m", "--read-only", "--cap-drop all", "--security-opt no-new-privileges",
-		"--log-driver none", "-e LLAMA_API_KEY ", ":/models:rw", ":/voice/models.ini:ro", "@sha256:", "--threads 4 "} {
+		"--log-driver none", "-e REED_KEY ", ":/models:rw", ":/voice/reed.ini:ro", "@sha256:", "--threads 4 "} {
 		if !strings.Contains(line+" ", want) {
 			t.Errorf("no %q in %s", want, line)
 		}
@@ -457,18 +462,18 @@ func TestTheSmallVoiceInDocker(t *testing.T) {
 		}
 	}
 	b := r.programs[register.Here].(*besideAgenity)
-	if user := b.asOwner(engineFacts{more: "[name=rootless]"}); user != nil {
+	if user := b.asOwner(places.Machine{OwnRoot: true}); user != nil {
 		t.Errorf("docker without root: %v", user)
 	}
 }
 
 // Beside a daemon in a container of its own the program shares its network, as the agents do.
 func TestTheSmallVoiceBesideTheDaemonsContainer(t *testing.T) {
-	socket := hostPodmanSocketPath
-	t.Cleanup(func() { hostPodmanSocketPath = socket })
+	socket := *podmanSocket
+	t.Cleanup(func() { *podmanSocket = socket })
 	r, e := voiceEngine(t, "podman")
-	hostPodmanSocketPath = filepath.Join(e.dir, "podman.sock")
-	write(t, hostPodmanSocketPath, "")
+	*podmanSocket = filepath.Join(e.dir, "podman.sock")
+	write(t, *podmanSocket, "")
 	bin, _ := filepath.Abs(strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))[0])
 	was := mustRead(t, filepath.Join(bin, "podman"))
 	write(t, filepath.Join(bin, "podman"), strings.Replace(was, "cd '", "[ \"$1 $2\" = '--remote --url' ] && shift 3\ncd '", 1))
@@ -651,16 +656,17 @@ func TestTheRealSmallVoice(t *testing.T) {
 	if server == "" {
 		t.Skip("AGENITY_TRY_VOICE names no podman, no docker and no folder with llama-server")
 	}
-	engine, home := map[string]ContainerRuntime{"podman": &PodmanRuntime{}, "docker": &DockerRuntime{}}[server], os.Getenv("HOME")
+	engine, home := map[string]ContainerRuntime{"podman": inPodman(), "docker": inDocker()}[server], os.Getenv("HOME")
 	inContainer := engine != nil
 	r, _ := sharedHomeRuntime(t)
 	t.Cleanup(r.Close)
 	nobodyThere(t, r)
+	_ = connectors.Here.ComesWith(nil) // the folder llama-cpp
 	bin, dir := t.TempDir(), t.TempDir()
 	if inContainer {
 		t.Setenv("HOME", home) // the images lie there
 	} else {
-		engine = &PodmanRuntime{}
+		engine = inPodman()
 		write(t, filepath.Join(bin, "podman"), `#!/bin/bash
 cd '`+dir+`'
 case "$1" in
@@ -778,10 +784,10 @@ func TestTheSmallVoiceOfACluster(t *testing.T) {
 	defer ear.Close()
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
 	t.Setenv("CHEPHERD_VOICE_SMALL_URL", ear.URL)
-	if o, ok := option(t, r, "small", register.OnKubernetes); !ok || o.Missing != "" {
+	if o, ok := option(t, r, "small", register.InCluster); !ok || o.Missing != "" {
 		t.Fatalf("it is there, and the page says %q", o.Missing)
 	}
-	small := VoicePick{"small", register.OnKubernetes}
+	small := VoicePick{"small", register.InCluster}
 	if err := r.ChooseVoice(VoiceChoice{Listen: small, Speak: small}); err != nil {
 		t.Fatal(err)
 	}

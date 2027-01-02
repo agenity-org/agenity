@@ -1,7 +1,7 @@
 # 0095: Connectors is one line for each job
 
 - Status: accepted, 2 January 2027. It takes the place of point 7 of [0082](0082-the-whole-way-of-a-ticket.md) (the table of the page Places) and of the order of the page Connectors in
-  [0077](0077-every-service-is-a-connector.md); what a connector is stays as it was. A job that is `fixed` in point 2 becomes a choice, one after the other: [0096](0096-what-agenity-brings-along-is-a-connector-too.md)
+  [0077](0077-every-service-is-a-connector.md); what a connector is stays as it was. A job that is `fixed` in point 2 becomes a choice, one after the other: [0096](0096-what-agenity-brings-along-is-a-connector-too.md), [0101](0101-who-looks-for-what-is-not-safe-is-a-connector.md)
 - Patterns: one reason for one page; progressive disclosure (a line, the job beside it, one service beside it); dependency inversion (which jobs there are, and who does those that are built
   in, says the daemon); a view that is put together at the page from several answers, where one that is missing harms only its own line (graceful degradation); addresses that are moved and
   never broken
@@ -16,7 +16,7 @@ the code, stood on neither, so nobody knew that it is there.
 
 ## The decision
 
-**1. Connectors is a list of jobs,** seventeen of them, in the order in which one meets them. Each takes one row: its sign, its name, who does it now with the number of accounts, and one control at the
+**1. Connectors is a list of jobs,** seventeen of them (eighteen since [0099](0099-who-reads-pdf-files-and-scans-is-a-choice.md)), in the order in which one meets them. Each takes one row: its sign, its name, who does it now with the number of accounts, and one control at the
 right. All of it stands on one screen. Places is no page any more.
 
 **2. The daemon says which jobs there are** (`jobs` in `GET /api/v1/connectors`): the kinds that a connector can have, what Agenity does itself, and who does that. A job is `fixed` when nothing can take its place

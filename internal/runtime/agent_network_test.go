@@ -52,7 +52,7 @@ func enginesDoing(t *testing.T, programs map[string]string) {
 func TestThePodmanThatStopsAnAgentDoesNotGetCtrlC(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	enginesDoing(t, map[string]string{"podman": `! kill -0 -$$ 2> /dev/null || echo "$1 in a group of its own" >> ` + calls})
-	if err := (&PodmanRuntime{}).StopContainer("ann"); err != nil {
+	if err := inPodman().StopContainer("ann"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(calls); string(got) != "stop in a group of its own\nrm in a group of its own\n" {
@@ -64,10 +64,10 @@ func TestThePodmanThatStopsAnAgentDoesNotGetCtrlC(t *testing.T) {
 // scripts/start.sh starts the daemon.
 func inTheContainer(t *testing.T) {
 	t.Helper()
-	was := hostPodmanSocketPath
-	hostPodmanSocketPath = filepath.Join(t.TempDir(), "podman.sock")
-	t.Cleanup(func() { hostPodmanSocketPath = was })
-	if err := os.WriteFile(hostPodmanSocketPath, nil, 0o600); err != nil {
+	was := *podmanSocket
+	*podmanSocket = filepath.Join(t.TempDir(), "podman.sock")
+	t.Cleanup(func() { *podmanSocket = was })
+	if err := os.WriteFile(*podmanSocket, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -113,18 +113,18 @@ func TestTheNetworkOfAnAgentAndItsWayToTheTools(t *testing.T) {
 		socket          bool
 		program, listen string
 	}{
-		{name: "podman", engine: &PodmanRuntime{}, wantURL: "ws://127.0.0.1:9095/mcp/ws", socket: true, program: exe},
-		{name: "docker", engine: &DockerRuntime{}, wantURL: "ws://127.0.0.1:9095/mcp/ws", socket: true, program: exe},
-		{name: "podman, the daemon in its container", engine: &PodmanRuntime{}, beside: true, listen: "0.0.0.0:9095",
+		{name: "podman", engine: inPodman(), wantURL: "ws://127.0.0.1:9095/mcp/ws", socket: true, program: exe},
+		{name: "docker", engine: inDocker(), wantURL: "ws://127.0.0.1:9095/mcp/ws", socket: true, program: exe},
+		{name: "podman, the daemon in its container", engine: inPodman(), beside: true, listen: "0.0.0.0:9095",
 			wantNetwork: "container:chepherd", wantURL: "ws://127.0.0.1:9095/mcp/ws", program: image},
-		{name: "podman on a Mac", engine: &PodmanRuntime{}, system: "darwin", wantURL: "ws://host.containers.internal:9095/mcp/ws", program: image},
-		{name: "docker on a Mac", engine: &DockerRuntime{}, system: "darwin", wantURL: "ws://host.docker.internal:9095/mcp/ws", program: image},
-		{name: "Docker Desktop on Linux", engine: &DockerRuntime{}, docker: "Docker Desktop", wantURL: "ws://host.docker.internal:9095/mcp/ws", program: exe},
+		{name: "podman on a Mac", engine: inPodman(), system: "darwin", wantURL: "ws://host.containers.internal:9095/mcp/ws", program: image},
+		{name: "docker on a Mac", engine: inDocker(), system: "darwin", wantURL: "ws://host.docker.internal:9095/mcp/ws", program: image},
+		{name: "Docker Desktop on Linux", engine: inDocker(), docker: "Docker Desktop", wantURL: "ws://host.docker.internal:9095/mcp/ws", program: exe},
 		{name: "no containers", engine: &BareExecRuntime{}, wantURL: "ws://127.0.0.1:9095/mcp/ws", program: exe},
-		{name: "another network", engine: &PodmanRuntime{}, network: "host", wantNetwork: "host", wantURL: "ws://127.0.0.1:9095/mcp/ws", socket: true, program: exe},
-		{name: "another network, the daemon in its container", engine: &PodmanRuntime{}, beside: true, network: "a-net",
+		{name: "another network", engine: inPodman(), network: "host", wantNetwork: "host", wantURL: "ws://127.0.0.1:9095/mcp/ws", socket: true, program: exe},
+		{name: "another network, the daemon in its container", engine: inPodman(), beside: true, network: "a-net",
 			wantNetwork: "a-net", wantURL: "ws://127.0.0.1:9095/mcp/ws", program: image},
-		{name: "another way", engine: &DockerRuntime{}, url: "ws://192.0.2.7:9090/mcp/ws", wantURL: "ws://192.0.2.7:9090/mcp/ws", program: exe},
+		{name: "another way", engine: inDocker(), url: "ws://192.0.2.7:9090/mcp/ws", wantURL: "ws://192.0.2.7:9090/mcp/ws", program: exe},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.docker == "" {
@@ -221,7 +221,7 @@ func TestWithoutASocketAnAgentDoesNotStartWithoutTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.containerRuntime = &PodmanRuntime{}
+	r.containerRuntime = inPodman()
 	inTheTerminal := r.ShareTools(func(string) error { return errors.New("operation not supported") })
 	_, _, err = r.Spawn(SpawnSpec{Name: "ann", AgentSlug: "claude-code", Cwd: t.TempDir()})
 	for _, want := range []string{"agents in containers cannot reach Agenity's tools", filepath.Join(r.stateDir, "tools"), "operation not supported", "start Agenity with --state-dir"} {
@@ -240,7 +240,7 @@ func TestWithoutASocketAnAgentDoesNotStartWithoutTools(t *testing.T) {
 
 func TestWithoutRootDockerSaysWhatToDo(t *testing.T) {
 	engines(t, "", "[name=seccomp,profile=builtin name=userns]")
-	r := &Runtime{containerRuntime: &DockerRuntime{}}
+	r := &Runtime{containerRuntime: inDocker()}
 	if err := r.canStart(); err == nil || !strings.Contains(err.Error(), "use podman, or a docker without userns-remap") {
 		t.Errorf("with other numbers in the containers it says %v", err)
 	}
@@ -248,7 +248,7 @@ func TestWithoutRootDockerSaysWhatToDo(t *testing.T) {
 	if err := r.canStart(); err == nil || !strings.Contains(err.Error(), "use podman, or the docker service of the system") {
 		t.Errorf("it says %v", err)
 	}
-	if r.containerRuntime = (&PodmanRuntime{}); r.canStart() != nil {
+	if r.containerRuntime = inPodman(); r.canStart() != nil {
 		t.Errorf("podman: %v", r.canStart())
 	}
 }
@@ -257,7 +257,7 @@ func TestWithoutRootDockerSaysWhatToDo(t *testing.T) {
 // neither the files nor the socket of this one.
 func TestDockerOfAnotherMachineSaysWhatToDo(t *testing.T) {
 	enginesDoing(t, map[string]string{"docker": `case "$*" in *KernelVersion*) echo '6.1.0-of-the-other []';; *) echo Alpine Linux;; esac`})
-	r := &Runtime{containerRuntime: &DockerRuntime{}}
+	r := &Runtime{containerRuntime: inDocker()}
 	if err := r.canStart(); err == nil || !strings.Contains(err.Error(), "(Linux 6.1.0-of-the-other, here it is ") || !strings.Contains(err.Error(), "use a docker or podman that runs on this machine itself") {
 		t.Errorf("it says %v", err)
 	}
@@ -274,7 +274,7 @@ func TestAsRootTheProgramMustBeOpenToOthers(t *testing.T) {
 	engines(t, "yes", "yes")
 	othersMayRun(t, false)
 	t.Cleanup(func() { othersMayRun(t, true) })
-	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &PodmanRuntime{}}
+	r := &Runtime{stateDir: t.TempDir(), containerRuntime: inPodman()}
 	asPerson(t, 0, 0)
 	exe, _ := os.Executable()
 	if err := r.canStart(); err == nil || !strings.Contains(err.Error(), "with `chmod 755 "+exe+"`") {
@@ -291,7 +291,7 @@ func TestAsRootTheProgramMustBeOpenToOthers(t *testing.T) {
 func TestAsRootNothingOfAnAgentLiesInTheHomeOfRoot(t *testing.T) {
 	engines(t, "yes", "yes")
 	othersMayRun(t, true)
-	r := &Runtime{stateDir: "/root/.local/state/agenity", containerRuntime: &PodmanRuntime{}}
+	r := &Runtime{stateDir: "/root/.local/state/agenity", containerRuntime: inPodman()}
 	asPerson(t, 0, 0)
 	if err := r.canStart(); err == nil || !strings.Contains(err.Error(), "cannot reach /root/.local/state/agenity: start Agenity as another user, or keep") {
 		t.Errorf("it says %v", err)
@@ -317,12 +317,12 @@ func TestAsRootAnAgentSeesNoFolderOfRoot(t *testing.T) {
 		beside, says bool
 		system       string // "" is linux
 	}{
-		{name: "on a Mac", folder: "/root/project", engine: &PodmanRuntime{}, system: "darwin"},
-		{name: "a project of root", folder: "/root/project", engine: &PodmanRuntime{}, says: true},
-		{name: "the home of root", folder: "/root", engine: &PodmanRuntime{}, says: true},
-		{name: "another folder", folder: "/rooted", engine: &PodmanRuntime{}},
-		{name: "a person", folder: "/root/project", engine: &PodmanRuntime{}, uid: 1001},
-		{name: "beside the agents", folder: "/root/project", engine: &PodmanRuntime{}, beside: true},
+		{name: "on a Mac", folder: "/root/project", engine: inPodman(), system: "darwin"},
+		{name: "a project of root", folder: "/root/project", engine: inPodman(), says: true},
+		{name: "the home of root", folder: "/root", engine: inPodman(), says: true},
+		{name: "another folder", folder: "/rooted", engine: inPodman()},
+		{name: "a person", folder: "/root/project", engine: inPodman(), uid: 1001},
+		{name: "beside the agents", folder: "/root/project", engine: inPodman(), beside: true},
 		{name: "without containers", folder: "/root/project", engine: &BareExecRuntime{}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -362,7 +362,7 @@ func TestWithoutTheAgentImageDockerSaysHowToBuildIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.containerRuntime = &DockerRuntime{}
+	r.containerRuntime = inDocker()
 	engines(t, "yes", "yes")
 	if err := r.canStart(); err != nil {
 		t.Errorf("with the image: %v", err)
@@ -407,7 +407,7 @@ func TestTheCheckOfTheTools(t *testing.T) {
 // The path of a state folder may be longer than that of a socket may be.
 func TestTheSocketMayLieInALongFolder(t *testing.T) {
 	engines(t, "yes", "yes")
-	r := &Runtime{stateDir: filepath.Join(t.TempDir(), strings.Repeat("a-long-name/", 12)), containerRuntime: &PodmanRuntime{}}
+	r := &Runtime{stateDir: filepath.Join(t.TempDir(), strings.Repeat("a-long-name/", 12)), containerRuntime: inPodman()}
 	if err := r.ShareTools(func(addr string) error {
 		ln, err := net.Listen("unix", strings.TrimPrefix(addr, "unix://"))
 		if err == nil {
@@ -427,7 +427,7 @@ func TestTheSocketMayLieInALongFolder(t *testing.T) {
 func TestPodmanIsTakenOnlyWithAnImageOfItsOwn(t *testing.T) {
 	for _, c := range []struct{ podman, docker, want string }{{"yes", "yes", "podman"}, {"", "yes", "docker"}} {
 		engines(t, c.podman, c.docker)
-		if got := DetectRuntime().Name(); got != c.want {
+		if got := DetectRuntime("").Name(); got != c.want {
 			t.Errorf("podman has the image: %q, docker: %q: took %s, want %s", c.podman, c.docker, got, c.want)
 		}
 	}
@@ -443,7 +443,7 @@ func TestAnAgentRunsTheProgramOfTheImageAndHasAName(t *testing.T) {
 	t.Cleanup(func() { programInContainer = was })
 	asPerson(t, 1001, 100)
 	t.Setenv("HOME", t.TempDir())
-	for _, engine := range []ContainerRuntime{&PodmanRuntime{}, &DockerRuntime{}} {
+	for _, engine := range []ContainerRuntime{inPodman(), inDocker()} {
 		ran := filepath.Join(t.TempDir(), "ran")
 		does := `case "$1" in run) echo "$(echo "$@" | tr '\n' ' ')" >> '` + ran + `'; exec sleep 3;; info) uname -r;; esac` // a briefing has lines
 		enginesDoing(t, map[string]string{"podman": does, "docker": does, "claude": "exit 1"})
@@ -487,7 +487,7 @@ func TestAnAgentRunsTheProgramOfTheImageAndHasAName(t *testing.T) {
 		}
 	}
 
-	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &DockerRuntime{}}
+	r := &Runtime{stateDir: t.TempDir(), containerRuntime: inDocker()}
 	for name, who := range map[string]func(t *testing.T){
 		"the number of the image's user": func(t *testing.T) { asPerson(t, 1000, 1000) },
 		"root, which an agent is not":    func(t *testing.T) { asPerson(t, 0, 0) },

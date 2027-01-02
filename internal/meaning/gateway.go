@@ -1,3 +1,4 @@
+// Package meaning asks a model that somebody else runs what a text means (docs/adr/0061).
 package meaning
 
 import (
@@ -10,7 +11,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -19,8 +19,9 @@ import (
 // Gateway is a model that somebody else runs, behind an address that takes an OpenAI-compatible POST …/embeddings, as the model
 // gateway of a platform does. An installation there has no model of its own.
 type Gateway struct {
-	at, model, token string
-	client           *http.Client
+	at, model string
+	key       func() (string, error)
+	client    *http.Client
 
 	mu sync.Mutex
 	is string // which one answers. Behind the same name there can be another one tomorrow
@@ -32,23 +33,20 @@ const (
 	mostAnswer   = 16 << 20 // bytes of an answer
 )
 
-// NewGateway does not ask it yet: it can come later than Agenity. The address ends before /embeddings. The file has the token, and
-// is read again for each request, because a token there lives an hour.
-func NewGateway(address, model, tokenFile string) (*Gateway, error) {
+// NewGateway does not ask it yet: it can come later than Agenity. The address ends before /embeddings. The key is asked again for each
+// request, because one there can live an hour. The client is one that follows nobody to another address: the key is for this one alone.
+func NewGateway(address, model string, key func() (string, error), client *http.Client) (*Gateway, error) {
 	at, err := url.Parse(address)
 	if err != nil || at.Scheme != "http" && at.Scheme != "https" || at.Host == "" || at.RawQuery != "" || at.Fragment != "" {
 		return nil, errors.New("the address of the model for the meaning is not one: it is https://host/v1")
 	}
 	if at.User != nil { // it would stand in what others can read
-		return nil, errors.New("the address of the model for the meaning has a password in it: give the file that has the token")
+		return nil, errors.New("the address of the model for the meaning has a password in it: that has a place of its own")
 	}
 	if model == "" {
 		return nil, errors.New("the model for the meaning has no name")
 	}
-	return &Gateway{at: strings.TrimSuffix(address, "/") + "/embeddings", model: model, token: tokenFile, client: &http.Client{
-		Timeout:       gatewayWaits,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, // the token is for this address alone
-	}}, nil
+	return &Gateway{at: strings.TrimSuffix(address, "/") + "/embeddings", model: model, key: key, client: client}, nil
 }
 
 // Name is the model that answers behind the address. It is asked for one word when nobody knows yet.
@@ -90,6 +88,8 @@ func (g *Gateway) Of(ctx context.Context, texts []string) (all [][]float32, err 
 }
 
 func (g *Gateway) ask(ctx context.Context, texts []string) (all [][]float32, is string, err error) {
+	ctx, end := context.WithTimeout(ctx, gatewayWaits)
+	defer end()
 	said, err := json.Marshal(map[string]any{"model": g.model, "input": texts})
 	if err != nil {
 		return nil, "", err
@@ -99,12 +99,12 @@ func (g *Gateway) ask(ctx context.Context, texts []string) (all [][]float32, is 
 		return nil, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if g.token != "" {
-		b, err := os.ReadFile(g.token)
-		if err != nil {
-			return nil, "", fmt.Errorf("the token for the model for the meaning: %w", err)
-		}
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(b)))
+	key, err := g.key()
+	if err != nil {
+		return nil, "", fmt.Errorf("the key for the model for the meaning: %w", err)
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
 	}
 	res, err := g.client.Do(req)
 	if err != nil {

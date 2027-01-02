@@ -1,6 +1,6 @@
 <!--
   Stores: the two databases that can help the Library beside its own (docs/adr/0061), and how it stands with each: connected, being filled, silent, or
-  not connected, and then what one can do. A page Connections can place it as it is.
+  not connected. Each leads to its job at Connectors, where one chooses who does it.
 
     team
 -->
@@ -8,6 +8,7 @@
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import { store, STORES } from '../../lib/elsewhere.js';
+  import { to } from '../../lib/here.svelte.js';
   import { about, when } from '../../lib/library.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
@@ -24,7 +25,7 @@
   }
   $effect(() => { team; all = null; read(); });
   $effect(() => onBack(read));
-  const moves = $derived(!!all?.some((s) => s.state !== 'connected' && !s.why));
+  const moves = $derived(!!all?.some((s) => !['connected', 'off'].includes(s.state) && !s.why));
   $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, moves ? 5000 : 60_000); return () => clearInterval(again); });
 
   const words = $derived({ say, when: (at) => when(at, now, lang) });
@@ -37,7 +38,7 @@
     <Rows label={t.title}>
       {#each STORES as what (what)}
         {@const s = all.find((s) => s.for === what)}
-        <Row title={s?.name || t.name[what]} more={t.does[what]}><p class="state" class:needs={!!s && s.state !== 'connected'}>{store(s, what, words)}</p></Row>
+        <Row title={s?.name || t.name[what]} more={t.does[what]} href={to('connectors', 'job', what)}><p class="state" class:needs={!!s && !['connected', 'off'].includes(s.state)}>{store(s, what, words)}</p></Row>
       {/each}
     </Rows>
   </section>

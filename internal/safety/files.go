@@ -173,7 +173,7 @@ func isCode(name string) bool {
 	return slices.Contains(codeOf, path.Ext(name)) && !notOurs.MatchString(name) && !aTest.MatchString(name)
 }
 
-// lockOf is the kind of a lock file and the name under which osv-scanner knows it, "" for another file. In a requirements file only a version
+// lockOf is the kind of a lock file and the name under which everybody knows it, "" for another file. In a requirements file only a version
 // that is pinned says what is there, see pinned.
 func lockOf(name string) (kind, called string) {
 	base := path.Base(name)

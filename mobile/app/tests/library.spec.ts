@@ -191,10 +191,12 @@ test('where it comes from: the sources, the pages that are pictures, the folders
 
   is.sources.connections = [account({ state: 'signed_out', places: [folder({ state: 'many', goes: 30, of: 41 })] })];
   is.stores = [];
+  agenity.state.memory!.library.scans!.nobody = 'it is switched off';
   await page.reload();
+  await expect(page.getByText(library.scans.nobody('it is switched off')).filter({ visible: true })).toBeVisible();
   await expect(connection).toContainText('wants you to sign in again.');
   await expect(connection).toContainText('30 of 41 documents are not there any more.');
-  await expect(front(page, 'store').filter({ hasText: 'Neo4j' })).toContainText('Not connected.');
+  await expect(front(page, 'store').filter({ hasText: 'Copy of the relations' })).toContainText('Nobody does it here.');
   is.sources.connections = [];
   await page.reload();
   await expect(page.getByText('No place of documents is connected').filter({ visible: true })).toBeVisible();

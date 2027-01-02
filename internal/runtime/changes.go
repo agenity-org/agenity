@@ -236,12 +236,11 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 	}
 	if contained {
 		seconds := strconv.FormatFloat(length.Seconds(), 'f', -1, 64)
-		command := podmanArgs()
-		if r.containerRuntime.Name() == "docker" {
-			command = []string{"docker"}
+		there, err := r.enter(cmp.Or(info.container, info.Name), "-i")
+		if err != nil {
+			return err
 		}
-		run = slices.Concat(command, []string{"exec", "-i", containerNamePrefix(r.instanceUUID) + cmp.Or(info.container, info.Name),
-			"timeout", "-k", "2", seconds}, run)
+		run = append(append(there, "timeout", "-k", "2", seconds), run...)
 	}
 	cmd := exec.CommandContext(ctx, run[0], run[1:]...)
 	words := &firstBytes{most: 2000}

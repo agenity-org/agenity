@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -19,7 +21,7 @@ import (
 var errUnset = errors.New("a field is not filled in yet")
 
 // byAdapter are the kinds for which an adapter can speak. The others are called by a program that is not Agenity itself.
-var byAdapter = []string{Voice, Place, Agents, Documents, Events, Code, Map}
+var byAdapter = []string{Voice, Place, Agents, Documents, Events, Code, Map, Scans, PDF, Keys, Meaning, MeaningModel, Relations, Safety}
 
 // adapterHost ends the address of an adapter. No name ends like this on any network (RFC 2606), so a call that does not
 // go through the adapter goes nowhere.
@@ -136,6 +138,11 @@ func (c *Connector) entry(g Gift, values map[string]string) (e register.Entries,
 			return e, err
 		}
 		e.Voices = append(e.Voices, v)
+	case g.Place != nil && g.Form == FormImage && !places.IsCluster(c.ID):
+		// It starts containers on the computer of Agenity. That is one place whichever engine does it, and the register has it already.
+		if !reflect.DeepEqual(*g.Place, PlaceGift{}) || at != "" {
+			return e, fmt.Errorf("the form %s is for what starts agents on the computer of Agenity, and has no more fields", FormImage)
+		}
 	case g.Place != nil:
 		p := g.Place
 		for _, one := range p.For {
@@ -197,6 +204,20 @@ func (c *Connector) voice(g Gift, at string, values map[string]string) (register
 		}
 		p.Address = cmp.Or(p.Address, AdapterAddress(c.ID, place))
 		p.On = place.ID
+	}
+	if !is.called() && at != "" || is.Runs != nil && (is.Beside != nil || is.Page != nil) || is.Beside != nil && is.Page != nil {
+		return v, errors.New("want one of these: an address, runs, beside or page")
+	}
+	switch {
+	case is.Beside != nil:
+		p = register.VoicePlace{Place: register.Here, About: cmp.Or(is.Hears, "Its program runs where Agenity runs."), Program: is.Beside}
+		cluster := p
+		cluster.Place = register.InCluster
+		v.At = []register.VoicePlace{p, cluster}
+		return v, nil
+	case is.Page != nil:
+		v.At = []register.VoicePlace{{Place: register.OnDevice, About: cmp.Or(is.Hears, "What you say stays in this browser."), By: c.ID, From: is.Page.From, Files: is.Page.Files}}
+		return v, nil
 	}
 	if a := c.ask(p.Account); a.With == WithBrowser {
 		p.Connect, p.Scope = a.Address, a.Scope

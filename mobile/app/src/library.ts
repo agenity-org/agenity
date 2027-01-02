@@ -9,7 +9,7 @@ import { ask, useApp } from './store';
 export type Thing = { id: string; title: string; kind: string; url?: string; when?: string; there: boolean };
 export type From = { source: string; count: Record<string, number>; read?: string; said?: string };
 /** Pages that are pictures, and how far they are read (docs/adr/0044). */
-export type Scans = { pages: number; waiting: number; here?: boolean; size?: number; tight?: boolean; fetches?: boolean; came?: number; said?: string };
+export type Scans = { pages: number; waiting: number; by?: string; nobody?: string; here?: boolean; size?: number; tight?: boolean; fetches?: boolean; came?: number; said?: string };
 export type Lesson = { id: string; title: string; text: string; by?: string; when: string; ticket?: number; rests_on?: string[]; given?: number; helped?: number; strange?: boolean; moved?: string[]; doubt?: { why?: string }[]; state: string };
 export type Library = { repo: string; starts?: boolean; sources: From[]; newest: Thing[]; scans?: Scans; lessons?: Lesson[] };
 /** The files that one reads, by their names. */

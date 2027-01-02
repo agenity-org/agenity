@@ -16,10 +16,10 @@ var errScan, errEmpty = errors.New("scan"), errors.New("empty")
 
 // paged reads a PDF. What a person does not see on the pages is not read. A page that is a picture is read later, for that
 // takes long: then it is among those that were read from their pictures.
-func paged(content []byte, scans scanned) (reading, error) {
+func paged(read reads, content []byte, scans scanned) (reading, error) {
 	r := reading{left: left{}}
 	var pages []pdf.Page
-	named, count, err := pdf.Read(context.Background(), content, func(p pdf.Page) {
+	named, count, err := read(context.Background(), content, func(p pdf.Page) {
 		laid, strange := 0, 0
 		for _, w := range p.Words {
 			if w.Laid {

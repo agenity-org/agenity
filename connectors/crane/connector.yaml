@@ -1,0 +1,53 @@
+version: agenity.org/v1
+kind: connector
+id: crane
+name: crane
+about: Pushes an image into a registry, for a step that a person has accepted. It runs in the box of that step alone.
+page: https://github.com/google/go-containerregistry
+picture: sign.svg
+gives:
+  - kind: release
+    program: # it is fetched when a step needs it, and known by its sum
+      version: 0.22.1
+      from: https://github.com/google/go-containerregistry/releases/download/v0.22.1/
+      packed: crane
+      files:
+        linux/amd64: {name: go-containerregistry_Linux_x86_64.tar.gz, sha256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0}
+        linux/arm64: {name: go-containerregistry_Linux_arm64.tar.gz, sha256: 898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110}
+    steps:
+      - title: Push an image into a registry
+        key: 'An account that can only push this image. {registry_key}'
+        step:
+          name: push-image
+          does: 'Pushes the image of the project as {REGISTRY}/{IMAGE}.'
+          program:
+            text: |
+              # Pushes the image that the project has built, under the version, and never over one that is there.
+              set -euo pipefail
+
+              DOCKER_CONFIG=$(mktemp -d /dev/shm/login-XXXXXXXX) # in memory: crane writes the password there
+              export DOCKER_CONFIG
+              printf '%s' "$REGISTRY_PASSWORD" | crane auth login "$REGISTRY" --username "$REGISTRY_USER" --password-stdin
+
+              to="$REGISTRY/$IMAGE:$APP_VERSION"
+              if crane digest "$to" >/dev/null 2>&1; then
+                echo "$to is there already. Nothing was changed."
+                exit 1
+              fi
+              crane push "$WORK/$IMAGE_FILE" "$to"
+              echo "$to has the digest $(crane digest "$to")"
+          values:
+            - {name: APP_VERSION, about: The version, kind: version}
+            - {name: APP_COMMIT, about: The newest commit of the main branch whose checks are green, kind: commit}
+          settings:
+            - {name: REGISTRY, about: The registry, text: '{registry}'}
+            - {name: IMAGE, about: The name of the image there, text: '{image}'}
+            - {name: REGISTRY_USER, about: The account of the password}
+            - {name: IMAGE_FILE, about: The file with the image that the command makes, text: dist/image.tar}
+          keys:
+            - {name: REGISTRY_PASSWORD, about: Pushes this image}
+          hosts: ['{REGISTRY}']
+          work: {make: image, files: [dist/image.tar]}
+          place: '{REGISTRY}/{IMAGE}'
+          minutes: 15
+          back: Nothing runs it yet. Whoever has pulled it keeps it, so push the next version.

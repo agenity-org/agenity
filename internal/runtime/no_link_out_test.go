@@ -37,7 +37,7 @@ func withContainers(t *testing.T) *Runtime {
 		t.Fatal(err)
 	}
 	t.Cleanup(r.Close)
-	r.containerRuntime = &PodmanRuntime{}
+	r.containerRuntime = inPodman()
 	r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}
 	return r
 }
@@ -403,7 +403,7 @@ func TestARepositoryIsClonedWhereNoAgentComes(t *testing.T) {
 // The place where the agents' own files lie is made before the start, and the
 // agent was there before.
 func TestNoFolderIsMadeThroughALinkInAnAgentsHome(t *testing.T) {
-	for _, engine := range []ContainerRuntime{&PodmanRuntime{}, &DockerRuntime{}} {
+	for _, engine := range []ContainerRuntime{inPodman(), inDocker()} {
 		t.Run(engine.Name(), func(t *testing.T) {
 			state, outside := t.TempDir(), t.TempDir()
 			link(t, outside, filepath.Join(state, "agents/a/home/.claude"))

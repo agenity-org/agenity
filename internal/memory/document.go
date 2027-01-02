@@ -48,19 +48,33 @@ func Fetched(file string, size int64) (most int64, why string) {
 	return most, why
 }
 
-// Bring takes documents, each in place of what was there of it.
+// Fetched is the same for a document of a project. With Nobody it is worth nothing now, and can be later.
+func (k *Keeper) Fetched(project, file string, size int64) (most int64, why string) {
+	if most, why = Fetched(file, size); why == "" && isPDF(file) {
+		if _, err := k.pdfs(project).now(); err != nil {
+			why = Nobody
+		}
+	}
+	return most, why
+}
+
+// Bring takes documents, each in place of what was there of it. ErrNobody says that one of them is known only by its name for now.
 func (k *Keeper) Bring(ctx context.Context, project string, documents ...Elsewhere) error {
 	p, _, _ := k.of(project).now()
 	p.Address = cmp.Or(p.Address, project)
 	var sources []persistence.MemorySource
+	var waits error
 	for _, d := range documents {
-		s, err := documentSource(ctx, p, d)
+		s, err := documentSource(ctx, k.pdfs(project), p, d)
 		if err != nil {
 			return err
 		}
+		if s.Kind == Unread+Nobody {
+			waits = ErrNobody
+		}
 		sources = append(sources, s)
 	}
-	return k.o.Store.Put(ctx, project, sources)
+	return cmp.Or(k.o.Store.Put(ctx, project, sources), waits)
 }
 
 // TakeAway takes documents away, with all that was read of them.
@@ -72,7 +86,7 @@ func (k *Keeper) TakeAway(ctx context.Context, project string, names ...string) 
 	return k.o.Store.Remove(ctx, project, addresses)
 }
 
-func documentSource(ctx context.Context, p Project, d Elsewhere) (s persistence.MemorySource, err error) {
+func documentSource(ctx context.Context, by PDFs, p Project, d Elsewhere) (s persistence.MemorySource, err error) {
 	readers := slices.Clone(d.Readers)
 	slices.Sort(readers)
 	who := strings.Join(slices.Compact(readers), " ") // "" is a set in which nobody is
@@ -80,7 +94,7 @@ func documentSource(ctx context.Context, p Project, d Elsewhere) (s persistence.
 	var r reading
 	var text string
 	if d.Why == "" {
-		if r, text, err = read(ctx, name, d.Content, nil); err != nil { // its pages that are pictures are counted and not read
+		if r, text, err = read(ctx, by, name, d.Content, nil); err != nil { // its pages that are pictures are counted and not read
 			why, is := whyNot(err)
 			if !is {
 				return s, err
@@ -112,7 +126,7 @@ func documentSource(ctx context.Context, p Project, d Elsewhere) (s persistence.
 // document fills in what is shown of one that somebody opens.
 func (k *Keeper) document(ctx context.Context, ids []int64, s persistence.MemorySource, o *Opened, changed []changing) error {
 	if why, unread := strings.CutPrefix(s.Kind, Unread); unread {
-		o.Unread, o.Text = why, "Agenity cannot read this file, so it knows only its name ("+why+")."
+		o.Unread, o.Text = why, k.whyUnread(s.Project, why)
 		return nil
 	}
 	content, err := k.o.Store.Reading(ctx, ids, s.ID)

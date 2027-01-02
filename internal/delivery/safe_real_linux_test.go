@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"os"
@@ -9,25 +10,33 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/agenity-org/agenity/connectors"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
+// realSearch has the tools that are part of the image. Where one of them is taken out, nothing of this runs.
 func realSearch(t *testing.T) *safety.Search {
 	t.Helper()
 	at := os.Getenv("AGENITY_TEST_SAFE")
 	if at == "" {
 		t.Skip("AGENITY_TEST_SAFE=1 fetches the programs from the network")
 	}
-	search := &safety.Search{Programs: &safety.Programs{Dir: filepath.Join(os.TempDir(), "agenity-test-safe")}, Data: &safety.Data{Dir: os.Getenv("AGENITY_TEST_SAFE_DATA")}}
+	home := &safety.Home{Programs: &safety.Programs{Dir: filepath.Join(os.TempDir(), "agenity-test-safe")}, Known: cmp.Or(os.Getenv("AGENITY_TEST_SAFE_DATA"), filepath.Join(os.TempDir(), "agenity-test-known"))}
 	if at != "1" {
-		search.Programs.From = at
+		home.Programs.From = at
 	}
-	if search.Data.Dir == "" {
-		search.Data.Dir = filepath.Join(os.TempDir(), "agenity-test-known")
+	for _, part := range safety.Parts {
+		if len(safety.Built[part].IDs()) == 0 {
+			t.Skip("nobody in the image looks for " + safety.LooksFor[part])
+		}
 	}
-	return search
+	return &safety.Search{Home: home, By: func(_, part string) (safety.Doer, error) {
+		id := safety.Built[part].IDs()[0]
+		tool, _ := safety.Built[part].Of(id)
+		return safety.Doer{ID: id, Name: id, Tool: tool}, nil
+	}}
 }
 
 // The real programs beside Agenity and in a box, where the walls are others. Only mise is a stand-in.
@@ -53,9 +62,9 @@ func TestTheRealSearchInEachPlace(t *testing.T) {
 	})
 }
 
-// Whole rounds of the three stacks with everything real: mise, the tools, the programs that look for what is not safe, and what osv.dev knows.
+// Whole rounds of the three stacks with everything real: mise, the tools, the programs that look for what is not safe, and what is known of libraries.
 // They run with AGENITY_TEST_MISE=1 and AGENITY_TEST_SAFE=1, or a folder with the programs in place of the 1. AGENITY_TEST_SAFE_DATA is a
-// folder that keeps what was fetched from osv.dev.
+// folder that keeps what was fetched of that.
 func TestEachStackWithTheRealSearch(t *testing.T) {
 	mise, search := realMise(t), realSearch(t)
 	if _, err := mise.Program(t.Context()); err != nil {

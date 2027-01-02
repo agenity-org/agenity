@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 )
 
 // The model with which the page listens itself comes from the daemon, and only for who has signed in.
@@ -46,7 +46,7 @@ at: [{place: device, from: "` + source.URL + `/", files: [{name: en.gz, sha256: 
 	if err := os.WriteFile(filepath.Join(dir, "device.yaml"), []byte(entry), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	register.Changed()
+	connectorstest.ComesWith(t, connectorstest.PageVoice) // its program is that of the connector
 	door := httptest.NewServer(h.person.Handler())
 	defer door.Close()
 	call := func(method, path, body, token string) (int, string, http.Header) {
@@ -92,7 +92,7 @@ at: [{place: device, from: "` + source.URL + `/", files: [{name: en.gz, sha256: 
 	if code, got, _ := call("PUT", "/api/v1/voice", `{"listen":{"voice":"device","place":"device"},"speak":`+browser+`}`, person); code != 200 {
 		t.Fatalf("the choice: %d %s", code, got)
 	}
-	want := `{"listen":{"voice":"device","place":"device","name":"This device","languages":["en"],"state":"ready","files":[{"sha256":"` + sum + `","bytes":7,"languages":["en"]}]},`
+	want := `{"listen":{"voice":"device","place":"device","name":"This device","languages":["en"],"state":"ready","files":[{"sha256":"` + sum + `","bytes":7,"languages":["en"]}],"by":"pond"},`
 	if _, got, _ := call("GET", "/api/v1/speech", "", person); !strings.HasPrefix(got, want) || strings.Contains(got, source.URL) {
 		t.Errorf("who listens: %s", got)
 	}

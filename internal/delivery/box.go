@@ -72,7 +72,7 @@ const (
 )
 
 // errNoEnd: what a step has left running would change the files of the next one, so then nobody knows
-// what comes out. AppArmor can forbid each signal in a container, see places.Podman.
+// what comes out. AppArmor can forbid each signal in a container.
 var errNoEnd = errors.New("what the step has started cannot be ended")
 
 // read is an ending out of the exit code and what our program said on its own way.
@@ -93,7 +93,7 @@ func readEnding(code int, said string) (e ending, err error) {
 // Walls are what this computer can keep from the program in a box.
 type Walls struct {
 	Files   bool // all but Spec.Write, Spec.Read and the programs of the system, and the memory of other processes
-	Sockets bool // those with a name in the file system, such as that of podman, and the keyring
+	Sockets bool // those with a name in the file system, such as that of an engine of containers, and the keyring
 	Ports   bool // Spec.Ports
 	Signals bool // it cannot end a process outside
 }

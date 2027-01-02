@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -97,30 +98,63 @@ func TestWhatTheFoldersSayOfSkillsFollowsFromWhatWasCounted(t *testing.T) {
 	}
 }
 
-// What runs on a computer that somebody rents is one certain image with certain models.
+// What runs on a computer that somebody rents, beside Agenity or in the page is one certain image with certain models.
 func TestTheVoicesOfTheFolders(t *testing.T) {
 	alone(t)
+	certain := regexp.MustCompile(`/resolve/[0-9a-f]{40}/`)
 	for _, v := range register.Current().Voices {
 		for _, p := range v.At {
-			if !p.AtConnector() {
-				continue
-			}
-			if p.About == "" || v.Listens == nil || v.Speaks == nil {
+			if p.About == "" || v.Listens == nil || (v.Speaks == nil) != (p.Place == register.OnDevice) {
 				t.Errorf("%s at %s does not say who gets the sound, or it has one half only", v.ID, p.Place)
 			}
-			for _, o := range []*register.ProgramOrder{p.Listens, p.Speaks} {
+			if p.Place == register.OnDevice && (!certain.MatchString(p.From) || p.By == "" || len(p.Files) == 0) {
+				t.Errorf("%s: %d files from %s for %q, which can be others tomorrow", v.ID, len(p.Files), p.From, p.By)
+			}
+			for _, o := range []*register.ProgramOrder{p.Listens, p.Speaks, p.Program} {
 				if o == nil {
 					continue
 				}
 				if !regexp.MustCompile(`@sha256:[0-9a-f]{64}$`).MatchString(o.Image) {
 					t.Errorf("%s: %s can be another image tomorrow", v.ID, o.Image)
 				}
-				for _, a := range o.Args {
-					if strings.HasPrefix(a, "https://") && !regexp.MustCompile(`/resolve/[0-9a-f]{40}/`).MatchString(a) {
-						t.Errorf("%s: %s can be another model tomorrow", v.ID, a)
+				for _, u := range regexp.MustCompile(`https://\S+`).FindAllString(strings.Join(o.Args, " ")+" "+o.Settings.Text, -1) {
+					if !certain.MatchString(u) {
+						t.Errorf("%s: %s can be another model tomorrow", v.ID, u)
 					}
 				}
 			}
+		}
+	}
+}
+
+// Anybody's program for a voice can run beside Agenity: nothing in the program knows it. One in the page has the rights of the
+// page, so that is for what comes with Agenity.
+func TestAVoiceProgramOfAPerson(t *testing.T) {
+	alone(t)
+	const near = `{kind: voice, id: hills-near, name: Near, listens: {model: ear}, speaks: {model: mouth, voices: [anna]}, hears: Nobody else hears you., %s}`
+	beside := `beside: {image: "registry.example.com/reed:1", args: [--port, "{port}"], key_env: KEY, memory_mib: 1, cores: 1}`
+	s, _ := added(t, hills(fmt.Sprintf(near, beside), ""), nil)
+	at := map[string]register.VoicePlace{}
+	plugged, _ := s.Entries()
+	for _, v := range plugged.Voices {
+		for _, p := range v.At {
+			at[v.ID+" "+p.Place] = p
+		}
+	}
+	for _, place := range []string{register.Here, register.InCluster} {
+		if p := at["hills-near "+place]; p.Program == nil || p.Program.Image != "registry.example.com/reed:1" || p.About != "Nobody else hears you." || p.Account != "" {
+			t.Errorf("%s: %+v", place, p)
+		}
+	}
+	page := `page: {from: "https://models.example.com/", files: [{name: a, sha256: ` + strings.Repeat("0", 64) + `, bytes: 1, languages: [en]}]}`
+	both := fmt.Sprintf(near, page+", "+beside)
+	for gift, want := range map[string]string{
+		strings.NewReplacer("listens: {model: ear}", "listens: {languages: [en]}", "speaks: {model: mouth, voices: [anna]}, ", "").Replace(fmt.Sprintf(near, page)): "page is for the voices that come with Agenity",
+		both: "one of these",
+		fmt.Sprintf(near, `address: "https://voice.example.com/v1", `+beside): "one of these",
+	} {
+		if _, err := s.Read(hills(gift, ""), nil, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", gift, err)
 		}
 	}
 }

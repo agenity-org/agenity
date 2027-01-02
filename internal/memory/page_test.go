@@ -33,6 +33,8 @@ func TestTheLibraryOfThePage(t *testing.T) {
 	defer store.Close()
 	r := newRepo(t)
 	k := keeper(store, map[string]*repo{bakery: r})
+	readsPDF(t)
+	k.o.Scans = (&eyes{}).files(1)
 
 	lane, err := os.ReadFile("testdata/pdf/exam-lease.pdf")
 	if err != nil {

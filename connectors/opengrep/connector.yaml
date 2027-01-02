@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: opengrep
+name: Opengrep
+about: Finds insecure code in Go, Python, JavaScript and TypeScript, by rules that come with Agenity. It looks here, and sends nothing away.
+page: https://github.com/opengrep/opengrep
+picture: sign.svg
+gives:
+  - kind: safety
+    looks_for: code
+    form: image

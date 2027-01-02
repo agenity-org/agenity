@@ -17,7 +17,7 @@ import (
 )
 
 // Unix sockets in a box that is no container. A browser, a database or a server for tests opens one for its own
-// programs, and it must not reach those of the computer: behind the one of podman or of a desktop stands the whole
+// programs, and it must not reach those of the computer: behind the one of an engine of containers or of a desktop stands the whole
 // account. Landlock says that only from version 9 on, and a filter of system calls sees no names. So the filter hands
 // socket, bind, listen and connect to the outer half of the box, which does them itself for a Unix socket:
 //

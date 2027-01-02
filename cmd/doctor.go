@@ -3,21 +3,22 @@ package cmd
 import (
 	"cmp"
 	"context"
+	"fmt"
+	"github.com/gorilla/websocket"
 	"net"
 	"net/http"
-	"time"
-	"github.com/gorilla/websocket"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/agenity-org/agenity/internal/apart"
+	"github.com/agenity-org/agenity/internal/places"
 	agentruntime "github.com/agenity-org/agenity/internal/runtime"
 	stylepkg "github.com/agenity-org/agenity/internal/style"
 )
@@ -34,7 +35,7 @@ var doctorCmd = &cobra.Command{
 
   - git  (for the repositories that agents work in)
   - claude (Claude Code CLI, and whether somebody is signed in to it on this machine)
-  - the agent image, with podman or docker: whether it is there and of this version,
+  - the agent image, with what starts containers here: whether it is there and of this version,
     and whether agents in containers reach Agenity's tools
 
 It also finds the service that 'agenity init' of an older version left behind.
@@ -164,12 +165,15 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 // installation lets agents run without a container.
 func checkAgentImage() (c checkResult, ok bool) {
 	build := ""
-	for _, w := range [][2]string{{"podman", "make agent-image"}, {"docker", "docker build -t chepherd-agent:latest -f Dockerfile.agent ."}} {
-		if _, err := exec.LookPath(w[0]); err != nil {
+	var names []string
+	for _, e := range places.Engines() {
+		names = append(names, e.Name)
+		program, by := e.Command()[0], e.Ways().Build
+		if _, err := exec.LookPath(program); err != nil {
 			continue
 		}
-		build = cmp.Or(build, "Build it with `"+w[1]+"` in a clone of the repository") // podman goes first, as at the start of Agenity
-		out, err := exec.Command(w[0], "image", "inspect", "--format",
+		build = cmp.Or(build, "Build it with `"+by+"` in a clone of the repository") // in the order in which Agenity asks them at its start
+		out, err := exec.Command(program, "image", "inspect", "--format",
 			`{{index .Config.Labels "org.agenity.claude-code"}}`, "chepherd-agent:latest").Output()
 		if err != nil {
 			continue
@@ -177,15 +181,15 @@ func checkAgentImage() (c checkResult, ok bool) {
 		c := checkResult{name: "agent image", ok: true, version: "Claude Code " + strings.TrimSpace(string(out))}
 		if v := strings.TrimSpace(string(out)); v == "" || v == "<no value>" {
 			c.ok, c.version = false, ""
-			c.hint = "it is from before 0.9.8: build it again with `" + w[1] + "`, or agents lose their own Claude Code settings at each start"
+			c.hint = "it is from before 0.9.8: build it again with `" + by + "`, or agents lose their own Claude Code settings at each start"
 		}
 		return c, true
 	}
-	if !apart.Only() || os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+	if !apart.Only() || places.InCluster() {
 		return c, false
 	}
 	return checkResult{name: "agent image", hint: "each agent runs in a container of its own, and without the image none starts here. " +
-		cmp.Or(build, "Docker or podman is needed: install one of them, build the image as the README says") + ", and start Agenity again"}, true
+		cmp.Or(build, "One of these is needed: "+strings.Join(names, ", ")+". Install it, build the image as the README says") + ", and start Agenity again"}, true
 }
 
 // oldService matches the service that `agenity init` wrote up to 0.9.9. It starts
@@ -267,7 +271,7 @@ func runInstallCmd(cmdStr string) error {
 
 // runDoctorMCP diagnoses MCP transport from inside an agent container.
 // Captures the data needed to root-cause #414 -32000 without operator
-// having to grep podman logs manually. Walks each layer of the
+// having to grep its logs manually. Walks each layer of the
 // connection chain + reports pass/fail with detail at each step.
 func runDoctorMCP() error {
 	fmt.Println()
@@ -296,7 +300,7 @@ func runDoctorMCP() error {
 	if err != nil {
 		fmt.Printf("  ✗ DNS resolve %s FAILED: %v\n", host, err)
 		fmt.Println()
-		fmt.Println("    HINT: host name doesn't resolve. Check that the container 'chepherd' is on the agent's podman network.")
+		fmt.Println("    HINT: host name doesn't resolve. Check that the container 'chepherd' is on the agent's network.")
 		return fmt.Errorf("DNS lookup failed")
 	}
 	fmt.Printf("  ✓ DNS %s → %v\n", host, addrs)

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/agenity-org/agenity/internal/ocr"
+	"github.com/agenity-org/agenity/internal/pinned"
 )
 
 func TestWhereTheFilesForScansComeFrom(t *testing.T) {
@@ -21,7 +21,7 @@ func TestWhereTheFilesForScansComeFrom(t *testing.T) {
 
 	state := t.TempDir()
 	t.Setenv("CHEPHERD_SCAN_FILES", "")
-	if f := scanFiles(state, nil); f.Dir != filepath.Join(state, "scan-files") || f.From == nil || f.From(ocr.Files[0]) != scanFilesAt(Version)+ocr.Files[0].Name {
+	if f := scanFiles(state, nil); f.Dir != filepath.Join(state, "scan-files") || f.From == nil || f.From(pinned.File{Name: "a-model"}) != scanFilesAt(Version)+"a-model" {
 		t.Errorf("on a computer of somebody: %+v", f)
 	}
 	// An installation has them in its image, or not at all: it fetches nothing.
@@ -42,7 +42,7 @@ func TestReadersLeaveRoomForTheAgents(t *testing.T) {
 		{1, 0, false, 1}, {2, 8 * gb, true, 1}, {4, 8 * gb, true, 2}, {64, 64 * gb, true, 2}, // at most two, and half of the processors
 		{8, 1050 << 20, true, 2}, {8, 850 << 20, true, 1}, {8, 649 << 20, true, 0}, {8, 100 << 20, true, 0}, {1, 0, true, 0}, // what the agents need comes first
 	} {
-		if got := readersAtOnce(c.processors, func() (int64, bool) { return c.free, c.known }); got != c.want {
+		if got := readersAtOnce(c.processors, 300<<20, func() (int64, bool) { return c.free, c.known }); got != c.want {
 			t.Errorf("%d processors, %d MB free (%v): %d readers", c.processors, c.free>>20, c.known, got)
 		}
 	}

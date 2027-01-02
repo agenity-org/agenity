@@ -16,7 +16,7 @@ import (
 // them with the sound, and what was said just before when the person goes on. Both go to the
 // service that listens and nowhere else, and into no log.
 
-// Whisper reads the last 224 tokens of it, and one is hardly shorter than three letters of a name.
+// A model that hears by it reads the last 224 tokens of it, and one is hardly shorter than three letters of a name.
 const (
 	mostNames  = 400 // letters
 	mostBefore = 200

@@ -18,7 +18,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// Without podman or docker an agent runs in the home of the person who runs the
+// Without an engine an agent runs in the home of the person who runs the
 // daemon. The files there are that person's own, so nothing in this file may
 // lose one of them:
 //   - claude-code has a folder of its own for its settings (claude_accounts.go) and

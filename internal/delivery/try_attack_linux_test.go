@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/pods/podstest"
+	"github.com/agenity-org/agenity/connectors/kubernetes/pods/podstest"
 )
 
 // More agents work at once than there are boxes, and each asks for as much as it may. No more run at a time than the settings say, each one

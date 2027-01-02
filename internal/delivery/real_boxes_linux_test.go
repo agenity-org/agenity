@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	boxjobs "github.com/agenity-org/agenity/connectors/podman"
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/places"
 )
@@ -211,7 +212,7 @@ run = "node walk.mjs"
 func TestAnImageThatIsNotThere(t *testing.T) {
 	needsPodman(t)
 	_, p := podman(t, "")
-	_, err := (&places.Podman{Command: p.Command, Image: "localhost/agenity-is-not-there:now", Owner: owner}).Facts(t.Context())
+	_, err := (&boxjobs.Jobs{Command: p.Command, Image: "localhost/agenity-is-not-there:now", Owner: owner}).Facts(t.Context())
 	no := (*places.Refusal)(nil)
 	if !errors.As(err, &no) || no.Code != places.NotPossible || no.Later {
 		t.Errorf("%v", err)
@@ -226,7 +227,7 @@ const holdsABox = "holds-a-box"
 func holdABox() int {
 	b, err := newBoxes()
 	if err == nil {
-		p := &places.Podman{Command: strings.Split(os.Getenv("THE_PODMAN"), " "), Image: os.Getenv("THE_IMAGE"), Owner: owner}
+		p := &boxjobs.Jobs{Command: strings.Split(os.Getenv("THE_PODMAN"), " "), Image: os.Getenv("THE_IMAGE"), Owner: owner}
 		_, err = b.open(context.Background(), Site{Boxes: p, Kind: OnComputer}, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard, func(waitsFor) {})
 	}
 	if err != nil {

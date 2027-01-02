@@ -1,6 +1,6 @@
 // HTTP/WebSocket transport for chepherd MCP — replaces the legacy Unix-socket
-// transport so the server works identically on Podman (local container DNS)
-// and Kubernetes (Service DNS), enabling multi-cluster deployments. The wire
+// transport so the server works identically on one computer (local container DNS)
+// and a cluster (Service DNS), enabling multi-cluster deployments. The wire
 // protocol is unchanged: JSON-RPC 2.0 frames, identify-handshake first.
 //
 // Endpoints:
@@ -372,7 +372,7 @@ func BridgeStdioToHTTP(url string) error {
 	// transient failure as a permanent -32000.
 	//
 	// Retry sequence: 5 attempts at 0s, 1s, 2s, 4s, 8s (total ~15s).
-	// Each attempt logs to stderr so `podman logs chepherd-agent-...`
+	// Each attempt logs to stderr so the log of the container chepherd-agent-...`
 	// shows the WS dial diagnostic trail. After 5 failures we surface
 	// the last error so claude-code's /mcp shows a real reason.
 	var c *websocket.Conn

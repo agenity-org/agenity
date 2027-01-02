@@ -87,7 +87,7 @@ func TestAMapOfAPersonIsNoPartOfAgenity(t *testing.T) {
 		t.Fatal(err)
 	}
 	for gives, why := range map[string]string{
-		"{kind: map, form: image}":                                                "image",
+		"{kind: map, form: image}": "image",
 		"{kind: map, address: \"https://hills.example.com\", leaves: [src]}":       "leaves",
 		"{kind: map, address: \"https://hills.example.com\", leaves: [\"../up\"]}": "leaves",
 	} {

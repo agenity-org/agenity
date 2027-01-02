@@ -1,0 +1,10 @@
+version: agenity.org/v1
+kind: connector
+id: podman
+name: podman
+about: Starts each agent in a container of its own on the computer of Agenity, without root.
+page: https://podman.io
+picture: sign.svg
+gives:
+  - kind: place
+    form: image

@@ -15,10 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/ocr"
 	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/pinned"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
@@ -95,7 +97,7 @@ func (s scan) guarded() scan {
 }
 
 // photo is a picture of one page.
-func photo(_ []byte, pages scanned) (reading, error) {
+func photo(pages scanned) (reading, error) {
 	s, is := pages[1]
 	switch {
 	case !is:
@@ -116,51 +118,42 @@ func photo(_ []byte, pages scanned) (reading, error) {
 	return r, nil
 }
 
-// Sees reads the picture of a page: an ocr.Reader.
-type Sees interface {
-	Read(ctx context.Context, page *image.RGBA, width, height float64) (ocr.Page, error)
-}
-
-// ScanFiles are what it takes to read a scan. They are no part of the program (internal/ocr/files.go).
+// ScanFiles are what it takes to read a scan: who does it, and the files of that tool, which are no part of the program.
 type ScanFiles struct {
-	Dir  string                // where they lie. "" is nowhere, and then no scan is read
-	From func(ocr.File) string // the address of one that is not there
-	Many func() int            // how many pages are read at the same time now, 0 when there is no room for a reader
-
-	open func(ctx context.Context, dir string, many int) ([]Sees, func(), error) // another one, for tests
-	here func(dir string) bool
+	Who  func(project string) (ocr.By, error) // who reads the scans of a project. nil is the tool that is part of the image, for all of them
+	Dir  string                               // where files lie. "" is nowhere, and then only a tool without files reads
+	From func(pinned.File) string             // the address of one that is not there
+	Many func(takes int64) int                // how many pages are read at the same time now, when each takes so many bytes: 0 is no room
 }
 
-func (f ScanFiles) are() bool {
-	if f.here != nil {
-		return f.here(f.Dir)
+func (f ScanFiles) who(project string) (ocr.By, error) {
+	if f.Who == nil {
+		return connectors.Here.Scanner("")
 	}
-	return f.Dir != "" && ocr.Here(f.Dir)
+	return f.Who(project)
 }
 
-func (f ScanFiles) many() int {
+func (f ScanFiles) are(by ocr.By) bool {
+	files := by.Tool.Files()
+	return len(files) == 0 || f.Dir != "" && pinned.Here(files, f.Dir)
+}
+
+func (f ScanFiles) canCome(by ocr.By) bool { return !f.are(by) && f.Dir != "" && f.From != nil }
+
+func (f ScanFiles) many(by ocr.By) int {
 	if f.Many == nil {
 		return 1
 	}
-	return f.Many()
+	return f.Many(by.Tool.Takes())
 }
 
-func (f ScanFiles) readers(ctx context.Context, many int) ([]Sees, func(), error) {
-	if f.open != nil {
-		return f.open(ctx, f.Dir, many)
-	}
-	// They get no context that ends: a line is read to its end, see ocr.Open.
-	all, closing, err := ocr.Open(context.WithoutCancel(ctx), f.Dir, many)
-	out := make([]Sees, len(all))
-	for i, r := range all {
-		out[i] = r
-	}
-	return out, closing, err
+// fetches are the files on their way, by the connector that needs them.
+type fetches struct {
+	mu sync.Mutex
+	of map[string]*fetching
 }
 
-// fetching is how far the files are on their way.
 type fetching struct {
-	mu   sync.Mutex
 	runs bool
 	came int64
 	said string
@@ -170,10 +163,12 @@ type fetching struct {
 type Scans struct {
 	Files   int    `json:"files,omitempty"` // that have pages which wait
 	Pages   int    `json:"pages"`
-	Waiting int    `json:"waiting"`         // of them
-	Here    bool   `json:"here"`            // the files are here that it takes to read them
-	Tight   bool   `json:"tight,omitempty"` // there is no room in the memory for a reader now
-	Size    int64  `json:"size,omitempty"`  // else, how much there is to fetch, in bytes
+	Waiting int    `json:"waiting"`          // of them
+	By      string `json:"by,omitempty"`     // who reads them
+	Nobody  string `json:"nobody,omitempty"` // why nobody does
+	Here    bool   `json:"here"`             // the files are here that it takes to read them
+	Tight   bool   `json:"tight,omitempty"`  // there is no room in the memory for a reader now
+	Size    int64  `json:"size,omitempty"`   // else, how much there is to fetch, in bytes
 	Fetches bool   `json:"fetches,omitempty"`
 	Came    int64  `json:"came,omitempty"`
 	Said    string `json:"said,omitempty"` // why they could not be fetched
@@ -185,7 +180,13 @@ func (k *Keeper) scans(ctx context.Context, project, sum string) (*Scans, error)
 	if err != nil {
 		return nil, err
 	}
-	out := &Scans{Here: k.o.Scans.are()}
+	by, none := k.o.Scans.who(project)
+	out := &Scans{By: by.Name}
+	if none != nil {
+		out.Nobody = none.Error()
+	} else {
+		out.Here = k.o.Scans.are(by)
+	}
 	for _, s := range all {
 		if sum != "" && s.Sum != sum {
 			continue
@@ -201,36 +202,44 @@ func (k *Keeper) scans(ctx context.Context, project, sum string) (*Scans, error)
 	k.mu.Lock()
 	out.Tight = out.Here && k.tight
 	k.mu.Unlock()
-	if !out.Here && k.o.Scans.Dir != "" && k.o.Scans.From != nil {
+	if none == nil && k.o.Scans.canCome(by) {
+		out.Size = pinned.Size(by.Tool.Files())
 		k.fetch.mu.Lock()
 		defer k.fetch.mu.Unlock()
-		out.Size, out.Fetches, out.Came, out.Said = ocr.Size(), k.fetch.runs, k.fetch.came, k.fetch.said
+		if f := k.fetch.of[by.ID]; f != nil {
+			out.Fetches, out.Came, out.Said = f.runs, f.came, f.said
+		}
 	}
 	return out, nil
 }
 
-// FetchScanFiles brings what it takes to read scans, because a person wants it. It does not wait.
-func (k *Keeper) FetchScanFiles(ctx context.Context) {
-	f := &k.fetch
-	if k.o.Scans.are() || k.o.Scans.Dir == "" || k.o.Scans.From == nil {
+// FetchScanFiles brings what it takes to read the scans of a project, because a person wants it. It does not wait.
+func (k *Keeper) FetchScanFiles(ctx context.Context, project string) {
+	by, err := k.o.Scans.who(project)
+	if err != nil || !k.o.Scans.canCome(by) {
 		return
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.runs {
+	all := &k.fetch
+	all.mu.Lock()
+	defer all.mu.Unlock()
+	if f := all.of[by.ID]; f != nil && f.runs {
 		return
 	}
-	f.runs, f.came, f.said = true, 0, ""
+	if all.of == nil {
+		all.of = map[string]*fetching{}
+	}
+	f := &fetching{runs: true}
+	all.of[by.ID] = f
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), longestFetch)
 		defer cancel()
-		err := ocr.Fetch(ctx, k.o.Scans.Dir, k.o.Scans.From, func(n int64) {
-			f.mu.Lock()
-			defer f.mu.Unlock()
+		err := pinned.Fetch(ctx, by.Tool.Files(), k.o.Scans.Dir, k.o.Scans.From, func(n int64) {
+			all.mu.Lock()
+			defer all.mu.Unlock()
 			f.came = n
 		})
-		f.mu.Lock()
-		defer f.mu.Unlock()
+		all.mu.Lock()
+		defer all.mu.Unlock()
 		if f.runs = false; err != nil {
 			f.said = trouble.Says("It could not be fetched. Is there a way to the internet where Agenity runs?", err)
 			fmt.Fprintf(os.Stderr, "memory: what it takes to read scans could not be fetched: %v\n", err)
@@ -272,7 +281,7 @@ func (k *Keeper) pagesOf(ctx context.Context, project, sum string) (scanned, err
 
 // learn is the source of a file. The pages of it that wait to be read are noted before anybody knows of the file, so that
 // none is forgotten when Agenity ends in between. now are pages that were read a moment ago and are not put down yet.
-func (k *Keeper) learn(ctx context.Context, project string, p Project, f entry, version string, changed time.Time, content []byte, now scanned) (s persistence.MemorySource, is bool, err error) {
+func (k *Keeper) learn(ctx context.Context, by PDFs, project string, p Project, f entry, version string, changed time.Time, content []byte, now scanned) (s persistence.MemorySource, is bool, err error) {
 	var pages scanned
 	if slow(f.name) {
 		if pages, err = k.pagesOf(ctx, project, f.sum); err != nil {
@@ -280,7 +289,7 @@ func (k *Keeper) learn(ctx context.Context, project string, p Project, f entry, 
 		}
 		maps.Copy(pages, now)
 	}
-	s, waits, is, err := file(ctx, p, f.name, version, changed, content, pages)
+	s, waits, is, err := file(ctx, by, p, f.name, version, changed, content, pages)
 	if err != nil {
 		return s, false, err
 	}
@@ -298,7 +307,7 @@ func (k *Keeper) learn(ctx context.Context, project string, p Project, f entry, 
 }
 
 // learnAgain brings the sources with this sum up to date with the pages that were read since, and with those of now.
-func (k *Keeper) learnAgain(ctx context.Context, project, sum string, content []byte, now scanned) error {
+func (k *Keeper) learnAgain(ctx context.Context, by PDFs, project, sum string, content []byte, now scanned) error {
 	n := k.of(project)
 	n.reading.Lock()
 	defer n.reading.Unlock()
@@ -310,9 +319,12 @@ func (k *Keeper) learnAgain(ctx context.Context, project, sum string, content []
 	var all []persistence.MemorySource
 	for _, was := range of {
 		a := addressOf(was)
-		s, is, err := k.learn(ctx, project, p, entry{name: a.Name, sum: sum}, was.Version, was.Changed, content, now)
+		s, is, err := k.learn(ctx, by, project, p, entry{name: a.Name, sum: sum}, was.Version, was.Changed, content, now)
 		if err != nil {
 			return err
+		}
+		if s.Kind == Unread+Nobody { // what is there of it stays, and its pages wait
+			return errNobody
 		}
 		if is {
 			all = append(all, s)
@@ -331,39 +343,49 @@ func (k *Keeper) withSum(ctx context.Context, project, sum string) ([]persistenc
 	return slices.DeleteFunc(all, func(s persistence.MemorySource) bool { return s.Sum != sum || addressOf(s).Kind != File }), err
 }
 
+// toRead is a file with pages that wait, and who reads them.
+type toRead struct {
+	project, sum string
+	by           ocr.By
+}
+
+func (r toRead) file() string { return r.project + " " + r.sum + " " + r.by.ID }
+
 // ReadScans reads the pages that are pictures until ctx ends.
 func (k *Keeper) ReadScans(ctx context.Context, projects func() []string) {
-	failed := map[string]bool{} // files that could not be read now
+	later := map[string]bool{} // files that could not be read now, and by their ID connectors that do not answer
 	for ctx.Err() == nil {
-		project, sum, many := "", "", 0
-		if k.o.Scans.are() {
-			if project, sum = k.nextScan(ctx, projects(), failed); sum != "" {
-				many = k.o.Scans.many()
-			}
-			k.mu.Lock()
-			k.tight = sum != "" && many < 1
-			k.mu.Unlock()
+		many, next := 0, k.nextScan(ctx, projects(), later)
+		if next.sum != "" {
+			many = k.o.Scans.many(next.by)
 		}
+		k.mu.Lock()
+		k.tight = next.sum != "" && many < 1
+		k.mu.Unlock()
 		if many < 1 {
 			select {
 			case <-ctx.Done():
 			case <-k.wake:
 			case <-time.After(eachTime):
-				clear(failed)
+				clear(later)
 			}
 			continue
 		}
-		if err := k.readScans(ctx, projects, many, project, sum, failed); err != nil && ctx.Err() == nil {
+		if err := k.readScans(ctx, projects, many, next, later); err != nil && ctx.Err() == nil && !errors.Is(err, errNobody) {
 			fmt.Fprintf(os.Stderr, "memory: scans could not be read: %v\n", err)
 		}
 	}
 }
 
-// nextScan is the file with the fewest pages that wait.
-func (k *Keeper) nextScan(ctx context.Context, projects []string, but map[string]bool) (project, sum string) {
+// nextScan is the file with the fewest pages that wait, among those that somebody can read now.
+func (k *Keeper) nextScan(ctx context.Context, projects []string, but map[string]bool) (next toRead) {
 	fewest := 0
 	for _, of := range projects {
 		if _, dir, _ := k.of(of).now(); dir == "" { // it is not read yet since Agenity started
+			continue
+		}
+		by, err := k.o.Scans.who(of)
+		if err != nil || but[by.ID] || !k.o.Scans.are(by) {
 			continue
 		}
 		all, err := k.o.Store.ScansOf(ctx, of)
@@ -372,39 +394,41 @@ func (k *Keeper) nextScan(ctx context.Context, projects []string, but map[string
 			continue
 		}
 		for _, s := range all {
-			if s.Waiting > 0 && !but[of+" "+s.Sum] && (fewest == 0 || s.Waiting < fewest) {
-				project, sum, fewest = of, s.Sum, s.Waiting
+			if one := (toRead{of, s.Sum, by}); s.Waiting > 0 && !but[one.file()] && (fewest == 0 || s.Waiting < fewest) {
+				next, fewest = one, s.Waiting
 			}
 		}
 	}
-	return project, sum
+	return next
 }
 
-// readScans makes the readers ready, and reads one file after the other, as long as there are any. Then the readers go, and
-// give back the memory that they take.
-func (k *Keeper) readScans(ctx context.Context, projects func() []string, many int, project, sum string, failed map[string]bool) error {
-	readers, closing, err := k.o.Scans.readers(ctx, many)
+// readScans makes the readers ready, and reads one file after the other, as long as the same tool has any. Then the readers go, and
+// give back the memory that they take. Those of a tool elsewhere take none, and are made ready for each file with what is set up then.
+func (k *Keeper) readScans(ctx context.Context, projects func() []string, many int, next toRead, later map[string]bool) error {
+	id, stays := next.by.ID, next.by.Built
+	readers, closing, err := next.by.Tool.Open(ctx, k.o.Scans.Dir, many)
 	if err != nil {
-		failed[project+" "+sum] = true
+		later[next.file()] = true
 		return err
 	}
 	defer closing()
-	for sum != "" && ctx.Err() == nil {
-		whole, err := k.readScan(ctx, readers, project, sum)
+	for next.sum != "" && next.by.ID == id && ctx.Err() == nil {
+		whole, err := k.readScan(ctx, readers, next.project, next.sum)
 		if err != nil {
-			failed[project+" "+sum] = true
+			later[next.file()] = true
+			later[id] = errors.Is(err, ocr.ErrLater)
 			return err
 		}
-		if !whole { // a reader broke off in the middle, and nobody knows what it still knows
+		if !whole || !stays { // a reader broke off in the middle, and nobody knows what it still knows
 			return nil
 		}
-		project, sum = k.nextScan(ctx, projects(), failed)
+		next = k.nextScan(ctx, projects(), later)
 	}
 	return nil
 }
 
 // readScan reads the pages of one file that wait. whole is false when a reader is of no use any more.
-func (k *Keeper) readScan(ctx context.Context, readers []Sees, project, sum string) (whole bool, err error) {
+func (k *Keeper) readScan(ctx context.Context, readers []ocr.Reader, project, sum string) (whole bool, err error) {
 	of, err := k.withSum(ctx, project, sum)
 	if err != nil {
 		return true, err
@@ -443,11 +467,11 @@ func (k *Keeper) readScan(ctx context.Context, readers []Sees, project, sum stri
 			defer reading.Done()
 			behindAgents() // this thread, and it ends with this function
 			for p := range pages {
-				s, broke := seen(ctx, r, p)
+				is := seen(ctx, r, p)
 				if ctx.Err() != nil {
 					return
 				}
-				if results <- (result{p.nr, s, broke}); broke {
+				if results <- is; is.broke {
 					return
 				}
 			}
@@ -456,12 +480,16 @@ func (k *Keeper) readScan(ctx context.Context, readers []Sees, project, sum stri
 	both.Go(func() {
 		defer close(pages)
 		for _, nr := range todo {
-			p, err := drawn(ctx, content, isPhoto(addressOf(of[0]).Name), nr)
+			p, err := drawn(ctx, k.pdfs(project), content, isPhoto(addressOf(of[0]).Name), nr)
 			if ctx.Err() != nil {
 				return
 			}
+			if errors.Is(err, errNobody) {
+				results <- result{nr: nr, waits: err}
+				return
+			}
 			if err != nil { // else it would come again and again
-				results <- result{nr, scan{Failed: true}, false}
+				results <- result{nr: nr, page: scan{Failed: true}}
 				continue
 			}
 			select {
@@ -480,7 +508,7 @@ func (k *Keeper) readScan(ctx context.Context, readers []Sees, project, sum stri
 		close(results)
 	}()
 	whole = true
-	done := 0
+	done, by := 0, k.pdfs(project).once()
 	var learned time.Time
 	var took time.Duration
 	for r := range results {
@@ -488,12 +516,16 @@ func (k *Keeper) readScan(ctx context.Context, readers []Sees, project, sum stri
 		if err != nil {
 			continue
 		}
+		if err = r.waits; err != nil {
+			stop()
+			continue
+		}
 		// It is learned at once, unless the file is so large that this would take more than a tenth of the time. That comes
 		// before it is put down: when no page waits any more, the text is whole.
 		page := r.page.guarded()
 		if done++; done == len(todo) || time.Since(learned) > 10*took {
 			begin := time.Now()
-			err = k.learnAgain(ctx, project, sum, content, scanned{r.nr: page})
+			err = k.learnAgain(ctx, by, project, sum, content, scanned{r.nr: page})
 			learned = time.Now()
 			took = learned.Sub(begin)
 		}
@@ -515,7 +547,8 @@ func (k *Keeper) readScan(ctx context.Context, readers []Sees, project, sum stri
 type result struct {
 	nr    int
 	page  scan
-	broke bool // the reader broke off in the middle of it
+	broke bool  // the reader broke off in the middle of it
+	waits error // nobody has read it, and it is not put down
 }
 
 // drawing is the picture of a page, and how large the page is.
@@ -525,26 +558,39 @@ type drawing struct {
 	width, height float64
 }
 
-func drawn(ctx context.Context, content []byte, isPhoto bool, nr int) (p drawing, err error) {
+func drawn(ctx context.Context, by PDFs, content []byte, isPhoto bool, nr int) (p drawing, err error) {
 	p.nr = nr
 	if isPhoto {
 		p.picture, p.width, p.height, err = ocr.Decode(content)
-	} else {
-		var t taken
-		t, err = job{Content: content, Draw: nr}.aside(ctx)
+		return p, err
+	}
+	tool, err := by.now()
+	if err != nil {
+		return p, errNobody
+	}
+	if tool.Built {
+		t, err := job{Content: content, Draw: nr, By: tool.ID}.aside(ctx)
 		p.picture, p.width, p.height = t.Picture, t.Width, t.Height
+		return p, err
+	}
+	p.picture, p.width, p.height, err = tool.Tool.Draw(ctx, content, nr)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, pdf.ErrBroken) {
+		err = noAnswer(err)
 	}
 	return p, err
 }
 
 // seen reads a page. When the reader breaks off, the page counts as one that cannot be read, else it would come again and again.
-func seen(ctx context.Context, r Sees, p drawing) (s scan, broke bool) {
+func seen(ctx context.Context, r ocr.Reader, p drawing) result {
 	is, err := r.Read(ctx, p.picture, p.width, p.height)
+	if errors.Is(err, ocr.ErrLater) {
+		return result{nr: p.nr, waits: err}
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			fmt.Fprintf(os.Stderr, "memory: a page could not be read: %v\n", err)
 		}
-		return scan{Failed: true}, true
+		return result{nr: p.nr, page: scan{Failed: true}, broke: true}
 	}
-	return scan{Width: is.Width, Height: is.Height, Words: is.Words, Dark: is.Dark}, false
+	return result{nr: p.nr, page: scan{Width: is.Width, Height: is.Height, Words: is.Words, Dark: is.Dark}}
 }

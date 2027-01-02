@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,8 +22,8 @@ type Memory struct {
 }
 
 type remembered struct {
-	Leaks string             `json:"leaks"` // the version of the program with its rules
-	Code  string             `json:"code"`  // the version of our rules and of the program
+	Leaks string             `json:"leaks"` // who has looked for secrets, and with which rules
+	Code  string             `json:"code"`  // and who for insecure code
 	Files map[string]*looked `json:"files"` // by the blob and the name
 	Locks map[string]*locked `json:"locks"`
 }
@@ -40,9 +41,12 @@ type spot struct {
 	Line  int    `json:"l"`
 	Sum   string `json:"t"` // of its rule and its lines, see lines.of
 	Level string `json:"v"`
+	// What its tool says of it, where nobody can ask it for the words of a rule.
+	Words  string `json:"w,omitempty"`
+	Repair string `json:"p,omitempty"`
 }
 
-// locked is what is known of a lock file by the data of a day.
+// locked is what is known of a lock file by a list, or by what somebody has said on a day.
 type locked struct {
 	Day       string   `json:"day"`
 	Used      int      `json:"d"`
@@ -66,45 +70,67 @@ func (m *Memory) open() *remembered {
 			m.was = &remembered{}
 		}
 	}
-	leaks, code := VersionOf(Leaks), RulesVersion()+" "+VersionOf(Code)
 	if m.was.Files == nil {
 		m.was.Files = map[string]*looked{}
 	}
 	if m.was.Locks == nil {
 		m.was.Locks = map[string]*locked{}
 	}
-	for _, one := range m.was.Files {
-		if m.was.Leaks != leaks {
-			one.Leaks = nil
-		}
-		if m.was.Code != code {
-			one.Code = nil
-		}
-	}
-	m.was.Leaks, m.was.Code = leaks, code
 	return m.was
 }
 
-// knows says whether all was looked at that is looked at in this file.
-func (m *Memory) knows(f File) bool {
+// by says who looks now, by the part. What somebody else has said, or with other rules, counts no more. Where nobody looks it stays for the day on which
+// somebody does again.
+func (m *Memory) by(now map[string]string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	was := m.open()
+	for part, at := range map[string]*string{Secret: &was.Leaks, Insecure: &was.Code} {
+		stamp, looks := now[part]
+		if !looks || *at == stamp {
+			continue
+		}
+		if before, _, _ := strings.Cut(stamp, by); *at != before || *at == "" { // as it stood there when there was but one that could look
+			for _, one := range was.Files {
+				*one.of(part) = nil
+			}
+		}
+		*at, m.new = stamp, true
+	}
+}
+
+// looks says whether this one looks still.
+func (m *Memory) looks(part, stamp string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	was := m.open()
+	return stamp == map[string]string{Secret: was.Leaks, Insecure: was.Code}[part]
+}
+
+func (l *looked) of(part string) **[]spot {
+	if part == Insecure {
+		return &l.Code
+	}
+	return &l.Leaks
+}
+
+// knows says whether all of these parts were looked for in a file.
+func (m *Memory) knows(f File, parts []string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	is := m.open().Files[f.key()]
-	return is != nil && is.Leaks != nil && (is.Code != nil || !isCode(f.Path) || f.Commit != "")
+	return !slices.ContainsFunc(parts, func(part string) bool { return is == nil || *is.of(part) == nil })
 }
 
-// spots are those that a program has found in a file, and false when it has not looked there.
-func (m *Memory) spots(f File, program string) ([]spot, bool) {
+// spots are those that were found in a file, and false when nobody has looked there.
+func (m *Memory) spots(f File, part string) ([]spot, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	is := m.open().Files[f.key()]
 	if is == nil {
 		return nil, false
 	}
-	found := is.Leaks
-	if program == Code {
-		found = is.Code
-	}
+	found := *is.of(part)
 	if now := today(time.Now()); is.Day != now {
 		is.Day, m.new = now, true
 	}
@@ -114,7 +140,7 @@ func (m *Memory) spots(f File, program string) ([]spot, bool) {
 	return *found, true
 }
 
-func (m *Memory) learns(f File, program string, found []spot) {
+func (m *Memory) learns(f File, part string, found []spot) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	was := m.open()
@@ -127,15 +153,11 @@ func (m *Memory) learns(f File, program string, found []spot) {
 		found = []spot{}
 	}
 	slices.SortFunc(found, func(a, b spot) int { return a.Line - b.Line })
-	if program == Code {
-		is.Code = &found
-	} else {
-		is.Leaks = &found
-	}
+	*is.of(part) = &found
 	is.Day, m.new = today(time.Now()), true
 }
 
-// locks puts at each lock file what is known of it by the data of that day.
+// locks puts at each lock file what is known of it by that list.
 func (m *Memory) locks(all map[string]*lock, day string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -174,7 +196,7 @@ func (m *Memory) keep(now time.Time) {
 	}
 	text, err := json.Marshal(was)
 	if err == nil {
-		err = wholly(m.File, 0o600, func(to io.Writer) error { _, err := to.Write(text); return err })
+		err = Wholly(m.File, 0o600, func(to io.Writer) error { _, err := to.Write(text); return err })
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "safety: what was looked at is not kept: %v\n", err)

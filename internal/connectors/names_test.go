@@ -28,11 +28,11 @@ var alsoCalled = map[string]string{"microsoft": `onedrive|sharepoint`}
 
 // notRead are no sources: what comes from others, tests, the texts about the program, and the table of numbers, which is
 // written from the names of the folders.
-var notRead = regexp.MustCompile(`^(\.git|docs|connectors|web/(tests|dist|node_modules|test-results)|mobile/(app/(tests|node_modules)|core/target)|internal/safety/rules|internal/ocr/engine/target|relay/(\.git|bin)|build)/|^internal/limits/technical\.tsv$|(^|/)(node_modules|testdata|target|\.venv|Pods)/|_test\.go$|test/[^/]+\.go$|(^|/)(CHANGELOG|LICENSE[^/]*|README|UAT_MESH_GOLIVE)(\.md)?$|(\.lock|-lock\.json|/go\.sum|^go\.sum|/go\.mod|^go\.mod)$|^(zz|KEEP)`)
+var notRead = regexp.MustCompile(`^(\.git|docs|connectors|web/(tests|dist|node_modules|test-results)|mobile/(app/(tests|node_modules)|core/target)|relay/(\.git|bin)|build)/|^internal/limits/technical\.tsv$|(^|/)(node_modules|testdata|target|\.venv|Pods)/|_test\.go$|test/[^/]+\.go$|(^|/)(CHANGELOG|LICENSE[^/]*|README|UAT_MESH_GOLIVE)(\.md)?$|(\.lock|-lock\.json|/go\.sum|^go\.sum|/go\.mod|^go\.mod)$|^(zz|KEEP)`)
 
 // noName are words that have the name of a provider in them and mean no provider: addresses of packages, the open
-// forms of models and of sound, and headers that belong to them.
-var noName = regexp.MustCompile(`(?i)github\.com/[\w.-]+/|ghcr\.io/[\w.-]+/|openai-(chat|responses|speech|audio)|openai-compatible|openai (chat|speech|form)|anthropic-(messages|version|beta)`)
+// forms of models and of sound, and headers that belong to them, and the variables that every program in a cluster finds.
+var noName = regexp.MustCompile(`(?i)github\.com/[\w.-]+/|ghcr\.io/[\w.-]+/|docker\.io/[\w.-]+/|kubernetes_(service|port)_?\w*|openai-(chat|responses|speech|audio|embeddings)|openai-compatible|openai (chat|speech|form)|anthropic-(messages|version|beta)`)
 
 // staying are words that have the name of a maker of models in them and stay, each with its reason. Only these words are left
 // out, and only in these files: every other name there is found as anywhere else. A row that finds nothing is red.
@@ -62,7 +62,7 @@ var allThatStay = []staying{
 		"the same variables, where a program says that it needs them"),
 	stays(`\banthropic\.com\b`, `^internal/runtime/(inherited_env|repository_settings)\.go$`,
 		"where Claude Code goes when nobody names an address: it stands in the program itself"),
-	stays(`stun1?\.l\.google\.com|\bdl\.google\.com\b|\bgoogle-site-verification\b|\bgoogle-noto-emoji\b|@expo-google-fonts\b|\bcom\.google\.android\b|\bfirebase\.google\.com\b|\bgoogle\.golang\.org\b|\bgoogle-a2a\b`, ``,
+	stays(`\bdl\.google\.com\b|\bgoogle-site-verification\b|\bgoogle-noto-emoji\b|@expo-google-fonts\b|\bcom\.google\.android\b|\bfirebase\.google\.com\b|\bgoogle\.golang\.org\b|\bgoogle-a2a\b`, ``,
 		"addresses and packages that have nothing to do with models"),
 	stays(`(?i)\bgoogle\b`, `^(internal/browsers/browsers\.go|mobile/app/quiet\.ts|internal/register/shipped/voices\.yaml|web/src/lib/voice\.js|\.github/workflows/release\.yml)$`,
 		"the maker of Chrome and of Android, and whom that browser sends the sound to: a person has to read that"),

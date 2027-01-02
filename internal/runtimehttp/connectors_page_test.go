@@ -7,7 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/builtin"
+	"github.com/agenity-org/agenity/internal/connectors"
 )
 
 var writesPage = flag.Bool("update", false, "write web/tests/connectors.json as the daemon answers now")
@@ -48,9 +52,21 @@ func TestThePagesConnectors(t *testing.T) {
 		}
 	}
 	want["connectors"] = there
+	away := func(one map[string]any) bool {
+		now, does := one["now"].(map[string]any)
+		if !does || now[""] == builtin.Nobody || stays(now[""]) {
+			return false
+		}
+		now[""] = "" // nobody can do it then
+		return true
+	}
 	for _, one := range want["jobs"].([]any) {
-		if now, does := one.(map[string]any)["now"].(map[string]any); does && !stays(now[""]) {
-			now[""] = "" // nobody can do it then
+		job := one.(map[string]any)
+		away(job)
+		parts, _ := job["parts"].([]any) // a program for steps is no part any more without its folder
+		parts = slices.DeleteFunc(parts, func(one any) bool { return away(one.(map[string]any)) && job["id"] == connectors.Release })
+		if job["parts"] = parts; len(parts) == 0 {
+			delete(job, "parts")
 		}
 	}
 	if !reflect.DeepEqual(is, want) {

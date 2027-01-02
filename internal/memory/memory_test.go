@@ -429,7 +429,7 @@ func TestNoSecretComesIntoIt(t *testing.T) {
 			if o := says(k.Open(t.Context(), who, "file:"+file.name)); !strings.Contains(o, file.near) || !strings.Contains(o, credential.LeftOut) {
 				t.Errorf("%s: %s", file.name, o)
 			}
-			if !HasSecret(t.Context(), file.name, file.content) || HasSecret(t.Context(), file.name, file.content[:len(file.content)/2]) {
+			if !HasSecret(t.Context(), nil, file.name, file.content) || HasSecret(t.Context(), nil, file.name, file.content[:len(file.content)/2]) {
 				t.Errorf("%s may be kept, or a broken one may not", file.name)
 			}
 		}

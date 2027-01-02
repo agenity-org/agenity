@@ -7,7 +7,7 @@
 //     renders an input box with a `❯` prompt cursor. The agent is
 //     idle when the cursor sits at the prompt position and no
 //     bytes have arrived for several hundred milliseconds. ANSI
-//     cursor-blink escape codes may still arrive but carry no
+//     escape codes of the cursor may still arrive but carry no
 //     semantic content — DetectIdle must tolerate them.
 //
 //   - --print --output-format json (and stream-json variant). The

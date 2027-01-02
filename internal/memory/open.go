@@ -404,7 +404,7 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 						return nil, err
 					}
 				}
-				r, err = apart(ctx, a.Name, text, pages)
+				r, err = apart(ctx, k.pdfs(who.Project), a.Name, text, pages)
 			}
 			if why != "" {
 				o.Unread = why
@@ -430,10 +430,7 @@ func (k *Keeper) Open(ctx context.Context, who Reader, id string) (*Opened, erro
 			}
 		}
 		if o.Unread != "" {
-			o.Text = "Agenity cannot read this file, so it knows only its name (" + o.Unread + ")."
-			if o.Unread == "scan" {
-				o.Text = "The pages of this file are pictures, and none of them is read yet. Agenity reads them behind everything else, so ask again later, or open the file itself."
-			}
+			o.Text = k.whyUnread(who.Project, o.Unread)
 		}
 		return o, nil
 	}

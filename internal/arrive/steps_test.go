@@ -40,7 +40,7 @@ func eachLine(ask string) string {
 func noted(t *testing.T, text string, answer func(string) string) *arrive.Arrival {
 	t.Helper()
 	a := &arrive.Arrival{Repo: "https://git.example.org/ada/kettle"}
-	files, left := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "notes.md", Content: []byte(text)}})
+	files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "notes.md", Content: []byte(text)}})
 	a.Brings(files, left, now)
 	sorts(t, a, answer)
 	return a
@@ -133,7 +133,7 @@ func TestStepsOfATicketMakeNoNewOne(t *testing.T) {
 func TestAFileOfTheRepositoryGivesOnlyItsTasks(t *testing.T) {
 	const same = "# Kettle\n\n- Decided: prices are kept in cents\n- Refused: a cache in the browser, two tabs showed 2 prices\n- Use tabs in Go files\n- The staging server is slow after a night\n- In all my projects I want short answers\n- Next: finish the totals\n- [ ] Print the bill in 2 languages\n- Last worked on: the export of orders\n"
 	const mine = "# Mine\n\n- Decided: the shop closes at 8\n- Decided: prices are kept in cents\n"
-	files, left := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "memory/lessons.md", Content: []byte(strings.ReplaceAll(same, "\n", "\r\n"))}, {Name: "mine.md", Content: []byte(mine)}})
+	files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "memory/lessons.md", Content: []byte(strings.ReplaceAll(same, "\n", "\r\n"))}, {Name: "mine.md", Content: []byte(mine)}})
 	a := &arrive.Arrival{Repo: "https://git.example.org/ada/kettle", Public: true}
 	a.Brings(files, left, now)
 	where := map[string]string{}
@@ -166,7 +166,7 @@ func TestAFileOfTheRepositoryGivesOnlyItsTasks(t *testing.T) {
 		}
 	}
 	// The next time nothing of it comes up again.
-	files, left = arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "memory/lessons.md", Content: []byte(same + "- Decided: one more\n")}})
+	files, left = arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "memory/lessons.md", Content: []byte(same + "- Decided: one more\n")}})
 	a.Brings(files, left, now)
 	sorts(t, a, arrivetest.Answer)
 	if a.Press(nil, false); len(a.Taking) != 1 || a.Taking[0].Text != "Decided: one more" {

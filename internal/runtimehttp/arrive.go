@@ -363,7 +363,7 @@ func (s *Server) arrives(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	files, left := arrive.TakeIn(r.Context(), raws)
+	files, left := arrive.TakeIn(r.Context(), s.pdfsAt(repo), raws)
 	if len(files) == 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "There is no text among these files that can be read.", "left": left})
 		return
@@ -378,7 +378,7 @@ func (s *Server) arrives(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, name := range arrive.RuleFiles {
 		if text := rules[name]; text != "" {
-			theirs, _ := arrive.TakeIn(r.Context(), []arrive.Raw{{Name: name, From: arrive.InRepository, Content: []byte(text)}})
+			theirs, _ := arrive.TakeIn(r.Context(), nil, []arrive.Raw{{Name: name, From: arrive.InRepository, Content: []byte(text)}})
 			for _, f := range theirs {
 				f.Name = "in the repository: " + name
 				files = append(files, f)

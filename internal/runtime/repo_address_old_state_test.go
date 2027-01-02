@@ -116,8 +116,8 @@ func TestToolSettingsAreReadableOnlyWhereTheyMustBe(t *testing.T) {
 		folder, file os.FileMode
 	}{
 		{&BareExecRuntime{}, 0o700, 0o600},
-		{&PodmanRuntime{}, 0o755, 0o644},
-		{&DockerRuntime{}, 0o755, 0o644},
+		{inPodman(), 0o755, 0o644},
+		{inDocker(), 0o755, 0o644},
 	} {
 		t.Run(tc.runtime.Name(), func(t *testing.T) {
 			t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")

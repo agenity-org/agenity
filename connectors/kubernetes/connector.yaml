@@ -1,0 +1,13 @@
+version: agenity.org/v1
+kind: connector
+id: kubernetes
+name: Kubernetes
+about: Each agent gets a Pod of its own in the cluster of this installation.
+page: https://kubernetes.io
+picture: sign.svg
+gives:
+  - kind: place
+    form: image # set up with elsewhere.kubernetes.enabled of the Helm chart
+    trust: own
+    internet: true
+    levels: [standard]

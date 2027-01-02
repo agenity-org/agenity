@@ -8,16 +8,19 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/rights"
+	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/steps"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -102,7 +105,7 @@ func (h *stepTwo) opens(dir string, known *people.People, v *vault.Vault) *steps
 		whose.Rt = h.rt
 	}
 	var all *steps.Steps
-	all, err := steps.Open(steps.Options{MayAsk: func(string, limits.ID) bool { return true }, Dir: dir, Boxes: aStepBox{h.ran}, World: aStepWorld{h, asks, &all}, People: whose, Off: func() string { return "" },
+	all, err := steps.Open(steps.Options{MayAsk: func(string, limits.ID) bool { return true }, Dir: dir, Boxes: aStepBox{h.ran}, World: aStepWorld{h, asks, &all}, People: whose, Off: func() string { return "" }, Tools: h.rt.StepTools,
 		Key: func(_ context.Context, _ string, from steps.Source) ([]byte, error) {
 			is, err := v.GetValue(from.ID, connectors.InHand())
 			return []byte(is), err
@@ -140,6 +143,83 @@ func (h *stepTwo) waits(token string, r steps.Run) (is struct {
 	h.t.Helper()
 	answer(h.t, h.person, token, "GET", "/api/v1/inbox/"+r.Asks, "", 200, &is)
 	return is
+}
+
+// A made-up connector brings a program for steps, and no line of Agenity knows it. It is switched off for one project and on for another, and
+// what was chosen for it ends with it (docs/adr/0101).
+func TestAProgramForStepsIsChosen(t *testing.T) {
+	h := theirSteps(t)
+	book, err := rules.Open(t.Context(), h.store.Rules())
+	h.works("the rules", err)
+	h.rt.KeepRules(book)
+	connectorstest.Adds(t, connectors.Files{connectors.FileName: []byte(`version: agenity.org/v1
+kind: connector
+id: dale
+name: Dale
+about: A made-up maker of programs.
+gives:
+  - {kind: release, program: {name: lift, version: 1.0.0, from: "https://get.example.com/", files: {linux/amd64: {name: lift, sha256: ` + strings.Repeat("0a", 32) + `}}},
+     steps: [{title: Lift a version, key: An account., step: {name: lift, does: It lifts., program: {text: "set -euo pipefail; lift"}}}]}
+`)}, nil)
+	const mill = "https://git.example.org/ada/mill"
+	there := func() (tool, step bool) {
+		var is struct {
+			Tools     []string
+			Templates []steps.Template
+		}
+		answer(t, h.person, h.grace(), "GET", "/api/v1/steps?repo="+stepRepo, "", 200, &is)
+		return slices.Contains(is.Tools, "lift"), slices.ContainsFunc(is.Templates, func(one steps.Template) bool { return one.Step.Name == "lift" })
+	}
+	gives := func(project, by string, code int) {
+		t.Helper()
+		answer(t, h.person, h.ada(), "PUT", "/api/v1/connectors/jobs/release", `{"part":"lift","project":"`+project+`","by":"`+by+`"}`, code, nil)
+	}
+	has := func(shop, others bool) {
+		t.Helper()
+		tool, step := there()
+		_, one := h.rt.StepTool(stepRepo, "lift")
+		_, other := h.rt.StepTool(mill, "lift")
+		if tool != shop || step != shop || (one == nil) != shop || (other == nil) != others {
+			t.Errorf("the shop has the program: %v, its step: %v, %v, and others: %v", tool, step, one, other)
+		}
+	}
+	has(true, true)
+	var step steps.Step
+	if err := json.Unmarshal([]byte(h.step("lift", h.key)), &step); err != nil {
+		t.Fatal(err)
+	}
+	step.Tools = []string{"lift"}
+	b, _ := json.Marshal(step)
+	answer(t, h.person, h.grace(), "POST", "/api/v1/steps", string(b), 200, nil)
+	h.asks("1.0.0")
+
+	gives("shop", "nobody", 200)
+	has(false, true)
+	if _, err := h.all.Ask(t.Context(), steps.Wish{Repo: stepRepo, Step: "publish", Values: map[string]string{"APP_VERSION": "1.0.1"}, Agent: "ann"}); err == nil || !strings.HasSuffix(err.Error(), "needs the program lift, and it is switched off") {
+		t.Errorf("an agent hears %v", err)
+	}
+	gives("shop", "dale", 200)
+	gives("", "nobody", 200)
+	has(true, false)
+	gives("shop", "moor", 404)
+	works := func(want string) {
+		t.Helper()
+		if said := answer(t, h.person, h.ada(), "GET", "/api/v1/connectors/dale/uses", "", 200, nil).Body.String(); !strings.Contains(said, want) {
+			t.Errorf("before it goes a person reads %s, want %s", said, want)
+		}
+	}
+	works(`"what":"The program lift for steps"`)
+	gives("shop", "nobody", 200)
+	works(`"uses":[]`)
+	answer(t, h.person, h.ada(), "PUT", "/api/v1/connectors/jobs/release", `{"part":"other","by":"dale"}`, 404, nil)
+
+	answer(t, h.person, h.ada(), "DELETE", "/api/v1/connectors/dale", "", 200, nil)
+	if left := h.rt.Rules().Chosen("release/lift"); len(left) > 0 {
+		t.Errorf("it is gone, and %v is still chosen", left)
+	}
+	if _, err := h.all.Ask(t.Context(), steps.Wish{Repo: stepRepo, Step: "publish", Values: map[string]string{"APP_VERSION": "1.0.2"}, Agent: "ann"}); err == nil || !strings.HasSuffix(err.Error(), "needs the program lift, and no connector brings it now") {
+		t.Errorf("an agent hears %v", err)
+	}
 }
 
 const yesOnce = "Yes, run it once"

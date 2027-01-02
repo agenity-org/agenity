@@ -4,7 +4,7 @@
 -- Without such a store both tables are empty, and nothing is written into them.
 
 CREATE TABLE memory_homes (
-    home        TEXT    PRIMARY KEY,        -- which store: neo4j, pgvector
+    home        TEXT    PRIMARY KEY,        -- which store: relations, meaning
     made        TEXT    NOT NULL,           -- how it is filled; when that is another one than now, it is filled anew
     name        TEXT    NOT NULL,           -- under which it keeps this index; another one each time that it is filled anew
     taken       INTEGER NOT NULL DEFAULT 0, -- the newest change that it has said it has

@@ -74,6 +74,7 @@ func TestAPersonChoosesTheVoice(t *testing.T) {
 	first, second := service("first"), service("second")
 	h := newHousehold(t)
 	t.Setenv("CHEPHERD_REGISTER_DIR", noVoiceOutside(t))
+	connectorstest.ComesWith(t, connectorstest.NearVoice, connectorstest.PageVoice)
 	v, err := vault.Open(filepath.Join(t.TempDir(), "vault.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -173,6 +174,7 @@ func TestAPersonChoosesTheVoice(t *testing.T) {
 func TestAVoiceThatIsNotReady(t *testing.T) {
 	h := newHousehold(t) // its podman never comes back from a start
 	t.Setenv("CHEPHERD_REGISTER_DIR", noVoiceOutside(t))
+	connectorstest.ComesWith(t, connectorstest.NearVoice, connectorstest.PageVoice)
 	if err := h.rt.ChooseVoice(runtime.VoiceChoice{Listen: runtime.VoicePick{Voice: "small", Place: "here"}}); err != nil {
 		t.Fatal(err)
 	}

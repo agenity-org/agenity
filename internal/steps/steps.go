@@ -150,6 +150,8 @@ type Options struct {
 	Now    func() Moment                          // nil for the clock of this computer
 	Limits limits.Reads                           // those of the work, by the repository
 	MayAsk func(repo string, when limits.ID) bool // whether something waits for the person there (docs/adr/0098). nil: nothing does
+	// Tools are the programs that connectors bring for the steps of a project. nil: there are none.
+	Tools func(repo string) []Tool
 }
 
 // People says whose something is. The first person of an installation is "": that is a place, and another human can come
@@ -312,7 +314,7 @@ func (s *Steps) One(repo, name string) (Step, bool) {
 func (s *Steps) Accept(step Step, person string) (Step, error) {
 	step = step.filled()
 	step.Minutes, step.Place = cmp.Or(step.Minutes, 10), cmp.Or(strings.TrimSpace(step.Place), step.Name+" of "+step.Repo)
-	if err := step.Check(); err != nil {
+	if err := cmp.Or(step.Check(), s.pins(&step)); err != nil {
 		return Step{}, err
 	}
 	sum := step.Sum()
@@ -486,9 +488,10 @@ func (s *Steps) Propose(step Step, agent, why string) error {
 		try.Keys[i].From = Source{Kind: FromGit}
 		step.Keys[i].From = Source{}
 	}
-	if err := try.Check(); err != nil {
+	if err := cmp.Or(try.Check(), s.pins(&try), s.equipped(try)); err != nil {
 		return err
 	}
+	step.ToolSums = nil // those count with which a person accepts it
 	if err := s.keeps(step); err != nil {
 		return err
 	}
@@ -549,6 +552,8 @@ func (s *Steps) Ask(ctx context.Context, w Wish) (Run, error) {
 	}
 	if off := s.off(ctx, step.At); off != "" {
 		return Run{}, errors.New(off)
+	} else if err := s.equipped(step); err != nil {
+		return Run{}, err
 	}
 	values, err := step.takes(w.Values)
 	if err != nil {

@@ -71,8 +71,10 @@ export function waysOf(c, kind, change) {
   return (c.asks ?? []).filter((a) => !a.signs_in && (!a.implied || signsThere(c, a)) && (a.with !== 'program' || SIGN_INS[a.id]) && gives.some((g) => !g.ask || g.ask === a.id)
     && !notTheirs(c, a, change) && !c.accounts.some((one) => one.ask === a.id && one.mine && one.kept === 'there'));
 }
+/** A job that one service does for all here, such as the safe for secrets: who does it is chosen on the page Connectors, and the account is given there. */
+const chosenThere = (all, kind) => all.jobs.some((job) => job.id === kind && (job.now || job.parts));
 /** The kinds for which a person can have an account here. */
-export const kindsToAdd = (all) => (all.may_account ? all.kinds.filter((kind) => kind === 'models' || all.connectors.some((c) => waysOf(c, kind, all.may_change).length)) : []);
+export const kindsToAdd = (all) => (all.may_account ? all.kinds.filter((kind) => kind === 'models' || !chosenThere(all, kind) && all.connectors.some((c) => waysOf(c, kind, all.may_change).length)) : []);
 
 /** An account goes. Whoever asks says first what ends with it. */
 export const takesAway = (a) => call(a.kept === 'program' ? `${SUBS}/${encodeURIComponent(a.id)}` : `${KEYS}/${encodeURIComponent(a.id)}`, 'DELETE');

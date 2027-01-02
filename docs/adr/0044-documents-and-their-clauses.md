@@ -62,7 +62,7 @@ documents are the same letter for letter, it says that instead, with the number.
 
 **6. Rights** are those of the source (0036, 4). A name has none of its own: whoever asks for it sees the documents that they may read, and of all others nothing, not even that there are any.
 
-**7. PDF with text.** A PDF has letters at places. It need not say which ones are a word, a paragraph or a table, in which order they are read, or whether anybody sees them. So:
+**7. PDF with text.** (Who opens the files is a choice since [0099](0099-who-reads-pdf-files-and-scans-is-a-choice.md); PDFium is the tool that comes along.) A PDF has letters at places. It need not say which ones are a word, a paragraph or a table, in which order they are read, or whether anybody sees them. So:
 
 - **PDFium reads it**, the reader inside Chrome, through `go-pdfium`. It is compiled to WebAssembly and runs in `wazero` inside the program of Agenity: files from outside are the classic way into a computer, and there it
   has no file, no network and at most 512 MB. A file gets three minutes and 3,000 pages; what is left then is said as a number of pages.
@@ -81,13 +81,13 @@ there loses it when it stands nowhere else; formulas are not read as such.
 
 | New part | Licence | Weight | Why, and what it can reach |
 |---|---|---|---|
-| `github.com/klippa-app/go-pdfium` 1.22.0, with PDFium (chromium/8193) as WebAssembly | MIT; PDFium BSD and Apache 2.0, the parts inside it all free to pass on, their texts in `internal/pdf/licences` | 6.0 MB of the program | No reader written in Go gives the place of each letter, draws the page and copes with damaged files. It reaches nothing |
+| `github.com/klippa-app/go-pdfium` 1.22.0, with PDFium (chromium/8193) as WebAssembly | MIT; PDFium BSD and Apache 2.0, the parts inside it all free to pass on, their texts in `connectors/pdfium/licences` | 6.0 MB of the program | No reader written in Go gives the place of each letter, draws the page and copes with damaged files. It reaches nothing |
 | `github.com/tetratelabs/wazero` 1.12.0 | Apache 2.0 | With the rest of the first line 5.4 MB | Runs WebAssembly without C and without a program beside Agenity |
 | `github.com/jolestar/go-commons-pool/v2` 2.1.2 | Apache 2.0 | Small | Comes with `go-pdfium` |
 
 The program grows from 35.6 to 47.1 MB, packed from 14.0 to 18.4 MB. To make PDFium ready takes three seconds and up to 340 MB for that moment; then it holds 50 MB, and a minute after the last file 19 MB. The chart gives Agenity 1 GiB.
 
-**8. Scans and photos of pages** need a model, for a picture has no letters. Two small ones do it, of PaddleOCR: one finds the lines of a page, one says for each step along a line which letter stands there. They are taken
+**8. Scans and photos of pages** (who reads them is a choice too) need a model, for a picture has no letters. Two small ones do it, of PaddleOCR: one finds the lines of a page, one says for each step along a line which letter stands there. They are taken
 because they give back what stands there or something like it, letter by letter; a large model that writes a page anew can write a sentence that nobody ever signed.
 
 | Part | Licence | Weight |
@@ -99,7 +99,7 @@ because they give back what stands there or something like it, letter by letter;
 
 - **The arithmetic is Rust, compiled to WebAssembly, and the only part here that is not Go.** Go has no program that runs such a model at a usable speed without C, and one in C or C++ would run with all rights of Agenity on
   bytes that a stranger has sent. As WebAssembly in `wazero` it has what 7 says of PDFium, and less: it imports not a single function, so it cannot even ask for the time. Numbers go in and numbers come out. What a picture is,
-  where a line is cut out and which number is which letter is Go. Its source is in `internal/ocr/engine`; the workflow builds it, and nobody lays a built file into the repository. The same
+  where a line is cut out and which number is which letter is Go. Its source is in `connectors/paddleocr/engine`; the workflow builds it, and nobody lays a built file into the repository. The same
   source gives the same bytes in any folder, so the program knows the checksum of the engine as it knows those of the models.
 - **A page is turned upright by reading it.** Its longest lines are read as they lie and the other way round, and the surer reading wins. Each line then goes to the model that could read the one before, and to the other one when it
   is not sure, or when there is ink that it said nothing about. Without the second question an Arabic word in an English line was missing, and nobody noticed.

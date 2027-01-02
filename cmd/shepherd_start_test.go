@@ -77,13 +77,16 @@ func TestDoctorKnowsAnOldAgentImage(t *testing.T) {
 
 	t.Setenv("CHEPHERD_AGENTS_BESIDE", "")
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	if err := os.WriteFile(filepath.Join(dir, "podman"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if c, there := checkAgentImage(); !there || c.ok || !strings.Contains(c.hint, "none starts here. Build it with `make agent-image`") {
 		t.Errorf("podman without the image: %+v, there: %v", c, there)
 	}
 	if err := os.Remove(filepath.Join(dir, "podman")); err != nil {
 		t.Fatal(err)
 	}
-	if c, there := checkAgentImage(); !there || c.ok || !strings.Contains(c.hint, "Docker or podman is needed") {
+	if c, there := checkAgentImage(); !there || c.ok || !strings.Contains(c.hint, "One of these is needed: podman, Docker. Install it") {
 		t.Errorf("neither podman nor Docker: %+v, there: %v", c, there)
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")

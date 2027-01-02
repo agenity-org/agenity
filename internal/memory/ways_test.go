@@ -13,6 +13,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/pdf/pdftest"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 )
 
 // pagesOf is a PDF with one page for each of these texts.
@@ -86,6 +87,7 @@ func sameWays(t testing.TB, what string, is, want []string) {
 }
 
 func TestWaysOverFourSteps(t *testing.T) {
+	readsPDF(t)
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
 		r.commit("docs: all of it", theSuppliers(t))
@@ -151,6 +153,7 @@ func TestAFullAnswerSaysSo(t *testing.T) {
 
 // What somebody may not open is no step for him, and not even its absence shows.
 func TestWaysAndRights(t *testing.T) {
+	readsPDF(t)
 	r := newRepo(t)
 	all := theSuppliers(t)
 	protocol := all["docs/audits/protocol.pdf"]
@@ -251,9 +254,7 @@ func TestAnotherStoreIsFilled(t *testing.T) {
 		first := keeper(store, map[string]*repo{shop: r})
 		first.mustRead(t, shop)
 		o := &standIn{made: "1", upTo: map[string]int64{}, has: map[string]map[string]Held{}}
-		opt := first.o
-		opt.Ways = o
-		k := New(opt)
+		k := first.withStores(stores.Now{Relations: chosen[Home](o)})
 		k.mustRead(t, shop)
 		who, q := Reader{Project: shop}, Far{From: "file:docs/contracts/supply.docx", To: Rule, Through: Company}
 		want := first.far(t, who, q)
@@ -268,7 +269,7 @@ func TestAnotherStoreIsFilled(t *testing.T) {
 		fill := func() {
 			t.Helper()
 			for again := true; ; again = false {
-				waits, err := k.fill(t.Context(), k.ways, "me", again)
+				waits, err := k.fill(t.Context(), k.ways.Load(), again)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -316,7 +317,7 @@ func TestAnotherStoreIsFilled(t *testing.T) {
 		o.dead = true
 		r.commit("docs: a ramp", map[string]string{"docs/ramp.md": "# The ramp\n\nNobody parks there.\n"})
 		k.mustRead(t, shop)
-		if _, err := k.fill(t.Context(), k.ways, "me", true); err == nil {
+		if _, err := k.fill(t.Context(), k.ways.Load(), true); err == nil {
 			t.Error("a dead store is filled")
 		}
 		answers("it is dead")
@@ -356,9 +357,7 @@ func TestAnotherStoreIsKeptInStep(t *testing.T) {
 	r := newRepo(t)
 	r.commit("docs: all of it", theSuppliers(t))
 	o := &standIn{made: "1", upTo: map[string]int64{}, has: map[string]map[string]Held{}, dead: true}
-	opt := keeper(store, map[string]*repo{shop: r}).o
-	opt.Ways = o
-	k := New(opt)
+	k := keeper(store, map[string]*repo{shop: r}).withStores(stores.Now{Relations: chosen[Home](o)})
 	k.mustRead(t, shop)
 	ctx, end := context.WithCancel(t.Context())
 	done := make(chan struct{})

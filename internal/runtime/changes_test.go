@@ -652,7 +652,7 @@ exec "$@"
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			r.containerRuntime = map[string]ContainerRuntime{"podman": &PodmanRuntime{}, "docker": &DockerRuntime{}}[engine]
+			r.containerRuntime = map[string]ContainerRuntime{"podman": inPodman(), "docker": inDocker()}[engine]
 			in := func(name, at string) *SessionInfo {
 				return &SessionInfo{ID: "id-" + name, Name: name, Cwd: at, folder: folder{at: "/work", real: dir}, container: "first-name"}
 			}
@@ -708,7 +708,7 @@ exec "$@"
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	r.containerRuntime = &PodmanRuntime{}
+	r.containerRuntime = inPodman()
 	r.UpsertSessionInfoForTest(&SessionInfo{ID: "id-mine", Name: "mine", Cwd: "/work", folder: folder{at: "/work", real: dir}, CreatedAt: time.Now()})
 	go func() {
 		time.Sleep(700 * time.Millisecond)

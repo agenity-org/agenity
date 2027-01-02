@@ -47,13 +47,13 @@ import (
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/federation"
 	"github.com/agenity-org/agenity/internal/history"
-	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/lessons"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
@@ -90,9 +90,7 @@ var (
 	runFlagFederationMTLS           bool   // #487 Wave T3 — enforce mTLS on cross-org federation traffic
 	runFlagFederationOrgID          string // #487 Wave T3 — this daemon's org identifier (CN on its cert)
 	runFlagFederationListen         string // #527 Wave T3.1 — federation-facing mTLS HTTP listener address (separate from dashboard listener)
-	runFlagKeychainBackend          string // #322 H6.1 — keychain backend (default = auto)
-	runFlagOpenBaoAddr              string // #322 H6.1 — OpenBao server URL
-	runFlagOpenBaoTokenFile         string // #322 H6.1 — OpenBao auth token file
+	runFlagKeys                     keyFlags
 	runFlagScrumMasterName          string // #225 row F4 — name for the auto-spawned Scrum Master (back-compat default: "shepherd")
 	runFlagHubURL                   string // the hub over which other Agenities join the projects of this one
 	runFlagDirectListen             string // where phones and other Agenities come straight in, and nobody else
@@ -153,12 +151,7 @@ func init() {
 	runCmd.Flags().StringVar(&runFlagFederationRegistryURL, "federation-registry-url",
 		os.Getenv("CHEPHERD_FEDERATION_REGISTRY_URL"),
 		"hosted peer registry URL (empty = disabled; default from $CHEPHERD_FEDERATION_REGISTRY_URL). Peer discovery POSTs /announce + GETs /peers here.")
-	runCmd.Flags().StringVar(&runFlagKeychainBackend, "keychain-backend", "",
-		"explicit keychain backend (empty = auto-select per platform: macos | secret-tool | file). Set to 'openbao' to use OpenBao HA backend.")
-	runCmd.Flags().StringVar(&runFlagOpenBaoAddr, "openbao-addr", "",
-		"OpenBao server URL (required when --keychain-backend=openbao).")
-	runCmd.Flags().StringVar(&runFlagOpenBaoTokenFile, "openbao-token-file", "",
-		"File path containing the OpenBao auth token (required when --keychain-backend=openbao).")
+	runFlagKeys.on(runCmd.Flags())
 	runCmd.Flags().StringVar(&runFlagFederationPublicURL, "federation-public-url", "",
 		"this Agenity's public URL announced to peers (default: derived from --listen).")
 	runCmd.Flags().BoolVar(&runFlagFederationMTLS, "federation-mtls", false,
@@ -204,17 +197,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// at the end does that in order. Agents would inherit signal.Ignore.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 
-	// #322 H6.1 — explicit keychain backend selection. When the
-	// operator passes --keychain-backend=openbao, install the OpenBao
-	// backend ahead of any subsystem that reads secrets via
-	// keychain.{Set,Get,Delete}. Empty flag → default platform chain.
-	if runFlagKeychainBackend == "openbao" {
-		bao, err := keychain.NewOpenBaoBackendFromFlags(
-			runFlagOpenBaoAddr, runFlagOpenBaoTokenFile, "secret")
-		if err != nil {
-			return fmt.Errorf("--keychain-backend=openbao: %w", err)
-		}
-		keychain.Install(bao)
+	keysAtStart, err := runFlagKeys.opens()
+	if err != nil {
+		return err
 	}
 
 	publicURL, err := runtimehttp.PublicAddress(runFlagPublicURL)
@@ -284,6 +269,10 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// What starts the agents on this computer is a connector, and one that is switched off does not (docs/adr/0105).
+	if err := connectors.Here.Open(filepath.Join(stateDir, "connectors")); err != nil {
+		return err
+	}
 	rt, err := runtime.NewIn(stateName, stateDir, store)
 	if err != nil {
 		return fmt.Errorf("runtime: %w", err)
@@ -320,11 +309,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warn: --cwd: %v (agents start no others there)\n", err)
 		}
 	}
-	if err := connectors.Here.Open(filepath.Join(stateDir, "connectors")); err != nil {
-		return err
-	}
 	connectors.Here.Accounts(rt.KeyOf)
 	connectors.Here.Limits(rt.Limit)
+	secrets := keepsSecrets(keysAtStart, rt.Rules)
 	mcpListen := cmp.Or(runFlagMCPListen, os.Getenv("CHEPHERD_MCP_LISTEN"), mcpserver.DefaultListenAddr)
 	far, room, err := runElsewhere(rt, stateDir, mcpListen)
 	if err != nil {
@@ -439,7 +426,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// matches what this binary expects. Loud warning + rebuild
 	// instructions on mismatch. Best-effort — boot does NOT block on
 	// the check so dev builds without -X ldflags + bastions without
-	// podman still proceed normally.
+	// containers still proceed normally.
 	runtime.VerifyAgentEntrypointSHA(rt.ContainerRuntime())
 	// #592 — keyring quota preflight: warn loudly if the Linux kernel
 	// keyring is near or over the per-user limit. OCI runtimes need
@@ -508,7 +495,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 
 	// MCP server on HTTP/WebSocket — `chepherd mcp` subprocess (used by
 	// agents) dials this endpoint and proxies JSON-RPC over the WS. One
-	// server per runtime. Works on local Podman and multi-cluster K8s
+	// server per runtime. Works on one computer and in multi-cluster K8s
 	// without any code change. Closes #124.
 	// #614 — wire A2ADeliverer into MCP server so agenity.send_to_session
 	// routes messages into the target session's PTY. The Wave D5 (#471)
@@ -584,22 +571,24 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	}
 	calls = &toolcalls.Calls{Rt: rt, Shelf: connectors.Here, Tell: daemonDeliverer.TellWaiting, Off: toolsOff(authToken != "" || prof.AuthMode != "none")} // docs/adr/0086
 	mcpSrv.Calls = calls
-	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"), func(folder string) bool { return runtime.EndsWithContainer(folder, stateDir) })) // docs/adr/0042
+	mine := own.Open(stateDir, own.Places(stateDir, os.Getenv("CHEPHERD_OWN_SECRET_FILE"), func(folder string) bool { return runtime.EndsWithContainer(folder, stateDir) })).Stores(secrets) // docs/adr/0042
 	if n, err := mine.TakeIn(filepath.Join(stateDir, "kept-for-me"), runtime.RepoAddress, known.WhoIs); err != nil {
 		fmt.Fprintf(os.Stderr, "[own] of what the person had kept, %d moved in, and the rest stays where it was: %v\n", n, err)
 	}
 	settles(mine, known) // also when the program ended while somebody became the first person
+	mine.PDF = rt.PDFTool
 	rt.KeepOwn(mine)
 	librarian := board.NewLibrarian(stateDir) // docs/adr/0036
-	remembers := memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon, Scans: scanFiles(stateDir, rt)}
-	connectStores(&remembers, stateDir)
+	remembers := memory.Options{Store: store.Memory(), Mirror: rt.Mirror, Server: librarian.Server, Starts: runtime.BuiltInGitStarts, AskTickets: scribe.Soon, Scans: scanFiles(stateDir, rt),
+		PDF: func(repo string) (pdf.Reader, error) { return rt.PDFTool(rt.ProjectAt(repo)) }, Stores: rt.Stores}
+	toolsHere(stateDir)
 	knows := memory.New(remembers)
 	librarian.Memory, scribe.Librarian, mcpSrv.Memory = knows, librarian, knows
 	reposHere := rt.ReposHere
 	if loadErr != nil { // then it looks as if nobody was in any of them
 		reposHere = nil
 	}
-	automated := openAutomations(store.Automations(), rt, stateDir, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known, newProjectEvents(scribe.Log(), rounds, librarian, rt.LimitAt), reposHere)
+	automated := openAutomations(store.Automations(), rt, stateDir, secrets, daemonDeliverer.TellToGoOn, daemonDeliverer.SentSince, known, newProjectEvents(scribe.Log(), rounds, librarian, rt.LimitAt), reposHere)
 	mcpSrv.Automations = automated
 	knows.Behind(sources.Closed{}) // until the keys to the sources are there, see documentsElsewhere
 	mcpSrv.Readers, mcpSrv.Opens = runtimehttp.ReadersOf(rt, known), runtimehttp.OpensFor(rt, known)
@@ -688,7 +677,8 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Scribe = scribe
 		rs.Memory, rs.Lessons = knows, learned
 		rs.RuleFiles = ruleFiles
-		rs.Automations, rs.AutomationSecrets = automated, keychain.Active()
+		rs.Automations, rs.AutomationSecrets = automated, secrets
+		rs.KeysAtStart = keysAtStart.ID
 		rs.Deliverer = daemonDeliverer // transcript POST fan-out → agent knocks (operator-fix 2026-06-02)
 		// #469 Wave D3 — wire the RBAC grant store + the production
 		// GrantCheck that consults it. The mint endpoint (#468 Wave D2)
@@ -1036,7 +1026,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		mcpSrv.Stop()
 		rt.BookUse()
 		// They stay wanted, and come back at the next start. One that ignores SIGTERM, as a
-		// shell does, takes 5 seconds, with docker 6 (stopContainer), and its container
+		// shell does, takes 5 seconds, with some engines 6 (stopContainer), and its container
 		// would go on if this left before. scripts/stop.sh waits for 20.
 		rt.Shutdown(15 * time.Second)
 		far.Close()

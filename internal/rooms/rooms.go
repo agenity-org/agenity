@@ -14,11 +14,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 // Sentence is what a hub with rooms answers an Agenity that does not know them.
@@ -126,6 +129,15 @@ func slicesConcat(a, b []byte) []byte { return bytes.Join([][]byte{a, b}, nil) }
 type List struct {
 	Guests []string          `json:"guests"`
 	Gone   map[string]string `json:"gone,omitempty"`
+	// Ways are the servers that the owner asks how the internet sees it. A guest that knows none of its own, as a phone, asks them too.
+	Ways []string `json:"ways,omitempty"`
+}
+
+// mostWays are so many servers that one room names.
+const mostWays = 8
+
+func badWays(all []string) bool {
+	return len(all) > mostWays || slices.ContainsFunc(all, func(one string) bool { return webrtcrtc.HostOf(one) == "" })
 }
 
 // frame is an offer or an answer on its way.

@@ -31,7 +31,7 @@ func TestWhatIsShipped(t *testing.T) {
 	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
 	s := again()
 	// Who gives models, a voice or a place of its own comes with a connector (internal/connectors).
-	if len(s.Problems) > 0 || len(s.Programs) < 11 || len(s.Providers) > 0 || len(s.Places) != 2 || len(s.Git) > 0 {
+	if len(s.Problems) > 0 || len(s.Programs) < 11 || len(s.Providers) > 0 || len(s.Places) != 1 || len(s.Git) > 0 {
 		t.Fatalf("%d programs, %d providers, %d places, %d Git servers, problems %v", len(s.Programs), len(s.Providers), len(s.Places), len(s.Git), s.Problems)
 	}
 	for _, p := range s.Programs {

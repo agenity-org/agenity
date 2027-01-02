@@ -216,7 +216,7 @@ func (c *Connector) checkGit(g *Gift) error {
 	f := g.Facts
 	for name, is := range map[string]bool{
 		"hosts": f.Hosts != nil, "whole_host": f.WholeHost, "scheme": f.Scheme != "", "headers": f.Headers != nil, "unchanged": f.Unchanged,
-		"public": f.Public != "", "looks": f.Looks != nil, "ssh": f.SSH != "", "workflow": f.Workflow != nil,
+		"public": f.Public != "", "looks": f.Looks != nil, "ssh": f.SSH != "", "workflow": f.Workflow != nil, "registry": f.Registry != forge.Registry{},
 	} {
 		if is {
 			return fmt.Errorf("service: %s is for a service that Agenity speaks with itself. Here the adapter does", name)

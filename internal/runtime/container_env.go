@@ -15,11 +15,11 @@ import (
 // How an agent's variables get into its container.
 //
 // `-e NAME=VALUE` would show every key in the process list of the machine and
-// in each log line that prints the command. podman and docker also take
+// in each log line that prints the command. The engines also take
 // `-e NAME`: the client reads the value from its own environment and sends it
-// to the engine, also when that listens on a socket (podman --remote).
+// to the engine, also when that listens on a socket (places.Engine.Command).
 //
-// But the client runs on that environment as well, so PATH, DOCKER_HOST or
+// But the client runs on that environment as well, so PATH, the address of its engine or
 // HTTPS_PROXY of an agent may not simply be put there. Only names that no
 // client reads go in as they are. Any other travels as _AGENT_ENV_<NAME>, and
 // a shell in the container gives it its own name before the agent starts.
@@ -38,8 +38,8 @@ var containerFixedEnv = map[string]bool{
 }
 
 // agentOnlyEnv are names that Agenity hands to agents and that mean nothing to
-// podman and docker, as those of the Git services (ofGit). Another name still reaches the agent, except a few that
-// bash keeps for itself, such as UID; `podman exec <agent> env` shows it with
+// the engines, as those of the Git services (ofGit). Another name still reaches the agent, except a few that
+// bash keeps for itself, such as UID; `env` in its container shows it with
 // the prefix. The names for keys of the makers of models stand in the register.
 var agentOnlyEnv = map[string]bool{
 	"NEW_API_KEY":     true,
@@ -52,7 +52,7 @@ var agentOnlyEnv = map[string]bool{
 	signInFolderEnv:                        true,
 }
 
-// agentOnly says whether a name means nothing to podman and docker. A connector names the variable of its key itself, and
+// agentOnly says whether a name means nothing to the engines. A connector names the variable of its key itself, and
 // only an ending that no client has for a setting of its own is believed.
 func agentOnly(name string) bool {
 	if agentOnlyEnv[name] || ofGit(name) || strings.HasPrefix(name, "CHEPHERD_") || strings.HasPrefix(name, "AGENITY_") {
@@ -65,7 +65,7 @@ var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // containerEnv returns the -e arguments for the agent's variables (names
 // only), the command to run in the container, and the environment for the
-// podman or docker client. cut are the characters that this client removes in
+// client of an engine. cut are the characters that this client removes in
 // front of a name. A variable that is left out is named in the log.
 func containerEnv(agentName string, env, argv []string, cut string) (flags, command, clientEnv []string) {
 	clientEnv = os.Environ()
@@ -97,13 +97,13 @@ func containerEnv(agentName string, env, argv []string, cut string) (flags, comm
 		case name == "":
 			leftOut = "it has no name"
 		case strings.HasSuffix(name, "*"):
-			leftOut = "podman takes such a name for a pattern over its whole environment"
+			leftOut = "what starts the container takes such a name for a pattern over its whole environment"
 		case inherited:
 			// The client has it already.
 		case agentOnly(name):
 			clientEnv = append(clientEnv, name+"="+value)
 		case strings.HasPrefix(name, "BASH_FUNC_"):
-			leftOut = "it would be a function in a podman or docker that is a shell script"
+			leftOut = "it would be a function in an engine that is a shell script"
 		case !shellName.MatchString(name):
 			// A shell cannot set it, and no client has a setting like that.
 			clientEnv = append(clientEnv, name+"="+value)

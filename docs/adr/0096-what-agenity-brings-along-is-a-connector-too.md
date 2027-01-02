@@ -44,8 +44,10 @@ that a tool leaves in a repository, is only for what the installation brings: wo
 
 ## What the other four need besides
 
-Each left to whoever builds it, because the map needs none of it: security checks are three programs, so they are one choice for each part, with the key `safety/<part>`; the search by meaning and the browser are the same for all
+Each left to whoever builds it, because the map needs none of it: security checks are three programs, so they are one choice for each part, with the key `safety/<part>` ([0101](0101-who-looks-for-what-is-not-safe-is-a-connector.md), also for the programs of a release); the search by meaning and the browser are the same for all
 projects, so their sheet offers no choice for one; meaning and scans have a store behind them that has to be filled anew after a change, which the sheet has to say.
+
+Scans are built, with PDF files as a job of their own ([0099](0099-who-reads-pdf-files-and-scans-is-a-choice.md)): what was read stays, so nothing has to be filled anew.
 
 ## What this does not do
 

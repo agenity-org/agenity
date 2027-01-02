@@ -110,7 +110,7 @@ subjects:
 ---
 # A right to create Pods does not say what is in them: by itself it reaches each Secret, volume
 # and account of the namespace. So the cluster takes from this account the one form that
-# internal/pods/pod.go writes, and nothing else, also when somebody else gets hold of it.
+# connectors/kubernetes/pods/pod.go writes, and nothing else, also when somebody else gets hold of it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -142,7 +142,7 @@ spec:
         {{ printf "%s-account-" $own | toJson }} + object.metadata.labels[?"agenity.org/account"].orValue("")
     {{- end }}
     # A closed list, so that a field of a later Kubernetes does not come in by itself: what the
-    # form of internal/pods has, and what the API server or a default of the cluster adds.
+    # form of connectors/kubernetes/pods has, and what the API server or a default of the cluster adds.
     - name: others
       expression: >-
         dyn(object.spec).filter(k, !(k in ["containers", "volumes", "restartPolicy", "terminationGracePeriodSeconds", "activeDeadlineSeconds",

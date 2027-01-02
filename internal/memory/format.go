@@ -22,7 +22,7 @@ const Unread = "unread:"
 
 // The kinds of files that are not read, by their endings, and what a document itself says against it.
 var (
-	unreadKinds = []string{Unread + "scan", Unread + "empty", Unread + "figure", Unread + "picture", Unread + "pdf" /* before they were read */, Unread + "slides", Unread + "older", Unread + "password", Unread + "broken", Unread + "large"}
+	unreadKinds = []string{Unread + "scan", Unread + "empty", Unread + "figure", Unread + "picture", Unread + "pdf" /* before they were read */, Unread + "slides", Unread + "older", Unread + "password", Unread + "broken", Unread + "large", Unread + Nobody}
 	fileKinds   = append([]string{Text, Decision, Lesson, Rule}, unreadKinds...)
 
 	notReadYet = map[string]string{
@@ -47,13 +47,13 @@ type reading struct {
 	waits  []int // pages that are a picture and wait to be read
 }
 
-// format reads a file. pages are those of its pages that were read from their pictures.
-type format func(content []byte, pages scanned) (reading, error)
+// format reads the file of a job.
+type format func(job) (reading, error)
 
 // formatOf is the reader of a document by the ending of its name, nil for a text file.
 func formatOf(name string) format {
 	alone := func(read func([]byte) (reading, error)) format {
-		return func(content []byte, _ scanned) (reading, error) { return read(content) }
+		return func(j job) (reading, error) { return read(j.Content) }
 	}
 	switch strings.ToLower(path.Ext(name)) {
 	case ".docx", ".docm", ".dotx":
@@ -61,7 +61,7 @@ func formatOf(name string) format {
 	case ".xlsx", ".xlsm":
 		return alone(sheets)
 	case ".pdf":
-		return paged
+		return func(j job) (reading, error) { return paged(j.opens(), j.Content, j.Pages) }
 	case ".html", ".htm", ".xhtml":
 		return alone(func(content []byte) (reading, error) {
 			title, pieces := webpage(clean(string(content)))
@@ -69,7 +69,7 @@ func formatOf(name string) format {
 		})
 	}
 	if isPhoto(name) {
-		return photo
+		return func(j job) (reading, error) { return photo(j.Pages) }
 	}
 	return nil
 }
@@ -108,9 +108,9 @@ func mostOf(name string) int {
 }
 
 // read takes a file apart, by what it is. text is all of it as somebody reads it. Of an error whyNot says whether it is one of the file.
-func read(ctx context.Context, name string, content []byte, pages scanned) (r reading, text string, err error) {
+func read(ctx context.Context, by PDFs, name string, content []byte, pages scanned) (r reading, text string, err error) {
 	if formatOf(name) != nil {
-		if r, err = apart(ctx, name, content, pages); err != nil {
+		if r, err = apart(ctx, by, name, content, pages); err != nil {
 			return r, "", err
 		}
 		return r, wholeOf(r.pieces), nil

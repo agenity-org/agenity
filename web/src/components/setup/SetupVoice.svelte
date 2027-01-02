@@ -136,7 +136,7 @@
       const speaks = listensOnly(v) && now.speak.voice && now.speak.state !== "failed" ? { voice: now.speak.voice, place: now.speak.place } : BROWSER;
       const p = v && placeOf(v), half = (h) => (!v ? NOBODY : does(v, h) && !(stays && h === "listen") ? { voice: id, place: p.place } : h === "speak" ? speaks : BROWSER);
       // It counts only once this browser has what it needs. Until then all is as before.
-      if (p?.files) await bring(p.files, spokenLanguage().now);
+      if (p?.files) await bring(p, spokenLanguage().now);
       if (p?.needs_key) await call("/vault", json("POST", { provider: p.needs_key, label: p.key_for, value: key.trim() }));
       shows(await call("/voice", json("PUT", { listen: half("listen"), speak: half("speak"), ...(id === "own" ? { own } : {}) })));
       key = own.key = "";
@@ -278,9 +278,9 @@
           <div class="fields">
             <Field label={w.address}><input type="url" bind:value={own.address} placeholder="https://voice.example.com/v1" autocomplete="off" /></Field>
             <Field label={w.keyIf}><input type="password" bind:value={own.key} placeholder={now.own?.key_id && now.own.address === own.address.trim() ? w.stored : ""} autocomplete="off" /></Field>
-            <Field label={w.listens}><input bind:value={own.listen} placeholder="whisper-large-v3" autocomplete="off" /></Field>
-            <Field label={w.speaks}><input bind:value={own.speak} placeholder="kokoro" autocomplete="off" /></Field>
-            <Field label={w.voiceName}><input bind:value={own.voice} placeholder="af_heart" autocomplete="off" /></Field>
+            <Field label={w.listens}><input bind:value={own.listen} placeholder="speech-to-text-1" autocomplete="off" /></Field>
+            <Field label={w.speaks}><input bind:value={own.speak} placeholder="text-to-speech-1" autocomplete="off" /></Field>
+            <Field label={w.voiceName}><input bind:value={own.voice} placeholder="anna" autocomplete="off" /></Field>
             <small>{w.empty}</small>
           </div>
         {:else if p.connect}

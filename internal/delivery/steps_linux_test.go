@@ -147,7 +147,7 @@ func TestNoStepRunsWhereAnAgentCouldReadItsKey(t *testing.T) {
 	b.agents.beside = false
 	b.stop() // the rounds read it too
 	s.Rounds.Site = Site{}
-	if off := s.Off(t.Context(), ""); !strings.Contains(off, "no podman") {
+	if off := s.Off(t.Context(), ""); !strings.Contains(off, noEngine) {
 		t.Errorf("%q", off)
 	}
 	if _, _, _, err := runStep(t, s, b.job("true")); err == nil {

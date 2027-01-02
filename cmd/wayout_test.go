@@ -11,8 +11,8 @@ import (
 // The chart says on which step of record 0094 it counts. An image from before does not know the word, and one that keeps less
 // says so: in both cases there is no way out.
 func TestTheWayOutStartsOnlyWithAnImageThatKeepsEnough(t *testing.T) {
-	was, door, own := wayOutApart, wayOutDoor.From, wayOutKnows.TokenFile
-	t.Cleanup(func() { wayOutApart, wayOutDoor.From, wayOutKnows.TokenFile = was, door, own })
+	was, door, own := wayOutApart, wayOutDoor.From, wayOutOwn
+	t.Cleanup(func() { wayOutApart, wayOutDoor.From, wayOutOwn = was, door, own })
 	starts := func(step int) string {
 		if err := wayOutCmd.Flags().Parse([]string{"--from=system:serviceaccount:acme:agenity", "--own=" + t.TempDir() + "/token", "--apart=" + strconv.Itoa(step)}); err != nil {
 			t.Fatal(err)

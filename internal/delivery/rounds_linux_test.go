@@ -19,6 +19,7 @@ import (
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/safety"
+	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
 // bench is a Git server with one repository, an agent with a clone of it, and the rounds. mise is a
@@ -42,14 +43,14 @@ type bench struct {
 	door    string           // where the boxes of a cluster call, see inCluster
 	shut    func()
 	mise    string
-	away    atomic.Bool            // the Git server gives no commits
-	looks   atomic.Pointer[func()] // happens once, in the middle of the next look
-	noWalls bool                   // this computer closes nothing beside Agenity, as a Mac
-	keepJob time.Duration          // how long a building keeps a box that nobody asks for
-	safety  *safety.Search         // see searches
-	browser *browsers.Kept         // see TestABrowserForTheChecks
-	later   atomic.Pointer[[]byte] // what osv.dev has for all kinds a day later
-	strict  bool                   // a change of the tests and of the check needs a yes. Most tests here push checks of their own
+	away    atomic.Bool                    // the Git server gives no commits
+	looks   atomic.Pointer[func()]         // happens once, in the middle of the next look
+	noWalls bool                           // this computer closes nothing beside Agenity, as a Mac
+	keepJob time.Duration                  // how long a building keeps a box that nobody asks for
+	safety  *safety.Search                 // see searches
+	browser *browsers.Kept                 // see TestABrowserForTheChecks
+	later   atomic.Pointer[[]standin.Hole] // what is known too a day later, see nextDay
+	strict  bool                           // a change of the tests and of the check needs a yes. Most tests here push checks of their own
 	stop    func()
 	hands   *hand // see newTries
 	desk    *desk // see circle_linux_test.go

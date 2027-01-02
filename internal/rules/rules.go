@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -38,7 +37,7 @@ type Book struct {
 	all  map[place]Rule
 	hear []func(project string)
 
-	ships map[limits.ID]int // what this installation brings, see Ships
+	ships sync.Map // what this installation brings, by limits.ID, see Ships
 }
 
 // Tells says to somebody after each change what it was for: a project, or "" for all. It is called before anybody changes something.

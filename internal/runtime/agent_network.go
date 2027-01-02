@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 )
 
@@ -24,12 +25,12 @@ import (
 // listens on 127.0.0.1 where the daemon runs, and 127.0.0.1 of a container is another
 // one. Facts decide between three cases, no name does:
 //
-//   - The daemon is in a container itself and podman's socket of the machine is mounted
-//     there (scripts/start.sh, see besideAgents). The agents share its network.
-//   - The containers run in a virtual machine (macOS, Docker Desktop, see nameInVM).
+//   - The daemon is in a container itself, beside those of the agents
+//     (scripts/start.sh, see besideAgents). The agents share its network.
+//   - The containers run in a virtual machine (macOS, see nameInVM).
 //     They have a name for 127.0.0.1 of this machine.
 //   - Else the daemon and the containers are on one Linux. An agent has the network that
-//     podman or docker gives to every container. The tool server listens on a socket too,
+//     every container there gets. The tool server listens on a socket too,
 //     a file that is mounted into the container (ShareTools), and a small process there
 //     hands its 127.0.0.1 on to that file (WithToolsPort).
 //
@@ -49,11 +50,11 @@ var hostOS = goruntime.GOOS // for tests
 
 // besideAgents says whether the daemon runs in a container beside those of the agents.
 func besideAgents() bool {
-	_, err := os.Stat(hostPodmanSocketPath)
-	return err == nil
+	_, is := places.Beside()
+	return is
 }
 
-// agentNetwork returns the arguments of podman or docker for the network of an agent.
+// agentNetwork returns the arguments of an engine for the network of an agent.
 func agentNetwork() []string {
 	if n := os.Getenv("CHEPHERD_CONTAINER_NETWORK"); n != "" {
 		return []string{"--network", n}
@@ -64,21 +65,11 @@ func agentNetwork() []string {
 	return nil
 }
 
-// nameInVM is the name that containers have for this machine when podman or docker runs
-// them in a virtual machine, and "" when they run on this machine.
+// nameInVM is the name that containers have for this machine when they run
+// in a virtual machine, and "" when they run on this machine.
 func nameInVM(cr ContainerRuntime) string {
-	switch cr.Name() {
-	case "podman":
-		if hostOS != "linux" {
-			return "host.containers.internal"
-		}
-	case "docker":
-		if hostOS != "linux" {
-			return "host.docker.internal"
-		}
-		if on, _ := inTime("docker", "info", "--format", "{{.OperatingSystem}}"); strings.TrimSpace(on) == "Docker Desktop" {
-			return "host.docker.internal"
-		}
+	if c, is := cr.(*Containers); is {
+		return c.engine.Here(hostOS)
 	}
 	return ""
 }
@@ -128,11 +119,16 @@ func (r *Runtime) canStart() error {
 		return fmt.Errorf("agents in containers cannot reach Agenity's tools, because no socket can be made in %s (%w): start Agenity with --state-dir and a folder on a local disk",
 			filepath.Join(r.stateDir, "tools"), r.toolsErr)
 	}
-	if r.containerRuntime == nil || r.sharedHome() {
+	engine := r.engine()
+	if engine == nil {
 		return nil
 	}
-	engine := r.containerRuntime.Name()
-	if exe := mountedProgram(); exe != "" && engine == "podman" && asDaemon(engine) == nil { // so this is root
+	uid, _ := daemonUser()
+	root := hostOS == "linux" && uid == 0 && !besideAgents()
+	if err := engine.Stops(places.Start{Image: agentImage, System: hostOS, Root: root, Shares: r.bySocket()}); err != nil {
+		return err
+	}
+	if exe := mountedProgram(); exe != "" && root {
 		if is, err := os.Stat(exe); err == nil && is.Mode()&0o001 == 0 {
 			return fmt.Errorf("an agent cannot run %s, because Agenity runs as root here and an agent never does: let other users run it, with `chmod 755 %s`", exe, exe)
 		}
@@ -143,33 +139,13 @@ func (r *Runtime) canStart() error {
 			}
 		}
 	}
-	if engine == "docker" { // podman is not taken without the image
-		if _, err := inTime("docker", "image", "inspect", agentImage); err != nil && strings.Contains(strings.ToLower(err.Error()), "no such image") {
-			return fmt.Errorf("docker does not have the image that agents run in: build it with `docker build -t %s -f Dockerfile.agent .` in the source of Agenity", agentImage)
-		}
-		info, _ := inTime("docker", "info", "--format", "{{.KernelVersion}} {{.SecurityOptions}}")
-		kernel, options, _ := strings.Cut(strings.TrimSpace(info), " ")
-		if here, _ := os.ReadFile("/proc/sys/kernel/osrelease"); r.bySocket() && kernel != "" && kernel != strings.TrimSpace(string(here)) {
-			return fmt.Errorf("docker runs its containers on another machine or in a virtual one (Linux %s, here it is %s), where agents reach neither their files nor Agenity's tools: use a docker or podman that runs on this machine itself", kernel, strings.TrimSpace(string(here)))
-		}
-		// There the person is root in the container and every other user a stranger.
-		if strings.Contains(options, "name=rootless") {
-			return errors.New("docker runs without root here, and then an agent cannot write into its own home: use podman, or the docker service of the system")
-		}
-		if strings.Contains(options, "name=userns") { // likewise
-			return errors.New("docker gives the users in its containers other numbers here (userns-remap), and then an agent cannot write into its own home: use podman, or a docker without userns-remap")
-		}
-		if uid, _ := daemonUser(); uid == 0 && hostOS == "linux" {
-			return errors.New("Agenity runs as root here, and then an agent, which is never root, cannot write into its own home with docker: start Agenity as another user, one who may use docker")
-		}
-	}
 	return nil
 }
 
 // closedFolder says that an agent sees nothing of its folder, and "" when it does. The
 // folder has the path of this machine in the container, and /root is closed there too.
 func (r *Runtime) closedFolder(cwd string) string {
-	if r.containerRuntime.Name() != "podman" || hostOS != "linux" || asDaemon("podman") != nil || besideAgents() || !strings.HasPrefix(cwd+"/", "/root/") {
+	if engine := r.engine(); engine == nil || hostOS != "linux" || asDaemon(engine) != nil || besideAgents() || !strings.HasPrefix(cwd+"/", "/root/") {
 		return ""
 	}
 	return fmt.Sprintf("It sees nothing of its folder %s, because Agenity runs as root here and an agent never does. Give it a folder outside of /root, or start Agenity as another user.", cwd)
@@ -289,7 +265,7 @@ func (r *Runtime) resolve(agent agentcatalog.Agent, args []string, set map[strin
 // git over ssh.
 func (r *Runtime) withName(mounts []Mount) []Mount {
 	uid, gid := daemonUser()
-	if uid == 1000 || asDaemon(r.containerRuntime.Name()) == nil {
+	if uid == 1000 || asDaemon(r.engine()) == nil {
 		return mounts
 	}
 	path := filepath.Join(r.stateDir, "agents-passwd")
@@ -313,7 +289,7 @@ func (r *Runtime) agentsProgram() string {
 }
 
 // mountedProgram is the path of this program when containers get it mounted there (see
-// mcpMounts), else "". A container cannot run the program of a Mac, podman on the
+// mcpMounts), else "". A container cannot run the program of a Mac, the engine of the
 // machine does not see the one in the daemon's container, and an update can have
 // removed it.
 func mountedProgram() string {
@@ -416,16 +392,11 @@ func HandToolsOn(socket, start string) error {
 // answer of this process, as an agent asks for its tools. It works in stateDir and
 // removes what it made. engine is "" when agents run without containers.
 func CheckTools(stateDir string) (engine string, err error) {
-	var cr ContainerRuntime
-	for _, c := range []ContainerRuntime{&PodmanRuntime{}, &DockerRuntime{}} {
-		if c.Available() == nil {
-			cr = c
-			break
-		}
-	}
-	if cr == nil {
+	by, why := engineHere("", func(string) {})
+	if why != "" {
 		return "", nil
 	}
+	cr := &Containers{engine: by}
 	if _, err := os.Stat(stateDir); err != nil {
 		stateDir = "" // no Agenity ran here yet
 	}
@@ -453,14 +424,10 @@ func CheckTools(stateDir string) (engine string, err error) {
 	}
 
 	mounts, argv := r.withTools(nil, []string{"curl", "-sS", "--max-time", "10", strings.Replace(r.deriveAgentMCPURL(), "ws://", "http://", 1)}, "")
-	command := []string{"docker"}
-	if podman, ok := cr.(*PodmanRuntime); ok {
-		command = podmanArgs()
-		if err := podman.copyImage(); err != nil {
-			return cr.Name(), err
-		}
+	if err := cr.ready(); err != nil {
+		return cr.Name(), err
 	}
-	command = append(append(append(append(command, "run", "--rm"), noLabels...), asDaemon(cr.Name())...), agentNetwork()...)
+	command := append(append(append(append(by.Command(), "run", "--rm"), noLabels...), asDaemon(by)...), agentNetwork()...)
 	for _, m := range mounts {
 		command = append(command, "-v", m.From+":"+m.At+":"+m.Mode)
 	}

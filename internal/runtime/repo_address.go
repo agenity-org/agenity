@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // CutUserPart takes the user part out of the address of a repository:
@@ -118,10 +120,11 @@ var TakeBackCommand []string
 var takeBackTime = 15 * time.Minute
 
 // takeBack gives the person what agents of an earlier version left in the state folder.
-// With podman they had a number then that nobody else has (see asDaemon), so the daemon
+// With some engines they had a number then that nobody else has (see asDaemon), so the daemon
 // could not write there, nor read what claude-code closes.
 func (r *Runtime) takeBack() {
-	if r.containerRuntime.Name() != "podman" || asDaemon("podman") == nil || len(TakeBackCommand) == 0 {
+	engine := r.engine()
+	if engine == nil || engine.Ways().Inside == nil || asDaemon(engine) == nil || len(TakeBackCommand) == 0 {
 		return
 	}
 	person, _ := daemonUser()
@@ -138,10 +141,9 @@ func (r *Runtime) takeBack() {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "runtime: Agenity makes you the owner of the files that agents of an earlier version left in %s. With millions of files that takes minutes, and Agenity starts after it\n", r.stateDir)
-	// In podman's namespace the person is root, and the agents' numbers are there too.
-	command := append(append([]string{"podman", "unshare"}, TakeBackCommand...), r.stateDir)
-	_, err := runFor(takeBackTime, append(command, theirs...)...)
-	if errors.Is(err, errNoReply) {
+	// There the person is root, and the agents' numbers are there too.
+	_, err := places.Ask(takeBackTime, slices.Concat(engine.Ways().Inside, TakeBackCommand, []string{r.stateDir}, theirs)...)
+	if errors.Is(err, places.ErrNoReply) {
 		fmt.Fprintf(os.Stderr, "runtime: that is not done after %.0f minutes, and Agenity starts without it. An agent whose files are not yours yet may not work. The next start of Agenity goes on with those that are left\n", takeBackTime.Minutes())
 	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: files that agents left in %s belong to another user, and Agenity could not change that, so these agents may not work: %v\n", r.stateDir, err)

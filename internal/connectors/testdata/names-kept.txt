@@ -13,7 +13,6 @@ gitea scripts/board-real-gitea.sh Tries the built-in Git server, the real progra
 gitea scripts/git-server-move.sh Tries the move of the built-in Git server from one version to the next.
 github scripts/git-server-move.sh Fetches an earlier release of this project, and writes into the report of our pipeline.
 gitea scripts/start.sh The folder of the built-in Git server in the state of Agenity.
-gitlab scripts/third-party-notices/main.go The licence of rules that come from there and lie in this repository.
 github mobile/app/scripts/android-build.sh A release of the phone app is signed by the pipeline of this project.
 github web/public/install.sh The releases of this project lie there.
 github web/src/layouts/Layout.astro The page for visitors leads to the home of this project.
@@ -24,7 +23,40 @@ bitbucket web/src/words/visitors.js The page for visitors says which services ar
 
 # The tool that draws the map of the code is part of the image, and had a switch and a name in earlier versions.
 graphify Containerfile The image has its program, in one release.
+paddleocr Containerfile The image has its engine, built from the source, and its models.
+paddleocr .github/ A release has its engine, built from the source, and its models, and the pipeline looks whether they read.
+pdfium .github/ The pipeline looks whether scanned PDF files are read when this one changes.
 graphify .gitignore What the program leaves here when a person runs it.
+
+# The stores that the chart can connect have had their own settings there since they came, and an installation goes on with what it has.
+neo4j deploy/chart/ The settings of an installation that has connected one go on under their names.
+pgvector deploy/chart/ The settings of an installation that has connected one go on under their names.
+neo4j scripts/check-chart-rights.sh Renders the chart with these settings and looks at what comes out.
+pgvector scripts/check-chart-rights.sh Renders the chart with these settings and looks at what comes out.
+neo4j .github/workflows/ci.yml The pipeline of this project tries the connector against the real program.
+pgvector .github/workflows/ci.yml The pipeline of this project tries the connector against the real program.
+blink .github/workflows/ci.yml The pipeline of this project tries the model with its real files.
+blink .github/workflows/release.yml The pipeline of this project tries the model before a release has it.
+blink Containerfile The image has the files of the model, and tries them when it is built.
+
+# The chart of Agenity itself is one of Helm, and so a person installs it. Steps of a project that lay a version somewhere are in connectors/helm/.
+helm deploy/ The chart with which Agenity itself is installed.
+helm .github/ The pipeline of this project makes that chart and tries it.
+helm scripts/check-chart-rights.sh What the chart of Agenity itself may do in a cluster.
+helm scripts/real-cluster.sh Installs Agenity in a real cluster as a person does.
+helm Containerfile The user with which that chart starts the image.
+helm cmd/rounds.go Says where the chart of Agenity itself has the switch for this.
+helm cmd/wayout.go A small program that the chart of Agenity itself starts.
+helm internal/places/cluster.go Says where the chart of Agenity itself has the switch for this.
+helm internal/runtime/apart.go Says where the chart of Agenity itself has the switch for this.
+helm internal/runtime/programs.go Says where the chart of Agenity itself has the switch for this.
+helm internal/runtime/spawner.go Says where the chart of Agenity itself has the switch for this.
+helm internal/runtimehttp/clusters.go The command with which a person installs Agenity in a cluster of theirs.
+helm internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+helm internal/credential/held.go How a command looks that has a secret in it, whoever wrote it.
+helm web/src/pages/docs.astro How Agenity itself is installed in a cluster.
+helm web/src/words/clusters.js How Agenity itself is installed in a cluster.
+helm web/src/words/visitors.js How Agenity itself is installed in a cluster.
 
 # Copilot is an agent program. Its product, its folder and its sign-in have the name of its maker.
 github internal/register/shipped/programs.yaml The agent program Copilot by the name of its product, and its own sign-in.
@@ -32,14 +64,12 @@ github internal/runtime/repository_settings_kinds.go The files in which the prog
 github internal/arrive/files.go The file in which the program Copilot has its rules.
 github mobile/app/src/names.ts The agent program Copilot by the name of its product.
 
-# The programs that checks run with, and rules that others wrote.
+# The programs that checks run with.
 github internal/delivery/gate.go The tools of a check are fetched from there, whichever Git service the project has.
 github internal/delivery/mise.go The program mise is fetched from there, whichever Git service the project has.
-github internal/delivery/safe.go The programs of the security check are fetched from there, whichever Git service the project has.
+github internal/safety/ The names that a kind of secret, a vulnerability and its schema have wherever they are found.
 github internal/delivery/stacks/ The lock files of tools and packages, as those write them.
 gitlab internal/delivery/stacks/web/start/.prettierignore.tmpl The files that the program for the look of the code leaves alone.
-github internal/safety/ The programs and rules of the security check are fetched from there, whichever Git service the project has.
-gitlab internal/safety/ The rules that come from there, in their own folder with their licence.
 
 # How a secret looks in a text, and words that are no names of a person's project.
 github internal/credential/ How a secret looks in a text, whether its service is connected or not.
@@ -48,6 +78,8 @@ github internal/arrive/names.go A word of everyday work, and so no name that a t
 gitlab internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
 gitea internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
 bitbucket internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+openbao internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+openbao internal/arrive/usual.go A word of everyday work, and so no name that a text must not say.
 
 # The built-in Git server is a program that Agenity itself starts. Speaking with it goes the way of every Git service.
 gitea internal/runtime/embedded_gitea.go The built-in Git server: it is started and kept here.
@@ -55,3 +87,46 @@ gitea internal/runtime/gitea_logins.go The built-in Git server: the accounts tha
 gitea internal/runtime/gitea_own.go The built-in Git server: whether the one that answers is our own.
 gitea internal/runtime/gitea_program.go The built-in Git server: it is started and kept here as a program.
 gitea internal/runtime/from_before_gitea.go Before each start the built-in Git server gets its settings, hooks and pages anew.
+
+# What starts a container is a connector. The image of this project is built with them, and the one that runs beside its agents has the client.
+podman Containerfile The image has the client, for an Agenity that runs beside its agents.
+docker Containerfile Says with which programs a person can build this image.
+podman Dockerfile.agent Says with which programs a person can build this image.
+docker Dockerfile.agent Says with which programs a person can build this image.
+docker Dockerfile.hub Says what else a person can run this image with.
+podman Makefile Builds the image of the agents.
+podman compose.yaml Starts the image of this project on a computer, with the programs that a person has.
+docker compose.yaml Starts the image of this project on a computer, with the programs that a person has.
+podman .github/ The pipeline of this project builds and tries its images.
+docker .github/ The pipeline of this project builds and tries its images.
+podman scripts/ Scripts that build, start and try the images of this project on a computer.
+docker scripts/ Scripts that build, start and try the images of this project on a computer.
+docker deploy/deploy.go The host of a registry for images, where an address names none.
+docker deploy/chart/templates/observability.yaml The folder in which a cluster keeps the logs of containers.
+podman web/src/words/visitors.js The page for visitors says what Agenity runs with.
+docker web/src/words/visitors.js The page for visitors says what Agenity runs with.
+
+# Words of a list, in which a text looks for a name, a secret or a folder with one.
+podman internal/arrive/ A word of everyday work, and so no name that a text must not say.
+docker internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+docker internal/connectors/git.go The folder of a home in which its sign-ins lie.
+docker internal/credential/held.go How a command with a password looks in a text.
+podman internal/credential/held.go How a command with a password looks in a text.
+
+# The value of a setting and of an answer that installations and their scripts have had since the first version. It means: on this computer.
+podman internal/profile/profile.go The value "podman-sidecar" of the setting CHEPHERD_SPAWNER, which means: on this computer.
+podman internal/runtime/spawner.go The value "podman-sidecar" of the setting CHEPHERD_SPAWNER, which means: on this computer.
+podman internal/runtimehttp/server.go The value "podman-sidecar" in an answer to scripts of installations.
+
+# The cluster in which Agenity runs is a place of a connector. The chart lays Agenity itself into a cluster, and these words are kept in files.
+kubernetes deploy/chart/ The chart lays Agenity itself into a cluster, and its settings have had this name since they are there.
+kubernetes scripts/check-chart-rights.sh Checks what the chart lets each program in the cluster do.
+kubernetes scripts/real-cluster.sh The check of the chart with a real cluster.
+kubernetes .github/ The pipeline of this project tries the chart with the programs of a real cluster.
+kubernetes internal/connectors/file.go The word for this interface in the connector files that people have.
+kubernetes internal/register/voice.go The word with which the choice of a voice in the cluster of Agenity is kept.
+kubernetes web/src/lib/voice.js The same word, where the page asks whether a voice runs beside Agenity.
+kubernetes mobile/app/src/voice/service.ts The same word, where the phone asks whether a voice runs beside Agenity.
+kubernetes internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+kubernetes web/src/words/clusters.js What a cluster of a person has to be, before they connect one.
+kubernetes web/src/words/visitors.js The page for visitors says what Agenity runs with.

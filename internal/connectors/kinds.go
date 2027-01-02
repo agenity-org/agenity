@@ -19,9 +19,14 @@ import (
 	"github.com/agenity-org/agenity/internal/codemap"
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/ocr"
+	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/speech"
+	"github.com/agenity-org/agenity/internal/stores"
 	"github.com/agenity-org/agenity/internal/wayout"
 )
 
@@ -71,6 +76,19 @@ type (
 	}
 	// MapService draws a map of code and answers questions about it. internal/codemap keeps the maps.
 	MapService = codemap.Tool
+	// ScanService reads the pictures of pages, and PDFService the pages of PDF files. internal/memory asks them.
+	ScanService = ocr.Tool
+	PDFService  = pdf.Tool
+	// KeyService keeps secrets.
+	KeyService = keychain.Store
+	// MeaningService finds the passages that mean nearly the same. internal/memory fills it, and asks it with the rights of who asks.
+	MeaningService = stores.MeaningHome
+	// MeaningModelService says in numbers what a text means.
+	MeaningModelService = stores.Model
+	// RelationsService gets a copy of which text belongs to which.
+	RelationsService = stores.Home
+	// SafetyService looks for a part of what is not safe. internal/safety judges what it finds.
+	SafetyService = safety.Tool
 )
 
 var (

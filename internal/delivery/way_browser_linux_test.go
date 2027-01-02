@@ -17,8 +17,6 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
-	"github.com/agenity-org/agenity/internal/safety"
-	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
 // An agent of it is a program on this computer, as the real docker would start it in a container. It writes down the credential that the
@@ -84,7 +82,6 @@ func TestTheWayForABrowser(t *testing.T) {
 	in := strings.NewReplacer("TOOLS", tools, "ENGINE", engine.Dir, "PROGRAM", engine.Call()[0]).Replace
 	does(os.WriteFile(filepath.Join(tools, "docker"), []byte(in(dockerOfTheWay)), 0o755))
 	does(os.WriteFile(filepath.Join(tools, "podman"), []byte(in(podmanOfTheWay)), 0o755))
-	does(os.Symlink(standin.Programs(t, safety.VersionOf), filepath.Join(tools, "safe")))
 
 	dir := t.TempDir()
 	first, bare := filepath.Join(dir, "first"), filepath.Join(dir, "ada", "app.git")

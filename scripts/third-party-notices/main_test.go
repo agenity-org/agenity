@@ -101,6 +101,32 @@ func TestAPackageOfThePageNeedsALicenceText(t *testing.T) {
 	}
 }
 
+func TestAToolBringsItsLicences(t *testing.T) {
+	folder := t.TempDir()
+	licences := filepath.Join(folder, "reader", "licences")
+	if err := os.MkdirAll(licences, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(licences, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("LICENSE.reader.txt", "You may use it.")
+	if _, err := partsOfTools(folder); err == nil {
+		t.Error("licences without a word about what they are for")
+	}
+	write("ABOUT", "Reader 1.2, with its models\n")
+	parts, err := partsOfTools(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := noticesOf(parts)
+	if err != nil || !strings.Contains(text, "==== Reader 1.2, with its models\n\n-- LICENSE.reader.txt\n\nYou may use it.\n") {
+		t.Errorf("%q, %v", text, err)
+	}
+}
+
 func TestADashboardWithoutItsListStopsTheBuild(t *testing.T) {
 	modules := t.TempDir()
 	if _, err := npmPackages(modules); err == nil || !strings.Contains(err.Error(), "npm run build") {

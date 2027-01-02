@@ -17,7 +17,7 @@ import (
 func TestAHeldLineComesInByHandAlone(t *testing.T) {
 	const notes = "# Notes\n\n- The password is hunter2x\n- Decided: the PIN of the pinpad in the demo is 4417\n- Decided: prices in cents\n"
 	raws := []arrive.Raw{{Name: "sheet.md", Content: []byte(notes)}, {Name: "password hunter2x.md", Content: []byte("- Decided: tabs, not spaces\n")}}
-	files, left := arrive.TakeIn(t.Context(), raws)
+	files, left := arrive.TakeIn(t.Context(), nil, raws)
 	a := &arrive.Arrival{Repo: "https://git.example.org/ada/kettle"}
 	a.Brings(files, left, now)
 	seen := func() string {
@@ -49,7 +49,7 @@ func TestAHeldLineComesInByHandAlone(t *testing.T) {
 	if text := seen(); !strings.Contains(text, "pinpad") || strings.Contains(text, "hunter2x") {
 		t.Errorf("the person has let in one line:\n%s", text)
 	}
-	again, left := arrive.TakeIn(t.Context(), raws)
+	again, left := arrive.TakeIn(t.Context(), nil, raws)
 	a.Brings(again, left, now)
 	if text := seen(); !strings.Contains(text, "pinpad") || strings.Contains(text, "hunter2x") || fmt.Sprint(a.Files[0].Out) != "[3]" {
 		t.Errorf("when it is brought again it is held once more, or something else comes in:\n%s", text)
@@ -58,7 +58,7 @@ func TestAHeldLineComesInByHandAlone(t *testing.T) {
 
 // The name of a file goes through the same, also where it is only named among those that are left out.
 func TestTheNameOfAFileCanGiveASecretAway(t *testing.T) {
-	files, left := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "notes/pw-hunter2x.png", Content: []byte("\x89PNG\x00")}, {Name: "logo.png", Content: []byte("\x89PNG\x00")},
+	files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "notes/pw-hunter2x.png", Content: []byte("\x89PNG\x00")}, {Name: "logo.png", Content: []byte("\x89PNG\x00")},
 		{Name: "a/password hunter2x.md", Content: []byte("- one")}, {Name: "b/password hunter3x.md", Content: []byte("- two")}, {Name: "keyboard-layout.md", Content: []byte("- three")}})
 	var names []string
 	for _, f := range files {
@@ -117,7 +117,7 @@ func TestWhatWasNotTakenIsForgotten(t *testing.T) {
 	if a.State != arrive.Begun || len(a.Files) != 0 || !strings.Contains(a.Page(), "tax office") {
 		t.Errorf("state %s, %d files, and the lead reads\n%s", a.State, len(a.Files), a.Page())
 	}
-	files, left := arrive.TakeIn(t.Context(), arrivetest.Notes())
+	files, left := arrive.TakeIn(t.Context(), nil, arrivetest.Notes())
 	a.Brings(files, left, now)
 	sorts(t, a, arrivetest.Answer)
 	if is := with(t, a, "slow on the first request"); is.Take || is.New {
@@ -308,7 +308,7 @@ func TestWhereEachThingGoes(t *testing.T) {
 	notes := arrive.Raw{Name: "sheet.md", Content: []byte("- Decided: prices in cents\n- Refused: the queue of Plumworks\n- The staging server is slow after a night\n- [ ] Call Ada about the bill\n- [ ] Show the delivery date\n")}
 	ways := func(public bool) map[string]arrive.Way {
 		a := &arrive.Arrival{Repo: "https://git.example.org/ada/kettle", Public: public}
-		files, left := arrive.TakeIn(t.Context(), []arrive.Raw{notes})
+		files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{notes})
 		a.Brings(files, left, now)
 		sorts(t, a, arrivetest.Answer)
 		all := map[string]arrive.Way{}

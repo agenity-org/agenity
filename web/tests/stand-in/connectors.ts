@@ -4,7 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { Call, Says } from './call';
 
-const COMES = JSON.parse(readFileSync(new URL('../connectors.json', import.meta.url), 'utf8'));
+export const COMES = JSON.parse(readFileSync(new URL('../connectors.json', import.meta.url), 'utf8'));
 const SIGN = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#1b7f79"/><path d="M6 17 12 6l6 11z" fill="#fff"/></svg>');
 
 /** What the Git services that come with Agenity say of themselves, as GET /api/v1/setup does. What they say there is in connectors/<name>/connector.yaml. */
@@ -32,7 +32,9 @@ export const connectors = () => ({
   folders: {} as Record<string, any>, // what lies at an address, or in a folder by the ID in its file, or in what an agent has handed in
   uses: {} as Record<string, any[]>, // by "<id>" or "<id>/<kind>/<gift>"
   found: {} as Record<string, any>, // what a try of one shows, by "<id>/<kind>": { came, says, link }
+  says: {} as Record<string, any>, // what the line of a job says besides
   does: {} as Record<string, Record<string, string>>, // who does a job that one tool at a time does, by job and project, beside what the file says
+  starts: { by: 'podman', chosen: '', can: [{ id: 'podman', name: 'podman' }, { id: 'docker', name: 'Docker', missing: 'this computer does not have Docker. Install it and start Agenity again, which finds it by itself' }], idle: ['kubernetes'] } as any, // what starts agents on this computer
   waits: '', // who finishes a step first
   told: [] as any[], // the bodies of the calls that change something
   no: '',
@@ -59,7 +61,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   const read = () => { const { more, gone, same, ...c } = is.folders[body.sum]; return { c, more, gone, same }; };
   const picture = (of: any) => { const file = new URL(`../../../connectors/${of.id}/sign.svg`, import.meta.url); return of.origin !== 'own' && existsSync(file) ? readFileSync(file) : SIGN; };
 
-  if (!id && method === 'GET') return [{ ...COMES, included: [...COMES.included, ...besides], connectors: is.all.map(shown), jobs: COMES.jobs.map((one: any) => (one.now ? { ...one, now: { ...one.now, ...is.does[one.id] } } : one)), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
+  if (!id && method === 'GET') return [{ ...COMES, included: [...COMES.included, ...besides], connectors: is.all.map(shown), jobs: COMES.jobs.map((one: any) => ({ ...one, ...is.says[one.id], ...(one.now && { now: { ...one.now, ...is.does[one.id] } }), ...(one.parts && { parts: one.parts.map((part: any) => ({ ...part, now: { ...part.now, ...is.does[`${one.id}/${part.id}`] } })) }) })), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
   if (!id) { // the yes
     is.told.push(body);
     const { c } = read();
@@ -82,9 +84,15 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   if (id === 'trial') { const { c } = read(); return [{ found: tried(c, body.accounts), connector: c }]; }
   if (method === 'DELETE' && is.proposed.some((p) => p.sum === id)) { is.proposed = is.proposed.filter((p) => p.sum !== id); return [{ ok: true }]; }
   if (id === 'jobs') {
+    if (method === 'GET') return [is.starts];
     is.told.push({ job: what, ...body });
-    const { [body.project]: _, ...others } = is.does[what] ?? {};
-    is.does[what] = { ...others, ...(body.by && { [body.project]: body.by }) };
+    if (what === 'place') {
+      const { next: _, ...now } = is.starts, by = body.by || 'podman';
+      is.starts = { ...now, chosen: body.by, ...(by !== now.by && { next: now.can.some((c: any) => c.id === by && !c.missing && !c.off) ? by : '' }) };
+      return [{ ok: true }];
+    }
+    const job = [what, body.part].filter(Boolean).join('/'), { [body.project]: _, ...others } = is.does[job] ?? {};
+    is.does[job] = { ...others, ...(body.by && { [body.project]: body.by }) };
     return [{ ok: true }];
   }
   if (!one) return [{ error: 'There is no such connector any more.' }, 404];

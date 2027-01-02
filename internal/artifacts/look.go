@@ -66,21 +66,21 @@ const (
 var hasScript = regexp.MustCompile(`(?i)<script\b|\son[a-z]+\s*=|\bjavascript:`)
 
 // looks reads a file as far as a tile needs it: its title, and what to show.
-func looks(ctx context.Context, kind Kind, name string, content []byte) (title string, l Look, small []byte) {
+func looks(ctx context.Context, by memory.PDFs, kind Kind, name string, content []byte) (title string, l Look, small []byte) {
 	switch kind {
 	case Picture:
 		small = shrinks(content)
 		l.Picture = small != nil
 	case Table:
 		if l.Rows = rows(name, content); l.Rows == nil {
-			title, l.Words = memory.Glance(ctx, name, content, mostWords)
+			title, l.Words = memory.Glance(ctx, by, name, content, mostWords)
 		}
 	case Page:
-		title, l.Words = memory.Glance(ctx, name, content, mostWords)
+		title, l.Words = memory.Glance(ctx, by, name, content, mostWords)
 		l.Runs = hasScript.Match(content)
 		l.Empty = l.Runs && len(l.Words) < 40 && !bytes.Contains(bytes.ToLower(content), []byte("<svg"))
 	case Document:
-		title, l.Words = memory.Glance(ctx, name, content, mostWords)
+		title, l.Words = memory.Glance(ctx, by, name, content, mostWords)
 	}
 	if is := KindOf(name); len(content) <= mostDrawn && (is == Page && !l.Empty || strings.HasSuffix(strings.ToLower(name), ".svg")) {
 		l.Is = is
@@ -174,8 +174,8 @@ func shrinks(content []byte) []byte {
 // SmallOf, LooksOf and Titled are for what lies somewhere else than in the library: with a person, who has it for themselves.
 func SmallOf(content []byte) []byte { return shrinks(content) }
 
-func LooksOf(ctx context.Context, kind Kind, name string, content []byte) Look {
-	_, l, _ := looks(ctx, kind, name, content)
+func LooksOf(ctx context.Context, by memory.PDFs, kind Kind, name string, content []byte) Look {
+	_, l, _ := looks(ctx, by, kind, name, content)
 	return l
 }
 

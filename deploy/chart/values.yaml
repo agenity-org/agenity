@@ -58,7 +58,7 @@ connectors:
 # disk below, so this has to come from another place: 32 random bytes or more in one entry with the name `secret`.
 # Name one of the two. Without it the page "Mine" says that the key lies beside the things. When it is lost, so are they.
 own:
-  secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of OpenBao
+  secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of the safe of your cluster
   secret: ""               # or a Secret of this namespace
 
 # Two databases that can help the Library beside Agenity's own (docs/adr/0061). Each is one that you have already: name
@@ -69,7 +69,7 @@ knowledge:
     address: ""              # neo4j+s://host:7687, or bolt://host:7687 where nobody else reads the network
     user: neo4j
     database: ""             # empty = the user's own
-    secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of OpenBao
+    secretProviderClass: ""  # of the Secrets Store driver in this namespace, for example out of the safe of your cluster
     secret: ""               # or a Secret of this namespace
   pgvector:                  # finds what means the same in other words. PostgreSQL with pgvector 0.7 or later
     address: ""              # postgres://user@host:5432/database?sslmode=verify-full, without a password

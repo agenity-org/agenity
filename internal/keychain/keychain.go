@@ -41,44 +41,14 @@ type Backend interface {
 	Delete(key string) error
 }
 
-// #522 — single mutex protects ALL keychain globals (installed +
-// chosen). Pre-#522 install.go's installedMu protected `installed`
-// while `chosen` was read here under once.Do (which doesn't lock-
-// out concurrent reads), AND Install() wrote `chosen = nil` outside
-// any lock. -race detector found the data race.
-var (
-	mu       sync.Mutex
-	chosen   Backend
-	chosenOK bool
-)
-
-// Active returns the backend selected for this host. Selects lazily on
-// first call. Order of preference per platform:
-//
-//	macOS:   security CLI → file fallback
-//	Linux:   secret-tool (libsecret) → file fallback
-//	Windows: file fallback (Win32 binding pending)
-//	other:   file fallback
-func Active() Backend {
-	mu.Lock()
-	defer mu.Unlock()
-	// #322 H6.1 — explicit install bypasses the platform chain.
-	if installed != nil {
-		return installed
-	}
-	if !chosenOK {
-		candidates := platformBackends()
-		for _, b := range candidates {
-			if b.Available() {
-				chosen = b
-				chosenOK = true
-				return chosen
-			}
+// Computer is the keychain of this computer: that of its system, and a file where there is none.
+func Computer() Backend {
+	for _, b := range platformBackends() {
+		if b.Available() {
+			return b
 		}
-		chosen = newFileBackend()
-		chosenOK = true
 	}
-	return chosen
+	return newFileBackend()
 }
 
 func platformBackends() []Backend {
@@ -92,20 +62,11 @@ func platformBackends() []Backend {
 	}
 }
 
-// Set stores key → value via the active backend.
-func Set(key, value string) error { return Active().Set(key, value) }
-
-// Get retrieves value for key via the active backend.
-func Get(key string) (string, error) { return Active().Get(key) }
-
-// Delete removes key.
-func Delete(key string) error { return Active().Delete(key) }
-
 // ----- macOS `security` backend -----
 
 type macosBackend struct{}
 
-func newMacOSBackend() Backend { return &macosBackend{} }
+func newMacOSBackend() Backend       { return &macosBackend{} }
 func (b *macosBackend) Name() string { return "macos-security" }
 func (b *macosBackend) Available() bool {
 	_, err := exec.LookPath("security")
@@ -156,7 +117,7 @@ func (b *macosBackend) Delete(key string) error {
 
 type secretToolBackend struct{}
 
-func newSecretToolBackend() Backend { return &secretToolBackend{} }
+func newSecretToolBackend() Backend       { return &secretToolBackend{} }
 func (b *secretToolBackend) Name() string { return "linux-secret-tool" }
 func (b *secretToolBackend) Available() bool {
 	_, err := exec.LookPath("secret-tool")
@@ -198,20 +159,18 @@ func (b *secretToolBackend) Delete(key string) error {
 
 // ----- File fallback (0600-mode JSON) -----
 
-type fileBackend struct {
-	mu   sync.Mutex
-	path string
-}
+type fileBackend struct{ path string }
+
+// fileTurn is for one at a time: each change writes the whole file.
+var fileTurn sync.Mutex
 
 func newFileBackend() Backend {
 	home, _ := os.UserHomeDir()
 	return &fileBackend{path: filepath.Join(home, ".config", "chepherd", "credentials.json")}
 }
-func (b *fileBackend) Name() string { return "file-0600" }
+func (b *fileBackend) Name() string    { return "file-0600" }
 func (b *fileBackend) Available() bool { return true } // always works as last resort
 func (b *fileBackend) load() (map[string]string, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	data, err := os.ReadFile(b.path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -226,8 +185,6 @@ func (b *fileBackend) load() (map[string]string, error) {
 	return m, nil
 }
 func (b *fileBackend) save(m map[string]string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
 		return err
 	}
@@ -242,6 +199,8 @@ func (b *fileBackend) save(m map[string]string) error {
 	return os.Rename(tmp, b.path)
 }
 func (b *fileBackend) Set(key, value string) error {
+	fileTurn.Lock()
+	defer fileTurn.Unlock()
 	m, err := b.load()
 	if err != nil {
 		return err
@@ -250,6 +209,8 @@ func (b *fileBackend) Set(key, value string) error {
 	return b.save(m)
 }
 func (b *fileBackend) Get(key string) (string, error) {
+	fileTurn.Lock()
+	defer fileTurn.Unlock()
 	m, err := b.load()
 	if err != nil {
 		return "", err
@@ -261,6 +222,8 @@ func (b *fileBackend) Get(key string) (string, error) {
 	return v, nil
 }
 func (b *fileBackend) Delete(key string) error {
+	fileTurn.Lock()
+	defer fileTurn.Unlock()
 	m, err := b.load()
 	if err != nil {
 		return err

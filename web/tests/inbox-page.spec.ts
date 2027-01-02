@@ -37,6 +37,22 @@ const item = (page: Page) => page.getByTestId('in-item');
 const form = (page: Page) => page.getByTestId('in-form');
 const says = (page: Page) => page.getByTestId('in-say-box');
 
+test('who answers while the first agent has only just begun keeps what they have ticked', async ({ page }) => {
+  await page.route('**/api/v1/sessions', (r) => r.fulfill({ json: { sessions: [] } })); // the list does not name it yet
+  its().list = [thing('question', 'On which evenings is the kitchen open?', { form: 'many', choices: ['Monday', 'Tuesday', 'Wednesday'] })];
+  api.itself = { state: 'starts' };
+  await open(page, { size: SCREENS.phone });
+  await row(page, 'On which evenings').click();
+  await form(page).getByLabel('Monday').check();
+  api.itself = { state: 'off' };
+  const asked = page.waitForResponse('**/api/v1/chats');
+  api.news();
+  await asked;
+  await form(page).getByLabel('Wednesday').check();
+  await form(page).getByRole('button', { name: 'Send the answer' }).click();
+  await expect(page.getByTestId('in-said')).toContainText('You said: Monday, Wednesday');
+});
+
 /** What an ordinary day lays there. */
 function day() {
   const list = [

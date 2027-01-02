@@ -26,7 +26,7 @@ import (
 
 const (
 	mostMade  = 8 << 20     // bytes of text of one file: 3,000 pages
-	mostRoom  = 640 << 20   // of memory. PDFium takes up to 340 MB for a moment, and with it up to 512
+	mostRoom  = 640 << 20   // of memory. What reads PDF files takes up to 340 MB for a moment, and all with it up to 512
 	whenTight = 384 << 20   // when nobody else has any more
 	longerNot = time.Minute // it stays so long after its last file
 	apartName = "agenity-takes-a-file-apart"
@@ -48,6 +48,10 @@ type (
 		Content []byte
 		Pages   scanned
 		Draw    int // the page of a PDF of which only a picture is wanted
+
+		// Who opens a PDF: a tool of the image, or one elsewhere has done it already, and there is no Content.
+		By    string
+		Given *given
 	}
 	taken struct {
 		Title string
@@ -61,7 +65,7 @@ type (
 )
 
 // whys are the reasons why a document is not read. Any other error is one of Agenity, and not of the document.
-var whys = []error{errPassword, errBroken, errLarge, errScan, errEmpty}
+var whys = []error{errPassword, errBroken, errLarge, errScan, errEmpty, errNobody}
 
 func whyNot(err error) (why string, is bool) {
 	if i := slices.IndexFunc(whys, func(w error) bool { return errors.Is(err, w) }); i >= 0 {
@@ -126,13 +130,14 @@ func (j job) take() (t taken) {
 		}
 	}()
 	if j.Draw > 0 {
+		tool, _ := pdf.Built.Of(j.By)
 		var err error
-		if t.Picture, t.Width, t.Height, err = pdf.Draw(context.Background(), j.Content, j.Draw); err != nil {
+		if t.Picture, t.Width, t.Height, err = tool.Draw(context.Background(), j.Content, j.Draw); err != nil {
 			t = taken{Why: errBroken.Error()}
 		}
 		return t
 	}
-	r, err := formatOf(j.Name)(j.Content, j.Pages)
+	r, err := formatOf(j.Name)(j)
 	size := 0
 	for _, p := range r.pieces {
 		size += len(p.head) + len(p.body) + 100
@@ -163,8 +168,14 @@ type helper struct {
 }
 
 // apart takes a document apart. An error that whyNot does not know is one of Agenity, or nobody waits for it any more.
-func apart(ctx context.Context, name string, content []byte, pages scanned) (reading, error) {
-	t, err := job{Name: name, Content: content, Pages: pages}.aside(ctx)
+func apart(ctx context.Context, by PDFs, name string, content []byte, pages scanned) (reading, error) {
+	j := job{Name: name, Content: content, Pages: pages}
+	if isPDF(name) {
+		if err := j.goesTo(ctx, by); err != nil {
+			return reading{}, err
+		}
+	}
+	t, err := j.aside(ctx)
 	r := reading{title: t.Title, waits: t.Waits}
 	r.pieces, r.left = t.Found.reading()
 	return r, err

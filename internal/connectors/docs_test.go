@@ -26,16 +26,16 @@ func TestThePageAboutConnectors(t *testing.T) {
 			continue
 		}
 		c, err := Parse([]byte(text))
-		if read++; err != nil || c.Name != "Dale" || len(c.Gives) != 1 || len(c.Faults) != 1 {
+		if read++; err != nil || c.Name != "Dale" || len(c.Gives) != 1 || len(c.Faults) != 1 && !c.Gives[0].Voice.near() {
 			t.Errorf("the file on the page: %v, %+v", err, c)
 		}
 	}
-	if read != 2 {
+	if read != 3 {
 		t.Errorf("%d files were read", read)
 	}
 	names := []string{accountVariable, "AGENITY_KIND", "AGENITY_SERVICE", "AGENITY_ADDRESS", "AGENITY_FIELD_", "AGENITY_REPOSITORY", "AGENITY_CONNECTORS_DIR"}
 	for facts := range reflect.TypeFor[forge.Facts]().Fields() { // those that a file with an adapter may have
-		if name := facts.Tag.Get("yaml"); !slices.Contains([]string{"hosts", "whole_host", "scheme", "headers", "unchanged", "public", "looks", "ssh", "workflow"}, name) {
+		if name := facts.Tag.Get("yaml"); !slices.Contains([]string{"hosts", "whole_host", "scheme", "headers", "unchanged", "public", "looks", "ssh", "registry", "workflow"}, name) {
 			names = append(names, name)
 		}
 	}

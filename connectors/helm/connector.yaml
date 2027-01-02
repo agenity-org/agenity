@@ -1,0 +1,67 @@
+version: agenity.org/v1
+kind: connector
+id: helm
+name: Helm
+about: Lays a version onto a Kubernetes cluster and brings the one before back, for a step that a person has accepted. It runs in the box of that step alone.
+page: https://helm.sh
+picture: sign.svg
+gives:
+  - kind: release
+    program: # it is fetched when a step needs it, and known by its sum
+      version: 4.3.2
+      from: https://get.helm.sh/
+      packed: helm
+      files:
+        linux/amd64: {name: helm-v4.3.2-linux-amd64.tar.gz, sha256: d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983}
+        linux/arm64: {name: helm-v4.3.2-linux-arm64.tar.gz, sha256: df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0}
+    steps:
+      - title: Lay a version onto a Kubernetes cluster
+        key: 'A service account with a role in this one namespace, and a kubeconfig with its token: `kubectl create token <name> --duration=720h`. In the cluster of Agenity itself a mounted token that the cluster renews is better, see the record 0059.'
+        step:
+          name: lay-version
+          does: 'Lays a version of {RELEASE} into the namespace {NAMESPACE} of the cluster {CLUSTER}.'
+          program:
+            text: |
+              # Lays a version onto a Kubernetes cluster with Helm. When it does not get ready, Helm itself goes back to the one before.
+              set -euo pipefail
+
+              helm upgrade "$RELEASE" "$WORK/$CHART" --install --namespace "$NAMESPACE" --reset-then-reuse-values \
+                --set-string "$VERSION_VALUE=$APP_VERSION" --rollback-on-failure --timeout 8m
+              helm history "$RELEASE" --namespace "$NAMESPACE" --max 5
+          values:
+            - {name: APP_VERSION, about: The version, kind: version}
+            - {name: APP_COMMIT, about: The newest commit of the main branch whose checks are green, kind: commit}
+          settings:
+            - {name: CLUSTER, about: 'Its address, with the port, as it stands in the kubeconfig without https://'}
+            - {name: NAMESPACE, about: The namespace}
+            - {name: RELEASE, about: The name of the release in Helm}
+            - {name: CHART, about: The folder of the chart in the project, text: chart}
+            - {name: VERSION_VALUE, about: The value of the chart that is the version, text: image.tag}
+          keys:
+            - {name: KUBECONFIG, about: The kubeconfig of an account for this namespace alone, file: true}
+          hosts: ['{CLUSTER}']
+          work: {files: [chart]}
+          place: '{RELEASE} in {NAMESPACE} on {CLUSTER}'
+          minutes: 10
+      - title: Go back to the version before on a Kubernetes cluster
+        key: 'The same as for laying a version there.'
+        step:
+          name: back-to-version-before
+          does: 'Brings back the version of {RELEASE} that was in the namespace {NAMESPACE} of {CLUSTER} before the last one.'
+          program:
+            text: |
+              # Goes back to the version that was on the cluster before the last one.
+              set -euo pipefail
+
+              helm rollback "$RELEASE" --namespace "$NAMESPACE" --wait --timeout 8m
+              helm history "$RELEASE" --namespace "$NAMESPACE" --max 5
+          settings:
+            - {name: CLUSTER, about: 'Its address, with the port, as it stands in the kubeconfig without https://'}
+            - {name: NAMESPACE, about: The namespace}
+            - {name: RELEASE, about: The name of the release in Helm}
+          keys:
+            - {name: KUBECONFIG, about: The kubeconfig of an account for this namespace alone, file: true}
+          hosts: ['{CLUSTER}']
+          place: '{RELEASE} in {NAMESPACE} on {CLUSTER}'
+          minutes: 10
+          undoes: lay-version

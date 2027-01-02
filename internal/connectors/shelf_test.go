@@ -237,7 +237,7 @@ func TestAConnectorThatIsTakenForAnother(t *testing.T) {
 	for _, it := range s.All() { // each service that comes with Agenity
 		for _, g := range it.Gives {
 			if it.Origin == BuiltIn && g.ID != it.ID {
-				refused(g.ID, "Lake", "Lake", "is that of something else")
+				refused(g.ID, "Lake", "Lake", map[bool]string{false: "is that of something else", true: "is a word of Agenity"}[g.ID == register.OnDevice])
 			}
 			if it.Origin == BuiltIn {
 				refused("lake", "Lake", g.Name, "is that of something else")

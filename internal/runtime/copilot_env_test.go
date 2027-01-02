@@ -5,17 +5,17 @@
 // its MCP client but never calling get_task (the [agenity-knock] marker was
 // swallowed before it reached the model):
 //
-//   COPILOT_AUTO_UPDATE=false — without it, @github/copilot self-updates its
-//   linux-x64 binary on launch, hits EACCES on the root-owned
-//   /usr/lib/node_modules, and derails the agent.
+//	COPILOT_AUTO_UPDATE=false — without it, @github/copilot self-updates its
+//	linux-x64 binary on launch, hits EACCES on the root-owned
+//	/usr/lib/node_modules, and derails the agent.
 //
-//   COPILOT_ALLOW_ALL=true — without it, the CLI renders a blocking
-//   "Confirm folder trust" modal on first launch in a not-yet-trusted folder.
-//   That modal only listens for ↑/↓/Enter/Esc/1/2/3, so the injected knock
-//   marker + CR is consumed by the modal and the knock never becomes a prompt.
-//   The bundle's trust gate is `process.env.COPILOT_ALLOW_ALL === "true" ||
-//   <folder in trustedFolders>`; the env var skips the modal (A/B-verified
-//   against the real /usr/local/bin/copilot binary).
+//	COPILOT_ALLOW_ALL=true — without it, the CLI renders a blocking
+//	"Confirm folder trust" modal on first launch in a not-yet-trusted folder.
+//	That modal only listens for ↑/↓/Enter/Esc/1/2/3, so the injected knock
+//	marker + CR is consumed by the modal and the knock never becomes a prompt.
+//	The bundle's trust gate is `process.env.COPILOT_ALLOW_ALL === "true" ||
+//	<folder in trustedFolders>`; the env var skips the modal (A/B-verified
+//	against the real /usr/local/bin/copilot binary).
 //
 // These are unconditional (set for every flavor): the vars are copilot-specific
 // and inert for the other CLIs, and gating them on slug would add a code path
@@ -39,7 +39,7 @@ func hasEnvKV(argv []string, kv string) bool {
 }
 
 func TestCopilotStartupGateEnv_Podman(t *testing.T) {
-	r := &PodmanRuntime{}
+	r := inPodman()
 	argv, _ := r.SpawnArgs("agent-copilot", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"copilot"}, nil)
 	for _, kv := range []string{"COPILOT_AUTO_UPDATE=false", "COPILOT_ALLOW_ALL=true"} {
@@ -50,7 +50,7 @@ func TestCopilotStartupGateEnv_Podman(t *testing.T) {
 }
 
 func TestCopilotStartupGateEnv_Docker(t *testing.T) {
-	r := &DockerRuntime{}
+	r := inDocker()
 	argv, _ := r.SpawnArgs("agent-copilot", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"copilot"}, nil)
 	for _, kv := range []string{"COPILOT_AUTO_UPDATE=false", "COPILOT_ALLOW_ALL=true"} {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 )
 
 // Relations over several steps (docs/adr/0061): which rules touch this contract, through which suppliers. They are followed in
@@ -46,13 +47,7 @@ func (e End) none() bool { return len(e.Kinds) == 0 && e.Sort == "" && len(e.At)
 
 // Seen is what may be used for the answer: what these sets see and these sources, but none of Not. It is part of the question, so
 // that nothing else has a part in the answer, not even in how the ways are ordered.
-type Seen struct {
-	Sets []int64
-	May  []int64
-	Not  []int64
-}
-
-func (s Seen) uses(source int64) bool { return !slices.Contains(s.Not, source) }
+type Seen = stores.Seen
 
 // Trail is one of the shortest ways to an end: its relations in their order. There is one for each end and each thing on the way.
 type Trail struct {

@@ -70,6 +70,10 @@ type MemoryOutbox interface {
 	// Fill begins to note what changes for a store, with everything that there is now. When it is noted already and is filled in
 	// the same way, it stays as it is, unless it has to be filled anew.
 	Fill(ctx context.Context, home, made string, anew bool) (MemoryFilling, error)
+	// Leave says for which projects the store is not used. All sources of a project that is one of them now, or is none any more, wait
+	// then: whoever fills the store takes them out there, or brings them.
+	// One of before that is not among them stays when stays says so, which can be nil. It returns all of them.
+	Leave(ctx context.Context, home string, projects []string, stays func(project string) bool) ([]string, error)
 	// Forget ends it.
 	Forget(ctx context.Context, home string) error
 	// Waiting gives the oldest changes that the store does not have, and how many there are in all. Whoever gets some is the only

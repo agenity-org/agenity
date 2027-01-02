@@ -102,7 +102,7 @@ jobs:
 
   scans:
     # A release builds the engine that reads scans from its source, and takes it only with the checksum in
-    # internal/ocr/files.go. Whoever changes one of them sees here that they fit, and that it reads: the pages of a test, and
+    # connectors/paddleocr/files.go. Whoever changes one of them sees here that they fit, and that it reads: the pages of a test, and
     # two scanned contracts in the page of the whole program.
     name: what reads scans
     runs-on: ubuntu-latest
@@ -117,7 +117,7 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/ocr internal/pdf internal/memory cmd/scans.go scripts/scan-files .github/workflows/ci.yml; then
+              connectors/paddleocr connectors/pdfium internal/ocr internal/pdf internal/memory cmd/scans.go scripts/scan-files .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change what reads scans." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
@@ -128,10 +128,10 @@ jobs:
           go-version: '1.27'
       - if: steps.changes.outputs.yes
         run: |
-          (cd internal/ocr/engine && rustup toolchain install --no-self-update)
-          engine=$(internal/ocr/engine/build.sh)
+          (cd connectors/paddleocr/engine && rustup toolchain install --no-self-update)
+          engine=$(connectors/paddleocr/engine/build.sh)
           go run ./scripts/scan-files "$engine" "$RUNNER_TEMP/scan-files"
-          AGENITY_SCAN_FILES=$RUNNER_TEMP/scan-files go test -count=1 -run TestTheModelsRead ./internal/ocr
+          AGENITY_SCAN_FILES=$RUNNER_TEMP/scan-files go test -count=1 -run TestTheModelsRead ./connectors/paddleocr
       - uses: actions/setup-node@v4
         if: steps.changes.outputs.yes
         with:
@@ -177,7 +177,7 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/memory internal/meaning internal/pinned internal/persistence cmd/stores.go scripts/meaning-files .github/workflows/ci.yml; then
+              internal/memory internal/meaning internal/stores internal/connectors/stores.go connectors/blink connectors/neo4j connectors/pgvector internal/pinned internal/persistence scripts/meaning-files .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change the memory." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"
@@ -189,7 +189,7 @@ jobs:
       - if: steps.changes.outputs.yes
         run: |
           go run ./scripts/meaning-files "$RUNNER_TEMP/meaning-files"
-          AGENITY_MEANING_FILES=$RUNNER_TEMP/meaning-files go test -count=1 -timeout 25m ./internal/meaning ./internal/memory/... ./internal/persistence/...
+          AGENITY_MEANING_FILES=$RUNNER_TEMP/meaning-files go test -count=1 -timeout 25m ./connectors/blink ./connectors/neo4j ./connectors/pgvector ./internal/memory/... ./internal/persistence/...
         env:
           NEO4J_URI: bolt://localhost:7687
           NEO4J_USERNAME: neo4j
@@ -223,14 +223,14 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              deploy Containerfile Dockerfile.agent scripts/agent-entrypoint.sh internal/pods internal/places internal/line \
+              deploy Containerfile Dockerfile.agent scripts/agent-entrypoint.sh connectors/kubernetes internal/places internal/line \
               internal/runtime/elsewhere.go internal/runtime/git_elsewhere.go internal/runtime/goes_on.go internal/runtime/stands_still.go \
               internal/runtime/come_back.go internal/runtime/ended.go internal/runtime/last_words.go internal/runtime/own_folder.go \
-              internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \
+              internal/runtime/programs.go cmd/cluster.go cmd/far_places.go cmd/elsewhere_linux.go \
               internal/runtime/moves.go internal/runtime/keeps_work.go internal/runtime/luggage.go internal/runtime/changes.go \
               internal/runtime/changes.sh internal/runtime/opencode_keeps.go internal/runtime/opencode_plugin.js internal/drive/brings.go internal/runtime/lay.sh internal/runtime/signs_in_there.go internal/runtime/maker_way.go internal/runtime/signers.go internal/runtime/signers_there.go internal/runtime/codex.go internal/e2e/testdata/claude internal/e2e/testdata/makers.mjs \
               internal/delivery internal/runtime/boxes.go internal/runtime/pushed.go cmd/rounds.go \
-              internal/buildings internal/runtimehttp/clusters.go cmd/buildings.go cmd/pods_home.go \
+              internal/buildings internal/runtimehttp/clusters.go cmd/buildings.go cmd/cluster.go \
               internal/wayout internal/connectors cmd/wayout.go internal/apart internal/runtime/apart.go \
               scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change what runs in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -262,9 +262,9 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              deploy internal/pods internal/places internal/line internal/buildings internal/delivery \
+              deploy connectors/kubernetes internal/places internal/line internal/buildings internal/delivery \
               internal/board/server.go internal/board/github.go internal/board/rounds.go internal/runtime/pushed.go \
-              internal/runtimehttp/clusters.go cmd/pods.go cmd/pods_home.go cmd/buildings.go cmd/rounds.go \
+              internal/runtimehttp/clusters.go cmd/cluster.go cmd/buildings.go cmd/rounds.go \
               scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change what a check somewhere else goes through." | tee -a "$GITHUB_STEP_SUMMARY"
           else
@@ -315,7 +315,7 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/delivery internal/browsers internal/places internal/line Dockerfile.agent scripts/boxes-real-podman.sh .github/workflows/ci.yml; then
+              internal/delivery internal/browsers internal/places connectors/podman internal/line Dockerfile.agent scripts/boxes-real-podman.sh .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change the boxes of the checks." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"

@@ -555,7 +555,7 @@ func TestNoTryWithoutABox(t *testing.T) {
 	b.site = Site{}
 	b.run()
 	_, err := b.rounds.Try(t.Context(), Order{Agent: "ben", Repo: b.repo, Command: "echo 1"})
-	if no := (noTry{}); !errors.As(err, &no) || err.Error() != "There is no box here for a try, because there is no podman on this computer. Run the command yourself, beside you." {
+	if no := (noTry{}); !errors.As(err, &no) || err.Error() != "There is no box here for a try, because nothing on this computer starts a box. Run the command yourself, beside you." {
 		t.Errorf("it says %v", err)
 	}
 	if regexp.MustCompile(`echo 1`).MatchString(strings.Join(b.agents.heard("ben"), "")) {

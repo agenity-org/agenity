@@ -19,8 +19,6 @@ import (
 
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/runtime"
-	"github.com/agenity-org/agenity/internal/safety"
-	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
 // pair is a lead with two helpers, each in a copy of its clone, and a project whose check runs its Go tests.
@@ -43,10 +41,7 @@ func newPair(t *testing.T, files map[string]string) *pair {
 		t.Fatal(err)
 	}
 	p := &pair{newHouse(t, ".local/state/chepherd", ".claude", ".local/state/chepherd"), newForge(t, nil), nil}
-	p.env = []string{"HOME=" + p.home, "CHEPHERD_MISE=" + filepath.Join(tools, "mise")}
-	if err := errors.Join(os.Mkdir(filepath.Join(p.state, "safety"), 0o700), os.Symlink(standin.Programs(t, safety.VersionOf), filepath.Join(p.state, "safety/programs"))); err != nil {
-		t.Fatal(err)
-	}
+	p.env = []string{"HOME=" + p.home, "CHEPHERD_MISE=" + filepath.Join(tools, "mise"), "CHEPHERD_SAFE_PROGRAMS=" + t.TempDir(), "CHEPHERD_SAFE_DATA=http://127.0.0.1:1"}
 	if err := runtime.SaveGitProviders(p.state, []*runtime.GitProvider{{ID: "1", Kind: runtime.GitProviderKind(p.git.Kind), RepoURL: p.git.URL, Token: p.git.Token, CommitName: "ada", CommitEmail: "ada@example.org"}}); err != nil {
 		t.Fatal(err)
 	}

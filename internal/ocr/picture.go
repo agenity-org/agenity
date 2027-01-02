@@ -34,7 +34,7 @@ func Decode(content []byte) (page *image.RGBA, width, height float64, err error)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	page = turned(in, orientation(content))
+	page = Turned(in, orientation(content))
 	w, h := float64(page.Rect.Dx()), float64(page.Rect.Dy())
 	scale := paper / max(w, h)
 	return page, w * scale, h * scale, nil
@@ -72,9 +72,9 @@ func progressive(content []byte, colours float64) float64 {
 	return colours
 }
 
-// turned is a picture on white paper, turned as its camera says: 3 is upside down, 6 and 8 lie on a side. The mirrored ones no camera makes.
+// Turned is a picture on white paper, turned as its camera says: 3 is upside down, 6 and 8 lie on a side. The mirrored ones no camera makes.
 // It is done in strips, so that a large one is not there twice.
-func turned(in image.Image, orientation int) *image.RGBA {
+func Turned(in image.Image, orientation int) *image.RGBA {
 	w, h := in.Bounds().Dx(), in.Bounds().Dy()
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	to := func(x, y int) (int, int) { return x, y }

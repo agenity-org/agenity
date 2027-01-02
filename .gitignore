@@ -45,5 +45,5 @@ __pycache__/
 *.pyc
 
 # What reads scans, built and fetched for a release
-/internal/ocr/engine/target/
+/connectors/*/engine/target/
 /scan-files/

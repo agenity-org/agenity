@@ -18,7 +18,6 @@
 package webrtcrtc
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -80,20 +79,19 @@ func TestF3_J2_EmptyFallsThroughToDefault(t *testing.T) {
 	if len(cfg.ICEServers) == 0 {
 		t.Fatalf("J2 FAIL: default ICEServers should be populated (F1 fallback)")
 	}
-	// One of them should be the public Google STUN that
-	// DefaultICEServers returns.
+	// They are those that were plugged in.
 	flat := []string{}
 	for _, s := range cfg.ICEServers {
 		flat = append(flat, s.URLs...)
 	}
 	found := false
 	for _, u := range flat {
-		if strings.Contains(u, "stun.l.google.com") {
+		if u == DefaultICEServers()[0].URLs[0] {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("J2 FAIL: DefaultICEServers fallback should include stun.l.google.com; got %+v", flat)
+		t.Errorf("J2 FAIL: DefaultICEServers fallback should include what is plugged in; got %+v", flat)
 	}
 }
 

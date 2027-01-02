@@ -3,7 +3,6 @@
 cmd	boxWaits	15 min	how long a box waits for a computer of a cluster
 cmd	eachLook	5 min	for tickets that wait
 cmd	forOthers	350 MiB	that stay free beside what the agents come to
-cmd	forReader	300 MiB	bytes of memory that one page at a time takes
 cmd	mostAtOnce	2	pages, however large the computer is
 cmd	mostGone	200	how many of those that were dropped the hub still tells so
 cmd	rememberFirst	2 d	twice as long as an event can be learned late
@@ -26,11 +25,70 @@ cmd/runner	relayTunnelDialTimeout	10 s	relay tunnel dial timeout
 cmd/runner	relayTunnelStateClosed	0	relay tunnel state closed
 cmd/runner	relayTunnelStateOpen	1	relay tunnel state open
 cmd/runner	runHubRelayTunnel.maxBackoff	30 s	max backoff
+connectors/blink	Files	[]pinned.File{ {Name: tableFile, Size: 64000088, Sum: "728507cfe6788644c6186c18d883c3804468cd14fa317d938a596c12b34df88d"… d8341d8f	what the model is made of
+connectors/blink	Size	256	how many numbers a text has
+connectors/blink	wordMost	100	letters
 connectors/gitea	sideBySide	4	side by side
 connectors/github	listBehind	30 s	list behind
 connectors/github	mostWritten	20	the newest that are read one by one
 connectors/github/app	aPage	100	entries at once
 connectors/iogrid/adapter	client	&http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLa… 25b9b8d0	follows nobody to another address
+connectors/kubernetes/pods	keysHold	10 min	the keys of the cluster are read again after that
+connectors/kubernetes/pods	keysPause	10 s	and not more often than this, whatever somebody sends
+connectors/kubernetes/pods	longName	63	of a claim, as for the other names of the cluster
+connectors/kubernetes/pods	longest	4 min	that a question about a state waits for a change
+connectors/kubernetes/pods	overDisk	1 KiB	how much more a job can write than it may, in MB
+connectors/kubernetes/pods	silent	60	for how many seconds the cluster lets a Pod wait for a computer that does not answer
+connectors/neo4j	atMost	5 s	until it lets somebody in
+connectors/neo4j	oldest	5	an older one than 5.23 was never tried
+connectors/neo4j	oldestOf	23	oldest of
+connectors/neo4j	portion	1000	things that are forgotten at once
+connectors/neo4j	rows	5000	relations that are sent at once
+connectors/neo4j	unseen	30	days, after which an index belongs to nobody any more
+connectors/openbao	mostAnswer	1 MiB	how much a safe may answer to one question
+connectors/osv-scanner	mostOSV	2 GiB	bytes of one copy
+connectors/paddleocr	Files	[]pinned.File{ {Name: engineFile, Size: 3137691, Sum: "171bedb929db511419b5dc1333a680e449aba3079798c31db039073222c30709"… b20c0d3c	what it takes to read, see ocr.Tool
+connectors/paddleocr	alifHigh	0.75	alif high
+connectors/paddleocr	arabic	1	arabic
+connectors/paddleocr	capitalHigh	0.71	How high small letters and capitals are, in parts of their size
+connectors/paddleocr	enough	0.5	less than that is no reading
+connectors/paddleocr	high	48	points that a line has for the model
+connectors/paddleocr	inLine	0.2	how likely a point has to be
+connectors/paddleocr	isLine	0.45	and all points of a line together
+connectors/paddleocr	latin	0	latin
+connectors/paddleocr	leastOf	320	points along a line, as the model was taught
+connectors/paddleocr	letterHalf	10	points that a letter takes to each side of its middle, about
+connectors/paddleocr	longest	960	side of the picture in which lines are looked for
+connectors/paddleocr	mostMemory	1 GiB	bytes that one engine may take
+connectors/paddleocr	mostOf	3200	points along a line
+connectors/paddleocr	mostOfThem	3000	most of them
+connectors/paddleocr	ofLetters	1.05	Letters of a usual line in parts of the height of its box
+connectors/paddleocr	reader.upright.many	3	many
+connectors/paddleocr	smallHigh	0.5	How high small letters and capitals are, in parts of their size
+connectors/paddleocr	smallest	3	of a line, in points of the map
+connectors/paddleocr	step	8	points along a line for each answer
+connectors/paddleocr	sure	0.9	the Latin model has 0.6 at most on a line in Arabic
+connectors/paddleocr	toBase	0.27	to base
+connectors/paddleocr	wider	1.4	how much more than the points a line takes, as the model was taught
+connectors/pdfium	forReading	200	points in an inch
+connectors/pdfium	mostMemory	512 MiB	bytes that PDFium may take for one file
+connectors/pdfium	mostPages	3000	most pages
+connectors/pdfium	mostPixels	6000000	of the picture of a page
+connectors/pdfium	mostTime	3 min	most time
+connectors/pdfium	open.places.far	1000	PDFium answers in whole numbers
+connectors/pdfium	open.places.fine	64	PDFium answers in whole numbers
+connectors/pdfium	picture.drawn.step	2	step
+connectors/pdfium	visible	24	of 255
+connectors/pgvector	atMost	5 s	for an answer
+connectors/pgvector	forgets	10000	passages that are forgotten at once
+connectors/pgvector	oldest	7	halfvec is there since 0.7
+connectors/pgvector	rows	500	passages that are sent at once
+connectors/pgvector	unseen	30	days, after which an index belongs to nobody any more
+connectors/podman	Says	3 s	when the person hears of it
+connectors/podman	askPodman	30 s	ask podman
+connectors/podman	copyTime	15 min	how long podman may take for the copy
+connectors/podman	factsHold	30 s	facts hold
+connectors/podman	jobPids	2048	job pids
 internal/a2a	ErrCodeAuthRequired	-32011	chepherd transport
 internal/a2a	ErrCodeContentTypeNotSupported	-32005	§5.4 ContentTypeNotSupportedError
 internal/a2a	ErrCodeExtendedCardNotConfigured	-32007	§5.4 ExtendedAgentCardNotConfiguredError
@@ -188,6 +246,9 @@ internal/completion	maxTail	256	max tail
 internal/connectors	answer	4 MiB	the most that Agenity reads of an answer that is no sound
 internal/connectors	goodbye	5 s	how long a tool server has to hear that a conversation is over
 internal/connectors	hearTime	15 s	what a service has to take one event
+internal/connectors	keysTime	10 s	how long a safe has for an answer
+internal/connectors	largestPage	100000	points
+internal/connectors	longestPages	5 min	that a service has for a file, or for a page
 internal/connectors	mostAnswer	32 MiB	how much a connector may answer, some minutes of sound
 internal/connectors	mostBytes	50 MiB	how big all files of a connector may be together
 internal/connectors	mostCode	20 MiB	that goes to it in one call
@@ -195,12 +256,15 @@ internal/connectors	mostFaults	50	how many sentences of its own a connector can 
 internal/connectors	mostFile	256 KiB	how long the file of a connector can be
 internal/connectors	mostFiles	300	how many files a connector may have
 internal/connectors	mostHosts	12	how many hosts the program of a maker can talk with
+internal/connectors	mostLooked	8 MiB	how many bytes of files go to it in one call
 internal/connectors	mostMap	20 MiB	that comes back
 internal/connectors	mostName	128	signs of the name of a tool
 internal/connectors	mostPages	20	of the list of tools of one server
+internal/connectors	mostRead	40 MiB	bytes that come back
 internal/connectors	mostRefusal	4 KiB	of an answer that is no good one
 internal/connectors	mostSides	100	the pages of a list of which all is needed
 internal/connectors	mostText	1 MiB	of one answer of a tool, before it is cut to what an agent reads
+internal/connectors	mostWords	200000	on a page
 internal/connectors	tryTime	90 s	how long the try of one service may take, with the start of a container
 internal/connectors/there	most	256 KiB	of an answer
 internal/connectors/there	mostAsks	60	things that a service wants to be allowed
@@ -476,12 +540,9 @@ internal/mcpserver	sseKeepAliveInterval	15 s	how often handleStreamableGET emits
 internal/mcpserver	talkTakes	2 min	talk takes
 internal/mcpserver	upgrader	websocket.Upgrader{ ReadBufferSize: 64 * 1024, WriteBufferSize: 64 * 1024, CheckOrigin: func(_ *http.Request) bool { ret… 09aa670f	allows cross-origin WS so a containerized agent on any network can connect
 internal/mcpserver	usualHits	5	usual hits
-internal/meaning	Files	[]pinned.File{ {Name: tableFile, Size: 64000088, Sum: "728507cfe6788644c6186c18d883c3804468cd14fa317d938a596c12b34df88d"… d8341d8f	what the model is made of
-internal/meaning	Size	256	how many numbers a text has
 internal/meaning	atOnce	16	texts in one request
 internal/meaning	gatewayWaits	2 min	gateway waits
 internal/meaning	mostAnswer	16 MiB	bytes of an answer
-internal/meaning	wordMost	100	letters
 internal/memory	MostSteps	6	most steps
 internal/memory	MostThrough	50	the things on the way that are looked at
 internal/memory	Opened.paragraphs.around	3	around
@@ -502,6 +563,7 @@ internal/memory	closely	40	of the best, whose words are looked at in their order
 internal/memory	deep	30	sources whose relations are looked at
 internal/memory	deepest	200	elements in each other
 internal/memory	document.terms.at	2	at
+internal/memory	dropsFor	10 s	for what another store did until now
 internal/memory	eachTime	5 min	each time
 internal/memory	enough	0.5	of the weight of the question a source has to have to be an answer
 internal/memory	evenSizes.near	0.08	near
@@ -581,44 +643,10 @@ internal/memory	whenTight	384 MiB	when nobody else has any more
 internal/memory	wideGap	1	of the size of the letters
 internal/memory	withoutList.longest	30	entries, and the words of one
 internal/memory	withoutList.many	5	entries, and the words of one
-internal/memory/graph	atMost	5 s	until it lets somebody in
-internal/memory/graph	oldest	5	an older one than 5.23 was never tried
-internal/memory/graph	oldestOf	23	oldest of
-internal/memory/graph	portion	1000	things that are forgotten at once
-internal/memory/graph	rows	5000	relations that are sent at once
-internal/memory/graph	unseen	30	days, after which an index belongs to nobody any more
-internal/memory/vectors	atMost	5 s	for an answer
-internal/memory/vectors	forgets	10000	passages that are forgotten at once
-internal/memory/vectors	oldest	7	halfvec is there since 0.7
-internal/memory/vectors	rows	500	passages that are sent at once
-internal/memory/vectors	unseen	30	days, after which an index belongs to nobody any more
-internal/ocr	Files	[]File{ {Name: engineFile, Size: 3137691, Sum: "171bedb929db511419b5dc1333a680e449aba3079798c31db039073222c30709"}, {Nam… 43971cb4	all of them
-internal/ocr	Reader.upright.many	3	many
-internal/ocr	alifHigh	0.75	alif high
-internal/ocr	arabic	1	arabic
-internal/ocr	capitalHigh	0.71	How high small letters and capitals are, in parts of their size
-internal/ocr	enough	0.5	less than that is no reading
-internal/ocr	high	48	points that a line has for the model
-internal/ocr	inLine	0.2	how likely a point has to be
-internal/ocr	isLine	0.45	and all points of a line together
-internal/ocr	latin	0	latin
-internal/ocr	leastOf	320	points along a line, as the model was taught
-internal/ocr	letterHalf	10	points that a letter takes to each side of its middle, about
-internal/ocr	longest	960	side of the picture in which lines are looked for
-internal/ocr	mostMemory	1 GiB	bytes that one engine may take
-internal/ocr	mostOf	3200	points along a line
-internal/ocr	mostOfThem	3000	most of them
 internal/ocr	mostPixels	80000000	of a picture
 internal/ocr	mostRoom	500000000	bytes that it may take while it is opened
-internal/ocr	ofLetters	1.05	Letters of a usual line in parts of the height of its box
 internal/ocr	paper	842	points
 internal/ocr	parts.at	2	at
-internal/ocr	smallHigh	0.5	How high small letters and capitals are, in parts of their size
-internal/ocr	smallest	3	of a line, in points of the map
-internal/ocr	step	8	points along a line for each answer
-internal/ocr	sure	0.9	the Latin model has 0.6 at most on a line in Arabic
-internal/ocr	toBase	0.27	to base
-internal/ocr	wider	1.4	how much more than the points a line takes, as the model was taught
 internal/own	askFor	15 s	ask for
 internal/own	mostLetters	1200	most letters
 internal/own	mostLines	12	most lines
@@ -628,16 +656,7 @@ internal/own	secretSize	32	secret size
 internal/own	version	1	version
 internal/pdf	between	0.3	a space is at least as wide
 internal/pdf	farOff	1	no letter is as wide, so there is a space, also when nobody said so
-internal/pdf	file.places.far	1000	PDFium answers in whole numbers
-internal/pdf	file.places.fine	64	PDFium answers in whole numbers
-internal/pdf	forReading	200	points in an inch
-internal/pdf	mostMemory	512 MiB	bytes that PDFium may take for one file
-internal/pdf	mostPages	3000	most pages
-internal/pdf	mostPixels	6000000	of the picture of a page
-internal/pdf	mostTime	3 min	most time
-internal/pdf	picture.drawn.step	2	step
 internal/pdf	tiny	1.5	points
-internal/pdf	visible	24	of 255
 internal/people	longest	60	letters of a name
 internal/people	mostLinks	20	that wait at the same time
 internal/people	mostPeople	500	most people
@@ -655,15 +674,6 @@ internal/phones	longest	60	letters of a name
 internal/phones	most	20	phones of one person
 internal/phones	ways	12	that one phone has open at once
 internal/places	JobTmp	512	how much of its memory a job can have as /tmp, in MB
-internal/places	askPodman	30 s	ask podman
-internal/places	factsHold	30 s	facts hold
-internal/places	jobPids	2048	job pids
-internal/pods	keysHold	10 min	the keys of the cluster are read again after that
-internal/pods	keysPause	10 s	and not more often than this, whatever somebody sends
-internal/pods	longName	63	of a claim, as for the other names of the cluster
-internal/pods	longest	4 min	that a question about a state waits for a change
-internal/pods	overDisk	1 KiB	how much more a job can write than it may, in MB
-internal/pods	silent	60	for how many seconds the cluster lets a Pod wait for a computer that does not answer
 internal/poker	Cut	13	so big that it is several tickets
 internal/poker	Unknown	0	unknown
 internal/poker	deck	[]int{1, 2, 3, 5, 8, Cut, Unknown}	deck
@@ -725,6 +735,7 @@ internal/rooms	mostFrames	16	that wait for one key
 internal/rooms	mostGuests	200	in a room, and as many notes
 internal/rooms	mostInRoom	2 MiB	one room holds
 internal/rooms	mostRooms	32 KiB	most rooms
+internal/rooms	mostWays	8	so many servers that one room names
 internal/rooms	ofItsOwn	16 KiB	a room has always
 internal/rooms	onceCosts	32	once costs
 internal/rooms	ownerAsks	limit{20, 2 * mostGuests, 1024}	owner asks
@@ -769,8 +780,6 @@ internal/runtime	askVersionAgain	10 min	askVersionAgain
 internal/runtime	betweenAgents	500 ms	from the end of an agent to the start of the one that takes its place
 internal/runtime	callsToolsSince	[3]int{2, 1, 118}	calls tools since
 internal/runtime	claudeCommandTime	45 s	how long an answer of `claude auth status` may take
-internal/runtime	copySays	3 s	when the dashboard hears of it
-internal/runtime	copyTime	15 min	how long podman may take for copyImage
 internal/runtime	desired.limitsOfBefore.firstUSD	2	that version gave them to each lead, whatever a person has set here since
 internal/runtime	desired.limitsOfBefore.unseenUSD	20	that version gave them to each lead, whatever a person has set here since
 internal/runtime	desired.movedLine.most	12	names of files that stayed, in the one line that the person reads
@@ -996,14 +1005,14 @@ internal/runtimehttp	smallLine	40	how often a project is looked at for its line 
 internal/runtimehttp	sortTime	5 min	for one answer
 internal/runtimehttp	stillComes	10 s	how often writesWhenThere says that the answer still comes
 internal/runtimehttp	waitedDays	7	waited days
+internal/safety	EachDay	20 h	after how long somebody looks for a newer list of what is known of libraries
 internal/safety	Job.readLocks.mostLock	32 MiB	most lock
-internal/safety	eachDay	20 h	after that somebody looks for a newer copy
 internal/safety	forgets	30	days after which nobody has asked for a file any more
 internal/safety	mostCommits	20000	how many of a branch, or of the history of a project, are gone through
-internal/safety	mostOSV	2 GiB	bytes of one copy
 internal/safety	mostOlder	100 MiB	how many bytes of older commits one search looks at
 internal/safety	mostProgram	400 MiB	most program
 internal/safety	mostText	1 MiB	bytes of a file that somebody looks at
+internal/safety	mostWords	400	most words
 internal/safety	ranks	map[string]int{Critical: 5, High: 4, Medium: 3, Low: 2, Unrated: 1}	the severities by how bad they are
 internal/safety	takes	10 min	takes
 internal/scim	longest	254	letters of a text

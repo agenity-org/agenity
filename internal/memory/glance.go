@@ -8,11 +8,11 @@ import (
 
 // Glance is the title of a file and how its text begins, for whoever only wants to see what it is. Both are "" for one that
 // nobody can read here.
-func Glance(ctx context.Context, name string, content []byte, most int) (title, begins string) {
+func Glance(ctx context.Context, by PDFs, name string, content []byte, most int) (title, begins string) {
 	if !Readable(name, int64(len(content))) {
 		return "", ""
 	}
-	r, text, err := read(ctx, name, content, nil)
+	r, text, err := read(ctx, by, name, content, nil)
 	if err != nil {
 		return "", ""
 	}

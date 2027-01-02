@@ -107,8 +107,8 @@ func lacksModel(a *http.Response) bool {
 }
 
 // takesNear are the models that get Near, as the field prompt. Its first maker says of it that it guides the
-// spelling of names. Whisper hears by it, some of the others leave it alone. To a model that writes
-// down because it is told to, prompt can be the order itself: the server of llama.cpp puts it in
+// spelling of names. Some models hear by it, others leave it alone. To a model that writes
+// down because it is told to, prompt can be the order itself: some servers put it in
 // place of its own, and then the names are the order. So one with any other name gets none.
 var takesNear = regexp.MustCompile(`(?i)whisper|transcribe`)
 
@@ -145,7 +145,7 @@ func (s Service) WriteDown(ctx context.Context, sound []byte, language string) (
 	case errors.As(err, &no) && (no.Status == http.StatusBadRequest || no.Status == http.StatusUnprocessableEntity):
 		return s.writeDown(ctx, sound, language, "") // it may only refuse the field
 	case err == nil && repeats(said, near):
-		// Whisper can write down what it was given when it hears a noise. Without that it says
+		// Some can write down what they were given when it hears a noise. Without that it says
 		// whether somebody spoke at all, and about how much: a name that it does not know becomes
 		// other words, but a whole list does not become one or two.
 		if alone, err := s.writeDown(ctx, sound, language, ""); err != nil || 2*len(words(alone)) < len(words(said)) {

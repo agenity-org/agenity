@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/connectors/kubernetes/pods/podstest"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
-	"github.com/agenity-org/agenity/internal/pods/podstest"
 	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
 // The test program is the box too, as Agenity is.
 func TestMain(m *testing.M) {
 	os.Setenv("CHEPHERD_AGENTS_BESIDE", "1") // most rounds of these tests run without a box
-	standin.Main()
+	standin.Main(nil)
 	if len(os.Args) > 1 && os.Args[1] == BoxCommand {
 		diskOfTests()
 		if _, err := os.Stat("tree/kernel"); err == nil { // what the kernel counts, as the commit says it

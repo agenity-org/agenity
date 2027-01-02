@@ -26,7 +26,7 @@ import (
 //   - Landlock (https://docs.kernel.org/userspace-api/landlock.html) lets it open only the files that
 //     are named, needs no root, and works in a container too. It also keeps the memory and the
 //     environment of processes outside from it, from version 4 on ports, and from 6 on signals.
-//   - Landlock does not see who connects to a socket file, and behind the one of podman or of systemd
+//   - Landlock does not see who connects to a socket file, and behind the one of an engine of containers or of systemd
 //     stands the whole account. So a filter of system calls (seccomp) hands them to the first half,
 //     which opens them between programs of the box alone (sockets_linux.go), and refuses them where the
 //     system cannot do that. Pairs of them, with which programs talk to their children, work.
@@ -305,7 +305,7 @@ func (now noMemory) since(before noMemory, spec Spec) string {
 	}
 	// One was ended, and this group did not come to its limit. The computer had no memory, or a group around
 	// this one came to its limit first: with the same limit it does so each time, because it holds a little
-	// more. It counts that for itself, and nobody sees it from in here. places.Podman starts a box
+	// more. It counts that for itself, and nobody sees it from in here. An engine on this computer starts a box
 	// without such a group; not every place can. A box that was never near its limit was not ended by it.
 	limit := spec.Memory
 	if own, err := strconv.ParseInt(oneLine(filepath.Join(ofContainer, "memory.max")), 10, 64); err == nil {

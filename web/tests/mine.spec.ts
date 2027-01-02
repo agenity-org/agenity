@@ -332,6 +332,9 @@ test('where the key lies is said as it is', async ({ page }) => {
   api.minePlace = 'mounted';
   api.news();
   await expect(mine(page)).toContainText('from the place where this installation keeps its secrets');
+  Object.assign(api, { minePlace: 'moor', mineSafe: 'Moor' });
+  api.news();
+  await expect(mine(page)).toContainText('The key lies in Moor.');
 });
 
 test('when a key was lost, it says since when, and one notes anew', async ({ page }) => {

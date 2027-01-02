@@ -48,7 +48,7 @@ func TestAHomeAsFolderShowsNothingOfTheState(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(r.Close)
-			r.containerRuntime = map[string]ContainerRuntime{"podman": &PodmanRuntime{}, "docker": &DockerRuntime{}}[engine]
+			r.containerRuntime = map[string]ContainerRuntime{"podman": inPodman(), "docker": inDocker()}[engine]
 			r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}
 
 			for _, folder := range []string{home, filepath.Join(home, ".local/state"), home + "/"} {

@@ -117,7 +117,7 @@ func withOldGiteaAndSomebody(t *testing.T) (r *Runtime, podman string, h *giteat
 	}
 
 	inTheContainer(t)
-	r = &Runtime{stateDir: t.TempDir(), containerRuntime: &PodmanRuntime{}}
+	r = &Runtime{stateDir: t.TempDir(), containerRuntime: inPodman()}
 	dir := filepath.Join(r.stateDir, "embedded-gitea")
 	put(t, filepath.Join(podman, "podman"), fmt.Sprintf(standInPodman, podman, dir, ip))
 	if err := os.Chmod(filepath.Join(podman, "podman"), 0o755); err != nil {

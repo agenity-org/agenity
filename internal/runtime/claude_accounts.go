@@ -138,7 +138,7 @@ var isAccount = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // ownMachine says whether the machine is a person's own, with a sign-in that agents can use.
 // They can only without containers. In a container of a server there is no such person.
 func (r *Runtime) ownMachine() bool {
-	return r.sharedHome() && os.Getenv("CHEPHERD_NO_HOST_CLAUDE") == "" && os.Getenv("KUBERNETES_SERVICE_HOST") == ""
+	return r.sharedHome() && os.Getenv("CHEPHERD_NO_HOST_CLAUDE") == "" && !places.InCluster()
 }
 
 // accountFolder is where an account lies.
@@ -441,7 +441,7 @@ func (r *Runtime) askClaude(in claudeFolders, command ...string) (string, error)
 	case <-s.Done():
 		return printed(string(s.RingSnapshot())), nil
 	case <-time.After(claudeCommandTime):
-		return "", fmt.Errorf("`claude %s`: %w after %s", strings.Join(command, " "), errNoReply, claudeCommandTime)
+		return "", fmt.Errorf("`claude %s`: %w after %s", strings.Join(command, " "), places.ErrNoReply, claudeCommandTime)
 	}
 }
 

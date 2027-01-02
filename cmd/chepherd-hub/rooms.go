@@ -8,6 +8,7 @@ import (
 	"github.com/pion/turn/v5"
 
 	"github.com/agenity-org/agenity/internal/rooms"
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 // newRooms are the rooms of this hub. Whoever is in one may use the relay.
@@ -18,9 +19,9 @@ func (s *server) newRooms() *rooms.Hub {
 		return s.cfg.allowedOrgs == "" || authenticatedOrg(r) != "" && s.orgAllowed(authenticatedOrg(r))
 	}
 	if s.cfg.turnSecret != "" {
-		h.Relay = func(key string, owner bool) (any, error) {
+		h.Relay = func(key string, owner bool) (webrtcrtc.HubTURNCredentials, error) {
 			name, password, err := turn.GenerateLongTermTURNRESTCredentials(s.cfg.turnSecret, s.relayName(key, owner), turnCredTTL)
-			return turnCredentialsResponse{name, password, int(turnCredTTL.Seconds()), s.turnURIs(), turnRealm(s.cfg)}, err
+			return webrtcrtc.HubTURNCredentials{Username: name, Password: password, TTL: int(turnCredTTL.Seconds()), URIs: s.turnURIs(), Realm: turnRealm(s.cfg)}, err
 		}
 	}
 	return h

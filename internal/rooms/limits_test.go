@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 // number is one of as many keys as a test needs.
@@ -333,7 +335,10 @@ func TestWhatIsForgottenIsNotTakenAgain(t *testing.T) {
 func TestTheRelayHearsWhoAsks(t *testing.T) {
 	h := NewHub()
 	heard := map[string]bool{}
-	h.Relay = func(key string, owner bool) (any, error) { heard[key] = owner; return struct{}{}, nil }
+	h.Relay = func(key string, owner bool) (webrtcrtc.HubTURNCredentials, error) {
+		heard[key] = owner
+		return webrtcrtc.HubTURNCredentials{}, nil
+	}
 	owner, name := number(1)
 	guest, guestName := number(2)
 	stranger, _ := number(3)

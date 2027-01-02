@@ -22,6 +22,7 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
+	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
@@ -261,7 +262,7 @@ func (s *Server) ofMine(ctx context.Context, t own.Thing) found {
 		v.Kind = cmp.Or(artifacts.KindOf(v.Files[0].Name), artifacts.Document)
 		if v.Files[0].Size <= 1<<20 {
 			if _, content, err := s.rt.Own().File(s.who(ctx), t.ID, 0); err == nil {
-				v.Look = artifacts.LooksOf(ctx, v.Kind, v.Files[0].Name, content)
+				v.Look = artifacts.LooksOf(ctx, func() (pdf.Reader, error) { return s.rt.PDFTool(t.Team) }, v.Kind, v.Files[0].Name, content)
 			}
 		}
 	}
@@ -867,9 +868,14 @@ func (s *Server) keepsForProject(ctx context.Context, is toKeep) (where, link st
 	return where, link, nil
 }
 
+// pdfsAt is who reads the PDF files of the project that has a repository.
+func (s *Server) pdfsAt(repo string) memory.PDFs {
+	return func() (pdf.Reader, error) { return s.rt.PDFTool(s.rt.ProjectAt(repo)) }
+}
+
 // secretIn is where in it a password or a key stands, "" when there is none. What is kept is read again by agents, and a
 // repository forgets nothing.
-func (is toKeep) secretIn() (string, error) {
+func (s *Server) secretIn(is toKeep) (string, error) {
 	if credential.Written(is.text) {
 		return "the message", nil
 	}
@@ -878,7 +884,7 @@ func (is toKeep) secretIn() (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if memory.HasSecret(context.Background(), name, content) {
+		if memory.HasSecret(context.Background(), s.pdfsAt(is.repo), name, content) {
 			return name, nil
 		}
 	}

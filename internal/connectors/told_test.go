@@ -20,7 +20,7 @@ func fieldsIn(field string, t reflect.Type) (all []string) {
 		return []string{field}
 	case t.Kind() == reflect.Pointer, t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct:
 		return fieldsIn(field, t.Elem())
-	case t.Kind() != reflect.Struct:
+	case t.Kind() != reflect.Struct || t.NumField() == 0 && field != "":
 		return []string{field}
 	}
 	for name, i := range fieldsOf(t) {
@@ -100,7 +100,7 @@ func TestAPersonSaysNothingForTheInstallation(t *testing.T) {
 		}
 	}
 	fill("", reflect.ValueOf(c))
-	if n != 30 {
+	if n != 34 {
 		t.Errorf("%d fields", n)
 	}
 }
@@ -171,6 +171,12 @@ gives:
       at: lake-place
       listens: {image: "registry.lake.example/ear:1", args: [a], env: {B: c}, path: /v1, fetches_mib: 1, memory_mib: 1, cores: 1, card_memory_mib: 1, ready: /health}
       speaks: {image: "registry.lake.example/mouth:1", args: [a], env: {B: c}, path: /v1, fetches_mib: 1, memory_mib: 1, cores: 1, card_memory_mib: 1, ready: /health}
+  - kind: voice
+    id: lake-near
+    name: Lake near
+    listens: {model: ear}
+    speaks: {model: mouth, voices: [anna]}
+    beside: {chart: voice.lake.enabled, image: "registry.lake.example/near:1", args: [a], env: {B: c}, key_env: KEY, path: /v1, keeps: /models, fetches_mib: 1, memory_mib: 1, cores: 1, ready: /health, settings: {at: /near.ini, text: a}}
   - {kind: place, id: lake-place, name: Lake place, by: adapter, account: account, trust: own, for: [agents, programs], usd_per_hour: 0.35, internet: true, levels: [encrypted-memory], image: registry.lake.example/agent, get_key: "https://keys.lake.example/place"}
   - {kind: code, id: lake-code, name: Lake, form: gitea, address: "https://git.lake.example", client_id: made-up-client}
   - kind: code
@@ -193,7 +199,12 @@ gives:
       new_token: {page: /keys/new, help: Choose the lake there.}
       sign_in: {consent: /in, token: /token, scopes: everything of yours}
   - {kind: sign-in, id: lake-door, name: Lake door, address: "https://door.lake.example", client_id: made-up-door, scopes: [groups], with: {prompt: consent, access_type: offline}, world: true, people: {push: true, form: scim, address: "https://people.lake.example/scim", account: account, adds: true, id: lake_id, page: "https://admin.lake.example/users", hint: Send the lake_id too.}}
+  - {kind: way, id: lake-way, name: Lake way, address: "stun:stun.lake.example:3478"}
+  - {kind: keys, id: lake-keys, name: Lake keys, address: "https://keys.lake.example"}
+  - {kind: meaning-model, id: lake-means, name: Lake meaning, form: openai-embeddings, address: "https://models.lake.example/v1", model: lake-small, account: account}
   - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.over]}
+  - {kind: release, id: lake-lift, name: Lake lift, program: {name: lift, version: 1.0.0, from: "https://get.lake.example/", packed: lift, files: {linux/amd64: {name: lift.tar.gz, sha256: ` + aSum + `}}},
+     steps: [{title: Lift a version, key: An account., step: {name: lift, does: It lifts., program: {text: "set -euo pipefail; lake-lift"}}}]}
 `
 
 func lake(text string) Files {
@@ -231,7 +242,7 @@ func TestWhatAPersonReadsBeforeTheYes(t *testing.T) {
 		}
 	}
 	for field, r := range told {
-		if of := fieldsOfInstallation[field]; !of && !(r.says != nil && !r.rough) && !given[field] {
+		if of := fieldsOfInstallation[field] || bareKinds[field]; !of && !(r.says != nil && !r.rough) && !given[field] {
 			t.Errorf("the file of this test does not say %s", field)
 		}
 	}
@@ -239,16 +250,21 @@ func TestWhatAPersonReadsBeforeTheYes(t *testing.T) {
 
 var numbers = regexp.MustCompile(`\.[0-9]+`)
 
+// Kinds without a field of their own: that it is one of them is all that there is to say.
+var bareKinds = map[string]bool{"gives.agents": true, "gives.tools": true, "gives.way": true, "gives.keys": true, "gives.meaning": true, "gives.relations": true}
+
 // These only an installation can say, or a program that is not at a rented computer.
 var fieldsOfInstallation = map[string]bool{
-	"settings.hub": true, "settings.programs_file": true, "settings.hides": true, "gives.models.env": true, "gives.models.hosts": true, "gives.models.models.starts": true, "gives.models.programs": true, "gives.models.key_file": true,
+	"asks.fields.setting": true, "settings.hub": true, "settings.programs_file": true, "settings.hides": true, "gives.models.env": true, "gives.models.hosts": true, "gives.models.models.starts": true, "gives.models.programs": true, "gives.models.key_file": true,
 	"gives.code.key_file": true, "gives.code.client_id_file": true, "gives.code.client_secret_file": true,
 	"gives.voice.runs.listens.key_env": true, "gives.voice.runs.listens.keeps": true, "gives.voice.runs.listens.settings.at": true, "gives.voice.runs.listens.settings.text": true,
 	"gives.voice.runs.speaks.key_env": true, "gives.voice.runs.speaks.keeps": true, "gives.voice.runs.speaks.settings.at": true, "gives.voice.runs.speaks.settings.text": true,
+	"gives.voice.runs.listens.chart": true, "gives.voice.runs.speaks.chart": true, "gives.voice.beside.card_memory_mib": true,
+	"gives.voice.page.from": true, "gives.voice.page.files.name": true, "gives.voice.page.files.sha256": true, "gives.voice.page.files.bytes": true, "gives.voice.page.files.languages": true,
 	"gives.code.server":     true, // the form has it
 	"gives.documents.sites": true, // its own code knows them
 	"gives.service.hosts":   true, "gives.service.whole_host": true, "gives.service.scheme": true, "gives.service.headers": true, "gives.service.unchanged": true,
-	"gives.service.public": true, "gives.service.looks": true, "gives.service.ssh": true,
+	"gives.service.public": true, "gives.service.looks": true, "gives.service.ssh": true, "gives.service.registry.address": true, "gives.service.registry.key": true,
 	"gives.service.workflow.at": true, "gives.service.workflow.text": true, "gives.service.workflow.reads": true,
 }
 
@@ -266,6 +282,7 @@ func TestEachChangeIsNews(t *testing.T) {
 		{"    suggest: true\n", ""}:                         {"", "Lake voice stands before other voices, where people choose one."},
 		{"https://plan.lake.example", "https://a.b.c"}:      {"It talks with a.b.c.", "It talks with plan.lake.example."},
 		{"api.lake.example, ", ""}:                          {"", "It talks with api.lake.example."},
+		{"stun.lake.example:3478", "stun.lake.example:1"}:   {"It talks with stun.lake.example:1.", "It talks with stun.lake.example:3478."},
 		{"scope: read write", "scope: everything"}:          {"The sign-in for Lake sign-in asks for these rights: everything.", "The sign-in for Lake sign-in asks for these rights: read write."},
 		{"of: [step.over]", "of: []"}:                       {"It hears what happens in the projects that use it: everything.", "It hears what happens in the projects that use it: step.over."},
 		{"{in: 1,", "{in: 3,"}:                              {"Changed for Lake: models.", ""},
@@ -312,7 +329,8 @@ func TestEachChangeIsNews(t *testing.T) {
 	if it, err = s.Read(lake(less), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake forge works with the account Lake account.", "Lake door works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
+	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake forge works with the account Lake account.", "Lake door works with the account Lake account.", "Lake keys works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.", "It is there for release: Lake lift.",
+		"A step that needs lift gets this program from get.lake.example, and it runs there with the keys of that step. You accept each such step by itself.", "It proposes a step: Lift a version.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
 		t.Errorf("less: %q %q", news, gone)
 	}
 	_, ears, _ := strings.Cut(everything, "  - {kind: events")

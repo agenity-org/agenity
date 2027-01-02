@@ -172,7 +172,6 @@ file home/.gemini/settings.json
   }
 }
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {
@@ -245,7 +244,6 @@ file home/.gemini/settings.json
 file state/agents/a1/secrets/spawn-N/gemini-creds
 value-of-gemini-oauth
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {

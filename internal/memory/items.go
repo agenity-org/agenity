@@ -62,11 +62,11 @@ func Readable(name string, size int64) bool {
 }
 
 // HasSecret says whether a file that somebody wants to keep gives a secret away, as far as it can be read. When nobody could look, it has one.
-func HasSecret(ctx context.Context, name string, content []byte) bool {
+func HasSecret(ctx context.Context, by PDFs, name string, content []byte) bool {
 	if !Readable(name, int64(len(content))) {
 		return false
 	}
-	r, text, err := read(ctx, name, content, nil)
+	r, text, err := read(ctx, by, name, content, nil)
 	if _, its := whyNot(err); err != nil && !its {
 		return true
 	}
@@ -78,14 +78,14 @@ func HasSecret(ctx context.Context, name string, content []byte) bool {
 
 // TextOf is a file as text that one can read line by line: a text as it is, a document with its headings. is says whether
 // it has one at all.
-func TextOf(ctx context.Context, name string, content []byte) (text string, is bool) {
+func TextOf(ctx context.Context, by PDFs, name string, content []byte) (text string, is bool) {
 	if formatOf(name) == nil {
 		return clean(string(content)), utf8.Valid(content) && !bytes.Contains(content, []byte{0})
 	}
 	if len(content) > mostOf(name) {
 		return "", false
 	}
-	r, _, err := read(ctx, name, content, nil)
+	r, _, err := read(ctx, by, name, content, nil)
 	if err != nil {
 		return "", false
 	}
@@ -110,7 +110,7 @@ func itemSource(ctx context.Context, i Item) (s persistence.MemorySource, err er
 	}
 	for n, f := range i.Files {
 		name := clean(f.Name)
-		r, in, err := read(ctx, name, []byte(f.Text), nil)
+		r, in, err := read(ctx, nil, name, []byte(f.Text), nil)
 		if _, its := whyNot(err); err != nil && !its { // one that is broken is found by its name
 			return s, err
 		}

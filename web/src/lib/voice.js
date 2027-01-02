@@ -232,7 +232,7 @@ export function waysOf(now, anew = false) {
       let left = false; // by leave(): somebody else may listen by now
       const { files } = who.listen; // of the ear in this page
       if (files) lacks(files, o.language).then((mb) => { if (mb && !finished) o.onNote(`${name} fetches what it needs for this language, about ${mb} MB. That is only once.`); });
-      let stop = listenHere({ ...o, writer: files && earFor(files, o.language), onGone: () => {
+      let stop = listenHere({ ...o, writer: files && earFor(who.listen, o.language), onGone: () => {
         rests.set(name, Date.now() + REST);
         const again = " Please say that again.";
         if (left) return o.onNote(`${name} ${silent("listen")}.${again}`);

@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/connectors/kubernetes/pods"
+	"github.com/agenity-org/agenity/connectors/kubernetes/pods/podstest"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
-	"github.com/agenity-org/agenity/internal/pods"
-	"github.com/agenity-org/agenity/internal/pods/podstest"
 )
 
 // building is a cluster behind a wall. All that lies between it and Agenity is the one connection that
@@ -27,7 +27,7 @@ type building struct {
 	*podstest.Cluster
 	post   *line.Post
 	orders *pods.Handler
-	way    *places.Kubernetes
+	way    *places.Starter
 	mu     sync.Mutex
 	open   []net.Conn
 	n      int         // how often it has called

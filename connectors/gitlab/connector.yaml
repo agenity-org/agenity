@@ -23,6 +23,7 @@ gives:
         page: "/-/user_settings/personal_access_tokens?name=agenity&scopes=api,write_repository"
         help: 'What your agents use is ticked there already: api and write_repository.'
       undated: true
+      registry: {address: registry.gitlab.com, key: 'registry.gitlab.com takes a deploy token of the project with “write_registry”.'}
       workflow:
         at: .gitlab-ci.yml
         reads: '^\.gitlab-ci\.yml$'

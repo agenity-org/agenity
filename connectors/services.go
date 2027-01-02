@@ -3,10 +3,22 @@
 package connectors
 
 import (
+	_ "github.com/agenity-org/agenity/connectors/betterleaks"
 	_ "github.com/agenity-org/agenity/connectors/bitbucket"
+	_ "github.com/agenity-org/agenity/connectors/blink"
+	_ "github.com/agenity-org/agenity/connectors/docker"
 	_ "github.com/agenity-org/agenity/connectors/gitea"
 	_ "github.com/agenity-org/agenity/connectors/github"
 	_ "github.com/agenity-org/agenity/connectors/gitlab"
 	_ "github.com/agenity-org/agenity/connectors/graphify"
+	_ "github.com/agenity-org/agenity/connectors/kubernetes"
 	_ "github.com/agenity-org/agenity/connectors/microsoft"
+	_ "github.com/agenity-org/agenity/connectors/neo4j"
+	_ "github.com/agenity-org/agenity/connectors/openbao"
+	_ "github.com/agenity-org/agenity/connectors/opengrep"
+	_ "github.com/agenity-org/agenity/connectors/osv-scanner"
+	_ "github.com/agenity-org/agenity/connectors/paddleocr"
+	_ "github.com/agenity-org/agenity/connectors/pdfium"
+	_ "github.com/agenity-org/agenity/connectors/pgvector"
+	_ "github.com/agenity-org/agenity/connectors/podman"
 )

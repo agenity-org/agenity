@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // onTheScreen is what the terminal of the daemon shows while f runs.
@@ -26,8 +28,8 @@ func onTheScreen(t *testing.T, f func()) string {
 // Millions of files take longer than a short command of podman may. The start says before
 // it what it waits for, and does not call it failed.
 func TestAStartWithVeryManyFilesIsNoFailedOne(t *testing.T) {
-	command, reply, limit := TakeBackCommand, replyTime, takeBackTime
-	t.Cleanup(func() { TakeBackCommand, replyTime, takeBackTime = command, reply, limit })
+	command, reply, limit := TakeBackCommand, places.Replies, takeBackTime
+	t.Cleanup(func() { TakeBackCommand, places.Replies, takeBackTime = command, reply, limit })
 	TakeBackCommand = []string{"/the/program", "take-back"}
 	asPerson(t, os.Getuid()+1, os.Getgid()) // so what lies here is somebody else's
 	const (
@@ -50,10 +52,10 @@ func TestAStartWithVeryManyFilesIsNoFailedOne(t *testing.T) {
 			put(t, filepath.Join(state, "agents/ann/home/x"), "")
 			done := filepath.Join(t.TempDir(), "done")
 			enginesDoing(t, map[string]string{"podman": `[ "$1" = unshare ] || exit 0; ` + c.unshare + `; echo yes > '` + done + `'`})
-			replyTime, takeBackTime = 5*time.Second, c.limit
-			r := &Runtime{stateDir: state, containerRuntime: &PodmanRuntime{}}
+			places.Replies, takeBackTime = 5*time.Second, c.limit
+			r := &Runtime{stateDir: state, containerRuntime: inPodman()}
 			if c.name == "it takes long" {
-				replyTime = 200 * time.Millisecond // it is no short command
+				places.Replies = 200 * time.Millisecond // it is no short command
 			}
 			said := onTheScreen(t, r.takeBack)
 			for _, want := range c.says {
@@ -73,7 +75,7 @@ func TestAStartWithVeryManyFilesIsNoFailedOne(t *testing.T) {
 	}
 	// Nothing is somebody else's: no word, for there is no wait.
 	asPerson(t, os.Getuid(), os.Getgid())
-	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &PodmanRuntime{}}
+	r := &Runtime{stateDir: t.TempDir(), containerRuntime: inPodman()}
 	put(t, filepath.Join(r.stateDir, "agents/ann/home/x"), "")
 	if said := onTheScreen(t, r.takeBack); said != "" {
 		t.Errorf("it says %s", said)
@@ -83,8 +85,8 @@ func TestAStartWithVeryManyFilesIsNoFailedOne(t *testing.T) {
 // Podman's own words do not always say what is missing when it cannot make the image ready.
 // The disk is named only when it is full.
 func TestWhyPodmanCannotCopyTheImage(t *testing.T) {
-	was := numbersIn
-	t.Cleanup(func() { numbersIn = was })
+	was := *numbersIn
+	t.Cleanup(func() { *numbersIn = was })
 	asPerson(t, 1001, 100)
 	dir := t.TempDir()
 	mine, others, named := filepath.Join(dir, "subuid"), filepath.Join(dir, "subgid"), filepath.Join(dir, "named")
@@ -102,9 +104,9 @@ func TestWhyPodmanCannotCopyTheImage(t *testing.T) {
 		{"numbers by name", "cannot set up namespace", []string{mine, named}, "cannot set up namespace", numbers},
 		{"neither", "something else", []string{mine}, "something else", numbers},
 	} {
-		numbersIn = c.files
+		*numbersIn = c.files
 		enginesDoing(t, map[string]string{"podman": `[ "$1" != create ] || { echo '` + c.podman + `' >&2; exit 125; }`})
-		err := (&PodmanRuntime{}).copyImage()
+		err := inPodman().ready()
 		if err == nil || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), c.podman) || strings.Contains(err.Error(), c.not) {
 			t.Errorf("%s: it says %v", c.name, err)
 		}

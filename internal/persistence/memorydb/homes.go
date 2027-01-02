@@ -59,13 +59,78 @@ func (d *DB) Fill(ctx context.Context, home, made string, anew bool) (f persiste
 	return f, err
 }
 
-func (d *DB) Forget(ctx context.Context, home string) error {
-	return d.step(ctx, "Forget", func(tx *sql.Tx, _ change) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM memory_homes WHERE home = $1`, home); err != nil {
+func (d *DB) Leave(ctx context.Context, home string, projects []string, stays func(project string) bool) (now []string, err error) {
+	err = d.step(ctx, "Leave", func(tx *sql.Tx, _ change) error {
+		q := `SELECT home FROM memory_homes WHERE home = $1`
+		if d.postgres { // one at a time, and whoever writes a source has ended before, or comes after
+			q += ` FOR UPDATE`
+		}
+		now = slices.Clone(projects)
+		var is string
+		if err := tx.QueryRowContext(ctx, q, home).Scan(&is); err == sql.ErrNoRows {
+			return nil
+		} else if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM memory_outbox WHERE home = $1`, home)
+		var were []string
+		err := read(ctx, tx, `SELECT project FROM memory_left WHERE home = $1`, args{home}, func(scan func(...any) error) error {
+			var project string
+			err := scan(&project)
+			were = append(were, project)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for _, project := range were {
+			if slices.Contains(projects, project) {
+				continue
+			}
+			if stays != nil && stays(project) {
+				now = append(now, project)
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM memory_left WHERE home = $1 AND project = $2`, home, project); err != nil {
+				return err
+			}
+			if err := d.allWait(ctx, tx, home, project); err != nil {
+				return err
+			}
+		}
+		for _, project := range projects {
+			if slices.Contains(were, project) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO memory_left (home, project) VALUES ($1, $2)`, home, project); err != nil {
+				return err
+			}
+			if err := d.allWait(ctx, tx, home, project); err != nil {
+				return err
+			}
+			were = append(were, project)
+		}
+		return nil
+	})
+	return now, err
+}
+
+// allWait notes all sources of a project for a store, each with a new number.
+func (d *DB) allWait(ctx context.Context, tx *sql.Tx, home, project string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM memory_outbox WHERE home = $1 AND project = $2 AND address IN (SELECT address FROM memory_sources WHERE project = $2)`, home, project); err != nil {
 		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO memory_outbox (home, project, address) SELECT $1, project, address FROM memory_sources WHERE project = $2 ORDER BY id`, home, project)
+	return err
+}
+
+func (d *DB) Forget(ctx context.Context, home string) error {
+	return d.step(ctx, "Forget", func(tx *sql.Tx, _ change) error {
+		for _, from := range []string{"memory_homes", "memory_outbox"} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+from+` WHERE home = $1`, home); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

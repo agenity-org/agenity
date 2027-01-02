@@ -32,8 +32,6 @@ type fakeRing struct {
 	hangs  chan struct{}
 }
 
-func (f *fakeRing) Name() string    { return "a keyring" }
-func (f *fakeRing) Available() bool { return true }
 func (f *fakeRing) Set(k, v string) error {
 	if f.hangs != nil {
 		<-f.hangs
@@ -56,7 +54,7 @@ func (f *fakeRing) Delete(k string) error { delete(f.is, k); return f.broken }
 
 func aRing() (*fakeRing, ring) {
 	f := &fakeRing{is: map[string]string{}}
-	return f, ring{f, Keyring, time.Second}
+	return f, ring{f, "a keyring", Keyring, time.Second}
 }
 
 func must[T any](t testing.TB) func(is T, err error) T {
@@ -655,10 +653,9 @@ func TestWhereTheSecretLies(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
-	keychain.Install(nil)
-	ends := false
+	ends, now := false, keychain.Elsewhere{}
 	places := func(state, mounted string) (all []Place) {
-		for _, s := range Places(state, mounted, func(string) bool { return ends }) {
+		for _, s := range with(Places(state, mounted, func(string) bool { return ends }), now) {
 			all = append(all, s.Place())
 		}
 		return all
@@ -682,10 +679,76 @@ func TestWhereTheSecretLies(t *testing.T) {
 		t.Errorf("with a file and by a link: %v", is)
 	}
 	f, _ := aRing()
-	keychain.Install(named{f, "openbao"})
-	defer keychain.Install(nil)
-	if is := places(home, ""); !slices.Equal(is, []Place{Bao, Beside}) {
-		t.Errorf("with OpenBao: %v", is)
+	now = keychain.Elsewhere{Chosen: keychain.Place{ID: "moor", Name: "Moor", Store: f}, Others: []keychain.Place{{ID: "hills", Name: "Hills", Store: f}}}
+	if is := places(home, "/run/secret"); !slices.Equal(is, []Place{Mounted, "moor", Beside, "hills"}) {
+		t.Errorf("with a store that was chosen, and one that is only connected: %v", is)
+	}
+}
+
+// Somebody chooses a store on the page, then another one, and then this computer again. The key goes along each time, and what was noted
+// opens. While the store is switched off nothing opens, nothing is lost, and it opens when it is there again.
+func TestAKeyGoesWhereSomebodyChooses(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	moor, hills := &fakeRing{is: map[string]string{}}, &fakeRing{is: map[string]string{}}
+	atMoor, atHills, now := keychain.Place{ID: "moor", Name: "Moor", Store: moor}, keychain.Place{ID: "hills", Name: "Hills", Store: hills}, keychain.Elsewhere{}
+	state := t.TempDir()
+	fixed := Places(state, "", func(string) bool { return false })
+	stores := func() keychain.Elsewhere { return now }
+	o := Open(state, fixed).Stores(stores)
+	must[Thing](t)(o.Note("", Thing{Text: "No cents.", At: time.Now()}))
+	lies := func(what string, want Place, inMoor, inHills int) {
+		t.Helper()
+		for range 2 { // and after a start
+			if is := must[[]Thing](t)(o.All("")); len(is) != 1 || is[0].Text != "No cents." {
+				t.Errorf("%s: she has %v", what, is)
+			}
+			if place := must[Place](t)(o.State("")); place != want || len(moor.is) != inMoor || len(hills.is) != inHills {
+				t.Errorf("%s: the key lies in %s, Moor has %d and Hills %d", what, place, len(moor.is), len(hills.is))
+			}
+			o = Open(state, fixed).Stores(stores)
+		}
+	}
+	lies("before", Folder, 0, 0)
+	now = keychain.Elsewhere{Chosen: atMoor}
+	o.Chosen()
+	lies("Moor was chosen", "moor", 1, 0)
+	now = keychain.Elsewhere{Chosen: atHills, Others: []keychain.Place{atMoor}}
+	o.Chosen()
+	lies("Hills was chosen", "hills", 0, 1)
+
+	now = keychain.Elsewhere{Why: errors.New("Hills is switched off"), Others: []keychain.Place{atMoor}}
+	o.Chosen()
+	if closed := (*Closed)(nil); !errors.As(second(o.All("")), &closed) || closed.Place != "hills" || len(hills.is) != 1 || !o.Lost("").IsZero() {
+		t.Errorf("while it is switched off: %v, and Hills has %d", closed, len(hills.is))
+	}
+	none := func(what string) {
+		t.Helper()
+		err := second(o.Note("ben", Thing{Text: "Tea.", At: time.Now()}))
+		if place, _ := o.State("ben"); !errors.As(err, new(keychain.NotKept)) || place != "" {
+			t.Errorf("%s: his first key lies in %q, %v", what, place, err)
+		}
+	}
+	none("Hills is switched off")
+	hills.broken = errors.New("it does not answer")
+	now = keychain.Elsewhere{Others: []keychain.Place{atHills}}
+	if closed := (*Closed)(nil); !errors.As(second(o.All("")), &closed) || len(hills.is) != 1 {
+		t.Errorf("while it does not answer: %v, and it has %d", closed, len(hills.is))
+	}
+	hills.broken = nil
+	lies("this computer was chosen again", Folder, 0, 0)
+
+	// The next one does not answer: the key stays where it is, and is gone nowhere.
+	moor.broken = errors.New("it does not answer")
+	now = keychain.Elsewhere{Chosen: atMoor}
+	o.Chosen()
+	lies("Moor does not answer", Folder, 0, 0)
+	none("Moor does not answer")
+	moor.broken = nil
+	must[Thing](t)(o.Note("ben", Thing{Text: "Tea.", At: time.Now()}))
+	if place := must[Place](t)(o.State("ben")); place != "moor" {
+		t.Errorf("when it answers again his key lies in %s", place)
 	}
 }
 
@@ -696,7 +759,6 @@ func TestAKeyThatWentWithTheContainer(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
-	keychain.Install(nil)
 	before := func(state string) *Own { return Open(state, Places(state, "", func(string) bool { return false })) }
 	now := func(state string) *Own { return Open(state, Places(state, "", func(string) bool { return true })) }
 	say := func(o *Own, text string) {
@@ -762,13 +824,6 @@ func TestAKeyThatWentWithTheContainer(t *testing.T) {
 		t.Errorf("after forgetting all: %v", left)
 	}
 }
-
-type named struct {
-	*fakeRing
-	name string
-}
-
-func (n named) Name() string { return n.name }
 
 // Hundreds of sentences, or as many as AGENITY_OWN_SIZE says: the first question opens and reads all, the others are quick.
 func TestThousandsOfThings(t *testing.T) {

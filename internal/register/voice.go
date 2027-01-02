@@ -40,14 +40,14 @@ type VoiceHalf struct {
 
 // The places where a voice can run. Any other is the id of a connector (internal/connectors).
 const (
-	InBrowser    = "browser"
-	OnDevice     = "device" // in the page too, with a model that Agenity brings
-	Here         = "here"
-	OnKubernetes = "kubernetes"
-	AtService    = "service" // of the person or of the installation, by its address
+	InBrowser = "browser"
+	OnDevice  = "device" // in the page too, with a model that Agenity brings
+	Here      = "here"
+	InCluster = "kubernetes" // the cluster in which Agenity runs. The choices of people are kept with this word
+	AtService = "service"    // of the person or of the installation, by its address
 )
 
-var voicePlaces = []string{InBrowser, OnDevice, Here, OnKubernetes, AtService}
+var voicePlaces = []string{InBrowser, OnDevice, Here, InCluster, AtService}
 
 // AtConnector says that it is a service of a connector, which has its name and its sentences.
 func (p VoicePlace) AtConnector() bool { return !slices.Contains(voicePlaces, p.Place) }
@@ -74,7 +74,8 @@ type VoicePlace struct {
 	Speaks  *ProgramOrder `yaml:"speaks" json:"-"`
 	On      string        `yaml:"-" json:"-"`
 	// From and Files, only OnDevice: the folder on the web with the model, and its files. The
-	// program for them is in the page (web/src/lib/ear).
+	// program for them is in the page: the one of the connector By (web/src/lib/ear).
+	By    string      `yaml:"-" json:"by,omitempty"`
 	From  string      `yaml:"from" json:"-"`
 	Files []VoiceFile `yaml:"files" json:"files,omitempty"`
 }
@@ -119,6 +120,7 @@ type ProgramOrder struct {
 	// ordered and who pays.
 	CardMemoryMiB int    `yaml:"card_memory_mib"`
 	Ready         string `yaml:"ready"`
+	Chart         string `yaml:"chart"` // the value of our chart that sets it up on a cluster
 	At            string `yaml:"-"`
 	On            string `yaml:"-"`
 	From          string `yaml:"-"`
@@ -235,7 +237,7 @@ func (p VoicePlace) check() error {
 	if p.KeyFile != "" && !path.IsAbs(p.KeyFile) {
 		return fmt.Errorf("key_file %q is no full path", p.KeyFile)
 	}
-	starts := p.Place == Here || p.Place == OnKubernetes
+	starts := p.Place == Here || p.Place == InCluster
 	switch {
 	case p.Program != nil && !starts:
 		return errors.New("a program: Agenity starts no program there")

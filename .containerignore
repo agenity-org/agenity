@@ -11,7 +11,7 @@ chepherd-v0?
 # build outputs
 web/dist
 web/node_modules
-internal/ocr/engine/target
+connectors/*/engine/target
 *.tar
 state-dir
 walk-evidence

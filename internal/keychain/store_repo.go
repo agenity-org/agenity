@@ -10,7 +10,7 @@ import (
 // repoBackend implements Backend backed by a persistence.KeychainRepository.
 // This is the v0.9.2 SQLite-backed Backend; the legacy
 // macos/linux/file backends in this package are preserved for v0.9.1
-// backward compat (Active() still selects from the platform-specific
+// backward compat (Computer() selects from the platform-specific
 // list when this backend isn't explicitly chosen).
 //
 // Refs #208.

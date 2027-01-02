@@ -12,7 +12,7 @@
     - Tempo ingests traces (multi-tenant).
 
   For dev / single-node setups, leave enabled: false — chepherd
-  emits OTel to stdout + the operator inspects via podman/kubectl
+  emits OTel to stdout + the operator inspects the log of the container
   logs. Enable only when you have a dedicated observability node.
 */}}
 {{- if .Values.observability.enabled }}

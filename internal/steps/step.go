@@ -31,12 +31,14 @@ type Step struct {
 	Values   []Value   `json:"values,omitempty"`   // whoever asks chooses them
 	Settings []Setting `json:"settings,omitempty"` // the person has fixed them
 	Keys     []Key     `json:"keys,omitempty"`
-	Tools    []string  `json:"tools,omitempty"` // that Agenity brings, see Tools
-	Hosts    []string  `json:"hosts,omitempty"` // that the box reaches, with a port when it is not 443
-	Work     *Work     `json:"work,omitempty"`
-	At       string    `json:"at,omitempty"` // the ID of a cluster that calls home, "" for the place that is Agenity's own
-	Place    string    `json:"place"`        // what it changes. One at a time runs there
-	Minutes  int       `json:"minutes"`
+	Tools    []string  `json:"tools,omitempty"` // programs that connectors bring, see Tool
+	// ToolSums are of those among them that did not come with Agenity, as they were when a person accepted the step.
+	ToolSums map[string]string `json:"tool_sums,omitempty"`
+	Hosts    []string          `json:"hosts,omitempty"` // that the box reaches, with a port when it is not 443
+	Work     *Work             `json:"work,omitempty"`
+	At       string            `json:"at,omitempty"` // the ID of a cluster that calls home, "" for the place that is Agenity's own
+	Place    string            `json:"place"`        // what it changes. One at a time runs there
+	Minutes  int               `json:"minutes"`
 
 	Undoes string `json:"undoes,omitempty"` // the name of the step whose work it takes back
 	Back   string `json:"back,omitempty"`   // how one gets back, where no step does it
@@ -182,9 +184,6 @@ var (
 // ours are variables that decide how a program or bash itself runs, or that Agenity sets.
 var ours = regexp.MustCompile(`^(?:PATH|HOME|IFS|ENV|SHELL|SHELLOPTS|BASH.*|LD_.*|TMPDIR|USER|LOGNAME|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE|WORK|STEP|RUN|.*_PROXY|LANG|LC_.*|TZ|CI|TERM|GIT_.*|SSL_.*|CURL_.*)$`)
 
-// Tools are those that Agenity fetches by their sum and puts into the box.
-var Tools = []string{"helm", "crane"}
-
 // Check says in a sentence why a step cannot be one, nil when it can. A proposal may still lack where its keys come from.
 func (s Step) Check() error {
 	switch {
@@ -251,8 +250,8 @@ func (s Step) Check() error {
 		}
 	}
 	for _, tool := range s.Tools {
-		if !slices.Contains(Tools, tool) {
-			return fmt.Errorf("Agenity brings %s, and not %.60q", strings.Join(Tools, " and "), tool)
+		if !aStep.MatchString(tool) {
+			return fmt.Errorf("%.60q is no name of a program that a connector brings", tool)
 		}
 	}
 	for _, host := range s.Hosts {

@@ -8,7 +8,7 @@
 // flag) and shuttles frames between agent stdio and the WS connection.
 //
 // The Unix-socket transport (v0.5–v0.7) has been retired — it didn't
-// survive Kubernetes node boundaries.
+// survive the borders between the computers of a cluster.
 //
 // Tool set (agenity.* namespace):
 //
@@ -279,7 +279,7 @@ func NewWithDeliverer(rt *runtime.Runtime, deliverer a2a.Deliverer) *Server {
 // (#154). Operators running chepherd inside a container that needs to be
 // reached by sibling containers on a bridge network must override via
 // CHEPHERD_MCP_LISTEN=0.0.0.0:9090 explicitly — scripts/start.sh does
-// this since the in-pod network is already isolated by podman.
+// this since the in-pod network is already isolated.
 const DefaultListenAddr = "127.0.0.1:9090"
 
 // Stop closes the HTTP listener. Idempotent.

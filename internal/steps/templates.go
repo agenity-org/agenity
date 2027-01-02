@@ -22,38 +22,24 @@ var offered []func(repository string) []Template
 // the program begins. repository is owner/name.
 func Offer(templates func(repository string) []Template) { offered = append(offered, templates) }
 
-// Templates are the first ones, for a project. {NAME} in Does, Place and Hosts is the setting of that name.
-func Templates(repo string) []Template {
+// PathOf is owner/name of a project by the address of its repository.
+func PathOf(repo string) string {
+	_, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://"), "/")
+	return strings.TrimSuffix(path, ".git")
+}
+
+// Templates are the first ones, for a project, with those that come with the programs of connectors. {NAME} in Does, Place and Hosts is the
+// setting of that name.
+func Templates(repo string, brought ...Template) []Template {
 	text := func(name string) Program {
 		is, _ := programs.ReadFile("templates/" + name + ".sh")
 		return Program{Text: string(is)}
 	}
-	_, path, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://"), "/")
-	path = strings.TrimSuffix(path, ".git")
-	image := strings.ToLower(path)
-	version := Value{Name: "APP_VERSION", About: "The version", Kind: Version}
-	commit := Value{Name: "APP_COMMIT", About: "The newest commit of the main branch whose checks are green", Kind: Commit}
-	registry := []Setting{{Name: "REGISTRY", About: "The registry", Text: "ghcr.io"}, {Name: "IMAGE", About: "The name of the image there", Text: image},
-		{Name: "REGISTRY_USER", About: "The account of the password"}, {Name: "IMAGE_FILE", About: "The file with the image that the command makes", Text: "dist/image.tar"}}
-	cluster := []Setting{{Name: "CLUSTER", About: "Its address, with the port, as it stands in the kubeconfig without https://"}, {Name: "NAMESPACE", About: "The namespace"}, {Name: "RELEASE", About: "The name of the release in Helm"}}
-	kubeconfig := []Key{{Name: "KUBECONFIG", About: "The kubeconfig of an account for this namespace alone", File: true}}
 	first := []Template{}
 	for _, offers := range offered {
-		first = append(first, offers(path)...)
+		first = append(first, offers(PathOf(repo))...)
 	}
-	return append(first, []Template{
-		{Title: "Push an image into a registry", Key: "An account that can only push this image. ghcr.io takes a token (classic) with nothing but “write:packages”, and no other kind.",
-			Step: Step{Name: "push-image", Does: "Pushes the image of the project as {REGISTRY}/{IMAGE}.", Program: text("push-image"),
-				Values: []Value{version, commit}, Settings: registry, Keys: []Key{{Name: "REGISTRY_PASSWORD", About: "Pushes this image"}}, Tools: []string{"crane"}, Hosts: []string{"{REGISTRY}"},
-				Work: &Work{Make: "image", Files: []string{"dist/image.tar"}}, Place: "{REGISTRY}/{IMAGE}", Minutes: 15, Back: "Nothing runs it yet. Whoever has pulled it keeps it, so push the next version."}},
-		{Title: "Lay a version onto a Kubernetes cluster", Key: "A service account with a role in this one namespace, and a kubeconfig with its token: `kubectl create token <name> --duration=720h`. In the cluster of Agenity itself a mounted token that the cluster renews is better, see the record 0059.",
-			Step: Step{Name: "lay-version", Does: "Lays a version of {RELEASE} into the namespace {NAMESPACE} of the cluster {CLUSTER}.", Program: text("lay-version"),
-				Values:   []Value{version, commit},
-				Settings: append(cluster[:3:3], Setting{Name: "CHART", About: "The folder of the chart in the project", Text: "chart"}, Setting{Name: "VERSION_VALUE", About: "The value of the chart that is the version", Text: "image.tag"}),
-				Keys:     kubeconfig, Tools: []string{"helm"}, Hosts: []string{"{CLUSTER}"}, Work: &Work{Files: []string{"chart"}}, Place: "{RELEASE} in {NAMESPACE} on {CLUSTER}", Minutes: 10}},
-		{Title: "Go back to the version before on a Kubernetes cluster", Key: "The same as for laying a version there.",
-			Step: Step{Name: "back-to-version-before", Does: "Brings back the version of {RELEASE} that was in the namespace {NAMESPACE} of {CLUSTER} before the last one.", Program: text("back-to-version-before"),
-				Settings: cluster[:3:3], Keys: kubeconfig, Tools: []string{"helm"}, Hosts: []string{"{CLUSTER}"}, Place: "{RELEASE} in {NAMESPACE} on {CLUSTER}", Minutes: 10, Undoes: "lay-version"}},
+	return append(append(first, brought...), []Template{
 		{Title: "Run a command on a server", Key: "A new pair for this alone: `ssh-keygen -t ed25519`. On the server write the public one into ~/.ssh/authorized_keys of an account that may do little, with `restrict` in front of it: then it opens no other way.",
 			Step: Step{Name: "run-on-server", Does: "Runs one of these commands on {SERVER} and shows what it says.", Program: text("run-on-server"),
 				Values: []Value{{Name: "REMOTE_COMMAND", About: "The command", Kind: List, Of: []string{"uptime", "df -h"}}},

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 )
 
 // How documents belong together, by rules (docs/adr/0044): the clause that a text cites, the name that a document
@@ -19,9 +20,9 @@ import (
 // Relations of documents.
 const (
 	Amends  = "amends"
-	Defines = "defines" // a term
-	Names   = "names"   // a company
-	Called  = "called"  // the document itself has this name
+	Defines = "defines"     // a term
+	Names   = "names"       // a company
+	Called  = stores.Called // the document itself has this name
 )
 
 // Name is what a text calls something by: a law, a contract, a company. Which document has it is found when somebody

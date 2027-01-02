@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,15 +17,15 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/agenity-org/agenity/internal/memory"
-	"github.com/agenity-org/agenity/internal/memory/vectors"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 )
 
 // aPgvector is a real one. It is there when the test runs with a PostgreSQL (with-postgres).
-func aPgvector(t testing.TB) *vectors.Store { t.Helper(); return pgvectorIn(t, "") }
+func aPgvector(t testing.TB) memory.MeaningHome { t.Helper(); return pgvectorIn(t, "") }
 
 // pgvectorIn is another database there.
-func pgvectorIn(t testing.TB, database string) *vectors.Store {
+func pgvectorIn(t testing.TB, database string) memory.MeaningHome {
 	t.Helper()
 	dsn := os.Getenv("AGENITY_TEST_POSTGRES")
 	if dsn == "" {
@@ -36,24 +35,12 @@ func pgvectorIn(t testing.TB, database string) *vectors.Store {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := vectors.Options{}
-	if password, has := at.User.Password(); has {
-		o.Password = filepath.Join(t.TempDir(), "password")
-		if err := os.WriteFile(o.Password, []byte(password+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		at.User = url.User(at.User.Username())
-	}
+	password, _ := at.User.Password()
+	at.User = url.User(at.User.Username())
 	if database != "" {
 		at.Path = "/" + database
 	}
-	o.Address = at.String()
-	s, err := vectors.Open(o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	return memory.ATool(t, &stores.BuiltMeanings, "pgvector", stores.With{Address: at.String(), Secret: func() (string, error) { return password, nil }})
 }
 
 // Several Agenities can share one PostgreSQL, and come to a new one at the same moment.
@@ -359,21 +346,5 @@ func TestAStoreThatHasLostSomething(t *testing.T) {
 			t.Errorf("it has %d of %d", has(), all)
 		}
 		index = k.MeaningIndex()
-	}
-}
-
-func TestPgvectorNeedsAnAddressWithoutAPassword(t *testing.T) {
-	for _, at := range []string{"", "localhost:5432", "http://localhost/x", "host=localhost password=secret", "postgres://me:secret@localhost/x", "postgres://me@localhost/x?password=secret"} {
-		if _, err := vectors.Open(vectors.Options{Address: at}); err == nil || strings.Contains(err.Error(), "secret") {
-			t.Errorf("%q: %v", at, err)
-		}
-	}
-	s, err := vectors.Open(vectors.Options{Address: "postgres://me@localhost:1/x", Password: filepath.Join(t.TempDir(), "none")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
-	if _, err := s.Begin(t.Context(), "x"); err == nil || !strings.Contains(err.Error(), "password of the PostgreSQL cannot be read") {
-		t.Errorf("no file with a password: %v", err)
 	}
 }

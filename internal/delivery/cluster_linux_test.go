@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/connectors/kubernetes/pods"
+	"github.com/agenity-org/agenity/connectors/kubernetes/pods/podstest"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
-	"github.com/agenity-org/agenity/internal/pods"
-	"github.com/agenity-org/agenity/internal/pods/podstest"
 )
 
 // In these tests a round has a Pod. The order, the program that starts Pods, its form, the line and
-// what is believed are the real ones, the cluster is a stand-in (internal/pods/podstest). A real one,
+// what is believed are the real ones, the cluster is a stand-in (connectors/kubernetes/pods/podstest). A real one,
 // with its walls and its limits, is in scripts/real-cluster.sh, points 7 to 10.
 
 const inTheCluster = "in a box of its own in the cluster, because Agenity itself runs there"
@@ -38,7 +38,7 @@ func (b *bench) inCluster() *podstest.Cluster {
 	b.t.Cleanup(func() { cancel(); <-over })
 	srv := httptest.NewServer(&pods.Handler{Pods: p, From: podstest.Agenity})
 	b.t.Cleanup(srv.Close)
-	b.site.Boxes = &places.Kubernetes{Address: srv.URL, TokenFile: c.TokenOfAgenity}
+	b.site.Boxes = &places.Starter{Address: srv.URL, TokenFile: c.TokenOfAgenity}
 	door, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		b.t.Fatal(err)
@@ -210,8 +210,8 @@ func TestHowAClusterEndsAPod(t *testing.T) {
 		twice bool
 	}{
 		"its memory is used up":        {podstest.NoMemory, false, Red, "Check needed more than the 4 GB of memory that a box may use.", limitMemory, helpRaise, false},
-		"it wrote too much":            {podstest.TooMuch, false, Red, "Check wrote more than the 10 GB that a box may write.", limitDisk, helpMost, false}, // the cluster gives no more
-		"the same in a new project":    {podstest.TooMuch, true, Broke, "Check wrote more than the 10 GB that a box may write. No check of this project has passed within that yet", limitDisk, helpMost, false},
+		"it wrote too much":            {podstest.TooMuch, false, Red, "Check wrote more than the 10 GB that a box may write.", limitDisk, mostHere(), false}, // the cluster gives no more
+		"the same in a new project":    {podstest.TooMuch, true, Broke, "Check wrote more than the 10 GB that a box may write. No check of this project has passed within that yet", limitDisk, mostHere(), false},
 		"its computer went away":       {podstest.NodeGone, false, Broke, "The box broke in the middle of check", "", helpBoxThere, true},
 		"the same in a project so new": {podstest.NodeGone, true, Broke, "The box broke in the middle of check", "", helpBoxThere, true},
 	} {

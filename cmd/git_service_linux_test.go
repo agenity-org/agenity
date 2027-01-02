@@ -25,7 +25,6 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
-	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/safety/standin"
 	"github.com/agenity-org/agenity/internal/vault"
 )
@@ -82,7 +81,7 @@ func TestTheWholeWayAtAGitServiceOfAConnector(t *testing.T) {
 		}
 	}
 	works("mise", os.WriteFile(mise, []byte("#!/bin/sh\n[ $1 = install ] || exec sh tasks/$2\n"), 0o755))
-	connectorstest.Brings(t)
+	connectorstest.Brings(t, standin.Files()...)
 	connectors.Here.Boxes(connectorstest.Unboxed{Folder: t.TempDir()})
 	t.Cleanup(func() { connectors.Here.Boxes(nil) })
 
@@ -99,8 +98,7 @@ func TestTheWholeWayAtAGitServiceOfAConnector(t *testing.T) {
 	works("the clusters", err)
 	t.Cleanup(clusters.Host().Close)
 	works("the folder of the programs", os.Mkdir(filepath.Join(state, "safety"), 0o700))
-	works("the programs", os.Symlink(standin.Programs(t, safety.VersionOf), filepath.Join(state, "safety", "programs")))
-	t.Setenv("CHEPHERD_SAFE_DATA", "http://127.0.0.1:1")
+	works("the programs", os.Symlink(standin.Programs(t).Dir, filepath.Join(state, "safety", "programs")))
 	told := make(chan string, 20)
 	rounds := openRounds(rt, func(agent, text string) error { told <- agent + ": " + text; return nil }, clusters.Buildings, state, h.URL)
 	if rounds == nil {

@@ -28,8 +28,8 @@ import (
 // Where a round runs: in a container of its own when a place takes it, else beside Agenity behind the
 // walls of box.go. docs/adr/0039-each-round-has-a-box-of-its-own.md.
 
-// Boxes is a place that gives each round a container: the podman of this computer (places.Podman), the
-// cluster of Agenity or one in a building of its own (places.Kubernetes).
+// Boxes is a place that gives each round a container: one of this computer (places.Jobs), the
+// cluster of Agenity or one in a building of its own (places.Starter).
 type Boxes interface {
 	places.Place
 	// Facts are what the place has and can limit. The error is a *places.Refusal: with Later the
@@ -74,26 +74,34 @@ const (
 // the most there.
 type reads struct{ here, noBox, computer, help, start, disk, memory, box, most string }
 
-// ofKind is that of the places that are Agenity's own. The other ones have a name.
-var ofKind = map[string]reads{
-	OnComputer: {
-		here: "on this computer, because podman is here", noBox: "podman is here, but it has started no box yet", computer: "this computer",
-		help: helpPodman, start: helpPodman, disk: helpDisk, memory: helpMemory, box: helpBox, most: helpRaise,
-	},
-	InCluster: {
-		here: "in the cluster, because Agenity itself runs there", noBox: "no box has started in the cluster yet", computer: "the computer of the cluster that the box is on",
-		help: helpCluster, start: helpCluster, disk: helpNode, memory: helpNode, box: helpBoxThere, most: helpMost,
-	},
+func (s Site) reads() reads {
+	switch s.Kind {
+	case OnComputer:
+		by := s.by()
+		return reads{
+			here: "on this computer, because " + by.Name + " is here", noBox: by.Name + " is here, but it has started no box yet", computer: "this computer",
+			help: by.Help, start: by.Help, disk: helpDisk, memory: helpMemory, box: helpBox, most: helpRaise,
+		}
+	case InCluster:
+		return reads{
+			here: "in the cluster, because Agenity itself runs there", noBox: "no box has started in the cluster yet", computer: "the computer of the cluster that the box is on",
+			help: helpCluster, start: helpCluster, disk: helpNode, memory: helpNode, box: helpBoxThere, most: mostHere(),
+		}
+	case InBuilding: // it has a name
+		return reads{
+			here: "in the cluster " + s.Name + ", because you chose it", computer: "the computer of the cluster " + s.Name + " that the box is on",
+			help: helpBuilding, start: helpNoStart, disk: helpNode, memory: helpNode, box: helpBoxThere, most: mostThere(),
+		}
+	}
+	return reads{}
 }
 
-func (s Site) reads() reads {
-	if s.Kind != InBuilding {
-		return ofKind[s.Kind]
+// by is what starts the boxes on this computer, as a person knows it.
+func (s Site) by() places.Words {
+	if here, is := s.Boxes.(places.Jobs); is {
+		return here.Says()
 	}
-	return reads{
-		here: "in the cluster " + s.Name + ", because you chose it", computer: "the computer of the cluster " + s.Name + " that the box is on",
-		help: helpBuilding, start: helpNoStart, disk: helpNode, memory: helpNode, box: helpBoxThere, most: helpMostThere,
-	}
+	return places.Words{Name: "what starts containers"}
 }
 
 // Cluster is one somewhere else that calls this Agenity. A person can choose it for the checks.
@@ -240,7 +248,7 @@ func (w Where) size() string {
 	return fmt.Sprintf("It may use %d processors, %s of memory and %s of disk, and take %d minutes.", w.Cores, places.GB(w.MemoryMiB), places.GB(w.DiskMiB), w.Minutes)
 }
 
-var usualDisk = 10 << 10 // MB. Tests with a real podman take less
+var usualDisk = 10 << 10 // MB. Tests with real boxes take less
 
 const (
 	leastMemory, mostMemory = 2 << 10, 8 << 10 // MB, that Agenity chooses
@@ -271,13 +279,13 @@ func (r *Rounds) where(ctx context.Context) Where {
 	if away.words != "" {
 		return waits(away)
 	}
-	why := cmp.Or(r.NoSite, "there is no podman on this computer")
+	why := cmp.Or(r.NoSite, noEngine)
 	if at.Boxes != nil {
 		its := at.reads()
 		is, err := at.facts(ctx)
 		no, later := (*places.Refusal)(nil), false
 		if errors.As(err, &no) {
-			// Where boxes have worked, podman comes back: this Agenity only began before it. And what
+			// Where boxes have worked, their engine comes back: this Agenity only began before it. And what
 			// must not run beside Agenity waits also for the image to be built anew.
 			later = no.Later || at.ID != "" || boxed && (no.Code == places.NotReached || r.wayOut())
 		}
@@ -332,7 +340,7 @@ func noWallAt(at Site) waitsFor {
 // wait for the next one, and so they do in a cluster that a person has chosen.
 const noBoxHolds = time.Hour
 
-// foreign: podman is in a computer of its own, as on a Mac. Tests change it.
+// foreign: the boxes are in a computer of its own, as on a Mac. Tests change it.
 var foreign = runtime.GOOS != "linux"
 
 func (r *Rounds) inBox(at Site, is places.Facts, limits Limits) Where {
@@ -363,9 +371,14 @@ func (r *Rounds) inBox(at Site, is places.Facts, limits Limits) Where {
 		w.Ran = "It ran in a box of its own in the cluster " + at.Name + ", which was chosen for the checks."
 	}
 	if foreign && at.Kind == OnComputer {
-		w.Words = "Each check runs in a box of its own, in the Linux computer that podman keeps on this one. It has " + places.GB(is.MemoryMiB) +
-			" of memory. How much of that is free nobody sees from here, so no check waits for it; `podman machine set --memory` gives it more."
-		w.Ran = "It ran in a box of its own, in the Linux computer that podman keeps on this one."
+		by := at.by().Name
+		w.Words = "Each check runs in a box of its own, in the Linux computer that " + by + " keeps on this one. It has " + places.GB(is.MemoryMiB) +
+			" of memory. How much of that is free nobody sees from here, so no check waits for it"
+		if more := at.by().More; more != "" {
+			w.Words += "; " + more + " gives it more"
+		}
+		w.Words += "."
+		w.Ran = "It ran in a box of its own, in the Linux computer that " + by + " keeps on this one."
 	}
 	for _, what := range is.NotLimited {
 		w.open = append(w.open, map[string]string{"cpu": "how much of the processor a check uses", "memory": "how much memory a check uses", "pids": "how many processes a check starts"}[what])
@@ -383,7 +396,7 @@ func lower(s string) string {
 // freeMemory is what this computer can give now without taking it from anybody, false where nobody
 // says it.
 var freeMemory = func() (mib int, known bool) {
-	if runtime.GOOS != "linux" { // there podman is in a computer of its own
+	if runtime.GOOS != "linux" { // there the boxes are in a computer of its own
 		return 0, false
 	}
 	text, err := os.ReadFile("/proc/meminfo")
@@ -601,7 +614,7 @@ var errNoStart = errors.New("the box did not start")
 
 // onceItSpeaks is the line of a container that waits for its first word before anybody asks for one. The
 // other side has a few seconds for its handshake (internal/line), and they begin when it is there: what
-// podman needs to start it does not count.
+// its engine needs to start it does not count.
 func onceItSpeaks(conn net.Conn) net.Conn {
 	from := bufio.NewReader(conn)
 	_, _ = from.Peek(1) // what went wrong the next one who reads finds too

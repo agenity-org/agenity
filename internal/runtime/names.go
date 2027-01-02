@@ -16,7 +16,7 @@ const maxNameBytes = 200
 
 // CheckName says why an agent, a team or a role cannot have this name, or returns
 // nil. A name becomes part of paths, of a container's name and of command lines, so
-// every way by which one comes in asks here. podman and docker take fewer names
+// every way by which one comes in asks here. the engines take fewer names
 // for a container and say so themselves.
 func CheckName(name string) error {
 	why := ""

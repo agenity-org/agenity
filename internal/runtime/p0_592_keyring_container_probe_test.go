@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // --- KeyringPreflight unit tests ---
@@ -94,9 +96,9 @@ type probeStubRuntime struct {
 	during   func() // happens while podman is asked
 }
 
-func (s *probeStubRuntime) Name() string                  { return "stub" }
-func (s *probeStubRuntime) Available() error              { return nil }
-func (s *probeStubRuntime) SetInstanceUUID(_ string)      {}
+func (s *probeStubRuntime) Name() string             { return "stub" }
+func (s *probeStubRuntime) Available() error         { return nil }
+func (s *probeStubRuntime) SetInstanceUUID(_ string) {}
 func (s *probeStubRuntime) AgentHomeDir(_, _ string) (string, error) {
 	return "/tmp/stub-home", nil
 }
@@ -297,12 +299,12 @@ func TestPostSpawnContainerCheck_SlowStart(t *testing.T) {
 
 // Nobody waits for a podman or docker that hangs.
 func TestAnEngineThatHangsIsAnAnswerToo(t *testing.T) {
-	was := replyTime
-	replyTime = 100 * time.Millisecond
-	t.Cleanup(func() { replyTime = was })
+	was := places.Replies
+	places.Replies = 100 * time.Millisecond
+	t.Cleanup(func() { places.Replies = was })
 	enginesDoing(t, map[string]string{"podman": "exec sleep 20", "docker": "exec sleep 20"})
-	for _, engine := range []ContainerRuntime{&PodmanRuntime{}, &DockerRuntime{}} {
-		if runs, _, err := engine.ProbeContainerRunning("ann"); runs || !errors.Is(err, errNoReply) {
+	for _, engine := range []ContainerRuntime{inPodman(), inDocker()} {
+		if runs, _, err := engine.ProbeContainerRunning("ann"); runs || !errors.Is(err, places.ErrNoReply) {
 			t.Errorf("%s: %v, %v", engine.Name(), runs, err)
 		}
 	}
@@ -314,7 +316,7 @@ func TestWhyNobodySeesTheContainer(t *testing.T) {
 		"podman": `echo "Error: no such object" >&2; exit 125`,
 		"docker": `echo "Cannot connect to the Docker daemon" >&2; exit 1`,
 	})
-	for engine, says := range map[ContainerRuntime]string{&PodmanRuntime{}: "no such object", &DockerRuntime{}: "Cannot connect"} {
+	for engine, says := range map[ContainerRuntime]string{inPodman(): "no such object", inDocker(): "Cannot connect"} {
 		if runs, _, err := engine.ProbeContainerRunning("ann"); runs || err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s: %v, %v", engine.Name(), runs, err)
 		}

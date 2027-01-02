@@ -100,6 +100,9 @@ func TestADocumentThatBecomesTooLarge(t *testing.T) {
 			if len(content) > 4<<20 {
 				t.Fatalf("it has %d bytes", len(content))
 			}
+			if strings.HasSuffix(name, ".pdf") {
+				readsPDF(t)
+			}
 			from := time.Now()
 			took := most(func() {
 				k.brings(t, Elsewhere{Name: "m/d/" + name, File: name, Content: content, Readers: []string{"mira"}})
@@ -126,8 +129,8 @@ func TestPagesThatAreTooLarge(t *testing.T) {
 		from := time.Now()
 		var err, drawing error
 		took := most(func() {
-			_, err = apart(t.Context(), name, content, nil)
-			_, drawing = drawn(t.Context(), content, false, 1)
+			_, err = apart(t.Context(), nil, name, content, nil)
+			_, drawing = drawn(t.Context(), nil, content, false, 1)
 		})
 		_, its := whyNot(err)
 		if _, too := whyNot(drawing); err != nil && !its || drawing != nil && !too || took > 100<<20 {
@@ -139,22 +142,23 @@ func TestPagesThatAreTooLarge(t *testing.T) {
 
 // A file can also take as long as somebody wants. It has an end, and who does not wait any more is not held up by it.
 func TestADocumentThatTakesTooLong(t *testing.T) {
+	readsPDF(t)
 	long := mostTaken
 	t.Cleanup(func() { mostTaken = long })
 	content := pdftest.Endless()
 	ctx, stop := context.WithCancel(t.Context())
 	time.AfterFunc(2*time.Second, stop) // a fast computer comes to the end of this one in four
 	from := time.Now()
-	if _, err := apart(ctx, "a.pdf", content, nil); !errors.Is(err, context.Canceled) || time.Since(from) > 3*time.Second {
+	if _, err := apart(ctx, nil, "a.pdf", content, nil); !errors.Is(err, context.Canceled) || time.Since(from) > 3*time.Second {
 		t.Errorf("nobody waits, and it ends with %v after %s", err, time.Since(from))
 	}
 	mostTaken = 5 * time.Second
 	from = time.Now()
-	if _, err := apart(t.Context(), "a.pdf", content, nil); !errors.Is(err, errLarge) || time.Since(from) > 7*time.Second {
+	if _, err := apart(t.Context(), nil, "a.pdf", content, nil); !errors.Is(err, errLarge) || time.Since(from) > 7*time.Second {
 		t.Errorf("%v after %s", err, time.Since(from))
 	}
 	mostTaken = long
-	if r, err := apart(t.Context(), "b.pdf", pdftest.File("", nil, pdftest.Page{Content: pdftest.Text(72, 100, 12, "The flour costs 41.")}), nil); err != nil || len(r.pieces) == 0 {
+	if r, err := apart(t.Context(), nil, "b.pdf", pdftest.File("", nil, pdftest.Page{Content: pdftest.Text(72, 100, 12, "The flour costs 41.")}), nil); err != nil || len(r.pieces) == 0 {
 		t.Errorf("the next one: %v, %v", r.pieces, err)
 	}
 }
@@ -163,7 +167,7 @@ func TestADocumentThatTakesTooLong(t *testing.T) {
 func TestWhatTakesADocumentApart(t *testing.T) {
 	one := wordFile(t, para("", "The flour costs 41."))
 	for range 3 {
-		if r, err := apart(t.Context(), "a.docx", one, nil); err != nil || r.pieces[0].body != "The flour costs 41." {
+		if r, err := apart(t.Context(), nil, "a.docx", one, nil); err != nil || r.pieces[0].body != "The flour costs 41." {
 			t.Fatal(r, err)
 		}
 	}
@@ -175,7 +179,7 @@ func TestWhatTakesADocumentApart(t *testing.T) {
 		t.Errorf("it has %q", env)
 	}
 	_ = h.cmd.Process.Kill() // somebody else needs the memory
-	if r, err := apart(t.Context(), "a.docx", one, nil); err != nil || len(r.pieces) != 1 {
+	if r, err := apart(t.Context(), nil, "a.docx", one, nil); err != nil || len(r.pieces) != 1 {
 		t.Errorf("it is not made again: %v, %v", r, err)
 	}
 	if aside.is == h {
@@ -186,7 +190,7 @@ func TestWhatTakesADocumentApart(t *testing.T) {
 		if name == "locked.docx" {
 			content, want = []byte("\xD0\xCF\x11\xE0"), errPassword
 		}
-		if _, err := apart(t.Context(), name, content, nil); err != want {
+		if _, err := apart(t.Context(), nil, name, content, nil); err != want {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -217,7 +221,7 @@ func TestOddFiles(t *testing.T) {
 		"amending.docx": wordFile(t, strings.Repeat(para("", "Clause 2.1 of the Supply Agreement is replaced by the following: \u201c2.1 \u201cWorking Day\u201d means a day."), 9000)),
 	} {
 		from := time.Now()
-		s, err := documentSource(t.Context(), NewProject(shop, nil), Elsewhere{Name: "m/d/1", File: name, Sum: "s", Readers: []string{"mira"}, Content: content})
+		s, err := documentSource(t.Context(), nil, NewProject(shop, nil), Elsewhere{Name: "m/d/1", File: name, Sum: "s", Readers: []string{"mira"}, Content: content})
 		if took := time.Since(from); err != nil || took > 5*tookTooLong {
 			t.Errorf("%s: %v after %s", name, err, took)
 		} else {

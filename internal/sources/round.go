@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/memory"
@@ -538,6 +540,7 @@ func (k *Keeper) reads(ctx context.Context, l *live, id string) error {
 		if p.State == Vanished || p.State == Admin {
 			continue
 		}
+		var silent atomic.Bool
 		for after := ""; ; {
 			some, err := k.o.Store.Unread(ctx, p.ID, after, step)
 			if err != nil {
@@ -554,7 +557,7 @@ func (k *Keeper) reads(ctx context.Context, l *live, id string) error {
 				workers.Go(func() {
 					for i := range queue {
 						if ctx.Err() == nil {
-							if err := k.read(ctx, l, c, p, i); err != nil {
+							if err := k.read(ctx, l, c, p, i, &silent); err != nil {
 								stop(err)
 							}
 						}
@@ -626,10 +629,20 @@ func (l *live) opened(i persistence.SourceItem, err error, now time.Time) (opens
 	return false, nil
 }
 
-// read brings one file into the memory.
-func (k *Keeper) read(ctx context.Context, l *live, c *Connection, p *Place, i persistence.SourceItem) error {
+// waits stands behind the fingerprint of a file whose name is in the memory, and nothing else of it, because nobody reads such files now.
+// It is no file that was read, so it comes again in each round.
+const waits = " waits"
+
+// read brings one file into the memory. silent is set as soon as whoever reads PDF files does not answer: the next round asks again.
+func (k *Keeper) read(ctx context.Context, l *live, c *Connection, p *Place, i persistence.SourceItem, silent *atomic.Bool) error {
 	d := memory.Elsewhere{Name: Name(c.Kind, i.Drive, i.ID), File: i.Name, Sum: i.Sum, Link: i.URL, Changed: i.Changed}
-	most, why := memory.Fetched(i.Name, i.Size)
+	most, why := k.o.Memory.Fetched(p.Project, i.Name, i.Size)
+	if silent.Load() && why == "" && strings.EqualFold(path.Ext(i.Name), ".pdf") {
+		why = memory.Nobody
+	}
+	if why == memory.Nobody && i.Learned == i.Sum+waits {
+		return nil
+	}
 	if d.Why = why; why == "" {
 		if l.passes(i, k.o.Now()) {
 			return nil
@@ -645,16 +658,20 @@ func (k *Keeper) read(ctx context.Context, l *live, c *Connection, p *Place, i p
 			return trouble
 		}
 	}
+	as := i.Sum
 	for {
 		readers, err := k.readers(ctx, c, p, i)
 		if err != nil {
 			return err
 		}
 		if slices.Equal(readers, d.Readers) {
-			return k.o.Store.Learned(ctx, p.ID, i.ID, i.Sum)
+			return k.o.Store.Learned(ctx, p.ID, i.ID, as)
 		}
 		d.Readers = readers // the round of somebody else can find the same file meanwhile: whoever writes last has to write both
-		if err := k.o.Memory.Bring(ctx, p.Project, d); err != nil {
+		if err := k.o.Memory.Bring(ctx, p.Project, d); errors.Is(err, memory.ErrNobody) {
+			as = i.Sum + waits
+			silent.Store(true)
+		} else if err != nil {
 			return err
 		}
 	}

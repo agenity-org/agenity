@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	boxjobs "github.com/agenity-org/agenity/connectors/podman"
 	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/line"
@@ -27,12 +28,12 @@ func TestPortsHere(t *testing.T) {
 
 // theirs are the places of a runtime.
 type theirs struct {
-	podman  *places.Podman
-	cluster *places.Kubernetes
+	podman  places.Jobs
+	cluster *places.Starter
 	why     string
 }
 
-func (t theirs) Boxes() (*places.Podman, *places.Kubernetes, string) {
+func (t theirs) Boxes() (places.Jobs, *places.Starter, string) {
 	return t.podman, t.cluster, t.why
 }
 
@@ -93,7 +94,7 @@ func TestTheClustersForTheChecks(t *testing.T) {
 }
 
 func TestWhereTheBoxesOfTheChecksAre(t *testing.T) {
-	podman, cluster := &places.Podman{}, &places.Kubernetes{Address: "http://pods:9091"}
+	podman, cluster := &boxjobs.Jobs{}, &places.Starter{Address: "http://pods:9091"}
 	for name, c := range map[string]struct {
 		has             theirs
 		own, listen     string

@@ -68,6 +68,7 @@ const WHY = {
   no_report: () => 'The tests ran in a way in which nobody could count.',
   not_run: () => 'No check of the main branch has come to this yet.',
   no_program: () => 'The program that measures it could not be fetched.',
+  no_tool: () => 'Nobody is chosen to look for it. That is set under Connectors.',
   no_data: () => 'The list of known weak spots was never fetched.',
   old_data: () => 'The list of known weak spots is too old.',
   took_too_long: () => 'It took too long and was ended.',

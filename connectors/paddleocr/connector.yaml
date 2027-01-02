@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: paddleocr
+name: PP-OCRv6
+about: Reads scans and photos of pages with the models of PaddleOCR, without the network.
+page: https://github.com/PaddlePaddle/PaddleOCR
+picture: sign.svg
+gives:
+  - kind: scans
+    form: image
+    letters: [Latin, Arabic]

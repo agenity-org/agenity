@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -84,19 +85,25 @@ func (r *Runtime) NoProgram(place, name string, o register.ProgramOrder) string 
 }
 
 // onCluster are the programs of a cluster. Agenity has no right to start any there: the
-// installation has set them up beside it (voice.small of the Helm chart), and they run already.
+// installation has set them up beside it, such as with the Helm chart, and they run already.
 type onCluster struct{}
 
-// address is that of a program such as voice-small, "" when the installation has none.
-func (onCluster) address(name string) string {
-	return os.Getenv("CHEPHERD_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_URL")
+// variable has the address of a program, such as CHEPHERD_VOICE_HILLS_URL.
+func (onCluster) variable(name string) string {
+	return "CHEPHERD_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_URL"
 }
 
-func (c onCluster) missing(name string, _ register.ProgramOrder) string {
-	if c.address(name) == "" {
-		return "It is not set up on this cluster. Whoever runs this Agenity can switch it on in the Helm chart (voice.small.enabled)."
+// address is that of a program, "" when the installation has none.
+func (c onCluster) address(name string) string { return os.Getenv(c.variable(name)) }
+
+func (c onCluster) missing(name string, o register.ProgramOrder) string {
+	switch {
+	case c.address(name) != "":
+		return ""
+	case o.Chart != "":
+		return "It is not set up on this cluster. Whoever runs this Agenity can switch it on in the Helm chart (" + o.Chart + ")."
 	}
-	return ""
+	return "It is not set up on this cluster. Whoever runs this Agenity can start its program there and give Agenity its address (" + c.variable(name) + ")."
 }
 
 func (c onCluster) start(_ context.Context, name string, _ register.ProgramOrder) (*RunningProgram, error) {
@@ -104,18 +111,12 @@ func (c onCluster) start(_ context.Context, name string, _ register.ProgramOrder
 	return &RunningProgram{Address: c.address(name), Ended: make(chan struct{}), Why: func() string { return "" }, Stop: func() {}}, nil
 }
 
-// besideAgenity starts programs in containers on this machine, with the podman or docker of
+// besideAgenity starts programs in containers on this machine, with the engine of
 // the agents. Only this machine reaches them, and only with their key.
 type besideAgenity struct {
 	r  *Runtime
 	mu sync.Mutex
-	is *engineFacts
-}
-
-// engineFacts are those of the machine where the containers run. That can be a virtual one.
-type engineFacts struct {
-	cores, memoryMiB int
-	more             string // podman: what it can limit; docker: how it separates containers
+	is *places.Machine
 }
 
 const (
@@ -123,14 +124,10 @@ const (
 	askTime   = 10 * time.Second
 )
 
-// command calls podman or docker. Ctrl-C in the terminal of the daemon does not reach it:
+// command calls the engine. Ctrl-C in the terminal of the daemon does not reach it:
 // the daemon ends the programs itself.
 func (b *besideAgenity) command(ctx context.Context, env []string, args ...string) (string, error) {
-	command := []string{b.r.containerRuntime.Name()}
-	if command[0] == "podman" {
-		command = podmanArgs()
-	}
-	command = append(command, args...)
+	command := append(b.r.engine().Command(), args...)
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -139,7 +136,7 @@ func (b *besideAgenity) command(ctx context.Context, env []string, args ...strin
 	cmd.Stdout, cmd.Stderr = &out, &said
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		err = errNoReply
+		err = places.ErrNoReply
 	}
 	if err != nil {
 		lines := strings.Split(strings.TrimSpace(said.String()), "\n")
@@ -148,49 +145,44 @@ func (b *besideAgenity) command(ctx context.Context, env []string, args ...strin
 	return strings.TrimSpace(out.String()), err
 }
 
-func (b *besideAgenity) facts() (engineFacts, error) {
+func (b *besideAgenity) facts() (places.Machine, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.is != nil {
 		return *b.is, nil
 	}
-	format := "{{.Host.CPUs}} {{.Host.MemTotal}} {{.Host.CgroupControllers}}"
-	if b.r.containerRuntime.Name() == "docker" {
-		format = "{{.NCPU}} {{.MemTotal}} {{.SecurityOptions}}"
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), askTime)
 	defer cancel()
-	out, err := b.command(ctx, nil, "info", "--format", format)
-	if err != nil {
-		return engineFacts{}, err
+	engine := b.r.engine()
+	if engine == nil {
+		return places.Machine{}, errNoEngine
 	}
-	f := strings.SplitN(out+"  ", " ", 3)
-	cores, _ := strconv.Atoi(f[0])
-	bytes, _ := strconv.ParseInt(f[1], 10, 64)
-	b.is = &engineFacts{cores, int(bytes >> 20), f[2]}
-	return *b.is, nil
+	is, err := engine.Machine(func(args ...string) (string, error) { return b.command(ctx, nil, args...) })
+	if err == nil {
+		b.is = &is
+	}
+	return is, err
 }
 
 func (b *besideAgenity) missing(_ string, o register.ProgramOrder) string {
-	if b.r.containerRuntime == nil || b.r.sharedHome() {
+	if b.r.engine() == nil {
 		return "Agenity works without containers here, so it cannot start one. Whoever runs this Agenity can start such a service beside it and enter its address."
 	}
 	is, err := b.facts()
 	if err != nil {
-		return fmt.Sprintf("It runs in a container, and %s does not answer.", b.r.containerRuntime.Name())
+		return fmt.Sprintf("It runs in a container, and %s does not answer.", b.r.engine().Command()[0])
 	}
-	if is.memoryMiB > 0 && is.memoryMiB < o.MemoryMiB {
-		return fmt.Sprintf("This machine has %.1f GB of memory. It needs %.1f GB.", float64(is.memoryMiB)/1024, float64(o.MemoryMiB)/1024)
+	if is.MemoryMiB > 0 && is.MemoryMiB < o.MemoryMiB {
+		return fmt.Sprintf("This machine has %.1f GB of memory. It needs %.1f GB.", float64(is.MemoryMiB)/1024, float64(o.MemoryMiB)/1024)
 	}
 	return ""
 }
 
-// asOwner gives a program the number of whoever owns the folder that it keeps. podman without
-// root and docker without root make root in the container that person already.
-func (b *besideAgenity) asOwner(is engineFacts) []string {
+// asOwner gives a program the number of whoever owns the folder that it keeps. Where root in the container is
+// that person already, it stays that.
+func (b *besideAgenity) asOwner(is places.Machine) []string {
 	uid, gid := daemonUser()
-	docker := b.r.containerRuntime.Name() == "docker"
-	if !besideAgents() && (hostOS != "linux" || !docker || strings.Contains(is.more, "name=rootless")) {
+	if !besideAgents() && (hostOS != "linux" || is.OwnRoot) {
 		return nil
 	}
 	return []string{"--user", fmt.Sprintf("%d:%d", uid, gid)}
@@ -216,8 +208,8 @@ func (b *besideAgenity) start(ctx context.Context, name string, o register.Progr
 	key := rand.Text()
 	container := "agenity-" + name + "-" + b.r.instanceUUID
 	cores := o.Cores
-	if is.cores > 0 {
-		cores = min(cores, is.cores)
+	if is.Cores > 0 {
+		cores = min(cores, is.Cores)
 	}
 
 	// Nothing of what it says is kept: it could repeat what a person said.
@@ -231,15 +223,10 @@ func (b *besideAgenity) start(ctx context.Context, name string, o register.Progr
 		args = append(args, "-p", fmt.Sprintf("127.0.0.1:%d:%d", port, port))
 	}
 	args = append(args, b.asOwner(is)...)
-	// podman without root can set only the limits that the system hands on to a person, and
-	// refuses to start with another one.
-	limits := func(what string) bool {
-		return b.r.containerRuntime.Name() == "docker" || slices.Contains(strings.Fields(strings.Trim(is.more, "[] ")), what)
-	}
-	if limits("memory") {
+	if !slices.Contains(is.NotLimited, "memory") {
 		args = append(args, "--memory", fmt.Sprintf("%dm", o.MemoryMiB))
 	}
-	if limits("cpu") {
+	if !slices.Contains(is.NotLimited, "cpu") {
 		args = append(args, "--cpus", strconv.Itoa(cores))
 	}
 	if o.Keeps != "" {
@@ -287,7 +274,7 @@ func (b *besideAgenity) start(ctx context.Context, name string, o register.Progr
 				remove()
 				select {
 				case <-ended:
-				case <-ctx.Done(): // podman or docker hangs
+				case <-ctx.Done(): // the engine hangs
 				}
 			})
 		},

@@ -389,6 +389,13 @@ test('scans: how many pages are still to come, and an open question is asked aga
   await expect(clauseOf(page)).toBeVisible();
   await tab(page, 'Sources').click();
   await expect(scans(page)).toContainText('13 of 40 read');
+  about.scans.by = 'Dale';
+  await comesBack(page);
+  await expect(scans(page)).toContainText('Dale reads them one after the other');
+  Object.assign(about.scans, { nobody: 'it is switched off', here: false });
+  await comesBack(page);
+  await expect(scans(page)).toContainText('Nobody reads pages that are pictures for this project: it is switched off. You can choose somebody under Connectors.');
+  Object.assign(about.scans, { nobody: undefined, here: true });
   about.scans.tight = true;
   await comesBack(page);
   await expect(scans(page)).toContainText('so these pages wait. It goes on by itself as soon as there is room.');
@@ -1044,8 +1051,9 @@ test('what means the same in other words stands apart, and is not called the ans
 test('the two databases that help: connected, being filled, silent, wrong, or what one can do', async ({ page }) => {
   const stores = page.getByTestId('library-stores'), row = (name: string) => stores.getByRole('listitem').filter({ hasText: name });
   await open(page, WIDTHS[2], 'light', 'Sources');
-  await expect(row('Neo4j')).toContainText('Not connected. Whoever runs this Agenity can connect one that you have.');
-  await expect(row('PostgreSQL with pgvector')).toContainText('install it together with Agenity in Kubernetes, or connect one that you have.');
+  await expect(row('Copy of the relations')).toContainText('Nobody does it here. One that you have can be connected at Connectors.');
+  await expect(row('Search by meaning')).toContainText('Nobody does it here, so the words alone are compared.');
+  await expect(row('Search by meaning').getByRole('link')).toHaveAttribute('href', /#\/connectors\/job\/meaning$/);
   const [ways, meaning] = [{ name: 'Neo4j', for: 'relations' }, { name: 'PostgreSQL with pgvector', for: 'meaning' }];
   const again = async (all: object[]) => { api.library.shop.stores = all; await page.reload(); await expect(library(page)).toBeVisible(); };
   await again([{ ...ways, state: 'connected' }, { ...meaning, state: 'filling', waits: 1240 }]);
@@ -1056,7 +1064,9 @@ test('the two databases that help: connected, being filled, silent, wrong, or wh
   await expect(row('Neo4j'), 'nothing waits for it').not.toContainText('its own database');
   await again([{ ...ways, state: 'silent', since: '2027-01-06T09:02:00Z' }, { ...meaning, state: 'silent', why: 'the address has a password in it' }]);
   await expect(row('Neo4j')).toContainText('Does not answer since 10 minutes ago. What it misses, it gets when it is back.');
-  await expect(row('PostgreSQL with pgvector')).toContainText('Cannot be connected as it is named in the settings: the address has a password in it');
+  await expect(row('PostgreSQL with pgvector')).toContainText('Cannot be connected as it is set up: the address has a password in it');
+  await again([{ ...meaning, state: 'off' }]);
+  await expect(row('PostgreSQL with pgvector')).toContainText('Not used in this project.');
 });
 
 for (const look of ['light', 'dark'] as const) {

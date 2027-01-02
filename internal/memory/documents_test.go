@@ -73,6 +73,7 @@ func lineOfAll(l Line) string {
 }
 
 func TestDocumentsBelongTogether(t *testing.T) {
+	readsPDF(t)
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := theDocuments(t)
 		k := keeper(store, map[string]*repo{shop: r})
@@ -343,7 +344,7 @@ func TestNobodySeesTheDocumentsOfOthers(t *testing.T) {
 
 		p := NewProject(shop, nil)
 		hidden := func(name string, body ...string) persistence.MemorySource {
-			r, text, err := read(t.Context(), name, wordFile(t, body...), nil)
+			r, text, err := read(t.Context(), nil, name, wordFile(t, body...), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

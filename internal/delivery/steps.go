@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +28,9 @@ import (
 // StepBoxes is where they run.
 type StepBoxes struct {
 	Rounds   *Rounds
-	Programs *safety.Programs // brings the tools of a step
+	Programs *safety.Programs // fetches the tools of a step
+	// Tool is a program that a step of a project needs, as its connector says it. nil: nobody brings any.
+	Tool func(repo, name string) (safety.Program, error)
 }
 
 const (
@@ -40,11 +43,7 @@ const (
 func (s StepBoxes) site(at string) (Site, waitsFor, error) {
 	if at == "" {
 		if s.Rounds.Site.Boxes == nil {
-			why := s.Rounds.NoSite
-			if why == "" {
-				why = "there is no podman on this computer"
-			}
-			return Site{}, waitsFor{}, fmt.Errorf("No step can run here, because %s. A key goes into a box of its own or nowhere: beside Agenity an agent could read it", why)
+			return Site{}, waitsFor{}, fmt.Errorf("No step can run here, because %s. A key goes into a box of its own or nowhere: beside Agenity an agent could read it", cmp.Or(s.Rounds.NoSite, noEngine))
 		}
 		return s.Rounds.Site, waitsFor{}, nil
 	}
@@ -240,10 +239,14 @@ func (s StepBoxes) equips(ctx context.Context, c *container, job steps.Job, work
 		return err
 	}
 	for _, name := range job.Tools {
-		if s.Programs == nil {
+		if s.Programs == nil || s.Tool == nil {
 			return errors.New("this Agenity cannot fetch " + name)
 		}
-		file, err := s.Programs.Packed(ctx, name, c.processor)
+		program, err := s.Tool(job.Repo, name)
+		if err != nil {
+			return err
+		}
+		file, err := s.Programs.Packed(ctx, program, c.processor)
 		if err != nil {
 			return err
 		} else if err := lays(file); err != nil {

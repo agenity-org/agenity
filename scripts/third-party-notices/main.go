@@ -1,8 +1,8 @@
 // Command third-party-notices writes THIRD_PARTY_NOTICES: the licence of everything
 // that a release holds besides Agenity's own code. These are the Go modules that are
 // linked into the program, Go itself, the npm packages in the built dashboard, the
-// program that listens, the letters there, PDFium, what reads scans, and rules for insecure code. It fails when one of
-// them comes without a licence text.
+// program that listens, the letters there, and what the tools in connectors/ bring along. It fails
+// when one of them comes without a licence text.
 //
 // In the root of the repository, after `npm run build` in web:
 //
@@ -39,7 +39,7 @@ type part struct {
 	folders       []string // where its licence texts are, its own folder first
 }
 
-func (p part) title() string { return "==== " + p.name + " " + p.version + "\n" }
+func (p part) title() string { return "==== " + strings.TrimSpace(p.name+" "+p.version) + "\n" }
 
 func main() {
 	program := flag.String("check", "", "check this `program` against "+notices)
@@ -63,20 +63,33 @@ func write() error {
 	if err != nil {
 		return err
 	}
-	// The program that listens in the page, its letters, what reads PDF and scans, and the second set of rules for insecure
-	// code came as they are, and no list knows them.
+	// The letters of the page and what tools in connectors/ bring along came as they are, and no list knows them.
 	asTheyAre := []part{
-		{"TinyASR", "as built by its makers", []string{"web/src/lib/ear"}},
 		{"Archivo", "6.0.2 of @fontsource-variable/archivo", []string{"web/src/fonts"}},
-		{"PDFium", "chromium/8193 with what is built into it, inside github.com/klippa-app/go-pdfium", []string{"internal/pdf/licences"}},
-		{"PaddleOCR and RTen", "as internal/ocr/files.go names them", []string{"internal/ocr/licences"}},
-		{"sast-rules of GitLab", "2.10.3", []string{"internal/safety/rules/gitlab"}},
 	}
-	text, err := noticesOf(append(append(modules, packages...), asTheyAre...))
+	brought, err := partsOfTools("connectors")
+	if err != nil {
+		return err
+	}
+	text, err := noticesOf(slices.Concat(modules, packages, asTheyAre, brought))
 	if err != nil {
 		return err
 	}
 	return os.WriteFile(notices, []byte(text), 0o644)
+}
+
+// partsOfTools are those of others that tools of the image and programs in the page bring along: each has its licences in a folder "licences", where a file ABOUT
+// says in one line what they are for.
+func partsOfTools(connectors string) (all []part, err error) {
+	folders, err := filepath.Glob(filepath.Join(connectors, "*", "licences"))
+	for _, folder := range folders {
+		about, err := os.ReadFile(filepath.Join(folder, "ABOUT"))
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, part{name: strings.TrimSpace(string(about)), folders: []string{folder}})
+	}
+	return all, err
 }
 
 // goModules are Go itself and the modules that are linked into the program, on any of

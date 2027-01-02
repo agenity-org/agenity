@@ -1,0 +1,17 @@
+version: agenity.org/v1
+kind: connector
+id: pgvector
+name: PostgreSQL with pgvector
+about: Finds texts that say nearly the same in other words. Every text that somebody may read is compared.
+page: https://github.com/pgvector/pgvector
+picture: sign.svg
+gives:
+  - kind: meaning
+    form: image
+    address: "{address}"
+asks:
+  - id: pgvector
+    name: Your PostgreSQL
+    fields:
+      - {id: address, name: Address, hint: "postgres://user@db.example.com:5432/agenity?sslmode=verify-full", setting: AGENITY_PGVECTOR_URL}
+      - {id: password, name: Password, secret: true, optional: true, setting: AGENITY_PGVECTOR_PASSWORD_FILE}

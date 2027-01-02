@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/speech"
@@ -113,6 +114,7 @@ type VoiceNow struct {
 	Reason    string   `json:"reason,omitempty"` // of starting and failed, in words
 	// Files is the model for the page, when the page itself does it (register.OnDevice).
 	Files []register.VoiceFile `json:"files,omitempty"`
+	By    string               `json:"by,omitempty"` // the connector whose program in the page it is for
 }
 
 // VoiceOption is a voice that a person can choose, with the places where it can run here.
@@ -187,8 +189,8 @@ func (r *Runtime) voiceFile() string { return filepath.Join(r.stateDir, "voice.j
 func (r *Runtime) loadVoice() {
 	r.voice = voices{programs: map[string]*voiceProgram{}, last: map[string]chan struct{}{}, asked: map[string]voiceAnswer{}, trying: map[string]bool{}, connects: map[string]*voiceConnecting{}, over: make(chan struct{}), pace: usualVoicePace}
 	r.programs = map[string]programStarter{
-		register.Here:         &besideAgenity{r: r},
-		register.OnKubernetes: onCluster{},
+		register.Here:      &besideAgenity{r: r},
+		register.InCluster: onCluster{},
 	}
 	b, err := os.ReadFile(r.voiceFile())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -373,7 +375,7 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 	}
 	now.Name, now.Languages = v.Name, append(now.Languages, h.Languages...)
 	if at.Place == register.OnDevice {
-		now.Files = at.Files
+		now.Files, now.By = at.Files, at.By
 		return now, s, nil
 	}
 	s = speech.Service{Name: v.Name, Address: at.Address, Listen: h.Model, Speak: h.Model, Sound: v.Sound, Way: connectors.Here.Through(nil)}
@@ -572,8 +574,8 @@ func (r *Runtime) option(v register.Voice, at register.VoicePlace) (o VoicePlace
 // offered says whether a place has a meaning here: a daemon on a cluster has no machine of
 // its own, and another one no cluster.
 func offered(at register.VoicePlace) bool {
-	onCluster := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
-	return at.Program == nil || (at.Place == register.OnKubernetes) == onCluster
+	onCluster := places.InCluster()
+	return at.Program == nil || (at.Place == register.InCluster) == onCluster
 }
 
 // Voice is what the page shows: the choice, how it goes, and what there is to choose. It asks
