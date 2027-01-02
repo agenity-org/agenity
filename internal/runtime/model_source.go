@@ -96,9 +96,9 @@ func (r *Runtime) keyInVariable(s modelSource) string {
 // (any more).
 func (r *Runtime) KeyOf(kind string, to connectors.To) string {
 	var ids []string
-	if r.vault != nil {
+	if vault := r.vaultNow(); vault != nil {
 		book := r.rights.Load()
-		for _, c := range r.vault.ListByProvider(kind) {
+		for _, c := range vault.ListByProvider(kind) {
 			if owner, _ := r.ownerOf(c.ID); book == nil || !book.StartsNothing(owner) {
 				ids = append(ids, c.ID)
 			}
@@ -119,19 +119,19 @@ func (r *Runtime) newestOf(kind string, ids []string, to connectors.To) string {
 
 // keyOf is the key of one account, "" when it was not given for there.
 func (r *Runtime) keyOf(kind, id string, to connectors.To) string {
-	if r.vault == nil || id == ofInstallation(kind) {
+	if r.vaultNow() == nil || id == ofInstallation(kind) {
 		return KeyOfInstallation(kind, to)
 	}
-	key, _ := r.vault.GetValue(id, to)
+	key, _ := r.vaultNow().GetValue(id, to)
 	return strings.TrimSpace(key)
 }
 
 // keysFor are the stored keys on which work may run: those of the person who ordered it, the newest last.
 func (r *Runtime) keysFor(kind string, by Order) (ids []string) {
-	if r.vault == nil {
+	if r.vaultNow() == nil {
 		return nil
 	}
-	for _, c := range r.vault.ListByProvider(kind) {
+	for _, c := range r.vaultNow().ListByProvider(kind) {
 		if r.MayRunOn(c.ID, by) {
 			ids = append(ids, c.ID)
 		}
@@ -244,7 +244,7 @@ func (r *Runtime) withoutOtherKeys(s modelSource, env []string, gated bool) []st
 	}
 	isKey := func(value string) bool {
 		for kind := range kinds {
-			if r.vault.IsOneOf(kind, value) {
+			if r.vaultNow().IsOneOf(kind, value) {
 				return true
 			}
 		}
@@ -256,7 +256,7 @@ func (r *Runtime) withoutOtherKeys(s modelSource, env []string, gated bool) []st
 			return gated
 		}
 		value = strings.TrimSpace(value)
-		return names[name] || value != "" && r.vault != nil && isKey(value)
+		return names[name] || value != "" && r.vaultNow() != nil && isKey(value)
 	})
 }
 

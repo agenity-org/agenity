@@ -191,8 +191,8 @@ func (r *Runtime) accountsOf(kind string) []AccountChoice {
 		for _, a := range r.chatGPTAccounts() {
 			all = append(all, AccountChoice{a.ID, a.Label})
 		}
-	} else if r.vault != nil {
-		for _, a := range r.vault.ListByProvider(kind) {
+	} else if r.vaultNow() != nil {
+		for _, a := range r.vaultNow().ListByProvider(kind) {
 			all = append(all, AccountChoice{a.ID, a.Label})
 		}
 	}

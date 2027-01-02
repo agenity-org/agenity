@@ -419,7 +419,7 @@ type Runtime struct {
 	instanceUUID string
 
 	// vault has the keys of the person, see SetVault. nil: there are none.
-	vault VaultProvider
+	vault atomic.Pointer[VaultProvider] // see vaultNow
 
 	claude   claudeAccounts  // see claude_accounts.go
 	hooks    claudeHooks     // see last_words.go
@@ -678,9 +678,17 @@ type VaultCredMeta struct {
 }
 
 // SetVault gives the runtime the vault with the keys of the person. Safe to call before or
-// after Spawn. Pass nil to detach.
+// after Spawn, and while the loops run. Pass nil to detach.
 func (r *Runtime) SetVault(v VaultProvider) {
-	r.vault = v
+	r.vault.Store(&v)
+}
+
+// vaultNow is the vault that SetVault gave, nil before that.
+func (r *Runtime) vaultNow() VaultProvider {
+	if v := r.vault.Load(); v != nil {
+		return *v
+	}
+	return nil
 }
 
 // SetMCPListenAddr records the host:port the chepherd MCP server is
@@ -4294,10 +4302,10 @@ func (r *Runtime) materializeAgentSecrets(spec SpawnSpec) (dir string, err error
 // applies). Best-effort; logs which source won.
 func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs signInFile) {
 	var payload, src string
-	if r.vault != nil {
+	if r.vaultNow() != nil {
 		ids := r.keysFor(fs.From, spec.order())
 		if slices.Contains(ids, spec.ClaudeTokenID) {
-			if v, err := r.vault.GetValue(spec.ClaudeTokenID, connectors.InHand()); err == nil {
+			if v, err := r.vaultNow().GetValue(spec.ClaudeTokenID, connectors.InHand()); err == nil {
 				payload = v
 				src = "vault:by-token-id:" + spec.ClaudeTokenID
 			}
@@ -4305,7 +4313,7 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 		if payload == "" {
 			if len(ids) > 0 {
 				latest := ids[len(ids)-1]
-				if v, err := r.vault.GetValue(latest, connectors.InHand()); err == nil {
+				if v, err := r.vaultNow().GetValue(latest, connectors.InHand()); err == nil {
 					payload = v
 					src = "vault:fallback-most-recent-" + fs.From + ":" + latest
 				}
@@ -4325,7 +4333,7 @@ func (r *Runtime) materializeGenericOAuthSecrets(spec SpawnSpec, dir string, fs 
 	}
 	if payload == "" {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-secrets] %s: no %s OAuth credential available (vault=%v provider=%q host=%q) — skipping %s mount; agent may use key-path or in-container OAuth\n",
-			spec.Name, fs.program, r.vault != nil, fs.From, hostOAuthCredsPath(fs), fs.Secret)
+			spec.Name, fs.program, r.vaultNow() != nil, fs.From, hostOAuthCredsPath(fs), fs.Secret)
 		return
 	}
 	dst := filepath.Join(dir, fs.Secret)

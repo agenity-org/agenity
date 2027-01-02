@@ -394,8 +394,8 @@ func (r *Runtime) who(c *VoiceChoice, half string) (now VoiceNow, s speech.Servi
 			return fails("The address of the service is missing.")
 		}
 		s.Address, s.Listen, s.Speak, s.Voice = c.Own.Address, c.Own.Listen, c.Own.Speak, c.Own.Voice
-		if c.Own.KeyID != "" && r.vault != nil {
-			key, _ := r.vault.GetValue(c.Own.KeyID, connectors.At(c.Own.Address))
+		if c.Own.KeyID != "" && r.vaultNow() != nil {
+			key, _ := r.vaultNow().GetValue(c.Own.KeyID, connectors.At(c.Own.Address))
 			s.Key = strings.TrimSpace(key)
 		}
 	default:

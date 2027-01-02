@@ -75,8 +75,8 @@ func (r *Runtime) planAccounts() (all []planAccount) {
 		if KeyOfInstallation(p.Account, connectors.At(p.Plan.Ask)) != "" {
 			all = append(all, planAccount{ClaudeAccount{ID: ofInstallation(p.Account), Label: p.Name, Plan: p.Name}, p})
 		}
-		if r.vault != nil {
-			for _, c := range r.vault.ListByProvider(p.Account) {
+		if r.vaultNow() != nil {
+			for _, c := range r.vaultNow().ListByProvider(p.Account) {
 				all = append(all, planAccount{ClaudeAccount{ID: c.ID, Label: cmp.Or(c.Label, p.Name), Plan: p.Name}, p})
 			}
 		}
