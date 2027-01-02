@@ -62,17 +62,16 @@ func TestTheDaemonsShepherdThatIsNotReadyGetsNothing(t *testing.T) {
 func TestDoctorKnowsAnOldAgentImage(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	for says, want := range map[string]struct{ there, ok bool }{
-		"echo 2.1.357":      {true, true},
-		"echo":              {true, false},
-		"echo '<no value>'": {true, false},
-		"exit 1":            {false, false},
-	} {
-		if err := os.WriteFile(filepath.Join(dir, "podman"), []byte("#!/bin/sh\n"+says+"\n"), 0o755); err != nil {
+	// The last one stays: podman without the image.
+	for _, one := range []struct {
+		says      string
+		there, ok bool
+	}{{"echo 2.1.357", true, true}, {"echo", true, false}, {"echo '<no value>'", true, false}, {"exit 1", false, false}} {
+		if err := os.WriteFile(filepath.Join(dir, "podman"), []byte("#!/bin/sh\n"+one.says+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if c, there := checkAgentImage(); there != want.there || there && c.ok != want.ok || there && !c.ok && c.hint == "" {
-			t.Errorf("%s: %+v, there: %v", says, c, there)
+		if c, there := checkAgentImage(); there != one.there || there && c.ok != one.ok || there && !c.ok && c.hint == "" {
+			t.Errorf("%s: %+v, there: %v", one.says, c, there)
 		}
 	}
 

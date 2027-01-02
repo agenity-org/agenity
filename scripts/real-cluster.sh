@@ -1295,7 +1295,8 @@ beside() { "$engine" exec "$outside-agenity" sh -c 'grep -l "tasks/chec[k]" /pro
 # only <Pod>: no Pod of a round is there but that one.
 only() { k get pods -l agenity.org/runs=job -o json | jq -e --arg n "$1" '[.items[].metadata.name] - [$n] == []'; }
 
-# outside_begins <arguments of run>...: that Agenity, with these, and the way of the cluster to it.
+# outside_begins <arguments of run>...: that Agenity, with these, and the way of the cluster to it. Its one agent is a shell beside it, which has
+# to be allowed: these points are about the checks, and an agent in a container of its own is in the others.
 outside_begins() {
   local -a shut=()
   kubectl uncordon "$house" "$away" > /dev/null
@@ -1311,7 +1312,7 @@ END
   "$engine" network create "${shut[@]}" "$outside" > /dev/null
   far way --network kind "$image/outside:here" way "$outside-agenity:8080"
   "$engine" network connect "$outside" "$outside-way"
-  far agenity "$@" --network "$outside" --publish 127.0.0.1::8080 --env AGENITY_IMAGE="$image/agenity:here" --env AGENITY_AGENT_IMAGE="$image/agents:here" \
+  far agenity "$@" --network "$outside" --publish 127.0.0.1::8080 --env AGENITY_AGENTS_BESIDE=1 --env AGENITY_IMAGE="$image/agenity:here" --env AGENITY_AGENT_IMAGE="$image/agents:here" \
     "$image/agenity:here" --public-url "http://$(way_at IPAddress):8080"
   outside_door
   within 60 "an answer of the Agenity outside" answers_us

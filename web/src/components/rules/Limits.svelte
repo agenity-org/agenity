@@ -94,10 +94,10 @@
 
 {#if no}<p class="bad" role="alert">{no}</p>{/if}
 <div aria-busy={busy} data-testid="limits">
-  {#each areas as { area, limits } (area)}
+  {#each areas as { area, limits }, i (area)}
     {#if !only || only === area}
-      <section aria-labelledby="{id}-{area}">
-        <h2 id="{id}-{area}">{area}</h2>
+      <section aria-labelledby="{id}-area-{i}">
+        <h2 id="{id}-area-{i}">{area}</h2>
         <ul>
           {#each limits as one (one.id)}
             {@const can = may && !(project && one.all)}{@const loose = asks?.id === one.id ? asks : null}

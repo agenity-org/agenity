@@ -3,7 +3,7 @@
 # This chart deploys the chepherd control plane as a single replica
 # StatefulSet (single SQLite-backed instance; HA backed by postgres is
 # a future v0.9.4 chart variant). The default image holds no program of an
-# agent: switch on elsewhere.kubernetes, and each agent gets a Pod of its own.
+# agent: each agent gets a Pod of its own (elsewhere.kubernetes below).
 #
 # Refs #225 row D2 #225 row D7 (SeaweedFS) #225 row D5 (Observability).
 

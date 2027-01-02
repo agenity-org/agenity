@@ -1,7 +1,7 @@
 // The real program for a test of the page, with an agent that is a shell. It needs the
 // one with the dashboard in it, as the job "web" of ci.yml builds it:
 // `npm run build && (cd .. && go build -tags dashboard -o chepherd .)`.
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
@@ -134,7 +134,10 @@ export async function program(mode: 'none' | 'local', settings: Record<string, s
     await ended;
     // Agenity asks podman at its start whether it works. One that is ended in between leaves a folder that nobody may open.
     execFileSync('chmod', ['-R', 'u+rwX', home]);
-    rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    try { rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch (why) {
+      // What podman keeps there can belong to somebody else. It is a folder for a moment, and what was tested was right.
+      console.warn(`${why}\nleft in ${home}: ${spawnSync('find', [home, '-not', '-type', 'd'], { encoding: 'utf8' }).stdout.split('\n').slice(0, 8).join(', ')}`);
+    }
   });
   await answers();
   if (mode === 'local') a.token = readFileSync(join(state, 'auth.printed'), 'utf8').trim();

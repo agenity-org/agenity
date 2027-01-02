@@ -120,8 +120,7 @@ test('these pages say only what is there today', async ({ page }) => {
   expect(commands).toContain('helm install agenity deploy/chart');
   expect(cluster).toContain('helm install agenity deploy/chart');
   expect(existsSync(here('deploy/chart/Chart.yaml'))).toBe(true);
-  expect(commands).toContain('--set elsewhere.kubernetes.enabled=true');
-  expect(values).toMatch(/^elsewhere:\n(  .*\n|\s*\n)*?  kubernetes:\n    enabled: false/m);
+  expect(values).toMatch(/^elsewhere:\n(  .*\n|\s*\n)*?  kubernetes:\n    enabled: true/m); // so the command needs no more
   const service = cluster.match(/^agenity="([^"]+)"/m)![1], token = cluster.match(/cat (\/home\/\S+auth\.printed)/)![1];
   expect(commands).toContain(`svc/${service} 8080:${values.match(/webPort: (\d+)/)![1]}`);
   expect(commands).toContain(`exec ${service}-0 -c chepherd --`);

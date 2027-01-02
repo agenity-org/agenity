@@ -30,6 +30,7 @@ test('a limit that gets tighter holds at once, and goes back from its own row', 
   await open(page, '#/rules');
   await page.getByRole('link', { name: 'Limits', exact: true }).click();
   await expect(page.getByTestId('limits').getByRole('heading')).toHaveText(['You are asked', 'Quality', 'Tokens', 'Work', 'Time']);
+  await expect(page.getByTestId('limits').getByRole('region', { name: 'You are asked', exact: true }).getByRole('listitem')).toHaveCount(7); // its group has a name for who listens
   await expect(field(page, RED)).toHaveValue('3');
   await expect(row(page, RED)).toContainText('as shipped');
   await row(page, RED).getByRole('button', { name: /^Less/ }).click();
