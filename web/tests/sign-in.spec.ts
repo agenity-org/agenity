@@ -159,7 +159,7 @@ test.describe('a daemon that takes no token', () => {
       await expect(ownPages(page)).toBeVisible();
       expect(await onTop(again)).toBe(true);
       await page.keyboard.press('Escape');
-      for (const name of ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices']) await own(page, name);
+      for (const name of ['Profile', 'My accounts', 'When to tell me', 'Appearance', 'Voice', 'My devices']) await own(page, name);
       await show(page, 'Agents');
       await addAgent(page);
       await expect(page.getByRole('dialog', { name: 'Add an agent' })).toBeVisible();

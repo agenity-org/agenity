@@ -66,6 +66,8 @@ type packOrder struct {
 	ends  bool   // the place is gone after that, so all has to come along
 	whole bool   // it works in no repository that Agenity knows
 	look  bool   // nothing is packed: files are those that are in no commit
+	stood bool   // the agent does not run and its folder stays: what is too large stays there, because nobody can make room
+	files bool   // without git: its files go along as they lie there
 	alone bool   // nobody else works in this folder
 	most  int64  // KB
 	notes string // the folder of what Claude Code noted for itself, "" when the script finds it
@@ -99,10 +101,14 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 	what := "pack"
 	if o.whole {
 		what = "folder"
+	} else if o.files {
+		what = "files"
 	}
 	how := word(o.ends, "ends")
 	if o.look {
 		how = "look"
+	} else if o.stood {
+		how = "stood"
 	}
 	order := strings.Join([]string{how, word(o.alone, "alone"), strconv.FormatInt(o.most, 10), o.notes}, "\n") + "\n"
 	ctx, cancel := context.WithCancel(context.Background())

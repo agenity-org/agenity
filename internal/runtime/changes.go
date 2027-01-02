@@ -256,7 +256,7 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 			return !inherits(name, nil, false)
 		})
 		if r.anew() {
-			if err := r.gitOfAnAgent(info.Cwd); what == "pack" && errors.As(err, &noGitThere{}) {
+			if err := r.gitOfAnAgent(info.Cwd); (what == "pack" || what == "files") && errors.As(err, &noGitThere{}) {
 				cmd.Env = append(cmd.Env, "AGENITY_NO_GIT=1") // its files go along all the same
 			} else if err != nil {
 				return err

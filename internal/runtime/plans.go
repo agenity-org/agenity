@@ -113,7 +113,7 @@ func (r *Runtime) hasSubscription(id string) bool {
 type noPlanHere string
 
 func (e noPlanHere) Error() string {
-	return "no " + string(e) + " is signed in. Connect it under your picture, My subscriptions"
+	return "no " + string(e) + " is signed in. Connect it under your picture, My accounts"
 }
 
 // choosePlan gives an agent whose model comes from a plan the account that it works on: the

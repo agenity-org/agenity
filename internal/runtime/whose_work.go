@@ -168,7 +168,7 @@ func (e needsTheirs) Error() string {
 	if e.all {
 		return "Everybody who orders work in this project can have ordered this, so it runs on no subscription of a single person, and nothing that the installation pays for can take it. It goes on as soon as one of them takes it over"
 	}
-	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one under their picture, My subscriptions, or somebody else who orders work here takes it over", e.who, e.who)
+	return fmt.Sprintf("%s ordered this work, and it needs a subscription of theirs: none that is connected can take it. It begins as soon as %s connects one under their picture, My accounts, or somebody else who orders work here takes it over", e.who, e.who)
 }
 
 func (needsTheirs) Is(target error) bool { return target == errNoClaudeAccount }

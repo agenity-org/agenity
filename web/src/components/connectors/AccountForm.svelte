@@ -16,7 +16,6 @@
   import Field from '../../parts/Field.svelte';
   import ClaudeAccountConnect from '../setup/ClaudeAccountConnect.svelte';
   import { goesTo, hostOf, oneAt } from '../../lib/connectors.js';
-  import { to } from '../../lib/here.svelte.js';
   import { ask as call } from '../../lib/setup.js';
   import { SIGN_INS } from '../../lib/signIn.js';
   import { w } from '../../words/index.js';
@@ -71,7 +70,7 @@
       {#if opens}<ClaudeAccountConnect kind={ask.id} {account} oncomplete={() => { opens = false; onconnected(t.connected(c.name)); }} oncancel={() => { opens = false; }} />{/if}
     {:else}
       <p>{a.there}</p>
-      <div class="does"><Button href={to('me', 'subscriptions')}>{a.toThere}</Button>{@render back()}</div>
+      {#if oncancel}<div class="does">{@render back()}</div>{/if}
     {/if}
   {:else if !may && fields.some((f) => !f.secret && !c.values?.[f.id])}
     <p>{t.onlyWho}</p>

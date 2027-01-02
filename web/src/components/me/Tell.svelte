@@ -8,10 +8,5 @@
 </script>
 
 <Set>
-  <Tells />
-  <p class="to"><Button href={to('me', 'devices')}>{w.me.tell.phones}</Button></p>
+  <Tells><Button href={to('me', 'devices')}>{w.me.tell.phones}</Button></Tells>
 </Set>
-
-<style>
-  .to { margin-top: var(--s4); }
-</style>

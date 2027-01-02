@@ -109,7 +109,7 @@ for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [
     natural();
     await opens(page);
     await settings(page);
-    await expect(rows(page).locator(".row > label > span:first-child, .row > .label > span:first-child")).toHaveText(["Microphone", "Speakers", "Spoken language", "Listening", "Hold to record", "Style", "Speed"]);
+    await expect(rows(page).locator(".row > label > span:first-child, .row > .label > span:first-child")).toHaveText(["Microphone", "Speakers", "Spoken language", "Listening", /^Hold to record/, "Style", "Speed"]);
     await expect(row(page).locator("option")).toHaveText([NATURAL, MINE]);
     await expect(row(page).locator("option:checked")).toHaveText(NATURAL);
     await expect(rows(page)).not.toContainText(MAKER);

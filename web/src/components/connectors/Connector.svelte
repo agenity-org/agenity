@@ -22,6 +22,7 @@
   import Entry from '../setup/Entry.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import AskFirst from '../ws/AskFirst.svelte';
+  import { isBrought, saysYes, takesAway } from '../../lib/accounts.js';
   import { couldSignThere, eachSigns, goesTo, isConnected, isOff, needsNone, oneAt, signsThere, talksWith } from '../../lib/connectors.js';
   import { to } from '../../lib/here.svelte.js';
   import { ask as call, setupChanged } from '../../lib/setup.js';
@@ -61,6 +62,8 @@
   const wayOf = (ask) => [(mixed || ask.git) && serves(ask), nameOf(ask)].filter(Boolean).join(': ');
   const isFor = (a, ask) => (one || !ask ? '' : nameOf(ask) === a.name ? serves(ask) : wayOf(ask));
   const again = (a) => !!(a.ended || a.wants?.length);
+  // On what somebody else thinks with, nobody else works, and nothing does once they are not here any more.
+  const theirs = (a) => (!a.owner || !(a.kept === 'program' || a.used !== undefined) ? [] : [w.setup.models.theirs(a.owner), a.left && w.setup.models.gone(a.owner)].filter(Boolean));
   const inUse = (a) => w.there.inUse[c.gives.some((g) => g.kind === 'tools' && g.ask === a.ask) ? 'tools' : 'all'](a.mine);
   const titleOf = (g) => { const is = perUse(g) ? t.perUse : g.name; return is === t.perUse ? is : g.name === c.name || is === called(g.kind) ? called(g.kind) : `${called(g.kind)}: ${is}`; };
 
@@ -83,9 +86,9 @@
     if (came === 'yes') { setupChanged(); onsaid(w.there.came.yes(c.name)); if (may) tries(); } else if (came && keeps) { const ask = couldSignThere(c); if (ask && !notMine(ask)) form = { ask, there: true }; }
   }); });
   // They say yes to what stands there. Has the connector moved on meanwhile, the account goes on resting.
-  const goesOn = (a) => does(a.id, async () => { await call(oneAt(c.id, 'account'), 'POST', { ask: a.ask, account: a.id, to: a.rests }); await connected(t.goesThere(a.name || c.name)); });
+  const goesOn = (a) => does(a.id, async () => { await saysYes(c, a); await connected(t.goesThere(a.name || c.name)); });
   const remove = (a) => async () => {
-    await call(a.kept === 'program' ? `/claude-accounts/${encodeURIComponent(a.id)}` : `/vault/${encodeURIComponent(a.id)}`, 'DELETE');
+    await takesAway(a);
     await connected(t.removed(a.name));
   };
 
@@ -131,7 +134,7 @@
 {#snippet rows()}
   {#each accounts as a (a.id)}
     {@const ask = asks.find((one) => one.id === a.ask)}
-    <Entry name={a.name || ask?.name} about={[isFor(a, ask), a.more, a.at && w.there.at(a.at), a.owner && t.by(a.owner), a.for_all && inUse(a), a.works && t.atWork(a.works)].filter(Boolean).join(', ')} says={again(a) ? (a.mine && ask && !closed.includes(ask) ? '' : t.ended) : a.rests ? t.rests : ''} lines={a.wants?.length ? [w.there.wants(a.wants)] : a.rests ? [a.mine ? t.restsMine(c.name, goesTo(a.rests)) : t.restsTheirs(c.name, goesTo(a.rests), a.owner)] : []} wrong={again(a) || !!a.rests} remove={a.mine || a.left ? remove(a) : null}>
+    <Entry name={a.name || ask?.name} about={[isFor(a, ask), a.more, a.at && w.there.at(a.at), a.owner && t.by(a.owner), a.for_all && inUse(a), a.works && t.atWork(a.works)].filter(Boolean).join(', ')} says={again(a) ? (a.mine && ask && !closed.includes(ask) ? '' : t.ended) : a.rests ? t.rests : ''} lines={a.wants?.length ? [w.there.wants(a.wants)] : a.rests ? [a.mine ? t.restsMine(c.name, goesTo(a.rests)) : t.restsTheirs(c.name, goesTo(a.rests), a.owner)] : theirs(a)} wrong={again(a) || !!a.rests} installation={isBrought(a.id)} remove={a.mine || a.left ? remove(a) : null}>
       {#if a.used !== undefined && !a.ended}<Full name={a.name} used={a.used} />{/if}
       {#if again(a) && a.mine && ask && !closed.includes(ask)}<Button quiet aria-label={t.signInAgainTo(a.name)} onclick={() => { form = { ask, account: a.id }; }}>{t.signInAgain}</Button>{/if}
       {#if a.rests && a.mine}<Button quiet busy={busy === a.id} aria-label={t.goThereOf(a.name || ask?.name, goesTo(a.rests))} onclick={() => goesOn(a)}>{t.goThere}</Button>{/if}

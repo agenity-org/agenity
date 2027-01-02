@@ -196,6 +196,9 @@ func (r *Runtime) staysOutLocked(d *desired, err error, now time.Time) string {
 	if lies := d.spec.Cwd; lies != "" {
 		says += ". Nothing of it is lost: its files are in " + lies
 	}
+	if d.behind != says {
+		fmt.Fprintf(os.Stderr, "[agenity-moves] %s has no container yet: %s\n", d.spec.Name, visible(why))
+	}
 	d.behind, d.lastError, d.output, d.moves.Later = says, says, "", now.Add(outAgain)
 	later, first := notNowError{}, staysError{}
 	switch {

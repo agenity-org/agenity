@@ -263,9 +263,9 @@
   <div class="card" class:on class:shut>
     <label>
       <input type="radio" name="voice" value={id} checked={on} disabled={shut && active !== id} onchange={() => choose(id)} />
-      <span><b>{name}</b>{#if active === id && !on}<em>{w.inUse}</em>{/if}
-        <small>{about}</small>
-        {#if v?.costs}<small>{v.costs}</small>{/if}
+      <span class="name"><b>{name}</b>{#if active === id && !on}<em>{w.inUse}</em>{/if}</span>
+      <small class="about">{about}</small>
+      <span class="beside">{#if v?.costs}<small>{v.costs}</small>{/if}
         {#if shut && active !== id}<small class="why">{w.notYet(p.missing)}</small>{/if}
         {#if id === "browser" && browserLacks()}<small class="why">{browserLacks()}</small>{/if}</span>
     </label>
@@ -339,20 +339,22 @@
 </section>
 
 <style>
-  .voice { max-width: 44rem; }
   fieldset { min-width: 0; margin: 0 0 var(--s4); padding: 0; border: 0; }
   legend { margin-bottom: var(--s2); padding: 0; font-weight: var(--w-strong); }
   .card { border-top: 1px solid var(--line); }
   .card.on { border-top-color: transparent; background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }
   .card:has(input[type="radio"]:focus-visible) { outline: var(--size-ring) solid var(--ink); outline-offset: 0; }
-  .card > label { display: flex; align-items: flex-start; gap: var(--s3); min-height: 60px; padding: var(--s3); padding-inline-start: 0; cursor: pointer; }
-  .card.on > label { padding-inline-start: var(--s4); }
+  .card > label { display: grid; grid-template: 'dot name beside' auto 'dot about about' auto / auto auto 1fr; align-content: center; align-items: center; column-gap: var(--s3); min-height: 52px; padding: var(--s1) 0; cursor: pointer; }
+  .card.on > label { padding-inline: var(--s4); }
   .card.shut > label { cursor: default; }
-  .card > label input { flex: 0 0 auto; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--ink); }
-  .card > label span { min-width: 0; }
+  .card > label input { grid-area: dot; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
+  .name { grid-area: name; min-width: 0; }
+  .about { grid-area: about; }
+  .beside { grid-area: beside; min-width: 0; text-align: end; }
   .card em { margin-inline-start: var(--s3); font-style: normal; font-size: var(--small); color: var(--sea); }
-  .body { display: grid; gap: var(--s3); justify-items: start; padding: 0 var(--s4) var(--s4); padding-inline-start: 50px; }
-  small { display: block; color: var(--soft); }
+  .body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); padding: 0 var(--s4) var(--s4); padding-inline-start: 50px; }
+  small { display: block; color: var(--soft); font-size: var(--small); }
+  [data-testid="voice-state"]:not(:has(p)) { margin-top: calc(-1 * var(--s3)); } /* it is there for who listens, and takes no room */
   .why { color: var(--ink); }
   .fields { display: grid; gap: var(--s3); width: 100%; }
   details .card:first-of-type { border-top: 1px solid var(--line); }
@@ -361,5 +363,5 @@
   .try { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
   .try > :global(.button) { margin: 0; }
   .bad { color: var(--red); font-weight: var(--w-strong); }
-  @media (max-width: 480px) { .body { padding-inline-start: var(--s4); } }
+  @media (max-width: 480px) { .body { padding-inline-start: var(--s4); } .card > label { grid-template: 'dot name' auto 'dot about' auto 'dot beside' auto / auto 1fr; padding-block: var(--s2); } .beside { text-align: start; } }
 </style>

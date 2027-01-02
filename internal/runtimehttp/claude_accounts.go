@@ -121,7 +121,7 @@ func notTheirs(w http.ResponseWriter) {
 
 // notForYou is for work that somebody wants to have on what is somebody else's.
 func notForYou(w http.ResponseWriter) {
-	writeJSON(w, http.StatusForbidden, map[string]any{"error": "This subscription belongs to somebody else. Your work runs on your own, which you connect under your picture, My subscriptions."})
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "This subscription belongs to somebody else. Your work runs on your own, which you connect under your picture, My accounts."})
 }
 
 // orderOf is for whom a page asks what there is: for the work of who asks, and with ?team= in that project.

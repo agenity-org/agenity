@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { agent, standIn, type StandIn } from './stand-in';
 import { paleTexts } from './contrast';
 import { claudeCode, codex, signInWindow, signsIn } from './claude';
-import { bar, show, tells } from './page';
+import { account, addsAccount, bar, opensAccount, show, tells } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -37,7 +37,7 @@ async function open(page: Page) {
 const row = (page: Page, name: string) => page.locator('.srow', { hasText: name });
 const line = (page: Page) => page.locator('.notice');
 async function accounts(page: Page) {
-  await tells(page, 'My subscriptions');
+  await tells(page, 'My accounts');
 }
 
 test.describe('the Claude sign-in of an agent has ended', () => {
@@ -229,45 +229,40 @@ test.describe('the subscriptions of a person', () => {
   test('a key for a source of models is stored here', async ({ page }) => {
     await open(page);
     await accounts(page);
-    const models = page.getByTestId('setup-models');
-    await models.getByRole('button', { name: 'Other model services' }).click();
-    await models.getByRole('button', { name: 'DeepSeek' }).click();
-    await models.getByLabel('The key for DeepSeek').fill('bad');
-    await models.getByRole('button', { name: 'Save key' }).click();
-    await expect(models.getByRole('alert')).toContainText('the key was refused');
-    await models.getByLabel('The key for DeepSeek').fill('good');
-    await models.getByRole('button', { name: 'Save key' }).click();
-    await expect(entry(page, 'DeepSeek')).toBeVisible();
+    const form = await addsAccount(page, 'AI', 'DeepSeek');
+    await form.getByLabel('Key').fill('wrong');
+    await form.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(form.getByRole('alert')).toContainText('the key was refused');
+    await form.getByLabel('Key').fill('good');
+    await form.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(account(page, 'DeepSeek')).toBeVisible();
     expect(api.vault.map((v) => v.provider)).toEqual(['deepseek-api']);
   });
-
-  const entry = (page: Page, text: string) => page.getByRole('list', { name: 'Connected subscriptions' }).getByRole('listitem').filter({ hasText: text });
 
   test('has each Claude account, and says which one needs a new sign-in', async ({ page }) => {
     api.claude = [work(), { id: 'account-2', label: 'home', name: 'home', email: 'home@example.com', ended: true }, { id: 'host', label: 'This computer' }];
     await open(page);
     await accounts(page);
-    await expect(entry(page, ADDRESS)).toContainText('Connected');
-    await expect(entry(page, ADDRESS)).toContainText('max plan');
-    await expect(entry(page, 'This computer')).toContainText('Connected');
-    await expect(entry(page, 'home')).toContainText('home@example.com');
-    await expect(entry(page, 'home')).toContainText('Sign-in ended');
-    await entry(page, 'home').getByRole('button', { name: 'Sign in to home again' }).click();
+    await expect(account(page, ADDRESS)).toContainText('Claude Max');
+    await expect(account(page, 'This computer')).toBeVisible();
+    await expect(account(page, 'home')).toContainText('Sign-in ended');
+    await expect(page.getByTestId('accounts').getByText('Sign-in ended'), 'of the others nothing is said').toHaveCount(1);
+    const home = await opensAccount(page, 'home');
+    await expect(home).toContainText('home@example.com');
+    await home.getByRole('button', { name: 'Sign in to home again' }).click();
     await expect(signInWindow(page)).toContainText('Sign in to the same account: home (home@example.com)');
     await signsIn(page);
     expect(api.logins).toMatchObject([{ account: 'account-2' }]);
-    await expect(entry(page, 'home')).toContainText('Connected');
+    await expect(account(page, 'home')).not.toContainText('Sign-in ended');
   });
 
   test('has a way to connect a first one, and one more', async ({ page }) => {
     await open(page);
     await accounts(page);
-    const models = page.getByTestId('setup-models');
-    await models.getByRole('button', { name: 'Claude' }).click();
+    await (await addsAccount(page, 'AI', 'Anthropic')).getByRole('button', { name: 'Claude subscription' }).click();
     await signsIn(page);
-    await expect(entry(page, 'work')).toContainText('Connected');
-    await models.getByRole('button', { name: 'Add a subscription' }).click();
-    await models.getByRole('button', { name: 'Claude' }).click();
+    await expect(page.getByTestId('accounts').locator('[data-kind=models]').getByRole('listitem')).toHaveCount(1);
+    await (await addsAccount(page, 'AI', 'Anthropic')).getByRole('button', { name: 'Claude subscription' }).click();
     await expect(signInWindow(page)).toBeVisible();
   });
 
@@ -276,16 +271,19 @@ test.describe('the subscriptions of a person', () => {
     api.accountInUse = 'The agent anna works with it.';
     await open(page);
     await accounts(page);
-    await expect(entry(page, 'This computer').getByRole('button')).toHaveText(['Sign in again']);
+    const host = await opensAccount(page, 'This computer');
+    await expect(host.getByRole('button', { name: 'Sign in to This computer again' })).toBeVisible();
+    await expect(host.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
+    const sheet = await opensAccount(page, ADDRESS);
     const remove = async () => {
-      await entry(page, ADDRESS).getByRole('button', { name: `Remove ${ADDRESS}` }).click();
-      await entry(page, ADDRESS).getByRole('button', { name: `Yes, remove ${ADDRESS}` }).click();
+      await sheet.getByRole('button', { name: `Remove ${ADDRESS}` }).click();
+      await sheet.getByRole('button', { name: `Yes, remove ${ADDRESS}` }).click();
     };
     await remove();
-    await expect(entry(page, ADDRESS).getByRole('alert')).toHaveText('The agent anna works with it.');
+    await expect(sheet.getByRole('alert')).toHaveText('The agent anna works with it.');
     api.accountInUse = '';
     await remove();
-    await expect(entry(page, ADDRESS)).toHaveCount(0);
+    await expect(account(page, ADDRESS)).toHaveCount(0);
   });
 });
 

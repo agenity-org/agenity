@@ -22,6 +22,7 @@
   const w = words.rows;
 
   let { listener = null, onlisten = () => {} } = $props();
+  const id = $props.id();
 
   const SHOWS = 15000; // so long the bar moves after a choice
   const EMPTY = { all: [], standard: "", id: "", missing: "" };
@@ -103,9 +104,8 @@
           {@render devices("audioinput", ears, w.microphone)}
         </label>
       {:else}
-        <div class="label"><span>{w.microphone}</span>
+        <div class="label"><span>{w.microphone}{#if !other}<small>{w.fixedMicrophone}</small>{/if}</span>
           {#if ears === EMPTY}<span></span>{:else if other}<Button quiet aria-label={w.chooseMicrophone} onclick={() => ask("audioinput")}>{w.choose}</Button>{:else}<span class="fixed">{w.standard}</span>{/if}</div>
-        {#if !other}<small>{w.fixedMicrophone}</small>{/if}
       {/if}
       {#if name}<div class="hears">{#key name}<MicLevel {level} {name} />{/key}</div>{/if}
       {#if trouble}<small class="bad" role="alert">{trouble}</small>{/if}
@@ -115,8 +115,7 @@
     {#if reader && canChooseSpeaker() && speakers.all.length}
       <label><span>{w.speakers}</span>{@render devices("audiooutput", speakers, w.speakers)}</label>
     {:else}
-      <div class="label"><span>{w.speakers}</span>{#if speakers === EMPTY}<span></span>{:else if reader && canChooseSpeaker() && canRecord()}<Button quiet aria-label={w.chooseSpeakers} onclick={() => ask("audiooutput")}>{w.choose}</Button>{:else}<span class="fixed">{speakers.standard || w.standard}</span>{/if}</div>
-      {#if !reader}<small>{w.fixedSpeakers}</small>{/if}
+      <div class="label"><span>{w.speakers}{#if !reader}<small>{w.fixedSpeakers}</small>{/if}</span>{#if speakers === EMPTY}<span></span>{:else if reader && canChooseSpeaker() && canRecord()}<Button quiet aria-label={w.chooseSpeakers} onclick={() => ask("audiooutput")}>{w.choose}</Button>{:else}<span class="fixed">{speakers.standard || w.standard}</span>{/if}</div>
     {/if}
   </div>
   <div class="row">
@@ -128,21 +127,19 @@
   </div>
   {#if ear}
     <div class="row">
-      <label><span>{w.listening}</span>
-        <select aria-label={w.listening} value={ear.browser ? "browser" : ""} disabled={ear.waits} onchange={(e) => onlisten(e.currentTarget.value === "browser")}>
+      <label><span>{w.listening}{#if ear.browser}<small id="{id}-ear">{browserCan().listens ? ear.about : words.cannotListen}</small>{/if}</span>
+        <select aria-label={w.listening} aria-describedby={ear.browser ? `${id}-ear` : undefined} value={ear.browser ? "browser" : ""} disabled={ear.waits} onchange={(e) => onlisten(e.currentTarget.value === "browser")}>
           <option value="">{ear.name}</option>
           <option value="browser">{w.thisBrowser}</option>
         </select>
       </label>
-      {#if ear.browser}<small>{browserCan().listens ? ear.about : words.cannotListen}</small>{/if}
       {#if ear.trouble}<small class="bad" role="alert">{ear.trouble}</small>{/if}
     </div>
   {/if}
   <div class="row">
-    <label><span>{w.hold}</span>
-      <input type="checkbox" role="switch" checked={hold} onchange={(e) => { hold = e.currentTarget.checked; takeHold(hold); aloud.anew(); }} />
+    <label><span>{w.hold}<small id="{id}-hold">{w.holdWhy}</small></span>
+      <input type="checkbox" role="switch" aria-label={w.hold} aria-describedby="{id}-hold" checked={hold} onchange={(e) => { hold = e.currentTarget.checked; takeHold(hold); aloud.anew(); }} />
     </label>
-    <small>{w.holdWhy}</small>
   </div>
   {#if styles.length > 1}
     <div class="row">
@@ -163,13 +160,14 @@
 </div>
 
 <style>
-  .rows { max-width: 44rem; margin: 0 0 var(--s5); }
-  .row { padding: var(--s1) 0; border-top: 1px solid var(--line); }
+  .rows { margin: 0 0 var(--s4); }
+  .row { border-top: 1px solid var(--line); }
   .row:first-child { border-top: 0; }
-  label, .label { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 48px; }
+  label, .label { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 52px; }
   label { cursor: pointer; }
-  label > span:first-child, .label > span:first-child { flex: 0 0 auto; font-weight: var(--w-strong); }
-  small { display: block; margin-bottom: var(--s2); color: var(--soft); }
+  label > span:first-child, .label > span:first-child { flex: 0 1 auto; min-width: 0; font-weight: var(--w-strong); }
+  small { display: block; color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
+  .row > small { margin-bottom: var(--s2); }
   .fixed { color: var(--soft); text-align: end; }
   .hears { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-bottom: var(--s2); font-size: var(--small); }
   .bad { color: var(--red); font-weight: var(--w-strong); }

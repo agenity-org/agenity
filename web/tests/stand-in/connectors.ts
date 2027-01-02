@@ -42,7 +42,8 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   if (path !== '/connectors' && !path.startsWith('/connectors/')) return undefined;
   const is = s.of.connectors as ReturnType<typeof connectors>, parts = path.split('/').slice(2).map(decodeURIComponent), [id, what] = parts;
   if (is.no) return [{ error: is.no }, 500];
-  const others = (one: any) => (s.owners[one.id] ? { owner: s.owners[one.id] } : { mine: true });
+  const others = (one: any) => { const owner = s.owners[one.id] ?? one.owner; return owner ? { owner, left: s.left.includes(one.id) || one.left || undefined } : { mine: true }; };
+  const besides = [...s.installed, ...s.ownModels].map((p: any) => ({ kind: 'models', id: p.id, name: p.name, about: p.about ?? '' })); // models that no connector gives
   const accounts = (c: any) => [
     ...(c.asks ?? []).flatMap((a: any) => [
       ...s.claude.filter((one: any) => (one.maker || 'claude-oauth') === a.id).map((one: any) => ({
@@ -58,7 +59,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   const read = () => { const { more, gone, same, ...c } = is.folders[body.sum]; return { c, more, gone, same }; };
   const picture = (of: any) => { const file = new URL(`../../../connectors/${of.id}/sign.svg`, import.meta.url); return of.origin !== 'own' && existsSync(file) ? readFileSync(file) : SIGN; };
 
-  if (!id && method === 'GET') return [{ ...COMES, connectors: is.all.map(shown), jobs: COMES.jobs.map((one: any) => (one.now ? { ...one, now: { ...one.now, ...is.does[one.id] } } : one)), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
+  if (!id && method === 'GET') return [{ ...COMES, included: [...COMES.included, ...besides], connectors: is.all.map(shown), jobs: COMES.jobs.map((one: any) => (one.now ? { ...one, now: { ...one.now, ...is.does[one.id] } } : one)), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
   if (!id) { // the yes
     is.told.push(body);
     const { c } = read();

@@ -112,7 +112,7 @@ export default {
   subscriptionsWhy: 'When one is nearly used up, the work goes over to the next one by itself.',
   subscriptionsAlone: 'When one is nearly used up, its agents pause until it is fresh again.',
   noSubscription: 'No subscription is connected.',
-  accounts: 'My subscriptions',
+  accounts: 'My accounts',
   used: (percent) => `${percent}%`,
   full: 'the five hours',
   week: 'the week',

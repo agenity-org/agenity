@@ -1,6 +1,7 @@
 <!--
   Tells: when to tell them. For each kind of thing that comes into the Inbox, whether it stands at Home, counts at the bell, and rings on their phones. A tap
   holds at once; what the daemon does not take goes back to what it was, with the reason. The Inbox itself holds all of it whatever is chosen here.
+  What is given to it stands beside the words below the table.
 -->
 <script>
   import MessageSign from '../../parts/MessageSign.svelte';
@@ -10,6 +11,7 @@
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
   const t = w.inbox.tells, AT = '/inbox/tells', KINDS = Object.keys(t.kinds), PLACES = Object.keys(t.at);
+  let { children } = $props();
   let is = $state.raw(null), no = $state(''), wrong = $state('');
   async function load() {
     no = '';
@@ -39,21 +41,21 @@
     </tbody>
   </table>
   {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
-  <p class="soft"><b>{t.never[0]}</b>: {t.never[1]}</p>
-  <p class="soft">{t.always}</p>
+  <div class="below"><div class="soft"><p><b>{t.never[0]}</b>: {t.never[1]}</p><p>{t.always}</p></div>{@render children?.()}</div>
 {/if}
 
 <style>
-  table { width: 100%; max-width: 46rem; margin-bottom: var(--s4); border-collapse: collapse; }
+  table { width: 100%; margin-bottom: var(--s3); border-collapse: collapse; }
   th, td { padding: var(--s1) var(--s2); border-block-end: 1px solid var(--line); text-align: center; font-weight: var(--w-text); }
   :is(th, td):first-child { padding-inline-start: 0; text-align: start; }
   thead th { color: var(--soft); font-size: var(--small); font-weight: var(--w-strong); }
-  .kind { display: flex; align-items: center; gap: var(--s3); padding-block: var(--s1); }
+  .kind { display: flex; align-items: center; gap: var(--s3); }
   b { font-weight: var(--w-strong); }
   small { display: block; color: var(--soft); font-size: var(--small); }
   label { display: grid; place-items: center; min-width: var(--size-tap); min-height: var(--size-tap); cursor: pointer; }
   input { width: 22px; height: 22px; margin: 0; accent-color: var(--sun); cursor: pointer; }
   .wrong { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
-  .soft { max-width: 46rem; color: var(--soft); font-size: var(--small); }
+  .below { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+  .soft { color: var(--soft); font-size: var(--small); }
   @media (max-width: 719px) { small { display: none; } th, td { padding-inline: 0; } .kind { gap: var(--s2); } }
 </style>

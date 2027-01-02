@@ -9,29 +9,33 @@
   const f = w.frame;
 </script>
 
+{#snippet size(id, name, now, range, [smaller, larger], by)}
+  <div class="setting wide">
+    <span id={id}><b>{name}</b> <span class="now">{now}</span></span>
+    <div class="size" role="group" aria-labelledby={id}>
+      <Button label={smaller} onclick={() => by(-range.step)}>A−</Button>
+      <input type="range" {...range} aria-labelledby={id} oninput={(e) => by(Number(e.currentTarget.value) - range.value)} />
+      <Button label={larger} onclick={() => by(range.step)}>A+</Button>
+    </div>
+  </div>
+{/snippet}
+
 <Set>
-  <div class="field">
-    <div class="field-label">{f.colours}</div>
-    <Schemes />
-  </div>
-  <div class="field">
-    <div class="field-label">{f.look}</div>
-    <Switch label={f.look} value={appearance.chosen} options={[{ id: '', label: f.asDevice }, { id: 'light', label: f.light }, { id: 'dark', label: f.dark }]} onchange={applyTheme} />
-  </div>
-  <div class="field">
-    <div class="field-label" id="letters">{f.letters} <span class="fs-val">{appearance.letters}%</span></div>
-    <div class="font-row">
-      <Button label={f.smaller} onclick={() => applyLetters(appearance.letters - 10)}>A−</Button>
-      <input type="range" min="80" max="160" step="10" aria-labelledby="letters" value={appearance.letters} oninput={(e) => applyLetters(Number(e.currentTarget.value))} />
-      <Button label={f.larger} onclick={() => applyLetters(appearance.letters + 10)}>A+</Button>
-    </div>
-  </div>
-  <div class="field">
-    <div class="field-label" id="terminals">{f.lettersOfTerminals} <span class="fs-val">{appearance.size}px</span></div>
-    <div class="font-row">
-      <Button label={f.smallerTerminals} onclick={() => applyFont(-1)}>A−</Button>
-      <input type="range" min="9" max="22" aria-labelledby="terminals" value={appearance.size} oninput={(e) => applyFont(Number(e.currentTarget.value) - appearance.size)} />
-      <Button label={f.largerTerminals} onclick={() => applyFont(1)}>A+</Button>
-    </div>
-  </div>
+  <div class="setting wide colours"><b>{f.colours}</b><Schemes /></div>
+  <div class="setting wide"><b>{f.look}</b><Switch label={f.look} value={appearance.chosen} options={[{ id: '', label: f.asDevice }, { id: 'light', label: f.light }, { id: 'dark', label: f.dark }]} onchange={applyTheme} /></div>
+  {@render size('letters', f.letters, `${appearance.letters}%`, { min: 80, max: 160, step: 10, value: appearance.letters }, [f.smaller, f.larger], (by) => applyLetters(appearance.letters + by))}
+  {@render size('terminals', f.lettersOfTerminals, `${appearance.size}px`, { min: 9, max: 22, step: 1, value: appearance.size }, [f.smallerTerminals, f.largerTerminals], applyFont)}
 </Set>
+
+<style>
+  .now { color: var(--soft); }
+  .wide > :global(:last-child) { flex: 0 0 25rem; }
+  .colours { padding-bottom: var(--s3); }
+  .colours > :global(:last-child) { flex: 0 1 42rem; }
+  .size { display: flex; align-items: center; gap: var(--s3); }
+  .size input { flex: 1; min-width: 0; accent-color: var(--ink); }
+  @container set (max-width: 600px) {
+    :global(.set) .setting.wide { flex-direction: column; align-items: stretch; gap: var(--s2); padding-block: var(--s3); }
+    .wide > :global(:last-child) { flex: none; }
+  }
+</style>

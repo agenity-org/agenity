@@ -5,7 +5,7 @@ import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent } from './start';
 import { paleTexts } from './contrast';
 import { claudeCode, codex, signInWindow, signsIn } from './claude';
-import { bar, content, go, place, show, tells } from './page';
+import { account, aside, bar, content, go, opensAccount, place, show, tells } from './page';
 
 let api: StandIn;
 let pageErrors: string[];
@@ -228,9 +228,10 @@ test('an installation that brings everything asks nothing, and the settings say 
   await expect(lead(page)).toBeVisible();
   await expect(setup(page)).toHaveCount(0);
   await expect(lead(page).locator('.runs')).toContainText('Your lead is OpenCode with Big.');
-  for (const [at, name, what] of [['My subscriptions', 'Connected subscriptions', 'Our models'], ['Git accounts', '1 account', 'Our Gitea'], ['Places', '', 'Our cluster']]) {
+  for (const [at, what] of [['Models', 'Our models'], ['Git accounts', 'Our Gitea'], ['Places', 'Our cluster']]) {
     await tells(page, at, 'gitea');
-    const row = (name ? page.getByRole('list', { name }) : at === 'Places' ? page.getByTestId('setup-places') : content(page)).getByRole('listitem').filter({ hasText: what });
+    const all = at === 'Models' ? aside(page, 'Models').getByRole('article') : (at === 'Places' ? page.getByTestId('setup-places') : page.getByRole('list', { name: '1 account' })).getByRole('listitem');
+    const row = all.filter({ hasText: what });
     await expect(row, at).toContainText('from your installation');
     await expect(row.getByRole('button', { name: /Remove/ }), at).toHaveCount(0);
   }
@@ -483,24 +484,25 @@ test('a subscription that Claude does not let Agenity use says so, until somebod
   api.claude = [CLAUDE, { ...CLAUDE, id: 'work', label: 'work@example.org', barred: true }];
   api.providers = [ada];
   await open(page);
-  await tells(page, 'My subscriptions');
-  const row = page.getByTestId('setup-models').getByRole('listitem').filter({ hasText: 'work@example.org' });
-  await expect(row).toContainText('Claude does not let Agenity use it. Sign in to it again, or take it out.');
-  await expect(row).not.toContainText('Connected');
-  await expect(page.getByTestId('setup-models').getByRole('listitem').filter({ hasText: CLAUDE.label })).toContainText('Connected');
+  await tells(page, 'My accounts');
+  const row = account(page, 'work@example.org'), barred = 'Cannot be used now';
+  await expect(row).toContainText(barred);
+  await expect(account(page, CLAUDE.label)).not.toContainText(barred);
   await page.screenshot({ path: info.outputPath('itself-barred.png') });
-  expect(await paleTexts(page, '[data-testid="setup-models"]'), 'texts that are hard to read').toEqual([]);
+  expect(await paleTexts(page, '[data-testid="me-accounts"]'), 'texts that are hard to read').toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   await row.scrollIntoViewIfNeeded();
-  const name = (await row.getByText('work@example.org', { exact: true }).boundingBox())!, remove = (await row.getByRole('button', { name: /^Remove/ }).boundingBox())!;
+  const name = (await row.getByText('work@example.org', { exact: true }).boundingBox())!, change = (await row.getByRole('link', { name: /^Change/ }).boundingBox())!;
   expect(name.height, 'the name stands in one line').toBeLessThan(30);
-  expect(Math.abs(name.y + name.height / 2 - remove.y - remove.height / 2), 'and the button in its row').toBeLessThan(30);
+  expect(Math.abs(name.y + name.height / 2 - change.y - change.height / 2), 'and what opens it in its row').toBeLessThan(30);
   await page.screenshot({ path: info.outputPath('itself-barred-phone.png') });
   await page.screenshot({ path: info.outputPath('used-barred-phone.png') });
-  await row.getByRole('button', { name: /^Sign in to work@example.org/ }).click();
+  const sheet = await opensAccount(page, 'work@example.org');
+  await expect(sheet).toContainText('Claude does not let Agenity use it. Sign in to it again, or take it out.');
+  await sheet.getByRole('button', { name: /^Sign in to work@example.org/ }).click();
   await expect.poll(() => api.logins.length).toBe(1);
   api.ends(api.logins[0].id, true);
-  await expect(row).toContainText('Connected');
+  await expect(row).not.toContainText(barred);
 });
 
 test('an update never sees the setup', async ({ page }) => {

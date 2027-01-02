@@ -76,7 +76,7 @@ test('Home has its tabs, and no page has a menu inside of it', async ({ page }) 
 test('what stood under More has a place of its own, and the addresses of before lead there', async ({ page }) => {
   await open(page);
   const now: [string, string, string][] = [
-    ['#/settings/accounts', 'My subscriptions', '#/me/subscriptions'], ['#/settings/appearance', 'Appearance', '#/me/appearance'], ['#/settings/voice', 'Voice', '#/me/voice'], ['#/settings/phones', 'My devices', '#/me/devices'],
+    ['#/settings/accounts', 'My accounts', '#/me/accounts'], ['#/me/subscriptions', 'My accounts', '#/me/accounts'], ['#/settings/appearance', 'Appearance', '#/me/appearance'], ['#/settings/voice', 'Voice', '#/me/voice'], ['#/settings/phones', 'My devices', '#/me/devices'],
     ['#/settings/people', 'Users', '#/users'], ['#/people', 'Users', '#/users'], ['#/settings/roles', 'Rules', '#/rules/roles'], ['#/people/roles', 'Rules', '#/rules/roles'], ['#/settings/runtime', 'Rules', '#/rules/limits'], ['#/places/agents', 'Rules', '#/rules/limits'], ['#/settings/skills', 'Rules', '#/rules/skills'], ['#/places/skills', 'Rules', '#/rules/skills'],
     ['#/settings/about', 'About Agenity', '#/me/about'], ['#/places/about', 'About Agenity', '#/me/about'], ['#/settings/checks', 'Connectors', '#/connectors/job/checks'], ['#/places', 'Connectors', '#/connectors'], ['#/places/all/git', 'Connectors', '#/connectors/job/code'], ['#/settings/costs', 'How the work stands', '#/home/cost'], ['#/state', 'How the work stands', '#/'], ['#/mine', 'Library', '#/library/memory'],
   ];
@@ -155,21 +155,21 @@ test('what waits stands at the Inbox, at its project and at the bell, and the be
   await expect(page.getByTestId('bell-list'), 'the list does not stay over another page').toHaveCount(0);
 });
 
-test('behind the picture are the person\'s own pages, and a subscription never looks like a sign-in', async ({ page }) => {
+test('behind the picture are the person\'s own pages, and an account of a service never looks like the sign-in to Agenity', async ({ page }) => {
   await open(page);
   await page.getByTestId('me').click();
-  await expect(page.getByTestId('own-pages').getByRole('link')).toHaveText(['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity']);
+  await expect(page.getByTestId('own-pages').getByRole('link')).toHaveText(['Profile', 'My accounts', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity']);
   await expect(page.getByTestId('own-pages').getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('own-pages')).toHaveCount(0);
   await expect(page.getByTestId('me')).toBeFocused();
-  for (const name of ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity']) {
+  for (const name of ['Profile', 'My accounts', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity']) {
     await own(page, name);
     await expect(head(page)).toHaveText(name);
     await expect(page.getByTestId('own-pages')).toHaveCount(0);
     await expect(lit(page), 'no name of the menu is lit for them').toHaveCount(0);
   }
-  await own(page, 'My subscriptions');
+  await own(page, 'My accounts');
   await expect(content(page)).toContainText('They have nothing to do with how you sign in to Agenity.');
 });
 
@@ -264,7 +264,7 @@ test('on a phone five pages and More are below, and everything else is one tap b
   await expect(content(page).getByText('Good morning')).toBeVisible();
 });
 
-const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/agents', '#/agents/terminal', '#/agents/list', '#/library', '#/users', '#/users/groups', '#/users/roles', '#/rules/roles', '#/connectors', '#/me/about', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
+const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/agents', '#/agents/terminal', '#/agents/list', '#/library', '#/users', '#/users/groups', '#/users/roles', '#/rules/roles', '#/connectors', '#/me/about', '#/records', '#/records/storage', '#/me', '#/me/accounts', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
 for (const [width, height] of [[390, 780], [720, 1000], [1440, 900]]) for (const theme of ['light', 'dark']) test(`each page can be read and tapped, ${width} wide, ${theme}`, async ({ page }) => {
   test.slow();
   api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop', 'A new one'] });

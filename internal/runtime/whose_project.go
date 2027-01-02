@@ -283,7 +283,7 @@ func (r *Runtime) houseRuns(spec SpawnSpec) bool {
 }
 
 // ErrNothingOfTheirs is for somebody who wants to take work over and has nothing on which it could go on.
-var ErrNothingOfTheirs = errors.New("Connect a subscription of your own first, under your picture, My subscriptions. The work goes on with that.")
+var ErrNothingOfTheirs = errors.New("Connect a subscription of your own first, under your picture, My accounts. The work goes on with that.")
 
 // TakesOver makes the work of an agent, and of all that it has started, the one of the person who asks. From then on it runs
 // on what they have connected. It keeps its conversation. Its answer are the agents that changed over, and those that have asked

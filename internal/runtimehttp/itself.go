@@ -659,9 +659,9 @@ func (a above) NewProject(ctx context.Context, wanted runtime.NewProject) (any, 
 	}
 	best, ok := s.rt.Choices(runtime.Order{Person: by.Person}).WhoLeads()
 	if who := s.rt.NameOfPerson(by.Person); !ok && who != "" {
-		return nil, fmt.Errorf("a project runs on a subscription of whoever begins it, and %s has none that a lead can run on. %s connects one under their picture, My subscriptions", who, who)
+		return nil, fmt.Errorf("a project runs on a subscription of whoever begins it, and %s has none that a lead can run on. %s connects one under their picture, My accounts", who, who)
 	} else if !ok {
-		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one under their picture, My subscriptions")
+		return nil, errors.New("no subscription is connected that a lead can run on. The person connects one under their picture, My accounts")
 	}
 	return a.newProject(ctx, best, wanted)
 }

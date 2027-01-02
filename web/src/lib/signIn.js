@@ -13,8 +13,10 @@ export const SIGN_INS = {
   },
 };
 
+/** The kind of an account that names none. */
+export const FIRST = 'claude-oauth';
 /** The one of a kind, Claude's where none is named. */
-export const signInOf = (kind) => SIGN_INS[kind] ?? SIGN_INS['claude-oauth'];
+export const signInOf = (kind) => SIGN_INS[kind] ?? SIGN_INS[FIRST];
 
 /** The kind that an agent works with, by its program. */
 export const kindOf = (s) => Object.keys(SIGN_INS).find((k) => SIGN_INS[k].agent === (s?.agent_slug || s?.agent)) ?? 'claude-oauth';

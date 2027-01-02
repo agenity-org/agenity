@@ -4,13 +4,16 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -382,6 +385,127 @@ func TestWhoIsHaltedKeepsItsContainer(t *testing.T) {
 			}
 			m.looks("nothing of the move is left", m.settled("ada", "kubernetes"))
 			m.says("ada", "what do you know", "ada knows [pear]")
+		})
+	}
+}
+
+// Who got no container as often as it is tried is tried again with the next start of Agenity: what was wrong can be repaired with it.
+func TestWhoGotNoContainerIsTriedAgainAfterAStart(t *testing.T) {
+	m := newMovers(t)
+	m.signsIn(m.r, "work", "max")
+	m.lead()
+	m.works("ada", m.clones("ada"))
+	m.says("ada", "remember pear", "noted")
+	m.r.mu.Lock()
+	m.r.wantedLocked("ada").moves.Stays = true // it ran beside Agenity
+	m.r.mu.Unlock()
+	m.r.Shutdown(5 * time.Second)
+
+	byDefault(t)
+	write(t, filepath.Join(m.bin, "breaks"), "")
+	m.starts(false)
+	m.watches()
+	ctx, cancel := context.WithCancel(t.Context())
+	ends := make(chan struct{})
+	go func() { defer close(ends); m.r.BringBack(ctx) }()
+	tries := m.r.Limit("", limits.MoveFails)
+	later := func() { // the next look is the one after the pause. The clock itself stays: who runs for a minute has arrived
+		m.r.mu.Lock()
+		defer m.r.mu.Unlock()
+		for _, name := range []string{"boss", "ada"} {
+			m.r.wantedLocked(name).moves.Later = time.Time{}
+		}
+	}
+	m.ahead = 0
+	for n := range tries {
+		later()
+		m.looks(fmt.Sprintf("they were tried %d times", n+1), func() bool {
+			return m.one("ada").moves.Failed == n+1 && m.one("boss").moves.Failed == n+1
+		})
+	}
+	orders := m.ordered()
+	later()
+	for range 5 {
+		m.look()
+	}
+	if got := m.ordered(); got != orders {
+		t.Errorf("it got %d more containers", got-orders)
+	}
+	if got := m.chat("ada does not run. Each agent has a container of its own"); got != 1 {
+		t.Errorf("the person has read it %d times: %q", got, m.heard())
+	}
+	cancel()
+	<-ends
+	m.r.Shutdown(5 * time.Second)
+	if err := os.Remove(filepath.Join(m.bin, "breaks")); err != nil {
+		t.Fatal(err)
+	}
+
+	m.ahead = 2 * time.Minute
+	m.starts(false)
+	m.watches()
+	bring(t, m.r)
+	m.looks("it runs there", m.settled("ada", "kubernetes"))
+	m.says("ada", "what do you know", "ada knows [pear]")
+}
+
+// Who ran beside Agenity and does not run any more can commit, push and delete nothing. So no state of its folder keeps it from its container:
+// what is too large stays there, and where git is in the middle of something the files go along as they lie.
+func TestNoFolderKeepsAnAgentFromItsContainer(t *testing.T) {
+	for what, makes := range map[string]func(m *movers, own string){
+		"too large": func(m *movers, own string) {
+			f, err := os.Create(filepath.Join(own, ".agenity", "tmp.bin"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err := syscall.Fallocate(int(f.Fd()), 0, 0, (mostLuggage<<10)+1<<20); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a merge": func(m *movers, own string) {
+			m.git1(own, "checkout", "-q", "-b", "side")
+			write(t, filepath.Join(own, "README.md"), "of the side\n")
+			m.git1(own, "commit", "-qam", "side")
+			m.git1(own, "checkout", "-q", "-")
+			write(t, filepath.Join(own, "README.md"), "of the agent\n")
+			m.git1(own, "commit", "-qam", "agent")
+			if err := exec.Command("git", "-C", own, "-c", "user.name=x", "-c", "user.email=x@example.org", "merge", "side").Run(); err == nil {
+				t.Fatal("the merge has no conflict")
+			}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			m := newMovers(t)
+			m.signsIn(m.r, "work", "max")
+			m.lead()
+			own := m.clones("ada")
+			m.works("ada", own)
+			m.says("ada", "remember pear", "noted")
+			m.r.mu.Lock()
+			m.r.wantedLocked("ada").moves.Stays = true // it ran beside Agenity
+			m.r.mu.Unlock()
+			m.r.Shutdown(5 * time.Second)
+			write(t, filepath.Join(own, ".agenity", "state.md"), "what is open\n")
+			write(t, filepath.Join(own, "new.go"), "package new\n")
+			makes(m, own)
+
+			byDefault(t)
+			m.starts(false)
+			m.watches()
+			bring(t, m.r)
+			m.looks("it runs there", m.settled("ada", "kubernetes"))
+			m.says("ada", "what do you know", "ada knows [pear]")
+			if got := m.container("ada", "cat .agenity/state.md new.go; ls .agenity"); !strings.HasPrefix(got, "what is open\npackage new\n") || strings.Contains(got, "tmp.bin") {
+				t.Errorf("there is %q", got)
+			}
+			stayed := map[string]string{"too large": ".agenity/tmp.bin", "a merge": "what git keeps there, with each commit that was sent nowhere"}[what]
+			if got := m.chat("These files did not go along: " + stayed + ". They are where they were, in " + own); got != 1 {
+				t.Errorf("the person has read it %d times: %q", got, m.heard())
+			}
+			if what == "too large" && !isThere(filepath.Join(own, ".agenity", "tmp.bin")) || !isThere(filepath.Join(own, ".git")) {
+				t.Error("something is gone from its old folder")
+			}
 		})
 	}
 }
