@@ -98,7 +98,7 @@ if not HERE:
     must(f'sudo chown -R 1000:1000 {S} /tmp/lookup /tmp/repo')
     must('docker run -d --name work --user 1000:1000 --cpus 0.5 --memory 2g -p 8080:8080 ' + ' '.join(f'--add-host {h}:127.0.0.1' for h in HOSTS) +
          f' -v {S}:/var/chepherd/state -v {S}/claude-home/.claude:/home/chepherd/.claude -v /tmp/repo:/var/chepherd/repo -v /tmp/lookup:/var/chepherd/daemon-lookup:ro -v /tmp/ca:/tmp/ca:ro '
-         '-e CHEPHERD_AUTH_MODE=none -e CHEPHERD_DEFAULT_MODEL=claude-opus-4-7 -e KUBERNETES_SERVICE_HOST= -e KUBERNETES_SERVICE_PORT= -e KUBERNETES_PORT= -e ENABLE_TOOL_SEARCH=false '
+         '-e AGENITY_AGENTS_BESIDE=1 -e CHEPHERD_AUTH_MODE=none -e CHEPHERD_DEFAULT_MODEL=claude-opus-4-7 -e KUBERNETES_SERVICE_HOST= -e KUBERNETES_SERVICE_PORT= -e KUBERNETES_PORT= -e ENABLE_TOOL_SEARCH=false '
          '-e CHEPHERD_CLAUDE_CREDS_PATH=/var/chepherd/daemon-lookup/credentials.json -e NODE_EXTRA_CA_CERTS=/tmp/ca/ca.pem --entrypoint sh ' + IMG +
          """ -c 'ln -sfn /var/chepherd/state/claude-home/.claude.json /home/chepherd/.claude.json && exec /usr/local/bin/chepherd-entrypoint "$@"' workspace """
          'run --headless --listen 0.0.0.0:8080 --state-dir /var/chepherd/state --cwd /var/chepherd/repo --no-shepherd --agent claude-code')
@@ -116,7 +116,7 @@ def around():
         if 'server' not in runs:
             runs['server'] = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'first_new_server.py'), 'lead', '18443', CA, ROOT + '/notes', '18444'], stdout=open(ROOT + '/out/server.log', 'a'), stderr=subprocess.STDOUT)
         door = 'http://127.0.0.1:18444'
-        env = {'HOME': ROOT + '/home', 'PATH': f'{ROOT}/bin:' + os.environ['PATH'], 'LANG': 'C.UTF-8', 'TMPDIR': os.environ.get('TMPDIR', ROOT), 'CHEPHERD_AUTH_MODE': 'none', 'AGENITY_AUTH_MODE': 'none', 'CHEPHERD_FORCE_BAREEXEC': '1', 'CHEPHERD_DEFAULT_MODEL': 'claude-opus-4-7', 'ENABLE_TOOL_SEARCH': 'false',
+        env = {'HOME': ROOT + '/home', 'PATH': f'{ROOT}/bin:' + os.environ['PATH'], 'LANG': 'C.UTF-8', 'TMPDIR': os.environ.get('TMPDIR', ROOT), 'AGENITY_AGENTS_BESIDE': '1', 'CHEPHERD_AUTH_MODE': 'none', 'AGENITY_AUTH_MODE': 'none', 'CHEPHERD_FORCE_BAREEXEC': '1', 'CHEPHERD_DEFAULT_MODEL': 'claude-opus-4-7', 'ENABLE_TOOL_SEARCH': 'false',
                'CHEPHERD_CLAUDE_CREDS_PATH': ROOT + '/lookup/credentials.json', 'NODE_EXTRA_CA_CERTS': CA + '/ca.pem', 'SSL_CERT_FILE': CA + '/ca.pem', 'HTTPS_PROXY': door, 'HTTP_PROXY': door, 'NO_PROXY': '127.0.0.1,localhost'}
         runs['work'] = subprocess.Popen([PROGRAM, 'run', '--headless', '--listen', f'127.0.0.1:{PORT}', '--mcp-listen', f'127.0.0.1:{PORT + 1}', '--state-dir', S, '--cwd', ROOT + '/repo', '--no-shepherd', '--agent', 'claude-code'], env=env, stdin=subprocess.DEVNULL, stdout=open(ROOT + '/out/daemon.log', 'a'), stderr=subprocess.STDOUT)
     else:
