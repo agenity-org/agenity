@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rules"
@@ -24,6 +25,9 @@ type shownUsed struct {
 	In     []string   `json:"in"`
 	Others int        `json:"others,omitempty"` // so many more, which whoever asks does not see
 	Yeses  []shownYes `json:"yeses"`
+	// Asks says whether a person is asked there before a tool changes something (limits.ToolsAsk): "no", "yes", or "some" when it differs.
+	// It is "" for a connector without tools.
+	Asks string `json:"asks,omitempty"`
 	// Hears are the services that hear what happens there. What it says are only numbers, for everybody who sees the connector.
 	Hears []shownHears `json:"hears,omitempty"`
 }
@@ -72,12 +76,39 @@ func (s *Server) usedOf(ctx context.Context, it connectors.Item) *shownUsed {
 		}
 	}
 	for _, y := range book.ToolYeses(it.ID) {
-		if s.sees(ctx, y.Project) {
+		if s.sees(ctx, y.Project) && s.rt.Limit(y.Project, limits.ToolsAsk) != 0 { // else nobody is asked there anyway
 			is.Yeses = append(is.Yeses, shownYes{y.Project, y.Server, y.Tool, s.notMe(ctx, y.By), y.At, s.mayEndYes(ctx, y.Project)})
 		}
 	}
 	is.Hears = s.hearsOf(ctx, it)
+	if slices.ContainsFunc(it.Gives, func(g connectors.Gift) bool { return g.Kind == connectors.Tools }) {
+		is.Asks = s.asksAt(ctx, is)
+	}
 	return is
+}
+
+// asksAt is that of the places where it is used, as far as whoever asks sees them.
+func (s *Server) asksAt(ctx context.Context, is *shownUsed) string {
+	at := is.In
+	if is.Every || len(at) == 0 {
+		at = []string{""}
+	}
+	if is.Every {
+		at = append(at, slices.DeleteFunc(s.rt.Rules().Projects(), func(project string) bool { return !s.sees(ctx, project) })...)
+	}
+	asks := 0
+	for _, project := range at {
+		if s.rt.Limit(project, limits.ToolsAsk) != 0 {
+			asks++
+		}
+	}
+	switch asks {
+	case 0:
+		return "no"
+	case len(at):
+		return "yes"
+	}
+	return "some"
 }
 
 // hearsOf is how it stands with the services of a connector that hear what happens.

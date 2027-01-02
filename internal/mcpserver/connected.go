@@ -19,7 +19,7 @@ func connectedTools() []map[string]any {
 	return []map[string]any{
 		{"name": "agenity.find_tools", "description": "The tools of the services that a person has connected to your project. Say in a few words what you want to do, or the exact name of a tool: you get at most eight, each with what it takes. Then call agenity.use_tool.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"words": text}}},
-		{"name": "agenity.use_tool", "description": "Use a tool that agenity.find_tools has shown, with arguments as it says. One that only reads answers at once. For any other one a person is asked first: then end your turn, and a message brings you what came of it. why is one sentence for that person.",
+		{"name": "agenity.use_tool", "description": "Use a tool that agenity.find_tools has shown, with arguments as it says. You get its answer. If you read that the person is asked first, end your turn: a message brings you what came of it. why is one sentence for that person.",
 			"inputSchema": map[string]any{"type": "object", "required": []string{"connector", "tool"}, "properties": map[string]any{
 				"connector": text, "tool": text, "arguments": map[string]any{"type": "object"}, "why": text}}},
 	}

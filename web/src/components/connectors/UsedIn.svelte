@@ -1,6 +1,6 @@
 <!--
-  UsedIn: the row of a connector that says where it is used (docs/adr/0086), every project or the chosen ones. Below it stands each tool
-  that goes without a question somewhere, with the way back, and what each service that hears of things has heard. They stand in the Rows
+  UsedIn: the row of a connector that says where it is used (docs/adr/0086), every project or the chosen ones. Below it stands whether a
+  person is asked before a tool changes something, which is set at the limits, and where they are each tool that goes without a question, with the way back, and what each service that hears of things has heard. They stand in the Rows
   of the sheet.
 
     c         the connector
@@ -13,6 +13,7 @@
   import Row from '../../parts/Row.svelte';
   import Switch from '../../parts/Switch.svelte';
   import { oneAt } from '../../lib/connectors.js';
+  import { to } from '../../lib/here.svelte.js';
   import { project, projectName } from '../../lib/project.svelte.js';
   import { ask as call } from '../../lib/setup.js';
   import { clockOf } from '../team/times.js';
@@ -47,6 +48,11 @@
   {/if}
   {#if no}<p class="bad" role="alert">{no}</p>{/if}
 </Row>
+{#if is.asks}
+  <Row title={t.first.title} more={t.first[is.asks]}>
+    {#snippet tail()}{#if may}<Button quiet href={to('rules', 'limits', 'tools-ask')} aria-label={`${t.first.change}: ${t.first.title}`}>{t.first.change}</Button>{/if}{/snippet}
+  </Row>
+{/if}
 {#each is.hears ?? [] as one (one.name)}
   <Row title={is.hears.length > 1 ? h.of(one.name) : h.title} more={stands(one)}>
     {#snippet tail()}{#if may && one.fault}<Button quiet busy={busy === 'sends'} onclick={sends}>{h.again}</Button>{/if}{/snippet}

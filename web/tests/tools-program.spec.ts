@@ -115,10 +115,19 @@ for (const [screen, size] of [['phone', { width: 390, height: 844 }], ['computer
     await expect(bar(page)).toBeVisible(soon);
     await expect(sheet(page)).toContainText('No project uses it yet.', soon);
     await sheet(page).getByRole('checkbox', { name: 'shop' }).check();
-    await expect(sheet(page)).toContainText('ask in the Inbox before they change something', soon);
+    await expect(sheet(page)).toContainText('No. Agents use its tools on their own, also those that change something.', soon);
     await sheet(page).getByText('Used in').scrollIntoViewIfNeeded();
     expect(await tooSmall(sheet(page), 'button, label')).toEqual([]);
     await looks('where');
+  });
+
+  await test.step('the person wants to be asked, and switches it on from there', async () => {
+    await sheet(page).getByRole('link', { name: 'Change: Asks you first' }).click();
+    await expect(page).toHaveURL(/#\/rules\/limits\/tools-ask$/, soon);
+    await expect(page.locator('#content')).toContainText('You are asked before a connected tool changes something', soon);
+    await looks('switch');
+    await page.getByLabel('You are asked before a connected tool changes something').selectOption('yes');
+    await expect.poll(async () => (await ask('/connectors')).connectors.find((c: any) => c.id === 'lake').used.asks, soon).toBe('yes');
   });
 
   await test.step('the agent finds a tool, reads with it, and its next call waits', async () => {
@@ -169,7 +178,7 @@ for (const [screen, size] of [['phone', { width: 390, height: 844 }], ['computer
     await again.click();
     await expect(again).toHaveCount(0, soon);
     const { connectors } = await ask('/connectors');
-    expect(connectors.find((c: any) => c.id === 'lake').used).toEqual({ in: ['shop'], yeses: [] });
+    expect(connectors.find((c: any) => c.id === 'lake').used).toEqual({ in: ['shop'], yeses: [], asks: 'yes' });
   });
   expect(errors, 'errors on the page').toEqual([]);
 });
