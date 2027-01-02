@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +61,7 @@ func (r *Runtime) fetchClone(info *SessionInfo, name, folder string, env []strin
 			return
 		}
 		if words := said.plain(); wait == 0 || !notUp.MatchString(words) {
-			fmt.Fprintf(os.Stderr, "runtime: %s works in a clone whose news could not be fetched: %v %s\n", name, err, withoutLogins(words, env))
+			log.Printf("runtime: %s works in a clone whose news could not be fetched: %v %s", name, err, withoutLogins(words, env))
 			return
 		}
 		time.Sleep(wait)

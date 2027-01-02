@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
+	"github.com/agenity-org/agenity/internal/gitserver"
 	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
@@ -29,26 +31,26 @@ const formerPassword = "leakme-former"
 func builtInFromBefore(t *testing.T, r *Runtime, names ...string) *giteatest.Host {
 	t.Helper()
 	withGrace(t, 0)
-	h := giteatest.New(t, giteaAdminUser, formerPassword)
+	h := giteatest.New(t, gitea.AdminUser, formerPassword)
 	for _, name := range names {
-		h.Make(giteaAdminUser+"/"+name, false)
+		h.Make(gitea.AdminUser+"/"+name, false)
 	}
-	put(t, filepath.Join(giteaDir(r.stateDir), "credentials.json"), fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":%q}`, h.URL, giteaAdminUser, formerPassword))
+	put(t, filepath.Join(builtIn(r.stateDir).Dir(), "credentials.json"), fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":%q}`, h.URL, gitea.AdminUser, formerPassword))
 	return h
 }
 
 func withGrace(t *testing.T, d time.Duration) {
 	t.Helper()
-	was := giteaGrace
-	giteaGrace = d
-	t.Cleanup(func() { giteaGrace = was })
+	was := gitea.Grace
+	gitea.Grace = d
+	t.Cleanup(func() { gitea.Grace = was })
 }
 
-func its(name string) string { return giteaAdminUser + "/" + name }
+func its(name string) string { return gitea.AdminUser + "/" + name }
 
 func itsLogin(t *testing.T, r *Runtime, h *giteatest.Host, name string) (user, token string) {
 	t.Helper()
-	user, token, err := giteaLoginAt(r.stateDir, h.URL+"/"+its(name)+".git")
+	user, token, err := builtInLoginAt(r.stateDir, h.URL+"/"+its(name)+".git")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +67,9 @@ func itselfLogin(t *testing.T, r *Runtime, h *giteatest.Host, name string) (user
 	return accounts[0].User, accounts[0].Token
 }
 
-func theAdmin(t *testing.T, r *Runtime) *EmbeddedGiteaInfo {
+func theAdmin(t *testing.T, r *Runtime) *gitea.Login {
 	t.Helper()
-	return must1(loadGiteaCredsFromState(r.stateDir))(t)
+	return must1(builtIn(r.stateDir).Load())(t)
 }
 
 // settled checks what has to be after each move, however it came about.
@@ -94,7 +96,7 @@ func settled(t *testing.T, r *Runtime, h *giteatest.Host, names ...string) {
 			if a.Set["restricted"] != true || a.Set["max_repo_creation"] != 0.0 || a.Set["allow_create_organization"] != false || a.Admin {
 				t.Errorf("%s may more than its project: %v", user, a.Set)
 			}
-			if len(a.Tokens) != 1 || !slices.Equal(a.Tokens[0].Scopes, giteaMay) {
+			if len(a.Tokens) != 1 || !slices.Equal(a.Tokens[0].Scopes, gitea.May) {
 				t.Errorf("%s has the tokens %+v", user, a.Tokens)
 			}
 		}
@@ -103,10 +105,10 @@ func settled(t *testing.T, r *Runtime, h *giteatest.Host, names ...string) {
 	if h.May(admin.AdminUser, admin.AdminPass, its(names[0])) != "admin" {
 		t.Error("Agenity has no login that works")
 	}
-	if n := len(accounts[giteaAdminUser].Tokens); n != 1 {
+	if n := len(accounts[gitea.AdminUser].Tokens); n != 1 {
 		t.Errorf("the administrator has %d tokens", n)
 	}
-	if h.May(giteaAdminUser, formerPassword, its(names[0])) != "" {
+	if h.May(gitea.AdminUser, formerPassword, its(names[0])) != "" {
 		t.Error("the login that every agent had goes on")
 	}
 }
@@ -116,19 +118,19 @@ func settled(t *testing.T, r *Runtime, h *giteatest.Host, names ...string) {
 func TestEachProjectGetsALoginOfItsOwn(t *testing.T) {
 	r, _ := bareRuntime(t)
 	h := builtInFromBefore(t, r, "shop", "blog")
-	taken := h.Give(giteaAdminUser, "all") // what an agent made with the login that it had
+	taken := h.Give(gitea.AdminUser, "all") // what an agent made with the login that it had
 	h.Join(giteatest.Account{Name: "eve", Email: "eve@example.org", Password: "x", Admin: true, Set: map[string]any{}})
-	if err := settleGitea(t.Context(), r.stateDir); err != nil {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if a, there := h.Accounts()["eve"]; !there || a.Admin {
 		t.Errorf("an account that somebody made by hand: there %v, administrator %v", there, a.Admin)
 	}
-	if h.May(giteaAdminUser, taken, its("shop")) != "" {
+	if h.May(gitea.AdminUser, taken, its("shop")) != "" {
 		t.Error("a token of the administrator from before goes on")
 	}
 	settled(t, r, h, "shop", "blog")
-	file := giteaProjectsPath(r.stateDir)
+	file := builtIn(r.stateDir).ProjectsPath()
 	if mode := must1(os.Stat(file))(t).Mode().Perm(); mode != 0o600 {
 		t.Errorf("others can read %s: %v", filepath.Base(file), mode)
 	}
@@ -141,7 +143,7 @@ func TestEachProjectGetsALoginOfItsOwn(t *testing.T) {
 	// The next start of Agenity changes nothing for the agents, and again its own login.
 	admin := theAdmin(t, r).AdminPass
 	h.Lose(func(int) bool { return false })
-	if err := settleGitea(t.Context(), r.stateDir); err != nil {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if user, now := itsLogin(t, r, h, "shop"); user != shop || now != token {
@@ -150,11 +152,11 @@ func TestEachProjectGetsALoginOfItsOwn(t *testing.T) {
 	if user, now := itselfLogin(t, r, h, "shop"); user != itself || now != word {
 		t.Error("Agenity has another login in the project after a start")
 	}
-	if now := theAdmin(t, r).AdminPass; now == admin || h.May(giteaAdminUser, admin, its("shop")) != "" {
+	if now := theAdmin(t, r).AdminPass; now == admin || h.May(gitea.AdminUser, admin, its("shop")) != "" {
 		t.Error("the login of the administrator from the last start goes on")
 	}
 	for _, change := range h.Changes() {
-		if strings.Contains(change, "/tokens") && !strings.Contains(change, giteaAdminUser) {
+		if strings.Contains(change, "/tokens") && !strings.Contains(change, gitea.AdminUser) {
 			t.Errorf("for a login that is right: %s", change)
 		}
 	}
@@ -168,7 +170,7 @@ func TestTheMoveGoesOnAfterEachStop(t *testing.T) {
 	for n := 1; ; n++ {
 		r, _ := bareRuntime(t)
 		h := builtInFromBefore(t, r, names...)
-		h.Give(giteaAdminUser, "all")
+		h.Give(gitea.AdminUser, "all")
 		ctx, stop := context.WithCancel(t.Context())
 		h.Lose(func(at int) bool {
 			if at == n {
@@ -176,7 +178,7 @@ func TestTheMoveGoesOnAfterEachStop(t *testing.T) {
 			}
 			return at == n
 		})
-		err := settleGitea(ctx, r.stateDir)
+		err := builtIn(r.stateDir).Settle(ctx, false)
 		stop()
 		if err == nil {
 			if stops = n - 1; stops != len(h.Changes()) {
@@ -186,8 +188,8 @@ func TestTheMoveGoesOnAfterEachStop(t *testing.T) {
 		}
 		at := h.Changes()[n-1]
 		h.Lose(nil)
-		made := slices.DeleteFunc(must1(readGiteaProjects(r.stateDir))(t), func(p giteaProject) bool { return p.Token == "" })
-		if len(made) < len(names) && h.May(giteaAdminUser, formerPassword, its("shop")) == "" {
+		made := slices.DeleteFunc(must1(builtIn(r.stateDir).Projects())(t), func(p gitea.Project) bool { return p.Token == "" })
+		if len(made) < len(names) && h.May(gitea.AdminUser, formerPassword, its("shop")) == "" {
 			t.Errorf("stopped after %s: a project has no login, and the former one is over", at)
 		}
 		for _, name := range names {
@@ -202,7 +204,7 @@ func TestTheMoveGoesOnAfterEachStop(t *testing.T) {
 				t.Errorf("stopped after %s: Agenity cannot write in %s, as %s", at, name, user)
 			}
 		}
-		if err := settleGitea(t.Context(), r.stateDir); err != nil {
+		if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 			t.Errorf("stopped after %s, the next start says: %v", at, err)
 			continue
 		}
@@ -223,7 +225,7 @@ func TestNoAgentWaitsForTheMove(t *testing.T) {
 	h := builtInFromBefore(t, r, names...)
 	withGrace(t, 200*time.Millisecond)
 	done := make(chan error)
-	go func() { done <- settleGitea(t.Context(), r.stateDir) }()
+	go func() { done <- builtIn(r.stateDir).Settle(t.Context(), false) }()
 	for asked := 0; ; asked++ {
 		select {
 		case err := <-done:
@@ -246,7 +248,7 @@ func TestALoginEndsWithItsProject(t *testing.T) {
 	h := builtInFromBefore(t, r, "shop", "blog")
 	settle := func() {
 		t.Helper()
-		if err := settleGitea(t.Context(), r.stateDir); err != nil {
+		if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,7 +269,7 @@ func TestALoginEndsWithItsProject(t *testing.T) {
 	// It is gone, and another one gets its name before Agenity has started again.
 	h.Rename(its("store"), "")
 	h.Make(its("store"), true)
-	now := must1(makeGiteaLogin(t.Context(), r.stateDir, its("store")))(t)
+	now := must1(builtIn(r.stateDir).MakeLogin(t.Context(), its("store")))(t)
 	if now.User == user || now.Token == token || h.May(now.User, now.Token, its("store")) != "write" {
 		t.Errorf("the new project has the login of %s", now.User)
 	}
@@ -286,19 +288,19 @@ func TestALoginEndsWithItsProject(t *testing.T) {
 	settled(t, r, h, "store", "blog")
 
 	// The list is lost: nobody knows the tokens, so the accounts are made anew.
-	if err := os.Remove(giteaProjectsPath(r.stateDir)); err != nil {
+	if err := os.Remove(builtIn(r.stateDir).ProjectsPath()); err != nil {
 		t.Fatal(err)
 	}
 	settle()
 	settled(t, r, h, "store", "blog")
 
-	_, _, err := giteaLoginAt(r.stateDir, h.URL+"/"+its("nowhere")+".git")
+	_, _, err := builtInLoginAt(r.stateDir, h.URL+"/"+its("nowhere")+".git")
 	if no := refusalOf(err); no == nil || !strings.Contains(no.Words, "has no project "+its("nowhere")+" any more") {
 		t.Errorf("of a project that is not there it says %v", err)
 	}
 	h.Lose(func(int) bool { return true })
 	h.Make(its("late"), true)
-	_, _, err = giteaLoginAt(r.stateDir, h.URL+"/"+its("late")+".git")
+	_, _, err = builtInLoginAt(r.stateDir, h.URL+"/"+its("late")+".git")
 	if no := refusalOf(err); no == nil || no.Words != "The built-in Git server gives no login for "+its("late")+" now. "+trouble.Later {
 		t.Errorf("when the server breaks off it says %v", err)
 	}
@@ -311,27 +313,27 @@ func TestTheFormerLoginEndsAlsoWhenOneHasNone(t *testing.T) {
 	r, _ := bareRuntime(t)
 	h := builtInFromBefore(t, r, "shop", "blog")
 	h.Refuse(func(method, path string) bool { return strings.Contains(path, "/repos/"+its("shop")+"/collaborators/") })
-	err := settleGitea(t.Context(), r.stateDir)
+	err := builtIn(r.stateDir).Settle(t.Context(), false)
 	if err == nil || !strings.Contains(err.Error(), its("shop")+" has no login of its own yet") || strings.Contains(err.Error(), its("blog")) || strings.Contains(err.Error(), "leakme") {
 		t.Errorf("it says %v", err)
 	}
-	if h.May(giteaAdminUser, formerPassword, its("blog")) != "" || theAdmin(t, r).AdminPass == formerPassword {
+	if h.May(gitea.AdminUser, formerPassword, its("blog")) != "" || theAdmin(t, r).AdminPass == formerPassword {
 		t.Error("the former login goes on")
 	}
 	if user, token := itsLogin(t, r, h, "blog"); h.May(user, token, its("blog")) != "write" {
 		t.Error("the other project has none")
 	}
-	_, _, err = giteaLoginAt(r.stateDir, h.URL+"/"+its("shop")+".git")
+	_, _, err = builtInLoginAt(r.stateDir, h.URL+"/"+its("shop")+".git")
 	if no := refusalOf(err); no == nil || !strings.HasPrefix(no.Words, "The built-in Git server gives no login for "+its("shop")+" now. ") {
 		t.Errorf("who works in the one without a login hears %v", err)
 	}
 
 	now := theAdmin(t, r).AdminPass
-	if err := settleGiteaProjects(t.Context(), r.stateDir); !errors.As(err, new(withoutLogin)) || theAdmin(t, r).AdminPass != now {
+	if err := builtIn(r.stateDir).Settle(t.Context(), true); !errors.As(err, new(gitserver.Lacks)) || theAdmin(t, r).AdminPass != now {
 		t.Errorf("tried again it says %v", err)
 	}
 	h.Refuse(nil)
-	if err := settleGiteaProjects(t.Context(), r.stateDir); err != nil {
+	if err := builtIn(r.stateDir).Settle(t.Context(), true); err != nil {
 		t.Errorf("when the server takes it, it says %v", err)
 	}
 	settled(t, r, h, "shop", "blog")
@@ -346,7 +348,7 @@ func TestAgentsWorkWithoutTheLoginOfAgenity(t *testing.T) {
 	if user, token := itsLogin(t, r, h, "shop"); h.May(user, token, its("shop")) != "write" {
 		t.Error("the agents have none")
 	}
-	if err := settleGitea(t.Context(), r.stateDir); !errors.As(err, new(withoutLogin)) || !strings.Contains(err.Error(), its("shop")) || strings.Contains(err.Error(), its("blog")) {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); !errors.As(err, new(gitserver.Lacks)) || !strings.Contains(err.Error(), its("shop")) || strings.Contains(err.Error(), its("blog")) {
 		t.Errorf("it says %v", err)
 	}
 	accounts, err := GitAccountsToWrite(r.stateDir, h.URL+"/"+its("shop"))
@@ -363,20 +365,20 @@ func TestAgentsWorkWithoutTheLoginOfAgenity(t *testing.T) {
 func TestTheFormerLoginEndsAlsoWhenAnAccountStays(t *testing.T) {
 	r, _ := bareRuntime(t)
 	h := builtInFromBefore(t, r, "shop", "blog")
-	if err := settleGitea(t.Context(), r.stateDir); err != nil {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	h.Rename(its("blog"), "")
-	h.Join(giteatest.Account{Name: "agenity-lost", Email: "agenity-lost" + giteaMail, Password: "x", Set: map[string]any{}})
+	h.Join(giteatest.Account{Name: "agenity-lost", Email: "agenity-lost" + gitea.Mail, Password: "x", Set: map[string]any{}})
 	h.Refuse(func(method, path string) bool {
 		return method == http.MethodDelete && strings.HasPrefix(path, "/admin/users/")
 	})
 	was := theAdmin(t, r).AdminPass
-	err := settleGitea(t.Context(), r.stateDir)
+	err := builtIn(r.stateDir).Settle(t.Context(), false)
 	if err == nil || !strings.Contains(err.Error(), "the account agenity-blog: ") || !strings.Contains(err.Error(), "the account agenity-itself-blog: ") || !strings.Contains(err.Error(), "the account agenity-lost: ") {
 		t.Errorf("it says %v", err)
 	}
-	if h.May(giteaAdminUser, was, its("shop")) != "" || theAdmin(t, r).AdminPass == was {
+	if h.May(gitea.AdminUser, was, its("shop")) != "" || theAdmin(t, r).AdminPass == was {
 		t.Error("the login from before goes on")
 	}
 
@@ -384,14 +386,14 @@ func TestTheFormerLoginEndsAlsoWhenAnAccountStays(t *testing.T) {
 		h.Join(giteatest.Account{Name: name, Email: name + "@example.org", Password: "x", Admin: true, Set: map[string]any{}})
 	}
 	h.Refuse(func(method, path string) bool { return method == http.MethodPatch && path == "/admin/users/ann" })
-	if err := settleGitea(t.Context(), r.stateDir); err == nil || !strings.Contains(err.Error(), "the account ann still administers") {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err == nil || !strings.Contains(err.Error(), "the account ann still administers") {
 		t.Errorf("it says %v", err)
 	}
 	if h.Accounts()["eve"].Admin {
 		t.Error("because of ann, eve administers the server too")
 	}
 	h.Refuse(nil)
-	if err := settleGitea(t.Context(), r.stateDir); err != nil || h.Accounts()["ann"].Admin {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil || h.Accounts()["ann"].Admin {
 		t.Errorf("when the server takes it, it says %v", err)
 	}
 	settled(t, r, h, "shop")
@@ -410,7 +412,7 @@ func TestOnlyAgenityAdministersAProject(t *testing.T) {
 	h.Let("bob", its("shop"), "read")
 	h.Let("eve", its("blog"), "admin")
 	h.Make("eve/notes", false)
-	if err := settleGitea(t.Context(), r.stateDir); err != nil {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, one := range [][3]string{
@@ -424,7 +426,7 @@ func TestOnlyAgenityAdministersAProject(t *testing.T) {
 	}
 	h.Let("agenity-blog", its("shop"), "write")
 	h.Let("agenity-itself-blog", its("shop"), "admin")
-	if err := settleGitea(t.Context(), r.stateDir); err != nil {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, login := range []func(*testing.T, *Runtime, *giteatest.Host, string) (string, string){itsLogin, itselfLogin} {
@@ -474,7 +476,7 @@ func TestAnOpenPageEndsWithTheFormerLogin(t *testing.T) {
 		was := anew()
 		settle := func() {
 			t.Helper()
-			if err := settleGitea(t.Context(), r.stateDir); err != nil {
+			if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -494,34 +496,34 @@ func TestAnOpenPageEndsWithTheFormerLogin(t *testing.T) {
 	t.Run("nobody opened one", func(t *testing.T) {
 		r := withStandInGitea(t)
 		withGrace(t, 0)
-		must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-		if err := settleGitea(t.Context(), r.stateDir); err != nil || starts(giteaDir(r.stateDir)) != 1 {
-			t.Errorf("the server started %d times: %v", starts(giteaDir(r.stateDir)), err)
+		stands(t, r, "shop")
+		if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil || starts(builtIn(r.stateDir).Dir()) != 1 {
+			t.Errorf("the server started %d times: %v", starts(builtIn(r.stateDir).Dir()), err)
 		}
 	})
 	t.Run("the program", func(t *testing.T) {
 		r := withStandInGitea(t)
-		info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-		check(t, r, info.CloneURLBase, giteaOwner, standInToken, func() int { return starts(giteaDir(r.stateDir)) })
+		info := stands(t, r, "shop")
+		check(t, r, info.CloneURLBase, gitea.Owner, standInToken, func() int { return starts(builtIn(r.stateDir).Dir()) })
 	})
 	t.Run("a program that was left", func(t *testing.T) {
 		r := withStandInGitea(t)
-		dir := giteaDir(r.stateDir)
-		info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+		dir := builtIn(r.stateDir).Dir()
+		info := stands(t, r, "shop")
 		r.endBuiltInGit()
-		left := giteaCommand(giteaProgram(), dir, "web")
+		left := gitea.Command(gitea.Program(), dir, "web")
 		if err := left.Start(); err != nil {
 			t.Fatal(err)
 		}
 		ended := make(chan error, 1)
 		go func() { ended <- left.Wait() }()
 		defer left.Process.Kill()
-		for end := time.Now().Add(20 * time.Second); !info.answers(); time.Sleep(20 * time.Millisecond) {
+		for end := time.Now().Add(20 * time.Second); !info.Answers(); time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(end) {
 				t.Fatal("it does not start")
 			}
 		}
-		check(t, r, info.CloneURLBase, giteaOwner, standInToken, func() int { return starts(dir) })
+		check(t, r, info.CloneURLBase, gitea.Owner, standInToken, func() int { return starts(dir) })
 		select {
 		case <-ended:
 		case <-time.After(5 * time.Second):
@@ -530,8 +532,8 @@ func TestAnOpenPageEndsWithTheFormerLogin(t *testing.T) {
 	})
 	t.Run("the container", func(t *testing.T) {
 		r, podman, _ := withOldGitea(t)
-		info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-		check(t, r, info.CloneURLBase, giteaAdminUser, "markerStored", func() int {
+		info := stands(t, r, "shop")
+		check(t, r, info.CloneURLBase, gitea.AdminUser, "markerStored", func() int {
 			return strings.Count(content(filepath.Join(podman, "calls")), " restart ")
 		})
 	})
@@ -548,10 +550,10 @@ func TestTheFormerLoginGoesOnWhenTheServerDoesNotAnswer(t *testing.T) {
 			r, _ := bareRuntime(t)
 			h := builtInFromBefore(t, r, "shop", "blog")
 			h.Refuse(refused)
-			if err := settleGitea(t.Context(), r.stateDir); err == nil {
+			if err := builtIn(r.stateDir).Settle(t.Context(), false); err == nil {
 				t.Error("it says that all is well")
 			}
-			if h.May(giteaAdminUser, formerPassword, its("shop")) != "admin" || theAdmin(t, r).AdminPass != formerPassword {
+			if h.May(gitea.AdminUser, formerPassword, its("shop")) != "admin" || theAdmin(t, r).AdminPass != formerPassword {
 				t.Error("the former login is over")
 			}
 		})
@@ -565,7 +567,7 @@ func TestTheNamesOfTheAccounts(t *testing.T) {
 	r, _ := bareRuntime(t)
 	h := builtInFromBefore(t, r, awkward...)
 	h.Join(giteatest.Account{Name: "Agenity-Taken", Password: "x", Set: map[string]any{}})
-	if err := settleGitea(t.Context(), r.stateDir); err != nil {
+	if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{"agenity-taken": true}
@@ -607,7 +609,7 @@ func TestTheWayBackToTheVersionBefore(t *testing.T) {
 		}
 	}
 	asks()
-	if err := settleGitea(t.Context(), state); err != nil {
+	if err := builtIn(state).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -616,7 +618,7 @@ func TestTheWayBackToTheVersionBefore(t *testing.T) {
 		AdminUser    string `json:"admin_user"`
 		AdminPass    string `json:"admin_pass"`
 	}
-	if err := json.Unmarshal([]byte(got(t, filepath.Join(giteaDir(state), "credentials.json"))), &old); err != nil {
+	if err := json.Unmarshal([]byte(got(t, filepath.Join(builtIn(state).Dir(), "credentials.json"))), &old); err != nil {
 		t.Fatal(err)
 	}
 	if old.CloneURLBase != h.URL || h.May(old.AdminUser, old.AdminPass, its("shop")) != "admin" {
@@ -624,7 +626,7 @@ func TestTheWayBackToTheVersionBefore(t *testing.T) {
 	}
 	put(t, config, got(t, config)+before[strings.Index(before, "[credential"):]) // as it writes it again
 	asks()
-	if err := settleGitea(t.Context(), state); err != nil {
+	if err := builtIn(state).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if h.May(old.AdminUser, old.AdminPass, its("shop")) != "" {
@@ -790,8 +792,8 @@ func TestAnAddressAtTheBuiltInServerIsNotYetARepository(t *testing.T) {
 	r.useProject(clone, shop+".git")
 	has(ada, shop)
 	for _, address := range []string{
-		blog, blog + ".git", h.URL + "//" + its("blog"), h.URL + "/" + giteaAdminUser + "/shop/../blog", h.URL + "/" + giteaAdminUser + "/%62log",
-		h.URL + "/" + giteaAdminUser + "/blog/x", h.URL + "/?/" + its("blog"), h.URL + "/", h.URL,
+		blog, blog + ".git", h.URL + "//" + its("blog"), h.URL + "/" + gitea.AdminUser + "/shop/../blog", h.URL + "/" + gitea.AdminUser + "/%62log",
+		h.URL + "/" + gitea.AdminUser + "/blog/x", h.URL + "/?/" + its("blog"), h.URL + "/", h.URL,
 	} {
 		names(ada, clone, address)
 		if got := r.TicketRepo(Standing{id: ada.ID}); got != shop {
@@ -844,9 +846,9 @@ func TestNoLoginLiesWithAnAgent(t *testing.T) {
 	os.Stderr = said
 	defer func() { os.Stderr = was }()
 	address := h.URL + "/" + its("shop") + ".git"
-	dir := oldClone(t, state, "embedded-shop", "[remote \"origin\"]\n\turl = "+strings.Replace(address, "://", "://"+giteaAdminUser+":"+formerPassword+"@", 1)+"\n")
+	dir := oldClone(t, state, "embedded-shop", "[remote \"origin\"]\n\turl = "+strings.Replace(address, "://", "://"+gitea.AdminUser+":"+formerPassword+"@", 1)+"\n")
 	r.prepareWorkspace(dir)
-	if err := settleGitea(t.Context(), state); err != nil {
+	if err := builtIn(state).Settle(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	env := r.prepareWorkspace(dir)
@@ -884,9 +886,9 @@ func TestNoLoginLiesWithAnAgent(t *testing.T) {
 func TestTheSettingsOfAnEarlierVersion(t *testing.T) {
 	r := withStandInGitea(t)
 	dir := filepath.Join(r.stateDir, "built-in-git")
-	whole := fmt.Sprintf(giteaSettings, dir, 23999)
+	whole := fmt.Sprintf(gitea.Settings, dir, 23999)
 	before := whole + "\n[oauth2]\nJWT_SECRET = made-up\n"
-	for _, setting := range []string{noFreeForks + "\n", "[session]\n" + noKeptPages + "\n\n"} {
+	for _, setting := range []string{gitea.NoFreeForks + "\n", "[session]\n" + gitea.NoKeptPages + "\n\n"} {
 		if n := strings.Count(whole, setting); n != 1 {
 			t.Fatalf("a new file has %q %d times", setting, n)
 		}
@@ -900,12 +902,12 @@ func TestTheSettingsOfAnEarlierVersion(t *testing.T) {
 	} {
 		put(t, filepath.Join(dir, "app.ini"), ini)
 		for range 2 {
-			if address, err := giteaAddress(dir); err != nil || address != "http://127.0.0.1:23999" {
+			if address, err := gitea.Address(dir); err != nil || address != "http://127.0.0.1:23999" {
 				t.Fatalf("%s: %s, %v", what, address, err)
 			}
 		}
 		now := got(t, filepath.Join(dir, "app.ini"))
-		for part, setting := range map[string]string{"repository": noFreeForks, "session": noKeptPages} {
+		for part, setting := range map[string]string{"repository": gitea.NoFreeForks, "session": gitea.NoKeptPages} {
 			_, its, _ := strings.Cut(now, "["+part+"]\n")
 			its, _, _ = strings.Cut(its, "\n[")
 			if strings.Count(now, setting) != 1 || !strings.Contains(its, setting) {
@@ -926,8 +928,8 @@ func TestTheMoveEndsWithAgenity(t *testing.T) {
 	r := withStandInGitea(t)
 	withGrace(t, time.Minute)
 	dir := filepath.Join(r.stateDir, "built-in-git")
-	put(t, filepath.Join(dir, "app.ini"), fmt.Sprintf(giteaSettings, dir, portForLater()))
-	must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
+	put(t, filepath.Join(dir, "app.ini"), fmt.Sprintf(gitea.Settings, dir, portForLater()))
+	stands(t, r, "")
 	r.StartBuiltInGit(false)
 	r.StartBuiltInGit(false) // one at a time
 	began := time.Now()
@@ -937,7 +939,7 @@ func TestTheMoveEndsWithAgenity(t *testing.T) {
 	}
 	info := theAdmin(t, r)
 	time.Sleep(300 * time.Millisecond)
-	if info.answers() {
+	if info.Answers() {
 		t.Error("the server came up again after the end")
 	}
 	if resp, err := http.Get(info.CloneURLBase); err == nil {

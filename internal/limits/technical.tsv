@@ -29,6 +29,17 @@ connectors/blink	Files	[]pinned.File{ {Name: tableFile, Size: 64000088, Sum: "72
 connectors/blink	Size	256	how many numbers a text has
 connectors/blink	wordMost	100	letters
 connectors/gitea	sideBySide	4	side by side
+connectors/gitea/server	FirstPause	5 s	how long somebody waits before it is started again the first time
+connectors/gitea/server	FirstPort	23480	below those that the system gives to outgoing calls
+connectors/gitea/server	Grace	30 s	how long the administrator's former login goes on
+connectors/gitea/server	Port	3000	the port of the Git server inside its container
+connectors/gitea/server	Server.setAside.n	2	n
+connectors/gitea/server	Starts	2 min	how long the Git server has to start
+connectors/gitea/server	atOnce	50	entries at once
+connectors/gitea/server	ends	10 s	how long the Git server of this installation has to end
+connectors/gitea/server	longest	40	letters in the name of an account
+connectors/gitea/server	oneLogin	40 s	git waits a little longer for an answer
+connectors/gitea/server	ports	100	how many ports are tried for the Git server
 connectors/github	listBehind	30 s	list behind
 connectors/github	mostWritten	20	the newest that are read one by one
 connectors/github/app	aPage	100	entries at once
@@ -792,6 +803,7 @@ internal/runtime	askEvery	5 min	ask every
 internal/runtime	askTime	10 s	ask time
 internal/runtime	askVersionAgain	10 min	askVersionAgain
 internal/runtime	betweenAgents	500 ms	from the end of an agent to the start of the one that takes its place
+internal/runtime	builtInOneLook	10 s	how long one look whether the Git server is there may take
 internal/runtime	callsToolsSince	[3]int{2, 1, 118}	calls tools since
 internal/runtime	claudeCommandTime	45 s	how long an answer of `claude auth status` may take
 internal/runtime	desired.limitsOfBefore.firstUSD	2	that version gave them to each lead, whatever a person has set here since
@@ -808,19 +820,10 @@ internal/runtime	fetchLimit	10 min	how long a fetch may take in all
 internal/runtime	fetchTime	20 min	for the image, over a slow line
 internal/runtime	fewSteps	3	few steps
 internal/runtime	freshClone	10 s	how long nobody asks again whether a clone is old
+internal/runtime	gitLongPause	5 min	the longest time before the next start
+internal/runtime	gitPause	5 s	before the next start after one that failed, and twice as long each time
 internal/runtime	gitReply	30 s	how long a git server may take to say whether it has a repository
 internal/runtime	gitStall	2 min	how long git may work without any sign of progress
-internal/runtime	giteaEnds	10 s	how long the Git server of this installation has to end
-internal/runtime	giteaFirstPause	5 s	how long somebody waits before it is started again the first time
-internal/runtime	giteaFirstPort	23480	below those that the system gives to outgoing calls
-internal/runtime	giteaGrace	30 s	how long the administrator's former login goes on
-internal/runtime	giteaInternalPort	3000	the port of the Git server inside its container
-internal/runtime	giteaLongest	40	letters in the name of an account
-internal/runtime	giteaOneLogin	40 s	git waits a little longer for an answer
-internal/runtime	giteaOneLook	10 s	how long one look whether the Git server is there may take
-internal/runtime	giteaPage	50	entries at once
-internal/runtime	giteaPorts	100	how many ports are tried for the Git server
-internal/runtime	giteaStarts	2 min	how long the Git server has to start
 internal/runtime	giveTime	1 min	give time
 internal/runtime	hereFor	45 s	how long one such word holds
 internal/runtime	idleFor	30 min	how long an agent may print nothing and still count as one that works
@@ -912,7 +915,6 @@ internal/runtime	saveTime	3 min	save time
 internal/runtime	saveWorth	0.25	how much has to come together before it is stored at once
 internal/runtime	saysItRuns	30 s	says it runs
 internal/runtime	serverWaits	[]time.Duration{5 * time.Second, 20 * time.Second, time.Minute}	how long a server that nobody reaches has until it is asked again
-internal/runtime	setAside.n	2	n
 internal/runtime	shortCalls	12	calls of its model
 internal/runtime	shortTalk	2	turns without a ticket, and
 internal/runtime	soonFrom	75	per cent

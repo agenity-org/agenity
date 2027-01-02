@@ -208,20 +208,20 @@ func (s *Server) resolveProviderToken(ctx context.Context, tokenID string) (disc
 	if s.rt == nil {
 		return "", "", errors.New("runtime not initialised")
 	}
-	if tokenID == string(runtime.GitProviderEmbedded) && reachesEmbeddedGiteaFn(s.rt) {
-		address, login := s.rt.EmbeddedGitea()
+	if tokenID == string(runtime.GitProviderEmbedded) && reachesBuiltInGitFn(s.rt) {
+		address, login := s.rt.BuiltInGitAccount()
 		if address != "" {
 			// At its first start its account is there some seconds before it answers.
-			if _, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), ""); err != nil {
+			if _, err := ensureBuiltInGitFn(s.rt.StateDir(), ""); err != nil {
 				return "", "", &runtime.GitRefusal{Words: err.Error()}
 			}
-			host, err := discovery.For(runtime.BuiltInKind, address)
+			host, err := discovery.For(runtime.BuiltInKind(s.rt.StateDir()), address)
 			if err != nil {
 				return "", "", err
 			}
 			s.discovery.RegisterFor(tokenID, host)
 		}
-		return runtime.BuiltInKind, login, nil
+		return runtime.BuiltInKind(s.rt.StateDir()), login, nil
 	}
 	provs, err := s.rt.GitAccountsOf(s.who(ctx))
 	if err != nil {
@@ -231,7 +231,7 @@ func (s *Server) resolveProviderToken(ctx context.Context, tokenID string) (disc
 		if p.ID != tokenID {
 			continue
 		}
-		k := mapGitProviderKind(p.Kind)
+		k := mapGitProviderKind(s.rt.StateDir(), p.Kind)
 		if k == "" {
 			return "", "", fmt.Errorf("provider kind %q has no discovery backend", p.Kind)
 		}
@@ -258,9 +258,9 @@ func (s *Server) resolveProviderToken(ctx context.Context, tokenID string) (disc
 
 // mapGitProviderKind translates the existing git-provider kind names
 // to discovery.Kind values.
-func mapGitProviderKind(k runtime.GitProviderKind) discovery.Kind {
+func mapGitProviderKind(stateDir string, k runtime.GitProviderKind) discovery.Kind {
 	if k == runtime.GitProviderEmbedded {
-		return runtime.BuiltInKind
+		return runtime.BuiltInKind(stateDir)
 	}
 	if _, there := forge.Of(k); there {
 		return k

@@ -41,6 +41,7 @@ import (
 //	                                          {"everywhere", "on"}, see connector_used.go
 //	PUT    /api/v1/connectors/jobs/{job}      who does a job that one tool at a time does: {"by", "project", "part"}, see connector_does.go
 //	GET    /api/v1/connectors/jobs/place      who starts the containers of agents on this computer, and who could
+//	GET    /api/v1/connectors/jobs/git-server who is the built-in Git server, and who could be
 //	POST   /api/v1/connectors/{id}/ask-again  a tool that was allowed in a project asks again: {"project", "server", "tool"}
 //	POST   /api/v1/connectors/{id}/tell-again what it did not take of what happened here is sent once more
 //	DELETE /api/v1/connectors/{id}            takes one away that a person has added, with its accounts
@@ -59,6 +60,7 @@ func (s *Server) connectorsRoutes(mux router) {
 	mux.HandleFunc("PUT /api/v1/connectors/{id}", s.connectorChange)
 	mux.HandleFunc("PUT /api/v1/connectors/jobs/{job}", s.connectorDoes)
 	mux.HandleFunc("GET /api/v1/connectors/jobs/place", s.connectorStartsHere)
+	mux.HandleFunc("GET /api/v1/connectors/jobs/git-server", s.connectorGitServer)
 	mux.HandleFunc("DELETE /api/v1/connectors/{id}", s.connectorRemove)
 	mux.HandleFunc("POST /api/v1/connectors/{id}/ask-again", s.connectorAsks)
 	mux.HandleFunc("POST /api/v1/connectors/{id}/tell-again", s.connectorTellsAgain)
@@ -193,7 +195,9 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 	}
 	kinds := []string{}
 	for _, k := range connectors.Kinds {
-		kinds = append(kinds, k.ID)
+		if connectors.CanBring(k.ID) {
+			kinds = append(kinds, k.ID)
+		}
 	}
 	besides := withoutConnector(items)
 	if s.Company != nil {

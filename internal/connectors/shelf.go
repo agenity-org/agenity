@@ -574,7 +574,7 @@ func (c *Connector) ofPerson() error {
 			return errors.New("leaves is for the connectors that an installation brings: what agents make in such a folder is not handed over")
 		}
 		if g.Form == FormImage {
-			return fmt.Errorf("the form %s is for the tools that are part of Agenity. One of your own has the form %s", FormImage, Forms(g.Kind)[0])
+			return fmt.Errorf("the form %s is for the tools that are part of Agenity.%s", FormImage, howToBring(g.Kind))
 		}
 		if g.Models != nil && g.Models.Env != "" {
 			return errors.New("env is for the connectors that an installation brings: it names one of its variables. Agents reach the models of this one through Agenity, and need no key")

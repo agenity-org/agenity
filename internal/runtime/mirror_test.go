@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
 	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
 
@@ -115,7 +116,7 @@ func aBuiltInServer(t *testing.T) (project, bare string, asked func() []string) 
 	withGrace(t, 0)
 	address, bare := aGitServer(t, "", "")
 	git := httputil.NewSingleHostReverseProxy(must1(url.Parse(GitServer(address)))(t))
-	h := giteatest.Open("", giteaAdminUser, "made-up")
+	h := giteatest.Open("", gitea.AdminUser, "made-up")
 	h.Make("ada/demo", true)
 	var mu sync.Mutex
 	used := map[string]bool{}
@@ -149,7 +150,7 @@ func aBuiltInServer(t *testing.T) (project, bare string, asked func() []string) 
 func TestACloneForOneAgentHasTheLoginOfItsProject(t *testing.T) {
 	r, state := bareRuntime(t)
 	project, _, asked := aBuiltInServer(t)
-	put(t, filepath.Join(giteaDir(state), "credentials.json"), fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":"made-up"}`, GitServer(project), giteaAdminUser))
+	put(t, filepath.Join(builtIn(state).Dir(), "credentials.json"), fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":"made-up"}`, GitServer(project), gitea.AdminUser))
 	account := r.farAccount(SpawnSpec{RepoURL: project})
 	dir := r.ownClone(project, "ada")
 	if dir == WorkspaceDir(state, project+"-ada") {
@@ -194,7 +195,7 @@ func TestTheDaemonReadsTheBuiltInGitAsTheProject(t *testing.T) {
 	if _, _, err := r.Mirror(t.Context(), project); err == nil {
 		t.Fatal("this project is not private")
 	}
-	put(t, filepath.Join(giteaDir(state), "credentials.json"), fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":"made-up"}`, GitServer(project), giteaAdminUser))
+	put(t, filepath.Join(builtIn(state).Dir(), "credentials.json"), fmt.Sprintf(`{"clone_url_base":%q,"admin_user":%q,"admin_pass":"made-up"}`, GitServer(project), gitea.AdminUser))
 	head, err := exec.Command("git", "-C", bare, "rev-parse", "main").Output()
 	if err != nil {
 		t.Fatal(err)

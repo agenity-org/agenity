@@ -120,7 +120,8 @@
   let wide = $state(''); // the source that says all of it
 </script>
 
-{#snippet again()}<Button busy={trying} onclick={async () => { trying = true; try { await tries(); } finally { trying = false; } }}>{trying ? w.parts.trying : w.parts.tryAgain}</Button>{#if trouble}<p class="silent" role="alert">{trouble}</p>{/if}{/snippet}
+{#snippet tryAgain()}<Button busy={trying} onclick={async () => { trying = true; try { await tries(); } finally { trying = false; } }}>{trying ? w.parts.trying : w.parts.tryAgain}</Button>{/snippet}
+{#snippet again()}{@render tryAgain()}{#if trouble}<p class="silent" role="alert">{trouble}</p>{/if}{/snippet}
 {#snippet comesNear()}<Button onclick={() => (near = true)}>{t.near}</Button>{/snippet}
 
 {#snippet hits(groups, label)}
@@ -144,7 +145,7 @@
   </ol>
 {/snippet}
 
-<div class="library" data-testid="library" tabindex="-1" bind:this={root}>
+<div class="library" class:lists={part === 'sources'} data-testid="library" tabindex="-1" bind:this={root}>
   {#if has && !has.repo && !has.starts}
     <Empty title={t.noRepository}>{t.noRepositoryWhy}</Empty>
   {:else if !has && trouble}
@@ -203,7 +204,8 @@
     {/if}
     {#if part === 'sources' && something}
       <section data-testid="library-sources">
-        <h2>{t.sources}</h2>
+        <header><h2>{t.sources}</h2>{#if fails}{@render tryAgain()}{/if}</header>
+        {#if fails && trouble}<p class="silent" role="alert">{trouble}</p>{/if}
         <Rows label={t.sources}>
           {#each has.sources as s (s.source)}
             {@const no = unreadOf(s.count)}{@const left = no.reduce((n, kind) => n + s.count[kind], 0)}{@const shows = wide === s.source}{@const opens = left > 0 || !!s.said || size.tight}
@@ -212,10 +214,9 @@
               {#if shows && left}<p class="silent">{t.unread(no.map((kind) => [kind, s.count[kind], say(s.count[kind])]))}</p>{/if}
             </Row>
           {/each}
+          {#if has.scans?.waiting}<Scans scans={has.scans} onfetch={() => takes('scans')} />{/if}
         </Rows>
-        {#if fails}{@render again()}{/if}
       </section>
-      {#if has.scans?.waiting}<section><h2>{t.scans.title}</h2><Scans scans={has.scans} onfetch={() => takes('scans')} /></section>{/if}
     {/if}
     {#if part === 'sources' && has && !has.starts}<Elsewhere {team} onnews={read} />{/if}
     {#if part === 'sources' && something && !has.starts}<Stores {team} />{/if}
@@ -226,9 +227,11 @@
 
 <style>
   .library { width: 100%; max-width: 45rem; color: var(--ink); }
+  .lists { max-width: none; }
   .library:focus { outline: 0; } /* it only holds the place of the keyboard */
   section { margin-top: var(--s5); }
   section:first-child { margin-top: 0; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
   .answer h2 { overflow-wrap: anywhere; }
   .answer h3 { margin-top: var(--s4); }
   .answer > :global(* + *) { margin-top: var(--s3); }

@@ -25,10 +25,8 @@ func TestBuiltInGitWithTheRealProgram(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	r := &Runtime{stateDir: t.TempDir(), containerRuntime: &BareExecRuntime{}}
 	t.Cleanup(r.endBuiltInGit)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	giteaMu.Lock()
-	status, _ := os.ReadFile("/proc/" + strconv.Itoa(giteaRun.cmd.Process.Pid) + "/status")
-	giteaMu.Unlock()
+	info := stands(t, r, "shop")
+	status, _ := os.ReadFile("/proc/" + strconv.Itoa(builtIn(r.stateDir).Process()) + "/status")
 	for _, line := range strings.Split(string(status), "\n") {
 		if strings.HasPrefix(line, "VmRSS") {
 			t.Log(line)
@@ -84,10 +82,10 @@ func TestBuiltInGitWithTheRealProgram(t *testing.T) {
 	}
 
 	r.endBuiltInGit()
-	if info.answers() {
+	if info.Answers() {
 		t.Fatal("it runs on after Agenity has ended")
 	}
-	again := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	again := stands(t, r, "shop")
 	if again.CloneURLBase != info.CloneURLBase || again.AdminPass != info.AdminPass {
 		t.Error("it has another address or account after a restart")
 	}

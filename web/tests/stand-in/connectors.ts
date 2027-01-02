@@ -35,6 +35,7 @@ export const connectors = () => ({
   says: {} as Record<string, any>, // what the line of a job says besides
   does: {} as Record<string, Record<string, string>>, // who does a job that one tool at a time does, by job and project, beside what the file says
   starts: { by: 'podman', chosen: '', can: [{ id: 'podman', name: 'podman' }, { id: 'docker', name: 'Docker', missing: 'this computer does not have Docker. Install it and start Agenity again, which finds it by itself' }], idle: ['kubernetes'] } as any, // what starts agents on this computer
+  gitServer: { by: 'gitea', chosen: '', can: [{ id: 'gitea', name: 'Gitea' }], idle: [] } as any, // the one that runs beside Agenity
   more: {} as Record<string, any[]>, // parts of a job that come with a connector of somebody, by job
   waits: '', // who finishes a step first
   told: [] as any[], // the bodies of the calls that change something
@@ -85,11 +86,12 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   if (id === 'trial') { const { c } = read(); return [{ found: tried(c, body.accounts), connector: c }]; }
   if (method === 'DELETE' && is.proposed.some((p) => p.sum === id)) { is.proposed = is.proposed.filter((p) => p.sum !== id); return [{ ok: true }]; }
   if (id === 'jobs') {
-    if (method === 'GET') return [is.starts];
+    const settled = ({ place: 'starts', 'git-server': 'gitServer' } as const)[what as 'place']; // when Agenity begins
+    if (method === 'GET') return [is[settled]];
     is.told.push({ job: what, ...body });
-    if (what === 'place') {
-      const { next: _, ...now } = is.starts, by = body.by || 'podman';
-      is.starts = { ...now, chosen: body.by, ...(by !== now.by && { next: now.can.some((c: any) => c.id === by && !c.missing && !c.off) ? by : '' }) };
+    if (settled) {
+      const { next: _, ...now } = is[settled], able = now.can.filter((c: any) => !c.missing && !c.off).map((c: any) => c.id), by = able.find((one: string) => !body.by || one === body.by) ?? '';
+      is[settled] = { ...now, chosen: body.by, ...(by !== now.by && { next: by }) };
       return [{ ok: true }];
     }
     const job = [what, body.part].filter(Boolean).join('/'), { [body.project]: _, ...others } = is.does[job] ?? {};

@@ -261,7 +261,10 @@ func TestAgenityItselfLeavesASubscription(t *testing.T) {
 func TestWhatTookThePlaceOfAgenityItselfGoes(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
-	loop(t, r)
+	// Without the loop that brings agents back: it could start the one below and write it down once more when the second daemon is here.
+	if err := r.LoadAgents(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	left := &desired{id: uuid.NewString(), created: time.Now(), state: stateQueued, spec: SpawnSpec{
 		Name: Itself, Team: Itself, AgentSlug: "claude-code", Role: RoleWorker, Cwd: filepath.Join(p.state, "workspaces", itselfFolder)}}
 	own := &desired{id: uuid.NewString(), created: time.Now(), state: stateStopped, stopped: true, spec: SpawnSpec{

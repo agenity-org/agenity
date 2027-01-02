@@ -1,6 +1,6 @@
 # 0087: A Git service is a connector
 
-- Status: accepted, 2 January 2027
+- Status: accepted, 2 January 2027. Point 7 is replaced by [0106](0106-the-git-server-that-comes-along-is-a-connector-too.md): the Git server that Agenity itself starts is a connector too
 - Patterns: ports and adapters with dependency inversion at the seam (the program asks an interface and never for a name); one registry that the services fill themselves; facts as data, behaviour as code; an
   anti-corruption layer towards an adapter that somebody else has written, with the Board as the trust boundary; capability by asking (what a service cannot do it says itself); one contract test for all;
   a generated list of imports; least privilege for an adapter. Nothing in the store changes, so there is no step of the database

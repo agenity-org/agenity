@@ -27,7 +27,7 @@ ns=agents
 agenity="agenity-chepherd"                   # as the chart calls it, and its Pod is number 0
 node=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 nodejs=docker.io/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
-gitea=$(sed -n 's/^[[:space:]]*giteaVersion *= "\(.*\)".*/\1/p' internal/runtime/embedded_gitea.go)
+gitea=$(sed -n 's/^[[:space:]]*Version *= "\(.*\)".*/\1/p' connectors/gitea/server/container.go)
 house=$name-worker                           # here are Agenity, the Git server and the model
 away=${name}-worker2                         # here the agents begin, and it is cut off at the end
 image=localhost/$name                        # /agenity:here and /agents:here

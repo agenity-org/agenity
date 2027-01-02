@@ -375,6 +375,13 @@ test('with a project chosen the page tells who is in it, and one of them opens a
   await inShop.getByRole('link', { name: /Grace/ }).click();
   await expect(page.getByTestId('given').getByLabel('Role')).toHaveCount(2);
   await expect(inShop).toBeVisible();
+  // What counts for everybody in it is behind the sign.
+  await page.getByRole('button', { name: 'Who can come in, and on what their work runs' }).click();
+  const tells = page.getByRole('dialog', { name: 'Who can come in, and on what their work runs' });
+  await expect(tells).toContainText('Everybody who uses this Agenity is in this project already. Make a new user first.');
+  await expect(tells).toContainText('Each piece of work runs on a subscription of whoever has ordered it.');
+  await page.keyboard.press('Escape');
+  await expect(inShop.getByRole('button', { name: 'Let somebody in' })).toHaveCount(0);
   await page.getByRole('link', { name: 'All users of this Agenity' }).click();
   await expect(rows(page)).toHaveCount(4);
 });

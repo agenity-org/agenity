@@ -237,6 +237,7 @@ var namesNone = map[string]string{
 
 	"GET /api/v1/connectors":                  "the services that there are, and the accounts as /api/v1/vault names them",
 	"GET /api/v1/connectors/{id}/picture":     "a picture of a service",
+	"GET /api/v1/connectors/jobs/git-server":  "which Git server runs beside Agenity",
 	"GET /api/v1/connectors/jobs/place":       "what starts containers on this computer",
 	"GET /api/v1/connectors/{id}/uses":        "what works with a service: names only of what who asks sees, see usesOf",
 	"POST /api/v1/connectors/{id}/account":    "an account of who asks; an address for everybody is asked for there",

@@ -669,7 +669,7 @@ func (a above) NewProject(ctx context.Context, wanted runtime.NewProject) (any, 
 func (a above) newProject(ctx context.Context, best runtime.Choice, wanted runtime.NewProject) (_ any, err error) {
 	s, name, goal, repository := a.s, wanted.Name, wanted.Goal, wanted.Repository
 	by, _, _ := s.rt.PassesOn()
-	account := s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt), by.Person)
+	account := s.rt.DefaultGitAccount(reachesBuiltInGitFn(s.rt), by.Person)
 	if wanted.Git != "" {
 		if account, err = s.accountAt(by.Person, wanted.Git, account); err != nil {
 			return nil, err
@@ -793,7 +793,7 @@ func (s *Server) accountAt(person, named, usual string) (id string, err error) {
 	if u, err := url.Parse(named); err == nil && u.Host != "" {
 		host = u.Host
 	}
-	if strings.EqualFold(host, runtime.Itself) && reachesEmbeddedGiteaFn(s.rt) {
+	if strings.EqualFold(host, runtime.Itself) && reachesBuiltInGitFn(s.rt) {
 		return string(runtime.GitProviderEmbedded), nil
 	}
 	for _, p := range accounts {

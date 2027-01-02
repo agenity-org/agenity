@@ -86,6 +86,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | PostgreSQL store | `internal/persistence/postgres/` | Built, not used. The daemon always opens SQLite |
 | Agents on other computers: the line by which they call home, their start, their git | `internal/line/`, `cmd/elsewhere_linux.go` (in the container), `internal/runtime/elsewhere.go`, `internal/runtime/git_elsewhere.go` | Built ([ADR 0007](adr/0007-agents-call-home.md)) |
 | The places where they run | `internal/places/` (the questions to an engine of this computer and to a cluster), `connectors/podman/`, `connectors/docker/`, `connectors/kubernetes/` (who answers them), `internal/runtime/starts_here.go` (which engine, and the choice), `cmd/far_places.go` | Built ([ADR 0008](adr/0008-programs-run-in-places.md), [ADR 0105](adr/0105-where-agents-run-is-a-connector-too.md)) |
+| The Git server that runs beside Agenity, for projects that have none of their own | `internal/gitserver/` (the questions), `internal/runtime/built_in_git.go` (which one, its start, the choice), `connectors/gitea/server/` (who answers them) | Built ([ADR 0106](adr/0106-the-git-server-that-comes-along-is-a-connector-too.md)), tested with two made-up servers |
 | The program that creates Pods for them | `connectors/kubernetes/pods/`, `connectors/kubernetes/command.go` | Built, off by default. Tried in a real cluster (kind) with a stand-in for the model |
 | The clusters somewhere else that call this Agenity, and its own chart for them | `internal/buildings/`, `deploy/` (the chart is in the program), `internal/line/post.go`, `cmd/buildings.go`, `connectors/kubernetes/home.go` (in that cluster), `internal/runtimehttp/clusters.go` | Built for the checks, not yet for agents ([ADR 0045](adr/0045-a-cluster-of-your-own-calls-its-agenity.md)) |
 
@@ -101,7 +102,7 @@ folder), or one that the installation brings (`/etc/agenity/connectors`). `inter
 A tool that is part of the image is such a folder too ([ADR 0096](adr/0096-what-agenity-brings-along-is-a-connector-too.md)): its `service.go` registers itself at the port of its job, and the program works without it. So are the speech models that run near the person, the STUN servers and the safe for secrets ([ADR 0102](adr/0102-small-tools-and-addresses-are-connectors.md)).
 
 **A Git service is a connector too** ([ADR 0087](adr/0087-a-git-service-is-a-connector.md)). `internal/forge` is the contract: the facts of a service (`service:` in its `connector.yaml`), its server, a repository there. The
-code of each lies in `connectors/<name>/service.go`, and `connectors/services.go` is the list of them, written by `go generate ./connectors`. `internal/connectors/git.go` and `git_calls.go` make the same of an adapter and
+code of each lies in `connectors/<name>/service.go`, and `connectors/services.go` is the list of them, written by `go generate ./connectors`, as is `folders.go`, which has the files of all connectors. `internal/connectors/git.go` and `git_calls.go` make the same of an adapter and
 check what it says. The Board, the choice of a repository, the login of an agent and the page ask `forge.Of(kind)`, and a test is red where a name stands outside of its folder (`internal/connectors/names_test.go`).
 
 **What can be started comes from registers,** not from the code: which programs there are and how each is started, which sources of models
@@ -131,13 +132,14 @@ Agenity knows its own address (`--public-url`). Such a token ends after an hour 
 it for everything that uses it, and git in the clone of an agent asks the daemon each time (`agenity git-login`), so the agent has none in
 its environment ([ADR 0011](adr/0011-a-person-signs-in-at-the-git-server.md)).
 At the built-in Git server each repository has an account for its agents that may write to it and do nothing else, and git asks for that login in the same
-way ([ADR 0043](adr/0043-each-project-has-a-login-of-its-own.md)). Whose repository a clone is says `internal/runtime/clone_whose.go`, never the clone. `internal/runtime/gitea_logins.go` makes the accounts, with the repository
+way ([ADR 0043](adr/0043-each-project-has-a-login-of-its-own.md)). Whose repository a clone is says `internal/runtime/clone_whose.go`, never the clone. Which server it is says a connector, or that there is none
+([ADR 0106](adr/0106-the-git-server-that-comes-along-is-a-connector-too.md)): `internal/gitserver` has the questions, `internal/runtime/built_in_git.go` asks them, and `connectors/gitea/server` answers. There `logins.go` makes the accounts, with the repository
 and at each start. The daemon reads a project with that login too, for its rounds, the log, the memory and the pages (`GitAccounts`). What it
 writes itself goes with a second account that administers this repository and sees no other one (`GitAccountsToWrite`): much of that are the words of an agent, and the
 server does what they say, as "closes owner/name#1", with the rights of who writes them. With the login of the administrator of the server the daemon makes projects and
 accounts and writes nothing in a project. That login is a new one after each start. The other tokens and the password of the administrator end then, so whoever wants to go in by hand on that computer makes an account of their own with the commands of Gitea.
 Before a login goes to that server it has to show that it is the one that this Agenity runs: `internal/discovery/own.go` asks, on the connection that the login takes, and
-`internal/runtime/gitea_own.go` lays there what only that server can answer with. Whoever sends a login to a Git server in another way than with `discovery.NewClient` or `discovery.Way` calls `discovery.Shows` first.
+`connectors/gitea/server/own.go` lays there what only that server can answer with. Whoever sends a login to a Git server in another way than with `discovery.NewClient` or `discovery.Way` calls `discovery.Shows` first.
 At GitHub Agenity is an App of the person or of their organization, made with a few clicks, and each agent gets a login for its own repository, for an hour at most ([ADR 0053](adr/0053-at-github-each-agent-has-a-login-for-its-own-repository.md)).
 `internal/forge/gitapp` is what Agenity needs of a Git service that has Apps, and `connectors/github/app` does it there and knows nothing of Agenity. `ShortLogins` in `internal/runtime/git_short.go` is the port, "a login for this repository, for this work", into which a login of another server would fit; `git_app.go` beside it
 keeps the Apps (`git-apps.json`, the key encrypted) and says in words what is wrong at GitHub; `internal/runtimehttp/git_apps.go` is the way there and back, and `internal/runtime/git_app_begun.go` keeps what has begun. With which login a project works says `internal/runtime/account_now.go` alone. Whose an App is, and whose name a commit has, says `internal/runtime/git_whose.go`; `internal/runtimehttp/git_whose.go` settles it
@@ -569,6 +571,7 @@ agent at `/workspace`; without containers, sign-ins and conversations of the oth
 | What the page needs to listen by itself, as fetched from its makers. Files that the register does not name any more are removed | `ear/` | Yes |
 | The built-in git server, with the login of its administrator (`credentials.json`) and those of the projects (`logins.json`) | `embedded-gitea/` of `scripts/start.sh`, `built-in-git/` without containers | Yes |
 | The same as an earlier version of the server left it | `embedded-gitea-<version>/` | Only to go back to that version |
+| Which built-in Git servers were here, and at which address, so that a person hears why a project of one that does not run any more rests | `git-servers.json` | Yes |
 | Projects with other Agenities: the key for each, members, tickets that somebody has, the newest 200 messages and those on their way | `projects/`, a file for each | Yes |
 
 **After a restart the agents come back** (`internal/runtime/desired.go`, `internal/runtime/come_back.go`). An agent is *wanted* from its

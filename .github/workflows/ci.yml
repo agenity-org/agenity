@@ -94,7 +94,7 @@ jobs:
       - name: Take the work of Agenity 0.35.2 to the version of today, and back
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/runtime/embedded_gitea.go internal/runtime/gitea_program.go scripts/git-server-move.sh; then
+              connectors/gitea/server scripts/git-server-move.sh; then
             echo "Not run: this pull request does not change the built-in Git server." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -342,7 +342,7 @@ jobs:
         id: changes
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git diff --quiet HEAD^1 HEAD -- \
-              internal/board internal/ledger internal/memory internal/runtime scripts/board-real-gitea.sh; then
+              connectors/gitea internal/board internal/ledger internal/memory internal/runtime scripts/board-real-gitea.sh; then
             echo "Not run: this pull request changes neither the Board, the log, the memory nor what reads a repository." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "yes=true" >> "$GITHUB_OUTPUT"

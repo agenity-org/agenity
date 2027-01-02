@@ -25,12 +25,12 @@ func bareServer(t *testing.T) (s *Server, home, state string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(rt.Close)
-	orig := ensureEmbeddedGiteaFn
-	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) {
+	orig := ensureBuiltInGitFn
+	ensureBuiltInGitFn = func(string, string) (*runtime.BuiltInRepository, error) {
 		t.Error("asked for the Gitea container, which cannot start here")
 		return nil, os.ErrNotExist
 	}
-	t.Cleanup(func() { ensureEmbeddedGiteaFn = orig })
+	t.Cleanup(func() { ensureBuiltInGitFn = orig })
 	return New(rt), home, state
 }
 

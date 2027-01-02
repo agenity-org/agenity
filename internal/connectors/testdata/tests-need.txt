@@ -3,10 +3,11 @@
 # this list only gets shorter.
 #
 # docker, podman and kubernetes start containers, and are no makers. What Agenity asks them, and what becomes of an agent then, is tried with stand-ins of
-# them. scripts/without-providers.sh builds and starts the program without them as well.
+# them. scripts/without-providers.sh builds and starts the program without them as well. So it is with gitea, whose Git server runs beside Agenity.
 anthropic
 deepseek
 docker
+gitea
 google
 groq
 kimi

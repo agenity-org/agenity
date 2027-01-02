@@ -47,7 +47,7 @@ type gitLogin struct {
 func (l *gitLogin) fresh(stateDir, repository string) (err error) {
 	switch {
 	case l.builtIn:
-		l.user, l.password, err = giteaLoginAt(stateDir, repository)
+		l.user, l.password, err = builtInLoginAt(stateDir, repository)
 	case l.short != nil:
 		l.user, l.password, err = l.short.Short.LoginAt(repository, ByAgent)
 	case l.signedIn != nil:
@@ -108,25 +108,25 @@ func (p *GitProvider) login() gitLogin {
 // AppVariable is how the variable in the settings of a clone begins whose login is one of an App.
 const AppVariable = "AGENITY_GIT_ASK_APP_"
 
-// giteaLogin is the account of a project at the built-in Git server, whichever project it is. It
+// builtInLogin is the account of a project at the built-in Git server, whichever project it is. It
 // goes by the name of the administrator, as the projects of earlier versions know it. Those had
 // the login itself in AGENITY_GIT_BUILTIN.
-func giteaLogin(stateDir string) gitLogin {
-	info, err := loadGiteaCredsFromState(stateDir)
-	if err != nil || info.AdminPass == "" {
+func builtInLogin(stateDir string) gitLogin {
+	is := builtInAdmin(stateDir)
+	if is.Address == "" {
 		return gitLogin{}
 	}
-	return gitLogin{address: info.CloneURLBase, variable: "AGENITY_GIT_ASK_BUILTIN", id: string(GitProviderEmbedded), login: info.AdminUser, builtIn: true}
+	return gitLogin{address: is.Address, variable: "AGENITY_GIT_ASK_BUILTIN", id: string(GitProviderEmbedded), login: is.User, builtIn: true}
 }
 
 // BuiltInGit is the address of the built-in Git server, "" where nobody has used it. Only Agenity
 // and its agents reach it.
-func (r *Runtime) BuiltInGit() string { return giteaLogin(r.stateDir).address }
+func (r *Runtime) BuiltInGit() string { return builtInLogin(r.stateDir).address }
 
 // gitLogins are the logins that projects can have: those at the built-in Git server, and
 // those of the stored git servers.
 func gitLogins(stateDir string) []gitLogin {
-	logins := []gitLogin{giteaLogin(stateDir)}
+	logins := []gitLogin{builtInLogin(stateDir)}
 	providers, err := LoadGitProviders(stateDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: the list of git servers cannot be read: %v\n", err)
@@ -180,8 +180,11 @@ const mostPasswords = 20
 // of this person.
 func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, error) {
 	server := GitServer(address)
-	if g, err := loadGiteaCredsFromState(stateDir); err == nil && g.AdminPass != "" && (server == GitServer(g.CloneURLBase) || user == g.AdminUser && password == g.AdminPass) {
-		return giteaLogin(stateDir), nil // of the built-in Git server, maybe at a former address; what stood there is not needed
+	if own := builtInAdmin(stateDir); own.Address != "" && (server == GitServer(own.Address) || user == own.User && password == own.Password) {
+		return builtInLogin(stateDir), nil // of the built-in Git server, maybe at a former address; what stood there is not needed
+	}
+	if why := BuiltInGitRests(address); why != "" {
+		return gitLogin{}, errors.New(why) // it is the login of Agenity itself, and not one of a person
 	}
 	if server == "" {
 		return gitLogin{}, errors.New("it is not the address of a git server for http")
@@ -217,7 +220,7 @@ func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, e
 		return gitLogin{}, fmt.Errorf("the list has %d accounts for %s; remove those that you do not know", accounts, server)
 	}
 	if p == nil {
-		kind := kindOf(server)
+		kind := kindOf(stateDir, server)
 		id := string(kind) + ":" + server
 		p = &GitProvider{ID: id, Kind: kind, RepoURL: server, DisplayName: address, RegisteredAt: time.Now().UTC(), Person: person}
 		for n := 2; slices.ContainsFunc(providers, func(q *GitProvider) bool { return q.ID == p.ID }); n++ {
@@ -237,7 +240,7 @@ func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, e
 // get it. Without, it is only for the clone: the token of another git server. A project
 // at the built-in one is cloned with its own login, and nobody has to give that.
 func (r *Runtime) CloneRepository(person, dir, address, user, password string, keep bool) error {
-	if l := giteaLogin(r.stateDir); password == "" && giteaPath(r.stateDir, address) != "" {
+	if l := builtInLogin(r.stateDir); password == "" && builtInPath(r.stateDir, address) != "" {
 		if err := l.fresh(r.stateDir, address); err != nil {
 			return err
 		}
@@ -623,7 +626,7 @@ func (r *Runtime) prepareWorkspace(real string) (env []string) {
 				return env
 			}
 			logins, servers := gitLogins(r.stateDir), slices.Clone(all[name])
-			if l := giteaLogin(r.stateDir); l.builtIn && strings.HasPrefix(name, "embedded-") {
+			if l := builtInLogin(r.stateDir); l.builtIn && strings.HasPrefix(name, "embedded-") {
 				servers = append(servers, GitServer(l.address))
 			}
 			slices.Sort(servers)
@@ -676,5 +679,13 @@ func noRepository(err error) bool {
 }
 
 // kindOf is the kind of a server of which only the address is known. Many have it in their name. Of another one it is that
-// of the built-in Git server, as most have that run their own.
-func kindOf(server string) GitProviderKind { return cmp.Or(forge.Tells(server), BuiltInKind) }
+// of the built-in Git server, as most have that run their own, and without one the first that people can run themselves.
+func kindOf(stateDir, server string) GitProviderKind {
+	kind := cmp.Or(forge.Tells(server), BuiltInKind(stateDir))
+	for _, its := range forge.All() {
+		if kind == "" && its.Others() {
+			kind = its.Kind
+		}
+	}
+	return kind
+}

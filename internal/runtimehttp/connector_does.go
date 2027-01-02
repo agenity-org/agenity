@@ -11,6 +11,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/builtin"
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/gitserver"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/places"
@@ -62,19 +63,21 @@ func (s *Server) connectorDoes(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	kind := r.PathValue("job")
 	job, is := connectors.JobOf(kind, a.Part)
-	starts := job == connectors.Place // what starts the agents on this computer is chosen in the same way (docs/adr/0105)
+	atStart := connectors.AtStart(job) // what starts the agents on this computer, and the built-in Git server, are chosen in the same way (docs/adr/0105, 0106)
 	switch {
-	case starts && a.Project != "":
+	case job == connectors.Place && a.Project != "":
 		refuses(w, http.StatusUnprocessableEntity, "What starts the agents on this computer is the same for every project.")
-	case starts && a.By != "" && !places.HasEngine(a.By):
+	case job == connectors.GitServer && a.Project != "":
+		refuses(w, http.StatusUnprocessableEntity, "The built-in Git server is the same for every project. Where the repository of a project lies is chosen with the project.")
+	case job == connectors.Place && a.By != "" && !places.HasEngine(a.By), job == connectors.GitServer && a.By != "" && a.By != builtin.Nobody && !gitserver.Has(a.By):
 		refuses(w, http.StatusNotFound, "There is no such connector any more.")
-	case !starts && !is:
+	case !atStart && !is:
 		refuses(w, http.StatusNotFound, "There is no such job.")
 	case connectors.Itself(job) && a.Project != "":
 		refuses(w, http.StatusBadRequest, "This is the same for all projects.")
 	case job == connectors.Keys && s.KeysAtStart != "":
 		refuses(w, http.StatusConflict, "The start of this Agenity says where its secrets lie. It is changed there.")
-	case !starts && a.By != "" && a.By != builtin.Nobody && !slices.ContainsFunc(connectors.Here.CanDo(job), func(it connectors.Item) bool { return it.ID == a.By }):
+	case !atStart && a.By != "" && a.By != builtin.Nobody && !slices.ContainsFunc(connectors.Here.CanDo(job), func(it connectors.Item) bool { return it.ID == a.By }):
 		refuses(w, http.StatusNotFound, "There is no such connector any more.")
 	case a.Project != "" && (!s.sees(ctx, a.Project) || !slices.Contains(s.projectsHere(), a.Project)):
 		refuses(w, http.StatusNotFound, "There is no such project any more.")
@@ -111,10 +114,20 @@ func (s *Server) connectorStartsHere(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.rt.StartsHere())
 }
 
+// connectorGitServer answers GET /api/v1/connectors/jobs/git-server.
+func (s *Server) connectorGitServer(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.rt.BuiltInGitChoice())
+}
+
 // jobUses are the jobs of this kind that a connector does.
 func (s *Server) jobUses(ctx context.Context, it connectors.Item, kind string) (all []runtime.ConnectorUse) {
 	if (kind == "" || kind == connectors.Place) && it.ID == s.rt.StartedBy() {
 		all = append(all, runtime.ConnectorUse{Kind: connectors.Place, What: "Agents on this computer", Why: "those that run go on until Agenity starts again. From then on another connector starts them, or nothing does."})
+	}
+	if (kind == "" || kind == connectors.GitServer) && it.ID == s.rt.BuiltInGitBy() {
+		if address, _ := s.rt.BuiltInGitAccount(); address != "" { // until then it has nothing of anybody
+			all = append(all, runtime.ConnectorUse{Kind: connectors.GitServer, What: "The built-in Git server", Why: "it goes on until Agenity starts again. Its projects rest from then on, and nothing of them is deleted."})
+		}
 	}
 	for _, one := range connectorJobs(nil, nil) {
 		if kind != "" && kind != one.ID {
@@ -187,6 +200,8 @@ func jobGiven(s *Server, r *http.Request, of func(string) string) string {
 	called := of("job")
 	if one := jobOf(called); one.called != "" {
 		called = one.nameOf(of("part"))
+	} else if called == connectors.GitServer { // it belongs to the repositories, and has no line of its own
+		called = "the built-in Git server"
 	}
 	in := either(of("project") == "", "", " in "+of("project"))
 	if connectors.Itself(of("job")) && (of("by") == "" || of("by") == builtin.Nobody) {

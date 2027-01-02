@@ -15,9 +15,9 @@ port=18083
 state=$HOME/.local/state/chepherd
 folder=$state/embedded-gitea
 kept=$folder-1.21
-named() { sed -n "s/^[[:space:]]*$1 *= \"\(.*\)\".*/\1/p" internal/runtime/embedded_gitea.go; }
-version=$(named giteaVersion)
-image=docker.io/gitea/gitea:$version@$(named giteaDigest) # as Agenity names it
+named() { sed -n "s/^[[:space:]]*$1 *= \"\(.*\)\".*/\1/p" connectors/gitea/server/container.go; }
+version=$(named Version)
+image=docker.io/gitea/gitea:$version@$(named digest) # as Agenity names it
 now=localhost/agenity-move:now
 before=localhost/agenity-move:before
 

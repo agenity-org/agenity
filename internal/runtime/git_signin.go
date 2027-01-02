@@ -176,7 +176,7 @@ func (r *Runtime) GitLoginFor(by Caller, server string) (user, password string, 
 	}
 	// Which account a clone uses is known when its settings could be read once. At the built-in Git server
 	// the project has its login all the same.
-	login := giteaLogin(r.stateDir)
+	login := builtInLogin(r.stateDir)
 	if its := projects[filepath.Base(clone)]; its != nil {
 		if i := slices.IndexFunc(its.Accounts, func(b boundAccount) bool { return b.Server == server }); i >= 0 {
 			var has bool

@@ -49,7 +49,9 @@ async function begins(page: Page, size: readonly [number, number] = WIDTHS[2], l
   await expect(bar(page)).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }
-const said = (page: Page) => mine(page).getByRole('listitem');
+const lies = (page: Page) => page.getByTestId('mine-lies'); // the row that says where all of it lies, and opens the rest
+const said = (page: Page) => mine(page).getByRole('listitem').filter({ hasNot: lies(page) });
+const head = (page: Page) => page.getByTestId('library-page'); // what one does here stands at the top right
 
 test('what is theirs is about no project, and stands apart in the library', async ({ page }) => {
   fills();
@@ -62,7 +64,7 @@ test('what is theirs is about no project, and stands apart in the library', asyn
   await expect(page).toHaveURL(/#\/library\/memory$/);
   await expect(place(page, 'Library')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('library')).toHaveCount(0);
-  await expect(mine(page).getByRole('heading', { level: 2 })).toHaveText(['What you have said', 'In all your projects', 'Only in shop', 'Kept for you', 'Where this lies']);
+  await expect(mine(page).getByRole('heading', { level: 2 })).toHaveText(['In all your projects', 'Only in shop', 'Kept for you']);
   await expect(said(page)).toHaveText([/Call me Leyla.*Said to ann, 12 minutes ago/s, /Write short sentences\..*Written here, Jan 5/s, /No cents, please\..*Said to ann/s, /The new order page for small phones\..*Shown by ann, 50 minutes ago · 2 files/s]);
   await page.goBack();
   await expect(chosen(page, 'of')).toContainText('Mine');
@@ -139,6 +141,7 @@ test('forgetting takes a second tap, and says what it could not reach', async ({
 
   // All at once.
   await page.keyboard.press('Escape');
+  await lies(page).click();
   await expect(mine(page).getByRole('link', { name: 'Take it along' })).toHaveAttribute('href', '/api/v1/mine/along');
   await mine(page).getByRole('button', { name: 'Forget all about me' }).click();
   const all = page.getByTestId('mine-all');
@@ -154,9 +157,10 @@ test('forgetting takes a second tap, and says what it could not reach', async ({
 test('they write something down, for all projects or for one', async ({ page }) => {
   await begins(page);
   await expect(mine(page)).toContainText('Nothing is noted yet');
+  await lies(page).click();
   await expect(mine(page)).toContainText('It will lie on the computer where Agenity runs');
   await expect(mine(page).getByRole('button', { name: 'Forget all about me' })).toHaveCount(0);
-  await mine(page).getByRole('button', { name: 'Write something down' }).click();
+  await head(page).getByRole('button', { name: 'Write something down' }).click();
   const add = page.getByTestId('mine-add'), field = add.getByRole('textbox');
   await expect(field).toBeFocused();
   await expect(add.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -169,14 +173,20 @@ test('they write something down, for all projects or for one', async ({ page }) 
   await add.getByRole('button', { name: 'Save' }).click();
   await expect(add).toBeHidden();
   await expect(said(page)).toHaveText([/I read in the morning\..*Written here/s]);
-  await expect(mine(page).getByRole('button', { name: 'Write something down' })).toBeFocused();
+  await expect(head(page).getByRole('button', { name: 'Write something down' })).toBeFocused();
   expect(api.sent.at(-1)).toEqual(['POST', '', { text: 'I read in the morning.', team: 'shop' }]);
 });
 
 test('off the record is seen, and ends when they say so', async ({ page }) => {
   fills();
   await begins(page);
-  const off = mine(page).getByRole('button', { name: 'Off the record' });
+  const off = head(page).getByRole('button', { name: 'Off the record' });
+  await head(page).getByRole('button', { name: 'What do agents get of this?' }).click();
+  const tells = page.getByRole('dialog', { name: 'What you have said' });
+  await expect(tells).toContainText('Every agent that works for you gets the newest of this before it begins');
+  await expect(tells).toContainText('While this is on, no agent notes what you say.');
+  await page.keyboard.press('Escape');
+  await expect(tells).toHaveCount(0);
   await expect(off).toHaveAttribute('aria-pressed', 'false');
   await off.click();
   await expect(off).toHaveAttribute('aria-pressed', 'true');
@@ -323,10 +333,13 @@ test('when it does not open the page says that nothing is lost, and a slow one t
 test('where the key lies is said as it is', async ({ page }) => {
   fills();
   await begins(page);
+  await expect(lies(page)).toContainText('Encrypted on the computer where Agenity runs. Who rules it can read it all the same.');
+  await lies(page).click();
   await expect(mine(page)).toContainText('who has a copy of the whole disk has both');
   await expect(mine(page)).toContainText('what an agent reads goes to the maker of its model');
   api.minePlace = 'beside';
   api.news();
+  await expect(lies(page)).toContainText('Not protected yet');
   await expect(mine(page)).toContainText('It is not protected yet');
   await expect(mine(page)).not.toContainText('It lies encrypted');
   api.minePlace = 'mounted';
@@ -345,19 +358,20 @@ test('when a key was lost, it says since when, and one notes anew', async ({ pag
   api.news();
   await expect(page.getByTestId('mine-lost')).toContainText('cannot be opened any more');
   await expect(page.getByTestId('mine-lost')).toContainText('What you kept for a project is all there');
-  await expect(mine(page).getByRole('button', { name: 'Write something down' })).toBeEnabled();
+  await expect(head(page).getByRole('button', { name: 'Write something down' })).toBeEnabled();
 });
 
 test('it says in which projects no agent gets it, because others take part, and who can see a terminal', async ({ page }) => {
   fills();
   await begins(page);
-  await expect(mine(page)).toContainText('What you have said');
+  await lies(page).click();
   await expect(page.getByTestId('mine-shared')).toHaveCount(0);
   await expect(mine(page)).not.toContainText('Others use this Agenity too');
   api.mineSeveral = true;
   api.mineShared = ['shop'];
   api.news();
   await expect(page.getByTestId('mine-shared')).toHaveText('Not in shop: others take part in this project, so no agent there gets any of this. What is to hold there for everybody belongs into the rules of the project.');
+  await expect(lies(page)).toContainText('Who rules it, or opens the terminal of an agent, can read it all the same.');
   await expect(mine(page)).toContainText('each of them can open the terminal of an agent');
   api.mineShared = ['blog', 'shop'];
   api.news();
@@ -371,7 +385,10 @@ test('the keyboard alone, and a long word and 200 of them fit', async ({ page })
   await expect(said(page)).toHaveCount(203);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   expect(await mine(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
-  await mine(page).getByRole('button', { name: 'Off the record' }).focus();
+  await head(page).getByRole('button', { name: 'Off the record' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(head(page).getByRole('button', { name: 'Write something down' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(page.getByTestId('mine-box')).toBeFocused();
   const wish = mine(page).getByRole('button', { name: /^Wish 0\./ });
@@ -401,7 +418,7 @@ for (const look of ['light', 'dark'] as const) {
         expect(await page.locator(of).evaluate((e) => e.scrollWidth - e.clientWidth), name).toBeLessThanOrEqual(0);
       };
       await shot('1-mine', '[data-testid="mine"]');
-      await mine(page).getByText('Where this lies').scrollIntoViewIfNeeded();
+      await lies(page).click();
       await mine(page).getByRole('button', { name: 'Forget all about me' }).scrollIntoViewIfNeeded();
       await shot('2-lies', '[data-testid="mine"]');
       await mine(page).getByRole('button', { name: /No cents/ }).click();
@@ -412,7 +429,7 @@ for (const look of ['light', 'dark'] as const) {
       await expect(own(page)).toContainText('What Agenity could not reach');
       await shot('5-receipt', '[data-testid="own"]');
       await page.keyboard.press('Escape');
-      await mine(page).getByRole('button', { name: 'Write something down' }).click();
+      await head(page).getByRole('button', { name: 'Write something down' }).click();
       await shot('6-write', '[data-testid="mine-add"]');
       await page.keyboard.press('Escape');
       api.mine.push(structuredClone(CENTS));

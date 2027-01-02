@@ -1,5 +1,6 @@
 // What the Library says of documents that lie elsewhere (docs/adr/0050, 0086). at is the name of the service where they lie.
 const some = (n, number, one, more) => `${number} ${n === 1 ? one : more}`;
+const RESTS = ['No account can be connected here now.', 'Several people use this Agenity, and its agents run as the same user as Agenity itself: an agent of somebody else could take your sign-in. That changes when the agents have containers of their own.'];
 const files = (n, number) => some(n, number, 'document', 'documents');
 
 export default {
@@ -8,18 +9,19 @@ export default {
   lede: 'Connect a folder, and its documents are found here beside those of the project. Agenity only reads them.',
   whose: 'Only you find what you connect here, and the agents that work for you. When others take part in the project too, an agent finds only what all of you may open.',
   says: 'What an agent says once it has read such a document is read only by the people who may open it. The files, commits, tickets and plans that it writes are read by everybody here.',
-  rests: 'No account can be connected here now. Several people use this Agenity, and its agents run as the same user as Agenity itself: an agent of somebody else could take your sign-in. That changes when the agents have containers of their own.',
+  who: 'Only you and your agents find these; what an agent writes into the project, everybody here reads.',
+  about: 'Who finds what is connected here?',
+  rests: RESTS.join(' '), restsNow: RESTS[0], restsWhy: RESTS[1],
   what: 'what you have connected',
   failed: 'What you have connected could not be shown',
   none: 'No place of documents is connected: connect one under Connectors, then choose its folders in the Library.',
   noneYet: 'No folder is chosen yet.',
   connect: 'Connect a place of documents',
-  connectTo: (name) => `Connect ${name}`,
+  connectTo: (name) => `Connect ${name}`, connectIt: 'Connect',
   toConnectors: 'To the connectors',
-  accountFor: (name) => `Give your account for ${name}`,
+  accountFor: (name) => `Give your account for ${name}`, giveAccount: 'Give your account',
   accountOf: (account) => `The account ${account}`,
   account: 'Its account',
-  openThere: (at) => `Open at ${at}`,
   openIt: (title, at) => `Open ${title} at ${at}`,
 
   // How a connection is. after: a sentence of a moment.
@@ -44,6 +46,7 @@ export default {
   lookAt: (account) => `Look now at what ${account} has connected`,
   add: 'Add a folder',
   addOf: (account) => `Add a folder of ${account}`,
+  foldersOf: (account) => `Folders of ${account}`,
   beside: 'In other projects',
   besideOf: (account) => `What ${account} has in other projects`,
 

@@ -60,6 +60,7 @@ faults:                          # your own sentences, at most 50, by status, by
 | `browser` | `json`; `image` as above | `has`, `version`, `from`, `sets`, `lacks`, `others`, `libraries`, see [the same place](#a-tool-of-your-own-for-a-job) |
 | `release` | `program` | `program`, `steps`, and no address: see [the same place](#a-tool-of-your-own-for-a-job) |
 | `kit` | `commands`; `json`, when your service reads the reports; `image` as above | `part`, and what belongs to the language: see [A language of your own](#a-language-of-your-own) |
+| `git-server` | `image`, part of Agenity only | see [A Git server that runs beside Agenity](#a-git-server-that-runs-beside-agenity) |
 
 - **An address that only the person knows:** `address: "{server}"`, and a field with the id `server`.
 - **An account:** one key at most, and as many other fields as you need. With `with: browser` and an `address`, the person signs in there (RFC 8628) and copies nothing.
@@ -394,6 +395,16 @@ this repository, and no folder that a person adds. Yours from outside is a servi
 1. `connectors/<id>/connector.yaml` with `gives: [{kind: place, form: image}]`, and `sign.svg`.
 2. A Go file beside it with `func init() { places.Bring(file, func() places.Engine { ... }) }`. The questions that it answers are in [`internal/places/engine.go`](../internal/places/engine.go). [`connectors/docker`](../connectors/docker) is the shortest example, [`connectors/podman`](../connectors/podman) can also give a check a container without a network.
 3. `go generate ./connectors`, and it is there: under Connectors, "Agents run on", a person can choose it. Nothing else of the program knows its name, and a test is red if it does.
+
+## A Git server that runs beside Agenity
+
+Whoever has no Git server of their own works at the one that comes along, and that one is a folder in [`connectors/`](../connectors) too ([ADR 0106](adr/0106-the-git-server-that-comes-along-is-a-connector-too.md)). Agenity starts it, and it keeps the login of an
+administrator for Agenity, so it is part of the image as what starts containers is. One that runs already is a [Git service](#a-git-service).
+
+1. `connectors/<id>/connector.yaml` with `gives: [{kind: git-server, form: image}]`, and `sign.svg`. How it answers is a service of the kind `code`, in the same file or in that of another connector.
+2. A Go file beside it with `func init() { gitserver.Bring(file, func(in gitserver.In) gitserver.Server { ... }) }`. The questions that it answers are in [`internal/gitserver/gitserver.go`](../internal/gitserver/gitserver.go): start and end, make a repository, a login for one repository alone.
+   It keeps what it has in a folder of its own below `in.State`, and calls `discovery.Own` with its address, so that no login goes to another program that answers there. [`connectors/gitea/server`](../connectors/gitea/server) is the example.
+3. `go generate ./connectors`, and it is there: under Connectors, "Code", a person can choose it, or nobody. Nothing else of the program knows its name, and a test is red if it does.
 
 ## A Git service
 

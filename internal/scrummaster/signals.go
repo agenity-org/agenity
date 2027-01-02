@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -20,7 +19,6 @@ type Session struct {
 	CWD       string
 	UUID      string
 	JSONLPath string
-	GHRepo    string // "" if the program gh does not know it
 }
 
 // Signals is the bundle the judge sees. Field names + JSON shape match
@@ -29,27 +27,27 @@ type Session struct {
 // in the folder of an agent. Who needs them takes runtime.Changes, which looks
 // where the agent runs.
 type Signals struct {
-	Now                          time.Time
-	Events                       []CompressedEvent
-	LastToolCallAgeMin           *float64
-	LastUserMsgAgeMin            *float64
-	LastFounderDirectiveAgeMin   *float64
-	LastAssistantEndsWithTool    bool
-	MonitorRunning               bool
-	TrackerMtimeAgeMin           *float64
-	InProgressCount              int
-	BacklogCount                 int
-	UnclaimedBacklogCount        int
-	UnclaimedBacklogTitles       []string
-	BannedPhraseHits             []string
-	PauseDetected                bool
-	LastSupervisorMessage        string
-	Repo                         string
-	CurrentInProgressTitles      []string
-	PRsLastHour                  []string
-	LastCoachTopic               string
-	LastCoachAt                  string
-	QuietRatioLast30Min          float64
+	Now                        time.Time
+	Events                     []CompressedEvent
+	LastToolCallAgeMin         *float64
+	LastUserMsgAgeMin          *float64
+	LastFounderDirectiveAgeMin *float64
+	LastAssistantEndsWithTool  bool
+	MonitorRunning             bool
+	TrackerMtimeAgeMin         *float64
+	InProgressCount            int
+	BacklogCount               int
+	UnclaimedBacklogCount      int
+	UnclaimedBacklogTitles     []string
+	BannedPhraseHits           []string
+	PauseDetected              bool
+	LastSupervisorMessage      string
+	Repo                       string
+	CurrentInProgressTitles    []string
+	PRsLastHour                []string
+	LastCoachTopic             string
+	LastCoachAt                string
+	QuietRatioLast30Min        float64
 }
 
 // CompressedEvent is one row in the judge's "last ~20 events" feed.
@@ -82,9 +80,9 @@ func BuildSignals(s *Session, state map[string]any) (*Signals, error) {
 	}
 
 	sig := &Signals{
-		Now:                  now,
-		Events:               events,
-		Repo:                 s.Repo,
+		Now:                       now,
+		Events:                    events,
+		Repo:                      s.Repo,
 		LastAssistantEndsWithTool: false,
 	}
 
@@ -140,17 +138,8 @@ func BuildSignals(s *Session, state map[string]any) (*Signals, error) {
 		sig.TrackerMtimeAgeMin = ageMin(st.ModTime().UTC(), now)
 	}
 
-	// gh issues + PRs
-	if s.GHRepo != "" {
-		sig.InProgressCount, sig.BacklogCount = ghIssueCounts(s.GHRepo)
-		sig.CurrentInProgressTitles = ghInProgressTitles(s.GHRepo, 5)
-		sig.UnclaimedBacklogCount, sig.UnclaimedBacklogTitles = ghUnclaimedBacklog(s.GHRepo, 5)
-		sig.PRsLastHour = ghRecentPRs(s.GHRepo, 60)
-	} else {
-		sig.InProgressCount = -1
-		sig.BacklogCount = -1
-		sig.UnclaimedBacklogCount = -1
-	}
+	// Nobody counts the tickets here. They are those of the Git service of the project, whichever it is, and internal/board reads them.
+	sig.InProgressCount, sig.BacklogCount, sig.UnclaimedBacklogCount = -1, -1, -1
 
 	// anti-theater carry-over from prior state
 	if lct, ok := state["last_coach_topic"].(string); ok {
@@ -383,112 +372,4 @@ func quietRatio(events []CompressedEvent, now time.Time, windowMin int) float64 
 		quiet = 0
 	}
 	return quiet / float64(windowMin)
-}
-
-// ─── gh helpers ──────────────────────────────────────────────────────
-
-func ghIssueCounts(ghRepo string) (inProg, total int) {
-	out, err := exec.Command("gh", "issue", "list", "--repo", ghRepo,
-		"--state", "open", "--limit", "200", "--json", "labels,number").Output()
-	if err != nil {
-		return -1, -1
-	}
-	var data []struct {
-		Labels []struct{ Name string }
-		Number int
-	}
-	if err := json.Unmarshal(out, &data); err != nil {
-		return -1, -1
-	}
-	total = len(data)
-	for _, item := range data {
-		for _, l := range item.Labels {
-			if l.Name == "status/in-progress" {
-				inProg++
-				break
-			}
-		}
-	}
-	return inProg, total
-}
-
-func ghInProgressTitles(ghRepo string, limit int) []string {
-	out, err := exec.Command("gh", "issue", "list", "--repo", ghRepo,
-		"--state", "open", "--label", "status/in-progress",
-		"--limit", fmt.Sprintf("%d", limit),
-		"--json", "number,title").Output()
-	if err != nil {
-		return nil
-	}
-	var data []struct {
-		Number int
-		Title  string
-	}
-	if err := json.Unmarshal(out, &data); err != nil {
-		return nil
-	}
-	out2 := make([]string, 0, len(data))
-	for _, i := range data {
-		out2 = append(out2, fmt.Sprintf("#%d %s", i.Number, firstN(i.Title, 90)))
-	}
-	return out2
-}
-
-func ghUnclaimedBacklog(ghRepo string, limit int) (int, []string) {
-	out, err := exec.Command("gh", "issue", "list", "--repo", ghRepo,
-		"--state", "open", "--limit", "100",
-		"--json", "number,title,labels").Output()
-	if err != nil {
-		return -1, nil
-	}
-	var data []struct {
-		Number int
-		Title  string
-		Labels []struct{ Name string }
-	}
-	if err := json.Unmarshal(out, &data); err != nil {
-		return -1, nil
-	}
-	var titles []string
-	for _, i := range data {
-		hasStatus := false
-		for _, l := range i.Labels {
-			if strings.HasPrefix(l.Name, "status/") {
-				hasStatus = true
-				break
-			}
-		}
-		if !hasStatus {
-			titles = append(titles, fmt.Sprintf("#%d %s", i.Number, firstN(i.Title, 90)))
-		}
-	}
-	cnt := len(titles)
-	if len(titles) > limit {
-		titles = titles[:limit]
-	}
-	return cnt, titles
-}
-
-func ghRecentPRs(ghRepo string, sinceMin int) []string {
-	sinceStr := time.Now().UTC().Add(-time.Duration(sinceMin) * time.Minute).Format("2006-01-02T15:04:05")
-	out, err := exec.Command("gh", "pr", "list", "--repo", ghRepo,
-		"--state", "all", "--limit", "5",
-		"--search", "created:>="+sinceStr,
-		"--json", "number,title,state").Output()
-	if err != nil {
-		return nil
-	}
-	var data []struct {
-		Number int
-		Title  string
-		State  string
-	}
-	if err := json.Unmarshal(out, &data); err != nil {
-		return nil
-	}
-	out2 := make([]string, 0, len(data))
-	for _, p := range data {
-		out2 = append(out2, fmt.Sprintf("#%d [%s] %s", p.Number, p.State, firstN(p.Title, 90)))
-	}
-	return out2
 }

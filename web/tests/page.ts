@@ -193,7 +193,7 @@ export async function newArrangement(page: Page) {
 /** The projects on which other people work too. */
 export async function withOthers(page: Page) {
   await (await opensFilter(page, 'Project')).getByRole('link', { name: 'All projects' }).click();
-  await page.getByRole('region', { name: 'Projects with others' }).getByRole('button', { name: 'Open' }).click();
+  await page.locator('#content').getByRole('button', { name: 'Open: Projects with others' }).click();
 }
 
 /** Takes the line away, and waits until nothing gets through any more: on a full computer the browser still lets a call through for a moment. */

@@ -103,6 +103,7 @@ export default {
     server: (host, others) => (!host ? 'your own server' : others ? `${host} or your own` : host),
     list: 'Connected Git accounts',
     waits: 'your Git accounts',
+    none: 'No Git server runs beside this Agenity. Connect the one that you use.',
     at: (kind, host) => (host ? `${kind} at ${host}` : kind),
     down: 'Does not run',
     ended: 'Sign-in ended',

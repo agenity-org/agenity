@@ -4,6 +4,7 @@
 
     question   what was looked for, to bind
     opened     the ID of the one that lies open, to bind
+  head   what one does here, for the head of the page: writes(), turns() the record off and on, off, busy, known: it has come
 -->
 <script>
   import { onMount } from 'svelte';
@@ -63,6 +64,7 @@
   const found = $derived(foundOf(answer?.results || [], things)), comes = $derived(foundOf(answer?.near || [], things));
 
   // What lies over the page and is about none of them.
+  let wide = $state(false); // where it lies says all of it
   let over = $state(''), place = $state(''), busy = $state(''), wrong = $state(''), receipt = $state.raw(null);
   const sentence = draft('mine'); // it stays until it is kept
   const closes = () => { over = ''; wrong = ''; };
@@ -75,6 +77,8 @@
   const add = () => sentence.value.trim() && does('add', async () => { await ask('/mine', 'POST', { text: sentence.value.trim(), team: place }); sentence.value = ''; closes(); });
   const forgetAll = () => does('all', async () => { receipt = await ask('/mine?sure=all', 'DELETE'); });
   const off = () => does('off', () => ask('/mine/off-the-record', 'PUT', { off: !has.off }));
+
+  export const head = { get known() { return !!has; }, get off() { return !!has?.off; }, get busy() { return busy === 'off'; }, turns: off, writes: () => { over = 'add'; } };
 
   // First what lies over the page closes, because it takes the keyboard back when it goes; then comes the message.
   let wanted = null;
@@ -95,14 +99,8 @@
   {:else}
     {#if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />{/if}
     <AsOf of="/mine" at={cameAt('/mine')} />
-    <h2>{t.title}</h2>
-    <p class="soft">{t.how}</p>
+    <p class="off" class:on={has.off} role="status">{has.off ? t.isOff : ''}</p>
     {#if has.shared?.length}<p class="shared" data-testid="mine-shared">{t.shared(inARow(has.shared), has.shared.length)}</p>{/if}
-    <div class="does">
-      <Button full sign="plus" onclick={() => { over = 'add'; }}>{t.add}</Button>
-      <Button aria-pressed={!!has.off} aria-describedby="mine-off" busy={busy === 'off'} onclick={off}>{t.off}</Button>
-    </div>
-    <p id="mine-off" class="off" class:on={has.off} role="status">{has.off ? t.isOff : t.offHow}</p>
     {#if wrong && !over}<Trouble title={t.notSaved} why={wrong} />{/if}
 
     {#if things.length > FEW || question.trim()}<div class="ask"><SayBox bind:value={text} label={t.ask} placeholder={t.placeholder} onsend={(q) => (question = q.trim())} testid="mine" /></div>{/if}
@@ -126,13 +124,16 @@
     {/each}
     {#if kept.length}<section><h2>{t.kept}</h2><Rows>{#each kept as x (x.id)}{@render one(x)}{/each}</Rows></section>{/if}
 
-    <section class="lies">
-      <h2>{t.where}</h2>
-      <p class:open={has.place === 'beside'}>{t.lies[has.place || ''] ?? t.liesIn(has.safe)}</p>
-      <p class="soft">{t.limits}{#if has.several}{' '}{t.others}{/if}</p>
-      {#if things.length}
-        <div class="does"><Button sign="load" href="/api/v1/mine/along" download="">{t.along}</Button><Button onclick={() => { receipt = null; over = 'all'; }}>{t.all}</Button></div>
-      {/if}
+    <section>
+      <Rows label={t.where}>
+        <Row title={t.where} more={t.inShort(has.place, has.several)} wrong={has.place === 'beside'} onclick={() => (wide = !wide)} aria-expanded={wide} data-testid="mine-lies">
+          {#if wide}
+            <p>{t.lies[has.place || ''] ?? t.liesIn(has.safe)}</p>
+            <p>{t.limits}{#if has.several}{' '}{t.others}{/if}</p>
+            {#if things.length}<div class="does"><Button sign="load" href="/api/v1/mine/along" download="">{t.along}</Button><Button onclick={() => { receipt = null; over = 'all'; }}>{t.all}</Button></div>{/if}
+          {/if}
+        </Row>
+      </Rows>
     </section>
   {/if}
 </div>
@@ -157,19 +158,16 @@
 {/if}
 
 <style>
-  .mine { width: 100%; max-width: 45rem; padding: var(--s4) var(--side, var(--size-side)) var(--s6); color: var(--ink); }
+  .mine { color: var(--ink); }
   section { margin-top: var(--s5); }
-  .soft, .off { color: var(--soft); }
-  h2 + p { margin-top: var(--s1); }
-  .does { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
-  .off { margin-top: var(--s2); font-size: var(--small); }
-  .off.on { padding: var(--s2) var(--s3); background: var(--sun-wash); color: var(--ink); font-size: inherit; font-weight: var(--w-strong); }
-  .shared { margin-top: var(--s3); padding-inline-start: var(--s3); border-inline-start: var(--size-stroke) solid var(--edge); }
-  .ask { margin-top: var(--s4); }
+  .off { font-size: var(--small); }
+  .off.on { margin-bottom: var(--s3); padding: var(--s2) var(--s3); background: var(--sun-wash); font-size: inherit; font-weight: var(--w-strong); }
+  .off + section { margin-top: 0; }
+  .shared { margin-bottom: var(--s3); padding-inline-start: var(--s3); border-inline-start: var(--size-stroke) solid var(--edge); }
   .answer h2 { overflow-wrap: anywhere; }
   .passage { white-space: pre-line; unicode-bidi: plaintext; }
   mark { background: var(--sun-wash); color: inherit; font-weight: var(--w-strong); }
-  .lies p + p { margin-top: var(--s2); }
-  .lies .open { padding: var(--s2) var(--s3); border: var(--size-stroke) solid var(--red); }
+  section p + p { margin-top: var(--s2); }
+  .does { display: flex; flex-wrap: wrap; gap: var(--s2); margin-block: var(--s3) var(--s2); }
   .gap { margin-top: var(--s4); }
 </style>

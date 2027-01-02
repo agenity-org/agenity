@@ -187,7 +187,7 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 		return v, err
 	}
 	v.Git.Accounts, v.Git.Servers, v.Git.Services = []setupGit{}, []setupGit{}, setupServices()
-	builtin := reachesEmbeddedGiteaFn(s.rt)
+	builtin := reachesBuiltInGitFn(s.rt)
 	if builtin {
 		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought: brought{true}, ID: string(runtime.GitProviderEmbedded), Kind: string(runtime.GitProviderEmbedded),
 			Name: "The built-in Git server", Trouble: runtime.BuiltInGitTrouble(s.rt.StateDir(), s.rt.BuiltInGit())})
@@ -263,7 +263,7 @@ func (s *Server) changeSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
-	if req.Finished != nil && *req.Finished && s.rt.DefaultGitAccount(reachesEmbeddedGiteaFn(s.rt), s.who(r.Context())) == string(runtime.GitProviderEmbedded) {
+	if req.Finished != nil && *req.Finished && s.rt.DefaultGitAccount(reachesBuiltInGitFn(s.rt), s.who(r.Context())) == string(runtime.GitProviderEmbedded) {
 		s.rt.StartBuiltInGit(true) // the lead asks for a project there in a moment
 	}
 	s.setup(w, r)
@@ -275,7 +275,7 @@ func (s *Server) repositories(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": plain(err)})
 		return
 	}
-	if !reachesEmbeddedGiteaFn(s.rt) {
+	if !reachesBuiltInGitFn(s.rt) {
 		list = slices.DeleteFunc(list, func(p runtime.Project) bool { return p.Account == string(runtime.GitProviderEmbedded) })
 	}
 	list = slices.DeleteFunc(list, func(p runtime.Project) bool { return !s.seesRepository(r.Context(), p.Address) })

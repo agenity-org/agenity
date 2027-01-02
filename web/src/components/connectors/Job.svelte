@@ -69,12 +69,15 @@
     picked = '';
   }
   const inProject = (box, c) => does(c.id, async () => { const on = box.checked; try { await ask(oneAt(c.id), 'PUT', { project: jobs.project, on }); } catch (e) { box.checked = !on; throw e; } await onread(); });
+  // What is settled when Agenity begins is the same for every project, and the daemon asks each of them, so it is a question of its own: what starts the agents on
+  // this computer (docs/adr/0105), and the Git server that runs beside Agenity (docs/adr/0106), which belongs to the repositories.
+  const settles = $derived({ place: 'place', code: 'git-server' }[id]);
   // A job that one tool at a time does, or each part of one that several do together: who does it in the project of the filter, '' for the one of all
   // projects; or who does it in all of them.
-  const project = $derived(job.itself || id === 'place' ? '' : jobs.project), parts = $derived(job.parts ?? (job.does ? [{ id: '', now: job.does }] : []));
+  const project = $derived(job.itself || settles ? '' : jobs.project), parts = $derived(job.parts ?? (job.does ? [{ id: '', now: job.does }] : []));
   const canDo = (kind, part) => connectedFor(kind).filter((c) => c.gives.some((g) => g.kind === kind && (g.part ?? '') === part)), called = (by) => all.connectors.find((c) => c.id === by)?.name ?? t.nobody;
   let given = $state({}); // by job and part, until the daemon says it too
-  async function gives(kind, part, by) { given = { [`${kind}/${part}`]: by }; await does(kind, async () => { await ask(`/connectors/jobs/${kind}`, 'PUT', { by, project, ...(part && { part }) }); await Promise.all([onread(), kind === 'place' && asksStarts()]); }); given = {}; }
+  async function gives(kind, part, by) { given = { [`${kind}/${part}`]: by }; await does(kind, async () => { await ask(`/connectors/jobs/${kind}`, 'PUT', { by, project, ...(part && { part }) }); await Promise.all([onread(), kind === settles && asksStarts()]); }); given = {}; }
   // A language that one connector alone knows is on or off, and nobody has to choose. In a project it goes with all others until it is switched there.
   const alone = $derived(id === 'kit' ? parts.filter((part) => canDo(id, part.id).length === 1) : []), chosen = $derived(parts.filter((part) => !alone.includes(part)));
   const nowOf = (part) => given[`${id}/${part.id}`] ?? part.now[project] ?? '';
@@ -82,10 +85,10 @@
   // The jobs that belong to this one are for all projects, and somebody can choose them as soon as there is something to use them.
   const also = $derived(!jobs.project && all.connectors.some((c) => c.id === job.does?.['']) ? (job.also ?? []) : []);
   const goes = (node) => { node?.scrollIntoView({ block: 'start' }); node?.focus({ preventScroll: true }); };
-  // What starts the agents on this computer (docs/adr/0105) is the same for every project, and the daemon asks each of them, so it is a question of its own.
   let starts = $state.raw(null);
-  const asksStarts = async () => { try { starts = await ask('/connectors/jobs/place'); } catch (e) { wrong = e.message; } };
-  $effect(() => { if (id === 'place') asksStarts(); });
+  const asksStarts = async () => { try { starts = await ask(`/connectors/jobs/${settles}`); } catch (e) { wrong = e.message; } };
+  $effect(() => { starts = null; if (settles) asksStarts(); });
+  const only = $derived(id === 'code' && starts?.can.length === 1 ? starts.can[0].id : ''); // it or nobody: there is no first one among others
 </script>
 
 {#snippet can(kind, part, now, by, name, more = '', off = false)}<label class="tick"><input type="radio" name="does-{kind}-{part}" checked={(given[`${kind}/${part}`] ?? now) === by} disabled={!change || off} onchange={() => gives(kind, part, by)} /> <span>{name}{#if more}<small>{more}</small>{/if}</span></label>{/snippet}
@@ -107,6 +110,17 @@
     {/each}
     {#each others as b (b.title)}<Tile title={b.title} more={b.more} href={b.href} state={b.state} tone="bad">{#snippet mark()}<Icon name={job.sign} size={22} />{/snippet}</Tile>{/each}
   </Tiles>
+{/snippet}
+
+{#snippet settled(legend, next, nobody = '')}
+  {@const now = starts.chosen === only ? '' : starts.chosen}
+  <fieldset class="starts"><legend>{legend}</legend>
+    {#if !only}{@render can(settles, '', now, '', j.startsFirst, starts.chosen ? '' : called(starts.by))}{/if}
+    {#each starts.can as c (c.id)}{@render can(settles, '', now, only ? '' : c.id, c.name, c.off ? t.off : (c.missing ?? ''), c.off)}{/each}
+    {#if nobody}{@render can(settles, '', now, NOBODY, t.nobody, nobody)}{/if}
+  </fieldset>
+  {#if starts.chosen && starts.chosen !== NOBODY && !starts.can.some((c) => c.id === starts.chosen)}<p class="bad">{t.isGone}</p>{/if}
+  {#if starts.next !== undefined}<p class="soft" role="status">{next(starts.next && called(starts.next))}</p>{/if}
 {/snippet}
 
 <p class="soft about">{t.jobs[id][1]}</p>
@@ -149,15 +163,10 @@
         {#each servers as a (a.id)}<label class="tick"><input type="radio" name="git-for-new" checked={(picked || jobs.setup.git.default) === a.id} disabled={!may} onchange={() => first(a)} /> {a.name}</label>{/each}
       </fieldset>
     {/if}
+    {#if starts && (starts.chosen || starts.can.some((c) => !c.missing && !c.off))}{@render settled(j.beside, j.besideNext, j.besideNobody)}
+    {:else if starts && !starts.by}<p class="soft">{j.besideNone}</p>{/if}
   {:else if id === 'place'}<SetupPlaces onchange={() => { setupChanged(); onread(); }} />
-    {#if starts && (starts.can.length > 1 || starts.chosen)}
-      <fieldset class="starts"><legend>{j.starts}</legend>
-        {@render can('place', '', starts.chosen, '', j.startsFirst, starts.chosen ? '' : called(starts.by))}
-        {#each starts.can as c (c.id)}{@render can('place', '', starts.chosen, c.id, c.name, c.off ? t.off : (c.missing ?? ''), c.off)}{/each}
-      </fieldset>
-      {#if starts.chosen && !starts.can.some((c) => c.id === starts.chosen)}<p class="bad">{t.isGone}</p>{/if}
-      {#if starts.next !== undefined}<p class="soft" role="status">{j.next(starts.next && called(starts.next))}</p>{/if}
-    {/if}
+    {#if starts && (starts.can.length > 1 || starts.chosen)}{@render settled(j.starts, j.next)}{/if}
   {:else if id === 'checks'}
     <section bind:this={where} tabindex="-1" aria-label={j.builds}><WsChecks bind:is={() => jobs.rounds, (now) => { jobs.rounds = now; }} onclusters={() => goes(clusters)} /></section>
     <section bind:this={clusters} tabindex="-1" aria-labelledby="job-clusters"><h3 id="job-clusters">{j.clusters}</h3><WsClusters onchange={() => jobs.read('rounds')} onchoose={() => goes(where)} /></section>

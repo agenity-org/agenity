@@ -2,7 +2,9 @@
   People: who is in a project, and what each of them may do there (docs/adr/0062). Whoever owns it lets others in, changes what they may, and takes
   them out. Everybody can leave. What each one may do says the daemon (`can`), and it says no when that is not so any more.
 
-    team   the project
+    team     the project
+    about    what counts for everybody in it is asked, to bind: the sign for it stands in the head of the page
+    beside   what stands at the right of its name
 -->
 <script>
   import { tick } from 'svelte';
@@ -18,12 +20,13 @@
   import Fold from '../../parts/Fold.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
+  import Sheet from '../../parts/Sheet.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { w } from '../../words/index.js';
   import NewOwner from './NewOwner.svelte';
 
-  let { team, after = null } = $props(); // after: whenever this is another one, the list is read again
+  let { team, after = null, about = $bindable(false), beside } = $props(); // after: whenever this is another one, the list is read again
   const p = w.people.inProject, id = $props.id();
   const at = $derived(`/teams/${encodeURIComponent(team)}/people`);
 
@@ -40,7 +43,7 @@
   $effect(() => onBack(load));
 
   const decides = $derived(!!all?.can.includes('people.change'));
-  const others = $derived(all?.others ?? []);
+  const others = $derived(all?.others ?? []), nobodyLeft = $derived(decides && all.how !== 'address' && !others.length);
   const inLine = (...parts) => parts.filter(Boolean).join(' · ');
   const day = (when) => new Date(when).toLocaleDateString([], { day: 'numeric', month: 'short' });
   const time = (when) => new Date(when).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -93,8 +96,24 @@
 {#snippet no()}{#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}{/snippet}
 
 <section aria-labelledby="{id}-title" data-testid="project-people">
-  <h2 id="{id}-title" tabindex="-1" bind:this={title}>{p.inside(projectName(team))}</h2>
+  <header>
+    <h2 id="{id}-title" tabindex="-1" bind:this={title}>{p.inside(projectName(team))}</h2>
+    {#if decides && !nobodyLeft && open !== 'in'}<Button onclick={() => shows('in')}>{p.letIn}</Button>{/if}
+    {@render beside?.()}
+  </header>
   {#if all}
+    {#if decides && open === 'in'}
+      <form class="in" id="{id}-open" tabindex="-1" onsubmit={letIn}>
+        {#if all.how === 'address'}
+          <Field label={p.address} why={p.addressWhy}><input type="email" bind:value={mail} required autocomplete="off" placeholder="grace@example.org" /></Field>
+        {:else}
+          <Field label={p.who}><select bind:value={whom} required><option value="" disabled>{p.choose}</option>{#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></Field>
+        {/if}
+        {@render rights(p.may)}
+        {@render no()}
+        <div class="acts"><Button full type="submit" {busy}>{p.yes}</Button><Button onclick={() => shows('')}>{p.keep}</Button></div>
+      </form>
+    {/if}
     <Rows label={p.title}>
       {#each all.people as one (one.id)}
         {#snippet changes()}<Button quiet label={p.changeOf(one.name)} aria-expanded={open === one.id} onclick={() => (open === one.id ? shows('') : shows(one.id, one.may))}>{p.change}</Button>{/snippet}
@@ -128,25 +147,8 @@
     </Rows>
 
     {#if all.pass_on && !decides}<NewOwner {team} ondone={(name) => { news = p.isIn(name); load(); refresh(); }} />{/if}
-    {#if decides && open === 'in'}
-      <form class="in" id="{id}-open" tabindex="-1" onsubmit={letIn}>
-        {#if all.how === 'address'}
-          <Field label={p.address} why={p.addressWhy}><input type="email" bind:value={mail} required autocomplete="off" placeholder="grace@example.org" /></Field>
-        {:else}
-          <Field label={p.who}><select bind:value={whom} required><option value="" disabled>{p.choose}</option>{#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select></Field>
-        {/if}
-        {@render rights(p.may)}
-        {@render no()}
-        <div class="acts"><Button full type="submit" {busy}>{p.yes}</Button><Button onclick={() => shows('')}>{p.keep}</Button></div>
-      </form>
-    {:else if decides && all.how !== 'address' && !others.length}
-      <p class="soft">{p.nobodyLeft} {people().me?.first ? p.newFirst : p.askFirst(calledBy(''))}</p>
-    {:else if decides}
-      <div class="acts"><Button onclick={() => shows('in')}>{p.letIn}</Button></div>
-    {/if}
     {#if !open}{@render no()}{/if}
     <p class="soft" role="status" hidden={!news}>{news}</p>
-    <p class="soft">{p.runs}</p>
     {#if past.length}
       <Fold title={p.news} says={`${past[0].says} · ${time(past[0].at)}`} level={3} open={told} onopen={(is) => (told = is)}>
         <Rows label={p.news}>{#each past as one, i (i)}<Row title={one.says} more={time(one.at)} />{/each}</Rows>
@@ -156,15 +158,24 @@
   {:else}<Waiting what={p.what} rows={2} />{/if}
 </section>
 
+{#if about}
+  <Sheet title={p.about} small onclose={() => (about = false)}>
+    {#if nobodyLeft}<p>{p.nobodyLeft} {people().me?.first ? p.newFirst : p.askFirst(calledBy(''))}</p>{/if}
+    <p>{p.runs}</p>
+  </Sheet>
+{/if}
+
 <style>
-  h2 { margin: 0 0 var(--s1); font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); outline: 0; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); margin-bottom: var(--s1); }
+  h2 { flex: 1; min-width: min-content; margin: 0; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); outline: 0; }
   p { margin: 0; max-width: 64ch; }
   .soft { color: var(--soft); }
   .soft, .wrong { margin-block: var(--s2); }
+  p + p { margin-top: var(--s3); }
   .wrong { color: var(--red); font-weight: var(--w-strong); }
   form { max-width: 40rem; padding-block: var(--s2); }
   [tabindex='-1'] { outline: 0; }
-  .in { margin-top: var(--s3); padding: var(--s4); background: var(--tint); }
+  .in { margin-block: var(--s2); padding: var(--s4); background: var(--tint); }
   fieldset { margin: var(--s3) 0; padding: 0; border: 0; }
   legend { padding: 0; font-weight: var(--w-strong); }
   label { display: flex; align-items: flex-start; gap: var(--s3); min-height: var(--size-tap); padding: var(--s2) 0; box-sizing: border-box; cursor: pointer; }

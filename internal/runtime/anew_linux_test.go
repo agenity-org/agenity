@@ -544,8 +544,27 @@ func TestAgenityEndsWhileOneBeginsAnew(t *testing.T) {
 				h.mu.Unlock()
 				h.gives(name, 12)
 				done := make(chan struct{})
-				go func() { defer close(done); r.lookAtShifts(time.Now()) }()
-				<-there
+				go func() { // as its own loop does: one look alone can come while the agent is not ready yet
+					defer close(done)
+					for {
+						r.lookAtShifts(time.Now())
+						select {
+						case <-there:
+							return
+						case <-t.Context().Done():
+							return
+						case <-time.After(5 * time.Millisecond):
+						}
+					}
+				}()
+				until(t, "it begins anew", func() bool {
+					select {
+					case <-there:
+						return true
+					default:
+						return false
+					}
+				})
 				if step == "when the page is out" && name == "bob" {
 					until(t, "its program has the page", func() bool { return len(h.with(name, "Your ticket is #12.")) == 1 })
 				}

@@ -372,7 +372,8 @@ test('a clause of a PDF is found, opened at its place, and says when a scanner h
 });
 
 // Pages that are pictures: they are read behind everything else, and the page says how far that is.
-const scans = (page: Page) => library(page).locator('section', { has: page.getByRole('heading', { name: 'Scans' }) });
+const scans = (page: Page) => page.getByTestId('library-sources').getByRole('listitem').filter({ hasText: /^\s*Scans/ });
+const gets = (page: Page) => scans(page).getByRole('button', { name: /^(Fetch|Try again)/ });
 const comesBack = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
 test('scans: how many pages are still to come, and an open question is asked again when more of them is read', async ({ page }) => {
@@ -382,7 +383,7 @@ test('scans: how many pages are still to come, and an open question is asked aga
   await expect(scans(page)).toContainText('12 of 40 read');
   await expect(scans(page).getByRole('meter')).toHaveAttribute('aria-valuenow', '30');
   await expect(scans(page)).toContainText('Agenity reads them one after the other, behind the work of the agents.');
-  await expect(scans(page).getByRole('button')).toHaveCount(0);
+  await expect(gets(page)).toHaveCount(0);
   const wanted = 'Where does the oven stand?';
   await tab(page, 'Files').click();
   await find(page, wanted);
@@ -413,7 +414,7 @@ test('scans: what it takes to read them comes with one press, and its size is sa
   about.scans = { files: 1, pages: 12, waiting: 12, here: false };
   await open(page, WIDTHS[2], 'light', 'Sources');
   await expect(scans(page)).toContainText('This Agenity came without what it takes to read pictures');
-  await expect(scans(page).getByRole('button')).toHaveCount(0);
+  await expect(gets(page)).toHaveCount(0);
   about.scans.size = 42334661;
   await comesBack(page);
   await expect(scans(page)).toContainText('To read them, Agenity needs 42 MB more, once.');
@@ -421,7 +422,7 @@ test('scans: what it takes to read them comes with one press, and its size is sa
   api.library.shop.fetches = () => { presses++; Object.assign(about.scans, { fetches: true, came: 12e6, said: undefined }); };
   await scans(page).getByRole('button', { name: 'Fetch 42 MB and read them' }).click();
   await expect(scans(page)).toContainText('12 of 42 MB');
-  await expect(scans(page).getByRole('button')).toHaveCount(0);
+  await expect(gets(page)).toHaveCount(0);
   Object.assign(about.scans, { fetches: false, came: 12e6, said: 'It could not be fetched. Is there a way to the internet where Agenity runs? Try again in a moment.' });
   await expect(scans(page).getByRole('alert')).toContainText('It could not be fetched. Is there a way to the internet where Agenity runs?'); // by itself, every two seconds
   await scans(page).getByRole('button', { name: 'Try again' }).click();
@@ -1213,7 +1214,7 @@ for (const look of ['light', 'dark'] as const) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       };
       await expect(scans(page)).toBeVisible();
-      expect((await scans(page).getByRole('button').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await gets(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await seen('1-scans-fetch');
       Object.assign(about.scans, { fetches: true, came: 17e6 });
       await comesBack(page);

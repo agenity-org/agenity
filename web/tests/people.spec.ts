@@ -408,7 +408,10 @@ test.describe('what each of them sees', () => {
     together([{ ...ada, may: 'owns' }], { others: [grace, person('p-3', 'Tim')] });
     await page.goto(api.url + '/app/?project=shop#/users');
     await expect(members(page)).toHaveText([/^\s*A\s*Ada\s*Owner · you · since .*Change\s*$/]);
-    await expect(inShop(page)).toContainText('Each piece of work runs on a subscription of whoever has ordered it.');
+    await page.getByRole('button', { name: 'Who can come in, and on what their work runs' }).click();
+    await expect(page.getByRole('dialog')).toHaveText(/Each piece of work runs on a subscription of whoever has ordered it\./);
+    await expect(page.getByRole('dialog'), 'there is somebody who can come in').not.toContainText('Everybody who uses this Agenity');
+    await page.keyboard.press('Escape');
     await inShop(page).getByRole('button', { name: 'Let somebody in' }).click();
     await inShop(page).getByLabel('Who?').selectOption('Grace');
     await expect(inShop(page).getByRole('radio', { name: 'Builder' })).toBeChecked();
@@ -548,7 +551,7 @@ test.describe('what each of them sees', () => {
     // A project into which somebody has let them stands in the list, also while no agent works in it.
     await page.goto(api.url + '/app/#/projects');
     const projects = page.getByRole('list', { name: 'Projects', exact: true }).getByRole('listitem');
-    await expect(projects).toHaveText([/shop.*\+3/, /boat.*0 agents.*G\s*A/]);
+    await expect(projects).toHaveText([/shop.*\+3/, /boat.*0 agents.*G\s*A/, /^\s*Who waits for whom/, /^\s*Projects with others/]);
     await expect(page.getByTestId('elsewhere')).toHaveCount(0);
   });
 

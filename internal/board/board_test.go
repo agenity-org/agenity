@@ -532,7 +532,7 @@ func TestTheBuiltInGitThatDoesNotRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(state, "embedded-gitea", "credentials.json"), []byte(`{"clone_url_base":"http://127.0.0.1:1","admin_pass":"made-up"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, why := runtime.EnsureEmbeddedGitea(state, "")
+	_, why := runtime.EnsureBuiltInGit(state, "")
 	if why == nil || !strings.Contains(why.Error(), "no route to host") {
 		t.Fatalf("got %v", why)
 	}

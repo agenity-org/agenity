@@ -18,14 +18,19 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/agenity-org/agenity/connectors/gitea/server"
 	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/forge/hub"
+	"github.com/agenity-org/agenity/internal/gitserver"
 )
 
 //go:embed connector.yaml
 var file []byte
 
-func init() { forge.Register(file, service{}) }
+func init() {
+	forge.Register(file, service{})
+	gitserver.Bring(file, func(in gitserver.In) gitserver.Server { return server.New(in) })
+}
 
 type service struct{}
 

@@ -56,6 +56,9 @@ gives:
         consent: /login/oauth/authorize
         token: /login/oauth/access_token
         scopes: read:organization write:issue write:repository write:user
+  - kind: git-server
+    form: image
+    about: The Git server that runs beside Agenity, for whoever has none of their own. Agenity makes its projects and its logins.
 asks:
   - id: gitea
     name: A token of Gitea

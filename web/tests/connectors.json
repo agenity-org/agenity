@@ -337,6 +337,14 @@
      "kind": "code",
      "name": "Gitea",
      "on": true
+    },
+    {
+     "about": "The Git server that runs beside Agenity, for whoever has none of their own. Agenity makes its projects and its logins.",
+     "form": "image",
+     "id": "gitea",
+     "kind": "git-server",
+     "name": "Gitea",
+     "on": true
     }
    ],
    "id": "gitea",

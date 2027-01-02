@@ -18,11 +18,11 @@ func TestANewRepositoryIsToldOn(t *testing.T) {
 	s.NewProject = func(_ context.Context, address string) { told = append(told, address) }
 
 	made := true
-	orig := ensureEmbeddedGiteaFn
-	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) {
-		return &runtime.EmbeddedGiteaInfo{CloneURLBase: "http://127.0.0.1:1", AdminUser: "ada", Made: made}, nil
+	orig := ensureBuiltInGitFn
+	ensureBuiltInGitFn = func(_, name string) (*runtime.BuiltInRepository, error) {
+		return &runtime.BuiltInRepository{Address: "http://127.0.0.1:1/ada/" + name + ".git", Made: made}, nil
 	}
-	t.Cleanup(func() { ensureEmbeddedGiteaFn = orig })
+	t.Cleanup(func() { ensureBuiltInGitFn = orig })
 	besideGitea(t)
 	const its = "http://127.0.0.1:1/ada/shop.git"
 	// The clone fails, because nobody answers there. The ticket comes before it.

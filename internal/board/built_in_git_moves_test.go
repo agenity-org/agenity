@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
+	"github.com/agenity-org/agenity/internal/gitserver"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -164,13 +166,23 @@ func realGitea(t *testing.T) (podman func(args ...string) string) {
 	}
 }
 
-// A new installation, and one whose tables are broken: the page says what Gitea says.
-func TestTheBuiltInGitBeginsWithARealProgram(t *testing.T) {
-	podman, state := realGitea(t), t.TempDir()
-	info, err := runtime.EnsureEmbeddedGitea(state, "shop") // the project is made with the password that Gitea made up
+// administrator is the address of the built-in Git server with the login of Agenity there.
+func administrator(t *testing.T, state string) *gitea.Login {
+	t.Helper()
+	info, err := gitea.New(gitserver.In{State: state}).Load()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return info
+}
+
+// A new installation, and one whose tables are broken: the page says what Gitea says.
+func TestTheBuiltInGitBeginsWithARealProgram(t *testing.T) {
+	podman, state := realGitea(t), t.TempDir()
+	if _, err := runtime.EnsureBuiltInGit(state, "shop"); err != nil { // the project is made with the password that Gitea made up
+		t.Fatal(err)
+	}
+	info := administrator(t, state)
 	b, err := Open(state, info.CloneURLBase+"/"+info.AdminUser+"/shop")
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +229,7 @@ func TestTheBuiltInGitBeginsWithARealProgram(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err = runtime.EnsureEmbeddedGitea(state, "")
+	_, err = runtime.EnsureBuiltInGit(state, "")
 	if err == nil || !strings.Contains(err.Error(), "does not start: ") || !strings.Contains(err.Error(), "file is not a database") {
 		t.Fatalf("got %v", err)
 	}
@@ -349,10 +361,10 @@ func TestTheBuiltInGitMovesWithItsWork(t *testing.T) {
 
 	// This Agenity starts.
 	began := time.Now()
-	info, err := runtime.EnsureEmbeddedGitea(state, "garden")
-	if err != nil {
+	if _, err := runtime.EnsureBuiltInGit(state, "garden"); err != nil {
 		t.Fatalf("%v\n%s", err, run("logs", "chepherd-gitea"))
 	}
+	info := administrator(t, state)
 	t.Logf("%s follows on 1.21 after %s", version().Version, time.Since(began).Round(100*time.Millisecond))
 	for _, line := range strings.Split(run("logs", "chepherd-gitea"), "\n") {
 		if strings.Contains(line, "[W]") || strings.Contains(line, "[E]") || strings.Contains(line, "[F]") {
@@ -430,7 +442,7 @@ func TestTheBuiltInGitMovesWithItsWork(t *testing.T) {
 
 	// It ends and starts again on what it has written, without another copy.
 	run("stop", "--time", "60", "chepherd-gitea")
-	if _, err := runtime.EnsureEmbeddedGitea(state, "shop"); err != nil {
+	if _, err := runtime.EnsureBuiltInGit(state, "shop"); err != nil {
 		t.Fatal(err)
 	}
 	if again, _, err := board().List(context.Background(), "all"); err != nil || len(again) < 3 {

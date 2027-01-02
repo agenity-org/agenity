@@ -1218,13 +1218,13 @@ func (s *Server) folderFor(ctx context.Context, providerID, fallbackCwd, cloneUR
 	return fallbackCwd, errors.New("the account for this repository is not connected any more. Connect it again under “Where's the code?”")
 }
 
-// ensureEmbeddedGiteaFn is the call that starts the built-in Git server, indirected through
+// ensureBuiltInGitFn is the call that starts the built-in Git server, indirected through
 // a package var so tests can stub it without booting a real container (the
 // #682 routing regression is pinned this way — see the embedded-spawn test).
-var ensureEmbeddedGiteaFn = runtime.EnsureEmbeddedGitea
+var ensureBuiltInGitFn = runtime.EnsureBuiltInGit
 
-// reachesEmbeddedGiteaFn too, because no test runs in the container of scripts/start.sh.
-var reachesEmbeddedGiteaFn = (*runtime.Runtime).ReachesEmbeddedGitea
+// reachesBuiltInGitFn too, because no test runs in the container of scripts/start.sh.
+var reachesBuiltInGitFn = (*runtime.Runtime).ReachesBuiltInGit
 
 // resolveEmbeddedCwd ensures the built-in Git server is up, clones the
 // named repo into the state dir, and returns the clone path. Shared by the
@@ -1237,17 +1237,17 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 	if err := may(sandboxDir(s.rt.StateDir(), repoName), ""); err != nil {
 		return "", err
 	}
-	if !reachesEmbeddedGiteaFn(s.rt) {
+	if !reachesBuiltInGitFn(s.rt) {
 		return localSandbox(s.rt.StateDir(), repoName)
 	}
-	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), repoName)
+	info, err := ensureBuiltInGitFn(s.rt.StateDir(), repoName)
 	if err != nil {
 		return fallbackCwd, err
 	}
 	if info.Made {
-		s.newProject(ctx, info.CloneURLForRepo(repoName))
+		s.newProject(ctx, info.Address)
 	}
-	address := info.CloneURLForRepo(repoName)
+	address := info.Address
 	dir, err := s.rt.RepositoryDir(sandboxDir(s.rt.StateDir(), repoName), address)
 	if err != nil {
 		return fallbackCwd, err
@@ -1261,18 +1261,18 @@ func (s *Server) resolveEmbeddedCwd(ctx context.Context, repoName, fallbackCwd s
 // repositoryElsewhere is the address that an agent on another computer gets its code from. A
 // folder of this machine does not go there.
 func (s *Server) repositoryElsewhere(providerID, cloneURL, cwd string) (string, error) {
-	if cloneURL != "" || providerID != string(runtime.GitProviderEmbedded) || !reachesEmbeddedGiteaFn(s.rt) {
+	if cloneURL != "" || providerID != string(runtime.GitProviderEmbedded) || !reachesBuiltInGitFn(s.rt) {
 		return cloneURL, nil
 	}
 	name := cmp.Or(repoNameFromCwd(cwd), "workspace")
-	info, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), name)
+	info, err := ensureBuiltInGitFn(s.rt.StateDir(), name)
 	if err != nil {
 		return "", err
 	}
 	if info.Made {
-		s.newProject(context.Background(), info.CloneURLForRepo(name))
+		s.newProject(context.Background(), info.Address)
 	}
-	return info.CloneURLForRepo(name), nil
+	return info.Address, nil
 }
 
 // cloneRun is a clone in progress.
