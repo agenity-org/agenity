@@ -1,55 +1,53 @@
 <!--
-  Connectors (docs/adr/0077): the services that this Agenity works with, by kind, each with its accounts inside. One press opens one of them beside the
-  page, and there its accounts are connected, its services tried and switched. Which ones there are says the daemon: no name of any stands here.
+  Connectors (docs/adr/0077, 0095): who does what for this Agenity, one line for each job, and one control on it. It opens the job beside the page: what there is to
+  choose, and the services that are connected, each of which opens in its turn. What the jobs are, and which services there are, says the daemon: no name stands here.
 
-    tab   the connector that is open, 'add' for what can be added, 'own' for one that a person brings, 'embedded' for the built-in Git server
-    id    with add the kind, with own what an agent has handed in
+    tab   the connector that is open, 'job' for one of the lines, 'add' for what can be added, 'own' for one that a person brings, 'embedded' for the built-in Git server
+    id    with job which one, with add the kind, with own what an agent has handed in
 -->
 <script>
   import { tick, untrack } from 'svelte';
-  import Button from '../../parts/Button.svelte';
-  import Face from '../../parts/Face.svelte';
-  import Fold from '../../parts/Fold.svelte';
   import Icon from '../Icon.svelte';
+  import Button from '../../parts/Button.svelte';
   import Page from '../../parts/Page.svelte';
   import Side from '../../parts/Side.svelte';
-  import Tile from '../../parts/Tile.svelte';
-  import Tiles from '../../parts/Tiles.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { AT, SIGNS, accountsFor, isConnected, isOff, needsNone } from '../../lib/connectors.js';
-  import { offers } from '../../lib/filter.svelte.js';
+  import { AT } from '../../lib/connectors.js';
   import { EMBEDDED } from '../../lib/git.js';
-  import { go, here, to } from '../../lib/here.svelte.js';
+  import { go, to } from '../../lib/here.svelte.js';
+  import { jobsHere } from '../../lib/jobs.svelte.js';
   import { keep, known } from '../../lib/kept.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
-  import Keys from '../settings/Keys.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import AddConnector from './AddConnector.svelte';
   import Connector from './Connector.svelte';
-  import Full from './Full.svelte';
+  import Job from './Job.svelte';
   import Own from './Own.svelte';
-  import Sign from './Sign.svelte';
   let { tab = '', id = '' } = $props();
-  const t = w.connectors, MOST = 3; // accounts on a tile
-  let all = $state.raw(known(AT)?.value ?? null), trouble = $state(''), said = $state(''), tools = $state.raw([]), builtIn = $state(null), keys = $state(false);
+  let all = $state.raw(known(AT)?.value ?? null), trouble = $state(''), said = $state('');
+  const t = w.connectors, jobs = jobsHere(() => all);
   let turn = 0;
   async function read() {
     const mine = ++turn, asked = Date.now();
     try { const got = await ask(AT); if (mine === turn) { all = got; keep(AT, got, asked); trouble = ''; } } catch (why) { if (mine === turn) trouble = why.message; }
   }
+  /** Something was changed in the sheet: the lines say it too. */
+  const again = async () => { await read(); jobs.read('setup'); jobs.read('voice'); };
   $effect(() => { untrack(read); });
   $effect(() => onBack(read));
-  $effect(() => { void tab; untrack(() => { said = ''; }); });
-  $effect(() => { ask('/setup').then((s) => { tools = s.tools ?? []; builtIn = s.git?.accounts?.find((a) => a.id === EMBEDDED) ?? null; }, () => {}); }); // without it only these are missing
+  $effect(() => { void tab; void id; untrack(() => { said = ''; }); });
 
   /** What was done, for who does not see it: after the page has gone where it leads. */
   const tells = async (words) => { await tick(); said = words; };
   const shut = () => go(to('connectors')), change = $derived(!!all?.may_change && !isPast());
-  const one = $derived(tab && !['add', 'own', EMBEDDED].includes(tab) ? all?.connectors.find((c) => c.id === tab) : null);
+  const one = $derived(tab && !['job', 'add', 'own', EMBEDDED].includes(tab) ? all?.connectors.find((c) => c.id === tab) : null);
+  // What nobody has set up yet takes no line of its own, and what is built in leads nowhere.
+  const there = $derived(jobs.lines.filter((l) => l.set)), notYet = $derived(jobs.lines.filter((l) => !l.set)), job = $derived(tab === 'job' ? jobs.lines.find((l) => l.id === id && !l.fixed) : null);
+  const may = $derived(change || (!!all?.may_account && !isPast()));
   // Whoever comes back from a Git server and not to where they were: what it has said stands with the accounts there.
   $effect(() => {
     if (tab || !all || !new URL(location.href).searchParams.has('git')) return;
@@ -57,86 +55,79 @@
     if (c) go(to('connectors', c.id), { replace: true });
   });
 
-  /** What is there without a connector: a part of Agenity, or something that the installation brings. */
-  function besides(kind) {
-    const its = all.included.filter((i) => i.kind === kind), names = its.map((i) => i.name).join(', ');
-    if (kind === 'documents') return [{ title: t.included.documents, more: t.filesWhy, href: to('library', 'sources') }];
-    if (kind === 'tools') return tools.length ? [{ title: t.included.tools, more: tools.join(', ') }] : [];
-    if (kind === 'code' && builtIn) return [{ title: builtIn.name, more: t.noAccount, href: to('connectors', EMBEDDED), state: builtIn.trouble ? t.state.wrong : '' }];
-    return its.length ? [{ title: t.included[kind], more: names, href: { models: to('me', 'subscriptions'), voice: to('me', 'voice'), place: to('places') }[kind] }] : [];
-  }
-  const kinds = $derived((all?.kinds ?? []).map((kind) => ({
-    id: kind, name: t.kinds[kind]?.[0] ?? kind, says: t.kinds[kind]?.[1] ?? '',
-    there: all.connectors.filter((c) => isConnected(c, kind)), besides: besides(kind),
-  })));
-  const shown = $derived(kinds.filter((k) => !here.asks.service || k.id === here.asks.service));
-  offers(() => [{ id: 'service', label: t.kind, every: t.everyKind, options: kinds.map((k) => ({ id: k.id, label: k.name, count: k.there.length + k.besides.length })) }]);
-
-  const under = (c, kind) => { const signs = c.gives.find((g) => g.kind === kind && g.signs); if (signs) return signs.in_use ? w.signin.inUse : t.state.not; const n = accountsFor(c, kind).length; return n ? t.accounts(n) : c.ready ? t.fromStart : needsNone(c) ? t.noAccount : t.state.not; };
-  const ofConnectors = $derived(all?.connectors.flatMap((c) => c.accounts.map((a) => a.id)) ?? []);
-  const side = $derived(!all ? '' : tab === 'add' ? (id ? t.adding.of(t.kinds[id]?.[0] ?? id) : t.adding.title) : tab === 'own' ? t.own.title : tab === EMBEDDED ? builtIn?.name : one?.name);
+  const side = $derived(!all ? '' : job ? job.name : tab === 'add' ? (id ? t.adding.of(t.kindOf(id)) : t.adding.title) : tab === 'own' ? t.own.title : tab === EMBEDDED ? jobs.setup?.git.accounts.find((a) => a.id === EMBEDDED)?.name : one?.name);
 </script>
 
-{#snippet actions()}{#if change || all?.may_account}<Button sun sign="plus" href={to('connectors', 'add')}>{t.add}</Button>{/if}{/snippet}
+{#snippet actions()}{#if may}<Button sun sign="plus" href={to('connectors', 'add')}>{t.add}</Button>{/if}{/snippet}
 
 <Page title={t.title} {actions} data-testid="connectors">
   {#if isPast()}<p class="soft">{t.now}</p>{/if}
-  {#if all}
+  {#if all && jobs.settled}
     {#each all.problems ?? [] as problem (problem)}<p class="bad" role="alert">{problem}</p>{/each}
     {#each all.proposed ?? [] as p (p.sum)}
       <div class="waits"><p><b>{p.name}</b> <span>{t.own.proposedBy(p.by)}</span></p><Button full href={to('connectors', 'own', p.sum)}>{t.own.look}</Button></div>
     {/each}
-    {#each shown as k (k.id)}
-      <section aria-labelledby="connectors-{k.id}" data-testid="kind-{k.id}">
-        <header>
-          <Icon name={SIGNS[k.id] ?? 'plug'} size={20} /><h2 id="connectors-{k.id}">{k.name}</h2><p>{k.says}</p>
-          <Button quiet sign="plus" aria-label={t.addOf(k.name)} href={to('connectors', 'add', k.id)}>{t.addShort}</Button>
-        </header>
-        {#if k.there.length || k.besides.length}
-          <Tiles>
-            {#each k.there as c (c.id)}
-              {@const its = accountsFor(c, k.id)}
-              <Tile title={c.name} more={under(c, k.id)} href={to('connectors', c.id)} aria-current={tab === c.id ? 'true' : undefined} state={c.trouble ? t.state.wrong : isOff(c, k.id) ? t.off : ''} tone={c.trouble ? 'bad' : 'warn'}>
-                {#snippet mark()}<Sign {c} />{/snippet}
-                {#if its.length}
-                  <span class="accounts">
-                    {#each its.slice(0, MOST) as a (a.id)}<span class="account"><span class="name">{a.name || c.name}</span>{#if a.ended || a.rests}<span class="ended">{a.ended ? t.ended : t.rests}</span>{:else if a.used !== undefined}<Full name={a.name} used={a.used} />{:else if a.works}<span class="soft">{t.atWork(a.works)}</span>{/if}{#if a.owner}<span title={a.owner}><Face name={a.owner} person size={22} /></span>{/if}</span>{/each}
-                    {#if its.length > MOST}<span class="soft">{t.more(its.length - MOST)}</span>{/if}
-                  </span>
-                {/if}
-              </Tile>
-            {/each}
-            {#each k.besides as b (b.title)}<Tile title={b.title} more={b.more} href={b.href} state={b.state} tone="bad">{#snippet mark()}<Icon name={SIGNS[k.id] ?? 'plug'} size={22} />{/snippet}</Tile>{/each}
-          </Tiles>
-        {/if}
-        {#if k.id === 'tools'}<div class="keys"><Fold title={t.keys} says={t.keysWhy} level={3} open={keys} onopen={(is) => { keys = is; }}><Keys besides={ofConnectors} /></Fold></div>{/if}
-      </section>
-    {/each}
+    <ul role="list" aria-label={t.lines} data-testid="jobs">
+      {#each there as l (l.id)}
+        <li data-job={l.id} class:open={job === l} class:fix={l.fixed}>
+          <Icon name={l.sign} size={20} />
+          <h2>{l.name}</h2>
+          <p><b>{l.now}</b>{#if l.n}<span>{t.accounts(l.n)}</span>{/if}{#if l.bad}<span class="wrong">{l.bad}</span>{/if}{#if l.all}<span>{t.everywhere}</span>{/if}</p>
+          {#if l.fixed}<span class="fixed">{t.builtIn}</span>
+          {:else}<Button quiet href={to('connectors', 'job', l.id)} label={may ? t.changeOf(l.name) : t.lookOf(l.name)} aria-current={job === l ? 'true' : undefined}>{may ? t.change : t.look}</Button>{/if}
+        </li>
+      {/each}
+    </ul>
+    {#if notYet.length}
+      <p class="not-yet" data-testid="not-yet"><b>{t.notYet}</b> {#each notYet as l (l.id)}<Button quiet href={to('connectors', 'job', l.id)} aria-current={job === l ? 'true' : undefined}>{l.name}</Button>{/each}</p>
+    {/if}
   {:else if trouble}<Trouble title={t.failed} why={trouble} onagain={read} />
   {:else}<Waiting what={t.the} rows={8} />{/if}
   <div class="heard" role="status">{said}</div>
 
   <Side open={!!side} title={side} kicker={one ? t.one : ''} onclose={shut}>
-    {#if tab === 'add'}<AddConnector {all} kind={id} />
-    {:else if tab === 'own'}{#key id}<Own proposal={id} asking={all?.asks} onread={read} onadded={(which, words) => { go(to('connectors', which), { replace: true }); tells(words); }} onrefused={(words) => { shut(); tells(words); }} />{/key}
-    {:else if tab === EMBEDDED}<SetupGit only={{ kinds: [EMBEDDED], others: [] }} />
-    {:else if one}{#key one.id}<Connector c={one} others={all.connectors.filter((c) => c.id !== one.id).flatMap((c) => c.accounts.filter((a) => a.kept === 'git').map((a) => a.id))} may={change} keeps={all.may_account && !isPast()} onread={read} onsaid={tells} ongone={async (words) => { await read(); shut(); tells(words); }} />{/key}{/if}
+    {#if job}{#key job.id}<Job {job} {all} {jobs} {may} {change} onread={again} />{/key}
+    {:else if tab === 'add'}<AddConnector {all} kind={id} />
+    {:else if tab === 'own'}{#key id}<Own proposal={id} asking={all?.asks} onread={again} onadded={(which, words) => { go(to('connectors', which), { replace: true }); tells(words); }} onrefused={(words) => { shut(); tells(words); }} />{/key}
+    {:else if tab === EMBEDDED}<SetupGit only={{ kinds: [EMBEDDED], others: [] }} onchange={() => jobs.read('setup')} />
+    {:else if one}{#key one.id}<Connector c={one} others={all.connectors.filter((c) => c.id !== one.id).flatMap((c) => c.accounts.filter((a) => a.kept === 'git').map((a) => a.id))} may={change} keeps={all.may_account && !isPast()} onread={again} onsaid={tells} ongone={async (words) => { await again(); shut(); tells(words); }} />{/key}{/if}
   </Side>
 </Page>
 
 <style>
-  section { margin-block-end: var(--s5); }
-  header { display: flex; align-items: center; gap: var(--s2); min-height: var(--size-tap); margin-block-end: var(--s1); }
-  header > :global(svg) { flex: none; color: var(--sea); }
-  header h2 { flex: none; font-size: 1.125rem; }
-  header p { flex: 1; min-width: 0; color: var(--soft); font-size: var(--small); }
-  .accounts { display: grid; border-top: 1px solid var(--line); }
-  .account { display: flex; align-items: center; gap: var(--s2); min-height: 34px; padding-top: var(--s2); font-size: var(--small); }
-  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ul { container: jobs / inline-size; margin: 0; padding: 0; list-style: none; }
+  li { position: relative; display: grid; grid-template-columns: 20px 9.5rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); min-height: 44px; padding-inline: var(--s2); box-shadow: inset 0 -1px 0 var(--line); }
+  li.fix { min-height: 38px; } /* nothing to tap */
+  li > :global(svg) { color: var(--sea); }
+  h2 { font-size: 1rem; font-weight: var(--w-strong); }
+  p { min-width: 0; }
+  li p { display: flex; align-items: baseline; gap: var(--s3); white-space: nowrap; }
+  li p > * { overflow: hidden; text-overflow: ellipsis; }
+  li b { flex: 0 1 auto; font-weight: var(--w-text); }
+  li span { flex: none; color: var(--soft); font-size: var(--small); }
+  li .wrong { flex: 0 9 auto; min-width: 5rem; } /* who does it is read first */
+  .wrong, .bad { color: var(--red); font-weight: var(--w-strong); }
+  /* The whole line opens it. */
+  li > :global(a)::after { content: ''; position: absolute; inset: 0; }
+  li > :global(a:focus-visible) { outline: none; }
+  li > :global(a:focus-visible)::after { outline: var(--size-ring) solid var(--ink); outline-offset: -3px; }
+  @media (hover: hover) { li:has(> :global(a)):hover { background: var(--tint); } }
+  li.open { background: var(--tint); box-shadow: inset 4px 0 0 var(--ink), inset 0 -1px 0 var(--line); }
+  .not-yet { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); min-height: 44px; padding-inline: var(--s2); color: var(--soft); }
+  .not-yet b { font-weight: var(--w-strong); }
+  .not-yet > :global(a) { margin-block: 0; }
   .soft { color: var(--soft); font-size: var(--small); }
-  .ended { color: var(--red); font-weight: var(--w-strong); }
-  .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); overflow-wrap: anywhere; }
-  .keys { max-width: 44rem; margin-top: var(--s2); }
+  .bad { margin-bottom: var(--s3); overflow-wrap: anywhere; }
   .waits { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); margin-bottom: var(--s4); padding: var(--s3) var(--s4); border-radius: var(--round); background: var(--tint); }
   .waits span { color: var(--soft); }
+  /* Two rows each where one has no room, as on a phone. */
+  @container jobs (max-width: 559px) {
+    li { grid-template-columns: 20px minmax(0, 1fr) auto; row-gap: 0; padding-block: var(--s1); padding-inline: 0; }
+    li.open { padding-inline-start: var(--s2); }
+    li > :global(svg) { grid-row: 1 / span 2; }
+    h2 { grid-column: 2; grid-row: 1; }
+    li p { grid-column: 2; grid-row: 2; }
+    li > :global(a), .fixed { grid-column: 3; grid-row: 1 / span 2; }
+  }
+  @media (max-width: 719px) { .not-yet { padding-inline: 0; } }
 </style>

@@ -8,6 +8,7 @@
     onclose
 -->
 <script>
+  import { tick } from 'svelte';
   import Button from './Button.svelte';
   import Sheet from './Sheet.svelte';
   import { overThePage } from './over.svelte.js';
@@ -15,6 +16,7 @@
   import { w } from '../words/index.js';
   let { open = false, title = '', kicker = '', onclose = () => {}, children } = $props();
   const id = $props.id();
+  let heading = $state();
 
   /** Who opened it hears its name, and is back there when it goes. */
   function takes(node) {
@@ -22,6 +24,9 @@
     node.focus({ preventScroll: true });
     return () => { if (!document.activeElement || document.activeElement === document.body) from?.focus?.({ preventScroll: true }); };
   }
+  // It shows another thing, and what was pressed is gone with the one before: whoever listens hears where they are now. The page itself may have caught the keyboard.
+  const lost = (at) => !at || at === document.body || at.id === 'content';
+  $effect(() => { if (open && title) tick().then(() => { if (heading && lost(document.activeElement) && overThePage.nothing) heading.focus({ preventScroll: true }); }); });
   function onkeydown(e) {
     if (e.key !== 'Escape' || e.defaultPrevented || !open || !size.beside || !overThePage.nothing) return;
     e.preventDefault();
@@ -34,7 +39,7 @@
 {#if open && size.beside}
   <aside class="side" aria-labelledby={id}>
     <header>
-      <div>{#if kicker}<p>{kicker}</p>{/if}<h2 {id} tabindex="-1" {@attach takes}>{title}</h2></div>
+      <div>{#if kicker}<p>{kicker}</p>{/if}<h2 {id} bind:this={heading} tabindex="-1" {@attach takes}>{title}</h2></div>
       <Button sign="close" label={w.parts.close} onclick={onclose} />
     </header>
     {@render children?.()}

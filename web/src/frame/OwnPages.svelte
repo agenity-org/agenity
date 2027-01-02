@@ -10,7 +10,7 @@
   import { leave } from './does.svelte.js';
 
   let { onclose = () => {} } = $props();
-  const f = w.frame, ICONS = { profile: 'person', subscriptions: 'starred', tell: 'bell', appearance: 'sun', voice: 'mic', devices: 'phone' };
+  const f = w.frame, ICONS = { profile: 'person', subscriptions: 'starred', tell: 'bell', appearance: 'sun', voice: 'mic', devices: 'phone', about: 'info' };
   const at = $derived(here.under.place === 'me' ? here.tab : '');
 </script>
 

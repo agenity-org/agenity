@@ -31,11 +31,10 @@ export const PLACES = {
   document: { bar: 'library', what: 'must', over: 'map' }, // a source of the library, with the place in it
   own: { bar: 'library', what: 'must', over: 'library/memory' }, // one of the things that Agenity knows about the person who looks
   users: { bar: 'users', tabs: ['users', 'groups', 'roles'], parts: 'any' }, // who may do what here (docs/adr/0076); also one user, group or role
-  connectors: { bar: 'connectors', what: true, parts: 'any' }, // one of them, or 'add' with a kind, or 'own'
-  places: { bar: 'places', tabs: ['all', 'about'], parts: ['git', 'agents', 'checks', 'tests', 'release', 'models', 'voice', 'clusters'] },
+  connectors: { bar: 'connectors', what: true, parts: 'any' }, // one of them, or 'job' with one, or 'add' with a kind, or 'own'
   rules: { bar: 'rules', tabs: ['who', 'roles', 'skills', 'limits', 'texts', 'keys'], parts: 'any' }, // by what the agents work, in all projects or in the chosen one; also one role, skill, text or step
   records: { bar: 'records', tabs: ['audit', 'storage'], parts: 'any' },
-  me: { bar: 'me', tabs: ['profile', 'subscriptions', 'tell', 'appearance', 'voice', 'devices'] }, // the person's own pages
+  me: { bar: 'me', tabs: ['profile', 'subscriptions', 'tell', 'appearance', 'voice', 'devices', 'about'] }, // the person's own pages
   more: { bar: 'more' }, // a phone: all that has no name in its bar
 };
 
@@ -76,13 +75,15 @@ export function linkIn(hash) {
 // Where the places stood until 0.38.1, and where the same stands now (docs/adr/0064). What one asked or opened there goes along.
 const SETTINGS = {
   appearance: ['me', 'appearance'], voice: ['me', 'voice'], accounts: ['me', 'subscriptions'], phones: ['me', 'devices'],
-  people: ['users'], roles: ['rules', 'roles'], clusters: ['places', 'all', 'clusters'], checks: ['places', 'all', 'checks'], costs: ['home', 'cost'],
-  runtime: ['rules', 'limits'], skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], about: ['places', 'about'],
+  people: ['users'], roles: ['rules', 'roles'], clusters: ['connectors', 'job', 'checks'], checks: ['connectors', 'job', 'checks'], costs: ['home', 'cost'],
+  runtime: ['rules', 'limits'], skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], about: ['me', 'about'],
 };
 // Chat and Team were two pages until 0.40, and an agent, its team's room and the terminals side by side had pages of their own (docs/adr/0078).
 // Any other word there named the agents of others.
 const TEAM = { scheduled: 'scheduled', events: 'events', finished: 'finished' };
 const team = (tab, id) => (id ? ['agents', 'steps', id] : tab === 'agents' ? ['agents', 'list'] : !tab || tab === 'now' ? ['agents', 'terminal'] : ['agents', 'list', '', { state: Object.hasOwn(TEAM, tab) ? TEAM[tab] : 'elsewhere' }]);
+// Places was a page beside Connectors before docs/adr/0095. Each of its lines is a job there.
+const PARTS = { git: 'code', agents: 'place', checks: 'checks', clusters: 'checks', tests: 'tests', release: 'release', models: 'models', voice: 'voice' };
 const MOVED = {
   chat: (one) => ['agents', one && 'chat', one], room: (ticket) => ['agents', 'room', ticket], team, watch: () => ['agents', 'terminal'],
   agent: (name, of) => (name ? ['agents', { files: 'results', about: 'record' }[of] ?? 'terminal', name] : ['agents']),
@@ -90,7 +91,8 @@ const MOVED = {
   library: (asked, middle) => (asked || middle) && ['map', asked, middle],
   inbox: (one) => one && ['inbox', 'open', one],
   people: (tab) => (tab === 'roles' ? ['rules', 'roles'] : ['users']),
-  places: (tab) => ({ skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], agents: ['rules', 'limits'] })[tab], // until 0.45 and 0.51
+  places: (tab, part) => ({ skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], agents: ['rules', 'limits'], about: ['me', 'about'] })[tab] // until 0.45 and 0.51
+    ?? (Object.hasOwn(PARTS, part) ? ['connectors', 'job', PARTS[part]] : ['connectors']),
   settings: (section) => (Object.hasOwn(SETTINGS, section) ? SETTINGS[section] : ['more']),
 };
 // The names that views had until 0.38. A view that a person has made has the address of its own name.

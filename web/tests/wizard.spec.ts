@@ -364,7 +364,7 @@ test('a terminal that is replaced in the moment it opens makes no error', async 
 test('About Agenity shows the version of the daemon', async ({ page }) => {
   api.sessions = [agent('lead')];
   await open(page);
-  await tells(page, 'About');
+  await tells(page, 'About Agenity');
   await expect(content(page).getByRole('definition').first()).toHaveText('1.2.3');
   // What the keys do, as the menu has it.
   await expect(content(page).getByRole('term').filter({ hasText: 'to' }).first()).toHaveText(/^Ctrl\s*1\s*to\s*5$/);

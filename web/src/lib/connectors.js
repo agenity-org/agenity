@@ -5,8 +5,11 @@ import { w } from '../words/index.js';
 export const AT = '/connectors';
 export const oneAt = (id, what = '') => `${AT}/${encodeURIComponent(id)}${what && `/${what}`}`;
 
-/** The sign of each kind, a name of components/Icon.svelte. */
-export const SIGNS = { models: 'starred', code: 'changes', voice: 'wave', place: 'cluster', agents: 'agents', tools: 'plug', documents: 'library', 'sign-in': 'person', events: 'bell' };
+/** The sign of each job, a name of components/Icon.svelte. */
+export const SIGNS = {
+  models: 'starred', code: 'changes', place: 'cluster', checks: 'check', tests: 'test', release: 'news', voice: 'wave', 'sign-in': 'person', documents: 'library', tools: 'plug', events: 'bell', agents: 'agents',
+  map: 'project', scans: 'text', meaning: 'find', safety: 'lock', browser: 'look',
+};
 
 /** What a person has connected for this service: its accounts, or true where it needs none. With a sign-in, whether people come in by it. */
 const serves = (c, g) => (g.signs ? !!g.in_use : g.kind === 'code' ? c.accounts.some((a) => a.kept === 'git') : g.ask ? c.accounts.some((a) => a.ask === g.ask) : c.accounts.length > 0);

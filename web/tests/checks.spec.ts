@@ -57,9 +57,8 @@ test('what one seldom changes is closed, and its row says how it is', async ({ p
   await expect(settings.getByRole('button', { name: 'What a box may use' })).toContainText('4 processors, 4 GB of memory, 10 minutes, 2 checks at once');
   await expect(settings.getByRole('button', { name: 'What a box reaches' })).toContainText(/\d hosts, and nothing else/);
   await expect(settings.locator('input:visible')).toHaveCount(0);
-  await page.goto(`${api.url}/app/#/places/all/checks`);
-  await page.reload();
-  await expect(settings.getByLabel('Processors'), 'a link leads to it').toBeVisible();
+  await settings.getByRole('button', { name: 'What a box may use' }).click();
+  await expect(settings.getByLabel('Processors')).toBeVisible();
 });
 
 test('a person sets how much a box may use, and Agenity chooses again', async ({ page }) => {
@@ -225,7 +224,8 @@ test('a cluster that is gone meanwhile is not chosen, and the page says why', as
 test('without a cluster there is no choice, but the way to one', async ({ page }) => {
   const settings = await opened(page, 'light');
   await expect(settings.getByRole('radio')).toHaveCount(0);
-  await settings.getByRole('link', { name: 'Run them in a cluster of your own' }).click();
+  await settings.getByRole('button', { name: 'Run them in a cluster of your own' }).click();
+  await expect(page.getByRole('region', { name: 'Your clusters', exact: true })).toBeFocused();
   await expect(page.getByRole('heading', { name: /^Your clusters/ })).toBeInViewport();
 });
 
@@ -249,18 +249,4 @@ test('without a box it says why, and offers nothing that changes nothing', async
   await expect(settings.locator('input')).toHaveCount(0);
   await settings.getByRole('link', { name: 'Change it under Rules' }).click(); // the time holds there too
   await expect(page.getByLabel('A check may take, minutes')).toBeFocused();
-});
-
-test('the name of Places and its tabs share one row, and it stays where it is', async ({ page }) => {
-  await opened(page, 'light');
-  const head = page.getByTestId('places').getByRole('heading', { level: 1 }), all = [];
-  for (const tab of ['', '/about']) {
-    await page.goto(`${api.url}/app/#/places${tab}`);
-    await expect(head).toHaveText('Places');
-    await expect(page.getByTestId('places').locator('header p')).toHaveCount(0);
-    const tabs = (await page.getByRole('navigation', { name: 'Places' }).boundingBox())!, name = (await head.boundingBox())!;
-    expect(Math.abs(tabs.y + tabs.height / 2 - name.y - name.height / 2), 'one row').toBeLessThan(3);
-    all.push(tabs.y);
-  }
-  expect(new Set(all).size, 'the tabs stay where they are').toBe(1);
 });

@@ -94,7 +94,7 @@
 {#snippet cancels(to)}<Button quiet onclick={() => { chosen = to; }}>{w.parts.cancel}</Button>{/snippet}
 {#snippet way()}<dt>{t.way}</dt><dd>{back}</dd>{/snippet}
 
-<section class="signs" data-testid="signs-in" aria-label={w.connectors.kinds['sign-in'][0]}>
+<section class="signs" data-testid="signs-in" aria-label={w.connectors.kindOf('sign-in')}>
   {#if !about}{#if !no}<Waiting what={t.the} rows={3} />{/if}
   {:else if about.gate}<p>{t.gate(about.gate)}</p>
   {:else if about.why_not}<p>{about.why_not}</p>
@@ -123,7 +123,7 @@
     {#if about.service && !used}<p class="soft">{t.instead(about.service)}</p>{/if}
     <div class="does"><Button full busy={busy === 'use' || busy === 'try'} onclick={wants}>{t.use}</Button><Button onclick={() => { chosen = 'form'; }}>{t.change}</Button>{#if used}{@render cancels('is')}{/if}</div>
   {:else}
-    <h3>{w.connectors.kinds['sign-in'][0]}</h3>
+    <h3>{w.connectors.kindOf('sign-in')}</h3>
     <form onsubmit={tries} novalidate>
       <CopyField label={t.register} value={about.back} why={t.registerWhy} />
       {#each fields as f (f.id)}

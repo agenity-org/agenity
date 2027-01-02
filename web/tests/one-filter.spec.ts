@@ -78,7 +78,7 @@ test('on every page what it is for begins right below its name', async ({ page }
       const top = document.querySelector('.top')!.getBoundingClientRect().bottom;
       const all = [...document.querySelectorAll<HTMLElement>(settings || things)].filter((e) => settings || (e.closest('#content, dialog[open]') && !e.closest('nav, fieldset, [role="radiogroup"], [role="search"], [role="toolbar"]')));
       return Math.round(Math.min(...all.map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0 && r.bottom > top).map((r) => r.top)) - top);
-    }, [THINGS, hash.startsWith('#/me') ? '#content .body :is(input, label, select, button, li, h2, strong)' : '']); // these pages are there for their settings
+    }, [THINGS, hash.startsWith('#/me') && hash !== '#/me/about' ? '#content .body :is(input, label, select, button, li, h2, strong)' : '']); // these pages are there for their settings
     await expect.configure({ soft: true }).poll(begins, { message: `${hash}: there is something` }).toBeLessThan(5000);
     far[hash] = await begins();
   }

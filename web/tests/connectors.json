@@ -1142,6 +1142,78 @@
    "name": "Kubernetes"
   }
  ],
+ "jobs": [
+  {
+   "id": "models"
+  },
+  {
+   "id": "code"
+  },
+  {
+   "id": "place"
+  },
+  {
+   "id": "checks"
+  },
+  {
+   "id": "tests"
+  },
+  {
+   "id": "release"
+  },
+  {
+   "id": "voice"
+  },
+  {
+   "id": "sign-in"
+  },
+  {
+   "id": "documents"
+  },
+  {
+   "id": "tools"
+  },
+  {
+   "id": "events"
+  },
+  {
+   "id": "agents"
+  },
+  {
+   "by": [
+    "Graphify"
+   ],
+   "fixed": true,
+   "id": "map"
+  },
+  {
+   "by": [
+    "PP-OCRv6"
+   ],
+   "fixed": true,
+   "id": "scans"
+  },
+  {
+   "fixed": true,
+   "id": "meaning"
+  },
+  {
+   "by": [
+    "osv-scanner",
+    "betterleaks",
+    "opengrep"
+   ],
+   "fixed": true,
+   "id": "safety"
+  },
+  {
+   "by": [
+    "Chromium"
+   ],
+   "fixed": true,
+   "id": "browser"
+  }
+ ],
  "kinds": [
   "models",
   "code",

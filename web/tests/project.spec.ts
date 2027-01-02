@@ -163,7 +163,7 @@ for (const theme of ['light', 'dark']) {
       round('5', 'feat/pay', 'waits', { waiting: { before: 1, why: '2 checks run, and no more run at once.', soon: 130 } }),
       round('4', 'feat/basket', 'runs', { step: 'check' }),
       round('3', 'feat/search', 'red', { step: 'setup', words: 'Setup wanted something from registry.example.org, and a box does not reach that.', refused: ['registry.example.org'], onto: 'abcdef0123456789abcdef0123456789abcdef01', where: 'It ran in a box of its own on this computer, because podman is here.' }),
-      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', help: 'If the project really needs more, the person can raise it under Places.', where: 'It ran beside Agenity, because there was no image for a box.' }),
+      round('2', 'feat/big', 'red', { step: 'check', limit: 'memory', words: 'Check needed more than the 4 GB of memory that a box may use.', help: 'If the project really needs more, the person can raise it under Connectors.', where: 'It ran beside Agenity, because there was no image for a box.' }),
     ], where: { ...api.rounds.where, ran: 'It ran in a box of its own on this computer, because podman is here.' }, settings: { memory_mib: 4096, hosts: ['npm.example.org'] } };
     api.progress.shop.checks = checks;
     await open(page, theme, 'Quality');
@@ -172,7 +172,7 @@ for (const theme of ['light', 'dark']) {
     await expect(rows.nth(0)).toContainText('Look whether the Git server of this project answers. It is tried again by itself in about 5 minutes.');
     await expect(rows.nth(1)).toContainText('2 checks run, and no more run at once. 1 check goes first. It begins in about 2 minutes.');
     await expect(rows.nth(4)).toContainText('Check needed more than the 4 GB of memory that a box may use.');
-    await expect(rows.nth(4)).toContainText('the person can raise it under Places.');
+    await expect(rows.nth(4)).toContainText('the person can raise it under Connectors.');
     await expect(rows.nth(4)).toContainText('It ran beside Agenity'); // elsewhere than now
     await expect(rows.nth(3)).toContainText('Joined with the main branch at abcdef01.');
     await expect(rows.nth(3)).not.toContainText('It ran');

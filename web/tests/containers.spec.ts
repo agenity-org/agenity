@@ -66,6 +66,7 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     expect(api.logins.map((l) => [l.account, l.there, l.signed_in])).toEqual([['work', true, false], ['work', true, true]]);
     await expect(settings.getByTestId('sign-in-there')).toHaveCount(1);
     await expect(settings.getByTestId('sign-in-there')).toContainText(SPARE);
+    await page.keyboard.press('Escape'); // on a phone the sheet lies over the bar
     await place(page, 'Home').click();
     await expect(asks(page)).toHaveCount(0);
     expect(api.claude, 'the account here is as it was').toEqual([{ id: 'work', label: 'ann@example.org' }, { id: 'spare', label: 'Spare' }]);
@@ -187,12 +188,14 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     await itself.click();
     await expect(itself).toBeChecked();
     expect(api.moves.on).toBe(true);
+    await page.keyboard.press('Escape');
     await place(page, 'Home').click();
 
     for (const [share, words] of [[1, 'One agent still runs in the one container of this installation.'], [0, 'No agent is in the one container of this installation any more.']] as const) {
       api.moves = { place: 'cluster', on: true, share };
       await tells(page, 'Places');
       await expect(moves).toContainText(words);
+      await page.keyboard.press('Escape');
       await place(page, 'Home').click();
     }
   });

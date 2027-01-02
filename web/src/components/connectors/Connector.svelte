@@ -36,7 +36,7 @@
   const kinds = $derived([...new Set(c.gives.map((g) => g.kind))]), forms = $derived(c.gives.filter((g) => g.kind === 'code').map((g) => g.form));
   // What people sign in with is typed where it is tried, and is no account here.
   const signs = $derived(c.gives.find((g) => g.signs)), onlySigns = $derived(c.gives.every((g) => g.signs));
-  const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kinds[kind]?.[0] ?? kind;
+  const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kindOf(kind);
   const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests) || !asks.length ? 'connected' : c.accounts.length ? 'rests' : needsNone(c) ? 'connected' : c.ready ? 'ready' : 'not');
   // A repository's service has its accounts in a form that knows more: an App, a sign-in there, which one is for new projects.
   const open = $derived(asks.filter((a) => !(forms.length && c.gives.every((g) => g.ask !== a.id || g.kind === 'code'))));
@@ -50,7 +50,7 @@
   const nameOf = (ask) => (ask.git ? '' : c.gives.some((g) => g.ask === ask.id && g.name !== c.name && perUse(g)) ? t.perUse : ask.name);
   const wayOf = (ask) => [(mixed || ask.git) && serves(ask), nameOf(ask)].filter(Boolean).join(': ');
   const isFor = (a, ask) => (one || !ask ? '' : nameOf(ask) === a.name ? serves(ask) : wayOf(ask));
-  const titleOf = (g) => { const is = perUse(g) ? t.perUse.toLowerCase() : g.name; return g.name === c.name || is === called(g.kind) ? called(g.kind) : `${called(g.kind)}: ${is}`; };
+  const titleOf = (g) => { const is = perUse(g) ? t.perUse : g.name; return is === t.perUse ? is : g.name === c.name || is === called(g.kind) ? called(g.kind) : `${called(g.kind)}: ${is}`; };
 
   let form = $state.raw(null), busy = $state(''), no = $state(''), found = $state.raw(null), first = $state.raw(null), adder = $state(null);
   // Whoever opens one that is not connected came to connect it. With more than one way they choose first.

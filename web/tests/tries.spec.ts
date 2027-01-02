@@ -45,7 +45,7 @@ for (const theme of ['light', 'dark']) {
       await page.getByTestId('team-boxes').scrollIntoViewIfNeeded();
       await page.screenshot({ path: info.outputPath(`tries-boxes-${name}-${theme}.png`) });
       await page.getByTestId('team-boxes').getByRole('link', { name: 'What a box may use' }).click();
-      await expect(page).toHaveURL(/#\/places\/all\/checks$/);
+      await expect(page).toHaveURL(/#\/connectors\/job\/checks$/);
     });
 
     test(`the agent and its ticket say it too (${name}, ${theme})`, async ({ page }, info) => {

@@ -16,7 +16,7 @@ export const withTalk = (page: Page) => page.addInitScript(() => { if (self.orig
 /** The field at the bottom of a page: with whom one speaks, and what one says. */
 export const field = (page: Page) => page.getByTestId('field');
 
-const MORE = ['Users', 'Connectors', 'Places', 'Rules', 'Records', 'Projects'];
+const MORE = ['Users', 'Connectors', 'Rules', 'Records', 'Projects'];
 /** Goes to a page of the menu. On a phone some of them stand behind More. */
 export async function go(page: Page, name: string) {
   if (wide(page) || !MORE.includes(name)) { await place(page, name).click(); return; }
@@ -79,10 +79,9 @@ export async function own(page: Page, name?: string) {
 export async function organization(page: Page, name: string, itsTab?: string) { await go(page, name); if (itsTab) await tab(page, itsTab).click(); }
 
 // Where each thing that Agenity can be told to do stands.
-const OWN = ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices'];
+const OWN = ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity'];
 const TOLD: Record<string, [string, string?]> = {
-  Users: ['Users'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Places: ['Places'], Checks: ['Places'], Clusters: ['Places'], Skills: ['Rules', 'Skills'],
-  About: ['Places', 'About Agenity'],
+  Users: ['Users'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Places: ['Connectors'], Checks: ['Connectors'], Clusters: ['Connectors'], Skills: ['Rules', 'Skills'],
 };
 /** Goes to where this is told: 'Appearance' of the person's own pages, 'Skills' of the organization, 'Costs and limits' at Home. */
 export async function tells(page: Page, name: string, connector = 'github') {
@@ -90,15 +89,17 @@ export async function tells(page: Page, name: string, connector = 'github') {
   if (name === 'Costs and limits') { await go(page, 'Home'); return tab(page, 'Speed and cost').click(); }
   await organization(page, ...TOLD[name]);
   if (name === 'Git accounts') await opensConnector(page, connector);
-  // Where a part of the work runs is set in its line of Places.
-  const line = { Places: 'agents', Checks: 'checks', Clusters: 'clusters' }[name];
-  if (!line) return;
-  const row = page.locator(`[data-part="${line}"] h2 button`);
-  if ((await row.getAttribute('aria-expanded')) === 'false') await row.click();
+  // Where a part of the work runs is a job of Connectors, and the clusters stand with the checks.
+  const job = { Places: 'place', Checks: 'checks', Clusters: 'checks' }[name];
+  if (job) await opensJob(page, job);
 }
+/** The line of a job on the page Connectors. */
+export const job = (page: Page, id: string) => page.getByTestId('jobs').locator(`[data-job="${id}"]`);
+/** Opens a job of the page Connectors beside it: by its line, or by its name where nothing is set up for it. */
+export const opensJob = (page: Page, id: string) => page.getByTestId('connectors').locator(`a[href$="#/connectors/job/${id}"]`).first().click();
 /** Opens one of the connectors beside the page Connectors: what it is connected with stands there. */
 export async function opensConnector(page: Page, id: string) {
-  await page.getByTestId('kind-code').waitFor();
+  await page.getByTestId('jobs').waitFor();
   await page.evaluate((to) => { location.hash = to; }, `#/connectors/${id}`);
   await page.getByTestId('connector-state').or(page.getByTestId('setup-git')).first().waitFor();
   await asksForCode(page);
@@ -145,7 +146,7 @@ export async function show(page: Page, name: string) {
   if (name === 'Terminals') { await go(page, 'Agents'); await tab(page, 'Terminal').click(); return; }
   if (name === 'Team room') { await go(page, 'Agents'); await (await agentsList(page)).getByTestId('room-row').click(); return; }
   if (name === 'All agents') { await go(page, 'Agents'); await (await agentsList(page)).getByRole('link', { name: /^All of them in full/ }).click(); return; }
-  if (['Home', 'Inbox', 'Board', 'Library', 'Users', 'Connectors', 'Places', 'Records'].includes(name)) { await go(page, name); return; }
+  if (['Home', 'Inbox', 'Board', 'Library', 'Users', 'Connectors', 'Records'].includes(name)) { await go(page, name); return; }
   await page.locator('.frame').waitFor();
   await page.evaluate(() => { if (!location.hash.startsWith('#/watch/')) location.hash = '#/watch/mine'; });
   await arrange(page, name);

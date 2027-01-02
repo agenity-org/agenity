@@ -38,10 +38,10 @@ test('what lies over a page says over which one, and each name that is lit is on
   }
 });
 
-test('a step of a ticket and a line of the places have an address', () => {
+test('a step of a ticket and a job of the connectors have an address', () => {
   expect(read('#/ticket/7/safe')).toEqual(is('ticket', '7', 'safe'));
   expect(write('ticket', '7', 'rolled_out')).toBe('#/ticket/7/rolled_out');
-  for (const id of ['git', 'agents', 'checks', 'tests', 'release', 'models', 'voice']) expect(read(`#/places/all/${id}`)).toEqual(is('places', 'all', id));
+  for (const id of ['code', 'place', 'checks', 'tests', 'sign-in']) expect(read(`#/connectors/job/${id}`)).toEqual(is('connectors', 'job', id));
 });
 
 test('an address that names no place is none', () => {
@@ -55,8 +55,12 @@ const MOVED: [string, object][] = [
   ['#/library', is('library')], ['#/library/why%20rial', is('map', 'why rial')], ['#/library/why%20rial/adr%2F0034', is('map', 'why rial', 'adr/0034')], ['#/library//adr%2F0034', is('map', '', 'adr/0034')],
   ['#/inbox/q7', is('inbox', 'open', 'q7')], ['#/settings', is('more')], ['#/settings/nothing', is('more')], ['#/settings/constructor', is('more')],
   ['#/settings/appearance', is('me', 'appearance')], ['#/settings/voice', is('me', 'voice')], ['#/settings/accounts', is('me', 'subscriptions')], ['#/settings/phones', is('me', 'devices')],
-  ['#/settings/people', is('users')], ['#/people', is('users')], ['#/settings/roles', is('rules', 'roles')], ['#/people/roles', is('rules', 'roles')], ['#/settings/clusters', is('places', 'all', 'clusters')], ['#/settings/checks', is('places', 'all', 'checks')], ['#/settings/costs', is('home', 'cost')],
-  ['#/settings/runtime', is('rules', 'limits')], ['#/places/agents', is('rules', 'limits')], ['#/settings/skills', is('rules', 'skills')], ['#/places/skills', is('rules', 'skills')], ['#/settings/rules', is('rules', 'texts', 'project')], ['#/places/rules', is('rules', 'texts', 'project')], ['#/settings/about', is('places', 'about')],
+  ['#/settings/people', is('users')], ['#/people', is('users')], ['#/settings/roles', is('rules', 'roles')], ['#/people/roles', is('rules', 'roles')], ['#/settings/clusters', is('connectors', 'job', 'checks')], ['#/settings/checks', is('connectors', 'job', 'checks')], ['#/settings/costs', is('home', 'cost')],
+  ['#/settings/runtime', is('rules', 'limits')], ['#/places/agents', is('rules', 'limits')], ['#/settings/skills', is('rules', 'skills')], ['#/places/skills', is('rules', 'skills')], ['#/settings/rules', is('rules', 'texts', 'project')], ['#/places/rules', is('rules', 'texts', 'project')], ['#/settings/about', is('me', 'about')],
+  // Places was a page beside Connectors before docs/adr/0095
+  ['#/places', is('connectors')], ['#/places/all', is('connectors')], ['#/places/about', is('me', 'about')], ['#/places/all/git', is('connectors', 'job', 'code')], ['#/places/all/agents', is('connectors', 'job', 'place')],
+  ['#/places/all/checks', is('connectors', 'job', 'checks')], ['#/places/all/clusters', is('connectors', 'job', 'checks')], ['#/places/all/tests', is('connectors', 'job', 'tests')], ['#/places/all/release', is('connectors', 'job', 'release')],
+  ['#/places/all/models', is('connectors', 'job', 'models')], ['#/places/all/voice', is('connectors', 'job', 'voice')], ['#/places/all/constructor', is('connectors')],
   // until 0.41: Chat and Team were two pages
   ['#/chat', is('agents')], ['#/chat/ann', is('agents', 'chat', 'ann')], ['#/room', is('agents', 'room')], ['#/room/7', is('agents', 'room', '7')],
   ['#/team', is('agents', 'terminal')], ['#/team/now', is('agents', 'terminal')], ['#/team/now/a1', is('agents', 'steps', 'a1')], ['#/team/now/run-r1', is('agents', 'steps', 'run-r1')], ['#/team/agents', is('agents', 'list')],

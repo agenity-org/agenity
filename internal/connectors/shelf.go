@@ -479,8 +479,8 @@ func (s *Shelf) put(it Item, where string, err error) {
 // standsAlone says what is wrong with the names in a connector that did not come with Agenity: each one begins with its
 // own, so that none takes the place of something else.
 func (c *Connector) standsAlone() error {
-	// add, own and embedded are words in the addresses of the page.
-	for _, taken := range []string{"add", "own", "embedded", register.InBrowser, register.OnDevice, register.Here, register.OnKubernetes, register.AtService} {
+	// add, own, job and embedded are words in the addresses of the page.
+	for _, taken := range []string{"add", "own", "job", "embedded", register.InBrowser, register.OnDevice, register.Here, register.OnKubernetes, register.AtService} {
 		if c.ID == taken {
 			return fmt.Errorf("the id %s is a word of Agenity", taken)
 		}

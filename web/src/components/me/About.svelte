@@ -3,6 +3,7 @@
   import { BY_KEY } from '../../lib/address.js';
   import { live } from '../../lib/live.svelte.js';
   import { w } from '../../words/index.js';
+  import Button from '../../parts/Button.svelte';
   import Set from '../settings/Set.svelte';
   const f = w.frame, more = w.more;
 </script>
@@ -10,8 +11,8 @@
 <Set>
   <dl>
     {#if live.version}<dt>{more.about.version}</dt><dd>{live.version.replace(/^v/, '')}</dd>{/if}
-    <dt>{more.about.source}</dt><dd><a href="https://github.com/agenity-org/agenity" target="_blank" rel="noreferrer noopener">github.com/agenity-org/agenity</a></dd>
-    <dt>{more.about.news}</dt><dd><a href="https://github.com/agenity-org/agenity/releases" target="_blank" rel="noreferrer noopener">{more.about.releases}</a></dd>
+    <dt>{more.about.source}</dt><dd><Button quiet href="https://github.com/agenity-org/agenity" target="_blank" rel="noreferrer noopener">github.com/agenity-org/agenity</Button></dd>
+    <dt>{more.about.news}</dt><dd><Button quiet href="https://github.com/agenity-org/agenity/releases" target="_blank" rel="noreferrer noopener">{more.about.releases}</Button></dd>
   </dl>
   <h3>{more.about.keys}</h3>
   <dl>
@@ -23,3 +24,7 @@
   </dl>
   <p class="lede after">{more.about.why}</p>
 </Set>
+
+<style>
+  dl { align-items: baseline; }
+</style>

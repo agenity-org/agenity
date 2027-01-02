@@ -74,7 +74,7 @@ for (const width of [1440, 390]) {
     test(`a project with all eight steps (${width}, ${theme})`, async ({ page }, info) => {
       bakery();
       await open(page, '#/board/pipeline', { theme, width });
-      await expect.poll(() => runsAt(page)).toEqual([['Code', 'Our Git'], ['Builds and checks', 'The cluster in the hall'], ['Test place', 'The cluster in the hall'], ['Released to', 'the shop']]);
+      await expect.poll(() => runsAt(page)).toEqual([['Code', 'Our Git'], ['Checks run on', 'The cluster in the hall'], ['Test place', 'The cluster in the hall'], ['Released to', 'the shop']]);
       expect(await pipeline(page).locator('li[data-ticket]').evaluateAll((all) => all.map((e) => Number((e as HTMLElement).dataset.ticket)))).toEqual([7, 9, 8, 5, 2]); // what waits for the person, what is at work, what waits for its release
       expect(await of(page, 9)).toEqual(words('now', 'runs', 'done', 'not yet', 'not yet', 'runs', 'not yet', 'not yet'));
       expect(await of(page, 8)).toEqual(words('done', 'done', 'done', 'now', 'not yet', 'done', 'not yet', 'not yet'));
@@ -108,7 +108,7 @@ for (const width of [1440, 390]) {
       api.board = { server: 'Our Git', steps, cards: [ticket(3, 'The door says when it is open', 'work', { agent: 'lead' }), ticket(4, 'A bell', 'built', { asked: 'lead', passed: ['merged'] })] };
       api.progress.bakery = { repo: REPO, server: 'Our Git', tickets: [], agents: [], checks: { rounds: [], where: { place: 'beside', kind: '', words: '' }, clusters: [], settings: {} } };
       await open(page, '#/board/pipeline', { theme, width });
-      await expect.poll(() => runsAt(page)).toEqual([['Code', 'Our Git'], ['Builds and checks', 'Beside Agenity, without a box'], ['Test place', 'no test place yet'], ['Released to', 'no release yet']]);
+      await expect.poll(() => runsAt(page)).toEqual([['Code', 'Our Git'], ['Checks run on', 'Beside Agenity, without a box'], ['Test place', 'no test place yet'], ['Released to', 'no release yet']]);
       expect(await of(page, 3)).toEqual(['Built: now', NONE[1], NONE[2], NONE[3], 'Merged: not yet', NONE[5], 'Proven: not yet', NONE[7]]);
       expect(await of(page, 4)).toEqual(['Built: done', NONE[1], NONE[2], NONE[3], 'Merged: done', NONE[5], 'Proven: now', NONE[7]]);
       await expect(row(page, 3).locator('ol a'), 'what is not there leads nowhere').toHaveCount(3);
@@ -160,10 +160,10 @@ test('with the keyboard alone: from ticket to ticket, along its steps, into one 
   await expect(sheet(page)).toHaveCount(0);
   await expect(page).toHaveURL(/#\/board\/pipeline$/);
   await expect(row(page, 8).locator('[data-step="checked"] a')).toBeFocused();
-  // Above it, each part leads to its line in Places.
+  // Above it, each part leads to its job in Connectors.
   await page.getByTestId('where-runs').getByRole('link', { name: /Test place/ }).focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#\/places\/all\/tests$/);
+  await expect(page).toHaveURL(/#\/connectors\/job\/tests$/);
 });
 
 test('each step turns while somebody looks, in the list and in the sheet', async ({ page }) => {
