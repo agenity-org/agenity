@@ -27,6 +27,8 @@ type SourceRepository interface {
 	Learned(ctx context.Context, place, item, sum string) error
 	// Holders are the places that have a file.
 	Holders(ctx context.Context, drive, item string) ([]string, error)
+	// Found are the files of a library with these IDs, once for each place that has one.
+	Found(ctx context.Context, drive string, items ...string) ([]SourceItem, error)
 	// Count says how many files a place has, and how many of them have to be read.
 	Count(ctx context.Context, place string) (files, unread int, err error)
 	// Wipe takes what was deleted out of the log that Agenity's own database has beside its file. The file has zeros there

@@ -400,3 +400,17 @@ test('what an agent wrote runs nothing here', async ({ page }) => {
   expect(await page.evaluate(() => (window as any).ran)).toBeUndefined();
   expect(await item(page).locator('a[href^="javascript"]').count()).toBe(0);
 });
+
+for (const [screen, theme] of [['phone', 'dark'], ['computer', 'light']] as const) test(`what a yes sends stands there one by one, ${screen}, ${theme}`, async ({ page }, info) => {
+  const nested = '{\n  "harbour": "North",\n  "days": [\n    1,\n    2\n  ]\n}';
+  its().list = [thing('approval', 'Use rent_boat of Lake?', { choices: ['Always here', 'Only this time', 'No'], facts: [{ name: 'Tool', text: 'rent_boat' }, { name: 'With', text: '{}', rows: [{ name: 'boat', text: 'Anna  the\n  second' }, { name: 'hours', text: '4' }, { name: 'where_it_is_given_back', text: nested }] }, { name: 'What Lake says of it', text: 'Rent a boat for some hours.' }] })];
+  await open(page, { size: SCREENS[screen], theme });
+  await row(page, 'Use rent_boat').click();
+  const all = item(page).getByLabel('What it means');
+  const names = all.locator('dl dt'), values = all.locator('dl dd');
+  await expect(names).toHaveText(['boat', 'hours', 'where_it_is_given_back']);
+  expect(await values.evaluateAll((those) => those.map((one) => (one as HTMLElement).innerText)), 'each space and each line').toEqual(['Anna  the\n  second', '4', nested]);
+  expect(await item(page).evaluate((one) => one.scrollWidth - one.clientWidth), 'nothing beside the sheet').toBeLessThanOrEqual(0);
+  expect(await paleTexts(page, '[data-testid="in-item"]')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`used-rows-${screen}-${theme}.png`) });
+});

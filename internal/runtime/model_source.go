@@ -44,6 +44,10 @@ func sourceOf(p register.Program, choice string) (s modelSource, ok bool) {
 		s.model = s.provider.Models[i]
 	}
 	s.env = cmp.Or(s.provider.Env, "AGENITY_MODEL_KEY")
+	if !p.AnySource && p.Model.Key == "" { // nobody can tell it a variable: it reads its own
+		i := slices.IndexFunc(p.Keys, func(k register.Key) bool { return k.From == s.provider.Account })
+		s.env = p.Keys[i].Env // Fits has found it
+	}
 	return s, true
 }
 
@@ -92,9 +96,9 @@ func (r *Runtime) keyInVariable(s modelSource) string {
 // (any more).
 func (r *Runtime) KeyOf(kind string, to connectors.To) string {
 	var ids []string
-	if r.vault != nil {
+	if vault := r.vaultNow(); vault != nil {
 		book := r.rights.Load()
-		for _, c := range r.vault.ListByProvider(kind) {
+		for _, c := range vault.ListByProvider(kind) {
 			if owner, _ := r.ownerOf(c.ID); book == nil || !book.StartsNothing(owner) {
 				ids = append(ids, c.ID)
 			}
@@ -115,19 +119,19 @@ func (r *Runtime) newestOf(kind string, ids []string, to connectors.To) string {
 
 // keyOf is the key of one account, "" when it was not given for there.
 func (r *Runtime) keyOf(kind, id string, to connectors.To) string {
-	if r.vault == nil || id == ofInstallation(kind) {
+	if r.vaultNow() == nil || id == ofInstallation(kind) {
 		return KeyOfInstallation(kind, to)
 	}
-	key, _ := r.vault.GetValue(id, to)
+	key, _ := r.vaultNow().GetValue(id, to)
 	return strings.TrimSpace(key)
 }
 
 // keysFor are the stored keys on which work may run: those of the person who ordered it, the newest last.
 func (r *Runtime) keysFor(kind string, by Order) (ids []string) {
-	if r.vault == nil {
+	if r.vaultNow() == nil {
 		return nil
 	}
-	for _, c := range r.vault.ListByProvider(kind) {
+	for _, c := range r.vaultNow().ListByProvider(kind) {
 		if r.MayRunOn(c.ID, by) {
 			ids = append(ids, c.ID)
 		}
@@ -149,15 +153,20 @@ func (r *Runtime) keyFor(kind, picked string, by Order, to connectors.To) string
 }
 
 // modelKeys are the variables with the keys of an agent. One whose model is chosen gets the
-// key for that model and no other.
+// key for that model and no other, and a key only together with its address.
 func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error) {
-	s, ok := sourceOf(p, r.modelOf(p, spec))
+	choice := r.modelOf(p, spec)
+	s, ok := sourceOf(p, choice)
 	switch {
 	case ok:
 	case !p.AnySource:
-		return r.agentAuthEnv(spec), nil
+		all := r.agentAuthEnv(spec)
+		if cannotUse(p, choice) || len(all) > 0 && p.Model.Address != "" && choice == "" {
+			return nil, r.notFor(p, spec, choice)
+		}
+		return all, nil
 	case spec.runsOn != "" && spec.startedBy != "":
-		return nil, fmt.Errorf("%w %q for %s here. agenity.choices names those that there are: source/model, for example deepseek/deepseek-flash", ErrNoModel, spec.runsOn, p.Name)
+		return nil, fmt.Errorf("%w %q for %s here. agenity.choices names those that there are, each as source/model", ErrNoModel, spec.runsOn, p.Name)
 	default: // a person started it, and it has a sign-in of its own or none. It gets no stored key: nobody would count what it does with it
 		return nil, nil
 	}
@@ -171,6 +180,44 @@ func (r *Runtime) modelKeys(p register.Program, spec SpawnSpec) ([]string, error
 		return nil, nil // it comes with the start, or from the daemon's own variables
 	}
 	return nil, r.noKey(spec.order(), fmt.Errorf("%w for %s, whose model %s was chosen", ErrNoKey, s.provider.Name, s.shownModel()))
+}
+
+// cannotUse says whether the choice names a source of models that the program has no way to use, while it takes the keys of
+// others. One with nothing but a sign-in of its own goes on with that.
+func cannotUse(p register.Program, choice string) bool {
+	id, model, _ := strings.Cut(strings.TrimSpace(choice), "/")
+	s, is := register.Current().Provider(id)
+	return is && model != "" && register.Fits(p, s) == "" && slices.ContainsFunc(register.Current().Providers, func(s register.Provider) bool {
+		via := register.Fits(p, s)
+		return via != "" && via != register.Own
+	})
+}
+
+// notFor is why an agent does not start: it would get the key of a maker whose model it does not use, or one without the
+// address where it belongs. It names the sources that work, those with a key for this work when there are any.
+func (r *Runtime) notFor(p register.Program, spec SpawnSpec, choice string) error {
+	var names, ready []string
+	for _, s := range register.Current().Providers {
+		via := register.Fits(p, s)
+		if via == "" {
+			continue
+		}
+		names = append(names, s.Name)
+		if r.gateKey(modelSource{provider: s, via: via, env: s.Env}, spec.ClaudeTokenID, spec.order()) != "" {
+			ready = append(ready, s.Name)
+		}
+	}
+	if len(ready) > 0 {
+		names = ready
+	}
+	err := fmt.Errorf("%w %q that %s can use", ErrNoModel, choice, p.Name)
+	if choice == "" {
+		err = fmt.Errorf("%w with which %s begins by itself", ErrNoModel, p.Name)
+	}
+	if len(names) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w. Choose a model of %s", err, strings.Join(names, " or "))
 }
 
 // noKey says who has to add one.
@@ -197,7 +244,7 @@ func (r *Runtime) withoutOtherKeys(s modelSource, env []string, gated bool) []st
 	}
 	isKey := func(value string) bool {
 		for kind := range kinds {
-			if r.vault.IsOneOf(kind, value) {
+			if r.vaultNow().IsOneOf(kind, value) {
 				return true
 			}
 		}
@@ -209,7 +256,7 @@ func (r *Runtime) withoutOtherKeys(s modelSource, env []string, gated bool) []st
 			return gated
 		}
 		value = strings.TrimSpace(value)
-		return names[name] || value != "" && r.vault != nil && isKey(value)
+		return names[name] || value != "" && r.vaultNow() != nil && isKey(value)
 	})
 }
 
@@ -226,14 +273,54 @@ func (r *Runtime) modelOf(p register.Program, spec SpawnSpec) string {
 	return opencodeModelFromEnv(spec, !r.sharedHome())
 }
 
-// firstModel is the model of an agent for which nobody chose one, when its program takes any
-// source: the first one of the register with a key for this work. "" when there is none.
+// modelArgs are the arguments with the model that somebody chose for an agent, else the one of the installation. A program
+// that knows no maker also gets where its source is and which variable has the key, for the model that was found for it too.
+func modelArgs(p register.Program, spec SpawnSpec) []string {
+	model := strings.TrimSpace(spec.StatSheet.ModelTier)
+	if p.Model.Address != "" {
+		model = cmp.Or(model, spec.runsOn)
+	}
+	model = cmp.Or(model, strings.TrimSpace(os.Getenv("CHEPHERD_DEFAULT_MODEL")))
+	if model == "" || p.Model.Arg == "" {
+		return nil
+	}
+	source, ok := sourceOf(p, model)
+	if ok && !p.Model.WithSource {
+		model = source.model.ID
+	}
+	args := []string{p.Model.Arg, model}
+	if ok && p.Model.Address != "" {
+		_, address := source.kit()
+		args = append([]string{p.Model.Address, address, p.Model.Key, source.env}, args...)
+	}
+	return args
+}
+
+// firstModel is the model of an agent for which nobody chose one: that of the installation, when the program can use its source
+// and there is a key for this work. Else, when the program takes any source, the first one of the register with such a key. One
+// that knows no maker is for models with low limits: it gets, of the models that start an agent, the one that takes the most in
+// a minute. "" when there is none.
 func (r *Runtime) firstModel(p register.Program, by Order) string {
-	if !p.AnySource {
+	if choice := strings.TrimSpace(os.Getenv("CHEPHERD_DEFAULT_MODEL")); p.Model.Arg != "" {
+		if s, ok := sourceOf(p, choice); ok && r.gateKey(s, "", by) != "" {
+			return choice
+		}
+	}
+	from, small := register.Current().Providers, p.Model.Address != ""
+	if small {
+		from = register.Current().Starts()
+		slices.SortStableFunc(from, func(a, b register.Provider) int {
+			return b.Models[0].Limits.TokensPerMinute - a.Models[0].Limits.TokensPerMinute
+		})
+	} else if !p.AnySource {
 		return ""
 	}
-	for _, s := range register.Current().Providers {
-		if via := register.Fits(p, s); via != "" && via != register.Own && len(s.Models) > 0 && r.keyFor(s.Account, "", by, modelSource{provider: s, via: via}.to()) != "" {
+	for _, s := range from {
+		via := register.Fits(p, s)
+		if via == "" || via == register.Own || len(s.Models) == 0 {
+			continue
+		}
+		if at := (modelSource{provider: s, via: via, env: s.Env}); r.keyFor(s.Account, "", by, at.to()) != "" || small && r.keyInVariable(at) != "" {
 			return s.ID + "/" + s.Models[0].ID
 		}
 	}
@@ -244,7 +331,7 @@ func (r *Runtime) firstModel(p register.Program, by Order) string {
 func (s modelSource) kit() (kit, address string) {
 	kit, address = "@ai-sdk/openai-compatible", s.provider.Offers[s.via]
 	switch s.via {
-	case register.Anthropic:
+	case register.AnthropicMessages:
 		kit, address = "@ai-sdk/anthropic", strings.TrimRight(address, "/")+"/v1"
 	case register.Gemini:
 		kit, address = "@ai-sdk/google", strings.TrimRight(address, "/")+"/v1beta"
@@ -262,7 +349,9 @@ func (s modelSource) to() connectors.To {
 }
 
 // shownModel is the name that a person sees for the model.
-func (s modelSource) shownModel() string { return cmp.Or(s.model.Name, register.NameOf(s.model.ID)) }
+func (s modelSource) shownModel() string {
+	return cmp.Or(s.model.Name, register.Current().NameIn(s.provider.ID, s.model.ID))
+}
 
 // openCodeProvider is the entry of a source in the settings of OpenCode. gate is the address
 // of the way through the daemon, "" for an agent that has the key itself.

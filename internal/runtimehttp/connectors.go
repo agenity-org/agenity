@@ -35,7 +35,10 @@ import (
 //	POST   /api/v1/connectors/{id}/try        calls each of its services once
 //	POST   /api/v1/connectors/{id}/account    connects an account: {"ask", "values", "name", "to"}, or lets one of who asks
 //	                                          go on to the hosts of now: {"ask", "account", "to"}
-//	PUT    /api/v1/connectors/{id}            {"kind", "gift", "on"} or {"values"}
+//	PUT    /api/v1/connectors/{id}            {"kind", "gift", "on"}, {"values"}, or where it is used: {"project", "on"} or
+//	                                          {"everywhere", "on"}, see connector_used.go
+//	POST   /api/v1/connectors/{id}/ask-again  a tool that was allowed in a project asks again: {"project", "server", "tool"}
+//	POST   /api/v1/connectors/{id}/tell-again what it did not take of what happened here is sent once more
 //	DELETE /api/v1/connectors/{id}            takes one away that a person has added, with its accounts
 //	POST   /api/v1/connectors/read            reads a folder that a person brings: {"address"} or {"files": {path: base64}}
 //	POST   /api/v1/connectors/trial           tries what was read: {"sum", "values", "accounts"}
@@ -49,6 +52,8 @@ func (s *Server) connectorsRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/connectors/{id}/account", s.connectorAccount)
 	mux.HandleFunc("PUT /api/v1/connectors/{id}", s.connectorChange)
 	mux.HandleFunc("DELETE /api/v1/connectors/{id}", s.connectorRemove)
+	mux.HandleFunc("POST /api/v1/connectors/{id}/ask-again", s.connectorAsks)
+	mux.HandleFunc("POST /api/v1/connectors/{id}/tell-again", s.connectorTellsAgain)
 	mux.HandleFunc("POST /api/v1/connectors/read", s.connectorRead)
 	mux.HandleFunc("POST /api/v1/connectors/trial", s.connectorTrial)
 	mux.HandleFunc("POST /api/v1/connectors", s.connectorAdd)
@@ -78,6 +83,7 @@ type shownConnector struct {
 	Accounts []shownAccount    `json:"accounts"`
 	Stands   string            `json:"stands"` // comes back with an account, see connectors.Item.Stands
 	Trouble  string            `json:"trouble,omitempty"`
+	Used     *shownUsed        `json:"used,omitempty"`
 }
 
 type shownGift struct {
@@ -175,7 +181,7 @@ func (s *Server) shownItem(ctx context.Context, it connectors.Item) shownConnect
 	sign, _ := it.Sign()
 	c := shownConnector{
 		ID: it.ID, Name: it.Name, About: it.About, Page: it.Page, Release: it.Release, Sign: len(sign) > 0, Origin: it.Origin, Ready: it.Ready, From: it.From,
-		Talks: append([]string{}, it.Calls()...), Adapter: it.Adapter != "", Does: it.Told(), Values: it.Values, Trouble: connectors.Here.Trouble(it.ID), Accounts: []shownAccount{}, Stands: it.Stands(),
+		Talks: append([]string{}, it.Calls()...), Adapter: it.Adapter != "", Does: it.Told(), Values: it.Values, Trouble: connectors.Here.Trouble(it.ID), Accounts: []shownAccount{}, Stands: it.Stands(), Used: s.usedOf(ctx, it),
 	}
 	if it.Origin == connectors.Own && !it.At.IsZero() {
 		at := it.At
@@ -360,7 +366,31 @@ func (s *Server) usesOf(ctx context.Context, it connectors.Item, kind, gift stri
 		}
 		all = append(all, u)
 	}
-	return append(all, s.automationUses(ctx, it, kind, gift)...)
+	return append(append(all, s.automationUses(ctx, it, kind, gift)...), s.folderUses(ctx, it, kind, gift)...)
+}
+
+// folderUses are the folders of a connector that persons have connected to the Library. That somebody else has some is said without
+// a name.
+func (s *Server) folderUses(ctx context.Context, it connectors.Item, kind, gift string) (all []runtime.ConnectorUse) {
+	if s.Sources == nil || kind != "" && kind != connectors.Documents {
+		return nil
+	}
+	persons, err := s.Sources.With(ctx, it.DocumentsIn(gift)...)
+	if err != nil {
+		return nil
+	}
+	why := "what was read there is found again when it is switched on again."
+	if kind == "" {
+		why = "what was read there goes out of the Library."
+	}
+	own := slices.Index(persons, s.sourcePerson(ctx))
+	if own >= 0 {
+		all = append(all, runtime.ConnectorUse{Kind: connectors.Documents, What: "Your folders in the Library", Why: why})
+	}
+	if len(persons) > len(all) {
+		all = append(all, runtime.ConnectorUse{Kind: connectors.Documents, What: "Folders of somebody else in the Library", Why: why})
+	}
+	return all
 }
 
 // automationUses are the automations that give their work to an agent of this connector.
@@ -440,8 +470,18 @@ func (s *Server) connectorChange(w http.ResponseWriter, r *http.Request) {
 		Kind, Gift string
 		On         bool
 		Values     map[string]string
+		Everywhere bool
+		Project    string
 	}
 	if !ok || !readsInto(w, r, &a, 64<<10) {
+		return
+	}
+	if a.Everywhere || a.Project != "" {
+		if code, why := s.useIn(r.Context(), it, a.Everywhere, a.Project, a.On); code != 0 {
+			refuses(w, code, why)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
 	var err error
@@ -491,11 +531,32 @@ func (s *Server) connectorRemove(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It could not be taken away.", err))
 		return
 	}
+	if err := s.rt.Rules().ConnectorGone(r.Context(), it.ID); err != nil {
+		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but where it was used is still written down.", err))
+		return
+	}
+	if err := s.notToldAnyMore(r.Context(), it); err != nil {
+		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but what it has yet to hear is still written down.", err))
+		return
+	}
+	if err := s.endFolders(r.Context(), it.ID); err != nil {
+		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but what was read there is still in the Library.", err))
+		return
+	}
 	if err := s.endAccounts(it.ID, nil); err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but an account of it could not be removed.", err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// endFolders ends what persons have connected to the Library at a connector, in any version of it, and takes out what was read there. The
+// services that stay, stay.
+func (s *Server) endFolders(ctx context.Context, id string, stay ...string) error {
+	if s.Sources == nil {
+		return nil
+	}
+	return s.Sources.Gone(context.WithoutCancel(ctx), id, stay...)
 }
 
 // endAccounts takes out the accounts that were connected for a connector, in any version of it, and ends the sign-ins that are
@@ -825,6 +886,9 @@ func (s *Server) connectorName(r *http.Request, of func(string) string) string {
 
 func connectorSwitched(s *Server, r *http.Request, of func(string) string) string {
 	name := s.connectorName(r, of)
+	if project := either(of("everywhere") == "true", "every project", of("project")); project != "" {
+		return either(of("on") == "true", "lets "+project+" use "+name, "does not let "+project+" use "+name+" any more")
+	}
 	it, _ := connectors.Here.Get(of("id"))
 	for _, g := range it.Gives {
 		if g.Kind == of("kind") && g.ID == of("gift") {
@@ -832,6 +896,11 @@ func connectorSwitched(s *Server, r *http.Request, of func(string) string) strin
 		}
 	}
 	return "has changed the connector " + name
+}
+
+// toolIn is a tool in a project, such as "shop uses rent_boat of Lake".
+func toolIn(s *Server, r *http.Request, of func(string) string) string {
+	return of("project") + " uses " + of("tool") + " of " + s.connectorName(r, of)
 }
 
 func connectorBrought(s *Server, r *http.Request, of func(string) string) string {
@@ -858,13 +927,17 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 	_, newer := connectors.Here.Get(it.ID)
 	err := error(nil)
 	if !newer { // what was left of one that had this name is not for this one
-		err = s.endAccounts(it.ID, nil)
+		err = cmp.Or(s.endAccounts(it.ID, nil), s.endFolders(r.Context(), it.ID))
 	}
 	if err == nil {
 		err = connectors.Here.Yes(it, one.from, s.me(r.Context()))
 	}
 	if err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It could not be added.", err))
+		return
+	}
+	if err := s.endFolders(r.Context(), it.ID, it.DocumentsIn("")...); err != nil {
+		refuses(w, http.StatusInternalServerError, trouble.Says("It is added, but what was read where it does not go any more is still in the Library.", err))
 		return
 	}
 	if err := cmp.Or(s.endAccounts(it.ID, it.Asks), s.goOnThere(r.Context(), it.Asks, named)); err != nil {

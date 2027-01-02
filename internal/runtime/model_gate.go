@@ -2,14 +2,17 @@ package runtime
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/drive"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -50,6 +53,53 @@ type ModelCall struct {
 	source  string // the ID of its provider
 	agent   string
 	above   []string // the agents above it. They pay for the call, also when the agent is gone at its end
+}
+
+// Means is the status of an answer that is no good one, as every program understands it: a maker can say that a limit is
+// reached, or that the key is no good any more, in a way of its own, and its connector tells which one.
+func (c ModelCall) Means(status int, answer []byte) int {
+	p, _ := register.Current().Provider(c.source)
+	return cmp.Or(asStatus[p.Means(status, string(answer), codesIn(answer)...)], status)
+}
+
+var asStatus = map[string]int{register.MeansLimit: http.StatusTooManyRequests, register.MeansSignIn: http.StatusUnauthorized}
+
+// codesIn are the codes and the kinds of a fault in an answer: each form has them at the top or under error.
+func codesIn(answer []byte) (all []string) {
+	type fault struct{ Code, Type, Status json.RawMessage }
+	var a struct {
+		fault
+		Error json.RawMessage
+	}
+	if json.Unmarshal(answer, &a) != nil {
+		return nil
+	}
+	var in fault
+	_ = json.Unmarshal(a.Error, &in)
+	for _, one := range []json.RawMessage{in.Code, in.Type, in.Status, a.Code, a.Type, a.Status} {
+		if s := strings.Trim(string(one), `"`); s != "" {
+			all = append(all, s)
+		}
+	}
+	return all
+}
+
+// inItsWords is why an agent got no answer, as the maker of its model explains it in its connector.
+func (r *Runtime) inItsWords(agent string, f drive.FailedData, text string) drive.FailedData {
+	r.mu.Lock()
+	source := ""
+	if d := r.desired[agent]; d != nil {
+		source = sourceNow(d)
+	}
+	r.mu.Unlock()
+	p, _ := register.Current().Provider(source)
+	switch means := p.Means(f.Status, text); means {
+	case register.MeansLimit:
+		f.Class, f.Status = drive.OfLimit, asStatus[means]
+	case register.MeansSignIn:
+		f.Class, f.Status = drive.OfSignIn, asStatus[means]
+	}
+	return f
 }
 
 // ModelFor is the way for a call of an agent to a source of models. It gets the one that it
@@ -120,16 +170,12 @@ func (d *desired) above() []string {
 	return append([]string{d.spec.startedBy}, d.spec.further...)
 }
 
-// writtenMore is how much more than for other input Anthropic takes for what it puts into its
-// cache for five minutes. No other maker of the register names such tokens.
-const writtenMore = 0.25
-
 // CountModel adds a call to what its agent and those above it have used.
 func (r *Runtime) CountModel(c ModelCall, used Spent) {
 	used.Calls = 1
 	if p := c.Model.Price; p != nil {
 		now, p := time.Now(), p.For(used.In)
-		used.USD = p.Of(used.In, used.Cached, used.Out, now) + writtenMore*p.Of(used.Written, 0, 0, now)
+		used.USD = p.Of(used.In, used.Cached, used.Out, now) + p.More(used.Written, now)
 	} else {
 		used.NoPrice = 1
 	}

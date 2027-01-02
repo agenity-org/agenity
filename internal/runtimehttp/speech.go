@@ -282,7 +282,10 @@ func (s *Server) voiceChoose(w http.ResponseWriter, r *http.Request) {
 		c.Own = &runtime.OwnVoice{Address: strings.TrimRight(strings.TrimSpace(o.Address), "/"), Listen: strings.TrimSpace(o.Listen), Speak: strings.TrimSpace(o.Speak), Voice: strings.TrimSpace(o.Voice)}
 		key = strings.TrimSpace(o.Key)
 		if before != nil && before.Address == c.Own.Address {
-			c.Own.KeyID = before.KeyID
+			c.Own.KeyID, c.Own.By = before.KeyID, before.By
+		}
+		if key != "" || before == nil || *c.Own != *before {
+			c.Own.By = s.me(r.Context())
 		}
 	}
 	if body.Own != nil && before != nil && (key != "" || *c.Own != *before) && s.Vault != nil {

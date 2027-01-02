@@ -139,7 +139,7 @@ over, and nobody finds it meanwhile when the second key cannot be asked.
 - **One sign-in for all (application rights).** It reads the whole house, so one mistake here shows everything to everybody.
 - **Reading the list of rights of each file.** It needs `Sites.FullControl.All`, costs five times as much, and is a copy that is old at once. The live question is right by construction.
 - **Following a folder by its own feed.** Examples of Microsoft's kits have it, the text does not. We build on what is written.
-- **Walking through folders to list them.** Microsoft says that a list is not complete while others write, and that the feed is.
+- **Walking through folders to list them.** Microsoft says that a list is not complete while others write, and that the feed is. A service without a feed is gone through all the same: [0086](0086-what-is-connected-is-used.md), Documents.
 - **Hiding a hit after it was found.** Whoever filters at the end tells by a count, a title or "nothing near it" what is there.
 - **Microsoft's Go kit.** Eleven requests, against a dependency of many megabytes that is generated.
 

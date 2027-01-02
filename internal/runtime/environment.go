@@ -146,6 +146,9 @@ func (r *Runtime) environmentText(spec SpawnSpec) string {
 	if names := slices.Sorted(maps.Keys(extraServers())); len(names) > 0 && spec.Where == "" {
 		fmt.Fprintf(&b, "- Beside Agenity's tools you have those of the tool server `%s`. What they say of this place is true, also where you remember it otherwise.\n", strings.Join(names, "`, `"))
 	}
+	if r.UsesTools(spec.Team) {
+		b.WriteString("- A person has connected services whose tools you can use: `agenity.find_tools` finds them, `agenity.use_tool` calls one.\n")
+	}
 	if text := aboutInstallation(); text != "" {
 		b.WriteString("\n### About this installation\n\n" + withoutHeadings(text) + "\n")
 	}

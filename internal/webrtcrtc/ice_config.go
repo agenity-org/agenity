@@ -19,7 +19,7 @@
 // Production deployments populate these via the F5 #495 chepherd.
 // org-relay (which auto-templates the daemon's known STUN/TURN
 // endpoints into runner spawn args). For local dev + LAN tests,
-// leave the flags empty — DefaultICEServers() public-Google STUN
+// leave the flags empty — DefaultICEServers() public STUN
 // kicks in via F1's fallback.
 //
 // Refs #493 #491 #495 V0.9.2-ARCHITECTURE.md §20.

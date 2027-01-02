@@ -82,6 +82,10 @@ const (
 	NewConnectors ID = "connectors-proposed"
 	CallsAtOnce   ID = "connector-calls"
 	CallMemory    ID = "connector-memory"
+	ToolTime      ID = "tool-time"
+	ToolLetters   ID = "tool-letters"
+	ToolsAsked    ID = "tools-asked"
+	TellTime      ID = "tell-time"
 
 	SprintHours   ID = "sprint-hours"
 	SprintPromise ID = "sprint-promise"
@@ -279,6 +283,14 @@ var Register = []Limit{
 		Means: "They take more room from the work."},
 	{ID: CallMemory, Area: Work, Name: "A connector that you have added can use", Unit: "MB", Least: 64, Most: 4096, Shipped: 256, Looser: More, All: true,
 		Means: "It takes more room from the work."},
+	{ID: ToolTime, Area: Work, Name: "A connected tool has for one call", Unit: "seconds", Least: 1, Most: 600, Shipped: 60, Looser: More, All: true,
+		Means: "An agent waits longer for a tool that hangs."},
+	{ID: ToolLetters, Area: Work, Name: "An agent reads of the answer of a connected tool", Unit: "letters", Least: 1000, Most: 200000, Shipped: 20000, Looser: More,
+		Means: "Each turn after it pays for more words from outside."},
+	{ID: ToolsAsked, Area: Work, Name: "Calls of connected tools that wait for a yes", Unit: "calls", Least: 1, Most: 50, Shipped: 5, Looser: More,
+		Means: "More questions lie in your Inbox at the same time."},
+	{ID: TellTime, Area: Work, Name: "A connected service is told again for", Unit: "hours", Least: 1, Most: 168, Shipped: 24, Looser: More, All: true,
+		Means: "More waits for a service that is away, and it hears older things when it is back."},
 
 	// ─── Time ────────────────────────────────────────────────────
 	{ID: SprintHours, Area: Time, Name: "A sprint lasts", Shipped: usualHours,

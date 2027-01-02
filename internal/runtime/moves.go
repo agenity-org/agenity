@@ -423,7 +423,7 @@ func (r *Runtime) movesByItself(now time.Time) {
 			}
 			continue
 		}
-		if waits || !free || runsSomething(processes, pid) {
+		if waits || !free || r.callsNow(name) || runsSomething(processes, pid) {
 			left = append(left, d.id)
 			continue
 		}
@@ -547,6 +547,14 @@ func (r *Runtime) idleLocked(d *desired, now time.Time) bool {
 	return d.work.Turn.IsZero() && len(d.work.Unread) == 0 && !cut && r.quietLocked(d, now) > r.shifts.quiet
 }
 
+// callsNow says whether a call of this agent is on its way to which a person has said yes: what comes of it is its next work.
+func (r *Runtime) callsNow(name string) bool {
+	r.mu.Lock()
+	calls := r.workHooks.Calls
+	r.mu.Unlock()
+	return calls != nil && calls(name)
+}
+
 var processes = "/" // where proc is
 
 // runsSomething says whether something still runs that the program with this process ID has started for
@@ -612,7 +620,7 @@ func (r *Runtime) readyToMove(d *desired, now time.Time) bool {
 		r.mu.Unlock()
 		return false
 	}
-	to, idle, pid := *sh.To, d.stands() || r.idleLocked(d, now), 0
+	to, idle, pid, name := *sh.To, d.stands() || r.idleLocked(d, now), 0, d.spec.Name
 	if info := r.info[r.byName[d.spec.Name]]; info != nil && sh.givesWay() {
 		pid = info.PID
 	}
@@ -624,7 +632,7 @@ func (r *Runtime) readyToMove(d *desired, now time.Time) bool {
 		}
 		return false
 	}
-	if idle && pid != 0 && runsSomething(processes, pid) { // it began that while it waited for its computer
+	if idle && pid != 0 && (r.callsNow(name) || runsSomething(processes, pid)) { // it began that while it waited for its computer
 		idle = false
 	}
 	if to.Where != here {

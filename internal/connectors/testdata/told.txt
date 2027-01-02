@@ -49,10 +49,11 @@
   To add users it sends you to admin.lake.example.
   It tells you, when you let it send its users: Send the lake_id too.
 * It is there for events: Lake ears.
-  It hears what happens here: step.done.
+  It hears what happens in the projects that use it: step.over.
 * It asks for an account: Lake account.
 * It asks for an account: Lake sign-in.
   The sign-in for Lake sign-in asks for these rights: read write.
   When something fails, it can send you to pay.lake.example.
   When it says that it has not begun, agents call again.
   A program of its own speaks for it. It runs apart from Agenity and gets only the account that you give it.
+  It says itself how much its models have to be told.

@@ -1,6 +1,6 @@
 <!--
-  Choose: a folder of a OneDrive, or a library of a SharePoint site or a folder in it, for a project (docs/adr/0050). All of somebody's own
-  OneDrive cannot be taken: what is theirs alone would come along.
+  Choose: a folder of a OneDrive, a library of a SharePoint site or a folder in it, or what lies at a connected service, for a project
+  (docs/adr/0050, 0086). All of somebody's own OneDrive cannot be taken: what is theirs alone would come along.
 
     team       the project
     of         the connection
@@ -17,12 +17,13 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { ask } from '../../lib/setup.js';
+  import { isGiven, lies } from '../../lib/sources.js';
   import { say, w } from '../../words/index.js';
 
   let { team, of, onchosen = () => {}, onclose = () => {} } = $props();
   const t = w.sources;
   const at = $derived(`/sources/${encodeURIComponent(of.id)}`);
-  const why = (e) => t.why[e.answer?.state] || e.message;
+  const why = (e) => t.why[e.answer?.state]?.(lies(of)) || e.message;
   const get = (path, asked) => ask(`${path}?${new URLSearchParams(asked)}`, 'GET', undefined, { waits: false });
 
   let way = $state([]); // the library, and the folders into which the person has gone
@@ -69,7 +70,7 @@
 
 {#snippet takesIt()}<Button full busy={takes} onclick={take}>{way.length > 1 ? t.take(here.title) : t.takeAll(here.title)}</Button>{/snippet}
 
-<Sheet title={here ? here.title : t.chooseTitle} kicker={here ? [of.account, ...way.slice(0, -1).map((f) => f.title)].join(' / ') : of.account} actions={canTake && !trouble ? takesIt : undefined} {onclose} data-testid="source-choose">
+<Sheet title={here ? here.title : t.chooseTitle} kicker={here ? [...(isGiven(of) ? [] : [of.account]), ...way.slice(0, -1).map((f) => f.title)].join(' / ') : of.account} actions={canTake && !trouble ? takesIt : undefined} {onclose} data-testid="source-choose">
   {#if back}<p class="back"><Button sign="back" onclick={() => go(back)}>{back.length ? t.back(back.at(-1).title) : t.backAll}</Button></p>{/if}
   {#if trouble}<Trouble title={t.notShown} why={trouble} onagain={() => (way.length ? go(way) : start())} />
   {:else if !way.length && !drives}<Waiting what={t.chooseFrom} rows={3} />
@@ -90,7 +91,7 @@
     <p class="soft">{t.says}</p>
     <p class="soft">{!canTake ? t.chooseHow : folders?.length ? t.chooseThis : t.chooseEnd}</p>
     {#if !folders}<Waiting what={t.chooseFrom} rows={4} />
-    {:else if folders.length}<Rows label={t.folders}>{#each folders as f (f.id)}<Row title={f.title} more={t.inFolder(f.holds, say(f.holds))} onclick={() => go([...way, f])} />{/each}</Rows>
+    {:else if folders.length}<Rows label={t.folders}>{#each folders as f (f.id)}<Row title={f.title} more={f.holds < 0 ? '' : t.inFolder(f.holds, say(f.holds))} onclick={() => go([...way, f])} />{/each}</Rows>
     {/if}
     {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
   {/if}

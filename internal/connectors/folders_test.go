@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -51,6 +52,45 @@ func TestTheFoldersThatComeWithAgenity(t *testing.T) {
 			if !accounts[k.From] {
 				t.Errorf("%s takes a key from %s, and no connector has that kind of account", p.ID, k.From)
 			}
+		}
+	}
+}
+
+// An ID whose maker we know reads as its maker writes it, also where no file has an entry for it.
+func TestTheNamesThatTheFoldersKnow(t *testing.T) {
+	alone(t)
+	for id, name := range map[string]string{
+		"claude-opus-5-6[1m]":       "Opus 5.6",
+		"claude/claude-sonnet-5-6":  "Sonnet 5.6",
+		"claude-haiku-4-5-20251001": "Haiku 4.5",
+		"opus":                      "Opus",
+		"gpt-5":                     "GPT-5",
+		"gpt-5.5-codex":             "GPT-5.5 Codex",
+		"glm-5.2":                   "GLM-5.2",
+		"kimi-k2.5":                 "Kimi K2.5",
+		"gemini-2.5-pro":            "Gemini 2.5 Pro",
+		"deepseek-v4-pro":           "DeepSeek V4 Pro",
+		"our-models/qwen2.5:32b":    "our-models/qwen2.5:32b",
+	} {
+		if got := register.NameOf(id); got != name {
+			t.Errorf("%q is called %q, not %q", id, got, name)
+		}
+	}
+}
+
+// How much of a skill a model needs follows from what was counted, and a sentence stands where nothing was.
+func TestWhatTheFoldersSayOfSkillsFollowsFromWhatWasCounted(t *testing.T) {
+	alone(t)
+	fits := register.Current().Fits
+	if len(fits) < 15 {
+		t.Errorf("only %d", len(fits))
+	}
+	for _, e := range fits {
+		if e.By != fit.ByUs {
+			t.Errorf("%v: by %q", e.Models, e.By)
+		}
+		if len(e.Counts) > 0 && fit.Decide(e.Counts, fit.Usual.More) != e.Level {
+			t.Errorf("%v: the counts do not say %s", e.Models, e.Level)
 		}
 	}
 }

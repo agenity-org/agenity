@@ -128,6 +128,7 @@ type Item struct {
 	Title   string               `json:"title,omitempty"` // Text begins with it where nobody has given one
 	Form    Form                 `json:"form,omitempty"`  // see FormOf
 	Facts   []Fact               `json:"facts,omitempty"`
+	Lasts   string               `json:"lasts,omitempty"` // what a yes means that holds for more than this once, in a sentence for the person
 	Number  *Number              `json:"number,omitempty"`
 	Over    string               `json:"over,omitempty"`    // the way on which it came, see ByRule
 	Key     string               `json:"key,omitempty"`     // the same thing is there once, see Put
@@ -136,6 +137,8 @@ type Item struct {
 	Chose   []string             `json:"chose,omitempty"`   // of Choices, when it is answered
 	Trouble string               `json:"trouble,omitempty"` // why what they answered could not be done
 	Did     time.Time            `json:"did,omitzero"`      // since then it is
+	Began   time.Time            `json:"began,omitzero"`    // of what cannot be done twice: since then it is on its way, see Begins
+	Came    string               `json:"came,omitempty"`    // what came of it, in a sentence for the person
 	Owes    bool                 `json:"owes,omitempty"`    // it is answered, and the agent that asked has not got the answer yet
 	Due     time.Time            `json:"due,omitzero"`
 	Later   time.Time            `json:"later,omitzero"`  // the person has put it off until then

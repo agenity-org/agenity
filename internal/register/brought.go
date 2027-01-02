@@ -1,6 +1,12 @@
 package register
 
-import "errors"
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/agenity-org/agenity/internal/fit"
+)
 
 // Entries are those that no file of the register has: the services that connectors give (internal/connectors).
 type Entries struct {
@@ -11,6 +17,10 @@ type Entries struct {
 	// Connectors are who gives them, by their id.
 	Connectors map[string]Brief
 	Problems   []string // what was left out, and why
+	// Names are the words for how the ID of a model begins, see NameOf. Those for the models of one source alone stand under
+	// the source, a "/" and the same.
+	Names map[string]string
+	Fits  []fit.Entry
 }
 
 // Brief is what the rest of Agenity says about a connector without knowing it.
@@ -24,17 +34,48 @@ type Brief struct {
 // Fault is a sentence of a provider for an answer that is no good one.
 type Fault struct {
 	Status int    // of HTTP
-	Code   string // of a place
+	Code   string // in the answer
+	Words  string // a piece of the answer
+	Means  string // what an agent does then
 	Says   string
 	Link   string // where it is solved
 	Again  bool   // nothing has begun, and the same call can come again
 }
 
+// What an answer of a maker of models can mean for an agent, beside what each maker says with a status of HTTP.
+const (
+	MeansLimit  = "limit"   // it waits, or goes on with another model
+	MeansSignIn = "sign-in" // somebody has to renew its key or its sign-in
+)
+
+// is says whether an answer is this one. small is its text in small letters, codes are all that stand in it.
+func (f Fault) is(status int, small string, codes ...string) bool {
+	return f.Status != 0 && f.Status == status || f.Code != "" && slices.Contains(codes, f.Code) ||
+		f.Words != "" && strings.Contains(small, strings.ToLower(f.Words))
+}
+
+// mostRead is how much of an answer is searched for the words of its maker. They are about what is wrong, and stand at its beginning.
+const mostRead = 64 << 10
+
 // Says is the sentence of the provider for an answer, "" when it has none.
 func (b Brief) Says(status int, code string) string {
 	for _, f := range b.Faults {
-		if f.Status != 0 && f.Status == status || f.Code != "" && f.Code == code {
+		if f.is(status, "", code) {
 			return f.Says
+		}
+	}
+	return ""
+}
+
+// Means is what an answer that is no good one means in the words of this maker, "" when it says nothing of it.
+func (p Provider) Means(status int, text string, codes ...string) string {
+	if len(p.Faults) == 0 {
+		return ""
+	}
+	small := strings.ToLower(text[:min(len(text), mostRead)])
+	for _, f := range p.Faults {
+		if f.Means != "" && f.is(status, small, codes...) {
+			return f.Means
 		}
 	}
 	return ""

@@ -1,0 +1,11 @@
+# The makers of models that a test outside of connectors/ needs, so scripts/without-providers.sh leaves them in their place.
+# The program itself needs none of them. A test that only needs some maker brings a made-up one (connectorstest.Brings), so
+# this list only gets shorter.
+anthropic
+deepseek
+google
+groq
+kimi
+openai
+qwen
+zai

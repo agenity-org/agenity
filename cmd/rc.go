@@ -89,7 +89,7 @@ func init() {
 	rcEnableCmd.Flags().BoolVar(&rcSelfSignal, "signaling-self", false,
 		"use self-hosted signaling, without a relay (advanced)")
 	rcEnableCmd.Flags().StringSliceVar(&rcSTUNServers, "stun", nil,
-		"override default STUN server list (default: google + cloudflare public)")
+		"override default STUN server list (default: two public ones)")
 	rcEnableCmd.Flags().StringVar(&rcTURNServer, "turn", "",
 		"TURN server URL for symmetric-NAT fallback (empty ⇒ P2P-or-fail)")
 }

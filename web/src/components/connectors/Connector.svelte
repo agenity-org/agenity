@@ -20,7 +20,8 @@
   import Entry from '../setup/Entry.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import AskFirst from '../ws/AskFirst.svelte';
-  import { goesTo, isConnected, isOff, oneAt, talksWith } from '../../lib/connectors.js';
+  import { goesTo, isConnected, isOff, needsNone, oneAt, talksWith } from '../../lib/connectors.js';
+  import { to } from '../../lib/here.svelte.js';
   import { ask as call, setupChanged } from '../../lib/setup.js';
   import { clockOf } from '../team/times.js';
   import { w } from '../../words/index.js';
@@ -28,6 +29,7 @@
   import Full from './Full.svelte';
   import Sign from './Sign.svelte';
   import SignIn from './SignIn.svelte';
+  import UsedIn from './UsedIn.svelte';
   let { c, others = [], may = false, keeps = true, onread = () => {}, onsaid = () => {}, ongone = () => {} } = $props();
   const t = w.connectors, f = t.facts;
   const id = $props.id();
@@ -35,7 +37,7 @@
   // What people sign in with is typed where it is tried, and is no account here.
   const signs = $derived(c.gives.find((g) => g.signs)), onlySigns = $derived(c.gives.every((g) => g.signs));
   const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kinds[kind]?.[0] ?? kind;
-  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests) || !asks.length ? 'connected' : c.accounts.length ? 'rests' : c.ready ? 'ready' : 'not');
+  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests) || !asks.length ? 'connected' : c.accounts.length ? 'rests' : needsNone(c) ? 'connected' : c.ready ? 'ready' : 'not');
   // A repository's service has its accounts in a form that knows more: an App, a sign-in there, which one is for new projects.
   const open = $derived(asks.filter((a) => !(forms.length && c.gives.every((g) => g.ask !== a.id || g.kind === 'code'))));
   const accounts = $derived(c.accounts.filter((a) => a.kept !== 'git')), GIT = { id: 'code', git: true };
@@ -115,15 +117,19 @@
   {/each}
 {/snippet}
 {#if forms.length || open.length}
-  {#if c.accounts.length || !shows}<h3 id="{id}-accounts">{t.accounts(c.accounts.length)}</h3>{/if}
+  {#if c.accounts.length || !shows}
+    <div class="top">
+      <h3 id="{id}-accounts">{c.accounts.length || !needsNone(c) ? t.accounts(c.accounts.length) : t.worksWithout}</h3>
+      {#if ways.length && !shows}<Button bind:element={adder} quiet sign="plus" onclick={() => { form = ways.length > 1 ? {} : { ask: ways[0] }; }}>{c.accounts.length ? t.another : t.connect}</Button>{/if}
+    </div>
+  {/if}
   {#if forms.length}
     <SetupGit only={{ kinds: forms, others }} within={{ use: one ? '' : called('code'), rows: accounts.length ? rows : null, label: `${id}-accounts`, oncancel: form ? back : null }} bind:adding={() => git, (is) => { form = is ? { ask: GIT } : null; }} onchange={changed} />
   {:else if accounts.length}<ul class="entries setup" aria-labelledby="{id}-accounts">{@render rows()}</ul>{/if}
   {#if !keeps && open.length}<p class="soft">{t.nobodyKeeps}</p>{/if}
   {#if shows?.ask && !git}{#key `${shows.ask.id} ${shows.account ?? ""}`}<AccountForm {c} ask={asks.find((one) => one.id === shows.ask.id) ?? shows.ask} account={shows.account} {may} {onread} onconnected={connected} oncancel={form ? back : null} />{/key}
   {:else if shows && !git}
-    <div class="choose" role="group" aria-label={t.which}>{#each ways as ask (ask.id)}<Button sign="plus" onclick={() => { form = { ask }; }}>{wayOf(ask)}</Button>{/each}{#if form}<Button quiet onclick={back}>{w.parts.cancel}</Button>{/if}</div>
-  {:else if ways.length && !git}<Button bind:element={adder} sign="plus" onclick={() => { form = ways.length > 1 ? {} : { ask: ways[0] }; }}>{c.accounts.length ? t.another : t.connect}</Button>{/if}
+    <div class="choose" role="group" aria-label={t.which}>{#each ways as ask (ask.id)}<Button sign="plus" onclick={() => { form = { ask }; }}>{wayOf(ask)}</Button>{/each}{#if form}<Button quiet onclick={back}>{w.parts.cancel}</Button>{/if}</div>{/if}
 {/if}
 
 {#if !onlySigns}
@@ -134,7 +140,9 @@
         {#snippet tail()}{#if may && !g.fixed}<Switch label={g.name} options={[{ id: true, label: t.on }, { id: false, label: t.offs }]} value={g.on} disabled={!!busy} onchange={(on) => turns(g, on)} />{:else if !g.on}<span class="soft">{t.offs}</span>{/if}{/snippet}
       </Row>
     {/each}
+    {#if c.used}<UsedIn {c} {may} {onread} {onsaid} />{/if}
   </Rows>
+  {#if there && c.gives.some((g) => g.kind === 'documents' && g.on)}<p class="to"><Button quiet href={to('library', 'sources')}>{t.folders}</Button></p>{/if}
 {/if}
 
 {#if found}
@@ -162,7 +170,10 @@
   .badge:is(.connected, .ready) { color: var(--good); }
   .badge:is(.wrong, .rests) { color: var(--red); }
   h3 { margin-block: var(--s5) var(--s2); font-size: 1rem; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s3); margin-top: var(--s3); }
+  .top h3 { margin: 0; }
   ul { margin: 0 0 var(--s3); padding: 0; list-style: none; }
+  .to { margin-top: var(--s2); }
   .soft { color: var(--soft); font-size: var(--small); }
   .bad { margin-block: var(--s3); color: var(--red); font-weight: var(--w-strong); }
   .choose, .does { display: flex; flex-wrap: wrap; gap: var(--s2); }

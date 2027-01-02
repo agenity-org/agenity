@@ -217,8 +217,9 @@ func (s *minimalStore) Channels() persistence.ChannelRepository     { return stu
 func (s *minimalStore) DesiredAgents() persistence.DesiredAgentRepository {
 	return stubDesiredAgents{}
 }
-func (s *minimalStore) Ledger() persistence.LedgerRepository { return nil }
-func (s *minimalStore) Memory() persistence.MemoryRepository { return nil }
+func (s *minimalStore) Ledger() persistence.LedgerRepository    { return nil }
+func (s *minimalStore) Tellings() persistence.TellingRepository { return nil }
+func (s *minimalStore) Memory() persistence.MemoryRepository    { return nil }
 func (s *minimalStore) Conversations() persistence.ConversationRepository {
 	return nil
 }

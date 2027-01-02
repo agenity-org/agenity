@@ -8,7 +8,7 @@ package runtime
 import "time"
 
 // Agent is a live PTY-backed process. Each Agent corresponds to one
-// spawn — one Claude / qwen / shell child. Globally unique by Name.
+// spawn — one child, a coding program or a shell. Globally unique by Name.
 type Agent struct {
 	// Identity
 	ID        string    `json:"id"`        // ptyhost session ID (stable across restart attempts)
@@ -50,7 +50,7 @@ type Agent struct {
 // All values have sensible defaults that ship per-profile in the catalog.
 type AgentStatSheet struct {
 	ContextBudget      int     `json:"context_budget,omitempty"`      // tokens before forced respawn
-	ModelTier          string  `json:"model_tier,omitempty"`          // haiku | sonnet | opus | qwen | (per-agent CLI choice)
+	ModelTier          string  `json:"model_tier,omitempty"`          // haiku | sonnet | opus | (per-agent CLI choice)
 	DisciplineWeight   float64 `json:"discipline_weight,omitempty"`   // 0.5..2.0 multiplier on D-axis severity
 	VelocityExpect     string  `json:"velocity_expect,omitempty"`     // low | medium | high (baseline for V)
 	TokenBudgetUSD     float64 `json:"token_budget_usd,omitempty"`    // $-cap per session

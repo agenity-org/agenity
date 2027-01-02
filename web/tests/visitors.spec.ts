@@ -126,7 +126,9 @@ test('these pages say only what is there today', async ({ page }) => {
   expect(commands).toContain(`svc/${service} 8080:${values.match(/webPort: (\d+)/)![1]}`);
   expect(commands).toContain(`exec ${service}-0 -c chepherd --`);
   expect(commands).toContain(`cat ${token}`);
-  // The subscriptions that it names are those of the connectors that come with Agenity, and the README says as much.
+  // The subscriptions that it names are those of the connectors that come with Agenity, each of them, and the README says as much.
+  await page.goto(api.url + HOME);
+  await expect(page.getByText('When one is nearly used up')).toContainText('Claude, Kimi, ChatGPT and GLM.');
   for (const [name, entry] of [['Claude', 'Claude subscription'], ['ChatGPT', 'ChatGPT subscription'], ['GLM', 'GLM Coding Plan'], ['Kimi', 'Kimi Code']]) { expect(said[HOME]).toContain(name); expect(offered().map((p) => p.name)).toContain(entry); }
 });
 

@@ -176,10 +176,16 @@ internal/colleague	mostWait	10 s	between two looks at a task
 internal/colleague	oneCall	30 s	one call
 internal/completion	maxTail	256	max tail
 internal/connectors	answer	4 MiB	the most that Agenity reads of an answer that is no sound
+internal/connectors	goodbye	5 s	how long a tool server has to hear that a conversation is over
+internal/connectors	hearTime	15 s	what a service has to take one event
 internal/connectors	mostAnswer	32 MiB	how much a connector may answer, some minutes of sound
 internal/connectors	mostBytes	50 MiB	how big all files of a connector may be together
+internal/connectors	mostFaults	50	how many sentences of its own a connector can have for what goes wrong
 internal/connectors	mostFile	256 KiB	how long the file of a connector can be
 internal/connectors	mostFiles	300	how many files a connector may have
+internal/connectors	mostName	128	signs of the name of a tool
+internal/connectors	mostPages	20	of the list of tools of one server
+internal/connectors	mostText	1 MiB	of one answer of a tool, before it is cut to what an agent reads
 internal/connectors	tryTime	90 s	how long the try of one service may take, with the start of a container
 internal/credential	inOneWord.i	2	i
 internal/credential	longestLine	32 KiB	how long a line can be that somebody reads
@@ -677,6 +683,8 @@ internal/quality	mostAll	256 MiB	and of all together
 internal/quality	mostText	1 MiB	bytes of a file
 internal/quota	client	&http.Client{ Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseL… 98f01644	how long the question for what is left of a subscription waits for an answer
 internal/register	mostOfFile	256 MiB	how big a file of a model for the page may be
+internal/register	mostRead	64 KiB	how much of an answer is searched for the words in which a maker says that a limit is reached
+internal/register	writtenMore	0.25	how much more than for other input is taken for what goes into the cache of a model for five minutes
 internal/rights	mostGrants	5000	how many rights can be given out
 internal/rights	mostGroups	500	groups that are kept here, and groups from the sign-in
 internal/rights	mostLetters	200	letters of the name of a group from the sign-in
@@ -897,7 +905,6 @@ internal/runtime	widest	2000	more columns than any terminal has
 internal/runtime	wordFailed	30 s	how long it counts that a voice has not said a word
 internal/runtime	wordTime	30 s	how long a voice has to say a word, when somebody tries it
 internal/runtime	wordWorked	10 min	how long it counts that a voice has said a word
-internal/runtime	writtenMore	0.25	how much more than for other input is taken for what goes into the cache of a model for five minutes
 internal/runtime/agentpatterns	aiderIdleQuietWindow	300 ms	aider idle quiet window
 internal/runtime/agentpatterns	claudeIdleQuietWindow	800 ms	the minimum quiet period before DetectIdle returns Match=true with high confidence
 internal/runtime/agentpatterns	claudePromptCursorUTF8	[]byte{0xe2, 0x9d, 0xaf}	the UTF-8 encoding of `❯` (U+276F)
@@ -998,6 +1005,7 @@ internal/signin	mostWaits	1000	sign-ins whose page has not taken its session yet
 internal/signin	trialLasts	30 min	from the sign-in to the yes
 internal/sources	AtOnce	20	how many items MayRead takes
 internal/sources	SignInLasts	10 min	how long a person can take for it in their browser
+internal/sources	Unknown	-1	what a folder holds when its source does not say
 internal/sources	compares.broken	3	a folder above it is not known
 internal/sources	compares.in	1	in
 internal/sources	compares.out	2	out
@@ -1010,6 +1018,15 @@ internal/sources	partGoes	20	A folder can lose so many documents in one round, o
 internal/sources	step	40	files that are looked up at once
 internal/sources	together	4	files that are fetched at once
 internal/sources	waitsFor	2 s	how long a source has for the answer whether somebody may open something
+internal/sources/folders	latest	24 h	however long it takes
+internal/sources/folders	mostFolders	20000	that one person has chosen at one service, with all in them
+internal/sources/folders	mostItems	200000	likewise
+internal/sources/folders	mostNames	64 MiB	bytes of all their paths, likewise
+internal/sources/folders	refusedFor	30 min	an account that was refused is not shown again so long: some servers lock it after a few times
+internal/sources/folders	share	20	one part of so many of the time is spent with going through the folders
+internal/sources/folders	soonest	4 min	so that the next round does it, and not the one after it
+internal/sources/folders	together	5	questions to one service at once
+internal/sources/folders	waits	5 min	when a service asks to wait and does not say how long
 internal/speech	piece	1024	as the page makes it
 internal/speech	rate	16000	as the page makes it
 internal/speech	wavHeader	44	as the page makes it
@@ -1036,14 +1053,27 @@ internal/style	IssueRef	4620980	steelblue
 internal/style	Primary	16777215	white
 internal/style	Title	65535	aqua
 internal/style	TitleRule	8900346	lightskyblue
+internal/telling	firstWait	30 s	after the first time that a service does not take one, twice as long after each other one
+internal/telling	keepsOff	30 d	so long one that did not arrive can be sent again
 internal/texts	Register	[]Text{ {ID: Everybody, Name: "For everybody", Who: "Every agent, first of all", Most: usually, Marks: []Mark{ {Name: "m… 3481c80c	all of them, in the order of the page
 internal/texts	ofATicket	3000	what somebody reads on top of a ticket
 internal/texts	usually	8000	letters that a text has room for, where nothing smaller is said
+internal/toolcalls	mostAbout	300	letters of what its server says of a tool
+internal/toolcalls	mostFound	8	tools for one search
+internal/toolcalls	mostNames	60	names of tools, where none fits
+internal/toolcalls	mostRead	20000	letters of arguments that a person reads before a yes
+internal/toolcalls	mostSchema	4000	letters of the schema of one of them, where others came too
+internal/toolcalls	noCounts	24 h	so long the same call is not asked about again after a no
 internal/trouble	sqliteFull	13	sqlite full
 internal/trouble	sqliteIOErr	10	sqlite i o err
 internal/trouble	sqliteIOErrFsync	sqliteIOErr | 4<<8	sqlite i o err fsync
 internal/trouble	sqliteIOErrWrite	sqliteIOErr | 3<<8	sqlite i o err write
 internal/vault	keySize	32	the length of the AES-256 key in vault.key (#141)
+internal/webdav	mostAnswer	64 MiB	bytes of one listing
+internal/webdav	mostDepth	32	elements in elements: a listing has six
+internal/webdav	mostEntries	100000	in one folder
+internal/webdav	mostEntry	64 KiB	bytes of one file or folder in it, with what stands before it
+internal/webdav	mostPath	2000	bytes: the Library finds a folder by it, and an index of a database takes no longer one
 internal/webrtcrtc	fewEnoughAgain	256 KiB	until it is this
 internal/webrtcrtc	mostInMessage	16 KiB	what every implementation takes in one message
 internal/webrtcrtc	mostUnsent	1 MiB	Write waits when more is on its way

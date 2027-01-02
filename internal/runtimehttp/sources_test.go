@@ -6,18 +6,24 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/sources"
+	"github.com/agenity-org/agenity/internal/sources/folders"
 	"github.com/agenity-org/agenity/internal/sources/microsoft"
 	"github.com/agenity-org/agenity/internal/sources/microsoft/standin"
 	"github.com/agenity-org/agenity/internal/vault"
+	"github.com/agenity-org/agenity/internal/webdav"
+	"github.com/agenity-org/agenity/internal/webdav/webdavtest"
 )
 
 const theProgram = "11111111-2222-3333-4444-555555555555"
@@ -39,7 +45,11 @@ func newConnected(t *testing.T) *connected {
 	service, err := microsoft.New(h.at.Login(), h.at.Graph(), "test")
 	h.works("the stand-in", err)
 	h.person.Vault = keys
-	h.person.Sources = sources.New(sources.Options{Store: h.store.Sources(), Vault: keys, Memory: h.person.Memory, Kinds: map[string]sources.Kind{microsoft.Name: service},
+	theirs := AccountsOfPerson(h.person.People, keys)
+	there := folders.Services{On: connectors.Here.DocumentServers, Way: func(service, person string) (webdav.Server, error) {
+		return connectors.Here.DocumentsAt(service, theirs(person))
+	}}
+	h.person.Sources = sources.New(sources.Options{Services: there, Store: h.store.Sources(), Vault: keys, Memory: h.person.Memory, Kinds: map[string]sources.Kind{microsoft.Name: service},
 		Owners: SourceOwners(h.person.People), Rests: h.rests.Load})
 	h.person.Memory.Behind(h.person.Sources)
 	go h.person.Sources.Follow(t.Context())
@@ -84,6 +94,7 @@ func (h *connected) comes(address string, cookies ...*http.Cookie) *httptest.Res
 
 type hers struct {
 	Connections  []sources.View
+	Services     []sources.Service
 	Registration struct {
 		Client, Back          string
 		Carried, Browser, May bool
@@ -331,6 +342,168 @@ func TestSigningInWhereNoBrowserComesBack(t *testing.T) {
 		h.does(h.ada(), "GET", "/api/v1/sources/code?id="+e.ID, "", &e)
 		return e.How == sources.Connected && len(h.has(h.ada()).Connections) == 1
 	})
+}
+
+// A connector brings the folders, and each person finds in them what their own account opens there.
+func TestTheFoldersOfAConnectorAreInTheLibrary(t *testing.T) {
+	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
+	connectorstest.Brings(t)
+	h := newConnected(t)
+	h.rt.SetVault(keysOf{h.person.Vault})
+	connectors.Here.Accounts(h.rt.KeyOf)
+	t.Cleanup(func() { connectors.Here.Accounts(nil) })
+	there := webdavtest.New(t, "ada:hers", "grace:another")
+	there.Put("/plans/flour.md", "# Flour\n\nThe heliotrope flour costs 41.")
+	there.Put("/shared/awning.md", "# The awning\n\nThe tuberose awning is rented until May.")
+	there.Hide("grace", "/plans/")
+	addsConnector(t, h.twoPeople, h.ada(), aConnector+"id: meadow\nname: Meadow\ngives: [{kind: documents, form: webdav, address: \""+there.Address+"\"}]\nasks: [{id: account, name: Meadow account, fields: [{id: key, name: Key, secret: true}]}]\n",
+		`{"meadow.account":{"key":"ada:hers"}}`)
+
+	if all := h.has(h.ada()).Services; !slices.Equal(all, []sources.Service{{ID: "meadow", Connector: "meadow", Name: "Meadow", Account: true}}) {
+		t.Errorf("Ada can choose from %+v", all)
+	}
+	if all := h.has(h.grace()).Services; len(all) != 1 || all[0].Account {
+		t.Errorf("Grace has given no account: %+v", all)
+	}
+	connects := func(token, service string) (id string, w *httptest.ResponseRecorder) {
+		var is struct{ ID string }
+		w = h.does(token, "POST", "/api/v1/sources/services", `{"service":"`+service+`"}`, &is)
+		return is.ID, w
+	}
+	if id, w := connects(h.grace(), "meadow"); id != "" || w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"state":"`+sources.NoAccount+`"`) {
+		t.Errorf("Grace comes in with the account of Ada: %d %s", w.Code, w.Body)
+	}
+	if _, w := connects(h.ada(), "pond"); !strings.Contains(w.Body.String(), `"state":"`+sources.Off+`"`) {
+		t.Errorf("a service that is not there: %d %s", w.Code, w.Body)
+	}
+	id, _ := connects(h.ada(), "meadow")
+	var in struct {
+		Drives  []sources.Drive
+		Folders []sources.Folder
+	}
+	h.does(h.ada(), "GET", "/api/v1/sources/"+id+"/drives", "", &in)
+	h.does(h.ada(), "GET", "/api/v1/sources/"+id+"/folders?drive="+id, "", &in)
+	if len(in.Drives) != 1 || in.Drives[0].ID != id || len(in.Folders) != 2 || in.Folders[0].ID != "/plans/" {
+		t.Fatalf("%+v", in)
+	}
+	for _, f := range []string{"plans", "shared"} {
+		h.chooses(h.ada(), `{"team":"shop","drive":"`+id+`","folder":"/`+f+`/","title":"`+f+`"}`)
+	}
+	flour := regexp.MustCompile("document:connector/" + id + "/[a-z2-7]{16}").FindString(h.asks("Ada's page", "search", "q", "What does the heliotrope flour cost?"))
+	if flour == "" {
+		t.Fatal("Ada does not find it")
+	}
+	for _, way := range ways {
+		want := strings.HasPrefix(way, "Ada")
+		if got := h.asks(way, "search", "q", "What does the heliotrope flour cost?"); strings.Contains(got, "costs 41") != want || strings.Contains(got, "/plans") {
+			t.Errorf("%s: %s", way, got)
+		}
+		if got := h.asks(way, "open", "id", "document:connector/"+id+"//plans/flour.md"); strings.Contains(got, "costs 41") {
+			t.Errorf("%s opens it by where it lies: %s", way, got)
+		}
+		if got := h.asks(way, "open", "id", flour); strings.Contains(got, "costs 41") != want {
+			t.Errorf("%s opens it: %s", way, got)
+		}
+	}
+	if w := h.does(h.grace(), "GET", "/api/v1/sources/"+id+"/folders?drive="+id, "", nil); w.Code != http.StatusNotFound {
+		t.Errorf("Grace looks through Ada's folders: %d %s", w.Code, w.Body)
+	}
+
+	answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/meadow/account", `{"ask":"meadow.account","values":{"key":"grace:another"}}`, 200, nil)
+	hers, _ := connects(h.grace(), "meadow")
+	h.chooses(h.grace(), `{"team":"shop","drive":"`+hers+`","title":"All of it"}`)
+	if got := h.asks("Grace's page", "search", "q", "tuberose awning"); !strings.Contains(got, "rented until May") {
+		t.Errorf("Grace: %s", got)
+	}
+	if got := h.asks("Grace's page", "search", "q", "heliotrope flour"); strings.Contains(got, "costs 41") {
+		t.Errorf("Grace may not open that folder there: %s", got)
+	}
+
+	uses := func(token, more string) string {
+		return answer(t, h.person, token, "GET", "/api/v1/connectors/meadow/uses"+more, "", 200, nil).Body.String()
+	}
+	if got := uses(h.ada(), ""); !strings.Contains(got, "Your folders in the Library") || !strings.Contains(got, "Folders of somebody else") || !strings.Contains(got, "goes out of the Library") {
+		t.Errorf("before it is taken away: %s", got)
+	}
+	if got := uses(h.ada(), "?kind=documents&gift=meadow"); !strings.Contains(got, "found again") {
+		t.Errorf("before it is switched off: %s", got)
+	}
+	answer(t, h.person, h.ada(), "DELETE", "/api/v1/connectors/meadow", "", 200, nil)
+	for who, token := range map[string]string{"Ada": h.ada(), "Grace": h.grace()} {
+		if is := h.has(token); len(is.Connections) != 0 || len(is.Services) != 0 {
+			t.Errorf("%s still has %+v", who, is)
+		}
+		if got := h.asks(who+"'s page", "search", "q", "tuberose awning"); strings.Contains(got, "rented until May") {
+			t.Errorf("%s still finds %s", who, got)
+		}
+	}
+}
+
+// What was read at a service goes when its connector has it no more: with another version, and with the connector itself. A service that
+// stays is the same one, however many there are beside it.
+func TestWhatWasReadGoesWithItsService(t *testing.T) {
+	t.Setenv("CHEPHERD_REGISTER_DIR", t.TempDir())
+	connectorstest.Brings(t)
+	h := newConnected(t)
+	h.rt.SetVault(keysOf{h.person.Vault})
+	connectors.Here.Accounts(h.rt.KeyOf)
+	t.Cleanup(func() { connectors.Here.Accounts(nil) })
+	there := webdavtest.New(t, "ada:hers")
+	there.Put("/plans/flour.md", "# Flour\n\nThe heliotrope flour costs 41.")
+	there.Put("/shared/awning.md", "# The awning\n\nThe tuberose awning is rented until May.")
+	const plans, shared, voice = `{kind: documents, form: webdav, address: "ADDRESS"}`, `{kind: documents, id: meadow-shared, name: Shared, form: webdav, address: "ADDRESS/shared"}`, `{kind: voice, address: "ADDRESS", listens: {model: ear}, account: account}`
+	file := func(gives ...string) string {
+		return aConnector + "id: meadow\nname: Meadow\ngives: [" + strings.ReplaceAll(strings.Join(gives, ", "), "ADDRESS", there.Address) + "]\nasks: [{id: account, name: Meadow account, fields: [{id: key, name: Key, secret: true}]}]\n"
+	}
+	const account = `{"meadow.account":{"key":"ada:hers"}}`
+	connects := func(service, folder string) {
+		t.Helper()
+		var is struct{ ID string }
+		if w := h.does(h.ada(), "POST", "/api/v1/sources/services", `{"service":"`+service+`"}`, &is); is.ID == "" {
+			t.Fatalf("%s: %d %s", service, w.Code, w.Body)
+		}
+		if w := h.does(h.ada(), "POST", "/api/v1/sources/"+is.ID+"/places", `{"team":"shop","drive":"`+is.ID+`","folder":"`+folder+`","title":"`+service+`"}`, nil); w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", service, w.Code, w.Body)
+		}
+		h.isRead(h.ada(), is.ID)
+	}
+	finds := func(when string, flour, awning bool) {
+		t.Helper()
+		if got := strings.Contains(h.asks("Ada's page", "search", "q", "What does the heliotrope flour cost?"), "costs 41"); got != flour {
+			t.Errorf("%s: she finds the flour: %v", when, got)
+		}
+		if got := strings.Contains(h.asks("Ada's page", "search", "q", "tuberose awning"), "rented until May"); got != awning {
+			t.Errorf("%s: she finds the awning: %v", when, got)
+		}
+		left := 0
+		for _, one := range []bool{flour, awning} {
+			if one {
+				left++
+			}
+		}
+		if is := h.has(h.ada()).Connections; len(is) != left {
+			t.Errorf("%s: she has connected %+v", when, is)
+		}
+	}
+
+	addsConnector(t, h.twoPeople, h.ada(), file(plans), account)
+	connects("meadow", "/plans/")
+	finds("at first", true, false)
+	addsConnector(t, h.twoPeople, h.ada(), file(plans, shared), "")
+	finds("with a second service beside it", true, false)
+	connects("meadow/meadow-shared", "/")
+	finds("with both", true, true)
+	addsConnector(t, h.twoPeople, h.ada(), file(shared), "")
+	finds("without the first one", false, true)
+	addsConnector(t, h.twoPeople, h.ada(), file(voice), "")
+	finds("without folders", false, false)
+	addsConnector(t, h.twoPeople, h.ada(), file(plans, shared), "")
+	finds("with folders again", false, false)
+	connects("meadow/meadow-shared", "/")
+	answer(t, h.person, h.ada(), "DELETE", "/api/v1/connectors/meadow", "", 200, nil)
+	finds("without the connector", false, false)
+	addsConnector(t, h.twoPeople, h.ada(), file(plans, shared), account)
+	finds("with the next one of this name", false, false)
 }
 
 // Another website can make a browser send a GET. Where nobody shows a token, it could use up what Microsoft allows this person.

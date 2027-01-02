@@ -10,16 +10,17 @@ import (
 	"time"
 )
 
-func TestWhatAgenityBringsFollowsFromWhatWasCounted(t *testing.T) {
-	for _, e := range shipped() {
-		if len(e.Counts) == 0 {
-			if e.Why == "" {
-				t.Errorf("%v: neither counted nor explained", e.Models)
-			}
-			continue
-		}
-		if got := Decide(e.Counts, Usual.More); got != e.Level || len(e.Counts) != len(Levels) {
-			t.Errorf("%v: the counts say %s, the table %s", e.Models, got, e.Level)
+func TestWhatAConnectorCannotBring(t *testing.T) {
+	counts := map[Level]Count{None: {}, Light: {}, Full: {}}
+	for is, e := range map[string]Entry{
+		"":        {Models: []string{"small"}, Level: Light, On: "2026-12-29", Counts: counts},
+		"models:": {Level: Light, On: "2026-12-29", Counts: counts},
+		"level:":  {Models: []string{"small"}, Level: "much", On: "2026-12-29", Counts: counts},
+		"on:":     {Models: []string{"small"}, Level: Light, On: "yesterday", Counts: counts},
+		"want":    {Models: []string{"small"}, Level: Light, On: "2026-12-29"},
+	} {
+		if err := e.Check(); (is == "") != (err == nil) || err != nil && !strings.HasPrefix(err.Error(), is) {
+			t.Errorf("%q: %v", is, err)
 		}
 	}
 }
@@ -51,28 +52,29 @@ func TestTheWordOfAPersonCountsMost(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	brought := []Entry{{Skill: "code-review", Models: []string{"small"}, Level: None, By: ByUs}, {Models: []string{"large"}, Level: None, By: ByMaker}}
 	is := func(skill, program, model string, want Level, by string) {
 		t.Helper()
 		table, err := Load(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e := table.For(skill, program, model); e.Level != want || e.By != by {
+		if e := table.With(brought).For(skill, program, model); e.Level != want || e.By != by {
 			t.Errorf("%s on %s with %s: %s by %q, want %s by %q", skill, model, program, e.Level, e.By, want, by)
 		}
 	}
-	is("code-review", "opencode", "deepseek/deepseek-flash", None, ByUs)
-	is("tdd", "claude-code", "claude-opus-5-6", None, ByUs) // of all skills
-	is("tdd", "opencode", "a-new-model", Full, "")          // nobody has measured it
+	is("code-review", "opencode", "source/small", None, ByUs)
+	is("tdd", "claude-code", "large", None, ByMaker) // of all skills
+	is("tdd", "opencode", "a-new-model", Full, "")   // nobody has measured it
 
 	today := time.Now().UTC().Format(time.DateOnly)
-	put(Entry{Skill: "code-review", Program: "opencode", Models: []string{"deepseek-flash"}, Level: Light, On: today, By: Here})
-	is("code-review", "opencode", "deepseek/deepseek-flash", Light, Here)
-	is("code-review", "qwen-code", "deepseek-flash", None, ByUs) // it was measured with another program
-	put(Entry{Skill: "code-review", Models: []string{"deepseek-flash"}, Level: Full, On: today, By: ByPerson})
-	is("code-review", "opencode", "deepseek-flash", Full, ByPerson)
-	put(Entry{Skill: "code-review", Models: []string{"deepseek-flash"}, By: ByPerson})
-	is("code-review", "opencode", "deepseek-flash", Light, Here)
+	put(Entry{Skill: "code-review", Program: "opencode", Models: []string{"small"}, Level: Light, On: today, By: Here})
+	is("code-review", "opencode", "source/small", Light, Here)
+	is("code-review", "qwen-code", "small", None, ByUs) // it was measured with another program
+	put(Entry{Skill: "code-review", Models: []string{"small"}, Level: Full, On: today, By: ByPerson})
+	is("code-review", "opencode", "small", Full, ByPerson)
+	put(Entry{Skill: "code-review", Models: []string{"small"}, By: ByPerson})
+	is("code-review", "opencode", "small", Light, Here)
 
 	for _, wrong := range []Entry{{Models: []string{"x"}, Level: Full, By: ByUs}, {Models: []string{"x"}, Level: "much", By: Here}, {Level: Full, By: Here}} {
 		if Put(dir, wrong) == nil {

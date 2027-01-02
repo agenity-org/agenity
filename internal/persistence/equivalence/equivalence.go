@@ -49,6 +49,7 @@ func RunAll(t *testing.T, store persistence.Store) {
 	t.Run("Automations", func(t *testing.T) { automations(t, store.Automations()) })
 	t.Run("Plans", func(t *testing.T) { plans(t, store.Plans()) })
 	t.Run("Rules", func(t *testing.T) { rules(t, store.Rules()) })
+	t.Run("Tellings", func(t *testing.T) { tellings(t, store.Ledger(), store.Tellings()) })
 	t.Run("Inbox", func(t *testing.T) { inbox(t, store.Inbox()) })
 	t.Run("Library", func(t *testing.T) { library(t, store.Library()) })
 	t.Run("ProjectPeople", func(t *testing.T) { projectPeople(t, store.ProjectPeople()) })
@@ -129,7 +130,7 @@ func events(t *testing.T, r persistence.EventRepository) {
 
 func accounts(t *testing.T, r persistence.AccountRepository) {
 	ctx := context.Background()
-	a := &persistence.Account{ID: "eq-acc", Class: "anthropic", Label: "x"}
+	a := &persistence.Account{ID: "eq-acc", Class: "a-maker", Label: "x"}
 	if err := r.Save(ctx, a); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -137,7 +138,7 @@ func accounts(t *testing.T, r persistence.AccountRepository) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if got.Class != "anthropic" || got.Label != "x" {
+	if got.Class != "a-maker" || got.Label != "x" {
 		t.Errorf("Get = %+v", got)
 	}
 }

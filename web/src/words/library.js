@@ -164,7 +164,7 @@ export default {
   older: 'This is how it stood then. It has changed since.',
   now: 'Show it as it is now',
   cut: 'Only the beginning stands here. All of it is at the Git server.',
-  cutThere: 'Only the beginning stands here. All of it is at Microsoft.',
+  cutThere: 'Only the beginning stands here. All of it is where the document lies.',
   partOf: 'This is the part around the place.',
   whole: 'Show all of it',
   toMessage: 'Go to the message',

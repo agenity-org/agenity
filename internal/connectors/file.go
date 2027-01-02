@@ -21,6 +21,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -50,7 +52,7 @@ var Kinds = []struct {
 	ID    string
 	Forms []string
 }{
-	{Models, []string{register.OpenAIChat, register.Anthropic, register.Gemini, FormProgram}},
+	{Models, []string{register.OpenAIChat, register.AnthropicMessages, register.Gemini, FormProgram}},
 	{Code, []string{"github", "gitlab", "gitea", "bitbucket"}},
 	{Voice, []string{register.OpenAIAudio}},
 	{Place, []string{FormPlaces, "kubernetes"}}, // that of podman is the place beside Agenity (internal/places)
@@ -92,6 +94,34 @@ type Connector struct {
 	Reaches []string `yaml:"reaches"`
 	// Settings are addresses and files that an installation has with this provider.
 	Settings Settings `yaml:"settings"`
+	// Knows is what is known of the models of this maker.
+	Knows Knows `yaml:"knows"`
+}
+
+// Knows holds for the models of a maker from whichever source an agent gets them, also when none of its own is switched on. In the
+// connector of a person it holds for those that an agent gets from this one.
+type Knows struct {
+	// Names are how a person reads an ID that no file gives a name: how it begins, up to the first "-", and the words for that.
+	Names map[string]string `yaml:"names"`
+	// Fits say how much of a skill they need (docs/adr/0016).
+	Fits []fit.Entry `yaml:"fits"`
+}
+
+func (k Knows) check() error {
+	for begin, words := range k.Names {
+		if err := line("knows: names", words, 30); err != nil {
+			return err
+		}
+		if begin == "" || strings.ContainsAny(begin, "- /") || begin != strings.ToLower(begin) {
+			return fmt.Errorf("knows: names: %q is no way in which an ID begins, want what stands before its first \"-\"", begin)
+		}
+	}
+	for _, e := range k.Fits {
+		if err := cmp.Or(e.Check(), line("why", e.Why, 300)); err != nil {
+			return fmt.Errorf("knows: fits: %w", err)
+		}
+	}
+	return nil
 }
 
 // Settings are what Agenity otherwise has no value for. A setting of the installation itself goes before them.
@@ -218,15 +248,21 @@ type Field struct {
 // Fault is a sentence of the provider for an answer that is no good one.
 type Fault struct {
 	Status int    `yaml:"status"` // of HTTP
-	Code   string `yaml:"code"`   // of a place, such as insufficient_credit
-	Says   string `yaml:"says"`
-	Link   string `yaml:"link"` // where it is solved
+	Code   string `yaml:"code"`   // in the answer, such as insufficient_credit
+	Words  string `yaml:"words"`  // a piece of the answer, in small or capital letters
+	// Means: what an agent does then, for a maker of models that says it in a way of its own. See register.MeansLimit.
+	Means string `yaml:"means"`
+	Says  string `yaml:"says"`
+	Link  string `yaml:"link"` // where it is solved
 	// Again: nothing has begun, and the same call can come again after a moment.
 	Again bool `yaml:"again"`
 }
 
 // mostFile is how long the file of a connector can be. The longest one that comes with Agenity has 5 KB.
 const mostFile = 256 << 10
+
+// mostFaults is how many sentences of its own a provider can have for what goes wrong. None that comes with Agenity has ten.
+const mostFaults = 50
 
 // Parse reads and checks the file of a connector.
 func Parse(b []byte) (c Connector, err error) {
@@ -389,7 +425,7 @@ func (c *Connector) check() error {
 			return err
 		}
 	}
-	if err := oneAlphabet(c.Name); err != nil {
+	if err := cmp.Or(oneAlphabet(c.Name), c.Knows.check()); err != nil {
 		return err
 	}
 	fields := map[string]bool{} // those that are no secret
@@ -414,9 +450,21 @@ func (c *Connector) check() error {
 		}
 		c.Reaches[i] = host
 	}
+	if len(c.Faults) > mostFaults {
+		return fmt.Errorf("faults: %d of them, want at most %d", len(c.Faults), mostFaults)
+	}
 	for _, f := range c.Faults {
-		if f.Says == "" || (f.Status == 0) == (f.Code == "") {
-			return errors.New("faults: each has a status or a code, says, and perhaps a link")
+		by := 0
+		for _, has := range []bool{f.Status != 0, f.Code != "", f.Words != ""} {
+			if has {
+				by++
+			}
+		}
+		if f.Says == "" || by != 1 {
+			return errors.New("faults: each has a status, a code or words, says, and perhaps a link")
+		}
+		if !slices.Contains([]string{"", register.MeansLimit, register.MeansSignIn}, f.Means) {
+			return fmt.Errorf("faults: means: %q, want %s or %s", f.Means, register.MeansLimit, register.MeansSignIn)
 		}
 		if f.Link != "" && address(f.Link) != nil {
 			return fmt.Errorf("faults: link: %w", address(f.Link))
@@ -515,7 +563,7 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	case g.By != "" && c.Adapter == "":
 		return errors.New("by: adapter, and this connector has none")
 	case g.By != "" && !slices.Contains(byAdapter, g.Kind):
-		return fmt.Errorf("an adapter cannot give %s: programs call them without Agenity, so they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
+		return fmt.Errorf("an adapter cannot give %s: they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
 	case !slices.Contains(forms, g.Form):
 		return fmt.Errorf("the form is %q, want one of %s", g.Form, strings.Join(forms, ", "))
 	case !isID.MatchString(g.ID):
@@ -545,6 +593,13 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	if g.SignIn != nil {
 		return c.checkSignIn(g.SignIn, fields)
 	}
+	if g.Events != nil {
+		for _, kind := range g.Events.Of {
+			if told := ledger.Told(); !slices.Contains(told, kind) {
+				return fmt.Errorf("of: nothing that happens is called %q. There are %s", kind, strings.Join(told, ", "))
+			}
+		}
+	}
 	_, err := c.entry(*g, nil)
 	return err
 }
@@ -558,7 +613,7 @@ func usualForm(g *Gift) string {
 	case hasOwn(g.Models.Offers):
 		return FormProgram
 	default:
-		for _, form := range []string{register.OpenAIChat, register.Anthropic, register.Gemini} {
+		for _, form := range []string{register.OpenAIChat, register.AnthropicMessages, register.Gemini} {
 			if _, is := g.Models.Offers[form]; is {
 				return form
 			}

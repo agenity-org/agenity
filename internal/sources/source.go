@@ -36,10 +36,11 @@ type Kind interface {
 
 // Source is what one person can reach at a source.
 type Source interface {
-	// Changes is a page of what has changed since the mark, "" for all there is.
-	Changes(ctx context.Context, drive, mark string) (*Changes, error)
+	// Changes is a page of what has changed since the mark, "" for all there is. folders are those that somebody has chosen in this
+	// library: a source that tells nothing of its changes goes through them, and the others tell of the whole library.
+	Changes(ctx context.Context, drive string, folders []string, mark string) (*Changes, error)
 	// Open reads a file. It ends with ErrLarge when it is longer than most.
-	Open(ctx context.Context, drive, item string, most int64) ([]byte, error)
+	Open(ctx context.Context, r Ref, most int64) ([]byte, error)
 	// MayRead says for each of at most AtOnce items whether the person may open it at this moment. An error means that
 	// nobody knows, which is no for all.
 	MayRead(ctx context.Context, items []Ref) ([]bool, error)
@@ -48,6 +49,30 @@ type Source interface {
 	Drives(ctx context.Context, site string) ([]Drive, error)
 	// Folders are those in a folder of a library, "" for the top of it.
 	Folders(ctx context.Context, drive, in string) ([]Folder, error)
+}
+
+// Given is the kind of a connection to a connected service (docs/adr/0077, docs/adr/0086). Nobody signs in there for it: whoever has one
+// looks with the account that they have given for that service, and the key of it stays where it is.
+const Given = "connector"
+
+// Top is the folder at the address of such a service, and with it all that lies there. The name of each folder there ends with this sign.
+const Top = "/"
+
+// Services are the connected services in which folders with documents lie.
+type Services interface {
+	// All are those that are switched on, as a person finds them.
+	All(person string) []Service
+	// As is a service as the person sees it to whom a connection belongs. Who that is is asked for each request, and with an error
+	// there is none.
+	As(service, connection string, person func() (string, error)) Source
+}
+
+// Service is one of them.
+type Service struct {
+	ID        string `json:"id"`
+	Connector string `json:"connector"` // that brings it
+	Name      string `json:"name"`
+	Account   bool   `json:"account"` // the person has given one, or nobody needs one
 }
 
 // Abilities is what a kind of source can do.
@@ -108,11 +133,15 @@ type Folder struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	URL   string `json:"url,omitempty"`
-	Holds int    `json:"holds"` // files and folders
+	Holds int    `json:"holds"` // files and folders, or Unknown
 }
 
-// Ref names an item at a source.
-type Ref struct{ Drive, ID string }
+// Unknown is what a folder holds when its source does not say.
+const Unknown = -1
+
+// Ref names an item at a source. In and Name say of a file in which folder it lies and what it is called there, for a source that knows it by
+// nothing else. They are empty for one that is not known here.
+type Ref struct{ Drive, ID, In, Name string }
 
 // Item is a file or a folder as a page of changes has it.
 type Item struct {
@@ -136,6 +165,8 @@ type Changes struct {
 	Mark  string // from which to ask the next time, only at the end
 	// Again says that the mark was too old: all begins anew, at Next. What came before does not count.
 	Again bool
+	// Early says that the source was not asked, because it is not time yet. Nothing is known then that was not known before.
+	Early bool
 }
 
 // AtOnce is how many items MayRead takes.
@@ -153,6 +184,8 @@ const (
 	Registered = "registration"
 	TooMany    = "too_large" // more files than one library can have here
 	Resting    = "resting"   // what stands here could be read by the agents of others, see Options.Rests
+	Off        = "off"       // the connected service is switched off, or not there any more
+	NoAccount  = "account"   // the person has given no account for it, or one that it does not take
 )
 
 // Trouble is why a source did not do what it was asked for.

@@ -105,7 +105,7 @@ func nthName(id string, before int) string {
 }
 
 func (m Message) data() ToldData {
-	return ToldData{From: m.From, Talk: m.Talk, Person: m.Person, At: m.Told}
+	return ToldData{From: m.From, Talk: m.Talk, Person: m.Person, At: m.Told, For: m.For}
 }
 
 // takes puts a message of somebody into the list. The same one comes in once.

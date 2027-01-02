@@ -35,7 +35,7 @@ type kind struct {
 }
 
 var (
-	// Those of gemini and of qwen, which was made from it.
+	// Those of gemini-cli and of qwen-code, which was made from it.
 	geminisHarmless = []string{"$version", "context.discoveryMaxDirs", "context.fileFiltering", "context.fileName", "context.importFormat", "context.includeDirectoryTree", "fastModel",
 		"general.checkpointing", "general.defaultApprovalMode", "general.enableAutoUpdate", "general.enableAutoUpdateNotification", "general.gitCoAuthor", "general.language",
 		"general.maxAttempts", "general.outputLanguage", "general.vimMode", "mcp.allowed", "mcp.excluded", "model.compressionThreshold", "model.maxSessionTurns", "model.name",
@@ -171,7 +171,7 @@ func (r *Runtime) asksAbout(slug string, f folder, cwd string) (all []setting) {
 // and puts a variable into it that the text names.
 var fetches = regexp.MustCompile(`://|\{(env|file):`)
 
-// qwen starts the program <language>.js with its texts, and a language can be a path.
+// qwen-code starts the program <language>.js with its texts, and a language can be a path.
 var aLanguage = regexp.MustCompile(`^[A-Za-z_-]*$`)
 
 // Where a line ends for the programs that read a file with variables.
@@ -233,7 +233,7 @@ func startsPrograms(variable string) bool {
 }
 
 // Beside git and the loader of macOS these are the settings of the programs that install
-// packages: gemini, qwen and aider install a newer version of themselves, from the server
+// packages: gemini-cli, qwen-code and aider install a newer version of themselves, from the server
 // that is named there. npm reads them in capitals too.
 var programPrefixes = regexp.MustCompile(`^(GIT_CONFIG|DYLD_)|(?i)^((npm|pnpm|bun)_config_|(yarn|corepack)_.*registry|pip_)`)
 

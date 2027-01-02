@@ -112,6 +112,17 @@ func (r *Runtime) WhyNot(agent string) error {
 	return err
 }
 
+// leaves is why an agent is told nothing although its program still runs, and nil for any other one: the next one has its place already, as
+// when it moves, and its program ends in a moment. Nobody would read there what comes now.
+func (r *Runtime) leaves(info *SessionInfo) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if info == nil || info.AgentID == "" || r.desired[info.AgentID] != nil || r.wantedLocked(info.Name) == nil {
+		return nil
+	}
+	return r.busyLocked(info.Name)
+}
+
 // busyLocked is the error for an agent that somebody is stopping, to start it again or to
 // leave it stopped. The caller holds mu.
 func (r *Runtime) busyLocked(name string) error {

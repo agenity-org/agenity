@@ -14,7 +14,7 @@ gives:
     form: anthropic-messages
     address: https://api.kimi.ai/coding
     env: KIMI_API_KEY
-    plan: {ask: "https://api.kimi.ai/coding/v1/usages", form: kimi}
+    plan: {ask: "https://api.kimi.ai/coding/v1/usages", form: counts}
     models: # which ones and how much context depends on the size of the plan
       - {id: k3.1-pro, name: Kimi K3.1 Pro, context: 262144, leads: true}
       - {id: k3.2-flash, name: Kimi K3.2 Flash, context: 1048576}
@@ -22,3 +22,11 @@ asks:
   - id: kimi-plan
     name: Kimi Code
     get_key: https://www.kimi.com/code
+knows:
+  names: {kimi: "Kimi "}
+  fits: # how much of a skill they need, as docs/adr/0016 counts it
+    - skill: code-review
+      models: [kimi-k2.5, moonshotai.kimi-k2.5]
+      level: none
+      on: 2026-12-29
+      counts: {none: {found: 27, of: 27, wrong: 5, tried: 36}, light: {found: 25, of: 27, wrong: 3, tried: 36}, full: {found: 27, of: 27, wrong: 7, tried: 36}}

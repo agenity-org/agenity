@@ -23,7 +23,7 @@ import (
 //	AGENITY_NEO4J_PASSWORD_FILE
 //	AGENITY_PGVECTOR_URL     a PostgreSQL with pgvector that finds what means nearly the same, postgres://user@host/database
 //	AGENITY_PGVECTOR_PASSWORD_FILE
-//	AGENITY_MEANING_URL      where the model for it answers, in the form of OpenAI: https://host/v1
+//	AGENITY_MEANING_URL      where the model for it answers, OpenAI-compatible: https://host/v1
 //	AGENITY_MEANING_MODEL    its name there
 //	AGENITY_MEANING_TOKEN_FILE
 //	AGENITY_MEANING_FILES    or the folder of a small model that Agenity runs itself

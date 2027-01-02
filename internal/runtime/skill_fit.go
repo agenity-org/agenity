@@ -63,9 +63,9 @@ func (r *Runtime) modelNow(spec SpawnSpec) string {
 func (r *Runtime) fitTable() fit.Table {
 	t, err := fit.Load(r.stateDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[agenity-skills] what was measured here cannot be read, the table of Agenity counts: %v\n", err)
+		fmt.Fprintf(os.Stderr, "[agenity-skills] what was measured here cannot be read, only what the connectors bring counts: %v\n", err)
 	}
-	return t.Under(r.Rules().Numbers())
+	return t.With(register.Current().Fits).Under(r.Rules().Numbers())
 }
 
 // ---- what a person sees ----

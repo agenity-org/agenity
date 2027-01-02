@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { bar, chooses, place, tooSmall } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
@@ -88,6 +88,23 @@ test('a person connects an account with a key, a wrong one is refused, and anoth
   await one.getByRole('button', { name: 'Remove Second' }).click();
   await one.getByRole('button', { name: 'Yes, remove Second' }).click();
   await expect.poll(() => api.calls.filter((c) => c.startsWith('DELETE /api/v1/vault/'))).toHaveLength(1);
+});
+
+for (const width of [1440, 390]) test(`what is done with an account stands in its row, ${width} wide`, async ({ page }, info) => {
+  api.of.connectors.all.push(brings('dale', 'Dale', 'tools'));
+  api.vault.push({ id: 'k1', label: 'Dale account', provider: 'dale.account' });
+  await open(page, '#/connectors/dale', { width });
+  const one = side(page, 'Dale'), middle = async (it: Locator) => { const at = (await it.boundingBox())!; return at.y + at.height / 2; };
+  const removes = one.getByRole('button', { name: 'Remove Dale account' }), adds = one.getByRole('button', { name: 'Another account' });
+  await expect(removes).toBeVisible();
+  expect(Math.abs(await middle(removes) - await middle(one.getByText('Dale account', { exact: true })))).toBeLessThan(4);
+  expect(Math.abs(await middle(adds) - await middle(one.getByRole('heading', { name: '1 account' })))).toBeLessThan(4);
+  expect(await tooSmall(one, 'button')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`used-account-${width}.png`) });
+  await removes.click();
+  await expect(one.getByRole('button', { name: 'Yes, remove Dale account' })).toBeFocused();
+  await one.getByRole('button', { name: 'Keep it' }).click();
+  await expect(removes).toBeFocused();
 });
 
 test('one that is connected with a yes in the browser says where, and is there as soon as the yes is', async ({ page }) => {
@@ -254,9 +271,47 @@ for (const [id, name, of, called] of [['dale', 'Dale', 'voice', 'Voice'], ['fell
   });
 }
 
+// What the page writes for a service at an address is the file that its author would write.
+for (const [kind, name, id, key] of [
+  ['tools', 'Our "tools": a, b', 'our-tools-a-b', '{id: key, name: "Key", hint: "Leave it empty when the service asks for none.", secret: true, optional: true}'],
+  ['documents', 'Ärchiv', 'archiv', '{id: key, name: "Name and password", hint: "As name:password, or a token alone. Leave it empty when everybody may read there.", secret: true, optional: true}'],
+  ['events', '工具', 'service-ijpg3b', '{id: key, name: "Secret", hint: "Make one up. Each call is signed with it, so the service knows that it comes from here.", secret: true}'],
+] as const) test(`a person connects a service by its address alone: ${kind}`, async ({ page }) => {
+  api.of.connectors.folders[id] = brings(id, name, kind);
+  await open(page, '#/connectors/own');
+  const own = side(page, 'Your own connector'), sent = page.waitForRequest((r) => r.url().endsWith('/connectors/read'));
+  await own.getByLabel('What does it give?').selectOption(kind);
+  await own.getByLabel('Name', { exact: true }).fill(` ${name} `);
+  await expect(own.getByRole('button', { name: 'Go on' })).toBeDisabled();
+  await own.getByLabel('Its address').fill('https://dale.example.com/here');
+  await page.keyboard.press('Enter');
+  const file = Buffer.from((await sent).postDataJSON().files['connector.yaml'], 'base64').toString();
+  expect(file.split('\n').slice(0, 4)).toEqual(['version: agenity.org/v1', 'kind: connector', `id: ${id}`, `name: ${JSON.stringify(name)}`]);
+  expect(file).toContain(`  - {kind: ${kind}, address: "https://dale.example.com/here"}`);
+  expect(file).toContain(`      - ${key}`);
+  await expect(own.getByTestId('own-gives')).toBeVisible();
+});
+
+test('what works without an account says so, and takes one all the same', async ({ page }) => {
+  const asks = (optional: boolean) => [{ id: 'dale.account', name: 'Dale account', with: 'fields', fields: [{ id: 'key', name: 'Key', secret: true, optional }] }];
+  const dale = brings('dale', 'Dale', 'tools', { asks: asks(true) }), fell = brings('fell', 'Fell', 'tools', { asks: asks(false) });
+  api.of.connectors.all.push(dale, fell);
+  await open(page, '#/connectors/dale');
+  await expect(tile(page, 'tools', 'Dale')).toContainText('no account needed');
+  await expect(tile(page, 'tools', 'Fell')).toContainText('not connected');
+  await expect(side(page, 'Dale').getByTestId('connector-state')).toHaveText('connected');
+  await expect(side(page, 'Dale').getByRole('heading', { name: 'It works without an account' })).toBeVisible();
+  await expect(side(page, 'Dale').getByRole('button', { name: 'Connect an account' })).toBeVisible();
+  await side(page, 'Dale').getByRole('button', { name: 'Close' }).click();
+  await tile(page, 'tools', 'Fell').click();
+  await expect(side(page, 'Fell').getByTestId('connector-state')).toHaveText('not connected');
+  await expect(side(page, 'Fell').getByRole('heading', { name: '0 accounts' })).toBeVisible();
+});
+
 test('a folder that is none says so, and an address is read as well', async ({ page }) => {
   await open(page, '#/connectors/own');
   const own = side(page, 'Your own connector');
+  await own.getByRole('radio', { name: 'Repository' }).click();
   await own.getByLabel('Address of its repository').fill('https://git.example.com/nothing');
   await own.getByRole('button', { name: 'Read it' }).click();
   await expect(own.getByRole('alert')).toHaveText('There is no file connector.yaml in it.');
@@ -274,6 +329,7 @@ test('a person reads what a new version does before the yes, and needs no key ag
   api.of.connectors.folders['https://git.example.com/dale'] = { ...brings('dale', 'Dale', 'voice', { release: '2', does: ['Dale stands before other voices, where people choose one.'] }), more: ['It talks with tell.example.com.'], gone: ['Dale needs: a quiet room.'] };
   await open(page, '#/connectors/own');
   const own = side(page, 'Your own connector');
+  await own.getByRole('radio', { name: 'Repository' }).click();
   await own.getByLabel('Address of its repository').fill('https://git.example.com/dale');
   await page.keyboard.press('Enter');
   await expect(own).toContainText('You have version 1 of it. This one takes its place, and its accounts stay.');
@@ -296,6 +352,42 @@ test('in words: the person reads what Agenity is asked before it goes off', asyn
   await expect(page).toHaveURL(/#\/agents\/chat\/Agenity$/);
   await expect(page.locator('#content').getByRole('textbox').first()).toHaveValue(/Please write a connector for this: The speech service of our company/);
   expect(api.sent).toEqual([]);
+});
+
+for (const [width, theme] of [[1440, 'light'], [390, 'dark']] as const) test(`where a connector is used, and what goes there without a question, ${width} wide, ${theme}`, async ({ page }, info) => {
+  const is = api.of.connectors, at = '2027-01-02T09:00:00Z';
+  is.all.push(brings('dale', 'Dale', 'tools', { gives: [{ kind: 'tools', id: 'dale', name: 'Dale tools', on: true }, { kind: 'events', id: 'dale', name: 'Dale news', on: true }], asks: [],
+    used: { in: [], others: 2, yeses: [{ project: 'shop', server: 'dale', tool: 'rent_boat', by: 'Bob', at, mine: true }, { project: 'mill', server: 'dale', tool: 'sell_boat', at }], hears: [{ name: 'Dale news', last: at, aside: 2, fault: 'Dale answers 503.' }] } }));
+  await open(page, '#/connectors/dale', { width, theme });
+  const one = side(page, 'Dale'), row = (name: string) => one.getByRole('listitem').filter({ hasText: name });
+  await expect(row('Used in')).toContainText('2 projects that you do not see use it too.');
+  const all = one.getByRole('radiogroup', { name: 'Used in' }), ticks = one.getByRole('group', { name: 'Used in' }).getByRole('checkbox');
+  await ticks.first().focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => is.told).toHaveLength(1);
+  expect(is.told[0]).toEqual({ id: 'dale', project: is.all.at(-1).used.in[0], on: true });
+  await expect(ticks.first()).toBeChecked();
+  await one.getByText('Used in').scrollIntoViewIfNeeded();
+  expect(await tooSmall(one, 'button, label')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`used-sheet-${width}-${theme}.png`) });
+
+  await expect(row('rent_boat in shop')).toContainText('Goes without a question. Bob allowed it');
+  await expect(row('sell_boat in mill').getByRole('button'), 'only who may take it back').toHaveCount(0);
+  await one.getByRole('button', { name: 'Ask again before shop uses rent_boat' }).click();
+  await expect(row('rent_boat in shop')).toHaveCount(0);
+  await expect(row('What it has heard')).toContainText('2 did not arrive. The reason: Dale answers 503.');
+  await row('What it has heard').getByRole('button', { name: 'Send again' }).click();
+  await expect(row('What it has heard')).not.toContainText('did not arrive');
+  await all.getByRole('radio', { name: 'All' }).click();
+  await expect(ticks).toHaveCount(0);
+  expect(is.told.slice(1)).toEqual([{ 'ask-again': 'dale', project: 'shop', server: 'dale', tool: 'rent_boat' }, { 'tell-again': 'dale' }, { id: 'dale', everywhere: true, on: true }]);
+
+  is.change = false;
+  is.all.at(-1).used.hears = [{ name: 'Dale news', off: true, last: at, waits: 3 }];
+  await page.reload();
+  await expect(row('What it has heard')).toContainText('3 wait until it is switched on.');
+  await expect(row('Used in')).toContainText('Every project');
+  await expect(row('Used in').getByRole('radio')).toHaveCount(0);
 });
 
 test('what an agent has written waits for the yes of a person', async ({ page }) => {

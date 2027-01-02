@@ -129,7 +129,7 @@
       <li>
         <span class="number" aria-hidden="true">{i + 1}</span>
         <div class="hit">
-          <button class="name" onclick={() => (opened = h.id)}><b>{called(h)}</b><small>{t.kind(h.kind)}, {when(h.when, now, lang)}</small></button>
+          <button class="name" onclick={() => (opened = h.id)}><b>{called(h)}</b><small>{[t.kind(h.kind), when(h.when, now, lang)].filter(Boolean).join(', ')}</small></button>
           {#if h.state === 'replaced'}<p class="state">{#if h.by?.there}{t.replacedBy} <button class="to" onclick={() => (opened = h.by.id)}>{called(h.by)}</button>{:else}{t.replaced}{/if}</p>
           {:else if h.state === 'source-changed'}<p class="state">{t.moved}</p>{/if}
           {#each group as one (one.id)}

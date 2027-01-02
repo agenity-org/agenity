@@ -88,7 +88,7 @@ export default {
     aKey: 'a key',
     planKey: 'The key of your plan is there',
     ownTitle: 'Models at an address of your own',
-    ownHow: 'Any server that speaks the interface of OpenAI, as nearly all of them do.',
+    ownHow: 'Any OpenAI-compatible server, as nearly all of them are.',
     ownWith: (name, model) => `${name} is connected, with ${model}.`,
     which: 'Which model shall your lead use?',
     address: 'Address',

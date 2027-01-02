@@ -77,7 +77,7 @@ func (i item) is() sources.Item {
 func drive(id string) string { return "/drives/" + url.PathEscape(id) }
 
 // Changes implements sources.Source with the feed of a library. Only its root is documented to have one.
-func (f *files) Changes(ctx context.Context, in, mark string) (*sources.Changes, error) {
+func (f *files) Changes(ctx context.Context, in string, _ []string, mark string) (*sources.Changes, error) {
 	at := mark
 	if at == "" {
 		at = f.Graph + drive(in) + "/root/delta?$select=" + url.QueryEscape(fields) + "&$top=500"
@@ -113,8 +113,8 @@ func (f *files) Changes(ctx context.Context, in, mark string) (*sources.Changes,
 }
 
 // Open implements sources.Source. The file lies at another address, which is good for a short time without a token.
-func (f *files) Open(ctx context.Context, in, id string, most int64) ([]byte, error) {
-	answer, err := f.ask(ctx, http.MethodGet, f.Graph+drive(in)+"/items/"+url.PathEscape(id)+"/content", nil)
+func (f *files) Open(ctx context.Context, r sources.Ref, most int64) ([]byte, error) {
+	answer, err := f.ask(ctx, http.MethodGet, f.Graph+drive(r.Drive)+"/items/"+url.PathEscape(r.ID)+"/content", nil)
 	if err != nil {
 		return nil, err
 	}

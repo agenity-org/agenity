@@ -108,6 +108,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/sources/sign-in":                    aPerson,
 	"POST /api/v1/sources/code":                       aPerson,
 	"GET /api/v1/sources/code":                        aPerson,
+	"POST /api/v1/sources/services":                   aPerson, // with their own account there
 	"GET /api/v1/sources/{id}/drives":                 aPerson,
 	"GET /api/v1/sources/{id}/folders":                aPerson,
 	"POST /api/v1/sources/{id}/places":                aPerson,
@@ -232,6 +233,8 @@ var whoMay = map[string]access{
 	"POST /api/v1/connectors/{id}/account":                       aPerson,
 	"PUT /api/v1/connectors/{id}":                                aPerson,
 	"DELETE /api/v1/connectors/{id}":                             aPerson,
+	"POST /api/v1/connectors/{id}/ask-again":                     aPerson,
+	"POST /api/v1/connectors/{id}/tell-again":                    aPerson,
 	"POST /api/v1/connectors/read":                               aPerson,
 	"POST /api/v1/connectors/trial":                              aPerson,
 	"POST /api/v1/connectors":                                    aPerson,
@@ -614,7 +617,7 @@ func untilOver(w http.ResponseWriter, r *http.Request, over context.Context, do 
 		do(w, r)
 		return
 	}
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), oversKey{}, append(slices.Clip(oversOf(r.Context())), over)))
 	defer cancel()
 	open := &openAnswer{ResponseWriter: w}
 	stop := context.AfterFunc(over, func() {
@@ -623,6 +626,24 @@ func untilOver(w http.ResponseWriter, r *http.Request, over context.Context, do 
 	})
 	defer stop()
 	do(open, r.WithContext(ctx))
+}
+
+type oversKey struct{}
+
+func oversOf(ctx context.Context) []context.Context {
+	all, _ := ctx.Value(oversKey{}).([]context.Context)
+	return all
+}
+
+// isOverNow is why what somebody has open has ended, nil while it goes on. The connection is closed a moment after the end, and
+// what still comes over it in that moment does not count any more.
+func isOverNow(ctx context.Context) error {
+	for _, over := range oversOf(ctx) {
+		if err := over.Err(); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 // openAnswer is an answer that somebody else can end.

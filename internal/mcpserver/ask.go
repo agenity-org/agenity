@@ -148,6 +148,12 @@ func (s *Server) askCall(args json.RawMessage, w who) (any, *rpcErr) {
 // asksProject is an ask of a project. to is the name of another one, or what is needed.
 func (s *Server) asksProject(w who, a asks.Ask, to string) (any, *rpcErr) {
 	list, others := s.rt.Asks(), s.mayAsk(w, a.From)
+	if s.Calls != nil && !slices.ContainsFunc(others, func(p string) bool { return strings.EqualFold(p, strings.TrimSpace(to)) }) {
+		if at, is := s.Calls.Named(a.From, to); is {
+			return nil, &rpcErr{Code: -32602, Message: fmt.Sprintf("Nobody was asked: %s is a connected service and no project. Its tools are used with agenity.use_tool, connector %q; "+
+				"agenity.find_tools shows what they take. Where a person has to say yes first, Agenity asks them by itself.", at.Name, at.ID)}
+		}
+	}
 	switch {
 	case strings.TrimSpace(a.What) == "":
 		return nil, &rpcErr{Code: -32602, Message: "what is needed: the one thing that you want of the other project. Nobody was asked."}

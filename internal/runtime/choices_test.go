@@ -2,9 +2,13 @@ package runtime
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,9 +30,50 @@ func TestThePagesRegister(t *testing.T) {
 		fmt.Printf("GOLDEN %s\n%s\nGOLDEN-END\n", path, b)
 		return
 	}
-	if want := mustRead(t, path); want != string(b)+"\n" {
+	want := mustRead(t, path)
+	if want == string(b)+"\n" {
+		return
+	}
+	// Each maker is a folder that somebody can take away. What is left is the same.
+	var had, has map[string]any
+	if err := errors.Join(json.Unmarshal([]byte(want), &had), json.Unmarshal(b, &has)); err != nil {
+		t.Fatal(err)
+	}
+	gone := modelsOfTheGone(t)
+	had["providers"] = slices.DeleteFunc(had["providers"].([]any), func(p any) bool { return gone[p.(map[string]any)["id"].(string)] })
+	for _, p := range had["programs"].([]any) {
+		maps.DeleteFunc(p.(map[string]any)["providers"].(map[string]any), func(id string, _ any) bool { return gone[id] })
+	}
+	if len(gone) == 0 || !reflect.DeepEqual(had, has) {
 		t.Errorf("%s is not what the daemon says any more; run this test with -update", path)
 	}
+}
+
+// modelsOfTheGone are the sources of models whose connector comes with Agenity and has no folder here:
+// scripts/without-providers.sh takes some away. In the whole tree that is none.
+func modelsOfTheGone(t *testing.T) map[string]bool {
+	t.Helper()
+	var all struct {
+		Connectors []struct {
+			ID    string
+			Gives []struct{ Kind, ID string }
+		}
+	}
+	if err := json.Unmarshal([]byte(mustRead(t, filepath.Join("..", "..", "web", "tests", "connectors.json"))), &all); err != nil {
+		t.Fatal(err)
+	}
+	gone := map[string]bool{}
+	for _, c := range all.Connectors {
+		if _, err := os.Stat(filepath.Join("..", "..", "connectors", c.ID)); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		for _, g := range c.Gives {
+			if g.Kind == "models" {
+				gone[g.ID] = true
+			}
+		}
+	}
+	return gone
 }
 
 // What an agent hears is what works now: no source without an account, no program that is not

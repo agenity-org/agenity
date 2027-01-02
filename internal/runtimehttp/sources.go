@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/sources"
@@ -36,6 +37,7 @@ func (s *Server) sourceRoutes(mux router) {
 	mux.HandleFunc("GET "+sourcesBack, s.withSources(s.endSourceSignIn))
 	mux.HandleFunc("POST /api/v1/sources/code", s.withSources(s.beginSourceCode))
 	mux.HandleFunc("GET /api/v1/sources/code", s.withSources(s.sourceCode))
+	mux.HandleFunc("POST /api/v1/sources/services", few(s.withSources(s.connectSourceService)))
 	mux.HandleFunc("GET /api/v1/sources/{id}/drives", few(s.withSources(s.sourceDrives)))
 	mux.HandleFunc("GET /api/v1/sources/{id}/folders", few(s.withSources(s.sourceFolders)))
 	mux.HandleFunc("POST /api/v1/sources/{id}/places", s.withSources(s.chooseSourcePlace))
@@ -104,6 +106,24 @@ func SourcesRest(rt *runtime.Runtime, known *people.People) func() bool {
 	return func() bool { return known.Several() && !rt.AgentsAreContained() }
 }
 
+// AccountsOfPerson gives the accounts that somebody has given themselves, and no other: what lies at a connected service is for a person
+// what they can open there, and not what the account of somebody else opens, or that of this installation.
+func AccountsOfPerson(known *people.People, keys *vault.Vault) func(person string) func(kind string, to connectors.To) string {
+	return func(person string) func(string, connectors.To) string {
+		return func(kind string, to connectors.To) string {
+			for _, k := range slices.Backward(keys.ForUse(kind)) {
+				if SourcePerson(known.OwnerOf(people.Subscription, k.ID)) != person {
+					continue
+				}
+				if key, err := keys.GetValue(k.ID, to); err == nil && key != "" {
+					return strings.TrimSpace(key)
+				}
+			}
+			return ""
+		}
+	}
+}
+
 func (s *Server) sourcePerson(ctx context.Context) string { return SourcePerson(s.me(ctx)) }
 
 // isOfSource says whether a key in the vault is one of these. No list has it, and no route but those here touches it.
@@ -125,7 +145,7 @@ func (s *Server) sourceTrouble(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "Agents of several people run beside Agenity here and could read this sign-in. Each agent needs a container of its own first.", "state": sources.Resting})
 	case errors.As(err, &t):
 		fmt.Fprintf(os.Stderr, "runtimehttp: %v\n", t)
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Microsoft did not do it.", "state": t.State, "until": t.Until})
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "It did not work at the service where the documents lie.", "state": t.State, "until": t.Until})
 	default:
 		fmt.Fprintf(os.Stderr, "runtimehttp: sources: %v\n", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("That could not be done now.", err)})
@@ -145,8 +165,11 @@ func (s *Server) comesBack(r *http.Request) string {
 }
 
 // projectOf is the project of a team, "" for one that has no repository. When nobody can tell it now it answers with the reason, and
-// ok is false: nobody says then that it has none.
+// ok is false: nobody says then that it has none. Without a team there is no project, and not that of an agent which is in none.
 func (s *Server) projectOf(w http.ResponseWriter, team string) (project string, ok bool) {
+	if team == "" {
+		return "", true
+	}
 	repo, _, err := s.repoOf(team)
 	if repo != "" {
 		return runtime.RepoAddress(repo), true
@@ -175,7 +198,7 @@ func (s *Server) theirSources(w http.ResponseWriter, r *http.Request) {
 	}
 	back := s.comesBack(r)
 	at, _ := url.Parse(back)
-	writeJSON(w, http.StatusOK, map[string]any{"project": project, "connections": all, "rests": s.Sources.Rests(), "contained": s.rt.AgentsAreContained(), "registration": map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{"project": project, "connections": all, "services": s.Sources.Services(who), "rests": s.Sources.Rests(), "contained": s.rt.AgentsAreContained(), "registration": map[string]any{
 		"client": is.Client, "tenant": is.Tenant, "all": is.All, "carried": carried, "back": back,
 		// A release cannot name the address of every Agenity, only the computer of whoever sits at it.
 		"browser": back != "" && (!carried || at.Hostname() == "localhost"),
@@ -299,6 +322,17 @@ func (s *Server) sourceAnswer(w http.ResponseWriter, answer any, err error) {
 func (s *Server) sourceCode(w http.ResponseWriter, r *http.Request) {
 	is, err := s.Sources.Entered(s.sourcePerson(r.Context()), r.URL.Query().Get("id"))
 	s.sourceAnswer(w, is, err)
+}
+
+// connectSourceService lets a person choose folders at a connected service, with the account that they have given for it.
+func (s *Server) connectSourceService(w http.ResponseWriter, r *http.Request) {
+	var is struct{ Service string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&is); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	id, err := s.Sources.Add(r.Context(), s.sourcePerson(r.Context()), is.Service)
+	s.sourceAnswer(w, map[string]any{"id": id}, err)
 }
 
 func (s *Server) sourceDrives(w http.ResponseWriter, r *http.Request) {

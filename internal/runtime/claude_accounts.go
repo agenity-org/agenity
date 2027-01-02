@@ -54,7 +54,7 @@ const (
 	signInAt = places.SignInAt
 
 	// signInFolderEnv names the folder of the sign-in, when it is not that of the settings.
-	// It stands in no page of Anthropic, so claudeApart tries it.
+	// It stands in no page of its maker, so claudeApart tries it.
 	signInFolderEnv = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 	configFolderEnv = "CLAUDE_CONFIG_DIR"
 )
@@ -219,10 +219,10 @@ func (r *Runtime) writeAccountNote(a ClaudeAccount) error {
 // earlierAccounts are the sign-ins that a version before 0.18 kept in the vault. Nothing uses
 // them any more. A person signs in once more, or removes them.
 func (r *Runtime) earlierAccounts() (all []ClaudeAccount) {
-	if r.vault == nil {
+	if r.vaultNow() == nil {
 		return nil
 	}
-	for _, c := range r.vault.ListByProvider(claudeAccountKind) {
+	for _, c := range r.vaultNow().ListByProvider(claudeAccountKind) {
 		if _, again := r.accountNote(c.ID); !again {
 			name := c.Label
 			if strings.HasPrefix(name, "oauth-captured-") { // nobody gave it that one
@@ -923,10 +923,10 @@ func (r *Runtime) forgetAccount(id string) error {
 
 // forgetEarlier removes the sign-in of an account from the vault.
 func (r *Runtime) forgetEarlier(id string) error {
-	if r.vault == nil || !slices.ContainsFunc(r.vault.ListByProvider(claudeAccountKind), func(c VaultCredMeta) bool { return c.ID == id }) {
+	if r.vaultNow() == nil || !slices.ContainsFunc(r.vaultNow().ListByProvider(claudeAccountKind), func(c VaultCredMeta) bool { return c.ID == id }) {
 		return nil
 	}
-	return r.vault.Delete(id)
+	return r.vaultNow().Delete(id)
 }
 
 var earlierHelper = regexp.MustCompile(`^oauth-capture-\d+$`)

@@ -6,17 +6,21 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 	"github.com/agenity-org/agenity/internal/sources"
+	"github.com/agenity-org/agenity/internal/sources/folders"
 	"github.com/agenity-org/agenity/internal/sources/microsoft"
 	"github.com/agenity-org/agenity/internal/vault"
+	"github.com/agenity-org/agenity/internal/webdav"
 )
 
-// documentsElsewhere reads what persons have connected from OneDrive and SharePoint (docs/adr/0050).
+// documentsElsewhere reads what persons have connected: from OneDrive and SharePoint (docs/adr/0050), and from the folders of every
+// connector that has some (docs/adr/0086).
 //
 // A release can carry a registration at Microsoft of its own. It is built in with
 //
@@ -28,7 +32,11 @@ func documentsElsewhere(ctx context.Context, store persistence.Store, keys *vaul
 	if err != nil {
 		return nil, err
 	}
+	theirs := runtimehttp.AccountsOfPerson(known, keys)
 	is := sources.New(sources.Options{
+		Services: folders.Services{On: connectors.Here.DocumentServers, Way: func(service, person string) (webdav.Server, error) {
+			return connectors.Here.DocumentsAt(service, theirs(person))
+		}},
 		Store: store.Sources(), Vault: keys, Memory: knows, Kinds: map[string]sources.Kind{microsoft.Name: at},
 		Carried: map[string]sources.Registration{microsoft.Name: {Client: cmp.Or(os.Getenv("CHEPHERD_MICROSOFT_CLIENT"), microsoft.Client), Tenant: cmp.Or(os.Getenv("CHEPHERD_MICROSOFT_TENANT"), microsoft.Tenant)}},
 		Owners:  runtimehttp.SourceOwners(known), Rests: runtimehttp.SourcesRest(rt, known),

@@ -90,6 +90,7 @@ test('in a project a tick holds there alone, and the keys alone go through the g
 });
 
 test('what a model is told, and why, for the model that the filter chooses', async ({ page }) => {
+  api.skillFit.models[1].fits['threat-modelling'] = { level: 'none', by: 'maker', on: '2026-01-02' };
   await open(page);
   await expect(row(page, 'Review of a change')).toContainText('In use, light, 9 of 9 with it, 5 without');
   await expect(row(page, 'Test first')).toContainText('Tried, whole text');
@@ -107,6 +108,8 @@ test('what a model is told, and why, for the model that the filter chooses', asy
   await expect(one(page).getByRole('radio', { name: 'Nothing more' })).toBeChecked();
   await expect(one(page)).toContainText('Its maker advises it.');
   await expect(filter(page)).toContainText('Opus 5.6 on Claude Code');
+  await opens(page, 'Look for holes');
+  await expect(one(page)).toContainText('The connector that brings this model says so on January 2, 2026.');
   await opens(page, 'Token economy');
   await expect(one(page)).toContainText('Look with agenity.economy.');
   await expect(one(page).getByRole('radio')).toHaveCount(0);

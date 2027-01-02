@@ -19,11 +19,12 @@
 // history[] carries the input + output Messages.
 //
 // Exit codes:
-//   0 — task completed (Task envelope written, COMPLETED state)
-//   2 — task failed (Task envelope written with FAILED state +
-//        Status.Message; agent stderr captured into the message)
-//   3 — task input malformed (no Task envelope; bare error to
-//        stderr — caller can't parse a Task they didn't author)
+//
+//	0 — task completed (Task envelope written, COMPLETED state)
+//	2 — task failed (Task envelope written with FAILED state +
+//	     Status.Message; agent stderr captured into the message)
+//	3 — task input malformed (no Task envelope; bare error to
+//	     stderr — caller can't parse a Task they didn't author)
 //
 // Refs #499 V0.9.2-ARCHITECTURE.md §4 §5 #49 §16.
 package main
@@ -42,6 +43,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agenity-org/agenity/internal/a2a"
+	_ "github.com/agenity-org/agenity/internal/connectors" // they bring the sources of models into the register
+	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime/agentpatterns"
 )
 
@@ -72,15 +75,11 @@ type credential struct {
 	Key      string `json:"key"`
 }
 
-// providerToEnvVar maps a credential provider to the env var the
-// agent binary reads. FLAVOR-aware so a wrong provider name fails
-// closed (the env var isn't set, the agent reports "missing API
-// key" — better than silently propagating the wrong key under a
-// wrong name).
-var providerToEnvVar = map[string]string{
-	"anthropic": "ANTHROPIC_API_KEY",
-	"openai":    "OPENAI_API_KEY",
-	"google":    "GEMINI_API_KEY",
+// variableOf is the variable from which a program reads the key of a source of models, as its connector names it. A name that
+// nobody knows is refused, so no key goes out under a wrong one.
+func variableOf(provider string) (string, bool) {
+	p, _ := register.Current().Provider(provider)
+	return p.Env, p.Env != "" && !p.OfPerson
 }
 
 // runHeadless executes the per-task ephemeral lifecycle. Returns the
@@ -332,7 +331,7 @@ func failedTaskEnvelope(taskID string, in a2a.Message, reason string) a2a.Task {
 // buildChildEnvWithCredentials reads the credentials file, deletes
 // it, and returns the env slice the child agent process should run
 // with — host env minus existing provider keys (so a host-level
-// ANTHROPIC_API_KEY doesn't shadow the customer's BYO key) plus
+// key doesn't shadow the customer's BYO key) plus
 // the injected per-task keys. Returns a human-readable summary
 // (provider list, NEVER values) for audit logging.
 //
@@ -371,7 +370,7 @@ func buildChildEnvWithCredentials(credentialsFile string) ([]string, string, err
 	}
 	var providers []string
 	for _, c := range creds {
-		envVar, ok := providerToEnvVar[c.Provider]
+		envVar, ok := variableOf(c.Provider)
 		if !ok {
 			return nil, "", fmt.Errorf("unsupported provider %q", c.Provider)
 		}

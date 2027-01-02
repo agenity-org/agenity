@@ -14,7 +14,7 @@
   import { w } from '../../words/index.js';
 
   let { onread = () => {}, besides = [] } = $props();
-  const t = w.settings, EMPTY = { provider: 'anthropic-api', label: '', env_var: '', value: '' };
+  const t = w.settings, empty = () => ({ provider: kinds[0]?.id ?? '', label: '', env_var: '', value: '' });
   let every = $state.raw([]), kinds = $state.raw([]), form = $state(null), trouble = $state(''), busy = $state(false), asking = $state.raw(null);
   const all = $derived(every.filter((k) => !besides.includes(k.id)));
   const nameOf = (k) => k.label || k.provider_label || k.provider;
@@ -65,7 +65,7 @@
       <Button onclick={() => (form = null)}>{w.parts.cancel}</Button>
     </div>
   </form>
-{:else}<div class="does"><Button sign="plus" onclick={() => (form = { ...EMPTY })}>{t.keys.add}</Button></div>{/if}
+{:else}<div class="does"><Button sign="plus" onclick={() => (form = empty())}>{t.keys.add}</Button></div>{/if}
 {#if asking}<AskFirst title={t.keys.sure(nameOf(asking))} text={t.keys.sureWhy} yes={t.keys.delete} danger onyes={() => drop(asking)} onno={() => (asking = null)} />{/if}
 
 <style>

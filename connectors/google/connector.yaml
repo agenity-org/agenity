@@ -13,6 +13,7 @@ gives:
     form: gemini
     address: https://generativelanguage.googleapis.com
     env: GEMINI_API_KEY
+    programs: [gemini-cli]
     models: [{id: gemini-2.5-pro}, {id: gemini-2.5-flash}]
   - kind: models
     id: google-login
@@ -28,3 +29,5 @@ asks:
   - id: gemini-oauth
     name: Google sign-in (Gemini CLI)
     with: program
+knows:
+  names: {gemini: "Gemini "}

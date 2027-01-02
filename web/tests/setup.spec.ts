@@ -492,7 +492,11 @@ test('a subscription that Claude does not let Agenity use says so, until somebod
   expect(await paleTexts(page, '[data-testid="setup-models"]'), 'texts that are hard to read').toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   await row.scrollIntoViewIfNeeded();
+  const name = (await row.getByText('work@example.org', { exact: true }).boundingBox())!, remove = (await row.getByRole('button', { name: /^Remove/ }).boundingBox())!;
+  expect(name.height, 'the name stands in one line').toBeLessThan(30);
+  expect(Math.abs(name.y + name.height / 2 - remove.y - remove.height / 2), 'and the button in its row').toBeLessThan(30);
   await page.screenshot({ path: info.outputPath('itself-barred-phone.png') });
+  await page.screenshot({ path: info.outputPath('used-barred-phone.png') });
   await row.getByRole('button', { name: /^Sign in to work@example.org/ }).click();
   await expect.poll(() => api.logins.length).toBe(1);
   api.ends(api.logins[0].id, true);

@@ -13,6 +13,7 @@ gives:
     form: openai-chat
     address: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
     env: DASHSCOPE_API_KEY
+    programs: [qwen-code]
     models: [{id: qwen3-coder-plus, name: Qwen3 Coder Plus}, {id: qwen3-coder, name: Qwen3 Coder}]
   - kind: models
     id: qwen-login
@@ -29,3 +30,10 @@ asks:
     name: Qwen sign-in
     with: program
     get_key: https://chat.qwen.ai
+knows:
+  fits: # how much of a skill they need, as docs/adr/0016 counts it
+    - skill: code-review
+      models: [qwen3-coder-next, qwen.qwen3-coder-next]
+      level: light
+      on: 2026-12-29
+      counts: {none: {found: 23, of: 26, wrong: 7, tried: 35}, light: {found: 20, of: 26, wrong: 1, tried: 34}, full: {found: 23, of: 26, wrong: 7, tried: 33}}

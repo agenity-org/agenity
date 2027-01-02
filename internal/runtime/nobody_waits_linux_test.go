@@ -72,6 +72,9 @@ func (h *heardHouse) turn(from, name, text string, tells ...string) {
 
 func (h *heardHouse) done(name, id string, tells ...string) {
 	h.t.Helper()
+	if name == "bob" && len(tells) > 0 { // it writes in its turn, and this is quicker than the program
+		until(h.t, "it begins its turn", func() bool { return h.wanted(name).promise.Since.IsZero() })
+	}
 	for _, to := range tells {
 		h.says(name, to, "It is done.", false)
 	}

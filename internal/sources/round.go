@@ -64,10 +64,19 @@ func (k *Keeper) Soon(id string) {
 // Look is Soon for a person. What it asked to wait for it still waits for.
 func (k *Keeper) Look(ctx context.Context, person, id string) error {
 	c, err := k.theirs(ctx, person, id)
-	if err == nil {
-		k.Soon(c.ID)
+	if err != nil {
+		return err
 	}
-	return err
+	if c.anew("") {
+		if err := k.change(ctx, c.ID, func(c *Connection) error { c.anew(""); return nil }); err != nil {
+			return err
+		}
+	}
+	if f, is := k.of(c).files.(interface{ Anew() }); is { // it goes by the time, and not by what it is told
+		f.Anew()
+	}
+	k.Soon(c.ID)
+	return nil
 }
 
 // Round goes through one connection. When a round of it runs already, it waits for that one.
@@ -117,10 +126,11 @@ func (k *Keeper) Round(ctx context.Context, id string) error {
 	}
 	asked := false
 	for _, d := range drives {
-		if err = k.follows(ctx, l, id, d); err != nil {
+		was, e := k.follows(ctx, l, id, d)
+		if err = e; err != nil {
 			break
 		}
-		asked = true
+		asked = asked || was
 	}
 	if err == nil {
 		err = k.reads(ctx, l, id)
@@ -165,17 +175,27 @@ func (k *Keeper) again(ctx context.Context, c *Connection, person string) error 
 	return k.change(ctx, c.ID, func(c *Connection) error { c.Person, c.Rules = person, memory.ReadingRules(); return nil }, changes...)
 }
 
-// follows brings what is known of a library up to date.
-func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) error {
+// errEarly says that a library was not asked, see Changes.
+var errEarly = errors.New("it is not time yet")
+
+// follows brings what is known of a library up to date. asked is false when it is not time for it yet.
+func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) (asked bool, err error) {
 	c, err := k.get(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var places []*Place
+	var folders []string
 	for _, p := range c.Places {
 		if p.Drive == drive {
 			places = append(places, p)
+			if !slices.Contains(folders, p.Folder) { // it can be there for several projects
+				folders = append(folders, p.Folder)
+			}
 		}
+	}
+	if len(places) > 0 && !slices.ContainsFunc(places, func(p *Place) bool { return p.State != TooMany }) {
+		return false, nil // it stays so until the person chooses something else or wants it looked at, see anew
 	}
 	feed := Feed{}
 	if f := c.Feeds[drive]; f != nil {
@@ -185,9 +205,12 @@ func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) error {
 		feed.Mark = ""
 	}
 	for {
-		seen, mark, whole, err := k.collects(ctx, l, drive, feed.Mark)
+		seen, mark, whole, err := k.collects(ctx, l, drive, folders, feed.Mark)
+		if errors.Is(err, errEarly) {
+			return false, nil
+		}
 		if s := StateOf(err); err != nil && (s == Vanished || s == Admin || s == TooMany) { // this library, and not the source
-			return k.change(ctx, id, func(c *Connection) error {
+			return true, k.change(ctx, id, func(c *Connection) error {
 				for _, p := range places {
 					if is := c.place(p.ID); is != nil {
 						is.State, is.New = s, true // go through all when it is there again
@@ -197,7 +220,7 @@ func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) error {
 			})
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		if whole {
 			feed.Complete = k.o.Now()
@@ -207,7 +230,7 @@ func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) error {
 		for i, p := range places {
 			was, err := k.o.Store.Items(ctx, p.ID)
 			if err != nil {
-				return err
+				return false, err
 			}
 			if found[i] = compares(p, was, seen, whole); found[i].unsure {
 				sure = false
@@ -221,7 +244,7 @@ func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) error {
 		for i, p := range places {
 			f := found[i]
 			if _, err := k.forgets(ctx, c, p, f.gone); err != nil { // before they are out of the table, so that it can be done again
-				return err
+				return false, err
 			}
 			change := persistence.SourceChange{Place: p.ID, Put: f.put}
 			for _, g := range f.gone {
@@ -229,7 +252,7 @@ func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) error {
 			}
 			changes = append(changes, change)
 		}
-		return k.change(ctx, id, func(c *Connection) error {
+		return true, k.change(ctx, id, func(c *Connection) error {
 			if c.Feeds == nil {
 				c.Feeds = map[string]*Feed{}
 			}
@@ -257,13 +280,16 @@ func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) error {
 }
 
 // collects reads the pages of a feed to their end. Of an item that comes more than once the last word counts. whole says that this is all there is.
-func (k *Keeper) collects(ctx context.Context, l *live, drive, from string) (seen map[string]Item, mark string, whole bool, err error) {
+func (k *Keeper) collects(ctx context.Context, l *live, drive string, folders []string, from string) (seen map[string]Item, mark string, whole bool, err error) {
 	seen, whole = map[string]Item{}, from == ""
 	next, anew := from, 0
 	for {
-		page, err := l.files.Changes(ctx, drive, next)
+		page, err := l.files.Changes(ctx, drive, folders, next)
 		if err != nil {
 			return nil, "", false, err
+		}
+		if page.Early {
+			return nil, "", false, errEarly
 		}
 		if page.Again { // what came before does not count
 			if anew++; anew > 2 {
@@ -368,7 +394,8 @@ func compares(p *Place, was []persistence.SourceItem, seen map[string]Item, whol
 	}
 
 	children := map[string]int{}
-	var fresh []Item // folders that were not here before
+	var fresh []Item                                 // folders that were not here before
+	arrived := map[string][]persistence.SourceItem{} // files that were not, by their name
 	for _, i := range slices.SortedFunc(maps.Values(seen), func(a, b Item) int { return cmp.Compare(a.ID, b.ID) }) {
 		if i.ID == root || i.Gone || where(i.ID) != in {
 			continue
@@ -382,10 +409,24 @@ func compares(p *Place, was []persistence.SourceItem, seen map[string]Item, whol
 		} else if n.Learned = old.Learned; old.Name != i.Name || old.URL != i.URL {
 			n.Learned = "" // its title or its link in the memory is another one
 		}
+		if !i.Folder && !before {
+			arrived[i.Name] = append(arrived[i.Name], n)
+		}
 		if n.Changed = n.Changed.UTC().Truncate(time.Millisecond); !before || old != n {
 			f.put = append(f.put, n)
 		}
 		children[i.Parent]++
+	}
+	// Where a path is the only name of a file, one that was moved has another name now. It is read there again, and nobody is asked
+	// whether it is gone.
+	moved := func(i persistence.SourceItem) bool {
+		at := slices.IndexFunc(arrived[i.Name], func(n persistence.SourceItem) bool {
+			return n.Size == i.Size && (n.Sum == i.Sum || n.Changed.Equal(i.Changed))
+		})
+		if at >= 0 {
+			arrived[i.Name] = slices.Delete(arrived[i.Name], at, at+1)
+		}
+		return at >= 0
 	}
 	goes := 0
 	for _, i := range was {
@@ -394,7 +435,7 @@ func compares(p *Place, was []persistence.SourceItem, seen map[string]Item, whol
 		}
 		switch w := where(i.ID); {
 		case !whole && seen[i.ID].Gone && !i.Folder, w == out, whole:
-			if f.gone = append(f.gone, i); !i.Folder {
+			if f.gone = append(f.gone, i); !i.Folder && !moved(i) {
 				goes++
 			}
 		case w == broken:
@@ -594,7 +635,7 @@ func (k *Keeper) read(ctx context.Context, l *live, c *Connection, p *Place, i p
 			return nil
 		}
 		var err error
-		if d.Content, err = l.files.Open(ctx, i.Drive, i.ID, most); errors.Is(err, ErrLarge) {
+		if d.Content, err = l.files.Open(ctx, Ref{i.Drive, i.ID, i.Parent, i.Name}, most); errors.Is(err, ErrLarge) {
 			d.Why, err = "large", nil
 		}
 		if ctx.Err() != nil {

@@ -22,8 +22,8 @@ export default {
     proven: { title: 'It is done when it was seen to work', text: 'A ticket counts only when an agent that did not build it has used it, or you have. It says what was seen, and you can say that it does not work.', picture: 'A ticket on a phone: when it is proven, how far it is, and two buttons, It works and It does not work.' },
 
     runs: 'What it runs on',
+    plans: (names) => ['Your subscriptions', `${new Intl.ListFormat('en-GB').format(names)}. When one is nearly used up, its agents hand their work over to the next one, where its maker allows that.`],
     has: [
-      ['Your subscriptions', 'Claude, ChatGPT, and the plans for GLM and Kimi. When one is nearly used up, its agents hand their work over to the next one, where its maker allows that.'],
       ['Models that cost per use', 'Models of other makers, and those at an address of your own. Where Agenity knows the price of a model, an agent stops at the sum that you set.'],
       ['Your Git server', 'GitHub, GitLab, Gitea or Bitbucket. The code stays there, and the tickets too, except at Bitbucket.'],
       ['Your computer or your cluster', 'Linux, macOS 13 or newer, or Kubernetes 1.30 or newer. In a cluster each agent has a container of its own, and on a computer with podman or Docker too.'],

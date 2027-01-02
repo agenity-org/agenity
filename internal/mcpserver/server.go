@@ -49,6 +49,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/steps"
+	"github.com/agenity-org/agenity/internal/toolcalls"
 )
 
 // SetTaskStore wires the runner's R2-owned TaskRepository so the
@@ -121,8 +122,10 @@ type Server struct {
 	// Steps are those that need a key (docs/adr/0059), nil where none can run. StepFile is a file of the main branch.
 	Steps    *steps.Steps
 	StepFile func(ctx context.Context, repo, name string) (text, commit string, err error)
-	Memory   *memory.Keeper   // what the projects know, nil when nobody reads them
-	Lessons  *lessons.Lessons // what their agents have learned, nil without Memory
+	// Calls are those of the tools of connected services (docs/adr/0086), nil where nobody makes them.
+	Calls   *toolcalls.Calls
+	Memory  *memory.Keeper   // what the projects know, nil when nobody reads them
+	Lessons *lessons.Lessons // what their agents have learned, nil without Memory
 	// Automations are the agents that come, do one thing and are gone, nil when there are none.
 	Automations *automations.Engine
 	// Readers are the persons who read what an agent writes, for documents that not everybody may read. nil finds none of those.
@@ -317,6 +320,7 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 				tools = toolsOf(me, tools)
 			}
 		}
+		tools = s.withConnected(tools, w)
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/list → OK (%d tools)\n", caller, len(tools))
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": tools}}
 	}
@@ -648,7 +652,7 @@ func (s *Server) toolList() []map[string]any {
 			"properties": map[string]any{"from": map[string]any{"type": "string"}, "to": map[string]any{"type": "string"}},
 			"required":   []string{"from", "to"},
 		}},
-	}, slices.Concat(ticketTools(), memoryTools(), lessonTools(), ownTools(), artifactTools(), shiftTools())...)
+	}, slices.Concat(ticketTools(), memoryTools(), lessonTools(), ownTools(), artifactTools(), shiftTools(), connectedTools())...)
 }
 
 // toolCallSummary extracts the tool name (+ peer target for send-style tools)
@@ -746,6 +750,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		resp.Result, resp.Error = s.proposes(args, w)
 	case "propose_connector":
 		resp.Result, resp.Error = s.proposesConnector(args, w)
+	case "find_tools":
+		resp.Result, resp.Error = s.findsTools(args, w)
+	case "use_tool":
+		resp.Result, resp.Error = s.usesTool(args, w)
 	case "spawn":
 		var a struct {
 			Name, Agent, Model, Team, Role, Cwd, Place string
@@ -937,6 +945,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			s.rt.HeardPerson(w.Caller)
 			saved.Person = s.rt.WhoIsPerson(saved.Person, rec.CreatedAt)
 			s.rt.AnswersTo(w.Caller, saved.Talk, saved.Person)
+		} else if s.rt != nil && len(saved.For) > 0 {
+			s.rt.HeardFor(w.Caller, saved.For)
 		} else if s.rt != nil {
 			s.rt.Heard(w.Caller, inputMsg.From)
 		}
@@ -955,6 +965,9 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			if name := s.rt.NameOfPerson(saved.Person); name != "" { // there are several
 				resp.Result.(map[string]any)["person"] = name
 			}
+		}
+		if s.rt != nil && len(saved.For) > 0 {
+			resp.Result.(map[string]any)["waits"] = s.rt.WhoWaits(saved.For) + " " + runtime.TellThem
 		}
 	case "set_scorecard":
 		var a struct {

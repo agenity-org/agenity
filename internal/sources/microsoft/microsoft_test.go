@@ -138,17 +138,17 @@ func TestAFileComesWithoutTheToken(t *testing.T) {
 	s.Drive("d", "OneDrive", "mira", "")
 	s.Put("d", "1", "", "plan.md", "# The plan")
 	of, _ := signedIn(t, s, m, a, "mira")
-	content, err := of.Open(t.Context(), "d", "1", 100)
+	content, err := of.Open(t.Context(), sources.Ref{Drive: "d", ID: "1"}, 100)
 	if err != nil || string(content) != "# The plan" {
 		t.Fatalf("%q, %v", content, err)
 	}
 	if s.Count("leak") != 0 {
 		t.Error("the address of the file got the token")
 	}
-	if _, err := of.Open(t.Context(), "d", "1", 5); !errors.Is(err, sources.ErrLarge) {
+	if _, err := of.Open(t.Context(), sources.Ref{Drive: "d", ID: "1"}, 5); !errors.Is(err, sources.ErrLarge) {
 		t.Errorf("a file that is longer than what is wanted: %v", err)
 	}
-	if _, err := of.Open(t.Context(), "d", "9", 5); StateOf(err) != sources.Vanished {
+	if _, err := of.Open(t.Context(), sources.Ref{Drive: "d", ID: "9"}, 5); StateOf(err) != sources.Vanished {
 		t.Errorf("a file that is not there: %v", err)
 	}
 }
@@ -173,7 +173,7 @@ func TestAFileThatDoesNotOpen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = m.As(func(context.Context, bool) (string, error) { return "a", nil }).Open(t.Context(), "d", "1", 1e6)
+		_, err = m.As(func(context.Context, bool) (string, error) { return "a", nil }).Open(t.Context(), sources.Ref{Drive: "d", ID: "1"}, 1e6)
 		if is := StateOf(err); is != c.want {
 			t.Errorf("%d from address %d is %q, want %q: %v", c.code, c.at, is, c.want, err)
 		}
@@ -210,7 +210,7 @@ func TestAfterA429NothingIsAsked(t *testing.T) {
 	m.now = func() time.Time { return now }
 	s.Busy(2*time.Minute, time.Hour)
 	for range 3 {
-		_, err := of.Changes(t.Context(), "d", "")
+		_, err := of.Changes(t.Context(), "d", nil, "")
 		if is := (*sources.Trouble)(nil); !errors.As(err, &is) || is.State != sources.Busy || !is.Until.Equal(now.Add(2*time.Minute)) {
 			t.Fatalf("it asked to wait for two minutes: %v", err)
 		}
@@ -223,7 +223,7 @@ func TestAfterA429NothingIsAsked(t *testing.T) {
 	}
 	s.Busy(0, -time.Second)
 	now = now.Add(2 * time.Minute)
-	if _, err := of.Changes(t.Context(), "d", ""); err != nil {
+	if _, err := of.Changes(t.Context(), "d", nil, ""); err != nil {
 		t.Errorf("after the time it goes on: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ func TestThePagesOfTheFeed(t *testing.T) {
 	all := func(mark string) (last map[string]sources.Item, end string, again int) {
 		last = map[string]sources.Item{}
 		for {
-			c, err := of.Changes(t.Context(), "d", mark)
+			c, err := of.Changes(t.Context(), "d", nil, mark)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -270,7 +270,7 @@ func TestThePagesOfTheFeed(t *testing.T) {
 	asked := false
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
 	defer other.Close()
-	if _, err := of.Changes(t.Context(), "d", other.URL+"/v1.0/next"); err == nil || asked {
+	if _, err := of.Changes(t.Context(), "d", nil, other.URL+"/v1.0/next"); err == nil || asked {
 		t.Error("a next page at another host gets the token")
 	}
 }

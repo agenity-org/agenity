@@ -114,7 +114,10 @@ var told = map[string]rule{
 
 	"settings.hub": brings, "settings.programs_file": brings, "settings.hides": brings,
 
-	"faults.status": quiet, "faults.code": quiet, "faults.says": quiet,
+	"knows.names": quiet, "knows.fits.models": fact("It says itself how much its models have to be told."), "knows.fits.skill": quiet, "knows.fits.program": quiet,
+	"knows.fits.level": quiet, "knows.fits.on": quiet, "knows.fits.why": quiet, "knows.fits.counts": quiet,
+
+	"faults.status": quiet, "faults.code": quiet, "faults.words": quiet, "faults.means": quiet, "faults.says": quiet,
 	"faults.link":  leads("When something fails, it can send you to %s."),
 	"faults.again": {says: func(t thing) string { return "When it says that it has not begun, agents call again." }},
 
@@ -134,8 +137,8 @@ var told = map[string]rule{
 	"gives.address": reached,
 
 	"gives.models.id": quiet, "gives.models.name": quiet, "gives.models.about": quiet, "gives.models.account": quiet,
-	"gives.models.offers":        reached,
-	"gives.models.env":           brings,
+	"gives.models.offers": reached,
+	"gives.models.env":    brings, "gives.models.programs": brings,
 	"gives.models.get_key":       leads("For a key it sends you to %s."),
 	"gives.models.login":         says("To sign in, it tells people to type this on their computer: %s"),
 	"gives.models.key_file":      brings,
@@ -145,13 +148,14 @@ var told = map[string]rule{
 	"gives.models.speech.voices": quiet, "gives.models.speech.languages": quiet,
 	"gives.models.plan.ask": reached, "gives.models.plan.form": quiet, "gives.models.plan.alone": quiet,
 	"gives.models.models.id": quiet, "gives.models.models.name": quiet, "gives.models.models.context": quiet, "gives.models.models.answer": quiet,
-	"gives.models.models.price.in": quiet, "gives.models.models.price.cached": quiet, "gives.models.models.price.out": quiet,
+	"gives.models.models.price.in": quiet, "gives.models.models.price.cached": quiet, "gives.models.models.price.out": quiet, "gives.models.models.price.written": quiet,
 	"gives.models.models.price.peak.times": quiet, "gives.models.models.price.peak.utc": quiet,
-	"gives.models.models.price.long.over": quiet, "gives.models.models.price.long.in": quiet, "gives.models.models.price.long.cached": quiet, "gives.models.models.price.long.out": quiet,
+	"gives.models.models.price.long.over": quiet, "gives.models.models.price.long.in": quiet, "gives.models.models.price.long.cached": quiet, "gives.models.models.price.long.out": quiet, "gives.models.models.price.long.written": quiet,
 	"gives.models.models.limits.tokens_per_minute": quiet, "gives.models.models.limits.together": quiet,
 	"gives.models.models.measured": fact("It says itself how good its models are."),
 	"gives.models.models.leads":    fact("Who connects it begins with a model of it for the lead."),
 	"gives.models.models.speaks":   fact("A model of it can answer as Agenity itself."),
+	"gives.models.models.starts":   brings,
 	"gives.models.models.tried":    quiet, "gives.models.models.skills": quiet,
 
 	"gives.voice.needs": named("%s needs: %s"),
@@ -209,7 +213,7 @@ var told = map[string]rule{
 	"gives.signin.people.hint": says("It tells you, when you let it send its users: %s"),
 
 	"gives.events.of": {always: true, says: func(t thing) string {
-		return fmt.Sprintf("It hears what happens here: %s.", cmp.Or(t.String(), "everything"))
+		return fmt.Sprintf("It hears what happens in the projects that use it: %s.", cmp.Or(t.String(), "everything"))
 	}},
 }
 
@@ -357,6 +361,11 @@ func (it Item) News(before Item) (news, gone []string) {
 	for _, a := range before.Asks {
 		if !slices.ContainsFunc(it.Asks, func(o Ask) bool { return o.ID == a.ID }) {
 			gone = append(gone, "The accounts for "+a.Name+" are removed.")
+		}
+	}
+	for _, g := range before.Gives {
+		if _, is := it.gift(g.Kind, g.ID); g.Kind == Documents && !is {
+			gone = append(gone, "What was read in the folders of "+g.Name+" goes out of the Library, for everybody who has connected them.")
 		}
 	}
 	if it.Adapter != "" && before.Adapter != "" && it.mark != before.mark {

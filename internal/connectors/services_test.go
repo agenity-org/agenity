@@ -20,7 +20,7 @@ func valley(t *testing.T) *httptest.Server {
 	mux := http.NewServeMux()
 	says := func(way, answer string) {
 		mux.HandleFunc(way, func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "Bearer s3cret" {
+			if r.Header.Get("Authorization") != "Bearer s3cret-of-the-valley" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
@@ -36,7 +36,7 @@ func valley(t *testing.T) *httptest.Server {
 	says("GET /Users", `{"totalResults":2,"Resources":[{"id":"1","userName":"anna","emails":[{"value":"anna@example.com"}],"groups":[{"display":"makers"}]},{"id":"2","userName":"gone","active":false}]}`)
 	mux.HandleFunc("PROPFIND /files/", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMultiStatus)
-		_, _ = io.WriteString(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/files/</d:href></d:response><d:response><d:href>/files/plan.md</d:href></d:response></d:multistatus>`)
+		_, _ = io.WriteString(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/files/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/files/plan.md</d:href></d:response></d:multistatus>`)
 	})
 	mux.HandleFunc("POST /mcp", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
@@ -63,7 +63,7 @@ func valley(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		h := hmac.New(sha256.New, []byte("s3cret"))
+		h := hmac.New(sha256.New, []byte("s3cret-of-the-valley"))
 		h.Write(b)
 		if r.Header.Get("X-Hub-Signature-256") != "sha256="+hex.EncodeToString(h.Sum(nil)) || r.Header.Get("Authorization") != "" {
 			w.WriteHeader(http.StatusForbidden)
@@ -103,7 +103,7 @@ func TestATryOfEachKind(t *testing.T) {
 	if err := s.Open(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	it, err := s.Read(valleyFile(at.URL), nil, map[string]string{"account": "s3cret"})
+	it, err := s.Read(valleyFile(at.URL), nil, map[string]string{"account": "s3cret-of-the-valley"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestATryOfEachKind(t *testing.T) {
 		Voice:     "It says a word and writes it down.",
 		Place:     "It takes orders. 1 program runs there now.",
 		Code:      "It knows you as anna.",
-		Documents: "It has 1 document there.",
+		Documents: "It has 1 file or folder there.",
 		Tools:     "It has 2 tools: search, draw.",
 		SignIn:    "People can sign in there. It knows 1 person.",
 		Events:    "It took a call that was signed.",
@@ -123,7 +123,7 @@ func TestATryOfEachKind(t *testing.T) {
 		}
 	}
 
-	if it, err = s.Read(valleyFile(at.URL), nil, map[string]string{"account": "wrong"}); err != nil {
+	if it, err = s.Read(valleyFile(at.URL), nil, map[string]string{"account": "the-one-of-another-valley"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range s.Try(t.Context(), it, nil) {
@@ -143,7 +143,7 @@ func TestATryOfEachKind(t *testing.T) {
 func TestThePeopleOfASignIn(t *testing.T) {
 	alone(t)
 	at := valley(t)
-	s, _ := added(t, valleyFile(at.URL), map[string]string{"valley.account": "s3cret"})
+	s, _ := added(t, valleyFile(at.URL), map[string]string{"valley.account": "s3cret-of-the-valley"})
 	it, _ := s.Get("valley")
 	g, _ := it.gift(SignIn, "")
 	is, err := s.signInOf(it, g)

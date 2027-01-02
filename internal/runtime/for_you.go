@@ -2,11 +2,14 @@ package runtime
 
 import (
 	"cmp"
+	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/rights"
 )
@@ -51,12 +54,103 @@ func (r *Runtime) whoIn(team string, only *[]string, persons ...string) string {
 	}
 	for _, who := range []*[]string{only, nil} {
 		for _, p := range persons {
-			if mayRead(who, p) && r.isHere(p) && (book == nil || team == "" || book.In(team, p).Has(rights.SeeProject)) {
+			if r.readsIn(team, who, p) {
 				return p
 			}
 		}
 	}
 	return ""
+}
+
+// readsIn is whether this person is here, sees the project and may read what has such a mark. "" is no project.
+func (r *Runtime) readsIn(team string, only *[]string, person string) bool {
+	book := r.rights.Load()
+	return mayRead(only, person) && r.isHere(person) && (book == nil || team == "" || book.In(team, person).Has(rights.SeeProject))
+}
+
+// WaitersOf are the people who wait for what this agent does now: their message has begun its turn or has come into it. It is nobody in a turn
+// that another agent, a ticket or Agenity itself has begun. What comes later, when that turn is over, goes to them with Message.For.
+func (r *Runtime) WaitersOf(by Caller) (all []a2a.Waiter) {
+	r.mu.Lock()
+	d := r.desired[by.ID]
+	if d == nil {
+		r.mu.Unlock()
+		return nil
+	}
+	w, session := d.wish, r.byName[d.spec.Name]
+	r.mu.Unlock()
+	o := r.overOf(session)
+	if o == nil {
+		if w.Asked && w.Of != "" {
+			all = append(all, a2a.Waiter{Talk: w.Of, Person: w.With, At: time.Now()})
+		}
+		return all
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	who, err := r.spoken.acp.WorksFor(ctx, o.conv)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[agenity-acp] for whom %s works cannot be read: %v\n", by.Name, err)
+	}
+	for _, a := range who {
+		if IsPerson(a.From) {
+			all = append(all, a2a.Waiter{Talk: a.Talk, Person: a.Person, At: a.At})
+		}
+	}
+	return all
+}
+
+// stillWait are those of them who may still read what this agent answers: they are here, in its project, and its mark of only.go names them.
+func (r *Runtime) stillWait(agent string, all []a2a.Waiter) (still []a2a.Waiter) {
+	if len(all) == 0 {
+		return nil
+	}
+	r.mu.Lock()
+	if info := r.info[agent]; info != nil { // by its session
+		agent = info.Name
+	}
+	is, _ := r.standingLocked(agent)
+	only := (*[]string)(nil)
+	if d := r.wantedLocked(agent); d != nil {
+		only = d.only
+	}
+	r.mu.Unlock()
+	for _, w := range all {
+		if w.Person, w.At = r.WhoIsPerson(w.Person, w.At), time.Now(); r.readsIn(is.Team, only, w.Person) {
+			still = append(still, w)
+		}
+	}
+	return still
+}
+
+// HeardFor is HeardPerson and AnswersTo for a message of Agenity itself for which these people wait.
+func (r *Runtime) HeardFor(by Caller, all []a2a.Waiter) {
+	r.HeardPerson(by)
+	for _, w := range all {
+		r.AnswersTo(by, w.Talk, r.WhoIsPerson(w.Person, w.At))
+	}
+}
+
+// TellThem is how an agent in its terminal answers them.
+const TellThem = `Tell them with agenity.send_to_session to "operator".`
+
+// WhoWaits says to an agent who waits for what comes of a message of Agenity itself, "" when that is nobody.
+func (r *Runtime) WhoWaits(all []a2a.Waiter) string {
+	var names []string
+	for _, w := range all {
+		if name := r.NameOfPerson(r.WhoIsPerson(w.Person, w.At)); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	switch {
+	case len(all) == 0:
+		return ""
+	case len(names) == 0:
+		return "The person waits for what comes of it."
+	case len(names) == 1:
+		return names[0] + ", one of the people here, waits for what comes of it."
+	}
+	return strings.Join(names, " and ") + " wait for what comes of it."
 }
 
 // AsksPerson puts a question of this agent before a person, see forWhom, or an approval or a task. The same one of its project is there once.

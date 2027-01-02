@@ -12,12 +12,12 @@ import (
 
 // #79 re-knock watchdog.
 //
-// PROBLEM (observed live 2026-06-21, opencode/Groq): a non-claude CLI
+// PROBLEM (observed live 2026-06-21, opencode on a small free model): a non-claude CLI
 // agent receives a [agenity-knock] marker but never calls
 // agenity.get_task, so the task sits in "working" forever and the agent
 // pane appears frozen. Two root causes, both outside chepherd's control:
 //
-//   1. Groq returns invalid_request_error ("Failed to call a function.
+//   1. The source returns invalid_request_error ("Failed to call a function.
 //      Please adjust your prompt") when the model emits a malformed
 //      tool-call. opencode wraps the Vercel AI SDK whose maxRetries only
 //      covers 429/5xx — a 400 is non-retryable, so opencode gives up and
@@ -42,7 +42,7 @@ import (
 
 // reKnockDelay is how long the watchdog waits after a knock before
 // checking whether get_task fired. Tunable via CHEPHERD_REKNOCK_DELAY_MS
-// (default 30000ms). Chosen > a typical opencode/Groq cold turn (~10-20s)
+// (default 30000ms). Chosen > a typical cold turn of opencode (~10-20s)
 // so a healthy slow agent isn't re-knocked needlessly, but short enough
 // that a frozen agent recovers within the capstone's 75s stagger.
 func reKnockDelay() time.Duration {
@@ -102,7 +102,7 @@ func (d *A2ADeliverer) forgetTask(taskID string) {
 // then re-injects the knock if get_task is still unseen AND the task is
 // still "working", up to reKnockMax times. Cheap: one goroutine per
 // non-claude delivery, all blocked on a timer.
-func (d *A2ADeliverer) reKnockWatch(sess interface{ Inject([]byte) (int, error) }, agentSlug, taskID, from, account string) {
+func (d *A2ADeliverer) reKnockWatch(sess interface{ Inject([]byte) (int, error) }, agentSlug, taskID, from, account string, waits ...a2a.Waiter) {
 	max := reKnockMax()
 	if max <= 0 {
 		d.forgetTask(taskID)
@@ -133,7 +133,7 @@ func (d *A2ADeliverer) reKnockWatch(sess interface{ Inject([]byte) (int, error) 
 		if d.rt != nil {
 			d.rt.silent(account)
 		}
-		if err := d.injectKnock(sess, agentSlug, taskID, from); err != nil {
+		if err := d.injectKnock(sess, agentSlug, taskID, from, waits...); err != nil {
 			fmt.Fprintf(os.Stderr, "[chepherd-reknock] %s: re-inject failed for task %s: %v\n", agentSlug, taskID, err)
 			return
 		}

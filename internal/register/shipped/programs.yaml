@@ -3,7 +3,7 @@ version: agenity.org/v1
 kind: program
 id: claude-code
 name: Claude Code
-about: Anthropic's coding agent. It needs a Claude subscription.
+about: The coding agent of a Claude subscription, and it needs one.
 adapter: claude-code
 command: {binary: /usr/bin/claude, args: [--dangerously-skip-permissions]}
 speaks: [own]
@@ -17,7 +17,7 @@ version: agenity.org/v1
 kind: program
 id: codex
 name: Codex
-about: OpenAI's coding agent. It needs a ChatGPT subscription.
+about: The coding agent of a ChatGPT subscription, and it needs one.
 adapter: codex
 # In its container, or as the person where there are none, it works without asking, as the
 # others do. The only hook is ours, internal/runtime/codex.go.
@@ -35,7 +35,7 @@ version: agenity.org/v1
 kind: program
 id: opencode
 name: OpenCode
-about: An open coding agent for models of many makers, also with a plan such as those for GLM and Kimi.
+about: An open coding agent for models of many makers, also with a monthly plan of one of them.
 adapter: opencode
 # Without it, all OpenCode agents of one home share the background server of the first one, and
 # with it the credential, the keys and the settings of that agent. It is there since 2.0.
@@ -52,11 +52,6 @@ speaks: [openai-chat, anthropic-messages, gemini]
 any_source: true
 helpers: true
 memory_mib: 600 # 570 in its first ten minutes
-keys:
-  - {env: GROQ_API_KEY, from: groq-api}
-  - {env: CEREBRAS_API_KEY, from: cerebras-api}
-  - {env: OPENAI_API_KEY, from: openai-api}
-  - {env: ANTHROPIC_API_KEY, from: anthropic-api}
 model: {env: OPENCODE_MODEL}
 briefing: .config/opencode/AGENTS.md
 settings: .config/opencode/opencode.json
@@ -69,13 +64,10 @@ version: agenity.org/v1
 kind: program
 id: qwen-code
 name: Qwen Code
-about: Alibaba's open coding agent. It needs a Qwen sign-in or an API key.
+about: An open coding agent. It needs its own sign-in or an API key.
 adapter: qwen-code
 command: {binary: /usr/local/bin/qwen-code, args: [--yolo]}
 speaks: [openai-chat]
-keys:
-  - {env: DASHSCOPE_API_KEY, from: dashscope-api}
-  - {env: OPENAI_API_KEY, from: openai-api}
 sign_in: {from: qwen-oauth, secret: qwen-creds, file: .qwen/oauth_creds.json}
 model: {arg: --model}
 prompt_arg: --system-prompt
@@ -86,14 +78,12 @@ version: agenity.org/v1
 kind: program
 id: gemini-cli
 name: Gemini CLI
-about: Google's coding agent. It needs a Google sign-in or a Gemini API key.
+about: A coding agent for Gemini. It needs its own sign-in or a Gemini API key.
 adapter: gemini-cli
 # A model whose name ends in "flash" is replaced by gemini-3.5-flash there when it signs in
 # with a key; this one keeps its name.
 command: {binary: /usr/local/bin/gemini, args: [--yolo, --model, gemini-3.1-flash-lite]}
 speaks: [gemini]
-keys:
-  - {env: GEMINI_API_KEY, from: google-api}
 sign_in: {from: gemini-oauth, secret: gemini-creds, file: .gemini/oauth_creds.json}
 briefing: .gemini/GEMINI.md
 settings: .gemini/settings.json
@@ -120,9 +110,6 @@ about: An open pair programmer. It needs an API key.
 command: {binary: /usr/local/bin/aider, args: [--yes-always, --no-auto-commits]}
 needs: [OPENAI_BASE_URL, OPENAI_API_KEY]
 speaks: [openai-chat, anthropic-messages]
-keys:
-  - {env: ANTHROPIC_API_KEY, from: anthropic-api}
-  - {env: OPENAI_API_KEY, from: openai-api}
 ---
 version: agenity.org/v1
 kind: program
@@ -139,7 +126,7 @@ kind: program
 id: little-coder
 hidden: true
 name: Little Coder
-about: A small open coding agent. It needs an address with OpenAI's API and a key.
+about: A small open coding agent. It needs an OpenAI-compatible address and a key.
 command: {binary: /usr/local/bin/little-coder}
 needs: [OPENAI_BASE_URL, OPENAI_API_KEY]
 speaks: [openai-chat]
@@ -152,10 +139,7 @@ about: Agenity's own small agent for models with low limits. It only talks and h
 adapter: agenity
 command: {binary: /usr/local/bin/lean-coder}
 speaks: [openai-chat]
-keys:
-  - {env: CEREBRAS_API_KEY, from: cerebras-api}
-  - {env: GROQ_API_KEY, from: groq-api}
-model: {arg: --model, with_source: true}
+model: {arg: --model, address: --base-url, key: --key-env}
 ---
 version: agenity.org/v1
 kind: program
@@ -166,10 +150,7 @@ about: Agenity's own small agent for models with low limits. It can read and wri
 adapter: agenity
 command: {binary: /usr/local/bin/tool-coder}
 speaks: [openai-chat]
-keys:
-  - {env: CEREBRAS_API_KEY, from: cerebras-api}
-  - {env: GROQ_API_KEY, from: groq-api}
-model: {arg: --model, with_source: true}
+model: {arg: --model, address: --base-url, key: --key-env}
 ---
 version: agenity.org/v1
 kind: program

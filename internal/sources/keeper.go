@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +25,8 @@ type Options struct {
 	Vault  *vault.Vault // where the renewal tokens lie, and nowhere else
 	Memory *memory.Keeper
 	Kinds  map[string]Kind
+	// Services are those that are connected, nil for none.
+	Services Services
 	// Carried are the registrations that this release has with it.
 	Carried map[string]Registration
 	Owners  Owners
@@ -52,7 +55,7 @@ type Connection struct {
 	Kind    string    `json:"kind"`
 	Ask     Ask       `json:"ask"`
 	Account Account   `json:"account"`
-	Token   string    `json:"token"` // its name in the vault
+	Token   string    `json:"token"` // its name in the vault, "" for one of Given
 
 	State  string           `json:"state,omitempty"` // of the last round, "" when all went well
 	Until  time.Time        `json:"until,omitzero"`  // of Busy
@@ -92,6 +95,16 @@ func (c *Connection) place(id string) *Place {
 		return c.Places[i]
 	}
 	return nil
+}
+
+// anew lets what was too large be gone through once more, in one library or with "" in all. is says that there was something.
+func (c *Connection) anew(drive string) (is bool) {
+	for _, p := range c.Places {
+		if p.State == TooMany && (drive == "" || p.Drive == drive) {
+			p.State, is = "", true
+		}
+	}
+	return is
 }
 
 // Keeper has the connections of all persons.
@@ -246,12 +259,26 @@ func (k *Keeper) of(c *Connection) *live {
 	if l == nil {
 		l = &live{}
 		id := c.ID
-		if kind := k.o.Kinds[c.Kind]; kind != nil {
+		if kind := k.o.Kinds[c.Kind]; c.Kind == Given && k.o.Services != nil {
+			l.files = k.o.Services.As(c.Account.Key, id, func() (string, error) { return k.whoseNow(id) })
+		} else if kind != nil {
 			l.files = kind.As(func(ctx context.Context, refused bool) (string, error) { return k.access(ctx, l, id, refused) })
 		}
 		k.live[c.ID] = l
 	}
 	return l
+}
+
+// whoseNow is with whose account a connected service is asked.
+func (k *Keeper) whoseNow(id string) (person string, err error) {
+	if k.o.Rests() {
+		return "", &Trouble{State: Resting}
+	}
+	person, here := k.o.Owners.Whose(id)
+	if !here {
+		return "", ErrNotTheirs
+	}
+	return person, nil
 }
 
 // Rests says whether all connections rest now.
@@ -388,6 +415,82 @@ func (k *Keeper) connects(ctx context.Context, s *signIn, g *Grant) error {
 	return nil
 }
 
+// Services are the connected services from which a person can choose folders.
+func (k *Keeper) Services(person string) []Service {
+	if k.o.Services == nil {
+		return []Service{}
+	}
+	return append([]Service{}, k.o.Services.All(person)...)
+}
+
+// Add makes a connection to one of them, for a person whose account opens it. A second time it is the one that there is.
+func (k *Keeper) Add(ctx context.Context, person, service string) (id string, err error) {
+	if k.o.Rests() {
+		return "", &Trouble{State: Resting}
+	}
+	all := k.Services(person)
+	i := slices.IndexFunc(all, func(s Service) bool { return s.ID == service })
+	if i < 0 {
+		return "", &Trouble{State: Off}
+	}
+	id = rand.Text()[:12]
+	if _, err := k.o.Services.As(service, id, func() (string, error) { return person, nil }).Folders(ctx, id, ""); err != nil {
+		return "", err
+	}
+	k.write.Lock()
+	defer k.write.Unlock()
+	there, err := k.all(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range there {
+		if now, here := k.o.Owners.Whose(c.ID); here && now == person && c.Kind == Given && c.Account.Key == service {
+			return c.ID, nil
+		}
+	}
+	if err := k.o.Owners.Own(id, person); err != nil { // before anything of it is there
+		return "", err
+	}
+	if err := k.take(ctx, &Connection{ID: id, Since: k.o.Now(), Person: person, Kind: Given, Account: Account{Key: service, Name: all[i].Name}, Rules: memory.ReadingRules()}); err != nil {
+		k.o.Owners.Disown(id)
+		return "", err
+	}
+	k.o.Noted("connected", person)
+	return id, nil
+}
+
+// With are the persons who have connected one of these services.
+func (k *Keeper) With(ctx context.Context, services ...string) (persons []string, err error) {
+	all, err := k.all(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range all {
+		if person, here := k.o.Owners.Whose(c.ID); here && c.Kind == Given && slices.Contains(services, c.Account.Key) {
+			persons = append(persons, person)
+		}
+	}
+	return persons, nil
+}
+
+// Gone ends the connections of all persons to the services of a connector, with what was read there, but for those that it still has. They are
+// found among the connections and not among the services: nobody here knows any more what the connector had once.
+func (k *Keeper) Gone(ctx context.Context, connector string, still ...string) error {
+	all, err := k.all(ctx)
+	if err != nil {
+		return err
+	}
+	for _, c := range all {
+		if of, _, _ := strings.Cut(c.Account.Key, "/"); c.Kind != Given || of != connector || slices.Contains(still, c.Account.Key) {
+			continue
+		}
+		if _, err := k.endsNow(ctx, c); err != nil && !errors.Is(err, ErrNotTheirs) { // its person was faster
+			return err
+		}
+	}
+	return nil
+}
+
 // Settles takes away what has no connection: the keys of one whose making was broken off. It is called once, before anybody asks.
 func (k *Keeper) Settles(ctx context.Context) error {
 	all, err := k.all(ctx)
@@ -428,8 +531,11 @@ func (k *Keeper) Choose(ctx context.Context, person, id string, p Place) error {
 	if err != nil {
 		return err
 	}
-	if p.Project == "" || p.Drive == "" {
+	if p.Project == "" || p.Drive == "" || c.Kind == Given && p.Drive != id {
 		return ErrNotTheirs
+	}
+	if c.Kind == Given { // all that is there is a folder too
+		p.Folder = strings.TrimSuffix(p.Folder, Top) + Top
 	}
 	if p.Folder == "" {
 		own, err := k.of(c).files.Drives(ctx, "")
@@ -480,6 +586,7 @@ func (k *Keeper) Leave(ctx context.Context, person, id, place string) (gone int,
 	defer l.round.Unlock()
 	if gone, err = k.leaves(ctx, id, place); err == nil {
 		k.log(id, k.o.Store.Wipe(ctx))
+		k.Soon(id)
 	}
 	return gone, err
 }
@@ -506,6 +613,7 @@ func (k *Keeper) leaves(ctx context.Context, id, place string) (gone int, err er
 		if !slices.ContainsFunc(c.Places, func(o *Place) bool { return o.Drive == p.Drive }) {
 			delete(c.Feeds, p.Drive)
 		}
+		c.anew(p.Drive) // the rest can be little enough now
 		return nil
 	}, persistence.SourceChange{Place: place, All: true})
 }
@@ -523,11 +631,16 @@ func (k *Keeper) Disconnect(ctx context.Context, person, id string) (*Receipt, e
 	if err != nil {
 		return nil, err
 	}
+	return k.endsNow(ctx, c)
+}
+
+// endsNow does not wait for the round that runs: it ends it.
+func (k *Keeper) endsNow(ctx context.Context, c *Connection) (*Receipt, error) {
 	l := k.of(c)
 	l.stops()
 	l.round.Lock()
 	defer l.round.Unlock()
-	return k.ends(ctx, id)
+	return k.ends(ctx, c.ID)
 }
 
 func (k *Keeper) ends(ctx context.Context, id string) (*Receipt, error) {
@@ -546,7 +659,7 @@ func (k *Keeper) ends(ctx context.Context, id string) (*Receipt, error) {
 	l.mu.Lock()
 	l.access = ""
 	l.mu.Unlock()
-	r := &Receipt{Key: true}
+	r := &Receipt{Key: c.Token != ""}
 	for _, p := range c.Places {
 		n, err := k.leaves(ctx, id, p.ID)
 		if err != nil {
@@ -606,6 +719,7 @@ type View struct {
 	ID      string      `json:"id"`
 	Kind    string      `json:"kind"`
 	Account string      `json:"account"`
+	Service string      `json:"service,omitempty"` // the connected service, of one of these
 	Sites   bool        `json:"sites,omitempty"`
 	State   string      `json:"state,omitempty"`
 	Until   time.Time   `json:"until,omitzero"`
@@ -642,6 +756,9 @@ func (k *Keeper) Theirs(ctx context.Context, person, project string) ([]View, er
 			continue
 		}
 		v := View{ID: c.ID, Kind: c.Kind, Account: c.Account.Name, Sites: c.Ask.Sites, State: c.State, Read: c.Read, Places: []PlaceView{}}
+		if c.Kind == Given {
+			v.Service = c.Account.Key
+		}
 		if c.State == Busy {
 			v.Until = c.Until
 		}

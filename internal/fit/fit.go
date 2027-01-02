@@ -5,9 +5,7 @@
 package fit
 
 import (
-	"bytes"
 	"cmp"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Level is how much of a skill an agent gets.
@@ -36,7 +32,8 @@ var Levels = []Level{None, Light, Full}
 
 // Who says it.
 const (
-	ByUs     = "agenity" // stands in shipped.yaml
+	ByUs     = "agenity" // measured by us: the connector that says it comes with Agenity
+	ByMaker  = "maker"   // another connector says it
 	Here     = "here"    // this installation measured it
 	ByPerson = "person"
 )
@@ -61,32 +58,31 @@ type Entry struct {
 	By      string          `yaml:"-" json:"by"`
 	Why     string          `yaml:"why" json:"why,omitempty"`
 	Counts  map[Level]Count `yaml:"counts" json:"counts,omitempty"`
+	// Sources are where an agent has to get the model from for it to hold, none for anywhere.
+	Sources []string `yaml:"-" json:"-"`
 }
 
-//go:embed shipped.yaml
-var shippedFile []byte
+// speaksOf says whether it is about a model on this program. A model stands behind its source, as in source/model.
+func (e Entry) speaksOf(program, model string) bool {
+	source, _, _ := strings.Cut(strings.TrimSpace(model), "/")
+	return (e.Program == "" || e.Program == program) && slices.Contains(e.Models, Name(model)) &&
+		(len(e.Sources) == 0 || slices.Contains(e.Sources, source))
+}
 
-var shipped = sync.OnceValue(func() []Entry {
-	all, err := read(shippedFile)
-	if err != nil {
-		panic("internal/fit/shipped.yaml: " + err.Error()) // a test reads it too
+// Check says what is wrong with an entry that a connector brings.
+func (e Entry) Check() error {
+	_, err := time.Parse(time.DateOnly, e.On)
+	switch {
+	case len(e.Models) == 0 || slices.ContainsFunc(e.Models, func(m string) bool { return m == "" || m != Name(m) }):
+		return errors.New("models: the IDs of the models for which it holds, in small letters and without a source")
+	case !slices.Contains(Levels, e.Level):
+		return fmt.Errorf("level: %q, want one of %v", e.Level, Levels)
+	case err != nil:
+		return fmt.Errorf("on: %q, want the day on which it was found, such as 2026-12-29", e.On)
+	case e.Why == "" && len(e.Counts) != len(Levels):
+		return fmt.Errorf("want counts for each of %v, or a sentence why", Levels)
 	}
-	return all
-})
-
-func read(b []byte) (all []Entry, err error) {
-	d := yaml.NewDecoder(bytes.NewReader(b))
-	d.KnownFields(true)
-	if err = d.Decode(&all); err != nil {
-		return nil, err
-	}
-	for i := range all {
-		all[i].By = ByUs
-		if !slices.Contains(Levels, all[i].Level) || len(all[i].Models) == 0 || all[i].On == "" {
-			return nil, fmt.Errorf("line %d has no level, no model or no day: %+v", i+1, all[i])
-		}
-	}
-	return all, nil
+	return nil
 }
 
 // Name is the name of a model without the source it comes from.
@@ -101,14 +97,17 @@ type Numbers struct {
 	Cents int // a skill that costs no more is measured without being asked for
 }
 
-// Usual are those that Agenity brings.
+// Usual are those of who changed none.
 var Usual = Numbers{More: 5, Days: 90, Cents: 10}
 
-// Table is what is known here: what a person chose, what was measured here, what Agenity brings.
+// Table is what is known here: what a person chose, what was measured here, what the connectors bring.
 type Table struct {
-	own []Entry
-	by  Numbers
+	own, brought []Entry
+	by           Numbers
 }
+
+// With is the table with what the connectors bring. Who knows the connectors gives it, this package knows none.
+func (t Table) With(brought []Entry) Table { t.brought = brought; return t }
 
 // Under is the table as these numbers see it.
 func (t Table) Under(n Numbers) Table { t.by = n; return t }
@@ -135,21 +134,21 @@ func (t Table) State(e Entry, now time.Time) State {
 
 // Knows says whether somebody measured this model at some work.
 func (t Table) Knows(program, model string) bool {
-	return slices.ContainsFunc(slices.Concat(t.own, shipped()), func(e Entry) bool {
-		return e.By != ByPerson && (e.Program == "" || e.Program == program) && slices.Contains(e.Models, Name(model))
+	return slices.ContainsFunc(slices.Concat(t.own, t.brought), func(e Entry) bool {
+		return e.By != ByPerson && e.speaksOf(program, model)
 	})
 }
 
 // For says which version of a skill an agent on that program and model gets, and why. Without
 // an entry it is the full one: nobody has measured this model yet.
 //
-// The word of a person counts most, then what was measured here, then what Agenity brings.
+// The word of a person counts most, then what was measured here, then what a connector brings.
 // Among those of one kind the one that names more counts. What was counted is decided by the numbers of now.
 func (t Table) For(skill, program, model string) Entry {
-	name, best, rank := Name(model), Entry{Level: Full}, -1
-	for _, all := range [][]Entry{t.own, shipped()} {
+	best, rank := Entry{Level: Full}, -1
+	for _, all := range [][]Entry{t.own, t.brought} {
 		for _, e := range all {
-			if e.Skill != "" && e.Skill != skill || e.Program != "" && e.Program != program || !slices.Contains(e.Models, name) {
+			if e.Skill != "" && e.Skill != skill || !e.speaksOf(program, model) {
 				continue
 			}
 			is := 0
@@ -221,8 +220,7 @@ var mu sync.Mutex
 
 func path(stateDir string) string { return filepath.Join(stateDir, "skill-fit.json") }
 
-// Load reads the table. What cannot be read is reported and left out: the agents then get what
-// Agenity brings.
+// Load reads what this installation knows. What cannot be read is reported and left out.
 func Load(stateDir string) (Table, error) {
 	b, err := os.ReadFile(path(stateDir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -235,7 +233,7 @@ func Load(stateDir string) (Table, error) {
 	if err != nil {
 		return Table{by: Usual}, fmt.Errorf("%s: %w", path(stateDir), err)
 	}
-	return Table{own, Usual}, nil
+	return Table{own: own, by: Usual}, nil
 }
 
 // Put stores entries of a person or of this installation in place of the same ones from before.

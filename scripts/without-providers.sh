@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The program knows kinds of service and never a name (docs/adr/0077). This takes the folders of those providers away that
-# have a name nowhere else, and then the program has to build, to start and to pass its tests.
+# The program knows kinds of service and never a name (docs/adr/0077, docs/adr/0088). This takes the folders of those
+# providers away that have a name nowhere else, makers of models too, and then the program has to build, to start and to
+# pass its tests. Some tests are about makers that exist. Those that they need stand in tests-need.txt, and stay.
 #
 #   scripts/without-providers.sh [go package ...]     all packages when none is named
 #
@@ -19,14 +20,16 @@ cd "$copy"
 mkdir -p web/dist && [ -e web/dist/index.html ] || echo '<!doctype html>' > web/dist/index.html
 
 left=internal/connectors/testdata/names-left.txt
+need=internal/connectors/testdata/tests-need.txt
 gone=()
 for folder in connectors/*/; do
   name=$(basename "$folder")
   grep -q "^$name " "$left" && continue
+  grep -qx "$name" "$need" && continue
   rm -r "$folder"
   gone+=("$name")
 done
-[ ${#gone[@]} -gt 0 ] || { echo "every provider still has its name somewhere in the program"; exit 1; }
+[ ${#gone[@]} -gt 0 ] || { echo "every provider has its name somewhere else, or a test needs it"; exit 1; }
 echo "without: ${gone[*]}"
 
 go build ./...
@@ -34,7 +37,10 @@ echo "it builds"
 
 go build -o "$copy/agenity" .
 mkdir -p "$copy/home"
-port=$((20000 + RANDOM % 10000 * 2))
+# Below the ports that the system gives out by itself, and two on which nobody listens.
+taken() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+port=$((20000 + RANDOM % 6000 * 2))
+while taken "$port" || taken "$((port + 1))"; do port=$((20000 + RANDOM % 6000 * 2)); done
 HOME="$copy/home" "$copy/agenity" run --listen "127.0.0.1:$port" --mcp-listen "127.0.0.1:$((port + 1))" --state-dir "$copy/state" --cwd "$copy/home" > "$copy/says" 2>&1 &
 daemon=$!
 for _ in $(seq 120); do

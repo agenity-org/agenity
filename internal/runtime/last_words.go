@@ -35,6 +35,7 @@ type wish struct {
 	Tool   time.Time `json:"tool,omitzero"`    // and that with a tool, and not with its last words
 	Of     string    `json:"of,omitempty"`     // the message of them that it has read last, see AnswersTo
 	With   string    `json:"with,omitempty"`   // who wrote that one, "" for the first person
+	Asked  bool      `json:"asked,omitempty"`  // the step of now began with it, and not with the message of another agent
 }
 
 // mostWords is how long such an answer can be.
@@ -47,7 +48,7 @@ func (r *Runtime) HeardPerson(by Caller) {
 	if d != nil {
 		r.newStepLocked(d)
 		d.asked = time.Time{}
-		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told, Tool: d.wish.Tool})
+		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Asked: true, Told: d.wish.Told, Tool: d.wish.Tool})
 	}
 	if r.mu.Unlock(); d != nil {
 		r.followsAnswers(d)

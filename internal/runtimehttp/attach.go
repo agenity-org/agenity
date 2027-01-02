@@ -113,7 +113,12 @@ func (s *Server) handleAttach(w http.ResponseWriter, r *http.Request, sess *sess
 	gone := make(chan struct{})
 	go func() {
 		defer close(gone)
-		typeInto(sess, conn, looks, func(keys []byte) error { return s.rt.TypesTo(sess, s.who(r.Context()), keys) })
+		typeInto(sess, conn, looks, func(keys []byte) error {
+			if err := isOverNow(r.Context()); err != nil {
+				return err
+			}
+			return s.rt.TypesTo(sess, s.who(r.Context()), keys)
+		})
 	}()
 	for {
 		if send() != nil {

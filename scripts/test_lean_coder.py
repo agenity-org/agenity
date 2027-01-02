@@ -1,33 +1,47 @@
 #!/usr/bin/env python3
 """Unit tests for lean-coder.py's config parsing — the gotchas that each once
-blocked it (ws→http MCP URL, provider self-config from a "provider/model"
-prefix, nested model strings, default provider). The parsing runs at module
-import; main() is __main__-guarded, so importing is side-effect-free beyond the
-parse. Proven live (Cerebras+Groq round-trips, commits d4485e1/a3fe462) — this
-guards against regression.
+blocked it (ws→http MCP URL, where its model is, nested model strings, no model
+at all). The parsing runs at module import; main() is __main__-guarded, so
+importing is side-effect-free beyond the parse.
 
 Run: python3 scripts/test_lean_coder.py
 """
 import importlib.util
 import os
+import sys
 
 LEANCODER = os.path.join(os.path.dirname(__file__), "lean-coder.py")
 _ENV_KEYS = [
     "LLM_MODEL", "LLM_BASE_URL", "LLM_API_KEY", "CHEPHERD_MCP_URL",
     "CHEPHERD_AGENT_MCP_URL", "CHEPHERD_TOKEN", "CHEPHERD_AGENT_NAME",
-    "GROQ_API_KEY", "GEMINI_API_KEY", "CEREBRAS_API_KEY", "OPENAI_API_KEY",
+    "HILL_API_KEY", "LAKE_API_KEY",
 ]
 
 
-def load(env):
-    """Fresh import of lean-coder.py with exactly the given env (parsing only)."""
+def load(env, argv=()):
+    """Fresh import of lean-coder.py with exactly the given env and arguments (parsing only)."""
     for k in _ENV_KEYS:
         os.environ.pop(k, None)
     os.environ.update(env)
     spec = importlib.util.spec_from_file_location("leancoder_under_test", LEANCODER)
     m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
+    saved, sys.argv = sys.argv, ["lean-coder.py", *argv]
+    try:
+        spec.loader.exec_module(m)
+    finally:
+        sys.argv = saved
     return m
+
+
+AT_LAKE = ["--base-url", "https://models.lake.example/v1/", "--key-env", "LAKE_API_KEY", "--model", "large/deep"]
+
+
+def refused(name, call, want):
+    try:
+        got = call()
+    except RuntimeError as e:
+        got = str(e)
+    check(name, want in got, True)
 
 
 def check(name, got, want):
@@ -54,32 +68,22 @@ def main():
     m = load({})
     check("default mcp url", m.MCP_URL, "http://127.0.0.1:9090/mcp")
 
-    # Gotcha — provider self-config from a "provider/model" prefix: groq
-    m = load({"LLM_MODEL": "groq/llama-3.3-70b-versatile"})
-    check("groq base", m.LLM_BASE, "https://api.groq.com/openai/v1")
-    check("groq model", m.LLM_MODEL, "llama-3.3-70b-versatile")
-    check("groq keyenv", m._keyenv, "GROQ_API_KEY")
+    # Agenity says where the model is and which variable has the key. A name with a "/" stays whole.
+    m = load({"LAKE_API_KEY": "marker-lake", "HILL_API_KEY": "marker-hill"}, AT_LAKE)
+    check("address", m.LLM_BASE, "https://models.lake.example/v1")
+    check("nested model preserved", m.LLM_MODEL, "large/deep")
+    check("the key of that variable and no other", m.LLM_KEY, "marker-lake")
+    m = load({"HILL_API_KEY": "marker-hill"}, AT_LAKE)
+    check("no key of another source", m.LLM_KEY, "")
 
-    # gemini provider
-    m = load({"LLM_MODEL": "gemini/gemini-2.5-flash"})
-    check("gemini base", m.LLM_BASE, "https://generativelanguage.googleapis.com/v1beta/openai")
-    check("gemini model", m.LLM_MODEL, "gemini-2.5-flash")
-    check("gemini keyenv", m._keyenv, "GEMINI_API_KEY")
+    # The same from variables, for who starts it by hand.
+    m = load({"LLM_BASE_URL": "https://models.lake.example/v1", "LLM_MODEL": "small", "LLM_API_KEY": "marker"})
+    check("from variables", (m.LLM_BASE, m.LLM_MODEL, m.LLM_KEY), ("https://models.lake.example/v1", "small", "marker"))
 
-    # default (no model) -> Cerebras gpt-oss-120b
+    # Without a model it calls nobody, and says what is missing.
     m = load({})
-    check("default base (cerebras)", m.LLM_BASE, "https://api.cerebras.ai/v1")
-    check("default model", m.LLM_MODEL, "gpt-oss-120b")
-
-    # nested model "groq/qwen/qwen3-32b" — split on FIRST "/" only
-    m = load({"LLM_MODEL": "groq/qwen/qwen3-32b"})
-    check("nested provider base", m.LLM_BASE, "https://api.groq.com/openai/v1")
-    check("nested model preserved", m.LLM_MODEL, "qwen/qwen3-32b")
-
-    # unknown provider prefix is NOT treated as a provider (kept as model id)
-    m = load({"LLM_MODEL": "openai/gpt-4"})
-    check("unknown-prefix keeps default base", m.LLM_BASE, "https://api.cerebras.ai/v1")
-    check("unknown-prefix keeps full model", m.LLM_MODEL, "openai/gpt-4")
+    m._post = lambda *a, **k: check("nobody is called", True, False)
+    refused("no model is said", lambda: m.ask_llm("x"), "no model was given")
 
     # KNOCK_RE — parse the daemon's knock marker into (taskID, from)
     m = load({})
@@ -95,21 +99,21 @@ def main():
           m.task_text({"input": {"message": {"parts": [{"text": "what is 7x8?"}]}}}),
           "what is 7x8?")
 
-    # ask_llm — <think> stripping (qwen3), reasoning-field fallback, and bounded
+    # ask_llm — <think> stripping, reasoning-field fallback, and bounded
     # HISTORY (the amnesia fix). Mock _post so no network is touched.
-    m = load({})
+    m = load({}, AT_LAKE)
     m._post = lambda url, payload, headers, timeout=60: {
         "choices": [{"message": {"content": "<think>scratchpad</think>56"}}]}
-    check("ask_llm strips <think> (qwen3)", m.ask_llm("7*8?"), "56")
+    check("ask_llm strips <think>", m.ask_llm("7*8?"), "56")
     check("ask_llm appends turn to HISTORY (amnesia fix)", len(m.HISTORY), 2)
 
-    m = load({})
+    m = load({}, AT_LAKE)
     m._post = lambda *a, **k: {
         "choices": [{"message": {"reasoning": "answer is 7", "content": ""}}]}
     check("ask_llm reasoning-field fallback", m.ask_llm("x"), "answer is 7")
 
     # amnesia fix is BOUNDED — HISTORY caps at HISTORY_MAX (2 entries/turn)
-    m = load({})
+    m = load({}, AT_LAKE)
     m._post = lambda *a, **k: {"choices": [{"message": {"content": "ok"}}]}
     for i in range(20):
         m.ask_llm("q%d" % i)

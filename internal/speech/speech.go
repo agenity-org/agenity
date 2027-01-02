@@ -1,5 +1,5 @@
 // Package speech calls a service that writes down what a person says and reads texts out, over
-// the interface of OpenAI's audio API (register.OpenAIAudio). Nothing of the sound and of the
+// an OpenAI-compatible audio API (register.OpenAIAudio). Nothing of the sound and of the
 // words is kept, and no error has a word of them in it.
 package speech
 
@@ -104,7 +104,7 @@ func lacksModel(a *http.Response) bool {
 	return a.StatusCode == http.StatusNotFound && json.NewDecoder(io.LimitReader(a.Body, 64<<10)).Decode(&said) == nil && said.Error.Code == "model_not_found"
 }
 
-// takesNear are the models that get Near, as the field prompt. OpenAI says of it that it guides the
+// takesNear are the models that get Near, as the field prompt. Its first maker says of it that it guides the
 // spelling of names. Whisper hears by it, some of the others leave it alone. To a model that writes
 // down because it is told to, prompt can be the order itself: the server of llama.cpp puts it in
 // place of its own, and then the names are the order. So one with any other name gets none.

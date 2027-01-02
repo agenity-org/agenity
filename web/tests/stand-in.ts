@@ -171,7 +171,7 @@ export async function standIn() {
     ways: [] as Record<string, string>[], // what was asked over several steps
     library: {} as Record<string, any>, // what it knows: library.json, which the program itself writes
     libraryTakes: 0, // milliseconds until it answers
-    sources: sources(), // what the person has connected from Microsoft
+    sources: sources(), // the folders that the person has connected
     items: [] as any[], // what waits for the person and what was done for them, as the daemon keeps it (docs/adr/0031)
     asks: { open: [], over: [], circles: [], offers: [], for: [], short: null } as any, asksOf: {} as Record<string, any>, // what projects want of each other; and of one of them
     home: {} as Record<string, any>, // what the first page says of a project beside that; '' for all of them

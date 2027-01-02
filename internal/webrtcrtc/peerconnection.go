@@ -38,7 +38,7 @@ import (
 )
 
 // DefaultICEServers returns the chepherd-default ICE server list.
-// Public Google STUN is the bare minimum; production deployments can
+// Public STUN is the bare minimum; production deployments can
 // override via Config.ICEServers when constructing PeerConnection
 // (chepherd's --webrtc-ice-server flag or the chepherd-p2p extension's
 // iceServers block).

@@ -33,3 +33,68 @@ asks:
   - id: deepseek-api
     name: DeepSeek
     get_key: https://platform.deepseek.com/api_keys
+knows:
+  names: {deepseek: "DeepSeek "}
+  fits: # how much of a skill they need, as docs/adr/0016 counts it
+    - skill: code-review
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-29
+      counts: {none: {found: 33, of: 35, wrong: 5, tried: 46}, light: {found: 32, of: 32, wrong: 5, tried: 43}, full: {found: 27, of: 30, wrong: 6, tried: 42}}
+    - skill: code-review
+      models: [deepseek-v3.2, deepseek.v3.2]
+      level: light
+      on: 2026-12-29
+      counts: {none: {found: 24, of: 27, wrong: 11, tried: 36}, light: {found: 24, of: 26, wrong: 5, tried: 33}, full: {found: 22, of: 25, wrong: 12, tried: 34}}
+    - skill: security-review
+      program: opencode
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-29
+      counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}
+    - skill: debugging
+      program: opencode
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-29
+      counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}
+    - skill: tdd
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 26, of: 27, wrong: 1, tried: 36}}
+    - skill: planning
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 25, of: 27, wrong: 0, tried: 36}, light: {found: 25, of: 27, wrong: 2, tried: 36}, full: {found: 25, of: 27, wrong: 1, tried: 36}}
+    - skill: spec-driven
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 27, of: 27, wrong: 0, tried: 36}, full: {found: 27, of: 27, wrong: 0, tried: 36}}
+    - skill: api-design
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 27, of: 27, wrong: 0, tried: 36}, full: {found: 27, of: 27, wrong: 0, tried: 36}}
+    - skill: e2e-testing
+      models: [deepseek-flash]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 27, of: 27, wrong: 0, tried: 36}, light: {found: 27, of: 27, wrong: 0, tried: 36}, full: {found: 24, of: 27, wrong: 1, tried: 36}}
+    - skill: planning
+      models: [deepseek-v4-pro]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}
+    - skill: spec-driven
+      models: [deepseek-v4-pro]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 1, tried: 24}}
+    - skill: api-design
+      models: [deepseek-v4-pro]
+      level: none
+      on: 2026-12-30
+      counts: {none: {found: 18, of: 18, wrong: 0, tried: 24}, light: {found: 18, of: 18, wrong: 0, tried: 24}, full: {found: 18, of: 18, wrong: 0, tried: 24}}

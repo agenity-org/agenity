@@ -50,7 +50,7 @@ fi
 # (writeFlavorMCPConfig) to the bind-mounted home BEFORE this entrypoint runs.
 # We must NOT write it here: a boot-time write runs AFTER the mount and would
 # clobber the daemon's `mcp` block. Model selection is preserved in the daemon
-# (opencodeModelFromEnv: OPENCODE_MODEL > GROQ_API_KEY > CEREBRAS_API_KEY); if a
+# (opencodeModelFromEnv: OPENCODE_MODEL, else a model that starts an agent); if a
 # provider key is only present at container runtime, opencode auto-resolves the
 # model from it. Nothing to do here.
 

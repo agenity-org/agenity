@@ -860,12 +860,7 @@ func (r *Runtime) farCommand(agent agentcatalog.Agent, p register.Program, spec 
 	if spec.SystemPrompt != "" && p.PromptArg != "" {
 		argv = append(argv, p.PromptArg, spec.SystemPrompt)
 	}
-	if model := cmp.Or(strings.TrimSpace(spec.StatSheet.ModelTier), strings.TrimSpace(os.Getenv("CHEPHERD_DEFAULT_MODEL"))); model != "" && p.Model.Arg != "" {
-		if source, ok := sourceOf(p, model); ok && !p.Model.WithSource {
-			model = source.model.ID
-		}
-		argv = append(argv, p.Model.Arg, model)
-	}
+	argv = append(argv, modelArgs(p, spec)...)
 	kind := "other"
 	if register.IsClaude(spec.AgentSlug) {
 		kind = "claude"

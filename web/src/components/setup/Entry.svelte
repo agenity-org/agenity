@@ -1,9 +1,9 @@
 <!--
-  Entry: one thing that is connected, in a list of the setup. Removing asks once more, in place.
+  Entry: one thing that is connected, in a list of the setup. Removing stands at the end of its row, and asks once more below it.
 
   Props:
     name, about    what a person reads
-    says           its state in a word or two; with wrong it needs the person
+    says           its state: a few words stand in the row, a sentence below it; with wrong it needs the person
     lines          more about it, each in a line of its own
     installation   the installation brings it: nobody removes it here
     remove()       takes it out, and throws an error with words for a person
@@ -17,6 +17,7 @@
 
   let { name, about = '', says = '', lines = [], wrong = false, installation = false, remove = null, children } = $props();
 
+  const sentence = $derived(says.length > 20);
   let sure = $state(false);
   let busy = $state(false);
   let error = $state('');
@@ -43,24 +44,24 @@
 </script>
 
 <Row title={name} more={[about, installation && w.fromInstallation].filter(Boolean).join(', ')}>
-  {#snippet tail()}{#if says}<span class="says" class:bad={wrong}>{says}</span>{/if}{/snippet}
+  {#snippet tail()}
+    {#if says && !sentence}<span class="says" class:bad={wrong}>{says}</span>{/if}
+    {#if remove && !installation && !sure}<Button bind:element={first} quiet aria-label={w.entry.removeOf(name)} onclick={() => turn(true)}>{w.entry.remove}</Button>{/if}
+  {/snippet}
+  {#if sentence}<p class="line" class:bad={wrong}>{says}</p>{/if}
   {#each lines as line (line)}<p class="line">{line}</p>{/each}
   <div class="do">
     {@render children?.()}
-    {#if remove && !installation}
-      {#if sure}
-        <Button bind:element={yes} quiet disabled={busy} onclick={go}>{w.entry.yes(name)}</Button>
-        <Button quiet disabled={busy} onclick={() => turn(false)}>{w.entry.keep}</Button>
-      {:else}
-        <Button bind:element={first} quiet aria-label={w.entry.removeOf(name)} onclick={() => turn(true)}>{w.entry.remove}</Button>
-      {/if}
+    {#if sure}
+      <Button bind:element={yes} quiet disabled={busy} onclick={go}>{w.entry.yes(name)}</Button>
+      <Button quiet disabled={busy} onclick={() => turn(false)}>{w.entry.keep}</Button>
     {/if}
   </div>
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
 </Row>
 
 <style>
-  .says { max-width: 16rem; color: var(--soft); font-size: var(--small); text-align: end; }
+  .says { color: var(--soft); font-size: var(--small); text-align: end; }
   .line { font-size: var(--small); }
   .do { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); }
   .bad { color: var(--red); font-weight: var(--w-strong); }

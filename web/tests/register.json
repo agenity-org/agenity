@@ -18,7 +18,7 @@
   {
    "id": "claude-code",
    "name": "Claude Code",
-   "about": "Anthropic's coding agent. It needs a Claude subscription.",
+   "about": "The coding agent of a Claude subscription, and it needs one.",
    "speaks": [
     "own"
    ],
@@ -32,7 +32,7 @@
   {
    "id": "codex",
    "name": "Codex",
-   "about": "OpenAI's coding agent. It needs a ChatGPT subscription.",
+   "about": "The coding agent of a ChatGPT subscription, and it needs one.",
    "speaks": [
     "own"
    ],
@@ -72,7 +72,7 @@
   {
    "id": "gemini-cli",
    "name": "Gemini CLI",
-   "about": "Google's coding agent. It needs a Google sign-in or a Gemini API key.",
+   "about": "A coding agent for Gemini. It needs its own sign-in or a Gemini API key.",
    "speaks": [
     "gemini"
    ],
@@ -100,7 +100,7 @@
   {
    "id": "little-coder",
    "name": "Little Coder",
-   "about": "A small open coding agent. It needs an address with OpenAI's API and a key.",
+   "about": "A small open coding agent. It needs an OpenAI-compatible address and a key.",
    "speaks": [
     "openai-chat"
    ],
@@ -112,7 +112,7 @@
   {
    "id": "opencode",
    "name": "OpenCode",
-   "about": "An open coding agent for models of many makers, also with a plan such as those for GLM and Kimi.",
+   "about": "An open coding agent for models of many makers, also with a monthly plan of one of them.",
    "speaks": [
     "openai-chat",
     "anthropic-messages",
@@ -138,7 +138,7 @@
   {
    "id": "qwen-code",
    "name": "Qwen Code",
-   "about": "Alibaba's open coding agent. It needs a Qwen sign-in or an API key.",
+   "about": "An open coding agent. It needs its own sign-in or an API key.",
    "speaks": [
     "openai-chat"
    ],
@@ -193,7 +193,8 @@
      "price": {
       "in": 4,
       "cached": 0.2,
-      "out": 20
+      "out": 20,
+      "written": 5
      },
      "limits": {},
      "leads": true
@@ -204,7 +205,8 @@
      "price": {
       "in": 2,
       "cached": 0.1,
-      "out": 10
+      "out": 10,
+      "written": 2.5
      },
      "limits": {},
      "speaks": true
@@ -216,11 +218,13 @@
       "in": 0.1,
       "cached": 0.01,
       "out": 0.5,
+      "written": 0.125,
       "long": {
        "over": 100000,
        "in": 0.5,
        "cached": 0.05,
-       "out": 2.5
+       "out": 2.5,
+       "written": 0.625
       }
      },
      "limits": {}
@@ -486,7 +490,7 @@
     }
    ],
    "plan": {
-    "form": "glm"
+    "form": "percents"
    },
    "accounts": []
   },
@@ -574,7 +578,7 @@
     }
    ],
    "plan": {
-    "form": "kimi"
+    "form": "counts"
    },
    "accounts": []
   },

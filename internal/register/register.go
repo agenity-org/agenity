@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/quota"
 	"gopkg.in/yaml.v3"
 )
@@ -39,16 +40,16 @@ const version = "agenity.org/v1"
 
 // The interfaces that a source of models offers and a program speaks.
 const (
-	OpenAIChat = "openai-chat"        // POST {address}/chat/completions
-	Anthropic  = "anthropic-messages" // POST {address}/v1/messages
-	Gemini     = "gemini"
-	Own        = "own" // the program's own sign-in; nobody else can use it
+	OpenAIChat        = "openai-chat"        // POST {address}/chat/completions
+	AnthropicMessages = "anthropic-messages" // POST {address}/v1/messages
+	Gemini            = "gemini"
+	Own               = "own" // the program's own sign-in; nobody else can use it
 	// OpenAIAudio is for the page and not for programs: POST {address}/audio/transcriptions
 	// and {address}/audio/speech.
 	OpenAIAudio = "openai-audio"
 )
 
-var interfaces = []string{OpenAIChat, Anthropic, Gemini, Own, OpenAIAudio}
+var interfaces = []string{OpenAIChat, AnthropicMessages, Gemini, Own, OpenAIAudio}
 
 // Program says how a coding program is started and what it needs.
 type Program struct {
@@ -87,6 +88,10 @@ type Program struct {
 		Env string `yaml:"env"`
 		// WithSource: it wants provider/model, else only the name of the model.
 		WithSource bool `yaml:"with_source"`
+		// Address and Key are arguments too, for a program that knows no maker: the address of the source, and the name of the
+		// variable with its key.
+		Address string `yaml:"address"`
+		Key     string `yaml:"key"`
 	} `yaml:"model" json:"-"`
 	PromptArg string `yaml:"prompt_arg" json:"-"`
 	Briefing  string `yaml:"briefing" json:"-"` // the file in its home that it reads at its start
@@ -124,6 +129,12 @@ type Provider struct {
 	Account string            `yaml:"account" json:"account"`   // the kind of the stored account
 	Offers  map[string]string `yaml:"offers" json:"offers"`     // interface: address
 	Env     string            `yaml:"env" json:"env,omitempty"` // the usual variable for its key
+	// Programs are the coding programs that read its key from Env. It stands here, so no program names a maker and a maker
+	// brings all of its own (docs/adr/0088).
+	Programs []string `yaml:"programs" json:"-"`
+	// KnownBy are those of them that know its address by themselves, each with the variable from which it reads the key. Only
+	// Agenity says that, of the makers that come with it. No file can say it.
+	KnownBy map[string]string `yaml:"-" json:"-"`
 	GetKey  string            `yaml:"get_key" json:"get_key,omitempty"`
 	Login   string            `yaml:"login" json:"login,omitempty"` // the command that signs in on the machine itself
 	Models  []Model           `yaml:"models" json:"models"`
@@ -141,6 +152,8 @@ type Provider struct {
 	// OfPerson: somebody here has added it, see internal/connectors. What the installation has for itself, its variables
 	// and its files, never goes there. No file can say it.
 	OfPerson bool `yaml:"-" json:"-"`
+	// Faults are its own sentences for answers that are no good ones, and what they mean. Its connector has them.
+	Faults []Fault `yaml:"-" json:"-"`
 }
 
 // Plan is where the maker of a subscription says how full its limits are.
@@ -187,6 +200,8 @@ type Model struct {
 	// Tried says that we have put it to the questions of docs/adr/0019 as Agenity itself, through
 	// this source.
 	Tried bool `yaml:"tried" json:"-"`
+	// Starts: an agent for which nobody chose a model starts with it, when it has the key. The lowest number goes first.
+	Starts int `yaml:"starts" json:"-"`
 	// Skills was how many skills help it. A file of an installation may have it still; what a
 	// model gets is measured now (internal/fit).
 	Skills int `yaml:"skills" json:"-"`
@@ -197,22 +212,25 @@ type Price struct {
 	In     float64 `yaml:"in" json:"in"`
 	Cached float64 `yaml:"cached" json:"cached"` // what comes from the maker's cache; 0 is like In
 	Out    float64 `yaml:"out" json:"out"`
-	Peak   *Peak   `yaml:"peak" json:"peak,omitempty"`
-	Long   *Long   `yaml:"long" json:"long,omitempty"`
+	// Written is for input that the maker puts into its cache, where its form names such tokens; 0 is a quarter more than In.
+	Written float64 `yaml:"written" json:"written,omitempty"`
+	Peak    *Peak   `yaml:"peak" json:"peak,omitempty"`
+	Long    *Long   `yaml:"long" json:"long,omitempty"`
 }
 
 // Long is the price of a whole call that has more tokens in than Over.
 type Long struct {
-	Over   int64   `yaml:"over" json:"over"`
-	In     float64 `yaml:"in" json:"in"`
-	Cached float64 `yaml:"cached" json:"cached"`
-	Out    float64 `yaml:"out" json:"out"`
+	Over    int64   `yaml:"over" json:"over"`
+	In      float64 `yaml:"in" json:"in"`
+	Cached  float64 `yaml:"cached" json:"cached"`
+	Out     float64 `yaml:"out" json:"out"`
+	Written float64 `yaml:"written" json:"written,omitempty"`
 }
 
 // For is the price of a call with so many tokens in.
 func (p Price) For(in int64) Price {
 	if l := p.Long; l != nil && in > l.Over {
-		p.In, p.Cached, p.Out = l.In, l.Cached, l.Out
+		p.In, p.Cached, p.Out, p.Written = l.In, l.Cached, l.Out, l.Written
 	}
 	p.Long = nil
 	return p
@@ -222,6 +240,14 @@ func (p Price) For(in int64) Price {
 type Peak struct {
 	Times float64  `yaml:"times" json:"times"`
 	UTC   []string `yaml:"utc" json:"utc"` // "01:00-04:00"
+}
+
+// writtenMore is how much more than for other input is taken for what goes into the cache, when the price does not say it.
+const writtenMore = 0.25
+
+// More is what so many tokens cost beside the price of other input, because the maker put them into its cache.
+func (p Price) More(written int64, at time.Time) float64 {
+	return Price{In: cmp.Or(p.Written, (1+writtenMore)*p.In) - p.In, Peak: p.Peak}.Of(written, 0, 0, at)
 }
 
 // Of is what so many tokens cost at that moment, in US dollars. in includes cached.
@@ -293,6 +319,9 @@ type Set struct {
 	Connectors map[string]Brief
 	Problems   []string            // what was left out, and why
 	shows      map[string][]string // see Shows
+	// Fits say how much of a skill the models need, as the connectors of their makers do.
+	Fits  []fit.Entry
+	names map[string]string // see NameOf
 }
 
 // Program finds a program by its id.
@@ -303,6 +332,20 @@ func (s *Set) Program(id string) (Program, bool) {
 // Provider finds a source of models by its id.
 func (s *Set) Provider(id string) (Provider, bool) {
 	return find(s.Providers, id, func(p Provider) string { return p.ID })
+}
+
+// Starts are the models with which an agent starts for which nobody chose one, each behind its source. The first one goes first.
+func (s *Set) Starts() (all []Provider) {
+	for _, p := range s.Providers {
+		for _, m := range p.Models {
+			if m.Starts > 0 {
+				p.Models = []Model{m}
+				all = append(all, p)
+			}
+		}
+	}
+	slices.SortStableFunc(all, func(a, b Provider) int { return a.Models[0].Starts - b.Models[0].Starts })
+	return all
 }
 
 // Voice finds a way to talk aloud by its id.
@@ -492,7 +535,7 @@ type entry struct {
 // installation, which replace them by their id. What a connector gives replaces nothing.
 func build(plugs Entries, added, files []string, why string) *Set {
 	programs, providers, places, servers, voices := map[string]Program{}, map[string]Provider{}, map[string]Place{}, map[string]Git{}, map[string]Voice{}
-	s := &Set{Connectors: plugs.Connectors, Problems: plugs.Problems, shows: map[string][]string{}}
+	s := &Set{Connectors: plugs.Connectors, Problems: plugs.Problems, shows: map[string][]string{}, Fits: plugs.Fits, names: plugs.Names}
 	if why != "" {
 		s.Problems = append(s.Problems, why)
 	}
@@ -506,7 +549,7 @@ func build(plugs Entries, added, files []string, why string) *Set {
 		case e.program != nil:
 			programs[e.program.ID] = *e.program
 		case e.provider != nil:
-			providers[e.provider.ID] = *e.provider
+			providers[e.provider.ID] = e.provider.inThePlaceOf(providers[e.provider.ID])
 			for _, at := range e.provider.Offers {
 				shows(e.provider.Account, at)
 			}
@@ -572,17 +615,72 @@ func build(plugs Entries, added, files []string, why string) *Set {
 			}
 		}
 	}
+	s.Problems = append(s.Problems, keysOf(providers, programs)...)
 	for _, p := range providers {
 		for i, m := range p.Models {
-			p.Models[i].Name = cmp.Or(m.Name, NameOf(m.ID))
+			p.Models[i].Name = cmp.Or(m.Name, s.NameIn(p.ID, m.ID))
 		}
 	}
 	s.Programs, s.Providers, s.Places, s.Git, s.Voices = inOrder(programs), inOrder(providers), inOrder(places), inOrder(servers), inOrder(voices)
 	return s
 }
 
-// The makers whose IDs follow a rule: what stands before the version, and how a person writes it.
-var makers = map[string]string{"claude": "", "gpt": "GPT-", "glm": "GLM-", "gemini": "Gemini ", "kimi": "Kimi ", "deepseek": "DeepSeek "}
+// inThePlaceOf is a maker of a file that replaces another one of the same account. What the file says nothing of stays as it
+// was: the programs that read its key, and the models with which an agent begins.
+func (p Provider) inThePlaceOf(was Provider) Provider {
+	if p.Account != was.Account {
+		return p
+	}
+	p.KnownBy = was.KnownBy
+	if p.Programs == nil {
+		p.Programs = was.Programs
+	}
+	if slices.ContainsFunc(p.Models, func(m Model) bool { return m.Starts != 0 }) {
+		return p
+	}
+	p.Models = slices.Clone(p.Models)
+	for i := range p.Models {
+		old, _ := find(was.Models, p.Models[i].ID, func(m Model) string { return m.ID })
+		p.Models[i].Starts = old.Starts
+	}
+	return p
+}
+
+// keysOf decides who reads which key. A program whose own file names keys gets those and no more. The others get those of the
+// makers that name them: each where Agenity can tell it the address of the maker, else where it knows that by itself.
+func keysOf(providers map[string]Provider, programs map[string]Program) (problems []string) {
+	saysIt := map[string]bool{}
+	for id, p := range programs {
+		saysIt[id] = p.Keys != nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(providers)) {
+		p := providers[id]
+		if p.OfPerson {
+			continue
+		}
+		wrong := func(says, to string) {
+			problems = append(problems, fmt.Sprintf("%s: programs: "+says, id, to))
+		}
+		for _, to := range p.Programs {
+			program, is := programs[to]
+			variable, known := p.KnownBy[to]
+			switch {
+			case !is:
+				wrong("there is no program %q", to)
+			case saysIt[to]:
+				if !known && !slices.ContainsFunc(program.Keys, func(k Key) bool { return k.From == p.Account }) {
+					wrong("the file of %s names its keys, and that of this maker is none of them", to)
+				}
+			case !known && !program.AnySource && program.Model.Address == "":
+				wrong("nobody can tell %s an address, so it gets no key of this maker. When it knows the maker, its own file can name the key", to)
+			default:
+				program.Keys = append(slices.Clone(program.Keys), Key{Env: cmp.Or(variable, p.Env), From: p.Account})
+				programs[to] = program
+			}
+		}
+	}
+	return problems
+}
 
 var (
 	dated   = regexp.MustCompile(`-20\d{6}$`)
@@ -590,23 +688,33 @@ var (
 )
 
 // NameOf is what a person reads for the ID of a model whose entry has no name, or that has no entry: "Opus 5.6" for
-// claude-opus-5-6. An ID that follows no rule we know is the only name that there is, and stays as it is.
-func NameOf(id string) string {
+// claude-opus-5-6. The connector of its maker says how such an ID begins and which words stand for that. Any other ID is the
+// only name that there is, and stays as it is.
+func NameOf(id string) string { return Current().NameOf(id) }
+
+// NameOf is the one with the makers of this set.
+func (s *Set) NameOf(id string) string {
 	id = strings.TrimSpace(id)
+	source, _, _ := strings.Cut(id, "/")
+	return s.NameIn(source, id)
+}
+
+// NameIn is the name of a model of this source. What the connector of a person says holds for its own source alone.
+func (s *Set) NameIn(source, id string) string {
 	bare := dated.ReplaceAllString(strings.TrimSuffix(id[strings.LastIndex(id, "/")+1:], "[1m]"), "")
-	if slices.Contains([]string{"opus", "sonnet", "haiku", "fable"}, bare) { // as Claude Code takes them too
-		bare = "claude-" + bare
+	begin, rest, _ := strings.Cut(bare, "-")
+	front, known := s.names[source+"/"+begin]
+	if !known {
+		front, known = s.names[begin]
 	}
-	maker, rest, _ := strings.Cut(bare, "-")
-	front, known := makers[maker]
-	if !known || rest == "" {
+	if !known || rest == "" && front == "" {
 		return id
 	}
 	words := strings.Split(numbers.ReplaceAllString(rest, "$1.$2$3"), "-")
 	for i, w := range words {
 		words[i] = strings.ToUpper(w[:min(1, len(w))]) + w[min(1, len(w)):]
 	}
-	return front + strings.Join(words, " ")
+	return strings.TrimRight(front+strings.Join(words, " "), " -")
 }
 
 func inOrder[T any](m map[string]T) []T {
@@ -767,6 +875,9 @@ func (p Program) check() error {
 			return fmt.Errorf("%s: keys: %q from %q", p.ID, k.Env, k.From)
 		}
 	}
+	if (p.Model.Address == "") != (p.Model.Key == "") || p.Model.Address != "" && (p.Model.Arg == "" || p.Model.WithSource) {
+		return fmt.Errorf("%s: model: address and key go together, and with arg alone", p.ID)
+	}
 	if p.SettingsEnv != "" && !isVariable.MatchString(p.SettingsEnv) {
 		return fmt.Errorf("%s: settings_env: %q is no name of a variable", p.ID, p.SettingsEnv)
 	}
@@ -807,6 +918,9 @@ func (p Provider) check() error {
 	if p.Env != "" && !isVariable.MatchString(p.Env) {
 		return fmt.Errorf("%s: env %q is no name of a variable", p.ID, p.Env)
 	}
+	if len(p.Programs) > 0 && p.Env == "" {
+		return fmt.Errorf("%s: programs need env, the variable from which they read its key", p.ID)
+	}
 	if _, own := p.Offers[Own]; p.KeyFile != "" && (own || !filepath.IsAbs(p.KeyFile)) {
 		return fmt.Errorf("%s: key_file %q: want the full path of a file with a key, and a source that takes one", p.ID, p.KeyFile)
 	}
@@ -842,17 +956,17 @@ func (p Provider) check() error {
 		if !own || p.Plan.Ask != "" || p.Env != "" {
 			return fmt.Errorf("%s: a plan of the form %s needs offers: {own: \"\"}, and neither ask nor env", p.ID, FormCodex)
 		}
-	} else if p.Plan != nil && (!isAddress(p.Plan.Ask) || quota.Forms[p.Plan.Form] == nil || own) {
+	} else if p.Plan != nil && (!isAddress(p.Plan.Ask) || quota.FormOf(p.Plan.Form) == "" || own) {
 		return fmt.Errorf("%s: plan needs ask, an address, and form, one of %s, and a source that takes a key", p.ID, strings.Join(slices.Sorted(maps.Keys(quota.Forms)), ", "))
 	}
 	for _, m := range p.Models {
 		if m.ID == "" || strings.ContainsAny(m.ID, " \t\n") {
 			return fmt.Errorf("%s: a model with the id %q", p.ID, m.ID)
 		}
-		if m.Price != nil && min(m.Price.In, m.Price.Cached, m.Price.Out) < 0 {
+		if m.Price != nil && min(m.Price.In, m.Price.Cached, m.Price.Out, m.Price.Written) < 0 {
 			return fmt.Errorf("%s: the price of %s is below zero", p.ID, m.ID)
 		}
-		if m.Price != nil && m.Price.Long != nil && (m.Price.Long.Over <= 0 || min(m.Price.Long.In, m.Price.Long.Cached, m.Price.Long.Out) < 0) {
+		if m.Price != nil && m.Price.Long != nil && (m.Price.Long.Over <= 0 || min(m.Price.Long.In, m.Price.Long.Cached, m.Price.Long.Out, m.Price.Long.Written) < 0) {
 			return fmt.Errorf("%s: the long price of %s needs over, the number of tokens from which it counts, and no price below zero", p.ID, m.ID)
 		}
 		if m.Price != nil && m.Price.Peak != nil && (m.Price.Peak.Times <= 0 || slices.ContainsFunc(m.Price.Peak.UTC, func(h string) bool { return !isHours.MatchString(h) })) {

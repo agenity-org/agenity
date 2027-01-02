@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 )
@@ -44,6 +45,7 @@ type Fact struct {
 	Name  string `json:"name"`
 	Text  string `json:"text"`
 	Warns bool   `json:"warns,omitempty"` // something can go wrong here: the page shows it so
+	Rows  []Fact `json:"rows,omitempty"`  // the same as Text, one by one: the page shows these instead
 }
 
 // Number is what the form for one starts with.
@@ -210,6 +212,33 @@ func (l *List) Did(id string, err error, now time.Time) {
 		o.Trouble = err.Error()
 	})
 }
+
+// Why something must not begin that cannot be done twice.
+var (
+	ErrBegun     = errors.New("it was made already")
+	ErrUnwritten = errors.New("it could not be written down that it begins")
+)
+
+// Begins is for what follows from an answer and cannot be done twice. Without an error it may be done now: that it begins stands in the
+// store then, and after a start nobody begins it again. After ErrUnwritten it can be tried once more.
+func (l *List) Begins(id string, now time.Time) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.loadLocked()
+	at := l.atLocked(id)
+	if at < 0 || !l.kept.Items[at].Began.IsZero() {
+		return ErrBegun
+	}
+	l.kept.Items[at].Began = now
+	if !l.saveLocked() {
+		l.kept.Items[at].Began = time.Time{}
+		return ErrUnwritten
+	}
+	return nil
+}
+
+// Comes notes what came of it.
+func (l *List) Comes(id, words string) { l.changes(id, func(o *Item) { o.Came = words }) }
 
 // Reached notes that nobody is owed the answer any more: Agenity itself has done what it means.
 func (l *List) Reached(id string) {

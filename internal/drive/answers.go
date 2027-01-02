@@ -54,12 +54,39 @@ func (w *words) data(who []Asker) AnswerData {
 	return d
 }
 
-// asks adds a message to those that wait for an answer. What Agenity itself says to an agent wants none.
+// asks adds a message to those that wait for an answer. What Agenity itself says to an agent wants none, but the people do who wait for what
+// comes of it: each of them is one that waits.
 func (t *talk) asks(all []Asker, id string, from ToldData, read time.Time) []Asker {
-	if from.From == "" || from.From == "daemon" || slices.ContainsFunc(all, func(a Asker) bool { return a.ID == id }) {
+	if from.From == "daemon" {
+		for i, one := range from.For {
+			all = t.asks(all, fmt.Sprintf("%s#%d", id, i+1), one, read)
+		}
+		return all
+	}
+	if from.From == "" || slices.ContainsFunc(all, func(a Asker) bool { return a.ID == id }) {
 		return all
 	}
 	return append(slices.Clone(all), Asker{ID: id, ToldData: from, Read: cmp.Or(read, t.time())})
+}
+
+// of is whether somebody waits because of this message, see asks.
+func (a Asker) of(id string) bool { return a.ID == id || strings.HasPrefix(a.ID, id+"#") }
+
+// worksFor are those who wait for what the agent does at this moment: whom its next words are for, and whoever has written into the turn since.
+func (t *talk) worksFor() []Asker {
+	if t.st.Turn == nil {
+		if len(t.st.Helpers) == 0 {
+			return nil
+		}
+		return t.st.Helped
+	}
+	who := t.forWhom(t.maybeFor())
+	for _, o := range t.st.Owes {
+		if o.Stands == inTurn {
+			who = t.asks(who, o.ID, o.data(), o.Went)
+		}
+	}
+	return who
 }
 
 // isAsked notes who waits for an answer of a turn that begins.
@@ -109,7 +136,7 @@ func (t *talk) forWhom(is maybe) []Asker {
 	if on.Busy {
 		who = slices.Clone(t.st.Helped)
 		for _, a := range on.For {
-			if a.ID != on.ID {
+			if !a.of(on.ID) {
 				who = t.asks(who, a.ID, a.ToldData, a.Read)
 			}
 		}
@@ -132,7 +159,7 @@ func (t *talk) saidAll() {
 		return
 	}
 	if on.Busy {
-		on.For = slices.DeleteFunc(slices.Clone(on.For), func(a Asker) bool { return a.ID != on.ID })
+		on.For = slices.DeleteFunc(slices.Clone(on.For), func(a Asker) bool { return !a.of(on.ID) })
 		return
 	}
 	on.Had, on.For = t.forWhom(t.maybeFor()), nil

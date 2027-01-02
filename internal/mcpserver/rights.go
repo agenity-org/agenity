@@ -69,6 +69,8 @@ var rights = map[string]right{
 	"report":             {}, // only an agent that is there for one task, see notItsTool
 	"propose_automation": {also: inATeam},
 	"propose_connector":  {also: inATeam},
+	"find_tools":         {also: inATeam}, // of the services that its own project uses, see connected.go
+	"use_tool":           {also: inATeam}, // what changes something a person says yes to, see internal/toolcalls
 }
 
 var (

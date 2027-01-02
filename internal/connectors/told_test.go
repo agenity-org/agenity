@@ -47,7 +47,7 @@ func TestEachFieldOfAFileIsTold(t *testing.T) {
 
 // What the connectors of an installation say about its variables and files is nothing for those of a person, by the same list.
 func TestAPersonSaysNothingForTheInstallation(t *testing.T) {
-	c := &Connector{Gives: []Gift{{what: what{Kind: Models}, Models: &register.Provider{}}, {what: what{Kind: Code}, Code: &register.Git{}}}}
+	c := &Connector{Gives: []Gift{{what: what{Kind: Models}, Models: &register.Provider{Models: []register.Model{{}}}}, {what: what{Kind: Code}, Code: &register.Git{}}}}
 	var fill func(field string, v reflect.Value)
 	n := 0
 	fill = func(field string, v reflect.Value) {
@@ -76,6 +76,8 @@ func TestAPersonSaysNothingForTheInstallation(t *testing.T) {
 				v.SetString("x")
 			case reflect.Bool:
 				v.SetBool(true)
+			case reflect.Int:
+				v.SetInt(1)
 			case reflect.Slice:
 				v.Set(reflect.MakeSlice(v.Type(), 1, 1))
 			case reflect.Map:
@@ -93,7 +95,7 @@ func TestAPersonSaysNothingForTheInstallation(t *testing.T) {
 		}
 	}
 	fill("", reflect.ValueOf(c))
-	if n != 8 {
+	if n != 10 {
 		t.Errorf("%d fields", n)
 	}
 }
@@ -125,6 +127,10 @@ reaches: [api.lake.example, "{server}"]
 faults:
   - {status: 402, says: There is no credit left., link: "https://pay.lake.example/more"}
   - {code: busy, says: It is busy., again: true}
+  - {words: come back tomorrow, means: limit, says: You have used your day.}
+knows:
+  names: {lake: "Lake "}
+  fits: [{skill: tdd, program: opencode, models: [large], level: none, on: 2026-12-30, why: We counted it., counts: {none: {found: 1, of: 1, tried: 2}}}]
 asks:
   - {id: account, name: Lake account, get_key: "https://keys.lake.example/new", fields: [{id: server, name: Server, hint: Yours, optional: true}, {id: key, name: Key, secret: true}]}
   - {id: browser, name: Lake sign-in, with: browser, address: "https://door.lake.example/device", scope: read write}
@@ -141,9 +147,9 @@ gives:
     login: lake login
     usd_per_day: 5
     speech: {listen: ear, speak: mouth, voices: [anna], languages: [en]}
-    plan: {ask: "https://plan.lake.example/limits", form: kimi, alone: true}
+    plan: {ask: "https://plan.lake.example/limits", form: counts, alone: true}
     models:
-      - {id: large, name: Large, context: 1000, answer: 100, price: {in: 1, cached: 0.5, out: 2, peak: {times: 2, utc: ["01:00-04:00"]}, long: {over: 10, in: 2, cached: 1, out: 4}}, limits: {tokens_per_minute: 9, together: 2}, measured: {code: 0.9}, leads: true, speaks: true, tried: true, skills: 1}
+      - {id: large, name: Large, context: 1000, answer: 100, price: {in: 1, cached: 0.5, written: 1.5, out: 2, peak: {times: 2, utc: ["01:00-04:00"]}, long: {over: 10, in: 2, cached: 1, written: 3, out: 4}}, limits: {tokens_per_minute: 9, together: 2}, measured: {code: 0.9}, leads: true, speaks: true, tried: true, skills: 1}
   - kind: voice
     id: lake-voice
     name: Lake voice
@@ -163,7 +169,7 @@ gives:
   - {kind: place, id: lake-place, name: Lake place, by: adapter, account: account, trust: own, for: [agents, programs], usd_per_hour: 0.35, internet: true, levels: [encrypted-memory], image: registry.lake.example/agent, get_key: "https://keys.lake.example/place"}
   - {kind: code, id: lake-code, name: Lake, form: gitea, address: "https://git.lake.example", client_id: made-up-client}
   - {kind: sign-in, id: lake-door, name: Lake door, address: "https://door.lake.example", client_id: made-up-door, scopes: [groups], with: {prompt: consent, access_type: offline}, world: true, people: {push: true, form: scim, address: "https://people.lake.example/scim", account: account, adds: true, id: lake_id, page: "https://admin.lake.example/users", hint: Send the lake_id too.}}
-  - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.done]}
+  - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.over]}
 `
 
 func lake(text string) Files {
@@ -211,7 +217,7 @@ var numbers = regexp.MustCompile(`\.[0-9]+`)
 
 // These only an installation can say, or a program that is not at a rented computer.
 var fieldsOfInstallation = map[string]bool{
-	"settings.hub": true, "settings.programs_file": true, "settings.hides": true, "gives.models.env": true, "gives.models.key_file": true,
+	"settings.hub": true, "settings.programs_file": true, "settings.hides": true, "gives.models.env": true, "gives.models.models.starts": true, "gives.models.programs": true, "gives.models.key_file": true,
 	"gives.code.key_file": true, "gives.code.client_id_file": true, "gives.code.client_secret_file": true,
 	"gives.voice.runs.listens.key_env": true, "gives.voice.runs.listens.keeps": true, "gives.voice.runs.listens.settings.at": true, "gives.voice.runs.listens.settings.text": true,
 	"gives.voice.runs.speaks.key_env": true, "gives.voice.runs.speaks.keeps": true, "gives.voice.runs.speaks.settings.at": true, "gives.voice.runs.speaks.settings.text": true,
@@ -224,23 +230,24 @@ func TestEachChangeIsNews(t *testing.T) {
 	s, _ := added(t, lake(everything), nil)
 	before, _ := s.Get("lake")
 	for change, want := range map[[2]string][2]string{
-		{"trust: own", "trust: stranger"}:               {"Its computers belong to strangers.", "It says that its computers are yours. So projects that not everybody may read can run there."},
-		{"[agents, programs]", "[programs]"}:            {"No agent runs on its computers, only programs such as that of a voice.", "Agents and programs can run on its computers, with the code and the accounts that they work with."},
-		{", internet: true", ""}:                        {"", "What runs there reaches the whole internet."},
-		{"registry.lake.example/agent", "other/agent"}:  {"Agents there start from the image other/agent.", "Agents there start from the image registry.lake.example/agent."},
-		{"login: lake login", "login: lake in"}:         {"To sign in, it tells people to type this on their computer: lake in", "To sign in, it tells people to type this on their computer: lake login"},
-		{"    suggest: true\n", ""}:                     {"", "Lake voice stands before other voices, where people choose one."},
-		{"https://plan.lake.example", "https://a.b.c"}:  {"It talks with a.b.c.", "It talks with plan.lake.example."},
-		{"api.lake.example, ", ""}:                      {"", "It talks with api.lake.example."},
-		{"scope: read write", "scope: everything"}:      {"The sign-in for Lake sign-in asks for these rights: everything.", "The sign-in for Lake sign-in asks for these rights: read write."},
-		{"of: [step.done]", "of: []"}:                   {"It hears what happens here: everything.", "It hears what happens here: step.done."},
-		{"{in: 1,", "{in: 3,"}:                          {"Changed for Lake: models.", ""},
-		{"args: [a], env: {B: c}", "args: [b]"}:         {"Changed for Lake voice: runs.", ""},
-		{"limits\", form: kimi", "other\", form: kimi"}: {"Changed for Lake: plan.", ""},
-		{"There is no credit left.", "Pay."}:            {"Changed for Lake: faults.", ""},
-		{"hint: Yours", "hint: Theirs"}:                 {"Changed for the account Lake account: fields.", ""},
-		{"name: Lake\n", "name: The lake\n"}:            {"Changed for The lake: name.", ""},
-		{"release: 1.0.0", "release: 1.0.1"}:            {"", ""},
+		{"trust: own", "trust: stranger"}:                   {"Its computers belong to strangers.", "It says that its computers are yours. So projects that not everybody may read can run there."},
+		{"[agents, programs]", "[programs]"}:                {"No agent runs on its computers, only programs such as that of a voice.", "Agents and programs can run on its computers, with the code and the accounts that they work with."},
+		{", internet: true", ""}:                            {"", "What runs there reaches the whole internet."},
+		{"registry.lake.example/agent", "other/agent"}:      {"Agents there start from the image other/agent.", "Agents there start from the image registry.lake.example/agent."},
+		{"login: lake login", "login: lake in"}:             {"To sign in, it tells people to type this on their computer: lake in", "To sign in, it tells people to type this on their computer: lake login"},
+		{"    suggest: true\n", ""}:                         {"", "Lake voice stands before other voices, where people choose one."},
+		{"https://plan.lake.example", "https://a.b.c"}:      {"It talks with a.b.c.", "It talks with plan.lake.example."},
+		{"api.lake.example, ", ""}:                          {"", "It talks with api.lake.example."},
+		{"scope: read write", "scope: everything"}:          {"The sign-in for Lake sign-in asks for these rights: everything.", "The sign-in for Lake sign-in asks for these rights: read write."},
+		{"of: [step.over]", "of: []"}:                       {"It hears what happens in the projects that use it: everything.", "It hears what happens in the projects that use it: step.over."},
+		{"{in: 1,", "{in: 3,"}:                              {"Changed for Lake: models.", ""},
+		{"args: [a], env: {B: c}", "args: [b]"}:             {"Changed for Lake voice: runs.", ""},
+		{"limits\", form: counts", "other\", form: counts"}: {"Changed for Lake: plan.", ""},
+		{"level: none", "level: light"}:                     {"Changed for Lake: knows.", ""},
+		{"There is no credit left.", "Pay."}:                {"Changed for Lake: faults.", ""},
+		{"hint: Yours", "hint: Theirs"}:                     {"Changed for the account Lake account: fields.", ""},
+		{"name: Lake\n", "name: The lake\n"}:                {"Changed for The lake: name.", ""},
+		{"release: 1.0.0", "release: 1.0.1"}:                {"", ""},
 	} {
 		text := strings.Replace(everything, change[0], change[1], 1)
 		if text == everything {
@@ -275,7 +282,7 @@ func TestEachChangeIsNews(t *testing.T) {
 	if it, err = s.Read(lake(less), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake door works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens here: step.done.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
+	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake door works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
 		t.Errorf("less: %q %q", news, gone)
 	}
 	_, ears, _ := strings.Cut(everything, "  - {kind: events")

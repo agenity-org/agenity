@@ -701,3 +701,30 @@ func TestThePageKnowsWhatSomebodyHasLeft(t *testing.T) {
 		t.Errorf("Eve may take away %v and %d keys", a, k)
 	}
 }
+
+// What somebody has open is over at once, whichever of its ends came, and not only when the connection is closed.
+func TestWhatIsOverIsOverAtOnce(t *testing.T) {
+	for i, which := range []string{"the first end", "the second end"} {
+		var ends [2]context.CancelFunc
+		var overs [2]context.Context
+		for k := range overs {
+			overs[k], ends[k] = context.WithCancel(t.Context())
+			defer ends[k]()
+		}
+		asked := false
+		untilOver(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil), overs[0], func(w http.ResponseWriter, r *http.Request) {
+			untilOver(w, r, overs[1], func(_ http.ResponseWriter, r *http.Request) {
+				if err := isOverNow(r.Context()); err != nil {
+					t.Errorf("%s: it is over before its end: %v", which, err)
+				}
+				ends[i]()
+				if asked = true; isOverNow(r.Context()) == nil {
+					t.Errorf("after %s it still goes on", which)
+				}
+			})
+		})
+		if !asked {
+			t.Error("nothing was opened")
+		}
+	}
+}

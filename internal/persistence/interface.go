@@ -52,6 +52,7 @@ type Store interface {
 	Channels() ChannelRepository
 	DesiredAgents() DesiredAgentRepository
 	Ledger() LedgerRepository
+	Tellings() TellingRepository
 	ProjectPeople() ProjectPeopleRepository
 	Memory() MemoryRepository
 	Conversations() ConversationRepository
@@ -281,7 +282,7 @@ type EventListOpts struct {
 // LedgerRepository keeps the log of what happened to the work of the projects (docs/adr/0032).
 // internal/ledger owns the shape of what stands in it. Rows are only added.
 type LedgerRepository interface {
-	// Append adds all rows in one step, or none. One whose ID is there already changes nothing.
+	// Append adds all rows in one step, or none, with those who have yet to hear of each. One whose ID is there already changes nothing.
 	Append(ctx context.Context, rows []LedgerRow) error
 	// Read returns what this Agenity has learned of a project since a time, the oldest first.
 	Read(ctx context.Context, project string, since time.Time) ([]LedgerRow, error)
@@ -297,6 +298,8 @@ type LedgerRow struct {
 	Kind      string
 	Who, Data []byte // JSON
 	Origin    string // who told it
+	// Tells are those who have yet to hear of it, see TellingRepository. Read gives none back.
+	Tells []string
 }
 
 // ─── 8c. ConversationRepository ───────────────────────────────────
@@ -609,7 +612,7 @@ type AccountRepository interface {
 
 type Account struct {
 	ID          string
-	Class       string // "anthropic" | "openai" | "google" | ...
+	Class       string // whose account it is
 	Label       string
 	KeychainKey string // ref into KeychainRepository for the actual secret
 	Email       string

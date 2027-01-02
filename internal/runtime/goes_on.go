@@ -81,6 +81,7 @@ type WorkHooks struct {
 	Once    func(name, id, text string) error                                    // the same under this ID: no conversation gets it twice
 	Page    func(ctx context.Context, name string, t Ticket, back string) string // with which an agent begins a conversation about a ticket; back is why it came back
 	Tries   func(name string) bool                                               // whether something runs that an agent tries, and hears of when it is over
+	Calls   func(name string) bool                                               // whether its call of a connected tool is on its way after a yes
 }
 
 // TicketNow is a ticket as it stands now.
@@ -897,7 +898,7 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	}
 	r.mu.Lock()
 	if o.unanswered && IsPerson(o.order.From) {
-		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Told: d.wish.Told, Tool: d.wish.Tool})
+		r.wishLocked(d, wish{Owes: true, Serves: true, Open: true, Asked: true, Told: d.wish.Told, Tool: d.wish.Tool})
 		r.answersToLocked(d, o.order.Talk, o.order.Person)
 	}
 	r.mu.Unlock()

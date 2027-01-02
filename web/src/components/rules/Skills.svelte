@@ -78,6 +78,7 @@
       case 'person': return s.chosen(is.on);
       case 'here': return model.states?.[id] === 'tried' ? `${s.here(is.on)} ${s.again(all.life?.find((n) => n.id === 'days')?.is)}` : s.here(is.on);
       case 'agenity': return is.why || s.byAgenity(is.on);
+      case 'maker': return is.why || s.byMaker(is.on);
       default: return text.measurable ? s.unmeasured : one.own ? s.ownWhy : s.noExercise;
     }
   }

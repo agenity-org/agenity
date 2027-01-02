@@ -233,7 +233,7 @@ func (r *Runtime) quietLocked(d *desired, now time.Time) time.Duration {
 // Subscription is an account as the page shows it.
 type Subscription struct {
 	ClaudeAccount
-	Maker  string   `json:"maker,omitempty"`      // the source, of a plan of another maker than Anthropic
+	Maker  string   `json:"maker,omitempty"`      // the source, of a plan of another maker than that of Claude Code
 	SignIn bool     `json:"sign_in,omitempty"`    // a person signs in to that, and stores no key
 	Alone  bool     `json:"alone,omitempty"`      // no work goes from it to another one of its maker, see register.Plan
 	Use    string   `json:"use"`                  // see ForLeads
