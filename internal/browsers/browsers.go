@@ -1,28 +1,26 @@
-// Package browsers keeps the browsers that the tests of a project drive, each in the version that the lock file of the
-// project names. Agenity fetches them itself, so the code of a change needs no way to where they lie.
+// Package browsers keeps the browsers that the tests of a project drive, each in the version that a file of the project
+// names. Agenity fetches them itself, so the code of a change needs no way to where they lie.
 // docs/adr/0058-a-browser-for-the-checks.md.
 //
-// It knows Playwright and its Chromium.
+// Which files they are, and how a project names a version, says the tool that was chosen for it: see Tool and
+// docs/adr/0104-the-browser-for-tests-is-a-connector.md.
 package browsers
 
 import (
-	"archive/tar"
 	"archive/zip"
-	"bytes"
 	"cmp"
-	"compress/gzip"
 	"context"
-	"crypto/md5" //nolint:gosec // the sum that the store of Google publishes; it finds a broken file and is no proof of its maker
-	"crypto/sha512"
+	"crypto/md5" //nolint:gosec // the sum that some stores publish; it finds a broken file and is no proof of its maker
+	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -37,8 +35,6 @@ import (
 type Kept struct {
 	Dir    string
 	Client *http.Client // nil for the usual one, which takes the proxy of the environment
-	// Where they come from. Tests change it.
-	From Sources
 	// Free is how many bytes the disk of a folder has free. Nil for what the system says; tests change it.
 	Free func(folder string) (int64, error)
 }
@@ -52,102 +48,21 @@ func (n *NoRoom) Error() string {
 
 func gb(bytes int64) string { return fmt.Sprintf("%.1f GB", float64(bytes)/(1<<30)) }
 
-// Sources are the only addresses that anything is fetched from, also when one of them sends on to another.
-type Sources struct {
-	Packages string   // the registry of npm
-	Google   []string // Chrome for Testing, by its version
-	Builds   []string // what Playwright builds itself, by its number
-}
-
-var usual = Sources{
-	Packages: "https://registry.npmjs.org/",
-	Google:   []string{"https://storage.googleapis.com/chrome-for-testing-public/", "https://cdn.playwright.dev/builds/cft/"},
-	Builds:   []string{"https://playwright.download.prss.microsoft.com/dbazure/download/playwright/", "https://cdn.playwright.dev/dbazure/download/playwright/"},
-}
-
-// Hosts are those that Agenity itself has to reach for it. The second address of each kind is asked only when the first fails.
-const Hosts = "registry.npmjs.org, storage.googleapis.com and playwright.download.prss.microsoft.com"
-
 const (
 	takes       = 15 * time.Minute
 	mostPackage = 64 << 20
 	mostPacked  = 1 << 30
 	mostFiles   = 4 << 30
+	mostParts   = 20
 	again       = time.Minute         // after which one that failed is tried once more
 	unused      = 30 * 24 * time.Hour // after which one that no round has wanted goes
 	idle        = 24 * time.Hour      // the same, where the disk has no room for another one
 	left        = time.Hour           // after which nobody works any more on one that is half there
 	staysFree   = 1 << 30             // on the disk, which holds all that Agenity keeps
 	unpacked    = 3                   // times as much as what is fetched: it unpacks to 2.2 times that, and what is fetched lies beside it
-	complete    = "INSTALLATION_COMPLETE"
+	// complete is an empty file in the folder of a version, and in that of each of its parts: some tools look there whether all of it came.
+	complete = "INSTALLATION_COMPLETE"
 )
-
-// ─── which one ───────────────────────────────────────────────────
-
-// LockFiles are those that name the version, as patterns for git.
-var LockFiles = []string{":(glob)**/package-lock.json", ":(glob)**/npm-shrinkwrap.json", ":(glob)**/pnpm-lock.yaml", ":(glob)**/yarn.lock", ":(glob)**/bun.lock"}
-
-var (
-	aVersion = regexp.MustCompile(`^\d{1,4}\.\d{1,4}\.\d{1,4}$`)
-	named    = regexp.MustCompile(`\bplaywright-core@(?:npm:)?(\d{1,4}\.\d{1,4}\.\d{1,4})\b`)
-)
-
-// Wanted is the version of Playwright that a lock file names, "" for none.
-func Wanted(name string, text []byte) string {
-	if !strings.HasSuffix(name, ".json") {
-		if is := named.FindSubmatch(text); is != nil {
-			return string(is[1])
-		}
-		return ""
-	}
-	var lock struct {
-		Packages map[string]struct{ Version string }
-	}
-	if !bytes.Contains(text, []byte(`playwright-core"`)) || json.Unmarshal(text, &lock) != nil {
-		return ""
-	}
-	for at, its := range lock.Packages {
-		if (at == "node_modules/playwright-core" || strings.HasSuffix(at, "/node_modules/playwright-core")) && aVersion.MatchString(its.Version) {
-			return its.Version
-		}
-	}
-	return ""
-}
-
-// Near is the version that a lock file at the top of a folder names, or one in a folder right below it, "" for none. It
-// is for a quick look into what somebody else writes, and runs nothing there.
-func Near(folder string) string {
-	root, err := os.OpenRoot(folder)
-	if err != nil {
-		return ""
-	}
-	defer root.Close()
-	folders := []string{"."}
-	all, _ := fs.ReadDir(root.FS(), ".")
-	for _, one := range all {
-		if one.IsDir() && one.Name() != "node_modules" {
-			folders = append(folders, one.Name())
-		}
-	}
-	for _, folder := range folders {
-		for _, pattern := range LockFiles {
-			name := path.Join(folder, path.Base(pattern))
-			file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0) // a pipe that has this name holds up nobody
-			if err != nil {
-				continue
-			}
-			var text []byte
-			if is, err := file.Stat(); err == nil && is.Mode().IsRegular() {
-				text, _ = io.ReadAll(io.LimitReader(file, mostPackage))
-			}
-			_ = file.Close()
-			if version := Wanted(name, text); version != "" {
-				return version
-			}
-		}
-	}
-	return ""
-}
 
 // ─── the folder ──────────────────────────────────────────────────
 
@@ -175,24 +90,28 @@ func (g *get) stale() bool {
 	}
 }
 
-// Folder is where Playwright of this version finds its browsers (PLAYWRIGHT_BROWSERS_PATH) on such a processor (amd64 or
-// arm64), here is false when they have to be fetched first.
-func (k *Kept) Folder(version, processor string) (folder string, here bool) {
-	folder = filepath.Join(k.Dir, "playwright-"+version+"-"+processor)
+// Folder is where the browser of a tool lies in this version, for such a processor (amd64 or arm64). here is false when it has to be
+// fetched first. An ID has no dot, so nobody else has this folder.
+func (k *Kept) Folder(by By, version, processor string) (folder string, here bool) {
+	of := by.ID
+	if by.Mark != "" {
+		of += "." + by.Mark
+	}
+	folder = filepath.Join(k.Dir, of+"-"+version+"-"+processor)
 	_, err := os.Stat(filepath.Join(folder, complete))
 	return folder, err == nil
 }
 
-// Playwright is that folder, with all in it. The first time it is fetched, once for all who ask, and it goes on when
-// whoever asked has gone.
-func (k *Kept) Playwright(ctx context.Context, version, processor string) (string, error) {
+// Get is that folder, with all in it. The first time it is fetched, once for all who ask, and it goes on when whoever
+// asked has gone.
+func (k *Kept) Get(ctx context.Context, by By, version, processor string) (string, error) {
 	if !aVersion.MatchString(version) {
-		return "", fmt.Errorf("%q is no version of Playwright", version)
+		return "", fmt.Errorf("%q is no version of %s", version, by.Name)
 	}
-	if placeOf[processor] == "" {
-		return "", fmt.Errorf("there is no Chromium for the processor %q", processor)
+	if processor != "amd64" && processor != "arm64" {
+		return "", fmt.Errorf("there is no %s for the processor %q", by.Has, processor)
 	}
-	folder, here := k.Folder(version, processor)
+	folder, here := k.Folder(by, version, processor)
 	if here {
 		now := time.Now()
 		_ = os.Chtimes(filepath.Join(folder, complete), now, now)
@@ -207,8 +126,8 @@ func (k *Kept) Playwright(ctx context.Context, version, processor string) (strin
 			defer close(g.over)
 			ctx, end := context.WithTimeout(context.Background(), takes)
 			defer end()
-			if g.err = k.fetches(ctx, version, processor, folder); g.err != nil {
-				fmt.Fprintf(os.Stderr, "browsers: Chromium for Playwright %s: %v\n", version, g.err)
+			if g.err = k.fetches(ctx, by, version, processor, folder); g.err != nil {
+				fmt.Fprintf(os.Stderr, "browsers: %s: %v\n", by.Called(version), g.err)
 			}
 			g.ended = time.Now()
 		}()
@@ -222,9 +141,9 @@ func (k *Kept) Playwright(ctx context.Context, version, processor string) (strin
 	}
 }
 
-// sweep takes away what no round has wanted for so long, and what somebody left who was ended in the middle.
+// sweep takes away what no round has wanted for so long, whoever brought it, and what somebody left who was ended in the middle.
 func (k *Kept) sweep(unused time.Duration) {
-	all, _ := filepath.Glob(filepath.Join(k.Dir, "playwright-*"))
+	all, _ := filepath.Glob(filepath.Join(k.Dir, "*"))
 	for _, one := range all {
 		if is, err := os.Stat(filepath.Join(one, complete)); err == nil && time.Since(is.ModTime()) > unused {
 			_ = os.RemoveAll(one)
@@ -253,11 +172,11 @@ func (k *Kept) free() (int64, bool) {
 }
 
 // room looks before anything is written whether the disk has room for what is to be fetched, and keeps it until over is called.
-func (k *Kept) room(ctx context.Context, parts []part) (over func(), err error) {
+func (k *Kept) room(ctx context.Context, from []string, parts []File) (over func(), err error) {
 	needs := int64(0)
 	for _, one := range parts {
 		// What its server does not say is looked at once it is here.
-		if answer, err := k.opens(ctx, http.MethodHead, k.addresses(one.from[0])[0], k.allowed()); err == nil {
+		if answer, err := k.opens(ctx, http.MethodHead, one.From[0], from); err == nil {
 			_ = answer.Body.Close()
 			needs += unpacked * max(answer.ContentLength, 0)
 		}
@@ -286,16 +205,22 @@ func (k *Kept) room(ctx context.Context, parts []part) (over func(), err error) 
 	}, nil
 }
 
-func (k *Kept) fetches(ctx context.Context, version, processor, folder string) error {
+func (k *Kept) fetches(ctx context.Context, by By, version, processor, folder string) error {
 	k.sweep(unused)
 	if err := os.MkdirAll(k.Dir, 0o755); err != nil {
 		return err
 	}
-	parts, err := k.parts(ctx, version, processor)
+	if by.Tool == nil {
+		return fmt.Errorf("nobody says which files the %s is", by.Called(version))
+	}
+	parts, err := by.Tool.Files(ctx, func(ctx context.Context, address string) ([]byte, error) { return k.reads(ctx, address, by.From) }, version, processor)
+	if err == nil {
+		err = by.Usable(parts)
+	}
 	if err != nil {
 		return err
 	}
-	over, err := k.room(ctx, parts)
+	over, err := k.room(ctx, by.From, parts)
 	if err != nil {
 		return err
 	}
@@ -309,8 +234,8 @@ func (k *Kept) fetches(ctx context.Context, version, processor, folder string) e
 		return err
 	}
 	for _, one := range parts {
-		if err := k.part(ctx, one, filepath.Join(work, one.folder)); err != nil {
-			return fmt.Errorf("%s: %w", one.folder, err)
+		if err := k.part(ctx, by.From, one, filepath.Join(work, one.Folder)); err != nil {
+			return fmt.Errorf("%s: %w", one.Folder, err)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(work, complete), nil, 0o644); err != nil {
@@ -319,151 +244,47 @@ func (k *Kept) fetches(ctx context.Context, version, processor, folder string) e
 	return os.Rename(work, folder)
 }
 
-// ─── what Playwright of this version names ───────────────────────
+var (
+	aFolder = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,60}$`)
+	aSum    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
 
-// part is one thing to fetch.
-type part struct {
-	folder string   // as Playwright looks for it
-	from   []string // the same file at several places
-}
-
-var kinds = []struct {
-	name, folder string
-	is           *regexp.Regexp // its file
-}{
-	{"chromium", "chromium-", regexp.MustCompile(`^(?:(?:linux64|linux-arm64)/chrome|builds/chromium/%s/chromium)-linux(?:64|-arm64)?\.zip$`)},
-	{"chromium-headless-shell", "chromium_headless_shell-", regexp.MustCompile(`^(?:(?:linux64|linux-arm64)/chrome|builds/chromium/%s/chromium)-headless-shell-linux(?:64|-arm64)?\.zip$`)},
-	{"ffmpeg", "ffmpeg-", regexp.MustCompile(`^builds/ffmpeg/%s/ffmpeg-linux(?:-arm64)?\.zip$`)},
-}
-
-// placeOf is the name that Playwright has for a Linux with such a processor. The files are the same for every Linux.
-var placeOf = map[string]string{"amd64": "ubuntu22.04-x64", "arm64": "ubuntu22.04-arm64"}
-
-// parts reads out of the package of Playwright what it would fetch itself: the numbers stand in a file of their own,
-// the addresses in its program, which is read and not run. The package has a sum in the registry.
-func (k *Kept) parts(ctx context.Context, version, processor string) ([]part, error) {
-	registry := cmp.Or(k.From.Packages, usual.Packages)
-	about, err := k.reads(ctx, registry+"playwright-core/"+version, []string{registry})
-	if err != nil {
-		return nil, err
+// Usable says what is wrong with the files that a tool names.
+func (b By) Usable(parts []File) error {
+	if len(parts) == 0 || len(parts) > mostParts {
+		return fmt.Errorf("%s names %d files, and not 1 to %d", b.Name, len(parts), mostParts)
 	}
-	var is struct{ Dist struct{ Integrity string } }
-	if err := json.Unmarshal(about, &is); err != nil {
-		return nil, err
-	}
-	sum, has := strings.CutPrefix(is.Dist.Integrity, "sha512-")
-	if !has {
-		return nil, errors.New("the registry gives no sum for playwright-core " + version)
-	}
-	packed, err := k.reads(ctx, registry+"playwright-core/-/playwright-core-"+version+".tgz", []string{registry})
-	if err != nil {
-		return nil, err
-	}
-	if got := sha512.Sum512(packed); base64.StdEncoding.EncodeToString(got[:]) != sum {
-		return nil, errors.New("playwright-core " + version + " is not what the registry says: its sum is another one")
-	}
-	return partsOf(packed, placeOf[processor])
-}
-
-func partsOf(packed []byte, place string) (all []part, err error) {
-	unzipped, err := gzip.NewReader(bytes.NewReader(packed))
-	if err != nil {
-		return nil, err
-	}
-	var list struct {
-		Browsers []struct {
-			Name, Revision, BrowserVersion string
-			RevisionOverrides              map[string]string
+	for i, one := range parts {
+		switch {
+		case !aFolder.MatchString(one.Folder) || one.Folder == complete:
+			return fmt.Errorf("%s names %q, which is no name of a folder", b.Name, one.Folder)
+		case slices.ContainsFunc(parts[:i], func(o File) bool { return o.Folder == one.Folder }):
+			return fmt.Errorf("%s names the folder %s twice", b.Name, one.Folder)
+		case len(one.From) == 0 || len(one.From) > mostParts:
+			return fmt.Errorf("%s does not say where its %s lies", b.Name, one.Folder)
+		case one.SHA256 != "" && !aSum.MatchString(one.SHA256):
+			return fmt.Errorf("%s gives a sum for its %s that is none", b.Name, one.Folder)
 		}
-	}
-	address := regexp.MustCompile(`["']` + regexp.QuoteMeta(place) + `["']:\s*(?:cftUrl\()?["']([^"'\n]+)["']`)
-	named := map[string]string{} // by the kind
-	files := tar.NewReader(io.LimitReader(unzipped, 4*mostPackage))
-	for {
-		head, err := files.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			return nil, err
-		}
-		if head.Name == "package/browsers.json" {
-			if err := json.NewDecoder(files).Decode(&list); err != nil {
-				return nil, err
+		for _, address := range one.From {
+			if !b.below(address) {
+				return fmt.Errorf("%s names a file at %q, and its connector does not name that place", b.Name, address)
 			}
-			continue
-		}
-		if !strings.HasPrefix(head.Name, "package/lib/") || !strings.HasSuffix(head.Name, ".js") {
-			continue
-		}
-		text, err := io.ReadAll(files)
-		if err != nil {
-			return nil, err
-		}
-		for _, is := range address.FindAllSubmatch(text, -1) {
-			for _, kind := range kinds {
-				if named[kind.name] == "" && kind.is.Match(is[1]) {
-					named[kind.name] = string(is[1])
-				}
+			if one.SHA256 == "" && !strings.HasPrefix(address, "https://") {
+				return fmt.Errorf("%s gives no sum for its %s, and the address does not begin with https, so nobody can tell whether it is the right one", b.Name, one.Folder)
 			}
 		}
 	}
-	number := func(name string) (revision, version string) {
-		for _, one := range list.Browsers {
-			if one.Name == name {
-				return cmp.Or(one.RevisionOverrides[place], one.Revision), one.BrowserVersion
-			}
-		}
-		return "", ""
-	}
-	for _, kind := range kinds {
-		revision, version := number(kind.name)
-		if revision == "" && kind.name == "chromium-headless-shell" { // it had no line of its own before 1.51
-			revision, version = number("chromium")
-		}
-		file := named[kind.name]
-		if file == "" && kind.name == "chromium-headless-shell" { // it came with 1.49
-			continue
-		}
-		if file == "" || !regexp.MustCompile(`^\d+$`).MatchString(revision) {
-			return nil, fmt.Errorf("this version of Playwright does not say in a way that Agenity knows where its %s lies", kind.name)
-		}
-		one := part{folder: kind.folder + revision}
-		if strings.HasPrefix(file, "builds/") {
-			one.from = []string{"builds " + fmt.Sprintf(file, revision)}
-		} else if regexp.MustCompile(`^\d+(\.\d+){3}$`).MatchString(version) {
-			one.from = []string{"google " + version + "/" + file}
-		} else {
-			return nil, fmt.Errorf("this version of Playwright names no version of its %s", kind.name)
-		}
-		all = append(all, one)
-	}
-	return all, nil
+	return nil
 }
 
-// addresses are all where a file lies.
-func (k *Kept) addresses(file string) (all []string) {
-	kind, name, _ := strings.Cut(file, " ")
-	from := k.From.Builds
-	if from == nil {
-		from = usual.Builds
-	}
-	if kind == "google" {
-		if from = k.From.Google; from == nil {
-			from = usual.Google
-		}
-	}
-	for _, one := range from {
-		all = append(all, one+name)
-	}
-	return all
+// below says whether an address lies where its files do.
+func (b By) below(address string) bool {
+	at, err := url.Parse(address)
+	return err == nil && lies(at, b.From)
 }
 
-func (k *Kept) allowed() []string {
-	from := k.From
-	if from.Packages == "" {
-		from = usual
-	}
-	return slices.Concat(from.Google, from.Builds)
+func lies(at *url.URL, below []string) bool {
+	return !strings.Contains(at.Path+"/", "/../") && slices.ContainsFunc(below, func(from string) bool { return strings.HasPrefix(at.String(), from) })
 }
 
 // ─── fetching ────────────────────────────────────────────────────
@@ -474,16 +295,19 @@ func (k *Kept) opens(ctx context.Context, method, address string, allowed []stri
 	if k.Client != nil {
 		client = *k.Client
 	}
-	client.CheckRedirect = func(next *http.Request, before []*http.Request) error {
-		to := next.URL.String()
-		if len(before) > 5 || strings.Contains(next.URL.Path, "/../") || !slices.ContainsFunc(allowed, func(from string) bool { return strings.HasPrefix(to, from) }) {
-			return fmt.Errorf("it sends on to %s, where nothing is fetched from", next.URL.Host)
-		}
-		return nil
-	}
 	ask, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
 		return nil, err
+	}
+	leadsOut := func(to *http.Request) bool { return !lies(to.URL, allowed) }
+	if leadsOut(ask) {
+		return nil, fmt.Errorf("it lies at %s, where nothing is fetched from", ask.URL.Host)
+	}
+	client.CheckRedirect = func(next *http.Request, before []*http.Request) error {
+		if len(before) > 5 || leadsOut(next) {
+			return fmt.Errorf("it sends on to %s, where nothing is fetched from", next.URL.Host)
+		}
+		return nil
 	}
 	answer, err := client.Do(ask)
 	if err != nil {
@@ -510,25 +334,23 @@ func (k *Kept) reads(ctx context.Context, address string, allowed []string) ([]b
 }
 
 // part fetches one, looks whether all of it came, and unpacks it.
-func (k *Kept) part(ctx context.Context, one part, to string) (err error) {
-	for _, file := range one.from {
-		for _, address := range k.addresses(file) {
-			var fault error
-			if fault = k.zipped(ctx, address, to); fault == nil {
-				return nil
-			}
-			_ = os.RemoveAll(to)
-			if no := (*NoRoom)(nil); errors.As(fault, &no) {
-				return no // it is as large from anywhere else
-			}
-			err = errors.Join(err, fault)
+func (k *Kept) part(ctx context.Context, allowed []string, one File, to string) (err error) {
+	for _, address := range one.From {
+		var fault error
+		if fault = k.zipped(ctx, allowed, address, one.SHA256, to); fault == nil {
+			return nil
 		}
+		_ = os.RemoveAll(to)
+		if no := (*NoRoom)(nil); errors.As(fault, &no) {
+			return no // it is as large from anywhere else
+		}
+		err = errors.Join(err, fault)
 	}
 	return err
 }
 
-func (k *Kept) zipped(ctx context.Context, address, to string) error {
-	answer, err := k.opens(ctx, http.MethodGet, address, k.allowed())
+func (k *Kept) zipped(ctx context.Context, allowed []string, address, sum, to string) error {
+	answer, err := k.opens(ctx, http.MethodGet, address, allowed)
 	if err != nil {
 		return err
 	}
@@ -539,8 +361,8 @@ func (k *Kept) zipped(ctx context.Context, address, to string) error {
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	sum := md5.New() //nolint:gosec // see the import
-	size, err := io.Copy(io.MultiWriter(file, sum), io.LimitReader(answer.Body, mostPacked+1))
+	known, said := sha256.New(), md5.New() //nolint:gosec // see the import
+	size, err := io.Copy(io.MultiWriter(file, known, said), io.LimitReader(answer.Body, mostPacked+1))
 	switch {
 	case err != nil:
 		return err
@@ -548,13 +370,11 @@ func (k *Kept) zipped(ctx context.Context, address, to string) error {
 		return errors.New("it is larger than any browser was")
 	case answer.ContentLength < 0 || size != answer.ContentLength:
 		return fmt.Errorf("%d bytes came of %d", size, answer.ContentLength)
+	case sum != "" && hex.EncodeToString(known.Sum(nil)) != sum:
+		return errors.New("its sum is another one than was said")
 	}
-	for _, line := range answer.Header.Values("X-Goog-Hash") {
-		for said := range strings.SplitSeq(line, ",") {
-			if want, is := strings.CutPrefix(strings.TrimSpace(said), "md5="); is && want != base64.StdEncoding.EncodeToString(sum.Sum(nil)) {
-				return errors.New("its sum is another one than its server says")
-			}
-		}
+	if want := sumIn(answer.Header); want != "" && want != base64.StdEncoding.EncodeToString(said.Sum(nil)) {
+		return errors.New("its sum is another one than its server says")
 	}
 	pack, err := zip.NewReader(file, size)
 	if err != nil {
@@ -568,6 +388,23 @@ func (k *Kept) zipped(ctx context.Context, address, to string) error {
 		return &NoRoom{Needs: needs, Free: has}
 	}
 	return unzips(pack, to)
+}
+
+// sumIn is the sum that a store sends along with a file, such as in "X-Store-Hash: crc32c=...,md5=...", "" when it sends none.
+func sumIn(header http.Header) string {
+	for name, lines := range header {
+		if !strings.HasSuffix(name, "-Hash") {
+			continue
+		}
+		for _, line := range lines {
+			for said := range strings.SplitSeq(line, ",") {
+				if sum, is := strings.CutPrefix(strings.TrimSpace(said), "md5="); is {
+					return sum
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // unzips lays the files out so that nobody changes them by accident. Nothing lies outside of the folder, and there are no links.
@@ -605,7 +442,7 @@ func unzips(pack *zip.Reader, to string) error {
 			return errors.New("it unpacks to more than any browser was")
 		}
 	}
-	return os.WriteFile(filepath.Join(to, complete), nil, 0o644) // as Playwright marks it
+	return os.WriteFile(filepath.Join(to, complete), nil, 0o644)
 }
 
 func unzip(root *os.Root, file *zip.File, most int64) (n int64, err error) {

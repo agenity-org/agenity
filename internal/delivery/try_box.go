@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/places"
 )
 
@@ -41,11 +43,30 @@ type warm struct {
 //go:embed try_lay.sh
 var layScript string
 
+// toolsAndPackages is the pattern of the files that name them, for grep: it ends the line of a file in the list of a commit.
+func toolsAndPackages(k kits.Set) string {
+	names := []string{}
+	if k.Starts != nil {
+		names = append(names, k.Starts.File, k.Starts.Lock)
+	}
+	for _, one := range k.Kits {
+		names = slices.Concat(names, one.Packages, one.Locks)
+	}
+	slices.Sort(names)
+	all := []string{`[^/]*\.lock`}
+	for _, name := range slices.Compact(names) {
+		if name != "" {
+			all = append(all, regexp.QuoteMeta(name))
+		}
+	}
+	return "[/\t](" + strings.Join(all, "|") + ")$"
+}
+
 // laidOut is what the box says of the files that lie in it now.
 type laidOut struct {
 	locks  string // changes when a file changes that names tools or packages
 	locked bool
-	line   string // mise.toml, "" for none
+	line   string // the file with the commands, "" for none
 }
 
 // tries1 runs a try to its end. The box that comes back can wait for the next one.
@@ -95,7 +116,7 @@ func (r *Rounds) triesBox(ctx context.Context, job *Try, where Where, out *outpu
 		opens, end = context.WithTimeoutCause(ctx, where.limit, errLimit)
 	}
 	defer end()
-	c, err := r.getsBox(opens, job.ID, job.Repo, where, out, func(what waitsFor) { r.trySays(job.ID, what) })
+	c, err := r.getsBox(opens, job.ID, job.Repo, where, r.kits(job.Repo), out, func(what waitsFor) { r.trySays(job.ID, what) })
 	if err != nil {
 		return nil, err
 	}
@@ -171,9 +192,9 @@ func (r *Rounds) inside(ctx context.Context, job *Try, main string, where Where,
 		prepares, end := lasts(ctx, where.limit, c.gate.came.Load)
 		defer end()
 		for _, step := range []string{stepTools, stepSetup} {
-			args := []string{"install"}
+			args := c.kits.Starts.Install
 			if step == stepSetup {
-				if args = []string{"run", step}; !hasTask(about.line, step) {
+				if args = c.kits.Starts.Run(step); !c.kits.Has(about.line, step) {
 					continue
 				}
 			}
@@ -205,7 +226,7 @@ func (r *Rounds) inside(ctx context.Context, job *Try, main string, where Where,
 	// Its text lies in a file: so nothing in it means anything to anybody else, and it can be long.
 	run := []string{"/bin/sh", "-c", `command -v bash >/dev/null && exec bash -c "$(cat "$1")" bash; exec sh -c "$(cat "$1")" sh`, "sh", "{box}/in/command"}
 	if about.line != "" {
-		run = append([]string{"{mise}", "exec", "--"}, run...)
+		run = append([]string{c.kits.Starts.Stands()}, c.kits.Starts.Exec(".", run...)...)
 	}
 	spec := c.round(run, dir, false)
 	spec.Read = append(spec.Read, "{box}/in")
@@ -214,7 +235,7 @@ func (r *Rounds) inside(ctx context.Context, job *Try, main string, where Where,
 	out.ends()
 	_, _ = fmt.Fprintf(out, "\n[the command took %s]\n", briefly(time.Since(began)))
 	did = r.triedAt(ctx, c, stepCommand, e, out.last(), err)
-	did.first, did.last = firstError(out.last())
+	did.first, did.last = firstError(c.kits, out.last())
 	if did.state == Ended {
 		if did.last = lastLines(out.last()); e.Code == 0 {
 			did.first = ""
@@ -311,7 +332,11 @@ func (r *Rounds) lays(ctx context.Context, job *Try, main string, box *warm) (ab
 	if err != nil {
 		return about, err
 	}
-	spec := c.spec([]string{"/bin/sh", "-c", layScript, "sh", "{box}", job.Commit, base, main}, "{box}/tree", "{box}/tmp", "{box}/home")
+	lock := ""
+	if c.kits.Starts != nil {
+		lock = c.kits.Starts.Lock
+	}
+	spec := c.spec([]string{"/bin/sh", "-c", layScript, "sh", "{box}", job.Commit, base, main, toolsAndPackages(c.kits), lock, c.kits.CommandsFile()}, "{box}/tree", "{box}/tmp", "{box}/home")
 	spec.Read, spec.Env = []string{"{box}/in"}, append(spec.Env, "HOME={box}/home", "TMPDIR={box}/tmp", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	out := &ends{to: io.Discard}
 	e, err := c.does(ctx, spec, out)
@@ -492,7 +517,7 @@ func (r *Rounds) triedAt(ctx context.Context, c *container, step string, e endin
 		}
 		return d
 	}
-	first, _ := firstError(said)
+	first, _ := firstError(c.kits, said)
 	d := over(fmt.Sprintf("%s ended with exit code %d: %s", of, e.Code, cmp.Or(first, "it wrote nothing")), "The output says all of it.")
 	if len(refused) > 0 && blames(said, refused) {
 		d.words, d.help = fmt.Sprintf("%s wanted something from %s, and a box does not reach that", of, inOneLine(refused))+tail, "The person can allow it under Connectors."

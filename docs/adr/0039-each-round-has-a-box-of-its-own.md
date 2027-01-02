@@ -1,6 +1,6 @@
 # 0039: Each round of checks has a box of its own
 
-- Status: accepted, 31 December 2026. It carries on [0030](0030-each-push-is-checked-in-a-round.md) and changes its "What the code of a round reaches" wherever a container can be started
+- Status: accepted, 31 December 2026. It carries on [0030](0030-each-push-is-checked-in-a-round.md) and changes its "What the code of a round reaches" wherever a container can be started. Since 2 January 2027 the hosts that a box reaches while it fetches are those of the connectors of the languages ([0103](0103-how-a-project-is-built-and-tested-comes-from-connectors.md))
 - Patterns: ports and adapters (a place is an adapter, [0008](0008-programs-run-in-places.md)); a job as an order with a limit and a result; an outward-calling worker over one line
   ([0007](0007-agents-call-home.md)); a trust boundary between the program that watches and the code that is watched; a forward proxy with an allow-list of names; bulkhead; a queue with
   admission by free room; a cache that only the main branch writes

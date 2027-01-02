@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ var newOnes = map[string][]struct {
 	files map[string]string
 	says  []Change // none: it is green, and nothing is left open
 }{
-	Web: {
+	"web": {
 		{"it looks at nothing", map[string]string{"src/twice.ts": "export const twice = (n: number): number => 2 * n;\n",
 			"src/twice.test.ts": "import { expect, test } from 'vitest';\nimport { twice } from './twice';\n\ntest('doubles', () => {\n  expect(typeof twice).not.toBe('string');\n  expect(true).toBe(true);\n});\n"},
 			[]Change{{Kind: NeverRed, File: "src/twice.test.ts", What: "doubles"}}},
@@ -32,14 +33,14 @@ var newOnes = map[string][]struct {
 			nil},
 		{"a test for what is there", map[string]string{"src/more.test.ts": "import { expect, test } from 'vitest';\nimport { greeting } from './greeting';\n\ntest('greets nobody', () => {\n  expect(greeting('')).toBe('Hello, ');\n});\n"}, nil},
 	},
-	Go: {
+	"go": {
 		{"it looks at nothing", map[string]string{"twice.go": "package main\n\nfunc twice(n int) int { return 2 * n }\n",
 			"twice_test.go": "package main\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) {\n\tif f := twice; f == nil {\n\t\tt.Fatal(\"no\")\n\t}\n}\n"},
 			[]Change{{Kind: NeverRed, File: "twice_test.go", What: "TestTwice"}}},
 		{"a new part", map[string]string{"twice.go": "package main\n\nfunc twice(n int) int { return 2 * n }\n",
 			"twice_test.go": "package main\n\nimport \"testing\"\n\nfunc TestTwice(t *testing.T) {\n\tif twice(2) != 4 {\n\t\tt.Fatal(\"no\")\n\t}\n}\n"}, nil},
 	},
-	Python: {
+	"python": {
 		{"it looks at nothing", map[string]string{"twice.py": "def twice(n: int) -> int:\n    return 2 * n\n", "tests/test_twice.py": "from twice import twice\n\n\ndef test_twice():\n    assert twice is not None\n"},
 			[]Change{{Kind: NeverRed, File: "tests/test_twice.py", What: "test_twice"}}},
 		{"a test for the old program", map[string]string{"twice.py": "def twice(n: int) -> int:\n    return 2 * n\n", "tests/test_twice.py": "from main import greeting\n\n\ndef test_twice():\n    assert greeting(\"Bo\") == \"Hello, Bo\"\n"},
@@ -69,8 +70,8 @@ func (b *bench) isOver(commit string) Round {
 
 // A new test is seen red with the real runners, or it is sent back.
 func TestNewTestsOfEachStack(t *testing.T) {
-	mise := realMise(t)
-	for _, stack := range Stacks {
+	tools, _ := realTools(t)
+	for _, stack := range Stacks(allKits) {
 		t.Run(stack, func(t *testing.T) {
 			b := newBench(t)
 			b.strict, b.limit = true, 5*time.Minute
@@ -81,7 +82,7 @@ func TestNewTestsOfEachStack(t *testing.T) {
 			}
 			gitIn(t, b.clone, "add", "-A")
 			r := b.open()
-			r.Mise = mise
+			r.Launchers = tools
 			r.look(t.Context(), b.repo)
 			b.goOn()
 			// The line itself comes with a test, and that one is honest. It takes the place of the check of the
@@ -93,14 +94,15 @@ func TestNewTestsOfEachStack(t *testing.T) {
 			gitIn(t, b.clone, "checkout", "-q", "main")
 			gitIn(t, b.clone, "merge", "-q", "--no-ff", "-m", "land (#1)", "feat/line")
 			b.foreign("main", "on (#1)", nil)
-			for _, it := range newOnes[stack] {
+			for at, it := range newOnes[stack] {
 				t.Run(it.name, func(t *testing.T) {
 					b.t = t
 					want := Green
 					if it.says != nil {
 						want = Red
 					}
-					commit := b.change("feat/"+strings.ReplaceAll(it.name, " ", "-"), "more (#7)", it.files)
+					// Each has a ticket of its own: one does not stand still because others were red.
+					commit := b.change("feat/"+strings.ReplaceAll(it.name, " ", "-"), fmt.Sprintf("more (#%d)", 7+at), it.files)
 					one := b.isOver(commit)
 					var said, says []string
 					for _, c := range one.Changes {

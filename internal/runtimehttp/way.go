@@ -96,7 +96,7 @@ func (n wayNow) roundGoes(ticket int, r checks.Round) {
 		n.says(ticket, ledger.Safe, goesRuns)
 	case r.State == checks.Runs:
 		n.says(ticket, ledger.Checked, goesRuns)
-		if r.LookedThrough() {
+		if slices.ContainsFunc(r.Took, func(t checks.Took) bool { return t.Step == ledger.Safe }) { // that one is over
 			n.says(ticket, ledger.Safe, goesOn)
 		}
 	case r.State == checks.Waits:

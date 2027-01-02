@@ -3,7 +3,9 @@
 import { tick } from 'svelte';
 import { calledOf, page } from '../lib/chats.svelte.js';
 import { askOnto, canContinue } from '../lib/continue.svelte.js';
+import { crewOf } from '../lib/crew.svelte.js';
 import { go, here, open, plain, to } from '../lib/here.svelte.js';
+import { inOneLine } from '../lib/home.svelte.js';
 import { ITSELF, askModel, isItself, seenItself } from '../lib/itself.svelte.js';
 import { callAgent, doing, done, keyboardTo, lifecycle, question } from '../lib/lifecycle.js';
 import { live, needsNewLink, refresh, signOut } from '../lib/live.svelte.js';
@@ -96,7 +98,7 @@ export function agentMenu(name, x, y) {
     ]);
     return;
   }
-  const s = live.sessions.find((one) => one.name === name);
+  const s = live.sessions.find((one) => one.name === name), on = crewOf(name)?.ticket;
   const pick = (kind) => {
     const q = question(kind, s, calledOf(name, true));
     if (q) asking = { ...q, onyes: () => { asking = null; lifecycleOf(name, kind); } };
@@ -105,6 +107,7 @@ export function agentMenu(name, x, y) {
   showMenu(name, x, y, [
     ...(here.under.place === 'watch' || (here.tab === 'terminal' && here.under.part === name) ? [] : [{ label: w.frame.watch, onpick: () => showAgent(name) }]), // there its terminal is in front already
     { label: a.goOnWith, disabled: !canContinue(s), onpick: () => askOnto(name) },
+    ...(on ? [{ label: inOneLine(`${w.home.ticket(on.number)} ${on.title}`, 40), onpick: () => showTicket(s?.team || 'default', on.number, { title: on.title, agent: s?.team ? '' : name }) }] : []),
     ...lifecycle(s).map((it) => ({ ...it, onpick: () => pick(it.kind) })),
     { label: a.settings, onpick: () => agentSettings(name) },
     ...(s?.team ? [{ label: a.teamSettings, onpick: () => teamSettings(s.team) }] : []),

@@ -60,17 +60,19 @@ test('one asks, the other one does it, and the page says who waits', async ({ pa
   await page.goto(`http://localhost:${a.port}/app/#/waits`);
   const ask = page.getByTestId('ask');
   await expect(ask).toContainText('Release the version with payments', soon);
-  await expect(ask).toContainText('bank works on it, and wants to have done it by', { timeout: 40_000 });
+  const more = page.getByTestId('ask-more');
+  await ask.click();
+  await expect(more).toContainText('bank works on it, and wants to have done it by', { timeout: 40_000 });
   expect(read('said')).toContain('"id":"ask-1"');
   expect(read('heard')).toContain('no order of the person');
 
   await a.restart('SIGTERM');
-  await expect(ask).toContainText('bank works on it', soon);
+  await expect(more).toContainText('bank works on it', soon);
   writeFileSync(join(dir, 'go'), '');
   await expect(ask).toHaveCount(0, soon);
   await expect.poll(() => read('done'), { timeout: 40_000 }).toContain('Version 5 is out.');
   await page.getByText('What is settled').click();
-  await expect(page.getByTestId('ask-over')).toContainText('Version 5 is out.');
+  await expect(page.getByRole('listitem').filter({ has: page.getByTestId('ask-over') })).toContainText('Version 5 is out.'); // in its row, or below it while it is open
   await page.goto(`http://localhost:${a.port}/app/?project=shop#/talk/shop-lead`);
   await expect(page.getByTestId('conversation')).toContainText('The bank is ready.', soon);
   await page.waitForTimeout(8000); // longer than the program waits after a turn

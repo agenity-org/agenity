@@ -8,7 +8,7 @@ export const oneAt = (id, what = '') => `${AT}/${encodeURIComponent(id)}${what &
 /** The sign of each job, a name of components/Icon.svelte. */
 export const SIGNS = {
   models: 'starred', code: 'changes', place: 'cluster', checks: 'check', tests: 'test', release: 'news', voice: 'wave', 'sign-in': 'person', documents: 'library', tools: 'plug', events: 'bell', agents: 'agents',
-  map: 'project', pdf: 'text', scans: 'scan', way: 'phone', keys: 'key', meaning: 'find', relations: 'cluster', safety: 'lock', browser: 'look',
+  map: 'project', pdf: 'text', scans: 'scan', way: 'phone', keys: 'key', meaning: 'find', relations: 'cluster', safety: 'lock', browser: 'look', kit: 'terminal',
 };
 
 /** Each person signs in there for the documents that are theirs (docs/adr/0097). Such an account stands for nobody else, and nothing else works with it. */

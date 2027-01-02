@@ -1,140 +1,16 @@
-package quality
+package languageweb
 
 import (
 	"cmp"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/kits"
 )
 
-// ofGo has the functions of a Go file, counted as gocyclo does it: one that stands in another one belongs to that.
-func ofGo(text []byte) (all []function) {
-	file, _ := parser.ParseFile(token.NewFileSet(), "", text, parser.SkipObjectResolution)
-	if file == nil {
-		return nil
-	}
-	for _, d := range file.Decls {
-		f, is := d.(*ast.FuncDecl)
-		if !is || f.Body == nil {
-			continue
-		}
-		one := function{f.Name.Name, 1}
-		if f.Recv != nil && len(f.Recv.List) > 0 {
-			of := f.Recv.List[0].Type
-			if star, is := of.(*ast.StarExpr); is {
-				of = star.X
-			}
-			if name, is := of.(*ast.Ident); is {
-				one.name = name.Name + "." + one.name
-			}
-		}
-		ast.Inspect(f.Body, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt:
-				one.ways++
-			case *ast.CaseClause:
-				if n.List != nil {
-					one.ways++
-				}
-			case *ast.CommClause:
-				if n.Comm != nil {
-					one.ways++
-				}
-			case *ast.BinaryExpr:
-				if n.Op == token.LAND || n.Op == token.LOR {
-					one.ways++
-				}
-			}
-			return true
-		})
-		all = append(all, one)
-	}
-	return all
-}
-
-// ─── Python ──────────────────────────────────────────────────────
-
-var (
-	pythonDef  = regexp.MustCompile(`^(?:async\s+)?def\s+(\w+)`)
-	pythonWays = regexp.MustCompile(`\b(if|elif|for|while|except|and|or)\b`)
-	pythonCase = regexp.MustCompile(`^case\s+[^_=\s].*:`)
-)
-
-// ofPython has the functions of a Python file. A def in another one counts by itself.
-func ofPython(text string) (all []function) {
-	type open struct{ deep, at int }
-	var in []open
-	depth := 0 // of brackets: a line in them begins no statement
-	for l := range strings.Lines(withoutText(text)) {
-		says := strings.TrimSpace(l)
-		if says == "" {
-			continue
-		}
-		if depth == 0 {
-			deep := len(l) - len(strings.TrimLeft(l, " \t"))
-			for len(in) > 0 && in[len(in)-1].deep >= deep {
-				in = in[:len(in)-1]
-			}
-			if def := pythonDef.FindStringSubmatch(says); def != nil {
-				all = append(all, function{def[1], 1})
-				in = append(in, open{deep, len(all) - 1})
-			}
-		}
-		if len(in) > 0 {
-			one := &all[in[len(in)-1].at]
-			one.ways += len(pythonWays.FindAllString(says, -1))
-			if depth == 0 && pythonCase.MatchString(says) {
-				one.ways++
-			}
-		}
-		depth = max(0, depth+strings.Count(says, "(")+strings.Count(says, "[")+strings.Count(says, "{")-strings.Count(says, ")")-strings.Count(says, "]")-strings.Count(says, "}"))
-	}
-	return all
-}
-
-// withoutText takes the comments and strings out of a Python file, and joins the lines that a string or a slash holds together.
-func withoutText(text string) string {
-	var out strings.Builder
-	for i := 0; i < len(text); {
-		c := text[i]
-		switch {
-		case c == '#':
-			for i < len(text) && text[i] != '\n' {
-				i++
-			}
-		case c == '"' || c == '\'':
-			end := text[i : i+1]
-			if long := strings.Repeat(end, 3); strings.HasPrefix(text[i:], long) {
-				end = long
-			}
-			for i += len(end); i < len(text); i++ {
-				if strings.HasPrefix(text[i:], end) {
-					i += len(end)
-					break
-				}
-				slash := text[i] == '\\' && i+1 < len(text)
-				if slash {
-					i++
-				}
-				if text[i] == '\n' && len(end) == 1 && !slash { // it has no end
-					break
-				}
-			}
-			out.WriteByte('.')
-		case strings.HasPrefix(text[i:], "\\\n"):
-			i += 2
-		default:
-			out.WriteByte(c)
-			i++
-		}
-	}
-	return out.String()
-}
-
-// ─── JavaScript and TypeScript ───────────────────────────────────
+func ofFile(text []byte) []kits.Function { return ofScript(string(text)) }
+func ofPage(text []byte) []kits.Function { return ofScript(scriptsIn(string(text))) }
 
 var aScript = regexp.MustCompile(`(?is)<script\b[^>]*>(.*?)</script\s*>`)
 
@@ -167,7 +43,7 @@ var blocks = strings.Fields("if for while switch with catch await")
 
 // ofScript has the functions of a JavaScript or TypeScript file, each by itself as eslint counts them. One without a body in curly brackets
 // belongs to that around it.
-func ofScript(text string) (all []function) {
+func ofScript(text string) (all []kits.Function) {
 	s := &script{text: text, open: []scope{{kind: '{', of: -1}}}
 	for s.i < len(text) {
 		s.step()
@@ -179,7 +55,7 @@ type script struct {
 	text string
 	i    int
 	open []scope
-	all  []function
+	all  []kits.Function
 
 	last   string // the token before: a word, or a sign
 	closed *scope // the brackets that have just been closed, when they are the token before
@@ -192,7 +68,7 @@ func (s *script) top() *scope { return &s.open[len(s.open)-1] }
 func (s *script) way() {
 	for _, one := range slices.Backward(s.open) {
 		if one.of >= 0 {
-			s.all[one.of].ways++
+			s.all[one.of].Ways++
 			return
 		}
 	}
@@ -394,7 +270,7 @@ func (s *script) curly() {
 		if s.last != "=>" && params.head != "function" && params.head != "" && isWord(rune(params.head[0])) {
 			s.named = params.head
 		}
-		s.all = append(s.all, function{s.named, 1})
+		s.all = append(s.all, kits.Function{Name: s.named, Ways: 1})
 		one.of, s.named = len(s.all)-1, ""
 		s.top().ret = nil
 	}
@@ -424,4 +300,8 @@ func (s *script) closes(c byte) {
 	} else if c == ')' {
 		s.closed = &one
 	}
+}
+
+func isWord(r rune) bool {
+	return r == '_' || '0' <= r && r <= '9' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || r > 127
 }

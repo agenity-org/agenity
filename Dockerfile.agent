@@ -55,7 +55,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && command -v Xvfb
 
 # mise runs the commands of a project. This is the version that Agenity itself fetches elsewhere, taken only with
-# the right checksum. Both stand in internal/delivery/mise.go too, and a test there compares them.
+# the right checksum. Both stand in its folder in connectors/ too, and a test there compares them.
 ARG MISE_VERSION=2026.12.10
 RUN case "$(uname -m)" in \
       x86_64) arch=x64 sum=00f2ca162da3c37aca3a479d23251f3e89710200827ba223d743405d0426a93f ;; \

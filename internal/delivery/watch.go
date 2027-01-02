@@ -182,7 +182,7 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 	if is.More { // the next piece of the history comes at once, and then all of it is told
 		return is, nil
 	}
-	r.Log.Event(Event{Kind: Measured, Repo: repo, Measures: append(securityOf(result, job.Commit, "", true), r.ofMain(ctx, r.repoIn(mirror), p, job.Commit, files)...)})
+	r.Log.Event(Event{Kind: Measured, Repo: repo, Measures: append(securityOf(result, job.Commit, "", true), r.ofMain(ctx, r.repoIn(mirror), p, r.kits(repo), job.Commit, files)...)})
 	if p.Stands { // Agenity checks what is pushed there, so its Board is one that Agenity may write to
 		r.tickets(ctx, repo, job.Commit, &result)
 	}
@@ -204,7 +204,7 @@ func (r *Rounds) lookFor(ctx context.Context, job *Round, look *safety.Job, own 
 	if err := r.sweeps(ctx, where.site); err != nil {
 		return err
 	}
-	c, err := r.boxes.open(ctx, where.site, job.ID, where, nil, &ends{to: discard{}}, func(waitsFor) {})
+	c, err := r.boxes.open(ctx, where.site, job.ID, where, r.kits(job.Repo), nil, &ends{to: discard{}}, func(waitsFor) {})
 	if err != nil {
 		return err
 	}

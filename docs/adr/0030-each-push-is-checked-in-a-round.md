@@ -1,6 +1,6 @@
 # 0030: Each push is checked in a round
 
-- Status: accepted, 31 December 2026. Where podman is there, [0039](0039-each-round-has-a-box-of-its-own.md) takes the place of "What the code of a round reaches", of one round at a time and of the common cache
+- Status: accepted, 31 December 2026. Where podman is there, [0039](0039-each-round-has-a-box-of-its-own.md) takes the place of "What the code of a round reaches", of one round at a time and of the common cache. Since 2 January 2027 the program that runs the commands and each language are connectors ([0103](0103-how-a-project-is-built-and-tested-comes-from-connectors.md)): what stands here about mise and its hosts is theirs
 - Patterns: ports and adapters (`internal/delivery` knows neither the runtime nor the Git servers); one consumer of a queue on the disk; a round at least once,
   the message to an agent at most once; a sandbox at the trust boundary, by an allow-list; the smallest blast radius
 

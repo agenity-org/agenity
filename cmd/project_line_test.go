@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/forge/forgetest"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -23,6 +27,7 @@ func inGit(t *testing.T, dir string, args ...string) {
 // GitHub takes no push of an agent with a workflow in it, so the file is not written there, or all else
 // that the agent pushes with it is refused too.
 func TestNoWorkflowWhereAnAgentMayPushNone(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go")
 	for _, allowed := range []bool{false, true} {
 		dir := t.TempDir()
 		inGit(t, dir, "init", "-q")
@@ -69,6 +74,7 @@ func TestATokenForAnotherTool(t *testing.T) {
 }
 
 func TestLineSeesAGitLab(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	forgetest.Needs(t, "gitlab")
 	for address, file := range map[string]string{
 		"":                               ".github/workflows/agenity.yml",
@@ -95,4 +101,60 @@ func TestLineSeesAGitLab(t *testing.T) {
 	if err := writeLine(&strings.Builder{}, t.TempDir(), "", "", false); err == nil {
 		t.Error("an empty folder without a stack got a line")
 	}
+}
+
+// A project begins in a language that somebody has added, and without an answer it gets those that come along and reads so.
+func TestAProjectBeginsInALanguageThatSomebodyAdded(t *testing.T) {
+	if kits.All().Starts == nil {
+		t.Skip("nobody runs the commands of a project here")
+	}
+	lake := kits.Own{Part: "lake", Projects: []string{"lake.toml"}, Tools: []kits.OwnTool{{Name: "lake", Version: "1.4"}},
+		Commands: map[string]kits.OwnCommand{"setup": {Run: []string{"lake fetch"}}, "check": {Run: []string{"lake test"}, Needs: "setup"}}}
+	for name, answers := range map[string]bool{"asked": true, "away": false} {
+		t.Run(name, func(t *testing.T) {
+			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != runtime.KitsPath || r.Header.Get("Authorization") != "Bearer agent" {
+					t.Errorf("it asks %s %s", r.Method, r.URL)
+				}
+				if !answers {
+					http.Error(w, "Not now.", http.StatusInternalServerError)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(kits.Of(kits.Of(lake.Kit(nil)).For("lake"), starter()).Wire())
+			}))
+			defer daemon.Close()
+			t.Setenv("CHEPHERD_MCP_URL", daemon.URL+"/mcp")
+			t.Setenv("CHEPHERD_TOKEN", "agent")
+			dir := t.TempDir()
+			inGit(t, dir, "init", "-q")
+			if err := os.WriteFile(filepath.Join(dir, "lake.toml"), []byte("name = pond\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			err := writeLine(&out, dir, "", "", false)
+			if !answers {
+				if text := fmt.Sprint(err, out.String()); !strings.Contains(text, "Agenity did not say what was chosen for this project") || !strings.Contains(text, "Not now.") {
+					t.Errorf("it reads %s", text)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			text, err := os.ReadFile(filepath.Join(dir, kits.All().Starts.File))
+			if err != nil || !strings.Contains(string(text), "lake fetch") || !strings.Contains(string(text), "lake test") || !strings.Contains(string(text), `lake = "1.4"`) {
+				t.Errorf("its commands, %v:\n%s", err, text)
+			}
+		})
+	}
+}
+
+// starter is the kit that runs the commands of a project in the image.
+func starter() *kits.Kit {
+	for _, id := range kits.Built.IDs() {
+		if one, _ := kits.Built.Of(id); one.Starts != nil {
+			return one
+		}
+	}
+	return nil
 }

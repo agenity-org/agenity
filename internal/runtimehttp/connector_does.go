@@ -129,9 +129,14 @@ func (s *Server) jobUses(ctx context.Context, it connectors.Item, kind string) (
 			if !is || !slices.Contains(slices.Collect(maps.Values(s.doneBy(ctx, job))), it.ID) {
 				continue
 			}
-			called := one.nameOf(part)
-			all = append(all, runtime.ConnectorUse{Kind: one.ID, What: strings.ToUpper(called[:1]) + called[1:], Why: either(one.ID == connectors.Release,
-				"a step that needs it does not run then, until somebody brings it again.", "nobody does it then, until you choose another one. Your agents work on without it.")})
+			called, why := one.nameOf(part), "nobody does it then, until you choose another one. Your agents work on without it."
+			switch one.ID {
+			case connectors.Release:
+				why = "a step that needs it does not run then, until somebody brings it again."
+			case connectors.Kit:
+				why = "these projects keep the commands that they have, and Agenity knows nothing more of their language."
+			}
+			all = append(all, runtime.ConnectorUse{Kind: one.ID, What: strings.ToUpper(called[:1]) + called[1:], Why: why})
 		}
 	}
 	return all
@@ -150,11 +155,11 @@ func (s *Server) keyUses(ctx context.Context, it connectors.Item) []runtime.Conn
 	return nil
 }
 
-// endsPrograms ends what was chosen for the programs of a connector that is gone, where no other one brings them: one that comes later under
-// such a name begins anew.
+// endsPrograms ends what was chosen for the programs and the languages of a connector that is gone, where no other one brings them: one that
+// comes later under such a name begins anew.
 func (s *Server) endsPrograms(ctx context.Context, it connectors.Item) (no error) {
 	for _, g := range it.Gives {
-		if g.Release == nil || len(connectors.Here.CanDo(g.Job())) > 0 {
+		if g.Release == nil && g.Kit == nil || len(connectors.Here.CanDo(g.Job())) > 0 {
 			continue
 		}
 		for project := range s.rt.Rules().Chosen(g.Job()) {
@@ -171,6 +176,8 @@ func (j job) nameOf(part string) string {
 		return j.called
 	case j.ID == connectors.Release:
 		return j.called + " " + part + " for steps"
+	case j.ID == connectors.Kit:
+		return j.called + " of " + cmp.Or(connectors.Here.Language(j.ID+"/"+part), "every project")
 	}
 	return j.called + " " + safety.LooksFor[part]
 }

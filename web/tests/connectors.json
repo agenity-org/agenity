@@ -458,6 +458,28 @@
    ]
   },
   {
+   "about": "Knows projects in Go: how one begins, how it is built and tested, and what its tests and its linters write.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "language-go",
+     "kind": "kit",
+     "name": "Go",
+     "on": true,
+     "part": "go"
+    }
+   ],
+   "id": "language-go",
+   "name": "Go",
+   "origin": "built-in",
+   "page": "https://go.dev",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "The maker of Gemini: its own sign-in, or models that cost per use.",
    "accounts": [],
    "asks": [
@@ -748,6 +770,28 @@
    "talks": [
     "build.iogrid.org"
    ]
+  },
+  {
+   "about": "Takes the commands that a project has in its justfile.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "runner-just",
+     "kind": "kit",
+     "name": "just",
+     "on": true,
+     "part": "just"
+    }
+   ],
+   "id": "runner-just",
+   "name": "just",
+   "origin": "built-in",
+   "page": "https://just.systems",
+   "sign": true,
+   "talks": []
   },
   {
    "about": "Agents that work on your own Kubernetes.",
@@ -1048,6 +1092,28 @@
    "talks": [
     "login.microsoftonline.com"
    ]
+  },
+  {
+   "about": "Runs the commands of a project, and brings each tool in the version that the project names.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "mise",
+     "kind": "kit",
+     "name": "mise",
+     "on": true,
+     "part": "commands"
+    }
+   ],
+   "id": "mise",
+   "name": "mise",
+   "origin": "built-in",
+   "page": "https://mise.jdx.dev",
+   "sign": true,
+   "talks": []
   },
   {
    "about": "Any service that turns texts into numbers the way OpenAI does, such as the model gateway of your company.",
@@ -1533,6 +1599,32 @@
    "talks": []
   },
   {
+   "about": "Brings the Chromium that tests written with Playwright drive, in the version that the lock file of a project names.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "The tests of projects drive this browser of it, beside their code: Chromium.",
+    "Agenity fetches the browser from registry.npmjs.org, storage.googleapis.com, cdn.playwright.dev, playwright.download.prss.microsoft.com.",
+    "The tests get these variables with it: PLAYWRIGHT_BROWSERS_PATH=(its folder), PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1.",
+    "Where the browser does not start, people read that they can type this on the computer of Agenity: npx playwright install-deps chromium"
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "playwright",
+     "kind": "browser",
+     "name": "Playwright",
+     "on": true
+    }
+   ],
+   "id": "playwright",
+   "name": "Playwright",
+   "origin": "built-in",
+   "page": "https://playwright.dev",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "Starts each agent in a container of its own on the computer of Agenity, without root.",
    "accounts": [],
    "asks": null,
@@ -1622,6 +1714,28 @@
    "talks": []
   },
   {
+   "about": "Knows projects in Python: how one begins, how it is built and tested, and what its tests and its linters write.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "language-python",
+     "kind": "kit",
+     "name": "Python",
+     "on": true,
+     "part": "python"
+    }
+   ],
+   "id": "language-python",
+   "name": "Python",
+   "origin": "built-in",
+   "page": "https://www.python.org",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "The models of Alibaba: their own sign-in, or models that cost per use.",
    "accounts": [],
    "asks": [
@@ -1678,6 +1792,50 @@
    ]
   },
   {
+   "about": "Reads what the tests and the linter of a project in Rust write. Such a project brings its own commands.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "language-rust",
+     "kind": "kit",
+     "name": "Rust",
+     "on": true,
+     "part": "rust"
+    }
+   ],
+   "id": "language-rust",
+   "name": "Rust",
+   "origin": "built-in",
+   "page": "https://www.rust-lang.org",
+   "sign": true,
+   "talks": []
+  },
+  {
+   "about": "Sees in the file of Task what a check runs.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "runner-task",
+     "kind": "kit",
+     "name": "Task",
+     "on": true,
+     "part": "task"
+    }
+   ],
+   "id": "runner-task",
+   "name": "Task",
+   "origin": "built-in",
+   "page": "https://taskfile.dev",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "Writes down what you say in your browser itself, without a graphics card.",
    "accounts": [],
    "asks": null,
@@ -1704,6 +1862,28 @@
    "talks": [
     "huggingface.co"
    ]
+  },
+  {
+   "about": "Knows projects in TypeScript and JavaScript: how one begins, how it is built and tested with Node.js, and what its tests and its linters write.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "language-web",
+     "kind": "kit",
+     "name": "TypeScript and JavaScript",
+     "on": true,
+     "part": "web"
+    }
+   ],
+   "id": "language-web",
+   "name": "TypeScript and JavaScript",
+   "origin": "built-in",
+   "page": "https://nodejs.org",
+   "sign": true,
+   "talks": []
   },
   {
    "about": "The maker of GLM, by a subscription with a key.",
@@ -1802,6 +1982,59 @@
    ]
   },
   {
+   "id": "kit",
+   "parts": [
+    {
+     "id": "commands",
+     "now": {
+      "": "mise"
+     }
+    },
+    {
+     "id": "go",
+     "name": "Go",
+     "now": {
+      "": "language-go"
+     }
+    },
+    {
+     "id": "just",
+     "name": "just",
+     "now": {
+      "": "runner-just"
+     }
+    },
+    {
+     "id": "python",
+     "name": "Python",
+     "now": {
+      "": "language-python"
+     }
+    },
+    {
+     "id": "rust",
+     "name": "Rust",
+     "now": {
+      "": "language-rust"
+     }
+    },
+    {
+     "id": "task",
+     "name": "Task",
+     "now": {
+      "": "runner-task"
+     }
+    },
+    {
+     "id": "web",
+     "name": "TypeScript and JavaScript",
+     "now": {
+      "": "language-web"
+     }
+    }
+   ]
+  },
+  {
    "id": "voice"
   },
   {
@@ -1892,11 +2125,11 @@
    ]
   },
   {
-   "by": [
-    "Chromium"
-   ],
-   "fixed": true,
-   "id": "browser"
+   "for_all": true,
+   "id": "browser",
+   "now": {
+    "": "playwright"
+   }
   }
  ],
  "kinds": [
@@ -1918,7 +2151,9 @@
   "meaning-model",
   "relations",
   "safety",
-  "release"
+  "release",
+  "kit",
+  "browser"
  ],
  "may_account": true,
  "may_change": true,

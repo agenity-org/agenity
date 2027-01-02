@@ -35,6 +35,7 @@ export const connectors = () => ({
   says: {} as Record<string, any>, // what the line of a job says besides
   does: {} as Record<string, Record<string, string>>, // who does a job that one tool at a time does, by job and project, beside what the file says
   starts: { by: 'podman', chosen: '', can: [{ id: 'podman', name: 'podman' }, { id: 'docker', name: 'Docker', missing: 'this computer does not have Docker. Install it and start Agenity again, which finds it by itself' }], idle: ['kubernetes'] } as any, // what starts agents on this computer
+  more: {} as Record<string, any[]>, // parts of a job that come with a connector of somebody, by job
   waits: '', // who finishes a step first
   told: [] as any[], // the bodies of the calls that change something
   no: '',
@@ -61,7 +62,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   const read = () => { const { more, gone, same, ...c } = is.folders[body.sum]; return { c, more, gone, same }; };
   const picture = (of: any) => { const file = new URL(`../../../connectors/${of.id}/sign.svg`, import.meta.url); return of.origin !== 'own' && existsSync(file) ? readFileSync(file) : SIGN; };
 
-  if (!id && method === 'GET') return [{ ...COMES, included: [...COMES.included, ...besides], connectors: is.all.map(shown), jobs: COMES.jobs.map((one: any) => ({ ...one, ...is.says[one.id], ...(one.now && { now: { ...one.now, ...is.does[one.id] } }), ...(one.parts && { parts: one.parts.map((part: any) => ({ ...part, now: { ...part.now, ...is.does[`${one.id}/${part.id}`] } })) }) })), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
+  if (!id && method === 'GET') return [{ ...COMES, included: [...COMES.included, ...besides], connectors: is.all.map(shown), jobs: COMES.jobs.map((one: any) => ({ ...one, ...is.says[one.id], ...(one.now && { now: { ...one.now, ...is.does[one.id] } }), ...(one.parts && { parts: [...one.parts, ...(is.more[one.id] ?? [])].map((part: any) => ({ ...part, now: { ...part.now, ...is.does[`${one.id}/${part.id}`] } })) }) })), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
   if (!id) { // the yes
     is.told.push(body);
     const { c } = read();

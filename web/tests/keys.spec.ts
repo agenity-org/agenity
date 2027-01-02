@@ -38,6 +38,7 @@ async function open(page: Page, to = '#/rules/keys', { width = 1440, height = 90
 }
 const row = (page: Page, name: string) => page.getByTestId('key').filter({ has: page.getByRole('link', { name, exact: true }) });
 const who = (page: Page, name: string) => page.getByLabel(`Who starts it: ${name}`), before = (page: Page, name: string) => page.getByLabel(`Before it runs: ${name}`);
+const sets = (page: Page) => page.getByTestId('key-sets'), opens = (page: Page, name: string) => row(page, name).getByRole('link').click();
 const last = () => api.stepSaid.at(-1);
 
 test('a person says which agents may ask for a step, and reads what it means to open it', async ({ page }) => {
@@ -49,11 +50,16 @@ test('a person says which agents may ask for a step, and reads what it means to 
   await expect(row(page, 'put-live')).toContainText('failed');
   await expect(row(page, 'send-letter')).toContainText('mail-key');
   await expect(row(page, 'send-letter')).toContainText('never');
-  await expect(who(page, 'put-live').locator('option')).toHaveText(['Lea, by Who does what', 'The lead', 'Every agent', 'Only you']);
+  await expect(row(page, 'put-live')).toContainText('Lea, by Who does what');
+  await expect(row(page, 'send-letter')).toContainText('You run it yourself');
+  await expect(page.getByTestId('keys').getByRole('combobox'), 'a row is to be read').toHaveCount(0);
   await expect(page.getByTestId('keys')).toContainText('An agent never sees a key.');
+  await opens(page, 'put-live');
+  await expect(sets(page)).toContainText('web-deploy');
+  await expect(who(page, 'put-live').locator('option')).toHaveText(['Lea, by Who does what', 'The lead', 'Every agent', 'Only you']);
 
   await who(page, 'put-live').selectOption({ label: 'Every agent' });
-  await expect(page.getByTestId('keys').getByRole('alert')).toContainText('also one that has read pages from outside');
+  await expect(sets(page).getByRole('alert')).toContainText('also one that has read pages from outside');
   await expect(who(page, 'put-live')).toHaveValue('rules'); // nothing has changed yet
   await expect(page.getByRole('button', { name: 'Set it to Every agent' })).toBeFocused();
   await page.getByRole('button', { name: 'Leave it' }).click();
@@ -61,6 +67,7 @@ test('a person says which agents may ask for a step, and reads what it means to 
   await who(page, 'put-live').selectOption({ label: 'Every agent' });
   await page.getByRole('button', { name: 'Set it to Every agent' }).click();
   await expect(who(page, 'put-live')).toHaveValue('every');
+  await expect(row(page, 'put-live')).toContainText('Every agent');
   expect(last()).toEqual(['/starts', { repo: SHOP, name: 'put-live', who: 'every', known: true }]);
   await expect(page.getByRole('status').filter({ hasText: 'put-live: Every agent' })).toHaveCount(1);
 
@@ -69,19 +76,25 @@ test('a person says which agents may ask for a step, and reads what it means to 
   await expect(before(page, 'put-live')).toHaveCount(0);
   api.stepNo = 'Only the person who has accepted this step can change it.';
   await who(page, 'put-live').selectOption({ label: 'The lead' });
-  await expect(page.getByTestId('keys').getByRole('alert')).toHaveText('Only the person who has accepted this step can change it.');
+  await expect(sets(page).getByRole('alert')).toHaveText('Only the person who has accepted this step can change it.');
   await expect(who(page, 'put-live')).toHaveValue('person');
+  await opens(page, 'fill-test-shop');
+  await expect(who(page, 'fill-test-shop')).toHaveValue('lead');
+  await expect(sets(page).getByRole('alert'), 'it was about the other step').toHaveCount(0);
 });
 
 test('nobody is asked only within limits, and asking comes back at once', async ({ page }) => {
   await open(page, '?project=shop#/rules/keys');
   await expect(page.getByTestId('key')).toHaveCount(2);
-  await expect(before(page, 'fill-test-shop')).toHaveValue('nobody');
+  await expect(row(page, 'fill-test-shop')).toContainText('Nobody is asked');
   await expect(row(page, 'fill-test-shop')).toContainText('for testers, up to 5 times a day, 8:00 to 18:00');
+  await opens(page, 'fill-test-shop');
+  await expect(before(page, 'fill-test-shop')).toHaveValue('nobody');
   await before(page, 'fill-test-shop').selectOption({ label: 'You are asked' });
   await expect(before(page, 'fill-test-shop')).toHaveValue('asked');
   expect(last()).toEqual(['/allow', { repo: SHOP, name: 'fill-test-shop', never: false }]);
 
+  await opens(page, 'put-live');
   await before(page, 'put-live').selectOption({ label: 'Nobody is asked' });
   const form = page.getByTestId('key-yes');
   await expect(form).toContainText('It runs without asking you when it is for testers, as long as the step stays as it is and its last run ended well. The agent chooses each time: Version.');
@@ -138,9 +151,10 @@ test('a step of somebody else is there to be read', async ({ page }) => {
   await expect(row(page, 'put-live')).toContainText('Lea, by Who does what');
   await expect(row(page, 'put-live')).toContainText('Grace is asked');
   await expect(row(page, 'send-letter')).toContainText('Only Grace');
-  await expect(page.getByTestId('keys').getByRole('combobox')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'New step' })).toHaveCount(0);
-  await row(page, 'put-live').getByRole('link').click();
+  await opens(page, 'put-live');
+  await expect(sets(page)).toContainText('Grace is asked');
+  await expect(sets(page).getByRole('combobox')).toHaveCount(0);
   await expect(page.getByTestId('key-step')).toContainText('Puts the site live.');
   await expect(page.getByTestId('key-step').getByRole('button', { name: 'Change' })).toHaveCount(0);
 });
@@ -151,12 +165,17 @@ for (const theme of ['light', 'dark']) {
       api.steps.proposals = [step(SHOP, 'take-back', 'Takes a version back.', { accepted: undefined, proposed: { agent: 'lea', why: 'We need a way back.', at: ago(5) } })];
       await open(page, '#/rules/keys', { width, theme });
       await expect(page.getByTestId('key-offer')).toContainText('Lea proposes it.');
+      const fits = async (what: string) => {
+        expect(await paleTexts(page, `[data-testid=${what}]`)).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+        if (width === 390) for (const one of await page.getByTestId(what).locator('select, button, a').all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+        await page.screenshot({ path: info.outputPath(`${what}-${width}-${theme}.png`) });
+      };
+      await fits('keys');
+      await opens(page, 'put-live');
       await who(page, 'put-live').selectOption({ label: 'Every agent' });
       await expect(page.getByRole('button', { name: 'Set it to Every agent' })).toBeVisible();
-      expect(await paleTexts(page, '[data-testid=keys]')).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-      if (width === 390) for (const one of await page.getByTestId('keys').locator('select, button, a').all()) expect((await one.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
-      await page.screenshot({ path: info.outputPath(`keys-${width}-${theme}.png`) });
+      await fits('key-sets');
     });
   }
 }

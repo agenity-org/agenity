@@ -423,7 +423,7 @@ func (r *Rounds) filesOf(ctx context.Context, repo, main, head string, since tim
 	}
 	for n, files := range all {
 		aside := func(name string, _ int64) bool {
-			return nobodyWrites.MatchString(name) || prose.MatchString(name) || isTest(name)
+			return nobodyWrites.MatchString(name) || prose.MatchString(name) || r.kits(repo).IsTest(name)
 		}
 		own := maps.Clone(files)
 		if maps.DeleteFunc(own, aside); len(own) > 0 {

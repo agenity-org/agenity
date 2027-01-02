@@ -47,7 +47,7 @@ export default {
   log: 'What it printed',
   nothing: 'It printed nothing.',
   loading: 'Loading…',
-  undo: (name) => `Take it back with ${name}`,
+  undo: (name) => `Take it back with ${name}`, undoIt: 'Take it back',
 
   // the question
   code: 'Code',
@@ -112,7 +112,7 @@ export default {
   work: 'Files of the project that it needs',
   workWhy: 'One in each line. Empty when it needs none.',
   make: 'Command that makes them',
-  makeWhy: 'Of mise.toml. It runs before, in another box, without a key. Empty takes the files as they are in the commit.',
+  makeWhy: 'One of the commands of the project. It runs before, in another box, without a key. Empty takes the files as they are in the commit.',
   minutes: 'Minutes, at most',
   changes: 'What it changes',
   changesWhy: 'Steps that change the same run one after the other.',

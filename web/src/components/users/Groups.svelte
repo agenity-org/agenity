@@ -54,7 +54,7 @@
       {@const has = roles(group)}
       {#snippet lead()}<span class="sign"><Icon name="person" size={22} /></span>{/snippet}
       {#snippet tail()}{#if has.length}<span class="tag">{t.role(has[0])}</span>{#if has.length > 1}<span class="soft">{t.more(has.length - 1)}</span>{/if}{:else}<span class="none">{t.noRole}</span>{/if}{/snippet}
-      <Row title={group.name} more={`${t.many(group.count)} · ${from(group)}`} href={to('users', 'groups', group.id)} current={group.id === id} {lead} {tail} />
+      <Row title={group.name} more={`${t.many(group.count)} · ${from(group)}`} clip href={to('users', 'groups', group.id)} current={group.id === id} {lead} {tail} />
     {/each}
   </Rows>
 {:else if all.groups.length}<Empty title={t.nobody}>{t.nobodyWhy}</Empty>

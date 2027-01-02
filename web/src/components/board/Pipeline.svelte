@@ -59,7 +59,7 @@
 <div class="all" data-testid="pipeline">
   <WhereRuns {table} {checks} {keyed} />
   {#if cards.length}
-    <div class="line head" aria-hidden="true"><span></span>{#each WAY as step (step)}<span class:soft={lacks.includes(step)}>{lacks.includes(step) ? w.noStep[step] : w.stepShort[step]}</span>{/each}</div>
+    <div class="line head"><h3>{w.onWay}</h3>{#each WAY as step (step)}<span aria-hidden="true" class:soft={lacks.includes(step)}>{lacks.includes(step) ? w.noStep[step] : w.stepShort[step]}</span>{/each}</div>
     <ul role="list" aria-label={w.onWay}>
       {#each cards as c (c.number)}
         {@const at = addressOf({ ...of, number: c.number })}
@@ -80,7 +80,7 @@
   {:else}<Empty title={w.noneOnWay}>{w.noneOnWayWhy}</Empty>{/if}
   {#if failed && !checks}<Trouble title={w.checksFailed} why={failed} onagain={() => reads(path)} />{/if}
   <Checks {checks} onchange={() => reads(path)} />
-  <section aria-label={words.steps.title}><Steps {repo} bind:all={keyed} /></section>
+  <section aria-label={words.steps.title}><Steps {repo} project={of.project === 'default' ? '' : of.project} bind:all={keyed} /></section>
 </div>
 
 <style>
@@ -89,6 +89,7 @@
   section { margin-top: var(--s5); }
   .line { --step: 5.5rem; display: grid; grid-template-columns: minmax(0, 1fr) calc(8 * var(--step)); align-items: center; gap: 0 var(--s4); min-height: 52px; padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); }
   .head { grid-template-columns: minmax(0, 1fr) repeat(8, var(--step)); align-items: end; gap: 0; min-height: 36px; font-size: var(--small); font-weight: var(--w-strong); line-height: 1.2; text-align: center; }
+  h3 { margin: 0; font-size: var(--text); font-weight: var(--w-head); text-align: start; }
   .soft { color: var(--soft); font-weight: var(--w-text); }
   a { color: inherit; text-decoration: none; }
   .name { display: flex; align-items: center; gap: var(--s3); min-width: 0; min-height: var(--size-tap); overflow-wrap: anywhere; }
@@ -105,8 +106,9 @@
   .legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin-top: var(--s2); color: var(--soft); font-size: var(--small); }
   .legend span { display: flex; align-items: center; gap: var(--s1); }
   @container way (max-width: 979px) {
-    .head { display: none; }
     .line { grid-template-columns: minmax(0, 1fr); padding: var(--s2) 0 var(--s3); }
+    .head { padding-block: 0 var(--s1); }
+    .head span { display: none; }
     ol a { align-content: start; gap: 2px; padding: 4px 0; }
     ol li + li::before { top: 17px; }
     .step { position: static; width: auto; height: auto; clip-path: none; color: var(--soft); font-size: 0.75rem; line-height: 1.2; text-align: center; overflow-wrap: anywhere; hyphens: auto; }

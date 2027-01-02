@@ -3,10 +3,14 @@ package delivery
 import (
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 )
 
 // What programs really write, and the line that a person would point at.
 func TestFirstError(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	for name, c := range map[string]struct{ said, want string }{
 		"go, a test": {`--- FAIL: TestGreeting (0.00s)
     main_test.go:7: greeting is "Good bye, Ada", want "Hello, Ada"
@@ -44,7 +48,7 @@ FAILED tests/test_main.py::test_greets_by_name - AssertionError: assert 'Good by
 		"nothing that looks like one":  {"one\ntwo\nthe last words\n", "the last words"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			first, around := firstError(c.said)
+			first, around := firstError(allKits, c.said)
 			if first != c.want {
 				t.Errorf("%q", first)
 			}
@@ -53,21 +57,22 @@ FAILED tests/test_main.py::test_greets_by_name - AssertionError: assert 'Good by
 			}
 		})
 	}
-	if d := red(stepCheck, ""); d.first == "" || len(d.last) != 0 {
+	if d := red(allKits, stepCheck, "", ""); d.first == "" || len(d.last) != 0 {
 		t.Errorf("of nothing: %+v", d)
 	}
 	// It goes to an agent and to a page: no signs that move the cursor, and no line without an end.
-	first, around := firstError("Error: \x1b]0;title\x07" + strings.Repeat("x", 5000) + "\x00\u202e\n")
+	first, around := firstError(allKits, "Error: \x1b]0;title\x07"+strings.Repeat("x", 5000)+"\x00\u202e\n")
 	if len(first) > 400 || strings.ContainsAny(first+strings.Join(around, ""), "\x1b\x07\x00\u202e") {
 		t.Errorf("%d signs: %q", len(first), first)
 	}
 }
 
 func TestAMessageIsShort(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	said := strings.Repeat("a line before\n", 100) + "x.go:1:1: undefined: y\n" + strings.Repeat("a line after\n", 100)
-	first, last := firstError(said)
+	first, last := firstError(allKits, said)
 	job := Round{ID: "r1", Branch: "feat/x", Commit: strings.Repeat("a", 40), Tickets: []int{7}, State: Red, Step: "check", First: first, Last: last, Reds: 2}
-	for _, text := range []string{toAgent(job, 0), toLead(job)} {
+	for _, text := range []string{toAgent(allKits, job, 0), toLead(allKits, job)} {
 		if n := strings.Count(text, "\n") + 1; n > 20 {
 			t.Errorf("%d lines:\n%s", n, text)
 		}

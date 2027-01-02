@@ -163,15 +163,14 @@ func runBox(ctx context.Context, self []string, spec Spec, out io.Writer) (endin
 }
 
 // boxEnv is the environment of a round. It is made from nothing: no token of the daemon or of an
-// agent is in it. more goes last, so it wins.
+// agent is in it. more goes last, so it wins. What the programs of a language need for their own folders comes with it, see kits.Set.Keeps.
 func boxEnv(home, tmp, cache string, more ...string) []string {
 	return append([]string{
 		"PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin",
 		"HOME=" + home, "TMPDIR=" + tmp, "USER=round", "LOGNAME=round", "SHELL=/bin/sh",
 		"LANG=C.UTF-8", "TZ=UTC", "CI=true", "TERM=dumb", "NO_COLOR=1",
 		// What was fetched once is kept for the next round of the same project.
-		"XDG_CACHE_HOME=" + cache, "npm_config_cache=" + cache + "/npm", "GOMODCACHE=" + cache + "/go-mod", "GOFLAGS=-modcacherw",
-		"npm_config_update_notifier=false", "UV_PYTHON_DOWNLOADS=never", "GOTELEMETRY=off",
+		"XDG_CACHE_HOME=" + cache,
 		// The box may not read what a computer has set for all its people, and git ends where it is refused.
 		"GIT_CONFIG_NOSYSTEM=1",
 	}, more...)

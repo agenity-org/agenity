@@ -1,6 +1,6 @@
 <!--
-  Belongs: one thing in the middle, above it what it names itself, below it what speaks of it. Each line has its word and
-  its sentence. A tap on another one puts that one into the middle, a tap on the middle opens it.
+  Belongs: one thing in the middle, above it what it names itself, below it what speaks of it. Each line has its word; its
+  sentence is in the title and in the list below. A tap on another one puts that one into the middle, a tap on the middle opens it.
 
     team, id
     ongo      (id) another one is in the middle
@@ -41,7 +41,6 @@
   const { up, down } = $derived(has ? boxes(has) : { up: [], down: [] });
   const every = $derived((has?.up.length || 0) + (has?.down.length || 0));
   const total = $derived(every + (has?.more || 0));
-  const hidden = $derived(total > Math.min(up.length, SHOWN) + Math.min(down.length, SHOWN));
   function go(to) { trail = [...trail, { id: has.thing.id, title: called(has.thing) }].slice(-20); went = to; ongo(to); }
   function back() { const last = trail.at(-1); trail = trail.slice(0, -1); went = thing(last.id); ongo(last.id); }
   function more() { all = !all; if (all && has.more) read(MANY); }
@@ -68,8 +67,8 @@
 
 {#snippet box(b, word)}
   <li data-box>
-    <svelte:element this={b.there ? 'button' : 'div'} class="box" class:gap={!b.there} onclick={b.there ? () => go(thing(b.id)) : undefined} role={b.there ? 'button' : undefined}>
-      <small>{word}</small><b>{called(b)}</b>{#if b.quote}<q>{b.quote}</q>{/if}{#if !b.there}<small>{t.notHere}</small>{/if}
+    <svelte:element this={b.there ? 'button' : 'div'} class="box" class:gap={!b.there} onclick={b.there ? () => go(thing(b.id)) : undefined} role={b.there ? 'button' : undefined} title={b.quote ? t.line(word, b.quote) : called(b)}>
+      <small>{[word, !b.there && t.notHere].filter(Boolean).join(' · ')}</small><b>{called(b)}</b>
     </svelte:element>
   </li>
 {/snippet}
@@ -81,7 +80,7 @@
   <div class="map" class:stacked bind:this={map} data-testid="library-map">
     <svg aria-hidden="true" viewBox="0 0 {size[0]} {size[1]}" width={size[0]} height={size[1]}>{#each paths as d}<path {d} />{/each}</svg>
     {#if up.length}<ul>{#each up.slice(0, SHOWN) as b (b.id)}{@render box(b, t.says[b.relation])}{/each}</ul>{/if}
-    <svelte:element this={opens(has.thing) ? 'button' : 'div'} class="box middle" data-middle data-on="sun" onclick={opens(has.thing) ? () => onopen(has.thing.id) : undefined} role={opens(has.thing) ? 'button' : undefined}>
+    <svelte:element this={opens(has.thing) ? 'button' : 'div'} class="box middle" title={called(has.thing)} data-middle data-on="sun" onclick={opens(has.thing) ? () => onopen(has.thing.id) : undefined} role={opens(has.thing) ? 'button' : undefined}>
       <small>{t.kind(has.thing.kind)}</small><b>{called(has.thing)}</b>
     </svelte:element>
     {#if down.length}<ul>{#each down.slice(0, SHOWN) as b (b.id)}{@render box(b, t.isSaid[b.relation])}{/each}</ul>{/if}
@@ -89,14 +88,14 @@
   {#if !every}<p class="alone">{t.alone}</p>{/if}
   <div class="then">
     {#if trail.length}<Button sign="back" onclick={back}>{t.back(trail.at(-1).title)}</Button>{/if}
-    {#if hidden}<Button onclick={more} aria-expanded={all}>{all ? t.fewer : t.all(total)}</Button>{/if}
+    {#if every}<Button onclick={more} aria-expanded={all}>{all ? t.fewer : t.all(total)}</Button>{/if}
     {#if every}<Button onclick={() => (far = !far)} aria-expanded={far}>{far ? t.furtherClose : t.furtherOpen}</Button>{/if}
   </div>
   {#if far && every}<Further {team} id={has.thing.id} {onopen} />{/if}
   {#if all}
     <Rows label={t.together}>
       {#each [...has.up.map((l) => [t.says[l.kind], l.to, l]), ...has.down.map((l) => [t.isSaid[l.kind], l.from, l])] as [word, other, l], i (i)}
-        <Row title={called(other)} more={t.line(word, l.quote)} onclick={other.there ? () => go(thing(other.id)) : undefined}>
+        <Row title={called(other)} more={[t.line(word, l.quote), !other.there && t.notHere].filter(Boolean).join(' · ')} onclick={other.there ? () => go(thing(other.id)) : undefined}>
           {#snippet tail()}{#if l.place}<Button sign="text" label={t.sentence} onclick={() => onopen(l.place)} />{/if}{/snippet}
         </Row>
       {/each}
@@ -113,24 +112,24 @@
 {/if}
 
 <style>
-  .map { position: relative; display: grid; justify-items: center; gap: 44px; }
+  .map { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 44px; }
   svg { position: absolute; inset: 0; pointer-events: none; }
   path { fill: none; stroke: var(--ink); stroke-width: 2.5; }
   ul { position: relative; list-style: none; display: flex; justify-content: center; align-items: flex-end; gap: var(--s3); max-width: 100%; }
   .middle + ul { align-items: flex-start; }
-  li { flex: 0 1 230px; min-width: 0; }
-  .box { position: relative; display: block; width: 100%; min-height: var(--size-tap); padding: var(--s2) var(--s3); border: var(--size-stroke) solid var(--ink); background: var(--ground); color: var(--ink); text-align: start; overflow-wrap: anywhere; }
+  li { flex: 0 1 auto; width: 260px; min-width: 0; }
+  .box { position: relative; display: block; width: 100%; min-height: var(--size-tap); padding: 2px var(--s3); border: var(--size-stroke) solid var(--ink); background: var(--ground); color: var(--ink); text-align: start; overflow-wrap: anywhere; }
   button.box { cursor: pointer; }
   @media (hover: hover) { button.box:hover b { text-decoration: underline; text-underline-offset: 3px; } }
-  .box small { display: block; font-size: var(--tiny); color: var(--soft); }
-  .box b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; line-height: 1.25; }
-  .box q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; margin-top: var(--s1); font-size: var(--small); line-height: 1.35; color: var(--soft); }
+  .box small, .box b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .box small { font-size: var(--tiny); color: var(--soft); }
+  .box b { line-height: 1.35; }
   .gap { border-style: dashed; border-color: var(--edge); }
-  .middle { width: auto; max-width: min(100%, 340px); }
+  .middle { width: auto; max-width: min(100%, 560px); }
   .middle b { font-size: var(--name); }
   .stacked { justify-items: stretch; gap: var(--s4); padding-inline-start: 26px; }
   .stacked ul { flex-direction: column; align-items: stretch; }
-  .stacked li { flex: 0 0 auto; }
+  .stacked li { flex: 0 0 auto; width: auto; }
   .stacked .middle { max-width: 100%; }
   .then { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
   .then:empty { display: none; }

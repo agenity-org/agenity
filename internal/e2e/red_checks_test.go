@@ -25,7 +25,7 @@ func TestTheNextTicketGoesByTheLimitOfAPerson(t *testing.T) {
 	}
 	p := newPair(t, map[string]string{
 		"tasks/setup": "true\n", "tasks/check": "test ! -e broken\n",
-		delivery.CommandsFile: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
+		"mise.toml": "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
 	})
 	allowed := func() int {
 		var is struct {

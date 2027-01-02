@@ -28,7 +28,7 @@ gives:
         at: .gitlab-ci.yml
         reads: '^\.gitlab-ci\.yml$'
         text: |
-          # Written by Agenity, for GitLab. The work itself stands in mise.toml.
+          # Written by Agenity, for GitLab. The work itself stands in {runner_file}.
           # Where it runs says the variable AGENITY_RUNNER of the project: the tag of a runner. Without it
           # nothing runs here: Agenity runs the same commands by itself after each push.
           workflow:
@@ -42,15 +42,15 @@ gives:
             image: buildpack-deps:trixie-scm
             interruptible: true
             timeout: 15 minutes
-            variables: { GIT_DEPTH: '0', MISE_TRUSTED_CONFIG_PATHS: $CI_PROJECT_DIR }
+            variables: { GIT_DEPTH: '0', {runner_trusts}: $CI_PROJECT_DIR }
             before_script:
               - |
-                {fetch_mise /tmp}
-                export PATH="/tmp/mise/bin:$PATH"
+                {fetch_runner /tmp}
+                export PATH="/tmp/{runner_bin}:$PATH"
             script:
-              - mise run setup
-              - mise run check
-              - mise run walk || test $? -eq {none} # that is: the project has no walk yet, and says so
+              - {run setup}
+              - {run check}
+              - {run walk} || test $? -eq {none} # that is: the project has no walk yet, and says so
       sign_in: {consent: /oauth/authorize, token: /oauth/token, scopes: api write_repository}
 asks:
   - id: gitlab-pat

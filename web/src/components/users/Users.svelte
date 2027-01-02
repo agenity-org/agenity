@@ -127,7 +127,7 @@
     {:else if one.hidden}<span class="soft">{t.elsewhere(one.hidden)}</span>
     {:else if !unknown(one)}<span class="none">{t.noRole}</span>{/if}
   {/snippet}
-  <Row title={one.me ? t.you(one.name) : one.name} more={says(one)} href={to('users', 'users', one.id)} current={one.id === id} {lead} {tail} />
+  <Row title={one.me ? t.you(one.name) : one.name} more={says(one)} clip href={to('users', 'users', one.id)} current={one.id === id} {lead} {tail} />
 {/snippet}
 
 <Page title={t.title} tabs={Object.entries(t.tabs).map(([id, label]) => ({ id, label, href: to('users', id) }))} {tab} {actions} data-testid="users" style="--size-beside: min(34rem, 42vw)">

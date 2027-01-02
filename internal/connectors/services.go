@@ -354,6 +354,8 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		return "", untried("Its program is fetched when a step needs it, and its sum is looked at then.")
 	case g.Form == FormProgram:
 		return "", untried("Its program signs in itself, when you connect an account.")
+	case g.Form == FormCommands:
+		return "", untried("Nothing is called: its commands run when a project in " + g.Kit.Part + " is checked.")
 	case g.ByPerson():
 		return "", untried("Everybody signs in there for themselves.")
 	case g.Voice != nil && g.Voice.Runs != nil:
@@ -507,6 +509,8 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		return "It kept a secret, gave it back and took it away.", triesKeys(g.Name, in)
 	case Meaning, MeaningModel, Relations:
 		return s.tryStore(ctx, it, g)
+	case Browser:
+		return s.tryBrowser(ctx, it, g)
 	case Safety:
 		tool, err := s.searcherOf(it, g)
 		if err != nil {
@@ -516,6 +520,11 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 			return "It looks for " + safety.LooksFor[g.Safety.LooksFor] + ".", away.Works(ctx)
 		}
 		return "It is part of Agenity. Its program is fetched when a change needs it.", nil
+	case Kit:
+		if g.Form == FormImage {
+			return "It is part of Agenity, and ready.", nil
+		}
+		return "It reads the reports of a check.", s.readsWell(ctx, it, g)
 	case Events:
 		return "It took a call that was signed.", events{at}.Hear(ctx, Event{ID: "try", Kind: "connector_tried", At: time.Now(), Says: "Agenity tries whether this address hears it."})
 	}

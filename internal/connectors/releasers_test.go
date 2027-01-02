@@ -222,6 +222,9 @@ func TestTheProgramForStepsOnThePage(t *testing.T) {
 	n := 0
 	for _, its := range regexp.MustCompile("(?s)```yml\n(.*?)```").FindAllSubmatch(b, -1) {
 		c, err := Parse(its[1])
+		if strings.Contains(string(its[1]), "kind: kit") {
+			continue // see TestTheLanguageOnThePage
+		}
 		if n++; err != nil || len(c.Gives) != 1 || c.Gives[0].Release == nil || len(c.Gives[0].Release.Steps) != 1 {
 			t.Errorf("%v %+v", err, c)
 		}

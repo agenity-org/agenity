@@ -26,11 +26,11 @@ func TestThePageAboutConnectors(t *testing.T) {
 			continue
 		}
 		c, err := Parse([]byte(text))
-		if read++; err != nil || c.Name != "Dale" || len(c.Gives) != 1 || len(c.Faults) != 1 && !c.Gives[0].Voice.near() {
+		if read++; err != nil || c.Name != "Dale" || len(c.Gives) != 1 || len(c.Faults) != 1 && !c.Gives[0].Voice.near() && c.Gives[0].Kind != Browser {
 			t.Errorf("the file on the page: %v, %+v", err, c)
 		}
 	}
-	if read != 3 {
+	if read != 4 {
 		t.Errorf("%d files were read", read)
 	}
 	names := []string{accountVariable, "AGENITY_KIND", "AGENITY_SERVICE", "AGENITY_ADDRESS", "AGENITY_FIELD_", "AGENITY_REPOSITORY", "AGENITY_CONNECTORS_DIR"}

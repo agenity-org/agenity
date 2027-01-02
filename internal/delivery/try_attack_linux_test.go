@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/connectors/kubernetes/pods/podstest"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 )
 
 // More agents work at once than there are boxes, and each asks for as much as it may. No more run at a time than the settings say, each one
 // has its end, and when the agents are gone nothing is left of any.
 func TestFiftyTriesAtOnce(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, hand, engine := newTries(t)
 	b.run()
 	if err := b.rounds.Set(Settings{Limits: Limits{Tries: 6}}); err != nil {
@@ -66,6 +69,7 @@ func TestFiftyTriesAtOnce(t *testing.T) {
 
 // What fills its box is ended with a word of its own, and the next one begins in a clean one.
 func TestATryThatFillsItsDisk(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, _, _ := newTries(t)
 	b.run()
 	b.rounds.mu.Lock()
@@ -92,6 +96,7 @@ func TestATryThatFillsItsDisk(t *testing.T) {
 
 // What one agent has left in its box no other agent meets, not even the next one that asks while the first box waits.
 func TestNobodyGetsTheBoxOfAnother(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, _, _ := newTries(t)
 	b.run()
 	b.exits(b.tries("mkdir -p node_modules; echo of-ben >node_modules/x").ID, 0)
@@ -115,6 +120,7 @@ func TestNobodyGetsTheBoxOfAnother(t *testing.T) {
 
 // A command that was stopped left something half done. The next one finds the files as they are, and what git ignores.
 func TestWhatAStoppedTryLeftIsGone(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, _, _ := newTries(t)
 	b.run()
 	one := b.tries("mkdir -p node_modules; echo made >node_modules/x; echo half >half.txt; echo half >main.go; echo so-far; sleep 1000")
@@ -136,6 +142,7 @@ func TestWhatAStoppedTryLeftIsGone(t *testing.T) {
 
 // An agent has its box in a cluster too, and what the cluster does to it is never an exit code of the command.
 func TestATryInACluster(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, hand, _ := newTries(t)
 	cluster := b.inCluster()
 	b.run()
@@ -175,6 +182,7 @@ func TestATryInACluster(t *testing.T) {
 
 // The boxes of a cluster somewhere else serve for tries, and when the line to it breaks nobody knows what came out.
 func TestATryInABuildingThatCalls(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, _, _ := newTries(t)
 	at := b.inBuilding()
 	b.run()

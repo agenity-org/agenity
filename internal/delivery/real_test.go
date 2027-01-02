@@ -11,12 +11,18 @@ import (
 // These tests fetch mise and the tools of the three stacks from the network, some 300 MB. They run
 // only with AGENITY_TEST_MISE=1; the rest of the package has a stand-in for mise.
 
-func realMise(t *testing.T) *Mise {
+// realTools is the folder with what runs the commands, and the program there.
+func realTools(t *testing.T) (folder, program string) {
 	t.Helper()
 	if os.Getenv("CHEPHERD_TEST_MISE") == "" && os.Getenv("AGENITY_TEST_MISE") == "" {
 		t.Skip("AGENITY_TEST_MISE=1 fetches mise and the tools from the network")
 	}
-	return &Mise{Dir: filepath.Join(os.TempDir(), "agenity-test-mise")}
+	folder = filepath.Join(os.TempDir(), "agenity-test-tools")
+	program, err := toRun.Program(t.Context(), filepath.Join(folder, toRun.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return folder, program
 }
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -32,18 +38,15 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 
 // faults are a planted one for each stack: the program does something else than its test wants.
 var faults = map[string]struct{ file, was, is, says string }{
-	Web:    {"src/greeting.ts", "Hello, ", "Good bye, ", "src/greeting.test.ts"},
-	Go:     {"main.go", "Hello, ", "Good bye, ", "main_test.go:"},
-	Python: {"main.py", "Hello, ", "Good bye, ", "tests/test_main.py::"},
+	"web":    {"src/greeting.ts", "Hello, ", "Good bye, ", "src/greeting.test.ts"},
+	"go":     {"main.go", "Hello, ", "Good bye, ", "main_test.go:"},
+	"python": {"main.py", "Hello, ", "Good bye, ", "tests/test_main.py::"},
 }
 
 // The commands are the project's own: a clean clone runs them with mise alone. No Agenity is there.
 func TestTheCommandsRunWithoutAgenity(t *testing.T) {
-	mise, err := realMise(t).Program(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stack := range Stacks {
+	_, mise := realTools(t)
+	for _, stack := range Stacks(allKits) {
 		t.Run(stack, func(t *testing.T) {
 			src, clone, home := folder(t, map[string]string{"README.md": "# app\n"}), filepath.Join(t.TempDir(), "clone"), t.TempDir()
 			if _, err := WriteLine(src, Wanted{Stack: stack}); err != nil {
@@ -72,7 +75,7 @@ func TestTheCommandsRunWithoutAgenity(t *testing.T) {
 					t.Errorf("%s does not say that there is none: %s", none, out)
 				}
 			}
-			if stack != Python {
+			if stack != "python" {
 				run(0, "run", "build")
 				if out, err := os.ReadDir(filepath.Join(clone, "out")); err != nil || len(out) == 0 {
 					t.Errorf("build made nothing: %v", err)

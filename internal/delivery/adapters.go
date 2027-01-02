@@ -257,8 +257,8 @@ func (b *adapterBox) does(ctx context.Context, c connectors.Call) (d connectors.
 	defer end()
 	e, err := b.c.doesBy(near, nil, boxKeys, Spec{
 		Run: []string{"/bin/bash", "--noprofile", "--norc", "{keep}/" + programFile}, Dir: "{box}/home",
-		Env: boxEnv("{box}/home", "{box}/tmp", "{box}/cache", "HTTPS_PROXY=http://{proxy}", "https_proxy=http://{proxy}",
-			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "WORK={box}/tree"),
+		Env: boxEnv("{box}/home", "{box}/tmp", "{box}/cache", append(b.c.kits.Keeps("{box}/cache"), "HTTPS_PROXY=http://{proxy}", "https_proxy=http://{proxy}",
+			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "WORK={box}/tree")...),
 		Set: set, Keep: map[string][]byte{programFile: []byte(runsAdapter), "request": c.Body}, KeepAs: map[string]string{"AGENITY_REQUEST": "request"},
 		Write: []string{"{box}/home", "{box}/tmp", "{box}/cache"}, Read: []string{"{box}/tree", "{box}/" + safety.Folder, "{self}"},
 		Folder: "{box}", Most: int64(where.DiskMiB) << 20, Left: int64(diskLeft) << 20, Memory: int64(where.MemoryMiB) << 20,

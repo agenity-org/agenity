@@ -1,6 +1,6 @@
 # 0058: A browser for the checks
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Amended by [0104](0104-the-browser-for-tests-is-a-connector.md): whose browser it is, is a choice, and Playwright is a connector
 - Patterns: fetch once, by the lock file, and share read-only; the supervisor does the dangerous call itself (broker); least privilege; bulkhead (each step its own display)
 - Builds on: [0030](0030-each-push-is-checked-in-a-round.md) (the round and its walls), [0039](0039-each-round-has-a-box-of-its-own.md) (a round in a container)
 
@@ -79,5 +79,5 @@ An answer to `socket`, `bind`, `listen` or `connect` goes through a second proce
 
 ## Not built yet
 
-- Puppeteer and Cypress. They fit in here: another name in the lock file, another list of addresses, another variable. Puppeteer does not switch the sandbox of Chromium off by itself.
+- Puppeteer and Cypress. Each is a connector of its own since [0104](0104-the-browser-for-tests-is-a-connector.md): another name in the lock file, another list of addresses, another variable. Puppeteer does not switch the sandbox of Chromium off by itself.
 - Firefox and WebKit.

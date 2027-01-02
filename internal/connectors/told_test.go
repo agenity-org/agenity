@@ -202,7 +202,20 @@ gives:
   - {kind: way, id: lake-way, name: Lake way, address: "stun:stun.lake.example:3478"}
   - {kind: keys, id: lake-keys, name: Lake keys, address: "https://keys.lake.example"}
   - {kind: meaning-model, id: lake-means, name: Lake meaning, form: openai-embeddings, address: "https://models.lake.example/v1", model: lake-small, account: account}
+  - {kind: kit, id: lake-tongue, name: Lake tongue, form: json, address: "https://reads.lake.example", account: account, part: tongue, says: Tongue, projects: [tongue.toml], packages: [tongue.toml], endings: [.tng],
+     tests: ["*_test.tng"], decides: [tongue.toml], tools: [{name: tongue, version: "2.1", named: [.tongue-version]}], locks: [tongue.sum], hosts: [packs.tongue.example], keeps: {TONGUE_HOME: packs},
+     commands: {setup: {run: [tongue fetch]}, check: {run: [tongue lint, tongue test], needs: setup}}, reports: [{file: tongue.out, form: own, tool: tongue}]}
   - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.over]}
+  - kind: browser
+    id: lake-browser
+    name: Lake browser
+    has: Lynx
+    version: [{files: [lake.lock], words: 'lynx@(\d+)'}]
+    from: ["https://files.lake.example/lynx/", "https://files.lake.example/older/", "{server}/lynx/"]
+    sets: {LYNX_AT: "{folder}", LYNX_FETCHES: "no"}
+    lacks: {browser: no lynx, libraries: no library, display: no display}
+    others: {Marten: no marten}
+    libraries: lynx libraries
   - {kind: release, id: lake-lift, name: Lake lift, program: {name: lift, version: 1.0.0, from: "https://get.lake.example/", packed: lift, files: {linux/amd64: {name: lift.tar.gz, sha256: ` + aSum + `}}},
      steps: [{title: Lift a version, key: An account., step: {name: lift, does: It lifts., program: {text: "set -euo pipefail; lake-lift"}}}]}
 `
@@ -329,7 +342,9 @@ func TestEachChangeIsNews(t *testing.T) {
 	if it, err = s.Read(lake(less), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake forge works with the account Lake account.", "Lake door works with the account Lake account.", "Lake keys works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.", "It is there for release: Lake lift.",
+	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake forge works with the account Lake account.", "Lake door works with the account Lake account.", "Lake keys works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.",
+		"It is there for the browser of tests: Lake browser.", "It gets the version of the browser that a project needs, and nothing else of the project.", "The tests of projects drive this browser of it, beside their code: Lynx.", "Agenity fetches the browser from files.lake.example, the address that you type under Server.", "The tests get these variables with it: LYNX_AT=(its folder), LYNX_FETCHES=no.", "Where the browser does not start, people read that they can type this on the computer of Agenity: lynx libraries",
+		"It is there for release: Lake lift.",
 		"A step that needs lift gets this program from get.lake.example, and it runs there with the keys of that step. You accept each such step by itself.", "It proposes a step: Lift a version.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
 		t.Errorf("less: %q %q", news, gone)
 	}

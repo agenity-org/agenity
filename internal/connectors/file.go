@@ -61,6 +61,8 @@ const (
 	MeaningModel = "meaning-model"
 	Safety       = "safety"
 	Release      = "release" // programs for the steps that need a key
+	Kit          = "kit"     // how a project is built and tested in its language
+	Browser      = "browser" // for the tests of a project
 )
 
 // Kinds are all of them, in the order of the page, with the open forms of each that Agenity speaks. Those of code are the
@@ -88,6 +90,8 @@ var Kinds = []struct {
 	{Relations, []string{FormJSON, FormImage}},
 	{Safety, []string{FormJSON, FormImage}},
 	{Release, []string{FormProgram}},
+	{Kit, []string{FormCommands, FormJSON, FormImage}},
+	{Browser, []string{FormJSON, FormImage}},
 }
 
 // Forms are those of a kind, the usual one first.
@@ -118,7 +122,9 @@ const (
 	FormJSON    = "json"           // calls with JSON over HTTP, as docs/PLUGINS.md says for the kind
 	FormPods    = "kubernetes"     // the interface of a program that starts containers in a cluster, see places.Starter
 	FormImage   = "image"          // a tool that is part of the image of Agenity
-	FormSTUN    = "stun"           // a server that tells a computer how the internet sees it
+	// FormCommands says all of a language in the file, so nothing is called: its commands run in the checks.
+	FormCommands = "commands"
+	FormSTUN     = "stun" // a server that tells a computer how the internet sees it
 
 	FormEmbeddings = "openai-embeddings" // POST …/embeddings, as most gateways have it
 )
@@ -211,6 +217,8 @@ type Gift struct {
 	Relations *RelationsGift
 	Safety    *SafetyGift
 	Release   *ReleaseGift
+	Kit       *KitGift
+	Browser   *BrowserGift
 }
 
 // what says of which kind a service is, and who speaks its form.
@@ -466,6 +474,10 @@ func (g *Gift) UnmarshalYAML(node *yaml.Node) error {
 		g.head, g.Safety, err = read[SafetyGift](node)
 	case Release:
 		g.head, g.Release, err = read[ReleaseGift](node)
+	case Kit:
+		g.head, g.Kit, err = read[KitGift](node)
+	case Browser:
+		g.head, g.Browser, err = read[BrowserGift](node)
 	default:
 		err = fmt.Errorf("gives: the kind is %q, want one of %s", g.Kind, strings.Join(kinds(), ", "))
 	}
@@ -697,6 +709,13 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 			return err
 		}
 	}
+	if g.Kit != nil {
+		if g.Form != FormJSON && g.Address != "" {
+			return fmt.Errorf("address: with form: %s nobody is called", g.Form)
+		} else if err := g.Kit.check(g.Form); err != nil {
+			return err
+		}
+	}
 	if g.Code != nil && c.Adapter != "" && (g.By == ByAdapter || g.By == "" && g.Form == "") {
 		if err := c.checkGit(g); err != nil {
 			return err
@@ -708,7 +727,7 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	if _, its := port.Of(c.ID); its && g.Kind == Documents {
 		forms = append(slices.Clone(forms), c.ID)
 	}
-	if g.By == "" && c.Adapter != "" && g.Address == "" && slices.Contains(byAdapter, g.Kind) && g.Voice.called() {
+	if g.By == "" && c.Adapter != "" && g.Address == "" && slices.Contains(byAdapter, g.Kind) && g.Voice.called() && g.Form != FormCommands {
 		g.By = ByAdapter
 	}
 	switch {
@@ -716,11 +735,13 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 		return fmt.Errorf("by: %q, want %s, or nothing", g.By, ByAdapter)
 	case g.By != "" && c.Adapter == "":
 		return errors.New("by: adapter, and this connector has none")
+	case g.By != "" && g.Form == FormCommands:
+		return fmt.Errorf("by: with form: %s nobody is called", FormCommands)
 	case g.By != "" && !slices.Contains(byAdapter, g.Kind):
 		return fmt.Errorf("an adapter cannot give %s: they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
 	case forms != nil && !slices.Contains(forms, g.Form):
 		return fmt.Errorf("the form is %q, want one of %s", g.Form, strings.Join(forms, ", "))
-	case g.Form == FormImage && !inImage[g.Job()](c.ID):
+	case g.Form == FormImage && !builtFor(g.Job(), c.ID):
 		return fmt.Errorf("the form is %s, and no tool %s is part of Agenity. A tool of your own has the form %s", FormImage, c.ID, forms[0])
 	case !isID.MatchString(g.ID):
 		return fmt.Errorf("id %q: small letters, digits and hyphens", g.ID)
@@ -787,6 +808,11 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 			return err
 		}
 	}
+	if g.Browser != nil {
+		if err := g.Browser.check(fields); err != nil {
+			return err
+		}
+	}
 	if g.Events != nil {
 		for _, kind := range g.Events.Of {
 			if told := ledger.Told(); !slices.Contains(told, kind) {
@@ -834,7 +860,7 @@ func needsAddress(g *Gift) bool {
 	case g.Release != nil:
 		return false
 	}
-	return g.Form != FormImage && !g.ByPerson()
+	return g.Form != FormImage && g.Form != FormCommands && !g.ByPerson()
 }
 
 func address(of string) error {

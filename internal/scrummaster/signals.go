@@ -56,7 +56,7 @@ type Signals struct {
 type CompressedEvent struct {
 	Ts      time.Time
 	Role    string // user | assist | user-tool-result
-	Kind    string // text | bash | edit | write | read | agent | playwright | monitor | tool-result | task-notification | other
+	Kind    string // text | bash | edit | write | read | agent | plugin | monitor | tool-result | task-notification | other
 	Summary string
 }
 
@@ -179,7 +179,7 @@ func ageMin(t time.Time, now time.Time) *float64 {
 
 func isToolKind(k string) bool {
 	switch k {
-	case "bash", "edit", "write", "read", "agent", "playwright", "monitor", "other":
+	case "bash", "edit", "write", "read", "agent", "plugin", "monitor", "other":
 		return true
 	}
 	return false
@@ -345,9 +345,10 @@ func compressToolUse(name string, inp map[string]any) (kind, summary string) {
 		delay, _ := inp["delaySeconds"].(float64)
 		return "monitor", fmt.Sprintf("SCHEDULE_WAKEUP %vs", delay)
 	}
-	if strings.HasPrefix(name, "mcp__plugin_playwright") {
-		parts := strings.Split(name, "__")
-		return "playwright", "PLAYWRIGHT " + parts[len(parts)-1]
+	if of, is := strings.CutPrefix(name, "mcp__plugin_"); is { // of a program that the agent has from somebody else
+		of, tool, _ := strings.Cut(of, "__")
+		of, _, _ = strings.Cut(of, "_")
+		return "plugin", strings.ToUpper(of) + " " + tool
 	}
 	j, _ := json.Marshal(inp)
 	return "other", name + " " + firstN(string(j), 140)

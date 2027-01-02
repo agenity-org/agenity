@@ -20,35 +20,16 @@ type Measured = typeof LIMITS;
 
 /** Pages that may be above a limit, up to this number, and why. "to repair" is a page that somebody still makes lean: then its line here goes. */
 const EXCEPT: Record<string, Partial<Measured> & { why: string }> = {
-  'agents/list': { high: 62, controls: 2, headless: 1, why: 'to repair: a name to open and a menu in each row' },
-  'agents/results': { high: 70, why: 'to repair: the row of parts/Row.svelte' },
   'agents/terminal': { high: 320, why: 'terminals, not rows' },
   'board/backlog': { headless: 1, why: 'the key of the bar with the points' },
-  'board/pipeline': { high: 150, headless: 4, why: 'to repair: the steps with a key have three lines each; the four places at the top are a chain, not lists' },
+  'board/pipeline': { headless: 1, why: 'stays: the four places at the top are a chain with its name, not a list' },
   'board/sprint': { high: 130, why: 'cards' },
-  'inbox/open': { high: 70, why: 'to repair: two lines and wide padding' },
-  'inbox/asked': { high: 70, why: 'to repair: as inbox/open' },
-  'inbox/done': { high: 70, why: 'to repair: as inbox/open' },
   'library/artifacts': { high: 310, why: 'cards with a picture' },
-  'library/files': { high: 70, why: 'to repair: the row of parts/Row.svelte' },
-  'library/memory': { high: 80, why: 'to repair: the row of parts/Row.svelte' },
-  'library/relations': { high: 130, why: 'to repair: four lines in a row' },
-  'library/sources': { high: 125, why: 'to repair: three lines in a row' },
-  'library/loose': { high: 80, controls: 2, why: 'to repair: two things to press in each row' },
-  'map': { high: 70, why: 'to repair: the row of parts/Row.svelte' },
   'me/appearance': { high: 112, why: 'the colours are pictures to choose from' },
   'me/tell': { controls: 3, why: 'a table: each cell is what one sets' },
-  'projects': { high: 70, why: 'to repair: the row of parts/Row.svelte' },
-  'records/audit': { high: 70, why: 'to repair: the row of parts/Row.svelte' },
-  'records/storage': { high: 70, why: 'to repair: the row of parts/Row.svelte' },
-  'rules/keys': { controls: 3, why: 'to repair: three things to choose in each row' },
-  'rules/roles': { high: 72, why: 'to repair: the row of parts/Row.svelte' },
   'rules/skills': { controls: 7, why: 'a table: each cell is what one sets' },
   'rules/who': { controls: 13, why: 'a table: each cell is what one sets' },
-  'users/groups': { high: 70, why: 'to repair: the row of parts/Row.svelte' },
-  'users/roles': { high: 82, controls: 3, why: 'a table: each cell is what one sets; to repair: three lines in a row' },
-  'users/users': { high: 80, why: 'to repair: the row of parts/Row.svelte with a face' },
-  'waits': { high: 230, why: 'to repair: an ask takes six lines' },
+  'users/roles': { controls: 3, why: 'stays: a table, and each cell is what one sets' },
 };
 
 /** What a page is about, where it shows nothing without it. */
@@ -110,6 +91,10 @@ function fills(api: StandIn) {
     keys: [{ id: 'k1', label: 'web-deploy' }], steps: [step(SHOP, 'put-live', 'Puts the site live.', { each: true }), step(SHOP, 'fill-test-shop', 'Fills the test shop.', { starts: 'lead' }), step(BLOG, 'send-letter', 'Sends the letter.', { never: true })],
     runs: [{ id: 'r1', repo: SHOP, step: 'put-live', values: { APP_VERSION: '1.4.1' }, agent: 'shop-lead', state: 'failed', words: 'It ended with 4.', asked: wall(70), began: wall(66), over: wall(65) }],
   });
+  const round = (id: string, branch: string, state: string, more: object = {}) => ({ id, repo: SHOP, branch, commit: id.repeat(40), agent: 'builder', tickets: [5], state, asked: ago(20), ...more });
+  api.progress.shop = { repo: SHOP, server: 'GitHub', tickets: [], agents: [], checks: { where: { place: 'box', kind: 'computer', words: '' }, rounds: [
+    round('5', 'feat/allergens', 'runs', { step: 'check' }), round('4', 'feat/menu', 'red', { step: 'check', first_error: 'menu.test.ts:14: expected 3, got 2', help: 'Look at the test.' }),
+    round('3', 'feat/orders', 'broke', { step: 'merge', words: 'The commit could not be fetched.', help: 'Look whether the Git server answers.' }), round('2', 'main', 'green') ] } };
   api.course.shop = courseOf('shop') as any;
   const said = (id: string, text: string, more: object = {}) => ({ id, kind: 'said', text, team: 'shop', project: SHOP, message: 'm1', by: 'shop-lead-1', from: 'shop-lead', chat: 'shop-lead', at: ago(90), noted: ago(90), ...more });
   Object.assign(api, { mine: [said('c1', 'No cents, please.'), said('c2', 'Write short sentences.')], kept: [said('c3', 'The new order page for small phones.', { kind: 'kept' })] });

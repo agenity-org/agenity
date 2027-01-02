@@ -31,6 +31,7 @@
   import { cameAt, known } from '../../lib/kept.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
+  import { size } from '../../lib/size.svelte.js';
   import { still } from '../../lib/still.js';
   import { lang, say, w } from '../../words/index.js';
 
@@ -114,7 +115,9 @@
   let map = $state();
   function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
   const counts = (s) => countsOf(s.count).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
-  const age = (s) => [s.read && t.read(when(s.read, now, lang)), s.said].filter(Boolean).join('. ') || t.notRead;
+  /** A source in one line: what is wrong with it stands first. */
+  const lineOf = (s) => [s.said, counts(s), s.read ? t.read(when(s.read, now, lang)) : !s.said && t.notRead].filter(Boolean).map((part) => part.replace(/\.$/, '')).join('. ') + '.';
+  let wide = $state(''); // the source that says all of it
 </script>
 
 {#snippet again()}<Button busy={trying} onclick={async () => { trying = true; try { await tries(); } finally { trying = false; } }}>{trying ? w.parts.trying : w.parts.tryAgain}</Button>{#if trouble}<p class="silent" role="alert">{trouble}</p>{/if}{/snippet}
@@ -201,7 +204,15 @@
     {#if part === 'sources' && something}
       <section data-testid="library-sources">
         <h2>{t.sources}</h2>
-        <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')}>{#if unreadOf(s.count).length}<p class="silent">{t.unread(unreadOf(s.count).map((k) => [k, s.count[k], say(s.count[k])]))}</p>{/if}</Row>{/each}</Rows>
+        <Rows label={t.sources}>
+          {#each has.sources as s (s.source)}
+            {@const no = unreadOf(s.count)}{@const left = no.reduce((n, kind) => n + s.count[kind], 0)}{@const shows = wide === s.source}{@const opens = left > 0 || !!s.said || size.tight}
+            {#snippet unread()}<small class="silent">{t.unread([['', left, say(left)]])}</small>{/snippet}
+            <Row title={t.from[s.source] || s.source} more={lineOf(s)} clip={!shows} onclick={opens ? () => (wide = shows ? '' : s.source) : undefined} aria-expanded={opens ? shows : undefined} tail={left ? unread : undefined}>
+              {#if shows && left}<p class="silent">{t.unread(no.map((kind) => [kind, s.count[kind], say(s.count[kind])]))}</p>{/if}
+            </Row>
+          {/each}
+        </Rows>
         {#if fails}{@render again()}{/if}
       </section>
       {#if has.scans?.waiting}<section><h2>{t.scans.title}</h2><Scans scans={has.scans} onfetch={() => takes('scans')} /></section>{/if}

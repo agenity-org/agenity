@@ -48,7 +48,7 @@ test.afterEach(async () => {
 
 const open = (page: Page, path = '/app/#/waits') => page.goto(api.url + path);
 const view = (page: Page) => page.getByTestId('waits');
-const rows = (page: Page) => view(page).getByTestId('ask');
+const rows = (page: Page) => view(page).getByTestId('ask'), more = (page: Page) => view(page).getByTestId('ask-more'); // the rows, and what the open one shows
 
 /** A picture of all of it, and before it: nothing stands out of the screen or is pale, and a finger hits everything. */
 async function looks(page: Page, name: string, root = '[data-testid="waits"]') {
@@ -76,15 +76,19 @@ test('from the first page to who waits for whom, and from there to both tickets'
   await expect(view(page).getByRole('listitem').filter({ has: page.getByTestId('ask') }).locator('b').filter({ hasText: 'waits for' })).toHaveText(['shop waits for bank', 'bank waits for shop', 'club waits for bank']);
   const first = rows(page).first();
   await expect(first).toContainText('Release the version with payments by a link');
-  await expect(first).toContainText('bank has heard it twice and not answered');
-  await expect(rows(page).nth(1)).toContainText('shop works on it, and wants to have done it by');
-  await expect(rows(page).nth(2)).toContainText('No answer yet: its lead rests until its subscription is fresh again');
-  await expect(rows(page).nth(2)).toContainText('No ticket stands still because of it');
-  await first.getByText('More about it').click();
-  await expect(first).toContainText('The shop cannot take money without it.');
-  await expect(first).toContainText('We build the order page.');
+  await expect(more(page), 'a row is two lines until somebody opens it').toHaveCount(0);
+  await rows(page).nth(1).click();
+  await expect(more(page)).toContainText('shop works on it, and wants to have done it by');
+  await expect(more(page).getByRole('link', { name: 'shop does it in “Payments by a link”' })).toHaveAttribute('href', /project=shop.*#\/ticket\/31$/);
+  await rows(page).nth(2).click();
+  await expect(more(page)).toContainText('No answer yet: its lead rests until its subscription is fresh again');
+  await expect(more(page)).toContainText('No ticket stands still because of it');
+  await first.click();
+  await expect(more(page)).toContainText('bank has heard it twice and not answered');
+  await expect(more(page)).toContainText('The shop cannot take money without it.');
+  await expect(more(page)).toContainText('We build the order page.');
 
-  await first.getByRole('link', { name: '“Pay by card” stands still' }).click();
+  await more(page).getByRole('link', { name: '“Pay by card” stands still' }).click();
   const sheet = page.getByTestId('ticket');
   await expect(page).toHaveURL(/project=shop.*#\/ticket\/12$/);
   await expect(sheet.getByTestId('ticket-waits')).toContainText('Waits for bank, 3 hours');
@@ -95,7 +99,6 @@ test('from the first page to who waits for whom, and from there to both tickets'
   await page.goBack();
   await expect(sheet).toHaveCount(0);
   await expect(rows(page)).toHaveCount(3);
-  await expect(rows(page).nth(1).getByRole('link', { name: 'shop does it in “Payments by a link”' })).toHaveAttribute('href', /project=shop.*#\/ticket\/31$/);
 });
 
 test('what is asked of a project is what others wrote, and it is only text', async ({ page }) => {
@@ -128,6 +131,7 @@ test('two projects that wait for each other stand at the top, with what each one
   await expect(circle).toContainText('shop waits for bank and bank waits for shop. Nobody can go on until one of them goes first.');
   await circle.getByRole('button', { name: /^shop: The list of all prices/ }).press('Enter');
   await expect(page.locator('#ask-2')).toBeFocused();
+  await expect(more(page)).toContainText('shop works on it');
   await looks(page, 'circle-1360');
 });
 
@@ -204,11 +208,11 @@ for (const [scheme, size] of [['light', PHONE], ['dark', PHONE], ['light', COMPU
 
 test('news draws it anew, and what is open stays open', async ({ page }) => {
   await open(page);
-  await rows(page).first().getByText('More about it').click();
+  await rows(page).first().click();
   api.asks = says(api.asks.open.slice(0, 2));
   api.courseNews();
   await expect(rows(page)).toHaveCount(2);
-  await expect(rows(page).first()).toContainText('The shop cannot take money without it.');
+  await expect(more(page)).toContainText('The shop cannot take money without it.');
 });
 
 test('the pictures of three asks and of the first page', async ({ page }) => {
@@ -216,9 +220,12 @@ test('the pictures of three asks and of the first page', async ({ page }) => {
     await page.setViewportSize(size);
     await open(page);
     await expect(rows(page)).toHaveCount(3);
-    await rows(page).first().getByText('More about it').click();
+    await rows(page).first().click();
     await view(page).getByText('What is settled').click();
     await looks(page, `3-${size.width}`);
+    await view(page).getByTestId('ask-over').click();
+    await expect(more(page), 'one is open at a time').toHaveCount(0);
+    await expect(view(page).getByTestId('ask-over')).toHaveAttribute('aria-expanded', 'true');
     await open(page, '/app/');
     await expect(page.getByTestId('home-waits')).toBeVisible();
     await looks(page, `home-${size.width}`, '[data-testid="home-page"]');

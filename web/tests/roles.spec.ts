@@ -174,7 +174,7 @@ test('who may not change a role reads it, and the keys alone open and close one'
   await expect(row(page, 'QA Engineer').getByRole('link')).toBeFocused();
 });
 
-for (const [width, height] of [[1360, 900], [390, 844]] as const) test(`a long name does not lie over what stands under it, ${width} wide`, async ({ page }) => {
+for (const [width, height] of [[1360, 900], [390, 844]] as const) test(`a long name stays one line and lies over nothing, ${width} wide`, async ({ page }) => {
   api.of.roles.own = [{ id: 'user-1', own: true, name: 'Somebody who tries each page as a user would do it', what: 'The pages', text: 'Try it.', model: 'size', skills: [] }];
   await open(page, '#/rules/roles', { width, height });
   const long = row(page, 'Somebody who tries');
@@ -185,9 +185,11 @@ for (const [width, height] of [[1360, 900], [390, 844]] as const) test(`a long n
     return { top: b.top, bottom: b.bottom, lines: new Set([...of.getClientRects()].map((r) => Math.round(r.top))).size };
   });
   if (width > 720) await long.getByRole('link').click(); // the sheet takes a part of the width
-  const name = await words('th a'), under = await words('th small');
-  expect(name.lines, 'it takes two lines').toBeGreaterThan(1);
-  expect(under.top).toBeGreaterThanOrEqual(name.bottom - 2);
+  const name = await words('th a'), under = await words('th small'), link = (await long.getByRole('link').boundingBox())!;
+  expect(name.lines).toBe(1);
+  await expect(long.getByRole('link'), 'its title says the whole').toHaveAttribute('title', 'Somebody who tries each page as a user would do it');
+  if (width > 720) expect(under.top).toBeGreaterThanOrEqual(name.bottom - 2); else expect((await long.locator('th small').boundingBox())!.x).toBeGreaterThanOrEqual(link.x + link.width);
+  expect((await long.boundingBox())!.height).toBeLessThanOrEqual(width > 720 ? 56 : 64);
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) for (const theme of ['light', 'dark']) test(`it fits and can be read, ${width} wide, ${theme}`, async ({ page }, info) => {

@@ -6,6 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/browsers/browserstest"
+	"github.com/agenity-org/agenity/internal/builtin"
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/roles"
 	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/agenity-org/agenity/internal/texts"
@@ -134,17 +140,42 @@ func TestEveryAgentReadsWhereItWorks(t *testing.T) {
 	}
 }
 
-// Whoever works on a project whose tests drive a browser knows how to get it, and nobody else reads of it.
+// Whoever works on a project whose tests drive a browser knows how to get it, or why nobody brings it, and nobody else reads of it.
 func TestAnAgentKnowsHowToGetABrowser(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	r, _ := bareRuntime(t)
+	connectorstest.Adds(t, connectors.Files{connectors.FileName: []byte(browserstest.Connector("http://127.0.0.1:1", "https://files.example.com/"))}, nil)
 	with, without := t.TempDir(), t.TempDir()
-	put(t, filepath.Join(with, "package-lock.json"), `{"packages":{"node_modules/playwright-core":{"version":"1.62.1"}}}`)
-	put(t, filepath.Join(without, "package-lock.json"), `{"packages":{}}`)
-	for dir, want := range map[string]bool{with: true, without: false, "": false} {
-		if text := r.environmentText(SpawnSpec{Name: "a", Cwd: dir}); strings.Contains(text, "agenity mise run walk") != want {
-			t.Errorf("%q: want it %v, the agent reads\n%s", dir, want, text)
+	put(t, filepath.Join(with, browserstest.LockFile), browserstest.Lock("1.62.1"))
+	put(t, filepath.Join(without, browserstest.LockFile), "plover 1\n")
+	reads := func(project, dir string, want ...string) {
+		t.Helper()
+		text := r.environmentText(SpawnSpec{Name: "a", Team: project, Cwd: dir})
+		if len(want) == 0 && strings.Contains(text, "browser") {
+			t.Errorf("%q: the agent reads of a browser\n%s", dir, text)
+		}
+		for _, one := range want {
+			if !strings.Contains(text, one) {
+				t.Errorf("%q: the agent does not read %q\n%s", dir, one, text)
+			}
 		}
 	}
+	lets := func(project, tool string) {
+		t.Helper()
+		ok(t, ruled(t, r).LetDo(t.Context(), "anna", project, connectors.Browser, tool))
+	}
+	lets("", browserstest.ID)
+	lets("garden", builtin.Nobody)
+	starts := kits.All().Starts
+	reads("shop", with, "Tests here drive a browser with Heron. Install none: `agenity "+starts.Calls("walk")+"`, or `agenity "+starts.Name+" ", " <any command>`, brings the Kestrel of the version")
+	reads("garden", with, "Tests here drive a browser with Heron, and Agenity brings none: it is switched off.")
+	for _, project := range []string{"shop", "garden"} {
+		reads(project, without)
+		reads(project, "")
+	}
+	// What would bring it runs the commands of the project too.
+	ok(t, ruled(t, r).LetDo(t.Context(), "anna", "shop", connectors.Kit+"/"+kits.Starts, builtin.Nobody))
+	reads("shop", with, "Tests here drive a browser with Heron, and Agenity brings none: nobody runs the commands of this project.")
 }
 
 // An address at the built-in Git server leads a person nowhere. So an agent whose repository lies

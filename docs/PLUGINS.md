@@ -57,7 +57,9 @@ faults:                          # your own sentences, at most 50, by status, by
 | `meaning`, `relations` | `json`; `image` as above | the same place |
 | `meaning-model` | `openai-embeddings`; `image` as above | `model`; the same place |
 | `safety` | `json`; `image` as above | `looks_for` (`library`, `secret`, `code`), see [the same place](#a-tool-of-your-own-for-a-job) |
+| `browser` | `json`; `image` as above | `has`, `version`, `from`, `sets`, `lacks`, `others`, `libraries`, see [the same place](#a-tool-of-your-own-for-a-job) |
 | `release` | `program` | `program`, `steps`, and no address: see [the same place](#a-tool-of-your-own-for-a-job) |
+| `kit` | `commands`; `json`, when your service reads the reports; `image` as above | `part`, and what belongs to the language: see [A language of your own](#a-language-of-your-own) |
 
 - **An address that only the person knows:** `address: "{server}"`, and a field with the id `server`.
 - **An account:** one key at most, and as many other fields as you need. With `with: browser` and an `address`, the person signs in there (RFC 8628) and copies nothing.
@@ -100,7 +102,7 @@ A connector with `events` gets a `POST` at its address for each thing that happe
 
 ## An adapter, when the service has a form of its own
 
-Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `code`, `agents`, `events`, `documents`, `map`, `pdf`, `scans`, `keys`, `meaning`, `meaning-model`, `relations` and `safety`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
+Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `code`, `agents`, `events`, `documents`, `map`, `pdf`, `scans`, `keys`, `meaning`, `meaning-model`, `relations`, `safety` and `browser`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
 
 - The call is in `REQUEST_METHOD`, `PATH_INFO`, `QUERY_STRING`, `CONTENT_TYPE` and `HTTP_...`; its body is on standard input. A library for CGI, such as that of Go, puts `SCRIPT_NAME` before the path: take it off.
 - The answer goes to standard output: `Status: 200`, `Content-Type: ...`, an empty line, the body. What you write to standard error is shown when it fails.
@@ -168,6 +170,93 @@ Some jobs one tool at a time does, and Agenity brings one along: a folder in [`c
 - **What you get:** the PDF files or the pages of the projects for which somebody has chosen you, and nothing before that. Before a file goes into the memory it is looked through for keys and passwords, and that is after you have read it.
 - **When you do not answer,** or say 401, 429 or 5xx, the file waits and comes again within minutes. With 400, 413, 415 or 422 you say that you cannot read this one, and it does not come again until it changes.
 - **How long:** a service has 5 minutes for a file or a page. An adapter has 60 seconds and 32 MB, as for every call.
+
+**The browser for tests** (`browser`). Tests that open a page drive a browser that belongs to the version of their own tool, and that version stands in a file of the project ([ADR 0104](adr/0104-the-browser-for-tests-is-a-connector.md)). You say how that file names it, and which files the browser is. Agenity fetches them once for all who ask, keeps them, and lays them beside the tests. One tool does it for all projects, and a project can go without it.
+
+```yaml
+version: agenity.org/v1
+kind: connector
+id: dale
+name: Dale
+about: Brings the browser for tests written with Dale.
+gives:
+  - kind: browser
+    address: "https://dale.example.com/browsers"   # or none, and an adapter
+    has: Chromium                                  # the browser that you bring
+    version:                                       # the files that name your version, in any folder, and how: one group
+      - {files: [dale.lock], words: 'dale-tests@(\d+\.\d+\.\d+)'}
+    from: ["https://get.example.com/browsers/"]    # below these your files lie. Nothing is fetched from anywhere else
+    sets: {DALE_BROWSERS: "{folder}"}              # the variables that the tests get. {folder} is where the browser lies
+    lacks: {browser: No browser at, libraries: Missing libraries, display: No display}   # what your tests say then
+    others: {Firefox: No firefox at}               # browsers that they can want and that you do not bring
+    libraries: dale-tests install-libraries        # what a person types when libraries of the system are missing
+```
+
+| Call | Answer |
+|---|---|
+| `POST /files` `{version, processor}` | `{files: [{folder, from: [...], sha256}]}` |
+
+- **What you get** is the version as the project names it, and `amd64` or `arm64`. It is for a Linux. No version means your newest one: "Try it" asks for that and fetches nothing.
+- **Each file** is a zip of at most 1 GB, and there are at most 20. `folder` is where your tests look for it. `from` has the same file at one or more addresses, and the next one is taken when one does not answer. `sha256` can be left out where each address begins with `https`.
+- **A mirror:** `from: ["{server}/"]` takes what the person types in a field `server`. Agenity fetches the files directly, so where its network is closed somebody has to open it for that host.
+- **`words`, `lacks` and `others`** are regular expressions as Go has them. What every browser on Linux says when a library or the display is missing, Agenity knows already.
+- **When you cannot,** answer with an error. The round says that nobody knows whether the change is good, and why, and nothing is merged. After a minute the next one who needs it asks again.
+- **How long it stays:** 30 days after the last use, and one day when the disk needs the room.
+
+## A language of your own
+
+Agenity knows how projects in TypeScript, Go, Python and Rust are built and tested. Each of them is a folder in [`connectors/`](../connectors), and yours takes its place beside them without a change of Agenity ([ADR 0103](adr/0103-how-a-project-is-built-and-tested-comes-from-connectors.md)). For most languages the file is enough:
+
+```yml
+version: agenity.org/v1
+kind: connector
+id: elixir
+name: Elixir
+about: "Knows projects in Elixir: how one is built and tested, and what its tests write."
+gives:
+  - kind: kit
+    form: commands
+    part: elixir                     # the language in one word, as somebody writes it behind `agenity commands`
+    projects: [mix.exs]              # files at the top of a repository: with one of them the project is in this language
+    endings: [.ex, .exs]             # of its sources
+    tests: ["*_test.exs"]            # files with tests. A name without a folder is meant in every folder
+    decides: [.credo.exs]            # files that decide what the check says: a change of one is shown to whoever judges it
+    locks: [mix.lock]                # name the libraries. What was fetched is kept until one of them changes
+    tools:
+      - {name: elixir, version: 1.19.4, named: [.elixir-version]}   # with which a new project begins. The project can say another one
+      - {name: erlang, version: "28.1"}
+    hosts: [repo.hex.pm, builds.hex.pm]      # from which a check may fetch, where this language is on
+    keeps: {MIX_HOME: mix, HEX_HOME: hex}    # where its programs keep what they have fetched: a variable, and a folder of that name
+    commands:
+      setup: {run: [mix deps.get], sources: [mix.lock], outputs: [deps]}
+      check: {needs: setup, run: [mix format --check-formatted, "mix test --formatter JUnitFormatter"]}
+      build: {needs: setup, run: [mix release]}
+    reports:
+      - {file: _build/test/lib/shop/test-junit-report.xml, form: junit, tool: exunit}
+```
+
+Only `part` and `projects` have to be there. Each other line lets Agenity do more: without `tests` it does not know that a change has some, and without `reports` nobody counts them.
+
+- **It works as soon as it is added,** in every project that has one of these files. Connectors, "Build and test", switches it off, for all projects or for the one in the filter. Where the language comes with Agenity too, the one of Agenity goes first until somebody chooses yours.
+- **The commands** are `setup`, `check:fast`, `check`, `walk` and `build`, as in every project ([what each does](adr/0030-each-push-is-checked-in-a-round.md)). `agenity commands elixir` writes them into the project, and there they can be changed. A project that has its own commands keeps them.
+- **Each line runs in the box of a check,** never next to Agenity and never with a key. An agent can write the same lines into the project itself, so your file gives nobody a right that they do not have. Only the hosts are more, and the page names them before the yes.
+- **A report** is a file that the check writes, in the folder of the project or of one of its packages. One that lies in the repository already is not read, because it says nothing of this check:
+
+| `form` | What Agenity reads in it |
+|---|---|
+| `junit`, `tap` | how many tests ran, how many were red or left out, and the first error. For `tap` without `file`, what the check says itself is read |
+| `sarif` | how much a linter has found, and the first finding |
+| `lcov`, `cobertura` | which lines the tests have run |
+| `own` | the first two, answered by you |
+
+- **With `form: own` at a report** your service or your adapter reads it, and the `form` of the connector is `json`. One call comes to the `address`:
+
+| Call | Answer |
+|---|---|
+| `POST /read` `{part, file, text}` | `{tests: {run, red, skipped}, found: {"credo": 2}, first: "lib/shop.ex:7: …"}`. Leave out what the report does not say. `first` is the first error in one line |
+
+  You get at most 16 MiB of a report, and you have a minute. When you do not answer, the check counts as it ended, and the numbers are missing. What an agent tries before it pushes is read without you. To try you, Agenity sends an empty `text`.
+- **What a file cannot say:** how one test alone is run, and how a program is broken to see whether a new test notices. New tests in your language are not tried in this way, and the check says so. Whoever wants that writes a folder with code, as [`connectors/language-go`](../connectors/language-go) is one. So does a program that runs the commands of all projects in place of [`connectors/mise`](../connectors/mise).
 
 ## A voice on the same computer
 

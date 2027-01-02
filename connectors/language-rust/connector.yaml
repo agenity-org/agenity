@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: language-rust
+name: Rust
+about: Reads what the tests and the linter of a project in Rust write. Such a project brings its own commands.
+page: https://www.rust-lang.org
+picture: sign.svg
+gives:
+  - kind: kit
+    part: rust
+    form: image

@@ -429,10 +429,10 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   await expect(one('ben0')).toHaveText(/ben0\s+Frontend Developer · GPT-6.3 Astra\s*Works now\s*#12 The order page\s*$/);
   await expect(one('ben1')).toHaveText(/ben1\s+Backend Developer, QA Engineer and 1 more · GPT-6.3 Astra\s*Works now\s*#13 Donau/);
   await expect(one('ben2')).toHaveText(/ben2\s+GPT-6.3 Astra\s*Works now\s*$/);
-  for (const name of ['ann', 'ben2', 'ben7']) expect((await one(name).boundingBox())!.height, name).toBeLessThan(76);
-  expect((await one('ben0').boundingBox())!.height, 'its role and its model under its name on a phone').toBeLessThan(phone ? 88 : 76);
-  // Who can go on stands there with its way on; nobody else has a button beside its menu.
-  await expect(one('full').getByRole('button', { name: 'Continue with …' })).toBeVisible();
+  for (const name of ['ann', 'ben0', 'ben1', 'ben2', 'ben7', 'full']) expect((await one(name).boundingBox())!.height, `${name} has two lines`).toBeLessThanOrEqual(56);
+  expect(await one('ben1').getByRole('link').getAttribute('title'), 'what is cut stands whole in its title').toContain(LONG);
+  // Who can go on stands there with its way on, and everybody else with their menu: one thing to press in a row.
+  await expect(one('full').getByRole('button')).toHaveText(['Continue with …']);
   await expect(one('ben0').getByRole('button')).toHaveText(['']);
   await one('ben0').getByRole('button', { name: 'More for ben0' }).click();
   await expect(menu.first()).toHaveText('Watch');
@@ -440,10 +440,9 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
   await page.keyboard.press('Escape');
   expect(await paleTexts(page, '#content')).toEqual([]);
   await page.screenshot({ path: info.outputPath(`team-${phone ? 'phone' : 'computer'}.png`) });
-  const ticket = one('ben1').getByRole('link', { name: /^#13/ }), row = (await one('ben1').boundingBox())!, size = (await ticket.boundingBox())!;
-  expect(size.height, 'a finger hits it').toBeGreaterThanOrEqual(43.5);
-  expect(size.x + size.width, 'a long title stays in its row').toBeLessThanOrEqual(row.x + row.width);
-  await ticket.click();
+  // Its ticket is in its menu.
+  await one('ben1').getByRole('button', { name: 'More for ben1' }).click();
+  await page.getByRole('menuitem', { name: /^#13 Donau.* …$/ }).click();
   await expect(page).toHaveURL(/\?project=shop#\/ticket\/13$/);
   await page.goBack();
   // The next ticket shows by itself, and one finds an agent by what it is for and by its ticket.
@@ -456,7 +455,7 @@ for (const phone of [true, false]) test(`an agent is one row, its terminal one t
     await expect(one(name)).toBeVisible();
   }
   const at = (await one('ben1').boundingBox())!;
-  await page.mouse.click(at.x + at.width / 2, at.y + 14); // anywhere in the row but on the ticket
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height - 14); // anywhere in the row but on its menu
   await expect(page).toHaveURL(/#\/agents\/terminal\/ben1$/);
 });
 

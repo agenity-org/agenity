@@ -63,8 +63,12 @@ func TestThePagesConnectors(t *testing.T) {
 	for _, one := range want["jobs"].([]any) {
 		job := one.(map[string]any)
 		away(job)
-		parts, _ := job["parts"].([]any) // a program for steps is no part any more without its folder
-		parts = slices.DeleteFunc(parts, func(one any) bool { return away(one.(map[string]any)) && job["id"] == connectors.Release })
+		// A program for steps and a language are no part any more without their folder: a language brings its name along.
+		parts, _ := job["parts"].([]any)
+		parts = slices.DeleteFunc(parts, func(one any) bool {
+			part := one.(map[string]any)
+			return away(part) && (job["id"] == connectors.Release || part["name"] != nil)
+		})
 		if job["parts"] = parts; len(parts) == 0 {
 			delete(job, "parts")
 		}

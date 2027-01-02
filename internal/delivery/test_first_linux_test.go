@@ -7,6 +7,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 )
 
 // writers stands in for the agents that can write a test.
@@ -150,6 +153,7 @@ func TestTheTestOfACopyBelongsToItsWriter(t *testing.T) {
 }
 
 func TestTheTestComesBeforeTheCode(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go")
 	b := testers(redBench(t))
 	b.agents.tickets = []int{12, 13}
 	b.push("main", "a check that runs the tests (#1)", map[string]string{"tasks/check": goCheck})

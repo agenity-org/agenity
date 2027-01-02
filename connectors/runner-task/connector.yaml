@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: runner-task
+name: Task
+about: Sees in the file of Task what a check runs.
+page: https://taskfile.dev
+picture: sign.svg
+gives:
+  - kind: kit
+    part: task
+    form: image

@@ -27,14 +27,6 @@ import (
 // of Agenity: it opens connections to the hosts of a list, by their names, and to nothing else. See
 // docs/adr/0039-each-round-has-a-box-of-its-own.md, point 4.
 
-// usualHosts are those from which mise, npm, Go and uv fetch what the lock files of a project name.
-// docs/adr/0030 says for what each of them is needed.
-var usualHosts = []string{
-	"github.com", "release-assets.githubusercontent.com", // mise, Python, uv and most other tools
-	"nodejs.org", "dl.google.com", // Node and Go
-	"registry.npmjs.org", "proxy.golang.org", "sum.golang.org", "pypi.org", "files.pythonhosted.org", // packages
-}
-
 var hostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
 // asHost is what a person typed as the name of a host, perhaps with a port, in the one form in
@@ -65,6 +57,7 @@ func parsePort(text string) (n int, bad bool) {
 
 // gate is the way out of one box.
 type gate struct {
+	usual  []string                              // the hosts of the languages of the project
 	own    []string                              // the hosts that the person has added
 	abroad []string                              // those of them that are never in the network here
 	who    string                                // the connector whose adapter is in it, for the way out
@@ -111,7 +104,7 @@ func (g *gate) allows(hostport string) (own, ok bool) {
 		if slices.Contains(g.own, host) {
 			return !slices.Contains(g.abroad, host), true
 		}
-		return false, !g.only && slices.Contains(usualHosts, host)
+		return false, !g.only && slices.Contains(g.usual, host)
 	}
 	host = net.JoinHostPort(host, port)
 	return !slices.Contains(g.abroad, host), slices.Contains(g.own, host)

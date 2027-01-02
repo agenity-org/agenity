@@ -1,6 +1,7 @@
 <!--
-  Waits: which project waits for which other one, since when and for what, and which ticket stands still because of it, the longest first
-  (docs/adr/0054). For all projects, or for one of them. What it says and in which order says the daemon (GET /api/v1/asks).
+  Waits: which project waits for which other one, since when and for what, the longest first (docs/adr/0054). For all projects, or for one of them. An ask is
+  one row, and opens all that is known of it: the whole text, how it stands, and which ticket stands still because of it. What it says and in which order
+  says the daemon (GET /api/v1/asks).
 -->
 <script>
   import { tick } from 'svelte';
@@ -14,7 +15,7 @@
   import Waiting from '../parts/Waiting.svelte';
   import { askAsks, asksAt, asksOf, followAsks } from '../lib/asks.svelte.js';
   import { here, stays, to } from '../lib/here.svelte.js';
-  import { whenWas } from '../lib/home.svelte.js';
+  import { inOneLine, whenWas } from '../lib/home.svelte.js';
   import { isPast } from '../lib/moment.svelte.js';
   import { projectName } from '../lib/project.svelte.js';
   import { long } from '../words/state.js';
@@ -42,9 +43,12 @@
   const time = (at) => whenWas(at, now, true);
   const link = (number, title, project) => ticketLink({ number, title }, project);
 
+  let opened = $state(''); // the one row that shows all of it
+  const opens = (id) => () => (opened = opened === id ? '' : id);
+
   /** To an ask of this page, also when it is not one of the first. */
   async function leads(id) {
-    only = ''; every = true;
+    only = ''; every = true; opened = id;
     await tick();
     const row = document.getElementById(id);
     row?.scrollIntoView({ block: 'center' });
@@ -64,22 +68,16 @@
 </script>
 
 {#snippet ask(a)}
-  <div class="ask" id={a.id} tabindex="-1" role="group" aria-label={t.waits(projectName(a.from), projectName(a.to))} data-testid="ask">
-    <p class="what">{a.what}</p>
-    <p class="soft">{t.stands(a, projectName(a.to), time)}</p>
+  <div class="ask" data-testid="ask-more">
+    <p>{t.stands(a, projectName(a.to), time)}</p>
+    {#if a.why}<p><b>{t.why}</b> {a.why}</p>{/if}
+    {#if a.meanwhile}<p><b>{t.meanwhile}</b> {a.meanwhile}</p>{/if}
+    {#if a.need}<p>{new Date(a.need) < now ? t.needOver(time(a.need)) : t.need(time(a.need))}</p>{/if}
+    {#if a.with}<p>{t.same(projectName(a.to))}</p>{/if}
     <p class="to">
       {#if a.ticket}<a {...link(a.ticket, a.title, a.from)}>{t.still(a.title, a.ticket)}</a>{:else}<span class="soft">{t.goesOn}</span>{/if}
       {#if a.work}<a {...link(a.work, a.work_title, a.to)}>{t.work(a.work_title, a.work, projectName(a.to))}</a>{/if}
     </p>
-    {#if a.why || a.meanwhile || a.need || a.with}
-      <details>
-        <summary>{t.more}</summary>
-        {#if a.why}<p><b>{t.why}</b> {a.why}</p>{/if}
-        {#if a.meanwhile}<p><b>{t.meanwhile}</b> {a.meanwhile}</p>{/if}
-        {#if a.need}<p>{new Date(a.need) < now ? t.needOver(time(a.need)) : t.need(time(a.need))}</p>{/if}
-        {#if a.with}<p>{t.same(projectName(a.to))}</p>{/if}
-      </details>
-    {/if}
   </div>
 {/snippet}
 
@@ -121,7 +119,9 @@
             <div class="top"><h2>{title} <span class="n">{rows.length}</span></h2>{#if only}<Button onclick={() => (only = '')}>{t.all}</Button>{/if}</div>
             <Rows>
               {#each first(rows) as a (a.id)}
-                <Row title={t.waits(projectName(a.from), projectName(a.to))} more={t.since(lasted(a.at))}>{@render ask(a)}</Row>
+                {@const shows = opened === a.id}
+                {#snippet since()}<span class="soft">{t.since(lasted(a.at))}</span>{/snippet}
+                <Row title={t.waits(projectName(a.from), projectName(a.to))} more={shows ? a.what : inOneLine(a.what)} clip={!shows} tail={since} onclick={opens(a.id)} aria-expanded={shows} id={a.id} data-testid="ask">{#if shows}{@render ask(a)}{/if}</Row>
               {/each}
             </Rows>
             {#if first(rows).length < rows.length}<Button onclick={() => showsAll(rows)}>{t.more40(rows.length - SOME)}</Button>{/if}
@@ -134,12 +134,15 @@
           <summary>{t.over} <span class="n">{all.over.length}</span></summary>
           <Rows label={t.over}>
             {#each all.over as a (a.id)}
-              <Row title={`${projectName(a.from)}: ${t.how(a, projectName(a.to))}`} more={time(a.ended)}>
-                <div class="ask" data-testid="ask-over">
-                  <p class="what">{a.what}</p>
-                  {#if a.said}<p class="soft what">{a.said}</p>{/if}
-                  {#if a.ticket}<p class="to"><a {...link(a.ticket, a.title, a.from)}>{a.title ? `“${a.title}”` : w.board.ticket(a.ticket)}</a></p>{/if}
-                </div>
+              {@const shows = opened === a.id}
+              {#snippet when()}<span class="soft">{time(a.ended)}</span>{/snippet}
+              <Row title={`${projectName(a.from)}: ${t.how(a, projectName(a.to))}`} more={shows ? a.what : [a.what, a.said].filter(Boolean).map((text) => inOneLine(text)).join(' · ')} clip={!shows} tail={when} onclick={opens(a.id)} aria-expanded={shows} data-testid="ask-over">
+                {#if shows && (a.said || a.ticket)}
+                  <div class="ask">
+                    {#if a.said}<p class="said">{a.said}</p>{/if}
+                    {#if a.ticket}<p class="to"><a {...link(a.ticket, a.title, a.from)}>{a.title ? `“${a.title}”` : w.board.ticket(a.ticket)}</a></p>{/if}
+                  </div>
+                {/if}
               </Row>
             {/each}
           </Rows>
@@ -150,7 +153,7 @@
         <section aria-labelledby="waits-offers">
           <h2 id="waits-offers">{t.offers}</h2>
           <p class="soft">{t.offersWhy}</p>
-          <Rows>{#each all.offers as o (o.project)}<Row title={projectName(o.project)} more={o.text} />{/each}</Rows>
+          <Rows>{#each all.offers as o (o.project)}{@const shows = opened === `offer-${o.project}`}<Row title={projectName(o.project)} more={shows ? o.text : inOneLine(o.text)} clip={!shows} onclick={opens(`offer-${o.project}`)} aria-expanded={shows} />{/each}</Rows>
         </section>
       {/if}
     {/if}
@@ -166,20 +169,17 @@
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s3); }
   p { margin: 0; }
   .soft { color: var(--soft); }
+  span.soft { font-size: var(--small); }
   .says { font-size: 1.0625rem; }
   .circle { margin-top: var(--s4); }
   .circle ul { list-style: none; margin: var(--s2) 0 0; padding: 0; }
   .circle ul :global(button) { text-align: start; }
-  .ask { display: grid; gap: 4px; overflow-wrap: anywhere; scroll-margin: 5rem; }
-  .ask:focus { outline: none; }
-  .ask:focus-visible { outline: var(--size-ring) solid var(--ink); outline-offset: 4px; }
-  .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; white-space: pre-line; }
+  .ask { display: grid; gap: 4px; overflow-wrap: anywhere; }
+  .said { white-space: pre-line; }
   .to { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); }
   .to a { display: inline-flex; align-items: center; min-height: var(--size-tap); color: var(--ink); text-underline-offset: 3px; }
   summary { min-height: var(--size-tap); display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
   summary::before { content: ''; flex: 0 0 auto; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
   details[open] > summary::before { transform: rotate(45deg); }
-  .ask summary { color: var(--soft); }
-  .ask details p { margin-bottom: 6px; }
   .long > summary { font-size: var(--title); font-weight: var(--w-head); }
 </style>

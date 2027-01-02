@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -113,7 +114,7 @@ type compared struct {
 }
 
 // compares says what the change of a round does to its judge. words are for what could not be compared.
-func (r *Rounds) compares(ctx context.Context, tree string, job *Round, good string) (found compared, words string, err error) {
+func (r *Rounds) compares(ctx context.Context, k kits.Set, tree string, job *Round, good string) (found compared, words string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTakes)
 	defer cancel()
 	base := job.Onto
@@ -141,12 +142,12 @@ func (r *Rounds) compares(ctx context.Context, tree string, job *Round, good str
 	}
 	var ids []string
 	for _, name := range slices.Sorted(maps.Keys(both(was, is))) {
-		if was[name] == is[name] || stackOf(name) == "" && ruleOf(name) == nil {
+		if was[name] == is[name] || k.Language(name) == "" && ruleOf(k, name) == nil {
 			continue
 		}
 		f := changed{name: name, had: was[name].id != "", has: is[name].id != "", link: is[name].mode == aLink, wasID: was[name].id, isID: is[name].id}
 		found.files = append(found.files, f)
-		if isTest(name) || ruleOf(name) != nil {
+		if k.IsTest(name) || ruleOf(k, name) != nil {
 			ids = append(ids, f.wasID, f.isID)
 		}
 	}
@@ -158,7 +159,7 @@ func (r *Rounds) compares(ctx context.Context, tree string, job *Round, good str
 	var look []changed
 	for i := range found.files {
 		f := &found.files[i]
-		if !isTest(f.name) && ruleOf(f.name) == nil {
+		if !k.IsTest(f.name) && ruleOf(k, f.name) == nil {
 			continue
 		}
 		var had, has bool
@@ -167,13 +168,13 @@ func (r *Rounds) compares(ctx context.Context, tree string, job *Round, good str
 		f.large = f.had && !had || f.has && !has
 		look = append(look, *f)
 	}
-	found.changes, found.tests, found.was, found.is = weaker(look), newTests(look), was, is
+	found.changes, found.tests, found.was, found.is = weaker(k, look), newTests(k, look), was, is
 
 	// What decides is asked of the project as it is on the main branch: without a check it has no judge.
-	its := work{folders: map[string]bool{".": true}}
+	its := kits.Work{Folders: map[string]bool{".": true}}
 	for name := range was {
-		for at := path.Dir(name); !its.folders[at]; at = path.Dir(at) {
-			its.folders[at] = true
+		for at := path.Dir(name); !its.Folders[at]; at = path.Dir(at) {
+			its.Folders[at] = true
 		}
 	}
 	read := func(name string) (all []string) {
@@ -190,14 +191,14 @@ func (r *Rounds) compares(ctx context.Context, tree string, job *Round, good str
 		}
 		return all
 	}
-	if was[CommandsFile].id != "" {
-		text, fault := r.texts(ctx, tree, []string{was[CommandsFile].id})
+	if commands := was[k.CommandsFile()].id; commands != "" {
+		text, fault := r.texts(ctx, tree, []string{commands})
 		err = errors.Join(err, fault)
-		its.begins = begin(string(text[was[CommandsFile].id]))
+		its.Begins = k.Starts.Begins(string(text[commands]))
 	}
-	if slices.Contains(its.begins, stepCheck) {
-		its.says = comesTo(its.begins, slices.Sorted(maps.Keys(both(was, is))), read)
-		found.changes = append(found.changes, judged(look, its)...)
+	if slices.Contains(its.Begins, stepCheck) {
+		its.Says = comesTo(k, its.Begins, slices.Sorted(maps.Keys(both(was, is))), read)
+		found.changes = append(found.changes, judged(k, look, its)...)
 	}
 	return found, "", err
 }

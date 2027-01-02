@@ -40,9 +40,9 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	r, err := delivery.New(delivery.Options{
 		Limits: rt.LimitAt, MayAsk: rt.MayAskAt, Texts: rt.TextAt,
 		Site: site, NoSite: noBox, Clusters: func() []delivery.Cluster { return clustersForBoxes(clusters) },
-		Dir: dir, Self: []string{self}, Mise: &delivery.Mise{Dir: filepath.Join(dir, "mise")},
+		Dir: dir, Self: []string{self}, Kits: rt.KitsAt, Launchers: dir,
 		Server: board.Rounds{StateDir: stateDir}, Agents: roundAgents{rt, tell}, Hands: roundHands{rt}, Git: roundGit{rt}, Log: roundLog{rt}, Desk: brakeDesk{rt, tell}, Testers: roundTesters{rt}, Safety: searchIn(rt, filepath.Join(stateDir, "safety")),
-		Browsers: &browsers.Kept{Dir: filepath.Join(stateDir, "browsers")},
+		Browsers: &browsers.Kept{Dir: filepath.Join(stateDir, "browsers")}, BrowsersBy: rt.BrowsersAt,
 		Ports: func() []int {
 			return portsHere(append([]string{tools, rt.BuiltInGit(), boxListen()}, more...)...)
 		},
@@ -137,6 +137,9 @@ func portsHere(addresses ...string) (ports []int) {
 	return ports
 }
 
+// noFile is asked for where nothing runs the commands of a project: Git knows none of that name.
+const noFile = ".git/none"
+
 // roundAgents are the agents of this Agenity for the rounds.
 type roundAgents struct {
 	rt   *runtime.Runtime
@@ -146,7 +149,7 @@ type roundAgents struct {
 func (a roundAgents) Repos() []string { return a.rt.ReposInWork() }
 
 func (a roundAgents) Pushed(ctx context.Context, repo, branch, commit string) (delivery.Pusher, bool, error) {
-	name, line, err := a.rt.WhoPushed(ctx, repo, branch, commit, delivery.CommandsFile)
+	name, line, err := a.rt.WhoPushed(ctx, repo, branch, commit, cmp.Or(a.rt.KitsAt(repo).CommandsFile(), noFile))
 	return delivery.Pusher{Agent: name, ID: a.rt.By(name).ID, Line: line}, name != "", err
 }
 

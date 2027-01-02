@@ -2,19 +2,21 @@ package delivery
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/quality"
 	"github.com/agenity-org/agenity/internal/safety"
@@ -28,6 +30,7 @@ const countTakes = time.Minute
 
 // notes are what a round has learned of the quality of its commit.
 type notes struct {
+	kits    kits.Set
 	counted chan struct{} // it is closed when source, added and err are there
 	source  quality.Source
 	added   quality.Added
@@ -40,16 +43,22 @@ type notes struct {
 	check, walk     string // what they have written
 	checked, passed bool   // the check has run to its end, and said yes
 	coverage        quality.Coverage
+
+	writes []result // what the check can write about itself
+	went   []kits.Went
 }
 
-var (
-	linterFile = regexp.MustCompile(`(^|/)(\.eslintrc(\.\w+)?|eslint\.config\.\w+|\.oxlintrc\.json|biome\.jsonc?|\.?ruff\.toml|\.flake8|\.golangci\.\w+|clippy\.toml)$`)
-	mostPlaces = 20 // folders with a package in which somebody looks for reports
-)
+// result is a report of the check, and where it lies. name is "" for what the check says itself.
+type result struct {
+	name string
+	kits.Result
+}
+
+const mostPlaces = 20 // folders with a package in which somebody looks for reports
 
 // counts begins to count the files of a commit.
-func (r *Rounds) counts(ctx context.Context, repo safety.Repo, base, tree string) *notes {
-	n := &notes{counted: make(chan struct{}), ours: map[string]bool{}}
+func (r *Rounds) counts(ctx context.Context, k kits.Set, repo safety.Repo, base, tree string) *notes {
+	n := &notes{kits: k, counted: make(chan struct{}), ours: map[string]bool{}}
 	files, err := repo.List(ctx, tree)
 	if err != nil {
 		n.err = err
@@ -59,9 +68,9 @@ func (r *Rounds) counts(ctx context.Context, repo safety.Repo, base, tree string
 	var places []string
 	for _, f := range files {
 		n.ours[f.Path] = true
-		n.tests = n.tests || safety.IsOurs(f.Path) && (isTest(f.Path) || otherTests.MatchString(f.Path))
-		n.linter = n.linter || linterFile.MatchString(f.Path)
-		if dir := path.Dir(f.Path); slices.Contains(quality.Manifests, path.Base(f.Path)) && safety.IsOurs(f.Path) && !slices.Contains(places, dir) {
+		n.tests = n.tests || safety.IsOurs(f.Path) && k.HasTests(f.Path)
+		n.linter = n.linter || k.IsLinter(f.Path)
+		if dir := path.Dir(f.Path); k.IsPackage(path.Base(f.Path)) && safety.IsOurs(f.Path) && !slices.Contains(places, dir) {
 			places = append(places, dir)
 		}
 	}
@@ -70,9 +79,23 @@ func (r *Rounds) counts(ctx context.Context, repo safety.Repo, base, tree string
 		places = slices.Insert(places, 0, ".")
 	}
 	for _, dir := range places[:min(len(places), mostPlaces)] {
-		for _, name := range quality.Reports {
-			if !n.ours[path.Join(dir, name)] { // one in the commit says nothing of this round
-				n.reports = append(n.reports, [2]string{dir, name})
+		for _, one := range k.Reports() {
+			if !n.ours[path.Join(dir, one.Name)] { // one in the commit says nothing of this round
+				n.reports = append(n.reports, [2]string{dir, one.Name})
+			}
+		}
+		for _, its := range k.Kits {
+			if len(its.Results) == 0 || !its.In(dir, func(name string) bool { return n.ours[name] }) {
+				continue
+			}
+			for _, one := range its.Results {
+				name := path.Join(dir, one.Name)
+				if one.Name == "" {
+					name = ""
+				}
+				if !n.ours[name] && !slices.ContainsFunc(n.writes, func(had result) bool { return had.name == name }) {
+					n.writes = append(n.writes, result{name, one})
+				}
 			}
 		}
 	}
@@ -85,13 +108,10 @@ func (r *Rounds) counts(ctx context.Context, repo safety.Repo, base, tree string
 				return
 			}
 		}
-		n.source, n.err = quality.Count(ctx, repo, base, tree, n.added)
+		n.source, n.err = quality.Count(ctx, k, repo, base, tree, n.added)
 	}()
 	return n
 }
-
-// otherTests are files with tests that isTest does not know, because no round runs their tests one by one. A folder of that name can have others.
-var otherTests = regexp.MustCompile(`_test\.(rs|js|ts)$|\.cy\.[cm]?[jt]sx?$`)
 
 // hears keeps what a step has written.
 func (n *notes) hears(step, said string, e ending, err error) {
@@ -102,6 +122,56 @@ func (n *notes) hears(step, said string, e ending, err error) {
 	case step == stepWalk:
 		n.walk = said
 	}
+}
+
+// results reads what the check has written about itself, also when it says no: then the first error stands there.
+func (n *notes) results(ctx context.Context, b box) {
+	if n == nil || !n.checked || len(n.writes) == 0 {
+		return
+	}
+	ctx, end := context.WithTimeout(ctx, 40*time.Second)
+	defer end()
+	var names []string
+	for _, one := range n.writes {
+		if one.name != "" {
+			names = append(names, one.name)
+		}
+	}
+	texts := map[string][]byte{}
+	if len(names) > 0 {
+		var err error
+		if texts, err = b.reads(ctx, names); err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: what the check has written could not be read: %v\n", err)
+		}
+	}
+	for _, one := range n.writes {
+		text := texts[one.name]
+		if one.name == "" {
+			text = []byte(n.check)
+		}
+		if len(text) == 0 {
+			continue
+		}
+		went, err := one.Read(ctx, text)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: the report %s of the check: %v\n", cmp.Or(one.name, "in its words"), err)
+			continue
+		}
+		n.went = append(n.went, went)
+	}
+}
+
+// first is the first error that stands in a report of a step.
+func (n *notes) first(step string) string {
+	if n == nil || step != stepCheck {
+		return ""
+	}
+	for _, one := range n.went {
+		if one.First != "" {
+			return cutAt(strings.TrimSpace(visible(one.First)), mostOfAnError)
+		}
+	}
+	return ""
 }
 
 const mostCoverage = 16 << 20 // bytes of one report
@@ -125,7 +195,7 @@ func (n *notes) covers(ctx context.Context, b box) {
 	for _, one := range n.reports { // two reports of one package are the same run
 		if text := texts[path.Join(one[0], one[1])]; len(text) > 0 && !seen[one[0]] {
 			had := len(n.coverage.Lines)
-			n.coverage.Add(one[1], strings.TrimPrefix(one[0], "."), text, func(name string) bool { return n.ours[name] })
+			n.coverage.Add(n.kits, one[1], strings.TrimPrefix(one[0], "."), text, func(name string) bool { return n.ours[name] })
 			seen[one[0]] = len(n.coverage.Lines) > had
 		}
 	}
@@ -176,14 +246,30 @@ func (n *notes) says(commit, onto string, main bool) (all []ledger.Measure) {
 	if !n.checked {
 		return all
 	}
-	if t, known := quality.TestsIn(n.check + "\n" + n.walk); known {
+	t, known := quality.TestsIn(n.kits, n.check+"\n"+n.walk)
+	for _, one := range n.went {
+		if one.Tests != nil {
+			t.Plus(*one.Tests)
+			known = true
+		}
+	}
+	if known {
 		add(ledger.Tests, t.Run, 0, map[string]int{ledger.RedTests: t.Red, ledger.Skipped: t.Skipped}, by(t.Tools), "")
 	} else if n.tests {
 		gap(ledger.Tests, ledger.WhyNoReport)
 	} else {
 		gap(ledger.Tests, ledger.WhyNoTests)
 	}
-	if l, known := quality.LintIn(n.check, n.passed); known {
+	l, known := quality.LintIn(n.kits, n.check, n.passed)
+	for _, one := range n.went {
+		for _, tool := range slices.Sorted(maps.Keys(one.Found)) {
+			known = true
+			if l.Findings += one.Found[tool]; !slices.Contains(l.Tools, tool) {
+				l.Tools = append(l.Tools, tool)
+			}
+		}
+	}
+	if known {
 		add(ledger.Lint, l.Findings, 0, nil, by(l.Tools), "")
 		if n.err == nil {
 			all[len(all)-1].Of = float64(s.Lines)
@@ -257,8 +343,8 @@ func (r *Rounds) concludes(job *Round, did did) {
 
 // ofMain are the measurements of a commit of the main branch: its files counted, and what a check has said of the same files. The project is
 // as it was when the look began: a round that has ended since makes another look due.
-func (r *Rounds) ofMain(ctx context.Context, repo safety.Repo, p project, commit, files string) []ledger.Measure {
-	n := r.counts(ctx, repo, "", commit)
+func (r *Rounds) ofMain(ctx context.Context, repo safety.Repo, p project, k kits.Set, commit, files string) []ledger.Measure {
+	n := r.counts(ctx, k, repo, "", commit)
 	all := n.says(commit, "", true)
 	var had []ledger.Measure
 	for _, one := range p.Tried {

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/kits"
 )
 
 // Server is the Git server of a repository, as far as this package needs it.
@@ -32,8 +34,8 @@ const LineTitle = "Each change is tried out by itself before it counts"
 const linePoints = 2
 
 // firstTicket makes the first ticket of a repository that was made just now. It is 0 where there
-// are tickets already.
-func firstTicket(ctx context.Context, at Server, repo string) (int, error) {
+// are tickets already. tests is who brings the browser for its tests, nothing for nobody.
+func firstTicket(ctx context.Context, k kits.Set, at Server, repo string, tests browsers.By) (int, error) {
 	server, err := at.Name(repo)
 	if err != nil {
 		return 0, err
@@ -41,32 +43,61 @@ func firstTicket(ctx context.Context, at Server, repo string) (int, error) {
 	if fresh, err := at.Untouched(ctx, repo); err != nil || !fresh {
 		return 0, err
 	}
-	return at.Ticket(ctx, repo, LineTitle, lineText(server), "", linePoints)
+	return at.Ticket(ctx, repo, LineTitle, lineText(k, server, tests), "", linePoints)
 }
 
 // ArrivedText is the text of that ticket in a project that ran before it came to Agenity (docs/adr/0056): it has commands of its
 // own, and its code stays as it is. server is its Git server, as Name says it.
-func ArrivedText(server string) string {
+func ArrivedText(k kits.Set, server string) string {
+	k = orAll(k)
 	command, file := lineCommand(server)
+	kinds := Stacks(k)
+	if len(kinds) > 0 {
+		command += " " + kinds[0]
+	}
 	return fmt.Sprintf(`**Why this comes first:** nobody has asked for it, and all that comes next rests on it. This project ran before it came to Agenity. From here on Agenity tries out each change by itself, and says no when something that worked is broken by it.
 
 **Proven when:** a change that breaks something on purpose gets a red “Agenity: check”, and the next one that is right gets a green one.
 
-**What:** %[1]s with the seven commands setup, check:fast, check, walk, build, deploy and undo, around the commands that this project has already (just, make, npm, a script).
+**What:** %[1]s with the seven commands setup, check:fast, check, walk, build, deploy and undo, around the commands that this project has already (%[6]s, a script).
 
 **What stays as it is:** no line of the product code changes for this, and neither does its pipeline. A test that is red already is written down in this ticket and left out of check by its name, so that check is green for what works today.
 
 **Where:** %[1]s and %[2]s, which run them; %[3]s, for the pipeline of the Git server, when it has none of its own.
 
-**How:** in the folder of the repository, followed by the kind that fits best (web, go or python):
+**How:** in the folder of the repository, followed by the kind that fits best (%[7]s):
 
 `+"```"+`
-%[4]s go
-agenity mise run check
+%[4]s
+agenity %[5]s
 `+"```"+`
 
 **The check:** the commit has the status “Agenity: check” in green, and the difference to the main branch names no file of the product.
-`, CommandsFile, lockFile, file, command)
+`, k.CommandsFile(), lockOf(k), file, command, callOf(k, stepCheck), strings.Join(runnersOf(k), ", "), inOneLineOr(kinds))
+}
+
+// lockOf, callOf and runnersOf are for the texts here: what somebody reads stands in no fixed words.
+func lockOf(k kits.Set) string {
+	if k.Starts == nil || k.Starts.Lock == "" {
+		return "the lock file of its tools"
+	}
+	return k.Starts.Lock
+}
+
+func callOf(k kits.Set, command string) string {
+	if k.Starts == nil {
+		return command
+	}
+	return k.Starts.Calls(command)
+}
+
+func runnersOf(k kits.Set) (all []string) {
+	for _, one := range k.Runners() {
+		if its := strings.Fields(one.Call); len(its) > 0 {
+			all = append(all, its[0])
+		}
+	}
+	return all
 }
 
 // lineCommand is what writes the commands of a project, and the file for the pipeline of its server. The command names the
@@ -88,9 +119,25 @@ func lineCommand(server string) (command, file string) {
 	return command, its.At
 }
 
-func lineText(server string) string {
+func lineText(k kits.Set, server string, tests browsers.By) string {
 	command, file := lineCommand(server)
-	command += " web"
+	fits := ""
+	if kinds := Stacks(k); len(kinds) > 0 {
+		command += " " + kinds[0]
+		if len(kinds) > 1 {
+			fits = ", with " + inOneLineOr(kinds[1:]) + " in place of " + kinds[0] + " where that fits better"
+		}
+	}
+	reports := []string{"coverage/lcov.info"}
+	for _, one := range k.Kits {
+		if len(one.Reports) > 0 {
+			reports = append(reports, one.Reports[0].Name)
+		}
+	}
+	walk := ""
+	if tests.Has != "" {
+		walk = fmt.Sprintf("**A walk through a page:** let it drive a browser with %s. Nobody installs that browser: agenity %s brings the %s of the version that the project names and a display that nobody sees, and so do the checks of Agenity.\n\n", tests.Name, callOf(k, stepWalk), tests.Has)
+	}
 	return fmt.Sprintf(`**Why this comes first:** nobody has asked for it, and all that you did ask for rests on it. From here on Agenity tries out each change by itself, and says no when something that worked is broken by it. Later on that costs days, and now it takes minutes.
 
 **Proven when:** a change that breaks something on purpose gets a red “Agenity: check”, and the next one that is right gets a green one.
@@ -99,21 +146,19 @@ func lineText(server string) string {
 
 **Where:** %[1]s and %[2]s, which run them; %[3]s, for the pipeline of the Git server.
 
-**How:** in the folder of the repository, with go or python in place of web where that fits better:
+**How:** in the folder of the repository%[6]s:
 
 `+"```"+`
 %[4]s
-agenity mise run check
+agenity %[5]s
 `+"```"+`
 
-It writes the files, and in an empty project the smallest beginning with one test. A project that has just, make or npm scripts keeps them. For another language write %[1]s yourself, with the same names. Then commit all of it and push.
+It writes the files, and in an empty project the smallest beginning with one test. A project that has commands for %[7]s keeps them. For another language write %[1]s yourself, with the same names. Then commit all of it and push.
 
-If the test program of the project can write down which lines its tests have run, let the check do it: as coverage/lcov.info, coverage/coverage-final.json, out/coverage.out or coverage.xml, and never in a commit. Agenity reads it after each check and shows it.
+If the test program of the project can write down which lines its tests have run, let the check do it: as %[8]s, and never in a commit. Agenity reads it after each check and shows it.
 
 **Not yet:** walk, deploy and undo say in one sentence that there is none yet. That is right until there is something to use and a place to put it.
 
-**A walk through a page:** let it drive a browser with Playwright. Nobody installs that browser: agenity mise run walk brings the Chromium of the version in the lock file and a display that nobody sees, and so do the checks of Agenity.
-
-**The check:** the commit has the status “Agenity: check” in green. Agenity gives it after it has run setup and check, broken the source files on purpose in a copy, and seen that check says no then. Whoever pushed is told. Only then this ticket is closed.
-`, CommandsFile, lockFile, file, command)
+%[9]s**The check:** the commit has the status “Agenity: check” in green. Agenity gives it after it has run setup and check, broken the source files on purpose in a copy, and seen that check says no then. Whoever pushed is told. Only then this ticket is closed.
+`, k.CommandsFile(), lockOf(k), file, command, callOf(k, stepCheck), fits, inOneLineOr(runnersOf(k)), inOneLineOr(reports), walk)
 }

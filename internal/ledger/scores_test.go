@@ -504,3 +504,15 @@ func TestTheRulesOfTheScores(t *testing.T) {
 		}
 	}
 }
+
+// Who counts what stands in the order of the languages, and that order is no other way to count.
+func TestTheSameToolsInAnotherOrder(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{{"ruff+golangci-lint", "golangci-lint+ruff", true}, {"ruff", "ruff", true}, {"", "", true}, {"ruff", "golangci-lint+ruff", false}, {"", "ruff", false}} {
+		if sameTools(c.a, c.b) != c.same {
+			t.Errorf("%q and %q: want %v", c.a, c.b, c.same)
+		}
+	}
+}

@@ -33,11 +33,12 @@ for (const theme of ['light', 'dark']) {
       api.sessions[0].crew = { tries: [runs({ agent: 'ann', command: wide, since: ago(130) })] };
       await open(page, '#/team/agents', { theme, width });
       const ben = page.locator('[data-agent="ben"]').getByTestId('tries');
-      await expect(ben.getByRole('listitem')).toHaveText(['Runs go test ./... for 4 minutes', '2 commands wait for a box. Another try runs, and no more run at once.']);
-      const ann = page.locator('[data-agent="ann"]').getByTestId('tries').getByRole('listitem');
-      await expect(ann).toContainText('Runs npx playwright test');
-      await expect(ann).toHaveText(/…, for 130 minutes$|… for 130 minutes$/);
-      await expect(ann).toHaveAttribute('title', wide);
+      await expect(ben).toHaveText('Runs go test ./... for 4 minutes · 2 commands wait for a box. Another try runs, and no more run at once.');
+      const ann = page.locator('[data-agent="ann"]');
+      await expect(ann.getByTestId('tries')).toContainText('Runs npx playwright test');
+      await expect(ann.getByTestId('tries')).toHaveText(/…, for 130 minutes$|… for 130 minutes$/);
+      expect(await ann.getByRole('link').getAttribute('title'), 'the whole command').toContain(wide);
+      for (const one of [ann, page.locator('[data-agent="ben"]')]) expect((await one.boundingBox())!.height, 'two lines').toBeLessThanOrEqual(56);
       await expect(page.getByTestId('team-boxes')).toContainText('2 wait for a box. Now 1 check of a push and 4 commands of agents run in boxes. Another try runs, and no more run at once.');
       expect(await paleTexts(page, '.team')).toEqual([]);
       expect(await fits(page)).toBeLessThanOrEqual(0);

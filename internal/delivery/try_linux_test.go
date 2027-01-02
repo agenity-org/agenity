@@ -19,6 +19,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 )
 
 // hand is the way out of the folder of an agent for these tests: the script that the runtime runs there (internal/runtime/changes.sh), run
@@ -241,6 +244,7 @@ func (b *bench) hears(agent, id string) string {
 // An agent runs a command on what lies in its folder, commits or not, and hears once what came out. The second time only what has changed
 // goes into the same box, and what git leaves out is still there.
 func TestAnAgentTriesACommand(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, hand, engine := newTries(t)
 	b.push("main", "more", map[string]string{".gitignore": "cache/\nout/\n", "sub/keep.txt": "keep\n", "tasks/setup": "mkdir -p out; echo x >>out/setups\n"})
 	b.run()
@@ -355,6 +359,7 @@ func TestATryAllowsNothing(t *testing.T) {
 
 // Each end has a word of its own, and only a command that has ended by itself has an exit code.
 func TestNoTryEndsGreen(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, _, _ := newTries(t)
 	b.limit = 10 * time.Second // also laying out the files has to fit into it, on a full computer too
 	b.run()
@@ -453,6 +458,7 @@ func TestEachAgentHasItsTurn(t *testing.T) {
 
 // The check of a push goes before each try that waits, and no try takes the last room of a computer from it.
 func TestACheckGoesBeforeATry(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, _, _ := newTries(t)
 	var free atomic.Int64
 	free.Store(2 * 4 << 10) // room for two boxes
@@ -491,6 +497,7 @@ func TestACheckGoesBeforeATry(t *testing.T) {
 
 // Agenity starts again in the middle: the try begins once more on the same files, and its agent hears once how it ended.
 func TestATryAfterARestart(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b, hand, _ := newTries(t)
 	b.run()
 	b.lies(map[string]string{"new.txt": "as it was then\n"})

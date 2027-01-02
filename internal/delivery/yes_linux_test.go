@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 )
 
 // strictBench is one where the project has a test in each language, and a change of them needs a yes.
@@ -28,6 +31,7 @@ func (b *bench) change(branch, message string, files map[string]string) string {
 }
 
 func TestWhoWeakensTheTestsIsSentBack(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web", "go", "python")
 	for name, it := range map[string]struct {
 		files map[string]string
 		says  string
@@ -41,7 +45,7 @@ func TestWhoWeakensTheTestsIsSentBack(t *testing.T) {
 		"Python, gone": {map[string]string{"test_stock.py": ""}, `the test "test_left" of test_stock.py is gone`},
 		"Python, off": {map[string]string{"test_stock.py": "import pytest\nfrom stock import left\n\n@pytest.mark.skip\ndef test_left():\n    assert left() == 2\n"},
 			`the test "test_left" of test_stock.py does not run any more`},
-		"the command": {map[string]string{CommandsFile: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check || true\"\n"},
+		"the command": {map[string]string{toRun.File: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check || true\"\n"},
 			`"check" in mise.toml decides what is checked, and it is different`},
 		"what the command calls": {map[string]string{"tasks/check": honest + "exit 0\n"}, "tasks/check decides what is checked, and it is different"},
 	} {
@@ -76,6 +80,7 @@ func TestWhoWeakensTheTestsIsSentBack(t *testing.T) {
 
 // Whoever has to repair something hears in the same message what else needs a yes.
 func TestARedRoundNamesWhatItDoesToTheTestsToo(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go")
 	b := strictBench(t)
 	b.run()
 	one := b.ends(b.change("feat/7-x", "more (#7)", map[string]string{"main.go": "say Bye\n", "shop_test.go": ""}), Red)
@@ -92,6 +97,7 @@ func TestARedRoundNamesWhatItDoesToTheTestsToo(t *testing.T) {
 
 // A yes is for what was asked and for nothing else, and nobody pushes for it.
 func TestAChangeOfTheTestsNeedsOneYes(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go", "python")
 	b := strictBench(t)
 	b.run()
 	commit := b.change("feat/7-x", "the price is gone (#7)", map[string]string{"shop_test.go": ""})
@@ -158,6 +164,7 @@ func TestAChangeOfTheTestsNeedsOneYes(t *testing.T) {
 }
 
 func TestANoIsHeard(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go")
 	b := strictBench(t)
 	b.run()
 	commit := b.change("feat/7-x", "off (#7)", map[string]string{"shop_test.go": ""})
@@ -188,6 +195,7 @@ func TestANoIsHeard(t *testing.T) {
 
 // Straight on the main branch, a second push does not hide what the first one did.
 func TestTheMainBranchIsComparedWithItsLastGoodOne(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go", "python")
 	b := strictBench(t)
 	b.run()
 	b.ends(b.push("main", "off (#7)", map[string]string{"shop_test.go": ""}), Red)
@@ -243,6 +251,7 @@ func TestARoundEndsWhileAgenityLooks(t *testing.T) {
 
 // Three red rounds because of the same change, and a yes to it: whoever leads has decided about the ticket with that.
 func TestAYesLetsATicketGoOn(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go")
 	b := strictBench(t)
 	b.run()
 	commit := b.change("feat/7-x", "gone (#7)", map[string]string{"shop_test.go": ""})
@@ -266,6 +275,7 @@ func TestAYesLetsATicketGoOn(t *testing.T) {
 
 // What a project has kept is there after the next start: the question, and the yes.
 func TestAYesOutlivesARestart(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go")
 	b := strictBench(t)
 	b.run()
 	commit := b.change("feat/7-x", "gone (#7)", map[string]string{"shop_test.go": ""})

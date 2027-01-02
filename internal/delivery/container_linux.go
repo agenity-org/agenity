@@ -2,7 +2,6 @@ package delivery
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 )
@@ -30,9 +30,9 @@ import (
 // the line to Agenity and runs what comes over it, which is one of the verbs below and nothing else.
 // The code of the change is the same user as they are, so each of them hides itself first.
 //
-// Nobody outside knows where the folder of a box is. So {box} stands for it in what Agenity says,
-// {mise} for the program that runs the commands, and {proxy} for the address at which the programs in
-// the box find their way out.
+// Nobody outside knows where the folder of a box is. So {box} stands for it in what Agenity says, the
+// name of the program that runs the commands, in the same brackets, for the place of that one, and
+// {proxy} for the address at which the programs in the box find their way out.
 
 // processor is the kind for which the programs of this image are. Tests change it.
 var processor = runtime.GOARCH
@@ -118,7 +118,11 @@ func filled(in io.Reader, box string) io.Reader {
 		}
 	}
 	self, _ := os.Executable()
-	return io.MultiReader(strings.NewReader(strings.NewReplacer("{box}", box, "{mise}", whereMise(), "{self}", self, "{proxy}", os.Getenv(proxyVariable)).Replace(string(line))), in)
+	is := []string{"{box}", box, "{self}", self, "{proxy}", os.Getenv(proxyVariable)}
+	for _, one := range kits.Launchers() {
+		is = append(is, one.Stands(), one.InImage())
+	}
+	return io.MultiReader(strings.NewReader(strings.NewReplacer(is...).Replace(string(line))), in)
 }
 
 // reaches connects its input and output with a host, through the proxy of the box: for a program such as ssh, which knows
@@ -305,6 +309,3 @@ func sizeOf(folder string) (bytes int64) {
 	})
 	return bytes
 }
-
-// whereMise is the program in the image of the agents.
-func whereMise() string { return cmp.Or(os.Getenv("CHEPHERD_MISE"), "/usr/local/bin/mise") }

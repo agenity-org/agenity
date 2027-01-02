@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -746,7 +747,7 @@ func (s *State) changes(days []string, ends []time.Time, now time.Time) (all []C
 		}
 		was, there := last[m.Name]
 		last[m.Name] = m
-		if there && (was.Tool != m.Tool || was.Rules != m.Rules && m.Name != KnownFaults) {
+		if there && (!sameTools(was.Tool, m.Tool) || was.Rules != m.Rules && m.Name != KnownFaults) {
 			if day := dayOf(m.on); day != "" {
 				all = append(all, Change{day, m.Name})
 			}
@@ -759,6 +760,12 @@ func (s *State) changes(days []string, ends []time.Time, now time.Time) (all []C
 	}
 	slices.SortStableFunc(all, func(a, b Change) int { return cmp.Compare(a.Day, b.Day) })
 	return slices.Compact(all)
+}
+
+// sameTools says whether two measurements were made by the same ones, in whatever order they stand there.
+func sameTools(a, b string) bool {
+	of := func(tools string) []string { return slices.Sorted(strings.SplitSeq(tools, "+")) }
+	return a == b || slices.Equal(of(a), of(b))
 }
 
 // fell is the axis that stands much lower than a week ago, or than on the first day after that on which it was known. It is

@@ -184,6 +184,9 @@ var (
 // ours are variables that decide how a program or bash itself runs, or that Agenity sets.
 var ours = regexp.MustCompile(`^(?:PATH|HOME|IFS|ENV|SHELL|SHELLOPTS|BASH.*|LD_.*|TMPDIR|USER|LOGNAME|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE|WORK|STEP|RUN|.*_PROXY|LANG|LC_.*|TZ|CI|TERM|GIT_.*|SSL_.*|CURL_.*)$`)
 
+// IsOurs says whether a variable is one of these, so that nobody else sets it for a program.
+func IsOurs(variable string) bool { return ours.MatchString(variable) }
+
 // Check says in a sentence why a step cannot be one, nil when it can. A proposal may still lack where its keys come from.
 func (s Step) Check() error {
 	switch {

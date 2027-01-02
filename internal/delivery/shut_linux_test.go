@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/texts"
@@ -138,6 +139,7 @@ func TestAPlaceIsShutByTheLimitOfAPerson(t *testing.T) {
 
 // Where too much is done again nothing new begins, until it is built anew.
 func TestNothingNewBeginsWhereTooMuchIsDoneAgain(t *testing.T) {
+	kitstest.Needs(t, "go")
 	c := isCircling(t)
 	begins := func(ticket int, text, want string) {
 		t.Helper()

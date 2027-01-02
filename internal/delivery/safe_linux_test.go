@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/safety"
@@ -388,6 +390,7 @@ func (b *bench) waits(is func() bool) {
 
 // What the check of a project says of itself is counted, on the change and later on the main branch, where the same files have another commit.
 func TestWhatTheCheckSaysIsCounted(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web", "go")
 	inEach(t, func(t *testing.T, b *bench) {
 		says := func(tests string, lines string) string {
 			return honest + "echo '[check] $ npx eslint .'\necho '      Tests  " + tests + "'\nmkdir -p web/coverage\nprintf '" + lines + "' >web/coverage/lcov.info\n"

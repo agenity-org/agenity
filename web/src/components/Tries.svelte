@@ -5,18 +5,26 @@
     tries   as lib/crew.svelte.js has them
     whose   true where more than one agent can stand there: each line begins with its name
 -->
-<script>
-  import { calledOf } from '../lib/chats.svelte.js';
+<script module>
   import { w } from '../words/index.js';
 
-  let { tries = [], whose = false } = $props();
   const t = w.checks;
   const seconds = (iso) => Math.max(0, (Date.now() - new Date(iso)) / 1000);
-  const runs = $derived(tries.filter((x) => x.state === 'runs' && !x.waits)), waits = $derived(tries.filter((x) => x.state === 'waits' || x.waits));
-  const lines = $derived([
-    ...runs.map((x) => ({ who: x.agent, says: t.tries(x.command, seconds(x.since), x.step), all: x.command })),
-    ...(waits.length ? [{ who: whose && waits.every((x) => x.agent === waits[0].agent) ? waits[0].agent : '', says: t.triesWait(waits.map((x) => x.command), waits[0].waits), all: waits.map((x) => x.command).join('\n') }] : []),
-  ]);
+  /** [{ who, says, all }]: a line for each that runs, and one for those that wait. Where they stand in a row of something else, they are a part of its line. */
+  export function linesOf(tries) {
+    const waits = tries.filter((x) => x.state === 'waits' || x.waits);
+    return [
+      ...tries.filter((x) => x.state === 'runs' && !x.waits).map((x) => ({ who: x.agent, says: t.tries(x.command, seconds(x.since), x.step), all: x.command })),
+      ...(waits.length ? [{ who: waits.every((x) => x.agent === waits[0].agent) ? waits[0].agent : '', says: t.triesWait(waits.map((x) => x.command), waits[0].waits), all: waits.map((x) => x.command).join('\n') }] : []),
+    ];
+  }
+</script>
+
+<script>
+  import { calledOf } from '../lib/chats.svelte.js';
+
+  let { tries = [], whose = false } = $props();
+  const lines = $derived(linesOf(tries));
 </script>
 
 {#if lines.length}

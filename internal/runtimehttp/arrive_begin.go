@@ -478,10 +478,14 @@ func (g *bringing) checks() error {
 		}
 		number = g.issues[at].Number // it was made, and then something ended
 	} else {
-		if _, is, err := g.b.Text(g.ctx, checks.CommandsFile, ""); err != nil || is {
+		k := g.rt.KitsAt(g.a.Repo)
+		if k.Starts == nil { // nobody runs commands in this project, so nobody asks for some
+			return nil
+		}
+		if _, is, err := g.b.Text(g.ctx, k.CommandsFile(), ""); err != nil || is {
 			return err
 		}
-		made, err := g.b.Create(g.ctx, checks.LineTitle, checks.ArrivedText(g.b.Server))
+		made, err := g.b.Create(g.ctx, checks.LineTitle, checks.ArrivedText(k, g.b.Server))
 		if err != nil {
 			return err
 		}

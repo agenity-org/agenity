@@ -13,6 +13,8 @@ import (
 
 	"github.com/agenity-org/agenity/connectors/kubernetes/pods/podstest"
 	boxjobs "github.com/agenity-org/agenity/connectors/podman"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
 )
@@ -239,6 +241,7 @@ func TestWhatCanBeChosen(t *testing.T) {
 
 // Tools for one kind of processor start on no other one. Podman here has another one than the cluster.
 func TestAStockIsForOneKindOfProcessor(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b := newBench(t)
 	here := b.standIn()
 	mise := filepath.Join(t.TempDir(), "mise") // the steps have no other sign of where they are

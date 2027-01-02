@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/browsers"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/safety/standin"
@@ -49,14 +51,16 @@ type bench struct {
 	keepJob time.Duration                  // how long a building keeps a box that nobody asks for
 	safety  *safety.Search                 // see searches
 	browser *browsers.Kept                 // see TestABrowserForTheChecks
+	tests   browsers.Choice                // who has it
 	later   atomic.Pointer[[]standin.Hole] // what is known too a day later, see nextDay
 	strict  bool                           // a change of the tests and of the check needs a yes. Most tests here push checks of their own
 	stop    func()
 	hands   *hand // see newTries
 	desk    *desk // see circle_linux_test.go
 	testers *writers
-	eyes    *eyes  // see second_reader_linux_test.go
-	as      string // the agent that pushes, ben when it is ""
+	eyes    *eyes                      // see second_reader_linux_test.go
+	kits    func(repo string) kits.Set // nil: those of the image
+	as      string                     // the agent that pushes, ben when it is ""
 }
 
 type crew struct {
@@ -86,7 +90,7 @@ func (c *crew) Pushed(_ context.Context, _, _, commit string) (Pusher, bool, err
 		c.silent--
 		return Pusher{}, false, errors.New("its container does not answer")
 	}
-	cmd := exec.Command("git", "-C", c.b.origin, "show", commit+":"+CommandsFile)
+	cmd := exec.Command("git", "-C", c.b.origin, "show", commit+":"+toRun.File)
 	line, _ := cmd.Output()
 	return Pusher{Agent: cmp.Or(c.by[commit], "ben"), Line: string(line)}, !slices.Contains(c.foreign, commit), nil
 }
@@ -202,7 +206,7 @@ func newBench(t *testing.T) *bench {
 	gitIn(t, b.origin, "init", "-q", "--bare")
 	gitIn(t, b.origin, "symbolic-ref", "HEAD", "refs/heads/main")
 	gitIn(t, t.TempDir(), "clone", "-q", b.origin, b.clone)
-	b.push("main", "begin (#1)", map[string]string{CommandsFile: scriptLine, "main.go": "say Hello\n", "tasks/setup": "echo ready >made\n", "tasks/check": honest})
+	b.push("main", "begin (#1)", map[string]string{toRun.File: scriptLine, "main.go": "say Hello\n", "tasks/setup": "echo ready >made\n", "tasks/check": honest})
 	return b
 }
 
@@ -266,8 +270,12 @@ func (b *bench) pushes(ours bool, branch, message string, files map[string]strin
 
 func (b *bench) open() *Rounds {
 	b.t.Helper()
-	r, err := New(Options{MayAsk: func(string, limits.ID) bool { return !b.unasked }, Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Mise: &Mise{}, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
-		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety, Browsers: b.browser})
+	its := anyKits
+	if b.kits != nil {
+		its = b.kits
+	}
+	r, err := New(Options{MayAsk: func(string, limits.ID) bool { return !b.unasked }, Dir: filepath.Join(b.state, "rounds"), Self: self(b.t), Kits: its, Server: b.server, Agents: b.agents, Git: b, Log: b.log,
+		Ports: func() []int { return nil }, Limit: b.limit, Look: 20 * time.Millisecond, Site: b.site, Clusters: b.others, Safety: b.safety, Browsers: b.browser, BrowsersBy: func(string) browsers.Choice { return b.tests }})
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -417,6 +425,7 @@ func TestWhatWasPushedBeforeTheFirstLook(t *testing.T) {
 }
 
 func TestARedRoundIsToldOnce(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	b := newBench(t)
 	b.run()
 	noise := strings.Repeat("a line that says nothing\n", 50)
@@ -518,12 +527,13 @@ func TestOtherTicketsAreClosedMeanwhile(t *testing.T) {
 
 // `true` is no check, however it is written.
 func TestACheckThatChecksNothingIsRed(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	for name, files := range map[string]map[string]string{
-		"true":                 {CommandsFile: "[tasks.check]\nrun = \"true\"\n"},
-		"echo":                 {CommandsFile: "[tasks.check]\nrun = [\"echo all fine\", \"exit 0\"]\n"},
+		"true":                 {toRun.File: "[tasks.check]\nrun = \"true\"\n"},
+		"echo":                 {toRun.File: "[tasks.check]\nrun = [\"echo all fine\", \"exit 0\"]\n"},
 		"a script":             {"tasks/check": "echo '12 passed'\n"},
 		"that hides its error": {"tasks/check": "(" + honest + ") || true\n"},
-		"no check":             {CommandsFile: scriptLine + "# none", "tasks/check": "echo 'no check yet' >&2; exit 78\n"},
+		"no check":             {toRun.File: scriptLine + "# none", "tasks/check": "echo 'no check yet' >&2; exit 78\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
@@ -565,24 +575,6 @@ func TestACheckThatLocksItsFiles(t *testing.T) {
 					t.Errorf("%+v", one)
 				}
 			})
-		}
-	}
-}
-
-func TestSaysNothing(t *testing.T) {
-	for text, want := range map[string]bool{
-		`run = "true"`:                                   true,
-		`run = ':'`:                                      true,
-		`run = ["echo ok && true", "exit 0"]`:            true,
-		`run = "echo \"all is well\""`:                   true,
-		`run = "npm test"`:                               false,
-		`run = ["echo now", "go test ./..."]`:            false,
-		`run = "echo $(npm test)"`:                       false,
-		"depends = [\"lint\", \"test\"]\nrun = \"true\"": false,
-		`depends = ["lint"]`:                             false,
-	} {
-		if got := saysNothing("[tasks.check]\ndescription = \"x\"\n" + text + "\n[tasks.x]\nrun = \"y\"\n"); got != want {
-			t.Errorf("%s: %v", text, got)
 		}
 	}
 }
@@ -685,17 +677,17 @@ func TestWhatDoesNotFitOntoMain(t *testing.T) {
 
 func TestWhoGetsARound(t *testing.T) {
 	b := newBench(t)
-	b.push("main", "no line any more", map[string]string{CommandsFile: "[tools]\nnode = \"24\"\n"})
+	b.push("main", "no line any more", map[string]string{toRun.File: "[tools]\nnode = \"24\"\n"})
 	b.run()
 	none := b.push("feat/x", "without a line (#7)", nil)
 	b.sees("feat/x", none)
-	foreign := b.foreign("feat/y", "of a person (#7)", map[string]string{CommandsFile: scriptLine})
+	foreign := b.foreign("feat/y", "of a person (#7)", map[string]string{toRun.File: scriptLine})
 	if all := b.rounds.Show("").Rounds; len(all) != 0 {
 		t.Errorf("%s has no check and %s is of nobody here, and yet: %+v", short(none), short(foreign), all)
 	}
-	b.ends(b.push("feat/z", "the line (#1)", map[string]string{CommandsFile: scriptLine}), Green)
+	b.ends(b.push("feat/z", "the line (#1)", map[string]string{toRun.File: scriptLine}), Green)
 	// From then on it is no way out to take the line away.
-	one := b.ends(b.push("feat/z", "away with it (#1)", map[string]string{CommandsFile: "[tools]\n"}), Red)
+	one := b.ends(b.push("feat/z", "away with it (#1)", map[string]string{toRun.File: "[tools]\n"}), Red)
 	if !strings.Contains(one.First, "has no check any more") {
 		t.Errorf("%+v", one)
 	}
@@ -705,7 +697,7 @@ func TestAWalk(t *testing.T) {
 	b := newBench(t)
 	b.run()
 	line := scriptLine + "[tasks.walk]\nrun = \"sh tasks/walk\"\n"
-	if one := b.ends(b.push("feat/x", "none (#7)", map[string]string{CommandsFile: line, "tasks/walk": "echo 'no walk yet' >&2; exit 78\n"}), Green); !one.NoWalk {
+	if one := b.ends(b.push("feat/x", "none (#7)", map[string]string{toRun.File: line, "tasks/walk": "echo 'no walk yet' >&2; exit 78\n"}), Green); !one.NoWalk {
 		t.Error("a walk that says that there is none passed as one")
 	}
 	if one := b.ends(b.push("feat/x", "a walk (#7)", map[string]string{"tasks/walk": "echo opened\n"}), Green); one.NoWalk {

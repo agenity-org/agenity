@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/builtin"
 	"github.com/agenity-org/agenity/internal/codemap"
 	"github.com/agenity-org/agenity/internal/keychain"
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/ocr"
 	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/places"
@@ -29,6 +31,8 @@ func (g Gift) Job() string {
 		return g.Kind + "/" + g.Safety.LooksFor
 	case g.Release != nil:
 		return g.Kind + "/" + g.Release.Program.Name
+	case g.Kit != nil:
+		return g.Kind + "/" + g.Kit.Part
 	}
 	return g.Kind
 }
@@ -40,6 +44,8 @@ func PartsOf(kind string) []string {
 		return safety.Parts
 	case Release: // each program that a connector brings
 		return Here.releases()
+	case Kit: // each language that a connector brings
+		return Here.kitParts()
 	}
 	return nil
 }
@@ -62,12 +68,22 @@ var inImage = map[string]func(connector string) bool{
 	MeaningModel: func(id string) bool { return stores.BuiltModels.Has(id) },
 	Relations:    func(id string) bool { return stores.BuiltRelations.Has(id) },
 	Place:        places.Has,
+	Browser:      func(id string) bool { return browsers.Built.Has(id) },
+}
+
+// builtFor says whether the image has the tool of a connector for a job.
+func builtFor(job, connector string) bool {
+	if kind, part, _ := strings.Cut(job, "/"); kind == Kit {
+		one, is := kits.Built.Of(connector)
+		return is && one.Part == part
+	}
+	return inImage[job] != nil && inImage[job](connector)
 }
 
 // OneDoes says whether one tool at a time does a job.
 func OneDoes(job string) bool {
 	kind, part, _ := strings.Cut(job, "/")
-	return job != Place && inImage[job] != nil || kind == Release && part != "" && slices.Contains(PartsOf(kind), part)
+	return job != Place && inImage[job] != nil || (kind == Release || kind == Kit) && part != "" && slices.Contains(PartsOf(kind), part)
 }
 
 // knownToTool is a gift whose address only a tool of the image knows to read, such as that of a database, see toolAt. A safe for secrets
@@ -79,8 +95,8 @@ func (g Gift) knownToTool() bool { return g.Form == FormImage && g.Address != ""
 func Itself(kind string) bool { return kind == Keys }
 
 // Doer is the connector that does a job, for what was chosen: the ID of a connector, builtin.Nobody, builtin.Gone, or "", which is the one
-// that the installation has set up, or else the tool that is part of the image, or the first that brings a program. One of these whose
-// address nobody has given does nothing. The error is a sentence for an agent or a person, and then nobody does it.
+// that the installation has set up, or else the tool that is part of the image, or the first that brings a program or a language. One of
+// these whose address nobody has given does nothing. The error is a sentence for an agent or a person, and then nobody does it.
 func (s *Shelf) Doer(job, chosen string) (Item, Gift, error) {
 	switch {
 	case chosen == builtin.Nobody || chosen == "" && Itself(job):
@@ -95,10 +111,10 @@ func (s *Shelf) Doer(job, chosen string) (Item, Gift, error) {
 			if g.Job() != job || chosen != "" && chosen != it.ID {
 				continue
 			}
-			if _, err := fill(g.Address, it.Values); chosen == "" && (err != nil || !it.Given && g.Form != FormImage && g.Release == nil) {
+			if _, err := fill(g.Address, it.Values); chosen == "" && (err != nil || !it.Given && g.Form != FormImage && g.Release == nil && g.Kit == nil) {
 				continue
 			}
-			if does.ID == "" || it.Given && !does.Given || it.Given == does.Given && !does.Is(with) && it.Is(g) {
+			if does.ID == "" || before(it, g) > before(does, with) {
 				does, with = it, g
 			}
 		}
@@ -112,6 +128,20 @@ func (s *Shelf) Doer(job, chosen string) (Item, Gift, error) {
 		return Item{}, Gift{}, errGone
 	}
 	return Item{}, Gift{}, errors.New("nothing is set up for it")
+}
+
+// before is how far in front a connector stands for a job for which nobody was chosen: what the installation has set up, what is switched on,
+// what is part of the image. The first of equal ones does it.
+func before(it Item, g Gift) (n int) {
+	if it.Given {
+		n += 4
+	} else if g.Form == FormImage {
+		n++
+	}
+	if it.Is(g) {
+		n += 2
+	}
+	return n
 }
 
 var errGone = errors.New("what was chosen for it is not there any more")

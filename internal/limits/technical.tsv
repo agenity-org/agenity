@@ -39,6 +39,14 @@ connectors/kubernetes/pods	longName	63	of a claim, as for the other names of the
 connectors/kubernetes/pods	longest	4 min	that a question about a state waits for a change
 connectors/kubernetes/pods	overDisk	1 KiB	how much more a job can write than it may, in MB
 connectors/kubernetes/pods	silent	60	for how many seconds the cluster lets a Pod wait for a computer that does not answer
+connectors/language-go	kit	&kits.Kit{ Part: part, Rank: 20, Projects: []string{"go.mod"}, Packages: []string{"go.mod", "go.work"}, IsSource: isSour… 4a2863cb	the place of the language in a list
+connectors/language-go	signs	[]kits.Sign{ {Is: regexp.MustCompile(`^(\S+\.go: not in the form of gofmt)$`)}, {Is: regexp.MustCompile(`^\s*--- FAIL: (… 96c91923	how the lines look by which a red check says what is wrong
+connectors/language-python	kit	&kits.Kit{ Part: "python", Rank: 30, Projects: []string{"pyproject.toml", "requirements.txt"}, Packages: []string{"pypro… a9e18b97	the place of the language in a list
+connectors/language-python	signs	[]kits.Sign{ {Is: regexp.MustCompile(`^((?:FAILED|ERROR) \S+\.py\S*(?: - .+)?)$`)}, {Is: regexp.MustCompile(`^([A-Z]+\d+… 015d984c	how the lines look by which a red check says what is wrong
+connectors/language-web	kit	&kits.Kit{ Part: part, Says: "web (Astro, Vite or another page on Node)", Rank: 10, Projects: []string{"package.json"}, … ebeefcce	the place of the language in a list
+connectors/language-web	signs	[]kits.Sign{ {Is: regexp.MustCompile(`^(\S.*\(\d+,\d+\): error TS\d+: .+)$`)}, {Is: regexp.MustCompile(`^(\S+:\d+:\d+ - … ea82fc54	how the lines look by which a red check says what is wrong
+connectors/mise	miseLimit	10 min	how long it may take to fetch it
+connectors/mise	mostMise	600 MiB	bytes, unpacked
 connectors/neo4j	atMost	5 s	until it lets somebody in
 connectors/neo4j	oldest	5	an older one than 5.23 was never tried
 connectors/neo4j	oldestOf	23	oldest of
@@ -84,6 +92,7 @@ connectors/pgvector	forgets	10000	passages that are forgotten at once
 connectors/pgvector	oldest	7	halfvec is there since 0.7
 connectors/pgvector	rows	500	passages that are sent at once
 connectors/pgvector	unseen	30	days, after which an index belongs to nobody any more
+connectors/playwright	mostPacked	256 MiB	what the package of Playwright unpacks to at most
 connectors/podman	Says	3 s	when the person hears of it
 connectors/podman	askPodman	30 s	ask podman
 connectors/podman	copyTime	15 min	how long podman may take for the copy
@@ -223,6 +232,7 @@ internal/browsers	idle	24 h	the same, where the disk has no room for another one
 internal/browsers	mostFiles	4 GiB	most files
 internal/browsers	mostPackage	64 MiB	most package
 internal/browsers	mostPacked	1 GiB	most packed
+internal/browsers	mostParts	20	how many files one browser can be, and how many addresses each has
 internal/browsers	staysFree	1 GiB	on the disk, which holds all that Agenity keeps
 internal/browsers	takes	15 min	takes
 internal/browsers	unpacked	3	times as much as what is fetched
@@ -259,7 +269,9 @@ internal/connectors	mostHosts	12	how many hosts the program of a maker can talk 
 internal/connectors	mostLooked	8 MiB	how many bytes of files go to it in one call
 internal/connectors	mostMap	20 MiB	that comes back
 internal/connectors	mostName	128	signs of the name of a tool
+internal/connectors	mostOfOne	20	files, addresses or names in one list of a browser for tests
 internal/connectors	mostPages	20	of the list of tools of one server
+internal/connectors	mostPattern	300	signs of a regular expression in the file of a connector
 internal/connectors	mostRead	40 MiB	bytes that come back
 internal/connectors	mostRefusal	4 KiB	of an answer that is no good one
 internal/connectors	mostSides	100	the pages of a list of which all is needed
@@ -278,7 +290,6 @@ internal/credential	segment.gives.near	200	near
 internal/daemon/rc/envelope	FrameSizeLimit	262144	per protocol v1 §3 — frames > 256 KiB MUST be rejected
 internal/daemon/rc/transport	RecvBufferSize	256	— inbound queue depth before the DataChannel's onMessage callback drops frames
 internal/daemon/rc/transport	SendBufferSize	256	per protocol §7 backpressure budget — when this fills, Send returns ErrBackpressure and the caller must apply drop-oldest
-internal/delivery	None	78	the exit code of a command that the project does not have yet
 internal/delivery	adapterLasts	40 min	how long the box of a connector is used at most, its place ends it after an hour
 internal/delivery	allowPorts.rulePort	2	LANDLOCK_RULE_NET_PORT
 internal/delivery	answersIn	10 s	how long a cluster somewhere else may take to say what it has
@@ -306,7 +317,6 @@ internal/delivery	leastDisk	3 KiB	least disk
 internal/delivery	leastMemory	2 KiB	MB, that Agenity chooses
 internal/delivery	linePoints	2	line points
 internal/delivery	listed.most	20	most
-internal/delivery	miseLimit	10 min	how long it may take to fetch it
 internal/delivery	mostAtOnce	4	that Agenity chooses
 internal/delivery	mostBegin	1 MiB	most begin
 internal/delivery	mostBox	256 KiB	most box
@@ -328,7 +338,6 @@ internal/delivery	mostLast	10	lines
 internal/delivery	mostListed	12	most listed
 internal/delivery	mostLooked	100	how many commits of the main branch are compared, from the newest back
 internal/delivery	mostMemory	8 KiB	MB, that Agenity chooses
-internal/delivery	mostMise	600 MiB	bytes, unpacked
 internal/delivery	mostNamed	6	files that a message names
 internal/delivery	mostNew	50	how many branches the first look asks about
 internal/delivery	mostNoted	20	hosts, of each kind
@@ -363,7 +372,6 @@ internal/delivery	repeatsLook	2 min	how often somebody looks in each project at 
 internal/delivery	safeTakes	5 min	how long a search may take, without the waiting for its programs and its data
 internal/delivery	screenOpens	15 s	screen opens
 internal/delivery	shortTmp.short	40	short
-internal/delivery	signs	[]sign{ {is: regexp.MustCompile(`^(\S.*\(\d+,\d+\): error TS\d+: .+)$`), put: first1}, {is: regexp.MustCompile(`^(\S+:\d… b20c6698	how the lines look by which a red check says what is wrong
 internal/delivery	sizes.Write.block	4 KiB	block
 internal/delivery	sockets.nameOf.most	110	most
 internal/delivery	specAt	3	spec at
@@ -448,6 +456,12 @@ internal/history	mostSteps	2000	of one agent
 internal/history	mostTakenOut	50000	most taken out
 internal/history	mostThings	500	most things
 internal/keychain	mostOfALine	4000	what "security -i" reads of one command
+internal/kits	None	78	the exit code of a command that the project does not have yet
+internal/kits	mostFound	20	of how many linters one answer of a service may speak
+internal/kits	mostOfOwn	40	how long a list in the file of a language may be
+internal/kits	rankOfOwn	90	the place of a language that somebody added in a list
+internal/kits	signs	[]Sign{ {Is: regexp.MustCompile(`^\s*not ok \d+ (?:- )?(.+)$`), Next: regexp.MustCompile(`^\s+(?:error|message): (?:["']… 15db7a61	how such lines look in the forms that belong to nobody
+internal/kits	system	&Kit{Part: "make", Rank: 5, Runner: &Runner{ Word: "make", Call: "make ", Files: []string{"GNUmakefile", "makefile", "Ma… df77cdfe	the place of make in a list
 internal/ledger	Fresh	24 h	how long a proven ticket still counts among those that are on their way
 internal/ledger	MostPoints	100	the biggest size
 internal/ledger	NeedDone	5	tickets

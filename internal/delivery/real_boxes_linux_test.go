@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/agenity-org/agenity/connectors"
 	boxjobs "github.com/agenity-org/agenity/connectors/podman"
 	"github.com/agenity-org/agenity/internal/browsers"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/places"
 )
 
@@ -146,7 +148,7 @@ func TestTheToolsOfEachStackComeIntoABox(t *testing.T) {
 		t.Skip("this fetches some 300 MB from the network: scripts/boxes-real-podman.sh")
 	}
 	t.Setenv("AGENITY_TEST_PODMAN", image)
-	for _, stack := range Stacks {
+	for _, stack := range Stacks(allKits) {
 		t.Run(stack, func(t *testing.T) {
 			b := newBench(t)
 			engine := b.boxed()
@@ -180,12 +182,15 @@ func TestARealBrowserInABox(t *testing.T) {
 	t.Setenv("AGENITY_TEST_PODMAN", image)
 	b := newBench(t)
 	engine := b.boxed()
-	b.browser = &browsers.Kept{Dir: t.TempDir()}
+	b.browser, b.tests = &browsers.Kept{Dir: t.TempDir()}, connectors.Here.Browsers("")
+	if b.tests.Why != "" {
+		t.Skip("nobody in the image has a browser: " + b.tests.Why)
+	}
 	gitIn(t, b.clone, "rm", "-rq", ".")
 	if err := os.CopyFS(b.clone, os.DirFS("testdata/browser")); err != nil {
 		t.Fatal(err)
 	}
-	put(t, b.clone, map[string]string{CommandsFile: `[tools]
+	put(t, b.clone, map[string]string{toRun.File: `[tools]
 node = "22.21.1"
 [tasks.setup]
 run = "npm ci"
@@ -228,7 +233,7 @@ func holdABox() int {
 	b, err := newBoxes()
 	if err == nil {
 		p := &boxjobs.Jobs{Command: strings.Split(os.Getenv("THE_PODMAN"), " "), Image: os.Getenv("THE_IMAGE"), Owner: owner}
-		_, err = b.open(context.Background(), Site{Boxes: p, Kind: OnComputer}, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, nil, io.Discard, func(waitsFor) {})
+		_, err = b.open(context.Background(), Site{Boxes: p, Kind: OnComputer}, "r1", Where{Limits: Limits{MemoryMiB: 1024, DiskMiB: 1024}, Cores: 1, Minutes: 5}, allKits, nil, io.Discard, func(waitsFor) {})
 	}
 	if err != nil {
 		fmt.Println("no box:", err)

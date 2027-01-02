@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/safety"
@@ -151,7 +152,7 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 		return
 	}
 	lead := r.Agents.Lead(job.Agent)
-	said := toAgent(job, line)
+	said := toAgent(r.kits(job.Repo), job, line)
 	var err error
 	if job.State != Red || job.Ticket() == 0 || !r.Agents.ComesBack(job.Agent, job.Repo, job.Ticket(), said, job.Reds == 2) { // else it reads it on its page
 		err = r.Agents.Tell(job.Agent, said)
@@ -160,7 +161,7 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 		fmt.Fprintf(os.Stderr, "delivery: %s does not hear of its round, so %s does: %v\n", job.Agent, lead, err)
 		err = r.Agents.Tell(lead, job.Agent+" pushed this and is not here any more.\n"+said)
 	} else if (job.State == Red && job.Reds == 2 || job.State == Broke) && lead != "" && lead != job.Agent {
-		err = r.Agents.Tell(lead, toLead(job))
+		err = r.Agents.Tell(lead, toLead(r.kits(job.Repo), job))
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "delivery: nobody hears of the round of %s: %v\n", short(job.Commit), err)
@@ -335,16 +336,19 @@ func comment(job Round) string {
 func code(s string) string { return strings.ReplaceAll(s, "`", "'") }
 
 // again is how to run a step once more in one's own folder.
-func again(step string) string {
+func again(k kits.Set, step string) string {
 	switch step {
 	case stepMerge:
 		return "git fetch origin && git merge origin/HEAD"
-	case stepTools:
-		return "agenity mise install"
 	case stepSafe, stepTests, stepIts, stepRead: // they are Agenity's own, and no command of the project
 		return ""
 	}
-	return "agenity mise run " + step
+	if k.Starts == nil {
+		return ""
+	} else if step == stepTools {
+		return "agenity " + k.Starts.Name + " " + strings.Join(k.Starts.Install, " ")
+	}
+	return "agenity " + k.Starts.Calls(step)
 }
 
 type message struct {
@@ -367,7 +371,7 @@ func (m message) String() string {
 }
 
 // toAgent is what the agent that pushed is told, once, in at most 20 lines.
-func toAgent(job Round, line int) string {
+func toAgent(k kits.Set, job Round, line int) string {
 	m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch}
 	if job.ForStep {
 		text := "The round of " + job.Branch + " at " + short(job.Commit) + ", for the step that you asked for: " + sentence(job)
@@ -392,7 +396,7 @@ func toAgent(job Round, line int) string {
 		}
 		return "Agenity could not run the round of your push, so nobody knows whether it is good. As far as Agenity sees that is no fault of yours: repair nothing for it, and do not push again for it. " + inOther(job) + "\n" + m.String()
 	}
-	m.Round, m.Step, m.First, m.Again = job.Reds, job.Step, cmp.Or(job.First, job.Words), again(job.Step)
+	m.Round, m.Step, m.First, m.Again = job.Reds, job.Step, cmp.Or(job.First, job.Words), again(k, job.Step)
 	if job.Step == stepTests {
 		text := "The round of your push is red: the check says yes, but your push changes what says it, and nobody else has said yes to that.\n" + Listed(job.Changes) + "\n"
 		if job.Help != "" {
@@ -439,7 +443,7 @@ func inOther(job Round) string {
 
 // toLead is what the lead of that agent is told after two red rounds in a row, and when nobody could
 // run one.
-func toLead(job Round) string {
+func toLead(k kits.Set, job Round) string {
 	if job.State == Broke && job.Most > 0 {
 		m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Step: job.Step}
 		return fmt.Sprintf("What %s pushed on %s came to a limit of its check, so nobody knows whether it is good. It looks whether its change needs so much. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)
@@ -448,7 +452,7 @@ func toLead(job Round) string {
 		m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Step: job.Step}
 		return fmt.Sprintf("Agenity could not check what %s pushed on %s, so nobody knows whether it is good. Do not let anybody repair the project for that. %s You hear this once.\n%s", job.Agent, job.Branch, inOther(job), m)
 	}
-	m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Round: job.Reds, Step: job.Step, First: cmp.Or(job.First, job.Words), Again: again(job.Step)}
+	m := message{Event: "round." + job.State, Ticket: job.Ticket(), Commit: short(job.Commit), Branch: job.Branch, Round: job.Reds, Step: job.Step, First: cmp.Or(job.First, job.Words), Again: again(k, job.Step)}
 	if job.Step == stepTests {
 		return fmt.Sprintf("Two rounds of %s on %s were red one after the other, because it changes what says whether the work is good:\n%s\nIt knows how to go on. Look whether it takes a short cut; you hear this once.\n%s", job.Agent, job.Branch, Listed(job.Changes), m)
 	}

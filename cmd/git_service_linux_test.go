@@ -20,7 +20,8 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
-	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -68,6 +69,7 @@ func servesGit(t *testing.T, h *boardtest.Host) (root string, git func(dir strin
 // and begins a project there. An agent pushes, what its round found stands at the commit, and its ticket goes the whole way
 // to merged. Only the service is a stand-in, and mise: the API, git, the round and the program of the adapter are real.
 func TestTheWholeWayAtAGitServiceOfAConnector(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	h := boardtest.New(t, "gitea")
 	_, git := servesGit(t, h)
 	t.Setenv("CHEPHERD_FORCE_BAREEXEC", "1")
@@ -181,8 +183,8 @@ func TestTheWholeWayAtAGitServiceOfAConnector(t *testing.T) {
 		return commit
 	}
 	push("main", "begin", map[string]string{
-		delivery.CommandsFile: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
-		"tasks/setup":         "true\n", "tasks/check": "grep -q '^say Hello$' main.go\n", "main.go": "say Hello\n",
+		"mise.toml":   "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
+		"tasks/setup": "true\n", "tasks/check": "grep -q '^say Hello$' main.go\n", "main.go": "say Hello\n",
 	})
 	_, _, err = rt.Spawn(runtime.SpawnSpec{Name: "ben", AgentSlug: "sovereign-shell", Team: "shop", Cwd: clone, ByPerson: true})
 	works("the agent", err)

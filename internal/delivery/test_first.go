@@ -3,7 +3,6 @@ package delivery
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/texts"
 )
@@ -126,7 +126,7 @@ func (p *project) remembersTest(ticket int, one *testFirst) {
 // testUntil is until when the builder of a ticket waits for its test, and zero where there is no such step: nobody else is there, no round can
 // see a test red, or somebody has worked at the ticket before.
 func (r *Rounds) testUntil(repo string, ticket int, builder string, takes time.Duration) (until time.Time) {
-	if r.Testers == nil || r.off(r.now(context.Background())) != "" {
+	if r.Testers == nil || cmp.Or(r.off(r.now(context.Background())), r.unset(repo)) != "" {
 		return until
 	}
 	if lead := r.Agents.Lead(builder); lead == "" || lead == builder {
@@ -349,14 +349,14 @@ func (r *Rounds) writes(one *Round, ticket int) {
 }
 
 // belongsToTests says whether a file of a push belongs to its test, also in a language that Agenity does not read.
-func belongsToTests(name string) bool {
-	return isTest(name) || helps.MatchString(name) || namedTest.MatchString(name)
+func belongsToTests(k kits.Set, name string) bool {
+	return k.IsTest(name) || k.Helps(name) || namedTest.MatchString(name)
 }
 
 var namedTest = regexp.MustCompile(`(?i)(^|[/._-])(tests?|specs?)([/._-]|$)|(?-i:[a-z0-9](Test|Tests|Spec|IT))\.\w+$`)
 
 // apart are the files of a test, and what its push has beside them as the main branch has it.
-func (r *Rounds) apart(ctx context.Context, tree string, c compared) (files map[string]string, beside []laid, err error) {
+func (r *Rounds) apart(ctx context.Context, k kits.Set, tree string, c compared) (files map[string]string, beside []laid, err error) {
 	ctx, cancel := context.WithTimeout(ctx, gitTakes)
 	defer cancel()
 	files = map[string]string{}
@@ -364,7 +364,7 @@ func (r *Rounds) apart(ctx context.Context, tree string, c compared) (files map[
 	for _, name := range slices.Sorted(maps.Keys(both(c.was, c.is))) {
 		switch was, is := c.was[name], c.is[name]; {
 		case was == is:
-		case is.id != "" && belongsToTests(name):
+		case is.id != "" && belongsToTests(k, name):
 			files[name] = is.id
 		default:
 			names = append(names, name)
@@ -399,12 +399,12 @@ func (r *Rounds) seesTest(ctx context.Context, job *Round, where Where, b box, b
 	is := map[*newTest]colour{}
 	first := ""
 	at(stepTests)
-	for _, stack := range Stacks {
+	for _, stack := range tests.stacks() {
 		if of := tests.of(stack); len(of) > 0 {
 			maps.Copy(is, tests.ask(ctx, stack, "", of, where.limit/3, func(args []string) (ending, string, error) {
 				e, said, err := run(ctx, stepTests, "the test, before the code", args...)
 				if err == nil && e.Code != 0 {
-					first = cmp.Or(first, whyRed(said))
+					first = cmp.Or(first, whyRed(tests.kits, said))
 				}
 				return e, said, err
 			}))
@@ -415,12 +415,13 @@ func (r *Rounds) seesTest(ctx context.Context, job *Round, where Where, b box, b
 	for _, one := range tests.all {
 		saw.red = saw.red || is[one] == isRed
 		sure = sure && is[one] == isGreen
-		saw.tests = append(saw.tests, wrote{one.file, one.name, one.same, is[one] == isRed})
+		saw.tests = append(saw.tests, wrote{one.File, one.Name, one.Same, is[one] == isRed})
 	}
 	if !saw.red && !sure {
 		at(stepCheck)
-		e, said, err := run(ctx, stepCheck, "check, with the test and before the code", "run", stepCheck)
-		if d := r.came(ctx, job, where, b, stepCheck, e, said, err); d != nil && d.state != Red {
+		k := tests.kits
+		e, said, err := run(ctx, stepCheck, "check, with the test and before the code", k.Starts.Run(stepCheck)...)
+		if d := r.came(ctx, k, job, where, b, stepCheck, e, said, err); d != nil && d.state != Red {
 			return *d
 		} else if d != nil {
 			saw.red, first = true, d.first
@@ -510,13 +511,14 @@ func (r *Rounds) itsTests(job *Round, c *compared, tests proof) (own itsTests) {
 	}
 	r.mu.Unlock()
 	differs := func(ticket int, is testFirst, kind Kind, file, what string, print ...string) {
-		c.changes = append(c.changes, Change{Kind: kind, File: file, What: what, Print: hashed(append([]string{string(kind), file, what}, print...)...)})
+		c.changes = append(c.changes, Change{Kind: kind, File: file, What: what, Print: kits.Hashed(append([]string{string(kind), file, what}, print...)...)})
 		own.take = is.shown().take()
 	}
-	find := func(w wrote, text func(f changed) []byte, same bool) (found test, has bool) {
+	k := tests.kits
+	find := func(w wrote, text func(f changed) []byte, same bool) (found kits.Test, has bool) {
 		for _, f := range c.files {
-			for _, one := range testsOf(f.name, string(text(f))) {
-				if stackOf(f.name) == stackOf(w.File) && one.name == w.Name && (one.same == w.Same || !same) {
+			for _, one := range k.Tests(f.name, string(text(f))) {
+				if k.Language(f.name) == k.Language(w.File) && one.Name == w.Name && (one.Same == w.Same || !same) {
 					return one, true
 				}
 			}
@@ -533,18 +535,18 @@ func (r *Rounds) itsTests(job *Round, c *compared, tests proof) (own itsTests) {
 			if !same {
 				one, _ = find(w, now, false)
 			}
-			if _, had := find(w, before, true); had || one.name == "" && c.was[w.File] == c.is[w.File] && c.is[w.File].id != "" {
+			if _, had := find(w, before, true); had || one.Name == "" && c.was[w.File] == c.is[w.File] && c.is[w.File].id != "" {
 				continue
 			}
 			for _, its := range tests.all {
-				if its.file == one.file && its.name == one.name && one.name != "" {
+				if its.File == one.File && its.Name == one.Name && one.Name != "" {
 					own.here[its], own.seen[its] = n, same && w.Red
 				}
 			}
-			if one.name == "" {
+			if one.Name == "" {
 				differs(n, is, Removed, w.File, w.Name)
 			} else if !same {
-				differs(n, is, Rewritten, one.file, one.name, one.same)
+				differs(n, is, Rewritten, one.File, one.Name, one.Same)
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(is.Files)) {
@@ -573,7 +575,7 @@ func (own itsTests) left(tests proof) proof {
 // asked runs them before the check, and only them. A red one ends the round, and words say that they are green.
 func (own itsTests) asked(ctx context.Context, b box, limit time.Duration, tests proof, run calling) (red *did, words string) {
 	is, said := map[*newTest]colour{}, ""
-	for _, stack := range Stacks {
+	for _, stack := range tests.stacks() {
 		of := slices.DeleteFunc(tests.of(stack), func(one *newTest) bool { return own.here[one] == 0 })
 		if len(of) == 0 {
 			continue
@@ -592,9 +594,9 @@ func (own itsTests) asked(ctx context.Context, b box, limit time.Duration, tests
 			continue
 		}
 		if is[one] == isRed {
-			_, last := firstError(said)
-			words := fmt.Sprintf("The test of ticket #%d is red: %s in %s", n, cutAt(seen(one.name), 80), seen(one.file))
-			if why := whyRed(said); why != "" {
+			_, last := firstError(tests.kits, said)
+			words := fmt.Sprintf("The test of ticket #%d is red: %s in %s", n, cutAt(seen(one.Name), 80), seen(one.File))
+			if why := whyRed(tests.kits, said); why != "" {
 				words += ": " + strings.TrimSuffix(why, ".")
 			}
 			return &did{state: Red, step: stepIts, words: words + ".", first: words, last: last}, ""
@@ -610,25 +612,12 @@ func (own itsTests) asked(ctx context.Context, b box, limit time.Duration, tests
 	return nil, strings.TrimSpace(words)
 }
 
-var (
-	saidInGo = regexp.MustCompile(`(?m)^\s+(\w\S*_test\.go:\d+: .+)(?:\n {8}.*)*\n\s*--- FAIL: \S`)
-	saidInJS = regexp.MustCompile(`"failureMessages":\s*\[\s*("(?:[^"\\]|\\.)+")`)
-)
-
-// whyRed is what a test that runs alone has said. go test -v writes that before it says that it is red, and the runners of the web have it in
-// their JSON.
-func whyRed(said string) string {
-	if is := saidInGo.FindStringSubmatch(said); is != nil {
-		return seen(is[1])
+// whyRed is what a test that runs alone has said. Some runners write that before they say that it is red, and some have it in their JSON.
+func whyRed(k kits.Set, said string) string {
+	if why := k.Why(said); why != "" {
+		return seen(why)
 	}
-	if is := saidInJS.FindStringSubmatch(said); is != nil {
-		var text string
-		if json.Unmarshal([]byte(is[1]), &text) == nil {
-			text, _, _ = strings.Cut(text, "\n")
-			return seen(text)
-		}
-	}
-	first, _ := firstError(said)
+	first, _ := firstError(k, said)
 	return first
 }
 

@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/places"
 )
@@ -442,7 +443,7 @@ func (w Where) room(running int, tries ...int) waitsFor {
 
 // box is where the steps of one round run.
 type box interface {
-	// run runs mise. The error says that the box could not be built, or why it was ended.
+	// run runs the program that runs the commands of a project. The error says that the box could not be built, or why it was ended.
 	run(ctx context.Context, step string, args ...string) (ending, string, error)
 	// breaks writes nonsense into source files, see breakAll.
 	breaks(ctx context.Context, sources []string) (int, error)
@@ -541,6 +542,7 @@ type container struct {
 	at     Site
 	id     string
 	where  Where
+	kits   kits.Set // of the project for which it is
 	log    io.Writer
 	locked bool
 	wall   string // Site.Wall
@@ -558,9 +560,10 @@ var asksPlace = 30 * time.Second
 // when its disk is slow or it copies an image. So nobody counts to some number: it goes on until the
 // container ends, the place does not answer any more, or ctx ends. says is told what a box in a cluster
 // waits for.
-func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []string, log io.Writer, says func(waitsFor)) (*container, error) {
+func (b *boxes) open(ctx context.Context, at Site, job string, w Where, k kits.Set, hosts []string, log io.Writer, says func(waitsFor)) (*container, error) {
 	id := job + "-" + strings.ToLower(rand.Text()[:8]) // the same job can come again
-	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, abroad: w.abroad, who: w.who, only: w.only, dialer: b.dial}, over: make(chan struct{})}
+	c := &container{of: b, at: at, id: id, where: w, kits: k, log: log, wall: cmp.Or(at.Wall, w.wall), over: make(chan struct{}),
+		gate: &gate{usual: k.Hosts(), own: hosts, abroad: w.abroad, who: w.who, only: w.only, dialer: b.dial}}
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()
@@ -978,7 +981,7 @@ func (c *container) promises(mib int) {
 
 func (c *container) run(ctx context.Context, step string, args ...string) (ending, string, error) {
 	out := &ends{to: c.log}
-	spec := c.round(append([]string{"{mise}"}, args...), "{box}/tree", step == stepTools)
+	spec := c.round(append([]string{c.kits.Starts.Stands()}, args...), "{box}/tree", step == stepTools)
 	c.browser.goesInto(&spec, step)
 	e, err := c.endsIn(ctx, nil, spec, out)
 	return e, out.String(), err
@@ -986,13 +989,18 @@ func (c *container) run(ctx context.Context, step string, args ...string) (endin
 
 // round is a step that runs code of the project, with the network of a box and in the folders of the project alone.
 func (c *container) round(run []string, dir string, tools bool) Spec {
+	env, read := c.kits.Keeps("{box}/cache"), []string(nil)
+	if starts := c.kits.Starts; starts != nil {
+		env = append(env, starts.Env(kits.Folders{Tree: "{box}/tree", Home: "{box}/home", Cache: "{box}/cache", Tools: "{box}/tools", Locked: c.locked})...)
+		read = append(read, starts.Stands())
+	}
 	spec := Spec{
 		Run: run, Dir: dir,
-		Env: boxEnv("{box}/home", "{box}/tmp", "{box}/cache", append(miseEnv("{box}/tree", "{box}/home", "{box}/cache", "{box}/tools", c.locked),
+		Env: boxEnv("{box}/home", "{box}/tmp", "{box}/cache", append(env,
 			"HTTPS_PROXY=http://{proxy}", "HTTP_PROXY=http://{proxy}", "https_proxy=http://{proxy}", "http_proxy=http://{proxy}",
 			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "NODE_USE_ENV_PROXY=1")...),
 		Write:  []string{"{box}/tree", "{box}/home", "{box}/tmp", "{box}/cache", "/tmp", "/var/tmp", "/run"}, // all of them in this box alone
-		Read:   []string{"{mise}"},
+		Read:   read,
 		Folder: "{box}", Most: int64(c.where.DiskMiB) << 20, Left: int64(diskLeft) << 20, Memory: int64(c.where.MemoryMiB) << 20,
 	}
 	if tools { // only there: the checks do not change the tools

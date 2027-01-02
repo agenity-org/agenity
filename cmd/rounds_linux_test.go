@@ -20,6 +20,8 @@ import (
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -30,6 +32,7 @@ import (
 // An agent pushes to a private repository at a Gitea, and hears what came out. All of it is real but
 // the Git server's tickets and mise: the runtime, the agent's process, git over http, the box.
 func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	h := boardtest.New(t, "gitea")
 	root, git := servesGit(t, h)
 	ticket := h.Add(boardtest.Issue{Title: "A greeting"})
@@ -71,8 +74,8 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 		return git(clone, "rev-parse", "HEAD")
 	}
 	push("main", "begin", map[string]string{
-		delivery.CommandsFile: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
-		"tasks/setup":         "true\n", "tasks/check": "env\ngrep -q '^say Hello$' main.go || { echo 'main.go:1:1: it does not say Hello'; exit 1; }\n", "main.go": "say Hello\n",
+		"mise.toml":   "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
+		"tasks/setup": "true\n", "tasks/check": "env\ngrep -q '^say Hello$' main.go || { echo 'main.go:1:1: it does not say Hello'; exit 1; }\n", "main.go": "say Hello\n",
 	})
 	if _, _, err := rt.Spawn(runtime.SpawnSpec{Name: "ben", AgentSlug: "sovereign-shell", Team: "shop", Cwd: clone, ByPerson: true}); err != nil {
 		t.Fatal(err)

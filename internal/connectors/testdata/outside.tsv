@@ -92,51 +92,13 @@ program of "{box}/" + safety.BinFolder + "/" + is.Program in inContainerOf.Run	i
 program of filepath.Join(folder, name) in Programs.Path	internal/safety	security checks	connector	a program that a connector brings, fetched once with its sum
 
 # ---- language kits: what builds and tests a project
-address github.com/jdx/mise	internal/delivery	language kits	to move	fetches the tools of a project in their versions
-address github.com/jdx/mise	Dockerfile.agent	language kits	to move	the same in the image of the agents
-program mise	internal/delivery	language kits	to move	runs the commands of a project
-program of os.Getenv("CHEPHERD_MISE") in Mise.Program	internal/delivery	language kits	to move	the same program at another place
-made for mise	cmd/project_line.go	language kits	to move	writes the file of a project for it
-tool go	internal/delivery/stacks/go	language kits	to move	the kit for Go
-address dl.google.com	internal/delivery/stacks/go	language kits	to move	where it lies
-tool node	internal/delivery/stacks/web	language kits	to move	the kit for the web
-address nodejs.org	internal/delivery/stacks/web	language kits	to move	where it lies
-address registry.npmjs.org	internal/delivery/stacks/web/start	language kits	to move	the libraries of a new project
-tool python	internal/delivery/stacks/python	language kits	to move	the kit for Python
-tool uv	internal/delivery/stacks/python	language kits	to move	the kit for Python
-address github.com/astral-sh/python-build-standalone	internal/delivery/stacks/python	language kits	to move	where it lies
-address github.com/astral-sh/uv	internal/delivery/stacks/python	language kits	to move	where it lies
-address api.github.com	internal/delivery/stacks/python	language kits	to move	where it lies
-address pypi.org	internal/delivery/stacks/python/start	language kits	to move	the libraries of a new project
-address files.pythonhosted.org	internal/delivery/stacks/python/start	language kits	to move	the libraries of a new project
-tool just	internal/delivery/stacks/just	language kits	to move	the kit for everything else
-address github.com/casey/just	internal/delivery/stacks/just	language kits	to move	where it lies
-address api.github.com	internal/delivery/stacks/just	language kits	to move	where it lies
-address github.com	internal/delivery	language kits	to move	open for a check while it fetches
-address release-assets.githubusercontent.com	internal/delivery	language kits	to move	open for a check while it fetches
-address nodejs.org	internal/delivery	language kits	to move	open for a check while it fetches
-address registry.npmjs.org	internal/delivery	language kits	to move	open for a check while it fetches
-address dl.google.com	internal/delivery	language kits	to move	open for a check while it fetches
-address proxy.golang.org	internal/delivery	language kits	to move	open for a check while it fetches
-address sum.golang.org	internal/delivery	language kits	to move	open for a check while it fetches
-address pypi.org	internal/delivery	language kits	to move	open for a check while it fetches
-address files.pythonhosted.org	internal/delivery	language kits	to move	open for a check while it fetches
-made for pytest	internal/delivery/line.go	language kits	to move	which commands the line of a project has
-made for pytest	internal/delivery/judge.go	language kits	to move	what a check says, with first_error.go
-made for pytest	internal/delivery/red.go	language kits	to move	which test was red
-made for golangci	internal/delivery/counts.go	language kits	to move	how much a check found
-made for golangci	internal/quality/report.go	language kits	to move	the reports for the scores, with functions.go
+address github.com/jdx/mise	Dockerfile.agent	language kits	stays	the program of connectors/mise in the release that the connector names, so that a box fetches none
+program of "{" + l.Name + "}" in Launcher.Stands	internal/kits	language kits	connector	a program that a connector brings, fetched once with its sum
 program of strings.ReplaceAll(one, "{keep}", folder) in inMemoryOnly	internal/delivery	language kits	stays	the command of a check, which the project names
 program of program in WithScreen	internal/delivery	language kits	stays	the command of a check, which the project names
 program sh, bash, git, head	internal/delivery	language kits	part of the system
 
 # ---- the browser for tests
-made for Playwright	internal/browsers	browser for tests	to move	finds out which one a project needs, and fetches it
-made for Playwright	internal/delivery/browser.go	browser for tests	to move	gives it to a check
-address cdn.playwright.dev	internal/browsers	browser for tests	to move	where it lies
-address playwright.download.prss.microsoft.com	internal/browsers	browser for tests	to move	where it lies
-address storage.googleapis.com/chrome-for-testing-public	internal/browsers	browser for tests	to move	where it lies
-address registry.npmjs.org	internal/browsers	browser for tests	to move	says which one belongs to which version
 program Xvfb	internal/delivery	browser for tests	part of the system	a display that nobody sees
 
 # ---- repositories and tickets
@@ -167,10 +129,10 @@ made for PostgreSQL	internal/persistence/postgres	database	stays	the other datab
 # ---- connectors themselves
 connector example	internal/connectors/template	connectors	connector	the folder that somebody begins with
 connector example-git	internal/connectors/template-code	connectors	connector	the folder that somebody begins with
+connector example-documents	internal/connectors/template-documents	connectors	connector	the folder that somebody begins with
 program of filepath.Join(cmp.Or(dir, "/nowhere"), connector, adapter) in built	internal/connectors	connectors	connector	the adapter in the folder of a connector
 program of filepath.Join(folder, filepath.FromSlash(c.Program)) in AuthorsAdapter.Run	internal/delivery	connectors	connector	an adapter that an agent writes, tried before anybody says yes to it
 program git	internal/connectors	connectors	part of the system	fetches the folder of a connector
-connector example-documents	internal/connectors/template-documents	connectors	connector	the folder that somebody begins with
 
 # ---- the computer
 program of os.Args in openRounds	cmd	Agenity itself	part of the system	its own file, where the computer does not say it

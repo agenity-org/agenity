@@ -1,14 +1,13 @@
 // Package delivery is the line of a project: seven commands that stand in its repository, and the
 // round that Agenity runs with them after each push of an agent (docs/adr/0030).
 //
-// The commands are the user's. They stand in mise.toml, run without Agenity, and what stands behind
-// them is free. Agenity, the pipeline of the Git server and a person call the same ones.
+// The commands are the user's. They stand in one file, run without Agenity, and what stands behind
+// them is free. Agenity, the pipeline of the Git server and a person call the same ones. Which program
+// runs them, and how a project in each language is built and tested, the connectors say (package kits).
 package delivery
 
 import (
 	"cmp"
-	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/kits"
 )
 
 // Names are the seven commands, in the order in which a change meets them.
@@ -27,30 +27,16 @@ var Names = []string{"setup", "check:fast", "check", "walk", "build", "deploy", 
 
 // None is the exit code of a command that the project does not have yet. It says so in one sentence,
 // and it is no pass. Only for the walk, which comes later in a project, a round goes on after it.
-const None = 78
+const None = kits.None
 
-// The stacks that Agenity knows how to begin with.
-const (
-	Web    = "web"
-	Go     = "go"
-	Python = "python"
-)
-
-// Stacks are all of them.
-var Stacks = []string{Web, Go, Python}
-
-// CommandsFile is where the commands stand.
-const CommandsFile = "mise.toml"
-
-const lockFile = "mise.lock"
-
-//go:embed all:stacks
-var stacks embed.FS
+// NoStarter is what a person and an agent read where nothing runs the commands of a project.
+const NoStarter = "nothing is set up that runs the commands of a project. A person chooses it under Connectors, at Build and test"
 
 // Wanted is what `agenity commands` is asked for.
 type Wanted struct {
 	Stack  string     // "" for what the files say
 	Server forge.Kind // of the repository, "" when nobody knows it
+	Kits   kits.Set   // of the project, all when it is empty
 
 	// NoWorkflow leaves the workflow file out: the Git server lets no agent push one.
 	NoWorkflow bool
@@ -63,47 +49,85 @@ type Written struct {
 	Notes []string // what a person or an agent still has to do
 }
 
+// Stacks are the languages with which a project can begin.
+func Stacks(k kits.Set) (all []string) {
+	for _, one := range k.Known() {
+		all = append(all, one.Part)
+	}
+	return all
+}
+
+// orAll is the set of a project, and every kit where nobody has said one.
+func orAll(k kits.Set) kits.Set {
+	if len(k.Kits) == 0 {
+		return kits.All()
+	}
+	return k
+}
+
 // WriteLine writes the seven commands and the workflow file into the repository in a folder. What is
 // there stays: no file is replaced, and a command that is there is left as it is. An empty project
 // gets the smallest beginning of its stack too, with one test, so that there is something to check.
 func WriteLine(dir string, want Wanted) (w Written, err error) {
+	k := orAll(want.Kits)
+	if k.Starts == nil {
+		return w, errors.New(NoStarter)
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return w, err
 	}
 	defer root.Close()
 	p := place{root}
-	stack := cmp.Or(want.Stack, p.stack())
+	stack := cmp.Or(want.Stack, p.stack(k))
+	its := k.For(stack)
 	switch {
 	case stack == "":
-		return w, errors.New("nothing here says what the project is built with. Name it: web (Astro, Vite or another page on Node), go or python")
-	case !slices.Contains(Stacks, stack):
-		return w, fmt.Errorf("%q is not known. Agenity can begin with %s; for anything else write the commands into %s yourself", stack, strings.Join(Stacks, ", "), CommandsFile)
+		if off := kits.All().For(p.stack(kits.All())); off != nil {
+			return w, fmt.Errorf("the language of this project, %s, is switched off for it. A person switches it on under Connectors, at Build and test. Without it write the commands into %s yourself", off.Part, k.Starts.File)
+		}
+		var all []string
+		for _, one := range k.Known() {
+			all = append(all, cmp.Or(one.Says, one.Part))
+		}
+		if len(all) == 0 {
+			return w, errors.New("no language is set up, so Agenity can begin with none. Write the commands into " + k.Starts.File + " yourself")
+		}
+		return w, errors.New("nothing here says what the project is built with. Name it: " + inOneLineOr(all))
+	case its == nil || len(its.Projects) == 0:
+		return w, fmt.Errorf("%q is not known. Agenity can begin with %s; for anything else write the commands into %s yourself", stack, strings.Join(Stacks(k), ", "), k.Starts.File)
 	}
-	if p.stack() == "" {
-		if err := w.begin(p, stack); err != nil {
+	if p.stack(k) == "" {
+		if err := w.begin(p, its); err != nil {
 			return w, err
 		}
 	}
-	commands, tools := p.commands(stack)
-	if err := w.commands(p, stack, commands, tools); err != nil {
+	commands, tools := p.commands(k, its)
+	if err := w.commands(p, k.Starts, commands, tools); err != nil {
 		return w, err
 	}
-	its := workflowOf(want.Server)
-	if its == nil {
+	flow := workflowOf(want.Server)
+	if flow == nil || k.Starts.Pipeline.Fetch == nil {
 		w.Notes = append(w.Notes, "There is no file for the pipeline of the Git server: nothing that Agenity writes runs there. Nothing is missing for the checks: Agenity runs them itself after each push.")
 		return w, nil
 	}
-	name := its.At
-	if there := p.read(name); there == "" && want.NoWorkflow {
+	name := flow.At
+	if there := p.Read(name); there == "" && want.NoWorkflow {
 		w.Notes = append(w.Notes, "Left out: "+name+". The Git server takes no push of an agent with a change of a workflow until the person allows it, under Connectors. "+
 			"Nothing is missing for the checks: Agenity runs them itself after each push. When it is allowed: agenity commands --workflow")
 	} else if there == "" {
-		err = w.put(p, name, textOf(its))
-	} else if !strings.Contains(there, "mise run check") {
-		w.Notes = append(w.Notes, name+" was there already and stays as it is. It does not call the commands: let it run `mise run setup` and `mise run check`.")
+		err = w.put(p, name, textOf(flow, k.Starts))
+	} else if !strings.Contains(there, k.Starts.Calls(stepCheck)) {
+		w.Notes = append(w.Notes, name+" was there already and stays as it is. It does not call the commands: let it run `"+k.Starts.Calls(stepSetup)+"` and `"+k.Starts.Calls(stepCheck)+"`.")
 	}
 	return w, err
+}
+
+func inOneLineOr(names []string) string {
+	if n := len(names); n > 1 {
+		return strings.Join(names[:n-1], ", ") + " or " + names[n-1]
+	}
+	return strings.Join(names, "")
 }
 
 // put writes a file that is not there.
@@ -121,25 +145,34 @@ func (w *Written) put(p place, name, text string) error {
 }
 
 // begin writes the smallest beginning of a stack.
-func (w *Written) begin(p place, stack string) error {
-	start := "stacks/" + stack + "/start"
-	return fs.WalkDir(stacks, start, func(at string, e fs.DirEntry, err error) error {
+func (w *Written) begin(p place, its *kits.Kit) error {
+	const start = "start"
+	has := its.Files != nil
+	if has {
+		_, err := fs.Stat(its.Files, start)
+		has = err == nil
+	}
+	if !has {
+		w.Notes = append(w.Notes, "Only the commands are written: nobody has said how a program in "+cmp.Or(its.Says, its.Part)+" begins. Begin it in the way that is usual there, with "+inOneLineOr(its.Projects)+" at the top and one test.")
+		return nil
+	}
+	return fs.WalkDir(its.Files, start, func(at string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() {
 			return err
 		}
 		name := strings.TrimSuffix(strings.TrimPrefix(at, start+"/"), ".tmpl")
-		text, err := stacks.ReadFile(at)
+		text, err := fs.ReadFile(its.Files, at)
 		if err != nil {
 			return err
 		}
-		if there := p.read(name); name == ".gitignore" && there != "" {
+		if there := p.Read(name); name == ".gitignore" && there != "" {
 			more := missingLines(there, string(text))
 			if more == "" {
 				return nil
 			}
 			return w.put(p, name, strings.TrimRight(there, "\n")+"\n"+more)
 		}
-		if p.has(name) {
+		if p.Has(name) {
 			return nil
 		}
 		return w.put(p, name, string(text))
@@ -156,94 +189,40 @@ func missingLines(there, wanted string) (more string) {
 	return more
 }
 
-// commands writes mise.toml, or adds to the one that is there what it lacks.
-func (w *Written) commands(p place, stack string, commands []command, tools []tool) error {
-	there := p.read(CommandsFile)
-	text := there
-	if there == "" {
-		text = "# The seven commands of this project. Agenity, a pipeline and you call the same ones: mise run check.\n" +
-			"# What stands behind them is yours. A command that ends with " + strconv.Itoa(None) + " says that there is none yet.\n"
+// commands writes the file with the commands, or adds to the one that is there what it lacks.
+func (w *Written) commands(p place, starts *kits.Launcher, commands []kits.Command, tools []kits.Locked) error {
+	there := p.Read(starts.File)
+	wrote, err := starts.Writes(kits.Writing{There: there, Locked: starts.Lock != "" && p.Has(starts.Lock), Commands: commands, Tools: tools})
+	if err != nil {
+		return err
 	}
-	ownTools := !hasTable(there, "tools")
-	if ownTools {
-		text += "\n[tools]\n"
-		for _, t := range tools {
-			text += t.name + " = " + quoted(t.version) + "\n"
-		}
-	}
-	added := false
 	for _, c := range commands {
-		if hasTask(there, c.name) {
-			continue
-		}
-		text, added = text+"\n"+c.text(), true
-		if c.lacks != "" {
-			w.Lacks = append(w.Lacks, c.name)
+		if c.Lacks != "" && !starts.Has(there, c.Name) {
+			w.Lacks = append(w.Lacks, c.Name)
 		}
 	}
-	if added || ownTools {
-		if err := w.put(p, CommandsFile, text); err != nil {
-			return err
+	w.Notes = append(w.Notes, wrote.Notes...)
+	for _, one := range [][2]string{{starts.File, wrote.File}, {starts.Lock, wrote.Lock}} {
+		if one[0] != "" && one[1] != "" {
+			if err := w.put(p, one[0], one[1]); err != nil {
+				return err
+			}
 		}
 	}
-	if p.has(lockFile) {
-		return nil
-	}
-	if !ownTools {
-		w.Notes = append(w.Notes, "The tools in "+CommandsFile+" are yours and have no lock file yet: run `mise lock` and commit "+lockFile+".")
-		return nil
-	}
-	lock := ""
-	for _, t := range tools {
-		if t.lock == "" {
-			w.Notes = append(w.Notes, "The project names its own version of "+t.name+", "+t.version+": run `agenity mise lock` and commit "+lockFile+", so that everybody gets the same one.")
-			return nil
-		}
-		some, err := stacks.ReadFile("stacks/" + t.lock + "/mise.lock.tmpl")
-		if err != nil {
-			return err
-		}
-		if lock == "" {
-			lock = string(some)
-		} else if _, more, found := strings.Cut(string(some), "\n[["); found && !strings.Contains(lock, "\n[["+more) {
-			lock += "\n[[" + more
-		}
-	}
-	return w.put(p, lockFile, lock)
+	return nil
 }
-
-// tool is a program that the commands need, and the folder with its lock file, "" for none.
-type tool struct{ name, version, lock string }
-
-var toolsOf = map[string][]tool{
-	Web:    {{"node", "24", Web}},
-	Go:     {{"go", "1.27", Go}},
-	Python: {{"python", "3.13", Python}, {"uv", "0.11", Python}},
-}
-
-// inFiles is where a project says which version of a tool it is made for, for whoever has no mise.
-var inFiles = map[string][]string{"node": {".nvmrc", ".node-version"}, "python": {".python-version"}}
 
 var numbersOnly = regexp.MustCompile(`^v?(\d+(?:\.\d+){0,2})$`)
 
-// names is that version, "" when it says none, or one that only its own program understands (lts/*).
-func (p place) names(tool string) string {
-	for _, file := range inFiles[tool] {
-		if is := numbersOnly.FindStringSubmatch(strings.TrimSpace(p.read(file))); is != nil {
+// names is the version of a tool that the project says in a file of its own, "" when it says none, or one
+// that only its own program understands (lts/*).
+func (p place) names(tool kits.Tool) string {
+	for _, file := range tool.Named {
+		if is := numbersOnly.FindStringSubmatch(strings.TrimSpace(p.Read(file))); is != nil {
 			return is[1]
 		}
 	}
 	return ""
-}
-
-// command is one of the seven.
-type command struct {
-	name    string
-	needs   bool // setup comes first
-	run     []string
-	sources []string // it is skipped while these are older than outputs
-	outputs []string
-	lacks   string // the sentence that it says in place of its work
 }
 
 var does = map[string]string{
@@ -266,74 +245,16 @@ var lacking = map[string]string{
 	"undo":       "This project has no way back yet: say here how to go back to the build before.",
 }
 
-func (c command) text() string {
-	name := c.name
-	if strings.Contains(name, ":") {
-		name = quoted(name)
-	}
-	text := "[tasks." + name + "]\ndescription = " + quoted(does[c.name]) + "\n"
-	if c.lacks != "" {
-		return text + "run = " + quoted("echo '"+c.lacks+"' >&2; exit "+strconv.Itoa(None)) + "\n"
-	}
-	if c.needs {
-		text += "depends = [\"setup\"]\n"
-	}
-	if len(c.run) == 1 {
-		text += "run = " + quoted(c.run[0]) + "\n"
-	} else {
-		text += "run = [\n"
-		for _, r := range c.run {
-			text += "  " + quoted(r) + ",\n"
-		}
-		text += "]\n"
-	}
-	list := func(name string, all []string) {
-		if len(all) > 0 {
-			for i := range all {
-				all[i] = quoted(all[i])
-			}
-			text += name + " = [" + strings.Join(all, ", ") + "]\n"
-		}
-	}
-	list("sources", slices.Clone(c.sources))
-	list("outputs", slices.Clone(c.outputs))
-	return text
-}
-
-// quoted is a string of TOML. In these commands there is no sign that Go writes in another way.
-func quoted(s string) string { return strconv.Quote(s) }
-
-func hasTable(text, name string) bool {
-	return regexp.MustCompile(`(?m)^\s*\[` + regexp.QuoteMeta(name) + `(\.[^\]]*)?\]`).MatchString(text)
-}
-
-// hasTask says whether mise.toml has a command. It can also stand as one line under [tasks].
-func hasTask(text, name string) bool {
-	n := `("` + regexp.QuoteMeta(name) + `"|'` + regexp.QuoteMeta(name) + `'`
-	if !strings.Contains(name, ":") {
-		n += `|` + regexp.QuoteMeta(name)
-	}
-	n += `)`
-	if regexp.MustCompile(`(?m)^\s*\[\s*tasks\s*\.\s*` + n + `\s*\]`).MatchString(text) {
-		return true
-	}
-	_, under, found := strings.Cut("\n"+text, "\n[tasks]")
-	if end := strings.Index(under, "\n["); end >= 0 {
-		under = under[:end]
-	}
-	return found && regexp.MustCompile(`(?m)^\s*`+n+`\s*(\.\s*run\s*)?=`).MatchString(under)
-}
-
-// HasLine says whether the text of a mise.toml has a check. Without one there is no round.
-func HasLine(text string) bool { return hasTask(text, "check") }
-
 // ─── what is there ───────────────────────────────────────────────
 
+// place is a repository in a folder. It is the kits.Place that a kit looks into.
 type place struct{ root *os.Root }
 
-func (p place) has(name string) bool { _, err := p.root.Stat(name); return err == nil }
+func (p place) Has(name string) bool { _, err := p.root.Stat(name); return err == nil }
 
-func (p place) read(name string) string {
+func (p place) read(name string) string { return p.Read(name) }
+
+func (p place) Read(name string) string {
 	b, err := p.root.ReadFile(name)
 	if err != nil {
 		return ""
@@ -341,55 +262,39 @@ func (p place) read(name string) string {
 	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
-func (p place) stack() string {
-	switch {
-	case p.has("package.json"):
-		return Web
-	case p.has("go.mod"):
-		return Go
-	case p.has("pyproject.toml"), p.has("requirements.txt"):
-		return Python
+// stack is the language whose file lies at the top, "" for none that is known.
+func (p place) stack(k kits.Set) string {
+	for _, one := range k.Known() {
+		if slices.ContainsFunc(one.Projects, p.Has) {
+			return one.Part
+		}
 	}
 	return ""
 }
 
-// runner is a file with commands that a project may have already.
+// runner is a file with commands that a project has already.
 type runner struct {
-	call string // what goes before the name of a command
-	has  func(name string) bool
-	says func(name string) string // the command itself, "" where nobody read it
+	*kits.Runner
+	from *kits.Kit
+	says map[string]string // its commands, and what each does, "" where nobody read it
 }
 
-var (
-	makeTarget = regexp.MustCompile(`(?m)^([A-Za-z0-9_.-]+)[ \t]*:(?:[^=]|$)`)
-	justRecipe = regexp.MustCompile(`(?m)^@?([A-Za-z_][A-Za-z0-9_-]*)(?:[ \t]+[^:\n]*)?:(?:[^=]|$)`)
-)
+func (r runner) has(name string) bool { _, is := r.says[name]; return is }
 
 // runners are those of the project, the one that says most about its work first.
-func (p place) runners() (all []runner) {
-	named := func(call string, found [][]string) runner {
-		has := map[string]bool{}
-		for _, f := range found {
-			has[f[1]] = true
+func (p place) runners(k kits.Set) (all []runner) {
+	for _, one := range k.Kits {
+		if one.Runner == nil || one.Runner.Named == nil {
+			continue
 		}
-		return runner{call, func(name string) bool { return has[name] }, func(string) string { return "" }}
-	}
-	for _, name := range []string{"justfile", "Justfile", ".justfile"} {
-		if text := p.read(name); text != "" {
-			all = append(all, named("just ", justRecipe.FindAllStringSubmatch(text, -1)))
-			break
+		for _, name := range one.Runner.Files {
+			if text := p.Read(name); text != "" {
+				if says := one.Runner.Named(text); len(says) > 0 {
+					all = append(all, runner{one.Runner, one, says})
+				}
+				break
+			}
 		}
-	}
-	for _, name := range []string{"GNUmakefile", "makefile", "Makefile"} {
-		if text := p.read(name); text != "" {
-			all = append(all, named("make ", makeTarget.FindAllStringSubmatch(text, -1)))
-			break
-		}
-	}
-	if scripts := p.node().Scripts; len(scripts) > 0 {
-		all = append(all, runner{"npm run ", func(name string) bool {
-			return scripts[name] != "" && !strings.Contains(scripts[name], "no test specified") // npm init writes that
-		}, func(name string) string { return scripts[name] }})
 	}
 	return all
 }
@@ -407,49 +312,67 @@ var theirs = map[string][]string{
 
 // commands are the seven for this project, and the tools that they need: what its own runner has,
 // then what its stack has, and a sentence for the rest.
-func (p place) commands(stack string) (all []command, tools []tool) {
-	usual := map[string]usually{Web: p.web(), Go: goCommands, Python: p.python()}[stack]
-	tools = slices.Clone(toolsOf[stack])
-	for i, t := range tools {
-		if names := p.names(t.name); names != "" && names != t.version {
-			tools[i] = tool{name: t.name, version: names}
+func (p place) commands(k kits.Set, its *kits.Kit) (all []kits.Command, tools []kits.Locked) {
+	comes := func(from *kits.Kit, t kits.Tool) {
+		if names := p.names(t); names != "" && names != t.Version {
+			tools = append(tools, kits.Locked{Name: t.Name, Version: names, Theirs: true})
+			return
 		}
+		lock := ""
+		if from.Files != nil && k.Starts.Lock != "" {
+			text, _ := fs.ReadFile(from.Files, "locks/"+k.Starts.Lock+".tmpl")
+			lock = string(text)
+		}
+		tools = append(tools, kits.Locked{Name: t.Name, Version: t.Version, Lock: lock})
 	}
-	runners, just := p.runners(), false
+	for _, t := range its.Tools {
+		comes(its, t)
+	}
+	var usual map[string]kits.Command
+	if its.Commands != nil {
+		usual = its.Commands(p)
+	}
+	var used []*kits.Kit // those whose runner stands in one of the commands
+	runners := p.runners(k)
 	for _, name := range Names {
-		c := command{name: name, needs: name != "setup" && name != "deploy" && name != "undo"}
+		c := kits.Command{}
 		for _, r := range runners {
-			if c.run = r.calls(name); c.run != nil {
-				just = just || r.call == "just "
+			if c.Run = r.calls(name); c.Run != nil {
+				if r.Tool != nil && !slices.Contains(used, r.from) {
+					used = append(used, r.from)
+				}
 				break
 			}
 		}
-		if d, ours := usual[name]; c.run == nil && ours {
-			c.run, c.sources, c.outputs = d.run, d.sources, d.outputs
+		if ours, is := usual[name]; c.Run == nil && is {
+			c = ours
 		}
-		if c.run == nil {
-			c.lacks = lacking[name]
+		c.Name, c.Does = name, does[name]
+		if c.Run == nil {
+			c.Lacks = lacking[name]
+		}
+		if name != "setup" && name != "deploy" && name != "undo" && all[0].Lacks == "" {
+			c.Needs = "setup"
 		}
 		all = append(all, c)
-		all[len(all)-1].needs = c.needs && all[0].lacks == ""
 	}
-	if just {
-		tools = append(tools, tool{"just", "1", "just"})
+	for _, from := range used {
+		comes(from, *from.Runner.Tool)
 	}
 	return all, tools
 }
 
 func (r runner) calls(name string) []string {
-	if name == "setup" && r.call == "npm run " {
-		return nil // npm ci comes first there, whatever a script is called
+	if slices.Contains(r.Not, name) {
+		return nil
 	}
 	for _, n := range theirs[name] {
 		if !r.has(n) {
 			continue
 		}
-		run := []string{r.call + n}
-		if says := r.says(n); name == "check" && says != "" && !strings.Contains(says, "test") && r.has("test") {
-			run = append(run, r.call+"test") // `check` is there the types alone
+		run := []string{r.Call + n}
+		if says := r.says[n]; name == "check" && says != "" && !strings.Contains(says, "test") && r.has("test") {
+			run = append(run, r.Call+"test") // `check` is there the types alone
 		}
 		return run
 	}
@@ -459,119 +382,13 @@ func (r runner) calls(name string) []string {
 	var run []string
 	for _, n := range []string{"lint", "typecheck", "types", "test"} {
 		if r.has(n) {
-			run = append(run, r.call+n)
+			run = append(run, r.Call+n)
 		}
 	}
 	return run
 }
 
-// ─── what each stack has ─────────────────────────────────────────
-
-type usually map[string]command
-
-type nodeProject struct {
-	Scripts map[string]string `json:"scripts"`
-	Needs   map[string]string `json:"dependencies"`
-	Dev     map[string]string `json:"devDependencies"`
-}
-
-func (p place) node() (n nodeProject) {
-	_ = json.Unmarshal([]byte(p.read("package.json")), &n)
-	return n
-}
-
-// web has the checks whose programs the project brings. None of them is fetched on the way.
-func (p place) web() usually {
-	n := p.node()
-	uses := func(name string) bool { return n.Needs[name] != "" || n.Dev[name] != "" }
-	const run = "npx --no -- "
-	all := usually{"setup": {
-		run:     []string{"npm ci --ignore-scripts --no-audit --no-fund"},
-		sources: []string{"package.json", "package-lock.json"}, outputs: []string{"node_modules/.package-lock.json"},
-	}}
-	var looks []string
-	if uses("prettier") {
-		looks = append(looks, run+"prettier --check .")
-	}
-	if uses("eslint") {
-		looks = append(looks, run+"eslint .")
-	}
-	switch {
-	case uses("astro") && uses("@astrojs/check"):
-		looks = append(looks, run+"astro check")
-	case uses("typescript") && p.has("tsconfig.json"):
-		looks = append(looks, run+"tsc --noEmit")
-	}
-	if uses("vitest") {
-		all["check:fast"] = command{run: append(slices.Clone(looks), run+"vitest run --changed origin/main --passWithNoTests")}
-		all["check"] = command{run: append(slices.Clone(looks), run+"vitest run")}
-	}
-	switch {
-	case uses("astro"):
-		all["build"] = command{run: []string{run + "astro build"}}
-	case uses("vite"):
-		all["build"] = command{run: []string{run + "vite build"}}
-	}
-	return all
-}
-
-const goFormat = `test -z "$(gofmt -l .)" || { gofmt -l . | sed 's/$/: not in the form of gofmt/'; exit 1; }`
-
-var goCommands = usually{
-	"setup":      {run: []string{"go mod download"}},
-	"check:fast": {run: []string{goFormat, "go vet ./...", "go test -short ./..."}},
-	"check":      {run: []string{goFormat, "go vet ./...", "mkdir -p out && go test -coverprofile=out/coverage.out ./..."}},
-	"build":      {run: []string{"mkdir -p out && go build -o out/ ./..."}},
-}
-
-func (p place) python() usually {
-	project, required := p.read("pyproject.toml"), p.read("requirements.txt")+p.read("requirements-dev.txt")
-	uses := func(name string) bool { return strings.Contains(project+required, name) }
-	all, run := usually{}, "uv run --no-sync "
-	switch {
-	case p.has("uv.lock"):
-		all["setup"] = command{run: []string{"uv sync --locked"}}
-	case required != "":
-		install := "uv pip install --quiet"
-		for _, name := range []string{"requirements.txt", "requirements-dev.txt"} {
-			if p.has(name) {
-				install += " -r " + name
-			}
-		}
-		all["setup"] = command{run: []string{"uv venv --quiet --allow-existing", install}}
-		run += "--no-project "
-	}
-	var looks []string
-	if uses("ruff") {
-		looks = append(looks, run+"ruff format --check .", run+"ruff check .")
-	}
-	if uses("mypy") {
-		looks = append(looks, run+"mypy .")
-	}
-	if uses("pytest") {
-		all["check:fast"] = command{run: append(slices.Clone(looks), run+"pytest -q -x")}
-		all["check"] = command{run: append(slices.Clone(looks), run+"pytest -q")}
-	}
-	return all
-}
-
 // ─── the workflow files ──────────────────────────────────────────
-
-// fetchMise is how a machine of a Git server gets mise: one file, by its checksum.
-func fetchMise(indent, to string) string {
-	v := miseVersion
-	lines := []string{
-		`case "$(uname -m)" in`,
-		`  x86_64) arch=x64 sum=` + miseForPipelines["x64"] + ` ;;`,
-		`  aarch64 | arm64) arch=arm64 sum=` + miseForPipelines["arm64"] + ` ;;`,
-		`  *) echo "There is no mise for $(uname -m) here" >&2; exit 1 ;;`,
-		`esac`,
-		`curl -fsSL -o "` + to + `/mise.tar.gz" "https://github.com/jdx/mise/releases/download/v` + v + `/mise-v` + v + `-linux-$arch-musl.tar.gz"`,
-		`echo "$sum  ` + to + `/mise.tar.gz" | sha256sum -c -`,
-		`tar -xzf "` + to + `/mise.tar.gz" -C "` + to + `"`,
-	}
-	return indent + strings.Join(lines, "\n"+indent) + "\n"
-}
 
 // workflowOf is the file with which a server runs something by itself, nil when there is none for it. Where nobody knows the
 // server, it is the one that most of them read.
@@ -587,12 +404,22 @@ func workflowOf(server forge.Kind) *forge.Workflow {
 	return nil
 }
 
-var fetches = regexp.MustCompile(`(?m)^( *)\{fetch_mise (\S+)\}\n`)
+var (
+	fetches = regexp.MustCompile(`(?m)^( *)\{fetch_([\w-]+) (\S+)\}\n`)
+	running = regexp.MustCompile(`\{run ([\w:-]+)\}`)
+)
 
-func textOf(its *forge.Workflow) string {
+// textOf is the text of a workflow with the program in it that runs the commands. Who has written one of these texts before that program
+// could be another one has called it by its name: {<name>}, {fetch_<name> <folder>}.
+func textOf(its *forge.Workflow, starts *kits.Launcher) string {
 	text := fetches.ReplaceAllStringFunc(its.Text, func(line string) string {
 		at := fetches.FindStringSubmatch(line)
-		return fetchMise(at[1], at[2])
+		if at[2] != "runner" && at[2] != starts.Name {
+			return line
+		}
+		return starts.Pipeline.Fetch(at[1], at[3])
 	})
-	return strings.NewReplacer("{mise}", miseVersion, "{none}", strconv.Itoa(None)).Replace(text)
+	text = running.ReplaceAllStringFunc(text, func(call string) string { return starts.Calls(running.FindStringSubmatch(call)[1]) })
+	return strings.NewReplacer("{runner}", starts.Name, "{runner_version}", starts.Version, "{runner_file}", starts.File, "{runner_bin}", starts.Pipeline.Bin,
+		"{runner_trusts}", starts.Pipeline.Trusts, "{"+starts.Name+"}", starts.Version, "{none}", strconv.Itoa(None)).Replace(text)
 }

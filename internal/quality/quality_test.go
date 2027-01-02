@@ -14,10 +14,25 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/agenity-org/agenity/connectors"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
+var allKits = kits.All()
+
+// ran is what a check has run.
+func ran(run, red, skipped int, tools ...string) kits.Ran {
+	return kits.Ran{Run: run, Red: red, Skipped: skipped, Tools: tools}
+}
+
 func TestWaysThroughAFunction(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
+	type function struct {
+		name string
+		ways int
+	}
 	for name, c := range map[string]struct {
 		file, text string
 		want       []function
@@ -104,18 +119,22 @@ abstract class A { abstract x(a?: string): void; private y<T,>(a: T, b?: number)
 		"Astro":  {"a.astro", "---\nconst go = (a) => { if (a) return }\n---\n<p>it's (</p>\n<script>function two() {}</script>\n", []function{{"go", 2}, {"two", 1}}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, known := functionsOf(c.file, []byte(c.text))
+			all, known := allKits.Functions(c.file, []byte(c.text))
+			var got []function
+			for _, one := range all {
+				got = append(got, function{one.Name, one.Ways})
+			}
 			if !known || !slices.Equal(got, c.want) {
 				t.Errorf("got  %v\nwant %v", got, c.want)
 			}
 		})
 	}
-	if _, known := functionsOf("a.rs", nil); known {
+	if _, known := allKits.Functions("a.rs", nil); known {
 		t.Error("nobody reads Rust here")
 	}
 	for _, half := range []string{"function a() { if (", "`${", "/", "}}}", "'", "(]", "a ? `${{`"} { // no text stops it
-		ofScript(half)
-		ofPython(half + "'''")
+		allKits.Functions("a.js", []byte(half))
+		allKits.Functions("a.py", []byte(half+"'''"))
 	}
 }
 
@@ -171,6 +190,7 @@ func block(name string, n int) (text string) {
 }
 
 func TestWhatAChangeBrings(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	h := here{t, t.TempDir()}
 	h.git("init", "-q", "-b", "main")
 	long := "func big(a int) {\n" + strings.Repeat("	if a > 1 { a++ }\n", 15) + "}\n"
@@ -194,7 +214,7 @@ func TestWhatAChangeBrings(t *testing.T) {
 	if want := (Added{"b.go": {{3, 19}}, "a.go": {{3, 3}, {20, 20}}, "two.js": {{1, 27}}}); !reflect.DeepEqual(added, want) {
 		t.Errorf("the lines of the change: %v and not %v", added, want)
 	}
-	got, err := Count(t.Context(), repo, base, tree, added)
+	got, err := Count(t.Context(), allKits, repo, base, tree, added)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,43 +223,45 @@ func TestWhatAChangeBrings(t *testing.T) {
 	if got != want {
 		t.Errorf("counted\n%+v and not\n%+v", got, want)
 	}
-	if old, err := Count(t.Context(), repo, "", base, nil); err != nil || old.NewComplex+old.NewDoubled != 0 || old.Complex != 1 || old.Doubled != 0 {
+	if old, err := Count(t.Context(), allKits, repo, "", base, nil); err != nil || old.NewComplex+old.NewDoubled != 0 || old.Complex != 1 || old.Doubled != 0 {
 		t.Errorf("before it: %+v, %v", old, err)
 	}
 }
 
 func TestTestsThatRan(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python", "rust")
 	for name, c := range map[string]struct {
 		said string
-		want Tests
+		want kits.Ran
 	}{
-		"vitest":                               {"[check] $ npx vitest run\n\x1b[2m Test Files \x1b[22m \x1b[1m\x1b[31m1 failed\x1b[39m\x1b[22m | 2 passed (3)\n\x1b[2m      Tests \x1b[22m \x1b[31m1 failed\x1b[39m | 11 passed | 2 skipped (14)\n", Tests{12, 1, 2, []string{"vitest"}}},
-		"jest":                                 {"[check] Test Suites: 1 passed, 1 total\n[check] Tests:       1 failed, 2 skipped, 11 passed, 14 total\n", Tests{12, 1, 2, []string{"jest"}}},
-		"pytest":                               {"....F [100%]\n=========================== short test summary info ===\n1 failed, 4 passed, 1 skipped, 2 warnings in 0.12s\n", Tests{5, 1, 1, []string{"pytest"}}},
-		"pytest with a frame, and two of them": {"==== 3 passed in 0.12s ====\n==== 1 error in 61.02s (0:01:01) ====\n", Tests{4, 1, 0, []string{"pytest"}}},
-		"unittest":                             {"Ran 5 tests in 0.001s\n\nFAILED (failures=1, errors=1, skipped=2)\n", Tests{3, 2, 2, []string{"unittest"}}},
-		"node":                                 {"# tests 7\n# suites 0\n# pass 5\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 0\n", Tests{6, 1, 1, []string{"node"}}},
-		"playwright":                           {"Running 5 tests using 1 worker\n  1 failed\n    a.spec.ts:3:1 › x\n  1 flaky\n  3 passed (3.2s)\n", Tests{5, 1, 0, []string{"playwright"}}},
-		"cargo":                                {"test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n", Tests{5, 0, 1, []string{"cargo"}}},
-		"mocha":                                {"  5 passing (12ms)\n  1 failing\n", Tests{6, 1, 0, []string{"mocha"}}},
-		"go -v":                                {"=== RUN   TestA\n    a_test.go:3: --- PASS: no\n--- FAIL: TestA (0.00s)\n    --- PASS: TestA/one (0.00s)\n--- SKIP: TestB (0.00s)\n", Tests{2, 1, 1, []string{"go"}}},
-		"go -json":                             {`{"Time":"x","Action":"pass","Package":"a","Test":"TestA","Elapsed":0}` + "\n" + `{"Action":"pass","Package":"a","Elapsed":0}` + "\n", Tests{1, 0, 0, []string{"go"}}},
-		"gotestsum":                            {"DONE 10 tests, 2 skipped, 1 failure in 0.1s\n", Tests{8, 1, 2, []string{"gotestsum"}}},
-		"two programs":                         {"      Tests  2 passed (2)\n3 passed in 0.01s\n", Tests{5, 0, 0, []string{"vitest", "pytest"}}},
+		"vitest":                               {"[check] $ npx vitest run\n\x1b[2m Test Files \x1b[22m \x1b[1m\x1b[31m1 failed\x1b[39m\x1b[22m | 2 passed (3)\n\x1b[2m      Tests \x1b[22m \x1b[31m1 failed\x1b[39m | 11 passed | 2 skipped (14)\n", ran(12, 1, 2, "vitest")},
+		"jest":                                 {"[check] Test Suites: 1 passed, 1 total\n[check] Tests:       1 failed, 2 skipped, 11 passed, 14 total\n", ran(12, 1, 2, "jest")},
+		"pytest":                               {"....F [100%]\n=========================== short test summary info ===\n1 failed, 4 passed, 1 skipped, 2 warnings in 0.12s\n", ran(5, 1, 1, "pytest")},
+		"pytest with a frame, and two of them": {"==== 3 passed in 0.12s ====\n==== 1 error in 61.02s (0:01:01) ====\n", ran(4, 1, 0, "pytest")},
+		"unittest":                             {"Ran 5 tests in 0.001s\n\nFAILED (failures=1, errors=1, skipped=2)\n", ran(3, 2, 2, "unittest")},
+		"node":                                 {"# tests 7\n# suites 0\n# pass 5\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 0\n", ran(6, 1, 1, "node")},
+		"playwright":                           {"Running 5 tests using 1 worker\n  1 failed\n    a.spec.ts:3:1 › x\n  1 flaky\n  3 passed (3.2s)\n", ran(5, 1, 0, "playwright")},
+		"cargo":                                {"test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n", ran(5, 0, 1, "cargo")},
+		"mocha":                                {"  5 passing (12ms)\n  1 failing\n", ran(6, 1, 0, "mocha")},
+		"go -v":                                {"=== RUN   TestA\n    a_test.go:3: --- PASS: no\n--- FAIL: TestA (0.00s)\n    --- PASS: TestA/one (0.00s)\n--- SKIP: TestB (0.00s)\n", ran(2, 1, 1, "go")},
+		"go -json":                             {`{"Time":"x","Action":"pass","Package":"a","Test":"TestA","Elapsed":0}` + "\n" + `{"Action":"pass","Package":"a","Elapsed":0}` + "\n", ran(1, 0, 0, "go")},
+		"gotestsum":                            {"DONE 10 tests, 2 skipped, 1 failure in 0.1s\n", ran(8, 1, 2, "gotestsum")},
+		"two programs":                         {"      Tests  2 passed (2)\n3 passed in 0.01s\n", ran(5, 0, 0, "vitest", "pytest")},
 	} {
-		got, known := TestsIn(c.said)
+		got, known := TestsIn(allKits, c.said)
 		if !known || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %v %+v, and not %+v", name, known, got, c.want)
 		}
 	}
 	for _, said := range []string{"ok  	example.org/a	0.01s\n", "all is well, 7 tests\n", ""} {
-		if got, known := TestsIn(said); known {
+		if got, known := TestsIn(allKits, said); known {
 			t.Errorf("%q says %+v", said, got)
 		}
 	}
 }
 
 func TestWhatALinterFound(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python", "rust")
 	for name, c := range map[string]struct {
 		said  string
 		green bool
@@ -255,7 +277,7 @@ func TestWhatALinterFound(t *testing.T) {
 		"red, and nobody knows": {"[check] $ npx eslint .\nOops! Something went wrong! :(\n", false, 0, ""},
 		"none":                  {"[check] $ npx vitest run\neslint is a program\n✖ 12 problems (\n", true, 0, ""},
 	} {
-		got, known := LintIn(c.said, c.green)
+		got, known := LintIn(allKits, c.said, c.green)
 		if known != (c.tools != "") || got.Findings != c.n || strings.Join(got.Tools, "+") != c.tools {
 			t.Errorf("%s: %v %+v", name, known, got)
 		}
@@ -263,6 +285,7 @@ func TestWhatALinterFound(t *testing.T) {
 }
 
 func TestLinesThatATestHasRun(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	ours := func(name string) bool {
 		return slices.Contains([]string{"src/a.ts", "web/src/a.ts", "internal/a.go", "app/a.py", "src/a.test.ts"}, name)
 	}
@@ -279,16 +302,16 @@ func TestLinesThatATestHasRun(t *testing.T) {
 		"coverage.py":   {"coverage.json", "", `{"files":{"app/a.py":{"executed_lines":[1,3],"missing_lines":[2,4]}}}`, "coverage.py"},
 	} {
 		var all Coverage
-		all.Add(c.report, c.dir, []byte(c.text), ours)
-		ran, of, newRan, isNew := all.Sum(added)
-		if ran != 2 || of != 4 || newRan != 1 || isNew != 2 || !slices.Equal(all.Tools, []string{c.tool}) {
-			t.Errorf("%s: %d of %d, new %d of %d, by %v", name, ran, of, newRan, isNew, all.Tools)
+		all.Add(allKits, c.report, c.dir, []byte(c.text), ours)
+		did, of, newRan, isNew := all.Sum(added)
+		if did != 2 || of != 4 || newRan != 1 || isNew != 2 || !slices.Equal(all.Tools, []string{c.tool}) {
+			t.Errorf("%s: %d of %d, new %d of %d, by %v", name, did, of, newRan, isNew, all.Tools)
 		}
 	}
 	var none Coverage
-	none.Add("coverage.json", "", []byte(`{"files":`), ours)
-	none.Add("coverage/lcov.info", "", []byte("SF:elsewhere.ts\nDA:1,1\n"), ours)
-	if ran, of, _, _ := none.Sum(nil); ran+of+len(none.Tools) != 0 {
+	none.Add(allKits, "coverage.json", "", []byte(`{"files":`), ours)
+	none.Add(allKits, "coverage/lcov.info", "", []byte("SF:elsewhere.ts\nDA:1,1\n"), ours)
+	if did, of, _, _ := none.Sum(nil); did+of+len(none.Tools) != 0 {
 		t.Errorf("what belongs to no file counts: %+v", none)
 	}
 }
@@ -306,6 +329,6 @@ func TestOnARealProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	one := time.Since(began)
-	got, err := Count(t.Context(), repoAt(dir), base, "HEAD", added)
+	got, err := Count(t.Context(), allKits, repoAt(dir), base, "HEAD", added)
 	t.Logf("%d files changed, read in %s; counted in %s: %+v, %v", len(added), one, time.Since(began)-one, got, err)
 }

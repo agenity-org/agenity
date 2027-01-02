@@ -138,8 +138,20 @@ func (r *Runtime) environmentText(spec SpawnSpec) string {
 		}
 		b.WriteString("\n")
 	}
-	if spec.Cwd != "" && browsers.Near(spec.Cwd) != "" {
-		b.WriteString("- Tests here drive a browser with Playwright. Install none: `agenity mise run walk`, or `agenity mise x -- <any command>`, brings the Chromium of the version in the lock file and a display that nobody sees.\n")
+	if spec.Cwd != "" {
+		tests, version, why := r.Browsers(spec.Team).Wants(func(k browsers.Known) string { return k.Near(spec.Cwd) })
+		starts := r.kitsOf(spec.Team).Starts
+		if why == "" && starts == nil {
+			why = "nobody runs the commands of this project"
+		}
+		switch {
+		case version == "":
+		case why != "":
+			fmt.Fprintf(&b, "- Tests here drive a browser with %s, and Agenity brings none: %s.\n", tests.Name, why)
+		default:
+			fmt.Fprintf(&b, "- Tests here drive a browser with %s. Install none: `agenity %s`, or `agenity %s %s`, brings the %s of the version that the project names and a display that nobody sees.\n",
+				tests.Name, starts.Calls("walk"), starts.Name, strings.Join(starts.Exec(".", "<any command>"), " "), tests.Has)
+		}
 	}
 	if own := r.BuiltInGit(); own != "" && GitServer(cmp.Or(spec.RepoURL, r.GitRemote(spec.Cwd))) == GitServer(own) {
 		b.WriteString("- The repository lies at Agenity's own Git server. No person can open an address there, so give them none. In a message to the person, `[the page](index.html)` opens this file of your folder in Agenity, and `#12` that ticket.\n")

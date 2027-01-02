@@ -7,10 +7,12 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { ask } from '../../lib/setup.js';
+  import { size as screen } from '../../lib/size.svelte.js';
   import { say, w } from '../../words/index.js';
   import { lang } from '../../words/lang.js';
   const t = w.records.lies;
 
+  let opened = $state(''); // on a phone what one says is one line until it is opened
   let is = $state.raw(null), trouble = $state(''), missing = $state(false);
   async function read() { try { is = await ask('/records/storage'); trouble = ''; } catch (why) { if (why.status === 403 || why.status === 404) missing = true; else trouble = why.message; } }
   $effect(() => { read(); });
@@ -23,7 +25,8 @@
 {:else}
   <Rows label={w.records.tabs.storage}>
     {#each [['steps', 'agents', is.agents, is.steps_bytes], ['raw', 'text', is.raw, is.raw_bytes], ['acts', 'records', is.records, null]] as [id, sign, n, bytes] (id)}
-      <Row title={t[id].title} more={`${t[id].where} ${t[id].stays}`} clip={false} data-lies={id}>
+      {@const shows = opened === id}
+      <Row title={t[id].title} more={`${t[id].where} ${t[id].stays}`} clip={screen.tight && !shows} onclick={screen.tight ? () => (opened = shows ? '' : id) : undefined} aria-expanded={screen.tight ? shows : undefined} data-lies={id}>
         {#snippet lead()}<Icon name={sign} size={24} />{/snippet}
         {#snippet tail()}<span class="size"><b>{bytes === null ? say(n) : size(bytes)}</b><small>{t[id].of(n, say(n))}</small></span>{/snippet}
       </Row>

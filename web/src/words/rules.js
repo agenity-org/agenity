@@ -41,7 +41,7 @@ export default {
 
   role: {
     role: 'Role', name: 'Name', what: 'Answers for', text: 'What its agents are told', skills: 'Its skills',
-    nobody: 'nobody', own: 'Your own', noSkill: 'none', more: (n) => `and ${n} more`,
+    nobody: 'nobody', own: 'Your own', noSkill: 'none',
     comes: { true: 'Comes with it', false: 'Does not come with it' },
     save: 'Save', saved: 'Saved', works: 'Its part in each work', copy: 'Copy', remove: 'Remove', keep: 'Keep it',
     new: 'New role', make: 'Make it', from: 'As a copy of', fromNone: 'None',

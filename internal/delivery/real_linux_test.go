@@ -9,11 +9,8 @@ import (
 // A whole round with the real mise and the real tools, for each stack: green as it begins, red with
 // the right first error for a planted fault, and red for a check that checks nothing.
 func TestARoundOfEachStack(t *testing.T) {
-	mise := realMise(t)
-	if _, err := mise.Program(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	for _, stack := range Stacks {
+	tools, _ := realTools(t)
+	for _, stack := range Stacks(allKits) {
 		t.Run(stack, func(t *testing.T) {
 			b := newBench(t)
 			t.Setenv("CHEPHERD_MISE", "")
@@ -24,7 +21,7 @@ func TestARoundOfEachStack(t *testing.T) {
 			gitIn(t, b.clone, "add", "-A")
 			b.limit = 5 * time.Minute
 			r := b.open()
-			r.Mise = mise
+			r.Launchers = tools
 			r.look(t.Context(), b.repo)
 			b.goOn()
 			good := b.ends(b.push("feat/line", "The line stands (#1)", nil), Green)
@@ -35,8 +32,8 @@ func TestARoundOfEachStack(t *testing.T) {
 			if bad.Step != "check" || !strings.Contains(bad.First, strings.TrimSuffix(f.says, ":")) || !strings.Contains(bad.First, "Hello, Ada") {
 				t.Errorf("the first error is %q", bad.First)
 			}
-			line := read(t, b.clone, CommandsFile)
-			lazy := b.ends(b.push("feat/line", "quiet (#1)", map[string]string{CommandsFile: strings.Replace(line, taskOf(line, "check"), "\ndepends = [\"setup\"]\nrun = \"ls && echo 1 passed\"\n", 1)}), Red)
+			line := read(t, b.clone, toRun.File)
+			lazy := b.ends(b.push("feat/line", "quiet (#1)", map[string]string{toRun.File: strings.Replace(line, taskOf(line, "check"), "\ndepends = [\"setup\"]\nrun = \"ls && echo 1 passed\"\n", 1)}), Red)
 			if lazy.Words != hollow {
 				t.Errorf("a check that checks nothing: %+v", lazy)
 			}
