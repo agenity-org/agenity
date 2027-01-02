@@ -88,10 +88,17 @@ export default {
     title: 'Used in',
     every: 'Every project', all: 'All', some: 'Chosen',
     what: {
-      tools: 'Agents there read with its tools at once, and ask in the Inbox before they change something.',
+      tools: 'Agents there use its tools.',
       events: 'It hears what happens there and when, with a link, but no conversation and no document.',
     },
     none: 'No project uses it yet.',
+    first: {
+      title: 'Asks you first',
+      no: 'No. Agents use its tools on their own, also those that change something.',
+      yes: 'Yes, in the Inbox, before a tool changes something.',
+      some: 'In some projects, in the Inbox, before a tool changes something.',
+      change: 'Change',
+    },
     and: (n) => (n === 1 ? 'One project that you do not see uses it too.' : `${n} projects that you do not see use it too.`),
     others: (n) => (n === 1 ? '1 more' : `${n} more`),
     allowed: (tool, project) => `${tool} in ${project}`,

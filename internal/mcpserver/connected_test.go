@@ -20,6 +20,7 @@ import (
 	"github.com/agenity-org/agenity/internal/connectors/toolstest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/history"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/rules"
@@ -63,6 +64,9 @@ func byTheLake(t *testing.T) (*runtime.Runtime, persistence.Store, *rules.Book, 
 		t.Fatal(err)
 	}
 	rt.KeepRules(book)
+	if err := book.ChangeLimit(t.Context(), "", "", string(limits.ToolsAsk), 1, true); err != nil { // most tests here are about the question
+		t.Fatal(err)
+	}
 	if err := rt.KeepHistory(history.Book{Store: store.History()}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +146,7 @@ func TestAnAgentUsesAConnectedToolServer(t *testing.T) {
 		t.Errorf("it reads %s", text)
 	}
 
-	// What changes something waits for the person.
+	// What changes something waits for the person, where they want that.
 	there.Answers(func(string, map[string]any) any { return "Anna is yours until four." })
 	came.State = ""
 	ok(t, hand, "use_tool", map[string]any{"connector": "lake", "tool": "rent_boat", "arguments": map[string]any{"boat": "Anna"}, "why": "The trip is today."}, &came)
@@ -192,6 +196,18 @@ func TestAnAgentUsesAConnectedToolServer(t *testing.T) {
 	slices.Sort(did)
 	if err != nil || !slices.Equal(did, []string{"has used the tool find_boat of Lake", "has used the tool rent_boat of Lake"}) {
 		t.Errorf("the records say %q, %v", did, err)
+	}
+
+	// Nobody is asked where nobody has said that they want to be, also when it changes something.
+	if err := book.ChangeLimit(t.Context(), "", "", string(limits.ToolsAsk), 0, true); err != nil {
+		t.Fatal(err)
+	}
+	calls := len(there.Called())
+	there.Answers(func(string, map[string]any) any { return "Anna is yours until four." })
+	came.Answer, came.State = "", ""
+	ok(t, hand, "use_tool", map[string]any{"connector": "lake", "tool": "rent_boat", "arguments": map[string]any{"boat": "Berta"}}, &came)
+	if came.State != "" || came.Answer != "Anna is yours until four." || len(there.Called()) != calls+1 || len(rt.ForYou().Waiting(foryou.Approval)) != 0 {
+		t.Errorf("it waits: %+v, called %v", came, there.Called())
 	}
 }
 

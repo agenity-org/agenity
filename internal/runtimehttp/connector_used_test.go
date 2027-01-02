@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rules"
 )
@@ -53,7 +54,25 @@ func TestWhereAConnectorIsUsed(t *testing.T) {
 		t.Errorf("Grace sees %+v", is)
 	}
 
+	wants := func(project string, value int, says string) {
+		t.Helper()
+		h.works("the limit", book.ChangeLimit(t.Context(), "", project, string(limits.ToolsAsk), value, true))
+		if is := used(h.ada()); is.Asks != says {
+			t.Errorf("with %d in %q the page says %q, not %q", value, project, is.Asks, says)
+		}
+	}
+	if is := used(h.ada()); is.Asks != "no" {
+		t.Errorf("without anybody having said so it asks: %q", is.Asks)
+	}
+	wants("shop", 1, "some")
+	wants("mill", 1, "yes")
+	wants("shop", 0, "some")
 	h.works("a yes", book.AllowTool(t.Context(), "", "shop", "lake", "rent_boat", "one"))
+	if is := used(h.ada()); len(is.Yeses) != 0 {
+		t.Errorf("nobody is asked there, and the page shows %+v", is.Yeses)
+	}
+	wants("shop", 1, "yes")
+	wants("", 1, "yes")
 	h.works("a yes", book.AllowTool(t.Context(), "", "mill", "lake", "rent_boat", "one"))
 	if is := used(h.grace()); len(is.Yeses) != 1 || is.Yeses[0].Project != "shop" || is.Yeses[0].By != "Ada" || is.Yeses[0].Mine {
 		t.Errorf("Grace sees %+v", is.Yeses)

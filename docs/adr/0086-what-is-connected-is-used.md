@@ -21,7 +21,9 @@ another place comes over the same road and the same question.
 **3. Used nowhere until a person says where.** The sheet of the connector has one row "Used in": every project, or the chosen ones. Whoever may change this Agenity sets it. It
 is a decision of its own, because an agent writes the arguments also of a tool that only reads: whoever lets a project use a service lets its agents tell that service something.
 
-**4. What changes something asks first.** A tool that the server marks with `readOnlyHint` goes at once. Every other one, also one without a mark, lays a question into the
+**4. Agents use each tool on their own, unless a person wants to be asked first.** The limit `tools-ask` says it, for all of Agenity or for one project, and it is "no" by default: nothing
+that makes an agent wait for a person is on by itself. With "no" a call goes at once whatever the tool does, also one that deletes. The records say who used it, and a question about exactly that call that still lies in the Inbox ends.
+With "yes" a tool that the server marks with `readOnlyHint` goes at once. Every other one, also one without a mark, lays a question into the
 Inbox of an owner of the project: the tool, the arguments of this call in full, each with its value, and what the agent
 says about it. There are three answers, and below them stands what the first one lets through from then on.
 

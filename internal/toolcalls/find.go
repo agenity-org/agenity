@@ -78,7 +78,7 @@ func (c *Calls) Find(ctx context.Context, project, words string) Search {
 			break
 		}
 		f := Found{Connector: t.Server.ID, Tool: t.Name, About: short(strings.Join(strings.Fields(t.About), " "), mostAbout),
-			Asks: !t.Reads && !c.Rt.Rules().MayUse(ctx, project, t.Server.ID, t.Name, t.Sum)}
+			Asks: !c.atOnce(ctx, project, t.Server.ID, t.Tool)}
 		switch long := utf8.RuneCount(t.Schema); {
 		case long > room && exact:
 			f.More = "What it takes is too long to be shown."

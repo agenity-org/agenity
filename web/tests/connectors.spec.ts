@@ -484,7 +484,7 @@ test('in words: the person reads what Agenity is asked before it goes off', asyn
 for (const [width, theme] of [[1440, 'light'], [390, 'dark']] as const) test(`where a connector is used, and what goes there without a question, ${width} wide, ${theme}`, async ({ page }, info) => {
   const is = api.of.connectors, at = '2027-01-02T09:00:00Z';
   is.all.push(brings('dale', 'Dale', 'tools', { gives: [{ kind: 'tools', id: 'dale', name: 'Dale tools', on: true }, { kind: 'events', id: 'dale', name: 'Dale news', on: true }], asks: [],
-    used: { in: [], others: 2, yeses: [{ project: 'shop', server: 'dale', tool: 'rent_boat', by: 'Bob', at, mine: true }, { project: 'mill', server: 'dale', tool: 'sell_boat', at }], hears: [{ name: 'Dale news', last: at, aside: 2, fault: 'Dale answers 503.' }] } }));
+    used: { in: [], others: 2, asks: 'some', yeses: [{ project: 'shop', server: 'dale', tool: 'rent_boat', by: 'Bob', at, mine: true }, { project: 'mill', server: 'dale', tool: 'sell_boat', at }], hears: [{ name: 'Dale news', last: at, aside: 2, fault: 'Dale answers 503.' }] } }));
   await open(page, '#/connectors/dale', { width, theme });
   const one = side(page, 'Dale'), row = (name: string) => one.getByRole('listitem').filter({ hasText: name });
   await expect(row('Used in')).toContainText('2 projects that you do not see use it too.');
@@ -498,6 +498,8 @@ for (const [width, theme] of [[1440, 'light'], [390, 'dark']] as const) test(`wh
   expect(await tooSmall(one, 'button, label')).toEqual([]);
   await page.screenshot({ path: info.outputPath(`used-sheet-${width}-${theme}.png`) });
 
+  await expect(row('Asks you first')).toContainText('In some projects, in the Inbox, before a tool changes something.');
+  await expect(row('Asks you first').getByRole('link', { name: 'Change: Asks you first' })).toHaveAttribute('href', /#\/rules\/limits\/tools-ask$/);
   await expect(row('rent_boat in shop')).toContainText('Goes without a question. Bob allowed it');
   await expect(row('sell_boat in mill').getByRole('button'), 'only who may take it back').toHaveCount(0);
   await one.getByRole('button', { name: 'Ask again before shop uses rent_boat' }).click();
