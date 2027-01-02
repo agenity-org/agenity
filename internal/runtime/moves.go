@@ -883,6 +883,7 @@ func (r *Runtime) doesNotMove(d *desired, err error, now time.Time) {
 	if told {
 		r.saysItStays(d, false)
 	}
+	fmt.Fprintf(os.Stderr, "[agenity-moves] %s does not move now: %s\n", name, visible(why))
 	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("%s does not move now: %s", name, why), Meta: map[string]any{"name": name}})
 	if says != "" {
 		r.tellPerson(d, says)
@@ -1532,6 +1533,7 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 		return nil
 	}
 	mv, name := *was.took.Moved, d.spec.Name
+	fmt.Fprintf(os.Stderr, "[agenity-moves] %s goes on where it was: %s\n", name, visible(why))
 	d.placeBack(b)
 	d.took.Says = fmt.Sprintf("%s could not move: %s. It goes on where it was.", name, why)
 	if mv.ByItself {

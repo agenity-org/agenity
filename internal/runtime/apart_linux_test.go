@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -259,6 +260,76 @@ func TestWhoRanBesideAgenityGetsAContainerOfItsOwn(t *testing.T) {
 	}
 	if all := running(m.r); !slices.Contains(all, "cyd") {
 		t.Errorf("there run %q", all)
+	}
+}
+
+// The model of an agent can have answered nothing when Agenity ended: its account was at its end, or wanted a new sign-in. And
+// nobody can have signed in to that account in the cluster yet. That is no fault of the container that it gets now. It stays there and
+// says what it needs, as it did before, and is not taken out again.
+func TestWhoGetsNoAnswerKeepsItsContainer(t *testing.T) {
+	now := time.Now().UTC()
+	lasts := map[string]string{
+		"it was answered":            "",
+		"its account is at its end":  fmt.Sprintf(limited, now.Format(time.RFC3339Nano), now.Add(5*time.Hour).Unix()),
+		"its account wants a person": fmt.Sprintf(ended, now.Format(time.RFC3339Nano)),
+	}
+	for what, last := range lasts {
+		for _, signed := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s and signed in there is %v", what, signed), func(t *testing.T) {
+				m := newMovers(t)
+				if signed {
+					m.signsIn(m.r, "work", "max")
+				}
+				m.lead()
+				m.works("ada", m.clones("ada"))
+				m.says("ada", "remember pear", "noted")
+				m.r.mu.Lock()
+				d := m.r.wantedLocked("ada")
+				d.moves.Stays = true // it ran beside Agenity
+				m.r.mu.Unlock()
+				path, is := m.r.recordOf(d)
+				if !is {
+					t.Fatal("it has no record")
+				}
+				f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+				if err == nil && last != "" {
+					_, err = f.WriteString(last + "\n")
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = f.Close()
+				m.r.Shutdown(5 * time.Second)
+
+				byDefault(t)
+				m.starts(false)
+				m.watches()
+				bring(t, m.r)
+				there := func() (id string) {
+					m.r.mu.Lock()
+					defer m.r.mu.Unlock()
+					if d := m.r.wantedLocked("ada"); d.state == stateRuns && d.far != nil && (d.far.Begun || d.far.Asks) {
+						return d.far.ID
+					}
+					return ""
+				}
+				m.looks("it is there", func() bool { return there() != "" })
+				was := there()
+				for limit := time.Now().Add(2 * time.Second); time.Now().Before(limit); time.Sleep(50 * time.Millisecond) {
+					m.look()
+				}
+				if is := there(); is != was {
+					t.Errorf("it had the container %q, and now %q", was, is)
+				}
+				if d := m.one("ada"); d.behind != "" || d.moves.Failed != 0 {
+					t.Errorf("it is %q after %d tries", d.behind, d.moves.Failed)
+				}
+				asks := m.r.SignInsThere("")
+				if waits := slices.ContainsFunc(asks, func(a SignInThere) bool { return slices.Contains(a.Waits, "ada") }); waits == signed {
+					t.Errorf("the page asks %+v", asks)
+				}
+			})
+		}
 	}
 }
 
