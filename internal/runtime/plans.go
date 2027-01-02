@@ -16,7 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// Plans of other makers than Anthropic (docs/adr/0017).
+// Plans of other makers than that of Claude Code (docs/adr/0017).
 //
 // They fill up and are fresh again as a Claude subscription, and take part in the same shifts:
 // an agent on one has its account where an agent on Claude has it (ClaudeAccount), and each has

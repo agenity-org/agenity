@@ -19,7 +19,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// Codex, the program of OpenAI, on a ChatGPT subscription. Tried with 0.180.0.
+// Codex, on a ChatGPT subscription. Tried with 0.180.0.
 //
 // Each agent has a folder of its own (CODEX_HOME) with its settings and conversations, in which
 // auth.json is a link to the sign-in of its account.
@@ -220,7 +220,7 @@ const (
 	codexHowFull
 )
 
-// endedSignIn is in what it says when it cannot renew a sign-in, or OpenAI refuses it.
+// endedSignIn is in what it says when it cannot renew a sign-in, or its maker refuses it.
 var endedSignIn = regexp.MustCompile(`(?i)sign in again|authentication required|\b401\b|unauthorized`)
 
 type codexAnswer struct {

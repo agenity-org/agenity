@@ -26,6 +26,7 @@ gives:
     form: openai-chat
     address: https://api.openai.com/v1
     env: OPENAI_API_KEY
+    programs: [opencode, qwen-code, aider]
     models: [{id: gpt-5}]
 asks:
   - id: chatgpt
@@ -34,3 +35,5 @@ asks:
   - id: openai-api
     name: OpenAI API
     get_key: https://platform.openai.com/api-keys
+knows:
+  names: {gpt: GPT-}

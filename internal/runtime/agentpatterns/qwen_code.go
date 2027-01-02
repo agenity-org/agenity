@@ -1,5 +1,5 @@
 // Package agentpatterns / qwen_code.go — flavor implementation
-// for Alibaba's qwen-code CLI (#485 Wave A6).
+// for the qwen-code CLI (#485 Wave A6).
 //
 // qwen-code uses a `qwen>` or `qwen | <message> >` interactive
 // prompt and emits free-text output without structured turn-end

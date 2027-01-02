@@ -41,11 +41,11 @@ func briefingFiles(spec SpawnSpec, peers []PeerBrief, teamCanon string, short bo
 // home-relative path of the global context/instructions file that CLI
 // auto-loads on startup. Sources (docs fetched 2026-06-16):
 //   - gemini-cli: ~/.gemini/GEMINI.md — global context, default
-//     contextFileName "GEMINI.md" (google-gemini/gemini-cli
+//     contextFileName "GEMINI.md" (its own
 //     docs/cli/gemini-md.md).
 //   - qwen-code: ~/.qwen/QWEN.md — gemini fork; QWEN.md in the .qwen
-//     dir is the default system prompt for all projects (QwenLM/
-//     qwen-code docs).
+//     dir is the default system prompt for all projects (qwen-code
+//     docs).
 //   - opencode: ~/.config/opencode/AGENTS.md — global rules file, with
 //     ~/.claude/CLAUDE.md as a documented fallback (opencode.ai/docs/
 //     rules).
@@ -106,8 +106,8 @@ func writeEmbeddedSkills(b *strings.Builder, spec SpawnSpec) {
 // the live peer roster + the team-canon snapshot. The identity, MCP tool
 // names, and knock protocol live in the opencode build-agent system prompt
 // (opencodeMeshPrompt) instead of being repeated here, because this file
-// is injected into EVERY opencode request and the free providers
-// (Cerebras 30k / Groq 12k TPM) can't afford the full ~10.9 kB briefing
+// is injected into EVERY opencode request and the free sources
+// (12k and 30k TPM) can't afford the full ~10.9 kB briefing
 // per turn. Regenerated on team-events like the full one, so the peer
 // list stays current. Measured: ~1 kB vs the full briefing's 10,942 B.
 func renderCompactFlavorBriefing(spec SpawnSpec, peers []PeerBrief, canon string) string {

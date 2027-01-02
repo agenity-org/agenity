@@ -61,7 +61,7 @@ func TestThePageNamesTheAddressOfAPlan(t *testing.T) {
 	file := func(plan string) string {
 		return aConnector + "id: dale\nname: Dale\ngives: [{kind: models, form: openai-chat, address: \"https://api.dale.example/v1\", models: [{id: large}]" + plan + "}]\nasks: [{id: account, name: Dale account}]\n"
 	}
-	with := file(`, plan: {ask: "https://limits.dale.example/full", form: kimi}`)
+	with := file(`, plan: {ask: "https://limits.dale.example/full", form: counts}`)
 	if is, why := readsConnector(t, h, h.ada(), with); !slices.Contains(is.Connector.Talks, "limits.dale.example") {
 		t.Errorf("before the yes the page names %v %s", is.Connector.Talks, why)
 	}

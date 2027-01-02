@@ -26,7 +26,8 @@
    ],
    "does": [
     "Who connects it begins with a model of it for the lead.",
-    "A model of it can answer as Agenity itself."
+    "A model of it can answer as Agenity itself.",
+    "It says itself how much its models have to be told."
    ],
    "gives": [
     {
@@ -152,7 +153,8 @@
     }
    ],
    "does": [
-    "It says itself how good its models are."
+    "It says itself how good its models are.",
+    "It says itself how much its models have to be told."
    ],
    "gives": [
     {
@@ -664,7 +666,8 @@
     }
    ],
    "does": [
-    "Who connects it begins with a model of it for the lead."
+    "Who connects it begins with a model of it for the lead.",
+    "It says itself how much its models have to be told."
    ],
    "gives": [
     {
@@ -1027,7 +1030,8 @@
     }
    ],
    "does": [
-    "To sign in, it tells people to type this on their computer: qwen"
+    "To sign in, it tells people to type this on their computer: qwen",
+    "It says itself how much its models have to be told."
    ],
    "gives": [
     {
@@ -1076,7 +1080,8 @@
     }
    ],
    "does": [
-    "Who connects it begins with a model of it for the lead."
+    "Who connects it begins with a model of it for the lead.",
+    "It says itself how much its models have to be told."
    ],
    "gives": [
     {
@@ -1113,7 +1118,7 @@
    "name": "This device"
   },
   {
-   "about": "Any speech service with the interface of OpenAI's audio API.",
+   "about": "Any speech service whose audio API is OpenAI-compatible.",
    "id": "own",
    "kind": "voice",
    "name": "Your own service"

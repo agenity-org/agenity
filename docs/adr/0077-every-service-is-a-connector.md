@@ -65,7 +65,7 @@ Then each service is called once, with what was typed for it and is kept nowhere
 **9. An installation brings its own by a file,** `kind: connected`, in `/etc/agenity/connectors` (`connectors` in the values of the chart). No line of the program says which those are.
 
 **10. A test holds the rule.** `internal/connectors/names_test.go` fails when a line of the program names a provider. The places that did so before are counted in
-`testdata/names-left.txt`, and that list only gets shorter. `scripts/without-providers.sh` takes the folders of three providers away, builds, starts and tests what is left.
+`testdata/names-left.txt`, and that list only gets shorter. `scripts/without-providers.sh` takes the folders of those away that have a name nowhere else, builds, starts and tests what is left. [0088](0088-a-maker-of-models-brings-all-of-its-own.md) went on with it for the makers of models.
 
 ## Where an adapter runs
 

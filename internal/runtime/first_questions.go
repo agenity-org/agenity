@@ -54,7 +54,7 @@ var firstQuestions = []firstQuestion{
 
 // gatewayKey is the answer when the key is for a keylessGateway: after "No"
 // claude-code sends the person's sign-in there. In all other cases it stays "No":
-// Anthropic takes money for each use of such a key, and a server for which there is
+// its maker takes money for each use of such a key, and a server for which there is
 // a token must not get another key beside it.
 var gatewayKey = firstQuestion{asks: "Do you want to use this API key", want: regexp.MustCompile(`^Yes`)}
 

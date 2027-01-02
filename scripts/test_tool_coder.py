@@ -7,13 +7,13 @@ import (parsing only; main() is __main__-guarded) with the network mocked.
 What's covered (the tool-loop contract that was shipped untested):
   1. tool_calls turn → the assistant turn is echoed back WITH its tool_calls,
      the tool is EXECUTED locally, a role:"tool" result is appended, and the
-     loop CONTINUES (per the OpenAI tool-calling message schema).
+     loop CONTINUES (as the form openai-chat wants it).
   2. plain-text turn → the loop TERMINATES and returns the final answer.
   3. --max-steps BOUNDS a runaway loop (model that never stops calling tools):
      exactly MAX_STEPS tool rounds, then one final no-tools call for the answer.
   4. handle_knock end-to-end: get_task → run loop → reply via send_to_session
      (peer) / alert_human (operator), mirroring test_lean_coder's knock test.
-  5. provider/arg parsing (--max-steps, provider/model prefix) — the gotchas.
+  5. arg parsing (--max-steps, where its model is) — the gotchas.
 
 Run: python3 scripts/test_tool_coder.py
 """
@@ -25,7 +25,7 @@ TOOLCODER = os.path.join(os.path.dirname(__file__), "tool-coder.py")
 _ENV_KEYS = [
     "LLM_MODEL", "LLM_BASE_URL", "LLM_API_KEY", "CHEPHERD_MCP_URL",
     "CHEPHERD_AGENT_MCP_URL", "CHEPHERD_TOKEN", "CHEPHERD_AGENT_NAME",
-    "GROQ_API_KEY", "GEMINI_API_KEY", "CEREBRAS_API_KEY", "OPENAI_API_KEY",
+    "HILL_API_KEY", "LAKE_API_KEY",
 ]
 
 
@@ -108,8 +108,8 @@ def main():
 
     # The SECOND _chat call's message list must contain: the assistant turn
     # echoed back WITH its tool_calls, immediately followed by a role:"tool"
-    # result for that call_id. This is the OpenAI schema requirement that, if
-    # broken, makes providers 400 the follow-up request.
+    # result for that call_id. The form openai-chat requires it: if
+    # broken, providers answer 400 to the follow-up request.
     second_call_msgs = m._chat.state["seen"][1]
     roles = [msg.get("role") for msg in second_call_msgs]
     check("message roles after tool round", roles, ["system", "user", "assistant", "tool"])
@@ -147,7 +147,7 @@ def main():
     check("plain-text runs no tools", len(steps), 0)
     check("plain-text issues exactly one _chat call", m._chat.state["i"], 1)
 
-    # ── 2b. <think> scratchpad is stripped from the final answer (qwen3)
+    # ── 2b. <think> scratchpad is stripped from the final answer
     m = load()
     m._chat = scripted_chat([final_text("<think>scratch</think>clean answer")])
     reply, _, ok = m.run_tool_loop("x")
@@ -214,13 +214,15 @@ def main():
     check_true("knock(operator): alert body carries the answer",
                "status: green" in calls[1][1]["body"])
 
-    # ── 5. provider/arg parsing gotchas (same scheme as lean-coder)
-    m = load(argv=["--model", "groq/llama-3.3-70b-versatile"])
-    check("groq base from prefix", m.LLM_BASE, "https://api.groq.com/openai/v1")
-    check("groq model stripped", m.LLM_MODEL, "llama-3.3-70b-versatile")
+    # ── 5. arg parsing gotchas (same scheme as lean-coder)
+    m = load(env={"LAKE_API_KEY": "marker-lake"}, argv=["--base-url", "https://models.lake.example/v1", "--key-env", "LAKE_API_KEY", "--model", "large"])
+    check("where its model is", (m.LLM_BASE, m.LLM_MODEL, m.LLM_KEY), ("https://models.lake.example/v1", "large", "marker-lake"))
     m = load()
-    check("default base (cerebras)", m.LLM_BASE, "https://api.cerebras.ai/v1")
-    check("default model", m.LLM_MODEL, "gpt-oss-120b")
+    try:
+        said = m._chat([])
+    except RuntimeError as e:
+        said = str(e)
+    check("without a model it says so", "no model was given" in said, True)
     check("default max-steps", m.MAX_STEPS, 8)
 
     # KNOCK_RE + task_text parity with lean-coder

@@ -130,7 +130,7 @@ func events(t *testing.T, r persistence.EventRepository) {
 
 func accounts(t *testing.T, r persistence.AccountRepository) {
 	ctx := context.Background()
-	a := &persistence.Account{ID: "eq-acc", Class: "anthropic", Label: "x"}
+	a := &persistence.Account{ID: "eq-acc", Class: "a-maker", Label: "x"}
 	if err := r.Save(ctx, a); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -138,7 +138,7 @@ func accounts(t *testing.T, r persistence.AccountRepository) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if got.Class != "anthropic" || got.Label != "x" {
+	if got.Class != "a-maker" || got.Label != "x" {
 		t.Errorf("Get = %+v", got)
 	}
 }

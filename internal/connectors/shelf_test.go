@@ -89,11 +89,23 @@ func TestAFileThatIsNotRight(t *testing.T) {
 		"reaches is for an adapter":                       {hillsVoice, "reaches: [a.example.com]"},
 		"a program in the folder":                         {hillsVoice, "adapter: ../run"},
 		"a sign in it that nobody sees":                   {hillsVoice, "release: \"1\\u202e2\""},
-		"each has a status or a code":                     {hillsVoice, "faults: [{says: No.}]"},
+		"each has a status, a code or words":              {hillsVoice, "faults: [{says: No.}]"},
+		"each has a status, a code or words, says":        {hillsVoice, "faults: [{status: 402, words: no money, says: No.}]"},
+		"want limit or sign-in":                           {hillsVoice, "faults: [{status: 402, means: tired, says: No.}]"},
 		"the host of https://b.example.com is":            {"{kind: voice, by: adapter, address: \"https://b.example.com\", speaks: {model: m}}", "adapter: run\nreaches: [a.example.com]"},
 	} {
 		if _, err := Parse(hills(c.gives, c.more)[FileName]); err == nil || !strings.Contains(err.Error(), wrong) {
 			t.Errorf("want %q, got %v", wrong, err)
+		}
+	}
+}
+
+// Each answer that is no good one is compared with all sentences of its maker, so a file has a page of them and not thousands.
+func TestHowManySentencesAFileHas(t *testing.T) {
+	for n, right := range map[int]bool{50: true, 51: false} {
+		more := "faults:\n" + strings.Repeat("  - {words: no money, says: There is no money.}\n", n)
+		if _, err := Parse(hills(hillsVoice, more)[FileName]); (err == nil) != right || !right && !strings.Contains(err.Error(), "at most 50") {
+			t.Errorf("with %d of them: %v", n, err)
 		}
 	}
 }

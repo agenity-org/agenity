@@ -25,7 +25,7 @@ func init() {
 
 // ─── codex ────────────────────────────────────────────────────────
 
-// Codex is the OpenAI codex CLI flavor — scaffold only.
+// Codex is the codex CLI flavor — scaffold only.
 type Codex struct{}
 
 func (Codex) Slug() string                                         { return "codex" }
@@ -38,7 +38,7 @@ func (Codex) ExtractToolCalls(_ []byte) []ToolCall                 { return nil 
 
 // ─── gemini-cli ───────────────────────────────────────────────────
 
-// GeminiCLI is Google's gemini-cli flavor — scaffold only.
+// GeminiCLI is the gemini-cli flavor — scaffold only.
 type GeminiCLI struct{}
 
 func (GeminiCLI) Slug() string                                         { return "gemini-cli" }

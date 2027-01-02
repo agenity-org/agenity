@@ -175,7 +175,7 @@ include_collaboration_mode_instructions = false
 skills = { include_instructions = false, bundled = { enabled = false } }
 `
 
-// codexNotes stands behind the briefing: some models have a tool of OpenAI that shows words in the
+// codexNotes stands behind the briefing: some models have a tool of their maker that shows words in the
 // terminal of Codex, and nobody reads those.
 const codexNotes = "\nThe person gets only the last words of each of your turns. Say everything there. What you say with send_message_to_user_async reaches nobody.\n"
 

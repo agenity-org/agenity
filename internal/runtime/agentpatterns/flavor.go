@@ -77,15 +77,15 @@ type ToolCall struct {
 // Empirical-driven contract (see H5 escalation 2026-05-31): the
 // original §15.3 framing presumed every MCP tool returns an OAuth
 // challenge URL on the wire. Real claude-code 2.1.148 against
-// Anthropic-managed connectors (e.g. claude.ai Google Drive) emits
+// connectors that claude.ai runs (e.g. claude.ai Files) emits
 // `mcp_servers[*].status="needs-auth"` + tool_result `status:"unsupported"`
 // WITHOUT an in-band auth_url — the user must run /mcp interactively
 // to start the OAuth flow. So URL is OPTIONAL; Provider+Message are
 // the always-populated fields that drive the operator-facing prompt.
 type AuthChallenge struct {
 	// Provider is the human-readable auth scope name. For
-	// Anthropic-managed connectors this is the MCP server name
-	// (e.g. "claude.ai Google Drive"); for third-party OAuth-emitting
+	// connectors that claude.ai runs this is the MCP server name
+	// (e.g. "claude.ai Files"); for third-party OAuth-emitting
 	// tools it's the tool/service name.
 	Provider string
 
@@ -97,7 +97,7 @@ type AuthChallenge struct {
 	Message string
 
 	// URL is the direct OAuth start URL when emitted by the MCP
-	// server. Empty for Anthropic-managed connectors that route
+	// server. Empty for connectors of claude.ai that route
 	// through claude.ai's own /mcp UI.
 	URL string
 }

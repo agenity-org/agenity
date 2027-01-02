@@ -153,14 +153,14 @@ func TestOpenCodeWithAnySourceOfModels(t *testing.T) {
 func TestOpenCodeWithALowLimit(t *testing.T) {
 	r, home := sharedHomeRuntime(t)
 	r.SetVault(everyAccount())
-	got, cfg, err := startsWith(t, r, home, SpawnSpec{AgentSlug: "opencode", StatSheet: AgentStatSheet{ModelTier: "cerebras/gpt-oss-120b"}})
+	got, cfg, err := startsWith(t, r, home, SpawnSpec{AgentSlug: "opencode", StatSheet: AgentStatSheet{ModelTier: "groq/llama-3.3-70b-versatile"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lookIn(t, cfg, "tools", "bash") != false || lookIn(t, cfg, "agent", "build", "prompt") == nil {
 		t.Errorf("its settings: %v", cfg)
 	}
-	if n := lookIn(t, cfg, "provider", "cerebras", "models", "gpt-oss-120b", "limit", "output"); n != float64(opencodeMaxOutputTokens) {
+	if n := lookIn(t, cfg, "provider", "groq", "models", "llama-3.3-70b-versatile", "limit", "output"); n != float64(opencodeMaxOutputTokens) {
 		t.Errorf("its longest answer is %v", n)
 	}
 	if b := mustRead(t, filepath.Join(filepath.Dir(variable(got.Env, "OPENCODE_CONFIG")), "AGENTS.md")); len(b) > 2000 {

@@ -201,7 +201,7 @@ type models struct{ service }
 func (m models) Says(ctx context.Context, model, prompt string) (string, error) {
 	said := []map[string]string{{"role": "user", "content": prompt}}
 	switch m.form {
-	case register.Anthropic:
+	case register.AnthropicMessages:
 		var a struct {
 			Content []struct{ Text string }
 		}

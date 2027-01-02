@@ -463,6 +463,7 @@ func (o *spoke) reacts(e drive.Event) bool {
 	case drive.Failed:
 		var d drive.FailedData
 		e.Read(&d)
+		d = r.inItsWords(by.ID, d, e.Text)
 		o.halt.Store(haltOf(d, e.At))
 		log.Printf("[agenity-acp] %s: no answer (%s): %s", by.Name, d.Class, e.Text)
 		r.RecordEvent(Event{Kind: "agent_no_answer", Actor: by.Name, Body: fmt.Sprintf("agent %q got no answer: %s", by.Name, e.Text), Meta: map[string]any{"name": by.Name, "class": d.Class}})

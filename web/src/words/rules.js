@@ -109,6 +109,7 @@ export default {
     here: (when) => `Measured here${on(when)}.`,
     again: (days) => `That is more than ${days} ${days === 1 ? 'day' : 'days'} ago, so it is measured again.`,
     byAgenity: (when) => `Measured by Agenity${on(when)}.`,
+    byMaker: (when) => `The connector that brings this model says so${on(when)}.`,
     unmeasured: 'Nobody has measured this model yet, so it gets the whole text.',
     noExercise: 'Agenity has no exercise for this skill yet, so a model that it does not know gets the whole text.',
     ownWhy: 'Agenity cannot measure a skill of your own, so every model gets its whole text until you choose.',

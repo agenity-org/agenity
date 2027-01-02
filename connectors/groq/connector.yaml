@@ -13,8 +13,11 @@ gives:
     form: openai-chat
     address: https://api.groq.com/openai/v1
     env: GROQ_API_KEY
+    programs: [opencode, lean-coder, tool-coder]
     models:
-      - {id: llama-3.3-70b-versatile, name: Llama 3.3 70B, context: 131072, limits: {tokens_per_minute: 12000}}
+      # It starts an agent for which nobody chose a model, before the free models that think aloud: OpenCode sends those
+      # thoughts back with its second request, and an endpoint that refuses the field reasoning_content ends the work there.
+      - {id: llama-3.3-70b-versatile, name: Llama 3.3 70B, context: 131072, limits: {tokens_per_minute: 12000}, starts: 1}
 asks:
   - id: groq-api
     name: Groq

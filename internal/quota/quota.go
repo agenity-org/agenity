@@ -10,6 +10,7 @@
 package quota
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,16 +30,28 @@ type Limit struct {
 	Reset  time.Time     // then it is fresh again, zero when the maker does not say it
 }
 
-// The forms in which makers answer.
+// The forms in which makers answer, by what stands in them.
 const (
-	GLM  = "glm"  // Z.AI and BigModel, GLM Coding Plan
-	Kimi = "kimi" // Kimi Code
+	Percents = "percents" // one list of limits, each with its share in per cent. It is asked with the key alone
+	Counts   = "counts"   // how much of how much, with a part for the week. It is asked with a bearer token
 )
 
 // Forms are all of them.
-var Forms = map[string]func([]byte) ([]Limit, error){GLM: glm, Kimi: kimi}
+var Forms = map[string]func([]byte) ([]Limit, error){Percents: percents, Counts: counts}
 
-// OfCodex reads what Codex, the program of OpenAI, says about its ChatGPT subscription. It is
+// before are the names that the forms had until docs/adr/0088. Files of installations and of connectors have them.
+var before = map[string]string{"glm": Percents, "kimi": Counts}
+
+// FormOf is the name of a form, also by the one that it had before, and "" when nobody knows it.
+func FormOf(name string) string {
+	name = cmp.Or(before[name], name)
+	if Forms[name] == nil {
+		return ""
+	}
+	return name
+}
+
+// OfCodex reads what the program Codex says about its ChatGPT subscription. It is
 // asked itself, and not at an address.
 func OfCodex(answer []byte) ([]Limit, error) {
 	type one struct {
@@ -76,17 +89,17 @@ var client = &http.Client{
 
 // Ask reads the limits of the plan that key belongs to.
 func Ask(ctx context.Context, form, address, key string) ([]Limit, error) {
-	read := Forms[form]
-	if read == nil {
-		return nil, fmt.Errorf("nobody knows the form %q of an answer about limits", form)
+	named := form
+	if form = FormOf(named); form == "" {
+		return nil, fmt.Errorf("nobody knows the form %q of an answer about limits", named)
 	}
 	q, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, errors.New("the address of the limits is none")
 	}
 	q.Header.Set("Accept", "application/json")
-	if q.Header.Set("Authorization", "Bearer "+key); form == GLM {
-		q.Header.Set("Authorization", key) // as the maker's own plugin sends it
+	if q.Header.Set("Authorization", "Bearer "+key); form == Percents {
+		q.Header.Set("Authorization", key)
 	}
 	res, err := client.Do(q)
 	if err != nil {
@@ -107,7 +120,7 @@ func Ask(ctx context.Context, form, address, key string) ([]Limit, error) {
 	if err != nil {
 		return nil, errors.New("the answer of the maker of the plan broke off")
 	}
-	all, err := read(body)
+	all, err := Forms[form](body)
 	if err != nil {
 		return nil, err
 	}
@@ -121,10 +134,10 @@ var errForm = errors.New("the maker of the plan answers in another form than bef
 
 func share(used, of float64) float64 { return min(max(100*used/of, 0), 100) }
 
-// glm reads {"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":42,
+// percents reads {"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":42,
 // "nextResetTime":1767600000000}]}}. The time is in milliseconds. A TIME_LIMIT counts the calls
 // of its tools in a month, and says nothing about the models.
-func glm(body []byte) (all []Limit, err error) {
+func percents(body []byte) (all []Limit, err error) {
 	var a struct {
 		Data struct {
 			Limits []struct {
@@ -166,10 +179,10 @@ func (c *count) UnmarshalJSON(b []byte) error {
 	return nil // null or a word: it is not known
 }
 
-// kimi reads {"usage":{"limit":"2048","used":"214","resetTime":"2026-01-09T15:23:13Z"},"limits":
+// counts reads {"usage":{"limit":"2048","used":"214","resetTime":"2026-01-09T15:23:13Z"},"limits":
 // [{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{...}}]}, also inside of
 // "usages". The first part is the week. An untouched limit has neither used nor remaining.
-func kimi(body []byte) (all []Limit, err error) {
+func counts(body []byte) (all []Limit, err error) {
 	type detail struct {
 		Limit, Used, Remaining count
 		ResetTime              time.Time

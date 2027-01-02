@@ -163,7 +163,7 @@ type runnerConfig struct {
 	// candidate-gathering endpoints (#493 Wave F3). Repeated values
 	// accumulate (comma-separated via env or --stun-server / --turn-
 	// server flags). Empty falls through to F1's DefaultICEServers
-	// (public Google STUN) — fine for LAN dev; production deployments
+	// (public STUN servers) — fine for LAN dev; production deployments
 	// MUST name servers of their own.
 	//
 	// Wire formats:
@@ -427,12 +427,12 @@ func parseFlags() (*runnerConfig, error) {
 	fs.DurationVar(&cfg.headless.timeout, "task-timeout", 5*time.Minute,
 		"#499 Wave H1 — wall-clock cap for the agent process under --headless. Zero disables (not recommended for batch consumers).")
 	fs.StringVar(&cfg.headless.credentialsFile, "credentials-file", "",
-		"#501 Wave H3 — path to 0600 JSON file with BYO credentials [{\"provider\":\"anthropic\",\"key\":\"sk-...\"}]. Read once + deleted; values injected into CHILD agent process env only (never on the runner's command line, never exported to the runner's own env).")
+		"#501 Wave H3 — path to 0600 JSON file with BYO credentials [{\"provider\":\"<id of a source of models>\",\"key\":\"...\"}]. Read once + deleted; values injected into CHILD agent process env only (never on the runner's command line, never exported to the runner's own env).")
 	// #493 Wave F3 — ICE candidate-gathering servers. Repeated flags
 	// accumulate; env vars carry comma-separated lists.
 	var stunCSV, turnCSV string
 	fs.StringVar(&stunCSV, "stun-server", envOr("CHEPHERD_STUN_SERVERS", ""),
-		"#493 Wave F3 — STUN servers for ICE srflx candidate gathering. Repeat or comma-separate (addr:port). Empty falls through to F1 DefaultICEServers (public Google STUN). Production deploys MUST name servers of their own.")
+		"#493 Wave F3 — STUN servers for ICE srflx candidate gathering. Repeat or comma-separate (addr:port). Empty falls through to F1 DefaultICEServers (public STUN servers). Production deploys MUST name servers of their own.")
 	fs.StringVar(&turnCSV, "turn-server", envOr("CHEPHERD_TURN_SERVERS", ""),
 		"#493 Wave F3 — TURN servers for ICE relay candidate gathering. Repeat or comma-separate (addr:port:user:pass). Credentials required — TURN without auth is a security hole.")
 	fs.StringVar(&cfg.hubRelayURL, "hub-relay-url", envOr("CHEPHERD_HUB_RELAY_URL", ""),

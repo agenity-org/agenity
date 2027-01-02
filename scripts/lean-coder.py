@@ -15,7 +15,8 @@ Contract (provided by the chepherd daemon at spawn):
   CHEPHERD_MCP_URL / CHEPHERD_AGENT_MCP_URL   MCP endpoint (ws normalized to http)
   CHEPHERD_TOKEN        bearer token for the MCP server
   CHEPHERD_AGENT_NAME   this agent's @-handle
-  Provider via args:  --base-url URL  --model NAME  --key-env ENVVAR   (env fallbacks)
+  Where its model is, via args:  --base-url URL  --model NAME  --key-env ENVVAR   (env fallbacks).
+  The address speaks openai-chat. This program knows no maker of models by itself.
 
 Knock protocol: the daemon writes one line to stdin per inbound task:
   [agenity-knock taskID=<uuid> from=<name>]
@@ -49,34 +50,18 @@ _ap.add_argument("--base-url")
 _ap.add_argument("--model")
 _ap.add_argument("--key-env")
 _a, _ = _ap.parse_known_args()
-LLM_BASE = (_a.base_url or os.environ.get("LLM_BASE_URL")
-            or "https://api.cerebras.ai/v1").rstrip("/")
-LLM_MODEL = _a.model or os.environ.get("LLM_MODEL") or "gpt-oss-120b"
+LLM_BASE = (_a.base_url or os.environ.get("LLM_BASE_URL") or "").rstrip("/")
+LLM_MODEL = _a.model or os.environ.get("LLM_MODEL") or ""
 _keyenv = _a.key_env or "LLM_API_KEY"
-# Self-configure the provider from a "provider/model" model string — this is what
-# the spawn wizard sends (e.g. "groq/llama-3.3-70b-versatile", "groq/qwen/qwen3-32b"),
-# so the operator can just pick a model in the UI. Explicit --base-url/--key-env win.
-_PROVIDERS = {
-    "cerebras": ("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY"),
-    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
-}
-if "/" in LLM_MODEL:
-    _prov, _rest = LLM_MODEL.split("/", 1)
-    if _prov in _PROVIDERS:
-        if not _a.base_url:
-            LLM_BASE = _PROVIDERS[_prov][0]
-        if not _a.key_env:
-            _keyenv = _PROVIDERS[_prov][1]
-        LLM_MODEL = _rest
-LLM_KEY = (os.environ.get(_keyenv) or os.environ.get("LLM_API_KEY")
-           or os.environ.get("CEREBRAS_API_KEY") or os.environ.get("OPENAI_API_KEY") or "")
+LLM_KEY = os.environ.get(_keyenv) or os.environ.get("LLM_API_KEY") or ""
+NO_MODEL = ("no model was given to this agent. Choose one of a source whose key is stored, "
+            "or start it with --base-url, --model and --key-env")
 
 KNOCK_RE = re.compile(r"\[(?:agenity|chepherd)-knock taskID=([0-9a-fA-F-]+) from=([^\]]+)\]")
 
 # Bounded conversation memory — last HISTORY_MAX turns shared across knocks +
 # interactive chat, so follow-ups keep context. Capped to stay within free TPM
-# (Cerebras 30k/min, Groq 6k/min): ~16 turns of short messages ≈ a few k tokens.
+# (6k to 30k tokens a minute): ~16 turns of short messages ≈ a few k tokens.
 HISTORY_MAX = 16
 HISTORY = collections.deque(maxlen=HISTORY_MAX)
 _rpc_id = 0
@@ -85,7 +70,7 @@ _rpc_id = 0
 def _post(url, payload, headers, timeout=30):
     data = json.dumps(payload).encode()
     headers = dict(headers)
-    # Cerebras's edge 403s the default Python-urllib User-Agent — set our own.
+    # Some edges answer 403 to the default Python-urllib User-Agent — set our own.
     headers.setdefault("User-Agent", "lean-coder/1.0")
     last = None
     for attempt in range(4):
@@ -95,7 +80,7 @@ def _post(url, payload, headers, timeout=30):
                 body = r.read().decode()
         except urllib.error.HTTPError as e:
             last = e
-            # Free tiers throw transient 429/5xx (Gemini 503 overload etc.) — back off + retry.
+            # Free tiers throw transient 429/5xx (503 overload etc.) — back off + retry.
             if e.code in (429, 500, 502, 503, 504) and attempt < 3:
                 time.sleep(2 * (attempt + 1))
                 continue
@@ -186,7 +171,9 @@ def load_team_canon():
 
 
 def ask_llm(prompt):
-    """One OpenAI-compatible chat request, WITH the rolling conversation history."""
+    """One chat request in the form openai-chat, WITH the rolling conversation history."""
+    if not LLM_BASE or not LLM_MODEL:
+        raise RuntimeError(NO_MODEL)
     messages = [{"role": "system", "content": SYSTEM}]
     messages.extend(HISTORY)
     messages.append({"role": "user", "content": prompt[:6000]})

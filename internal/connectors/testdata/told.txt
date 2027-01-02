@@ -56,3 +56,4 @@
   When something fails, it can send you to pay.lake.example.
   When it says that it has not begun, agents call again.
   A program of its own speaks for it. It runs apart from Agenity and gets only the account that you give it.
+  It says itself how much its models have to be told.

@@ -34,7 +34,7 @@ asks:                            # leave it out when everybody may use the servi
     get_key: https://dale.example.com/keys
     fields:
       - {id: key, name: Key, secret: true}
-faults:                          # your own sentences, by status or by the code in the answer
+faults:                          # your own sentences, at most 50, by status, by the code or by words in the answer
   - {status: 402, says: There is no credit left at Dale., link: "https://dale.example.com/credit"}
 ```
 
@@ -52,10 +52,17 @@ faults:                          # your own sentences, by status or by the code 
 
 - **An address that only the person knows:** `address: "{server}"`, and a field with the id `server`.
 - **An account:** one key at most, and as many other fields as you need. With `with: browser` and an `address`, the person signs in there (RFC 8628) and copies nothing.
+- **A maker of models** brings all that there is to know of it ([ADR 0088](adr/0088-a-maker-of-models-brings-all-of-its-own.md)):
+  - Each of its `models` can have `name`, `context` and `price` (`in`, `cached`, `written`, `out`, in US dollars for a million tokens). With `written` it says what input costs that it puts into its cache; without it that is a quarter more than `in`.
+  - When it says in a way of its own that a limit is reached or a key is no good, a fault has `means: limit` or `means: sign-in`, beside `status`, `code` or `words`. `words` is a piece of the answer. The agent then waits, or the person hears that a new key is needed, as with any other maker.
+  - `knows: {names: {hill: "Hill "}}` says how the IDs of its models are written: `hill-peak-2` is "Hill Peak 2". `knows: {fits: [...]}` says how much a model has to be told of a skill; what you have measured yourself and what a person says count more. In a connector that a person adds, both hold for the models that an agent gets from this connector.
+  - A `plan` with `ask`, an address, and `form`, `percents` or `counts`, says how full a subscription is. `internal/quota` has an example of each.
 - **A place** that does not say whose its computers are counts as that of a stranger, and no agent runs there.
 - **Names:** the `id` is for good, and neither it nor the `name` can be that of a connector that is there already.
 - **The file** has at most 256 KB. A field that Agenity does not know is an error, so nobody says yes to something that they did not read.
-- **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings.
+- **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings. So are two fields of a maker:
+  - `programs`: the coding programs that read its key from `env`, where Agenity can tell them its address. A program that knows your maker by itself says so in its own file, under `keys`, and gets the keys named there and no more. A file that replaces a maker and says nothing of `programs` keeps those that it had.
+  - `starts` at a model: agents for whom nobody chose one begin with it, 1 is the first.
 - **Tools** are used in the projects that a person chooses on the page of the connector ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Mark a tool that only reads with `readOnlyHint` in its `annotations`: it goes at once. Every other one asks a person first. When its name, its schema or its marks change, they are asked anew. A name has only letters, digits and `_ - . /`, at most 128 of them: a tool with another one is left out, and "Try it" says so.
 - **Events** go to your service from the projects that the row "Used in" names, see below.
 - **Documents** come into the Library from the folders that a person chooses, each with an account of their own ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Your server answers `PROPFIND` with `Depth: 1`, `GET` and `HEAD`, and gives each file a `getetag` that changes with its text, or at least its time and its size. With `429` or `503` and `Retry-After` you say when to come again. A folder that somebody may not open answers `403` or `404`, and `401` only when the account itself is wrong.

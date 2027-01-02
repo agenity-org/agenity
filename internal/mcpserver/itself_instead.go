@@ -134,13 +134,14 @@ func (s *Server) asksInstead(ctx context.Context, talk []any) (said insteadSaid,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		status := call.Means(resp.StatusCode, body)
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
 			s.rt.KeyRefused(call, resp.StatusCode)
 		}
 		// The key goes first: some repeat it, and of one that is cut in the middle a part would stay.
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		why := []rune(strings.Join(strings.Fields(withoutKey(string(body), call.Key)), " "))
-		return said, &runtime.Refusal{Status: resp.StatusCode, Said: string(why[:min(len(why), 300)])}
+		return said, &runtime.Refusal{Status: status, Said: string(why[:min(len(why), 300)])}
 	}
 	m := &meter{from: resp.Body, asked: len(body), done: func(used runtime.Spent) { s.rt.CountModel(call, used) }}
 	defer m.Close()

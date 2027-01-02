@@ -6,7 +6,7 @@ import '../styles/visitors.css';
 import Icon from '../components/Icon.svelte';
 import { dir, lang, w as all } from '../words/index.js';
 // Who packages Agenity for a platform says so in the folder of its connector.
-const packaged = Object.values(import.meta.glob('../../../connectors/*/visitors.json', { eager: true, import: 'default' }));
+const packaged = Object.values(import.meta.glob('../../../connectors/*/visitors.json', { eager: true, import: 'default' })).filter((one) => one.says);
 const w = all.visitors, { title = w.title, description = w.description } = Astro.props;
 const REPOSITORY = 'https://github.com/agenity-org/agenity';
 ---

@@ -612,7 +612,7 @@ type AccountRepository interface {
 
 type Account struct {
 	ID          string
-	Class       string // "anthropic" | "openai" | "google" | ...
+	Class       string // whose account it is
 	Label       string
 	KeychainKey string // ref into KeychainRepository for the actual secret
 	Email       string

@@ -193,8 +193,8 @@ type TaskStatus struct {
 // the original spec's "MCP server returns OAuth challenge URL" framing):
 //
 //   - AuthProvider (REQUIRED when AUTH_REQUIRED): human-readable name
-//     of the auth scope. For Anthropic-managed connectors this is the
-//     MCP server name (e.g. "claude.ai Google Drive"); for third-party
+//     of the auth scope. For connectors that the maker of the program runs this is the
+//     MCP server name (e.g. "claude.ai Files"); for third-party
 //     OAuth-emitting tools it's the tool/service name.
 //
 //   - AuthMessage (REQUIRED when AUTH_REQUIRED): operator-facing
@@ -203,7 +203,7 @@ type TaskStatus struct {
 //
 //   - AuthURL (OPTIONAL): direct OAuth start URL when the MCP server
 //     emits one (Sentry-style, GitHub-OAuth-style). EMPTY for
-//     Anthropic-managed connectors that route through claude.ai's
+//     connectors of the maker that route through claude.ai's
 //     own /mcp UI — that's a structural ceiling, not a code gap.
 type TaskStatusDetails struct {
 	AuthProvider string `json:"authProvider,omitempty"`

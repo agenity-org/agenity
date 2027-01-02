@@ -76,10 +76,10 @@ func TestWhatEachProgramGets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(want) == out.String() {
+			had, has := withoutTheGone(strings.Split(string(want), "\n")), strings.Split(out.String(), "\n")
+			if slices.Equal(had, has) {
 				return
 			}
-			had, has := strings.Split(string(want), "\n"), strings.Split(out.String(), "\n")
 			for i := range max(len(had), len(has)) {
 				a, b := "", ""
 				if i < len(had) {
@@ -94,6 +94,20 @@ func TestWhatEachProgramGets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withoutTheGone leaves the keys of those makers out whose connector is not here: scripts/without-providers.sh takes the
+// folders of some away. In the whole tree that is none.
+func withoutTheGone(lines []string) []string {
+	return slices.DeleteFunc(lines, func(l string) bool {
+		_, maker, is := strings.Cut(l, "=value-of-")
+		maker, key := strings.CutSuffix(maker, "-api")
+		if !is || !key || maker == "dashscope" { // that one is of the connector qwen
+			return false
+		}
+		_, err := os.Stat(filepath.Join("..", "..", "connectors", maker))
+		return errors.Is(err, os.ErrNotExist)
+	})
 }
 
 func startOf(t *testing.T, slug string, bare, full bool) string {

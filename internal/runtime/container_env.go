@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // How an agent's variables get into its container.
@@ -36,27 +39,30 @@ var containerFixedEnv = map[string]bool{
 // agentOnlyEnv are names that Agenity hands to agents and that mean nothing to
 // podman and docker. Another name still reaches the agent, except a few that
 // bash keeps for itself, such as UID; `podman exec <agent> env` shows it with
-// the prefix.
+// the prefix. The names for keys of the makers of models stand in the register.
 var agentOnlyEnv = map[string]bool{
-	"ANTHROPIC_API_KEY":  true,
-	"BITBUCKET_TOKEN":    true,
-	"CEREBRAS_API_KEY":   true,
-	"DASHSCOPE_API_KEY":  true,
-	"GEMINI_API_KEY":     true,
-	"GH_TOKEN":           true,
-	"GITEA_TOKEN":        true,
-	"GITHUB_TOKEN":       true,
-	"GITLAB_TOKEN":       true,
-	"GROQ_API_KEY":       true,
-	"NEW_API_KEY":        true,
-	"OPENAI_API_KEY":     true,
-	"OPENAI_BASE_URL":    true,
-	"OPENCODE_MODEL":     true,
-	"OPENROUTER_API_KEY": true,
+	"BITBUCKET_TOKEN": true,
+	"GH_TOKEN":        true,
+	"GITEA_TOKEN":     true,
+	"GITHUB_TOKEN":    true,
+	"GITLAB_TOKEN":    true,
+	"NEW_API_KEY":     true,
+	"OPENAI_API_KEY":  true,
+	"OPENAI_BASE_URL": true,
+	"OPENCODE_MODEL":  true,
 
 	"CLAUDE_CODE_RESUME_THRESHOLD_MINUTES": true,
 	configFolderEnv:                        true,
 	signInFolderEnv:                        true,
+}
+
+// agentOnly says whether a name means nothing to podman and docker. A connector names the variable of its key itself, and
+// only an ending that no client has for a setting of its own is believed.
+func agentOnly(name string) bool {
+	if agentOnlyEnv[name] || strings.HasPrefix(name, "CHEPHERD_") || strings.HasPrefix(name, "AGENITY_") {
+		return true
+	}
+	return strings.HasSuffix(name, "_API_KEY") && slices.ContainsFunc(register.Current().Providers, func(p register.Provider) bool { return p.Env == name })
 }
 
 var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -98,7 +104,7 @@ func containerEnv(agentName string, env, argv []string, cut string) (flags, comm
 			leftOut = "podman takes such a name for a pattern over its whole environment"
 		case inherited:
 			// The client has it already.
-		case agentOnlyEnv[name] || strings.HasPrefix(name, "CHEPHERD_") || strings.HasPrefix(name, "AGENITY_"):
+		case agentOnly(name):
 			clientEnv = append(clientEnv, name+"="+value)
 		case strings.HasPrefix(name, "BASH_FUNC_"):
 			leftOut = "it would be a function in a podman or docker that is a shell script"

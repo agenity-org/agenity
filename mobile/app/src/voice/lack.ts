@@ -1,4 +1,4 @@
-// What is missing when the phone does not turn speech into text. The recognizers of Apple and Google say it in their own
+// What is missing when the phone does not turn speech into text. The recognizers of the two kinds of phones say it in their own
 // way, and the library between them and us gives one name to several things: "service-not-allowed" is dictation that is off,
 // and also a recognizer that is not available for a moment; "network" is, on an iPhone, a process of the phone itself. Each
 // of these needs another answer (docs/adr/0038).

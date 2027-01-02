@@ -180,7 +180,7 @@ type SessionInfo struct {
 	// scan the last ~50 lines of one file). Zero values when not applicable
 	// (non-claude-code agents) or when no JSONL has been written yet.
 	Model         string `json:"model,omitempty"`          // e.g. "claude-opus-4-7"
-	ModelName     string `json:"model_name,omitempty"`     // the same for a person, of every program: "Kimi K2.5"
+	ModelName     string `json:"model_name,omitempty"`     // the same for a person, of every program
 	ProgramName   string `json:"program_name,omitempty"`   // its program for a person: "Claude Code"
 	ContextSize   int    `json:"context_size,omitempty"`   // model context window (e.g. 200_000 or 1_000_000)
 	ContextTokens int    `json:"context_tokens,omitempty"` // tokens currently held in the window (last usage block)
@@ -736,11 +736,15 @@ func mcpPortFromListenAddr(addr string) string {
 
 // agentAuthEnv are the variables with the keys that the program of an agent takes. Claude
 // Code takes none: its sign-in is in the folder of its account (claude_accounts.go). A token in
-// CLAUDE_CODE_OAUTH_TOKEN would go before that one, and nobody could renew it (#227).
+// CLAUDE_CODE_OAUTH_TOKEN would go before that one, and nobody could renew it (#227). Of two keys for one variable the first
+// one is in it.
 func (r *Runtime) agentAuthEnv(spec SpawnSpec) []string {
 	program, _ := register.Current().Program(spec.AgentSlug)
 	var out []string
 	for _, k := range program.Keys {
+		if slices.ContainsFunc(out, func(kv string) bool { return strings.HasPrefix(kv, k.Env+"=") }) {
+			continue
+		}
 		if key := r.keyFor(k.From, spec.ClaudeTokenID, spec.order(), connectors.InHand()); key != "" {
 			out = append(out, k.Env+"="+key)
 		}
@@ -1383,12 +1387,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	}
 	// A model that somebody chose for this agent; else the one of the installation, which is
 	// a model of Claude and so only for a program that takes it as an argument.
-	if model := cmp.Or(strings.TrimSpace(spec.StatSheet.ModelTier), strings.TrimSpace(os.Getenv("CHEPHERD_DEFAULT_MODEL"))); model != "" && program.Model.Arg != "" {
-		if source, ok := sourceOf(program, model); ok && !program.Model.WithSource {
-			model = source.model.ID
-		}
-		extraArgs = append(extraArgs, program.Model.Arg, model)
-	}
+	extraArgs = append(extraArgs, modelArgs(program, spec)...)
 
 	// Write per-session MCP config so the agent discovers chepherd's MCP
 	// server. Writes a project-scoped .mcp.json next to the agent's cwd
@@ -3387,7 +3386,7 @@ func sumIntField(m map[string]any, k string) int {
 }
 
 func contextSizeFor(model string) int {
-	// Conservative defaults — Anthropic doesn't publish a single source
+	// Conservative defaults — the maker doesn't publish a single source
 	// of truth machine-readable. Override the 1M variant by checking
 	// for an explicit [1m] tag (our convention).
 	m := strings.ToLower(model)
@@ -3773,7 +3772,7 @@ func (r *Runtime) writeMCPConfig(sessionName, place, cwd string) ([]string, stri
 		"CHEPHERD_AGENT_NAME": sessionName,
 		"CHEPHERD_TOKEN":      own,
 	}
-	// #478 Wave M2 — Anthropic MCP Streamable HTTP transport. When
+	// #478 Wave M2 — MCP Streamable HTTP transport. When
 	// CHEPHERD_AGENT_MCP_URL is set (the runner injects this after
 	// it binds the TCP loopback listener via AddHTTPListener with
 	// the actual bound port), the agent's .mcp.json points the HTTP
@@ -3893,9 +3892,9 @@ func mergeExtraMCPServers(cfg map[string]any, blob string) {
 //
 //   - gemini-cli → ~/.gemini/settings.json — mcpServers.chepherd with
 //     "httpUrl" (StreamableHTTPClientTransport) + "headers"
-//     (google-gemini/gemini-cli docs/tools/mcp-server.md).
+//     (its docs/tools/mcp-server.md).
 //   - qwen-code  → ~/.qwen/settings.json — same schema (gemini fork;
-//     QwenLM/qwen-code docs/users/features/mcp.md).
+//     its docs/users/features/mcp.md).
 //   - opencode   → ~/.config/opencode/opencode.json — top-level "mcp"
 //     key, type "remote", "url", "enabled", "headers" (opencode.ai/
 //     docs/mcp-servers). The daemon writes the COMPLETE file (model +
@@ -3943,7 +3942,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 	var cfg map[string]any
 	switch flavor {
 	case "gemini-cli", "qwen-code":
-		// gemini settings.json / qwen settings.json (qwen is a gemini
+		// settings.json of both (qwen-code is a gemini-cli
 		// fork → identical schema). httpUrl selects the streamable-HTTP
 		// transport; headers carry bearer + agent identity.
 		entry := map[string]any{"command": chepBin, "args": stdioArgs, "env": stdioEnv}
@@ -3984,7 +3983,7 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 		// model is 20 req/day; on exhaustion gemini-cli still shows the
 		// interactive "Usage limit reached" modal an unattended agent can't
 		// dismiss (no non-interactive daily-quota fallback exists in the bundle).
-		// qwen-code runs its own (qwen) models — gemini-only pin.
+		// qwen-code runs its own models — gemini-only pin.
 		if flavor == "gemini-cli" {
 			cfg["model"] = map[string]any{"name": "gemini-3.1-flash-lite"}
 		}
@@ -4108,8 +4107,8 @@ var opencodeMeshTools = []string{
 // openCodeSettings are the settings of an agent in OpenCode: our server, the model with where
 // it comes from, and no question before a tool, as every agent of Agenity works.
 //
-// For a source with a low limit in a minute (measured 21 June 2026 with Cerebras, 30,000
-// tokens, and Groq, 12,000): OpenCode's own request for a short answer has 11,034 tokens. So
+// For a source with a low limit in a minute (measured 21 June 2026 with two: 30,000
+// tokens, and 12,000): OpenCode's own request for a short answer has 11,034 tokens. So
 // such an agent gets 4 tools instead of 37, an instruction of its own of 1,257 characters
 // instead of 21,850, no rules from files, and answers of at most 1,024 tokens. Then the same
 // request has 730, and to fetch, do and answer a message fits into a minute of both.
@@ -4192,8 +4191,8 @@ KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid
 const (
 	// opencodeMaxOutputTokens caps each opencode request's reserved
 	// completion budget. Mesh replies are short (a peer message / an
-	// operator alert), so 1024 is ample and keeps Groq's
-	// prompt+reserved-output total well under its 12k TPM.
+	// operator alert), so 1024 is ample and keeps the
+	// prompt+reserved-output total well under 12k TPM, the lowest limit measured.
 	opencodeMaxOutputTokens = 1024
 	// opencodeContextWindow is a generous context limit; opencode clamps
 	// it to the model's real window. Required alongside output by the
@@ -4202,10 +4201,8 @@ const (
 )
 
 // opencodeModelFromEnv resolves the opencode provider/model string from
-// the spawn env, mirroring scripts/agent-entrypoint.sh's selection EXACTLY:
-//
-//	OPENCODE_MODEL (operator override) > GROQ_API_KEY → groq/llama-3.3-70b-versatile
-//	> CEREBRAS_API_KEY → cerebras/llama-3.3-70b
+// the spawn env: OPENCODE_MODEL (operator override), else the first model
+// of the register that starts an agent and whose key is there.
 //
 // Reads from spec.Env first (per-spawn), then what the agent inherits of the
 // daemon's environment. Returns "" when none apply —
@@ -4216,9 +4213,8 @@ func opencodeModelFromEnv(spec SpawnSpec, inContainer bool) string {
 	// from opencode.json (this value), and that config file takes precedence
 	// over the OPENCODE_MODEL env var — so without this branch the wizard pick
 	// was silently overridden by the global vault default written below
-	// (operator-reported 2026-06-20: picked groq/cerebras, every opencode agent
-	// still ran google/gemini-2.5-flash — its log showed providerID=google even
-	// though the container env OPENCODE_MODEL was the picked provider).
+	// (operator-reported 2026-06-20: every opencode agent still ran the model of
+	// the vault, even though the container env OPENCODE_MODEL was the picked one).
 	// A whitespace-only model_tier ("  ") is NOT a real pick (a malformed
 	// client can set it verbatim from JSON with no trim on the path) — trim
 	// it so it falls through to the provider-key defaults / vault default
@@ -4242,33 +4238,12 @@ func opencodeModelFromEnv(spec SpawnSpec, inContainer bool) string {
 	if m := lookup("OPENCODE_MODEL"); m != "" {
 		return m
 	}
-	// Prefer Groq over Cerebras for the opencode default (REVERSES the #744
-	// Cerebras-first preference, which the TPM slim + a live A/B made obsolete).
-	//
-	// The #744 comment claimed "Groq 413s, never works" — that was true while
-	// opencode reserved the model's full 40,960 max_tokens, which Groq counts
-	// against its 12k TPM. The per-model output cap (opencodeProviderOutputCap,
-	// writeFlavorMCPConfig) drops that reservation to 1024, so a full
-	// knock→get_task→reply round-trip now fits Groq 12k (measured live
-	// 2026-06-21: sum 8,272 prompt_tokens, no 413).
-	//
-	// Why Groq is now the BETTER default: Cerebras's free models (gpt-oss-120b,
-	// zai-glm-4.7) are REASONING models. opencode replays the assistant's
-	// reasoning_content in the follow-up request, and Cerebras's OpenAI-compatible
-	// endpoint REJECTS that field ("messages.N.assistant.reasoning_content …
-	// unsupported"), which kills the multi-step tool loop on the SECOND request —
-	// reproduced live on the production path even with the output cap, and not
-	// fixable via opencode.json today. Groq's llama-3.3-70b-versatile is a
-	// non-reasoning model, so it has no reasoning_content to replay: the full
-	// round-trip completes cleanly (verified live on the production daemon).
-	// Cerebras stays selectable (per-agent pick / OPENCODE_MODEL) for short,
-	// single-shot work where the reasoning replay doesn't bite, and as a
-	// fallback when no Groq key is present.
-	if lookup("GROQ_API_KEY") != "" {
-		return "groq/llama-3.3-70b-versatile"
-	}
-	if lookup("CEREBRAS_API_KEY") != "" {
-		return "cerebras/gpt-oss-120b"
+	// Which ones start an agent, and in which order, stands with its reason in the
+	// connectors of their makers (`starts`).
+	for _, p := range register.Current().Starts() {
+		if p.Env != "" && lookup(p.Env) != "" {
+			return p.ID + "/" + p.Models[0].ID
+		}
 	}
 	return ""
 }

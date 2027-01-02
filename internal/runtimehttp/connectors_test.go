@@ -216,16 +216,16 @@ func TestWhoMayChangeAConnector(t *testing.T) {
 	if all.May_change || len(all.Connectors) < 10 {
 		t.Errorf("she sees %d connectors and may change them: %v", len(all.Connectors), all.May_change)
 	}
-	ask := all.one(t, "openrouter").Asks[0]
+	ask := all.one(t, "deepseek").Asks[0]
 	body := fmt.Sprintf(`{"ask":%q,"name":"Mine","values":{%q:"a-made-up-key"}}`, ask.ID, ask.Fields[0].ID)
-	answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/openrouter/account", body, 200, nil)
+	answer(t, h.person, h.grace(), "POST", "/api/v1/connectors/deepseek/account", body, 200, nil)
 	answer(t, h.person, h.grace(), "GET", "/api/v1/connectors", "", 200, &all)
-	if a := all.one(t, "openrouter").Accounts; len(a) != 1 || !a[0].Mine || a[0].Name != "Mine" || len(v.List()) != 1 {
+	if a := all.one(t, "deepseek").Accounts; len(a) != 1 || !a[0].Mine || a[0].Name != "Mine" || len(v.List()) != 1 {
 		t.Errorf("her account: %+v", a)
 	}
 	all = asConnectors{}
 	answer(t, h.person, h.ada(), "GET", "/api/v1/connectors", "", 200, &all)
-	if a := all.one(t, "openrouter").Accounts; len(a) != 1 || a[0].Mine || a[0].Owner != "Grace" {
+	if a := all.one(t, "deepseek").Accounts; len(a) != 1 || a[0].Mine || a[0].Owner != "Grace" {
 		t.Errorf("as Ada sees it: %+v", a)
 	}
 }

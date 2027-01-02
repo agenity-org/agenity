@@ -16,6 +16,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/register"
 )
 
 // The four mesh-essential chepherd tools, in opencode's sanitized
@@ -78,7 +80,7 @@ func TestOpencodeToolSlim_WildcardSortsBeforeAllows(t *testing.T) {
 // The generated opencode.json must carry all four TPM levers in the right
 // shape. Exercises writeFlavorMCPConfig end-to-end via a captured marshal.
 func TestOpencodeConfig_CarriesAllTPMLevers(t *testing.T) {
-	cfg := buildOpencodeConfigForTest(t, "cerebras/gpt-oss-120b", "oc-test")
+	cfg := buildOpencodeConfigForTest(t, "groq/llama-3.3-70b-versatile", "oc-test")
 
 	// (1) tool allow-list present + correct.
 	tools, ok := cfg["tools"].(map[string]any)
@@ -120,21 +122,21 @@ func TestOpencodeConfig_CarriesAllTPMLevers(t *testing.T) {
 	if !ok {
 		t.Fatal("opencode.json missing provider block")
 	}
-	cer, ok := prov["cerebras"].(map[string]any)
+	source, ok := prov["groq"].(map[string]any)
 	if !ok {
-		t.Fatal("provider.cerebras missing")
+		t.Fatal("provider.groq missing")
 	}
-	models, _ := cer["models"].(map[string]any)
-	m, _ := models["gpt-oss-120b"].(map[string]any)
+	models, _ := source["models"].(map[string]any)
+	m, _ := models["llama-3.3-70b-versatile"].(map[string]any)
 	limit, _ := m["limit"].(map[string]any)
 	if limit["output"] != opencodeMaxOutputTokens {
-		t.Errorf("provider.cerebras.models.gpt-oss-120b.limit.output = %v, want %d",
+		t.Errorf("provider.groq.models.llama-3.3-70b-versatile.limit.output = %v, want %d",
 			limit["output"], opencodeMaxOutputTokens)
 	}
 
 	// small_model present (drives the cheap title request).
-	if cfg["small_model"] != "cerebras/gpt-oss-120b" {
-		t.Errorf("small_model = %v, want cerebras/gpt-oss-120b", cfg["small_model"])
+	if cfg["small_model"] != "groq/llama-3.3-70b-versatile" {
+		t.Errorf("small_model = %v, want groq/llama-3.3-70b-versatile", cfg["small_model"])
 	}
 }
 
@@ -152,6 +154,9 @@ func buildOpencodeConfigForTest(t *testing.T, model, name string) map[string]any
 // cap made Groq fit 12k, and Groq's non-reasoning model avoids the
 // Cerebras reasoning_content replay that breaks the multi-step tool loop.
 func TestOpencodeModelFromEnv_PrefersGroqOverCerebras(t *testing.T) {
+	if _, here := register.Current().Provider("cerebras"); !here { // scripts/without-providers.sh takes its folder away
+		t.Skip("its connector is not here")
+	}
 	spec := SpawnSpec{AgentSlug: "opencode"}
 	spec.Env = []string{"CEREBRAS_API_KEY=x", "GROQ_API_KEY=y"}
 	if got := opencodeModelFromEnv(spec, false); got != "groq/llama-3.3-70b-versatile" {

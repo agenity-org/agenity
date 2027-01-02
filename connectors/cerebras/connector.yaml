@@ -13,8 +13,11 @@ gives:
     form: openai-chat
     address: https://api.cerebras.ai/v1
     env: CEREBRAS_API_KEY
+    programs: [opencode, lean-coder, tool-coder]
     models:
-      - {id: gpt-oss-120b, context: 131072, limits: {tokens_per_minute: 30000}}
+      # It thinks aloud, and this endpoint refuses such thoughts when a program sends them back. So it starts an agent only
+      # where there is no other. For one short answer it is good.
+      - {id: gpt-oss-120b, context: 131072, limits: {tokens_per_minute: 30000}, starts: 2}
 asks:
   - id: cerebras-api
     name: Cerebras

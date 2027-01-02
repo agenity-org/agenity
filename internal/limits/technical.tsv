@@ -180,6 +180,7 @@ internal/connectors	goodbye	5 s	how long a tool server has to hear that a conver
 internal/connectors	hearTime	15 s	what a service has to take one event
 internal/connectors	mostAnswer	32 MiB	how much a connector may answer, some minutes of sound
 internal/connectors	mostBytes	50 MiB	how big all files of a connector may be together
+internal/connectors	mostFaults	50	how many sentences of its own a connector can have for what goes wrong
 internal/connectors	mostFile	256 KiB	how long the file of a connector can be
 internal/connectors	mostFiles	300	how many files a connector may have
 internal/connectors	mostName	128	signs of the name of a tool
@@ -682,6 +683,8 @@ internal/quality	mostAll	256 MiB	and of all together
 internal/quality	mostText	1 MiB	bytes of a file
 internal/quota	client	&http.Client{ Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseL… 98f01644	how long the question for what is left of a subscription waits for an answer
 internal/register	mostOfFile	256 MiB	how big a file of a model for the page may be
+internal/register	mostRead	64 KiB	how much of an answer is searched for the words in which a maker says that a limit is reached
+internal/register	writtenMore	0.25	how much more than for other input is taken for what goes into the cache of a model for five minutes
 internal/rights	mostGrants	5000	how many rights can be given out
 internal/rights	mostGroups	500	groups that are kept here, and groups from the sign-in
 internal/rights	mostLetters	200	letters of the name of a group from the sign-in
@@ -902,7 +905,6 @@ internal/runtime	widest	2000	more columns than any terminal has
 internal/runtime	wordFailed	30 s	how long it counts that a voice has not said a word
 internal/runtime	wordTime	30 s	how long a voice has to say a word, when somebody tries it
 internal/runtime	wordWorked	10 min	how long it counts that a voice has said a word
-internal/runtime	writtenMore	0.25	how much more than for other input is taken for what goes into the cache of a model for five minutes
 internal/runtime/agentpatterns	aiderIdleQuietWindow	300 ms	aider idle quiet window
 internal/runtime/agentpatterns	claudeIdleQuietWindow	800 ms	the minimum quiet period before DetectIdle returns Match=true with high confidence
 internal/runtime/agentpatterns	claudePromptCursorUTF8	[]byte{0xe2, 0x9d, 0xaf}	the UTF-8 encoding of `❯` (U+276F)

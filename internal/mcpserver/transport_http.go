@@ -150,7 +150,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	}
 	mux.HandleFunc("/mcp/ws", s.handleWS)
 	mux.HandleFunc("/mcp/rpc", s.handleRPC)
-	// #478 Wave M2 — Anthropic MCP Streamable HTTP transport. POST
+	// #478 Wave M2 — MCP Streamable HTTP transport. POST
 	// JSON-RPC body / GET SSE keep-alive. claude-code's HTTP
 	// transport dials this path. Replaces the M1 /mcp alias of
 	// /mcp/rpc with the spec-compliant handler (Mcp-Session-Id,

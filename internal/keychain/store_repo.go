@@ -22,7 +22,7 @@ type repoBackend struct {
 // keychain.Backend implementing the Set/Get/Delete contract. Use via:
 //
 //	be := keychain.NewBackendFromRepository(store.Keychain())
-//	be.Set("ANTHROPIC_API_KEY", "...")
+//	be.Set("MODEL_API_KEY", "...")
 func NewBackendFromRepository(repo persistence.KeychainRepository) Backend {
 	return &repoBackend{repo: repo}
 }

@@ -42,7 +42,7 @@ of a team get. *STUN* and *TURN*: they connect two machines behind routers; TURN
 | Conversations with programs | `internal/drive/` | Built, used for OpenCode ([ADR 0041](adr/0041-agenity-talks-with-a-program-and-does-not-read-its-screen.md)). The daemon talks with the program over ACP: nothing is typed, and no screen is read |
 | Terminals | `internal/ptyhost/session/` | Built and used. The daemon holds the terminal of every agent |
 | Registers: programs, sources of models, places, voices, Git servers | `internal/register/`, the shipped entries in `internal/register/shipped/` | Built and used ([ADR 0002](adr/0002-registers-instead-of-lists-in-the-code.md)) |
-| Connectors: the services that Agenity works with, and the adapters of those with a form of their own | `connectors/` (one folder each), `internal/connectors/`, `internal/delivery/adapters.go`, `web/src/components/connectors/` | Built ([ADR 0077](adr/0077-every-service-is-a-connector.md), [how to write one](PLUGINS.md)). Models, voices, places, Git servers and agents of others are used; a sign-in, tools, documents and events can be connected and tried |
+| Connectors: the services that Agenity works with, and the adapters of those with a form of their own | `connectors/` (one folder each), `internal/connectors/`, `internal/delivery/adapters.go`, `web/src/components/connectors/` | Built ([ADR 0077](adr/0077-every-service-is-a-connector.md), [ADR 0088](adr/0088-a-maker-of-models-brings-all-of-its-own.md) for the makers of models, [how to write one](PLUGINS.md)). Models, voices, places, Git servers and agents of others are used; a sign-in, tools, documents and events can be connected and tried |
 | Setup: subscriptions, Git accounts, places, voice | `web/src/components/setup/`, `internal/runtimehttp/setup.go`, `internal/runtime/setup.go` | Built and used, before the first agent and in the settings |
 | Talking aloud: the choice, the calls to who listens and speaks, and the programs that Agenity starts for itself | `internal/runtime/voice.go`, `internal/speech/`, `internal/runtime/programs.go` | Built ([ADR 0006](adr/0006-voices-to-choose-from.md)). The program of the small voice was tried outside of a container only |
 | The way of the agents to their models; the plan of a lead | `internal/mcpserver/model_gate.go`, `internal/runtime/model_gate.go`, `internal/runtime/plan.go` | Built and used ([ADR 0003](adr/0003-a-lead-decides-a-person-approves-once.md)) |
@@ -187,8 +187,8 @@ one (`internal/runtime/plan_asks.go`), and a yes or a no under it counts at once
 "Decided: ..." into the ticket that it belongs to. It keeps the state of the work in the tickets of the repository (below), and in the file `.agenity/state.md` of its folder where
 there are none.
 
-**How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (`shipped.yaml`, and `skill-fit.json` in the
-state folder for what was measured or chosen here), the exercises with planted faults (`pieces.yaml`) and the rule that decides. `internal/runtime/skill_fit.go` lets
+**How much of a skill a model is told** ([ADR 0016](adr/0016-skills-are-measured-by-model.md)). `internal/fit` has the table (what the connectors of the makers say under
+`knows`, and `skill-fit.json` in the state folder for what was measured or chosen here), the exercises with planted faults (`pieces.yaml`) and the rule that decides. `internal/runtime/skill_fit.go` lets
 agents do the exercises, and `skillsOf` looks the version up at each start of an agent. The page is the tab Skills of Rules, beside the ticks that say which skill comes with which
 role.
 

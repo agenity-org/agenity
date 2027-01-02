@@ -16,7 +16,7 @@ gives:
     form: openai-chat
     address: https://api.z.ai/api/coding/paas/v4
     env: ZAI_API_KEY
-    plan: {ask: "https://api.z.ai/api/monitor/usage/quota/limit", form: glm}
+    plan: {ask: "https://api.z.ai/api/monitor/usage/quota/limit", form: percents}
     models:
       - {id: glm-5.4, name: GLM-5.4, leads: true}
       - {id: glm-5.3, name: GLM-5.3}
@@ -25,3 +25,11 @@ asks:
   - id: glm-plan
     name: GLM Coding Plan
     get_key: https://z.ai/manage-apikey/apikey-list
+knows:
+  names: {glm: GLM-}
+  fits: # how much of a skill they need, as docs/adr/0016 counts it
+    - skill: code-review
+      models: [glm-5, zai.glm-5]
+      level: light
+      on: 2026-12-29
+      counts: {none: {found: 24, of: 27, wrong: 5, tried: 36}, light: {found: 25, of: 27, wrong: 2, tried: 36}, full: {found: 26, of: 27, wrong: 5, tried: 36}}

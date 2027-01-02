@@ -27,10 +27,11 @@ gives:
     form: anthropic-messages
     address: https://api.anthropic.com
     env: ANTHROPIC_API_KEY
+    programs: [opencode, aider]
     models: # 27 December 2026, https://platform.claude.com/docs/en/about-claude/pricing
-      - {id: claude-opus-5-6, leads: true, price: {in: 4, cached: 0.20, out: 20}}
-      - {id: claude-sonnet-5-6, speaks: true, price: {in: 2, cached: 0.10, out: 10}}
-      - {id: claude-haiku-5-5, price: {in: 0.10, cached: 0.01, out: 0.50, long: {over: 100000, in: 0.50, cached: 0.05, out: 2.50}}}
+      - {id: claude-opus-5-6, leads: true, price: {in: 4, cached: 0.20, written: 5, out: 20}}
+      - {id: claude-sonnet-5-6, speaks: true, price: {in: 2, cached: 0.10, written: 2.50, out: 10}}
+      - {id: claude-haiku-5-5, price: {in: 0.10, cached: 0.01, written: 0.125, out: 0.50, long: {over: 100000, in: 0.50, cached: 0.05, written: 0.625, out: 2.50}}}
 asks:
   - id: claude-oauth
     name: Claude subscription
@@ -38,3 +39,16 @@ asks:
   - id: anthropic-api
     name: Anthropic API
     get_key: https://console.anthropic.com/settings/keys
+knows:
+  names: {claude: "", opus: "Opus ", sonnet: "Sonnet ", haiku: "Haiku ", fable: "Fable "} # the short ones are for Claude Code
+  fits: # how much of a skill they need, as docs/adr/0016 counts it
+    - models: [claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5, claude-fable-5-2, claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5]
+      level: none
+      on: 2026-12-27
+      why: Its maker took most instructions out of its own program, because the model does as well or better without, and advises to do the same with skills.
+    - skill: debugging
+      program: claude-code
+      models: [claude-haiku-5-5]
+      level: light
+      on: 2026-12-29
+      counts: {none: {found: 16, of: 18, wrong: 2, tried: 24}, light: {found: 18, of: 18, wrong: 1, tried: 24}, full: {found: 18, of: 18, wrong: 1, tried: 24}}

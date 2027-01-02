@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// Gateway is a model that somebody else runs, behind an address that takes POST …/embeddings in the form of OpenAI, as the model
+// Gateway is a model that somebody else runs, behind an address that takes an OpenAI-compatible POST …/embeddings, as the model
 // gateway of a platform does. An installation there has no model of its own.
 type Gateway struct {
 	at, model, token string

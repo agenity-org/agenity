@@ -10,9 +10,8 @@ real native-function-calling loop:
     model emits a tool_call -> we EXECUTE it locally -> feed the result back ->
     repeat until the model returns a final text answer -> reply via chepherd MCP.
 
-The premise (PROVEN live 2026-06-21): Cerebras gpt-oss-120b, Groq
-llama-3.3-70b-versatile and Gemini 2.5-flash all emit OpenAI-style `tool_calls`
-on /chat/completions. The free constraint is QUANTITY (RPD/TPM), not capability.
+The premise (PROVEN live 2026-06-21, with three makers): free models emit
+`tool_calls` on /chat/completions. The free constraint is QUANTITY (RPD/TPM), not capability.
 So tool-coder keeps context TIGHT (one system line + the task + tool results,
 truncated) so a multi-step tool loop still fits free TPM.
 
@@ -28,8 +27,8 @@ Contract (provided by the chepherd daemon at spawn):
   CHEPHERD_MCP_URL / CHEPHERD_AGENT_MCP_URL   MCP endpoint (ws normalized to http)
   CHEPHERD_TOKEN        bearer token for the MCP server
   CHEPHERD_AGENT_NAME   this agent's @-handle
-  Provider via args:  --base-url URL  --model NAME  --key-env ENVVAR  (env fallbacks)
-                      or --model provider/model (e.g. groq/llama-3.3-70b-versatile)
+  Where its model is, via args:  --base-url URL  --model NAME  --key-env ENVVAR  (env fallbacks).
+  The address speaks openai-chat. This program knows no maker of models by itself.
 
 Knock protocol: the daemon writes one line to stdin per inbound task:
   [agenity-knock taskID=<uuid> from=<name>]
@@ -63,25 +62,12 @@ _ap.add_argument("--model")
 _ap.add_argument("--key-env")
 _ap.add_argument("--max-steps", type=int, default=8)
 _a, _ = _ap.parse_known_args()
-LLM_BASE = (_a.base_url or os.environ.get("LLM_BASE_URL")
-            or "https://api.cerebras.ai/v1").rstrip("/")
-LLM_MODEL = _a.model or os.environ.get("LLM_MODEL") or "gpt-oss-120b"
+LLM_BASE = (_a.base_url or os.environ.get("LLM_BASE_URL") or "").rstrip("/")
+LLM_MODEL = _a.model or os.environ.get("LLM_MODEL") or ""
 _keyenv = _a.key_env or "LLM_API_KEY"
-_PROVIDERS = {
-    "cerebras": ("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY"),
-    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
-}
-if "/" in LLM_MODEL:
-    _prov, _rest = LLM_MODEL.split("/", 1)
-    if _prov in _PROVIDERS:
-        if not _a.base_url:
-            LLM_BASE = _PROVIDERS[_prov][0]
-        if not _a.key_env:
-            _keyenv = _PROVIDERS[_prov][1]
-        LLM_MODEL = _rest
-LLM_KEY = (os.environ.get(_keyenv) or os.environ.get("LLM_API_KEY")
-           or os.environ.get("CEREBRAS_API_KEY") or os.environ.get("OPENAI_API_KEY") or "")
+LLM_KEY = os.environ.get(_keyenv) or os.environ.get("LLM_API_KEY") or ""
+NO_MODEL = ("no model was given to this agent. Choose one of a source whose key is stored, "
+            "or start it with --base-url, --model and --key-env")
 MAX_STEPS = _a.max_steps
 
 KNOCK_RE = re.compile(r"\[(?:agenity|chepherd)-knock taskID=([0-9a-fA-F-]+) from=([^\]]+)\]")
@@ -233,7 +219,9 @@ SYSTEM = ("You are %s, a teammate on an Agenity agent mesh, backed by %s. "
 
 
 def _chat(messages):
-    """One OpenAI-compatible chat-completions request WITH the toolset."""
+    """One request in the form openai-chat WITH the toolset."""
+    if not LLM_BASE or not LLM_MODEL:
+        raise RuntimeError(NO_MODEL)
     payload = {"model": LLM_MODEL, "messages": messages,
                "tools": TOOLS_SPEC, "tool_choice": "auto",
                "max_tokens": 1024, "temperature": 0.2}
@@ -262,12 +250,12 @@ def run_tool_loop(task):
         msg = choice["message"]
         tool_calls = msg.get("tool_calls") or []
         if not tool_calls:
-            # Final answer. Strip qwen-style <think> + reasoning fallback.
+            # Final answer. Strip what a model thinks aloud + reasoning fallback.
             raw = msg.get("content") or msg.get("reasoning")
             text = re.sub(r"(?s)<think>.*?</think>", "", raw or "").strip()
             return (text or "(no content)", steps, bool(text))
         # The assistant turn that requested tools MUST be echoed back verbatim
-        # (with its tool_calls) before the tool results, per the OpenAI schema.
+        # (with its tool_calls) before the tool results, as the form wants it.
         messages.append({"role": "assistant",
                          "content": msg.get("content") or "",
                          "tool_calls": tool_calls})

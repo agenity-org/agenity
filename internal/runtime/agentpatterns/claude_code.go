@@ -1,5 +1,5 @@
 // Package agentpatterns / claude_code.go — flavor implementation
-// for Anthropic's claude-code CLI (#485 Wave A6).
+// for the claude-code CLI (#485 Wave A6).
 //
 // Two operating modes chepherd encounters:
 //
@@ -37,7 +37,7 @@ import (
 
 func init() { register(ClaudeCode{}) }
 
-// ClaudeCode is the claude-code (Anthropic) CLI flavor.
+// ClaudeCode is the claude-code CLI flavor.
 type ClaudeCode struct{}
 
 func (ClaudeCode) Slug() string { return "claude-code" }
@@ -75,8 +75,8 @@ var claudeStreamResultRE = regexp.MustCompile(`"type":"result"[^}]*"stop_reason"
 //   A6 #485 shipped this regex against a SYNTHESIZED minimal-repro
 //   fixture only ("Authorize at: https://accounts.example.com/...").
 //   The H5 premise check drove 20.8 kB of REAL claude-code 2.1.148
-//   stream-json against an Anthropic-managed OAuth-required MCP
-//   (claude.ai Google Drive). This regex matched ZERO times.
+//   stream-json against an OAuth-required MCP that claude.ai runs
+//   (one for files). This regex matched ZERO times.
 //
 //   Real claude-code's auth-required signal is STRUCTURED, not prose:
 //
@@ -105,11 +105,11 @@ var claudeUnsupportedToolResultJSON = []byte(`"status":"unsupported"`)
 // claudeHeadlessAuthProseRE matches the canonical prose claude-code
 // emits in --print --output-format json mode when a tool needs OAuth
 // and the model summarises the auth requirement to the operator.
-// Empirically captured against claude 2.1.148 invoking the claude.ai
-// Google Drive MCP connector (#503 Wave H5):
+// Empirically captured against claude 2.1.148 invoking an MCP
+// connector of claude.ai for files (#503 Wave H5):
 //
-//	"The Google Drive MCP connector can't be authenticated from this
-//	 side. Please run `/mcp` and select **claude.ai Google Drive** to
+//	"The Files MCP connector can't be authenticated from this
+//	 side. Please run `/mcp` and select **claude.ai Files** to
 //	 complete the OAuth flow in your browser."
 //
 // Two anchors: `/mcp` literal + (authenticate|OAuth flow) within a
@@ -374,7 +374,7 @@ func detectClaudeAuthFromJSON(b []byte) *AuthChallenge {
 // the canonical claude.ai unsupported-tool message:
 //
 //	"This is a claude.ai MCP connector. Ask the user to run /mcp and
-//	 select \"claude.ai Google Drive\" to authenticate."
+//	 select \"claude.ai Files\" to authenticate."
 //
 // Returns "" when no double-quoted provider name is found.
 func providerFromUnsupportedMessage(msg string) string {

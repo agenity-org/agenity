@@ -93,7 +93,7 @@ func (s *Server) handleModel(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			switch call.Via {
-			case register.Anthropic:
+			case register.AnthropicMessages:
 				p.Out.Header.Set("X-Api-Key", call.Key)
 			case register.Gemini:
 				p.Out.Header.Set("X-Goog-Api-Key", call.Key)
@@ -114,14 +114,18 @@ func (s *Server) handleModel(w http.ResponseWriter, r *http.Request) {
 				a.Body = &meter{from: a.Body, stream: strings.Contains(a.Header.Get("Content-Type"), "event-stream"), asked: long, done: func(used runtime.Spent) { s.rt.CountModel(call, used) }}
 				return nil
 			}
+			why, _ := io.ReadAll(io.LimitReader(a.Body, 1<<20)) // some repeat the key that they do not take
+			_ = a.Body.Close()
+			answered := a.StatusCode
+			if status := call.Means(answered, why); status != answered {
+				a.StatusCode, a.Status = status, strconv.Itoa(status)+" "+http.StatusText(status)
+			}
 			if a.StatusCode == http.StatusTooManyRequests {
 				s.rt.PlanIsFull(by.ID)
 			}
 			if goesBack := s.rt.RefusedModel(by.ID, a.StatusCode); !goesBack && (a.StatusCode == http.StatusUnauthorized || a.StatusCode == http.StatusForbidden) {
-				s.rt.KeyRefused(call, a.StatusCode)
+				s.rt.KeyRefused(call, answered)
 			}
-			why, _ := io.ReadAll(io.LimitReader(a.Body, 1<<20)) // some repeat the key that they do not take
-			_ = a.Body.Close()
 			told := withoutKey(string(why), call.Key)
 			a.Body, a.ContentLength = io.NopCloser(strings.NewReader(told)), int64(len(told))
 			a.Header.Set("Content-Length", strconv.Itoa(len(told)))
@@ -194,7 +198,7 @@ func askedOf(c runtime.ModelCall, method, rest string, streamed bool, body []byt
 	if s := asked["stream"]; s != nil && json.Unmarshal(s, &stream) != nil {
 		return nil, errors.New("the field \"stream\" of the call is neither true nor false")
 	}
-	if want := map[string]string{register.Anthropic: "messages", register.OpenAIChat: "chat/completions"}[c.Via]; rest != want || model != c.Model.ID {
+	if want := map[string]string{register.AnthropicMessages: "messages", register.OpenAIChat: "chat/completions"}[c.Via]; rest != want || model != c.Model.ID {
 		return nil, other
 	}
 	if c.Via == register.OpenAIChat && stream {
@@ -277,7 +281,7 @@ type used struct {
 	Details    struct {
 		Cached int64 `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
-	Hit int64 `json:"prompt_cache_hit_tokens"` // DeepSeek's own word
+	Hit int64 `json:"prompt_cache_hit_tokens"` // what one maker calls it
 
 	Input      int64 `json:"input_tokens"` // without the next two
 	CacheRead  int64 `json:"cache_read_input_tokens"`
@@ -313,7 +317,7 @@ func (m *meter) read(line []byte) {
 	var a struct {
 		Usage   *used `json:"usage"`
 		Message struct {
-			Usage *used `json:"usage"` // the first event of Anthropic's stream
+			Usage *used `json:"usage"` // the first event of a stream of register.AnthropicMessages
 		} `json:"message"`
 		Metadata *struct {
 			Prompt   int64 `json:"promptTokenCount"`
@@ -337,7 +341,7 @@ func (m *meter) read(line []byte) {
 			m.used.Out = max(m.used.Out, u.Completion, u.Output)
 		}
 	}
-	if u := a.Usage; u != nil { // that of Anthropic's first event says nothing about the answer
+	if u := a.Usage; u != nil { // that of the first event says nothing about the answer
 		m.told = m.told || u.Completion+u.Output > 0
 	}
 	if u := a.Metadata; u != nil {

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/fit"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -123,6 +124,7 @@ func (c *Connector) entry(g Gift, values map[string]string) (e register.Entries,
 			}
 		}
 		p.GetKey = cmp.Or(p.GetKey, c.ask(g.Account).GetKey)
+		p.Faults = c.brief().Faults
 		e.Providers = append(e.Providers, p)
 	case g.Code != nil:
 		s := *g.Code
@@ -203,6 +205,37 @@ func (c *Connector) voice(g Gift, at string, values map[string]string) (register
 	}
 	v.At = []register.VoicePlace{p}
 	return v, nil
+}
+
+// knows adds what the file says of the models of its maker. The first who says something has the word: Agenity, then the
+// installation. What a person has added speaks of what an agent gets from there alone.
+func (it Item) knows(all *register.Entries) {
+	var only []string // the sources for which it holds, none for all
+	if it.Origin == Own {
+		only = []string{}
+		for _, g := range it.Gives {
+			if g.Models != nil {
+				only = append(only, g.ID)
+			}
+		}
+	}
+	for begin, words := range it.Knows.Names {
+		for _, source := range only {
+			all.Names[source+"/"+begin] = words
+		}
+		if _, is := all.Names[begin]; !is && only == nil {
+			all.Names[begin] = words
+		}
+	}
+	for _, e := range it.Knows.Fits {
+		e.By = fit.ByUs
+		if it.Origin != BuiltIn {
+			e.By = fit.ByMaker
+		}
+		if e.Sources = only; only == nil || len(only) > 0 {
+			all.Fits = append(all.Fits, e)
+		}
+	}
 }
 
 // brief is what the rest of Agenity says about a connector without knowing it.

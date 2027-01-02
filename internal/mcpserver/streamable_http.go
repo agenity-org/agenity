@@ -1,4 +1,4 @@
-// internal/mcpserver/streamable_http.go implements Anthropic's
+// internal/mcpserver/streamable_http.go implements the
 // MCP Streamable HTTP transport per
 // https://modelcontextprotocol.io/specification/server (#478 Wave
 // M2). Replaces the M1 /mcp alias of /mcp/rpc with the
@@ -71,7 +71,7 @@ const mcpSessionIDHeader = "Mcp-Session-Id"
 const sseKeepAliveInterval = 15 * time.Second
 
 // handleStreamableHTTP serves the canonical /mcp endpoint per
-// Anthropic's MCP Streamable HTTP transport spec. Method dispatch:
+// the MCP Streamable HTTP transport spec. Method dispatch:
 //
 //   - POST → JSON-RPC body, JSON-RPC response. Notification
 //     messages (method starts with `notifications/` or jsonrpc

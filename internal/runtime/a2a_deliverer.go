@@ -252,8 +252,8 @@ func (d *A2ADeliverer) Deliver(ctx context.Context, msg a2a.Message) (*a2a.Task,
 		d.rt.waitsNoMore(info.AgentID, task.ID)
 		// #79 — re-knock watchdog for non-claude CLIs. opencode/gemini-cli/
 		// qwen-code intermittently swallow a knock without calling get_task:
-		// observed live 2026-06-21 (opencode/Groq) — 5 knocks delivered, only
-		// the first produced a get_task → the model emitted a malformed Groq
+		// observed live 2026-06-21 (opencode on a small free model) — 5 knocks delivered, only
+		// the first produced a get_task → the model emitted a malformed
 		// tool-call (invalid_request_error, NOT retried by opencode's AI SDK
 		// since 400s are non-retryable) OR stacked the markers in the TUI input
 		// box mid-turn and stalled, leaving the task in "working" forever. A

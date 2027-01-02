@@ -71,8 +71,8 @@ ENV AGENITY_MISE=/usr/local/bin/mise
 
 # aider — lean single-request coding agent (pip pkg `aider-chat`, binary `aider`).
 # The agentcatalog Binary path is /usr/local/bin/aider. Unlike opencode, aider
-# emits one small request per turn, so it fits the free-tier TPM caps
-# (Cerebras 30k TPM / 5 RPM, Groq 6k TPM) that opencode's multi-15-30k-request
+# emits one small request per turn, so it fits the caps of free models
+# (6k or 30k TPM, 5 RPM) that opencode's multi-15-30k-request
 # turns blow past. Pointed at an OpenAI-compatible endpoint via OPENAI_BASE_URL.
 # pip installs the `aider` binary directly into /usr/local/bin (already the
 # agentcatalog Binary path), so no symlink is needed.
@@ -164,7 +164,7 @@ COPY --chmod=755 scripts/lean-coder.py /usr/local/bin/lean-coder
 
 # tool-coder — lean-coder's NATIVE-FUNCTION-CALLING sibling. Same pure-stdlib
 # MCP-over-HTTP path, but runs a real tool loop (read_file/write_file/run_bash)
-# driven by the model's tool_calls — proven on free Cerebras/Groq/Gemini.
+# driven by the model's tool_calls — proven on the free models of three makers.
 COPY --chmod=755 scripts/tool-coder.py /usr/local/bin/tool-coder
 
 # Entrypoint: puts the sign-ins of the other programs, and what claude-code was told, where

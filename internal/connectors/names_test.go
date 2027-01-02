@@ -23,11 +23,51 @@ var noPlace = map[string]string{"openova": "Open[oO]va", "iogrid": "I[oO][gG][rR
 // notRead are no sources: what comes from others, tests, and the texts about the program.
 var notRead = regexp.MustCompile(`^(\.git|docs|connectors|web/(tests|dist|node_modules|test-results)|mobile/(app/(tests|node_modules)|core/target)|internal/safety/rules|internal/ocr/engine/target|relay/(\.git|bin)|build)/|(^|/)(node_modules|testdata|target|\.venv|Pods)/|_test\.go$|test/[^/]+\.go$|(^|/)(CHANGELOG|LICENSE[^/]*|README|UAT_MESH_GOLIVE)(\.md)?$|(\.lock|-lock\.json|/go\.sum|^go\.sum|/go\.mod|^go\.mod)$|^(zz|KEEP)`)
 
-// noName are words that have the name of a provider in them and mean no provider: addresses of packages, the two open
-// forms of models, and headers that belong to them.
-var noName = regexp.MustCompile(`(?i)github\.com/[\w.-]+/|ghcr\.io/[\w.-]+/|openai-(chat|responses|speech)|openai-compatible|openai (chat|speech|form)|anthropic-(messages|version|beta)`)
+// noName are words that have the name of a provider in them and mean no provider: addresses of packages, the open
+// forms of models and of sound, and headers that belong to them.
+var noName = regexp.MustCompile(`(?i)github\.com/[\w.-]+/|ghcr\.io/[\w.-]+/|openai-(chat|responses|speech|audio)|openai-compatible|openai (chat|speech|form)|anthropic-(messages|version|beta)`)
 
-func namesIn(root string) (map[string]int, error) {
+// staying are words that have the name of a maker of models in them and stay, each with its reason. Only these words are left
+// out, and only in these files: every other name there is found as anywhere else. A row that finds nothing is red.
+type staying struct {
+	words, files *regexp.Regexp
+	why          string
+}
+
+func stays(words, files, why string) staying {
+	return staying{regexp.MustCompile(words), regexp.MustCompile(files), why}
+}
+
+var allThatStay = []staying{
+	stays(`(?i)\bqwen[-_ ]code\b|\.qwen\b|\bQWEN\.md\b|\bqwen-(creds|oauth)\b`, ``,
+		"the coding program Qwen Code: its own name, its folder, and its own sign-in"),
+	stays(`\bqwen\b`, `^(internal/runtime/agentpatterns/qwen_code\.go|Dockerfile\.agent)$`,
+		"how Qwen Code calls its file and begins its line"),
+	stays(`@anthropic-ai/claude-code|@openai/codex|@google/gemini-cli`, ``,
+		"the packages that the coding programs come in"),
+	stays(`@ai-sdk/(anthropic|google)`, `^internal/runtime/model_source\.go$`,
+		"the packages with which OpenCode speaks the open forms anthropic-messages and gemini"),
+	stays(`\([A-Z_]+(\|[A-Z_]+)+\)_(API_BASE|BASE_URL)`, `^internal/runtime/repository_settings_kinds\.go$`,
+		"the variables with which Aider and Qwen Code take another address, out of a repository that nobody knows yet"),
+	stays(`\b(ANTHROPIC|OPENAI|GOOGLE|QWEN)_[A-Z_]*|\bCLAUDE_CODE_SKIP_ANTHROPIC_[A-Z_]+`, `^(internal/runtime/(inherited_env|repository_settings|repository_settings_kinds|first_questions|runtime|container_env)|internal/runtimehttp/server)\.go$`,
+		"variables that Claude Code, Codex, Gemini CLI, Qwen Code and Aider read whoever makes the models: the address and the key of any server with that form"),
+	stays(`\bOPENAI_(BASE_URL|API_KEY)\b`, `^(internal/register/shipped/programs\.yaml|Dockerfile\.agent)$`,
+		"the same variables, where a program says that it needs them"),
+	stays(`\banthropic\.com\b`, `^internal/runtime/(inherited_env|repository_settings)\.go$`,
+		"where Claude Code goes when nobody names an address: it stands in the program itself"),
+	stays(`stun1?\.l\.google\.com|\bdl\.google\.com\b|\bgoogle-site-verification\b|\bgoogle-noto-emoji\b|@expo-google-fonts\b|\bcom\.google\.android\b|\bfirebase\.google\.com\b|\bgoogle\.golang\.org\b|\bgoogle-a2a\b`, ``,
+		"addresses and packages that have nothing to do with models"),
+	stays(`(?i)\bgoogle\b`, `^(internal/browsers/browsers\.go|mobile/app/quiet\.ts|internal/register/shipped/voices\.yaml|web/src/lib/voice\.js|\.github/workflows/release\.yml)$`,
+		"the maker of Chrome and of Android, and whom that browser sends the sound to: a person has to read that"),
+	stays(`\bgoogle\b|\bkimi\|qwen\b`, `^internal/credential/(credential|logins)\.go$`,
+		"words that stand in a text beside a password and are none"),
+	stays(`"kimi": +Counts\b`, `^internal/quota/quota\.go$`,
+		"the name that a form had before. Files of installations still say it"),
+	stays(`(?i)\bopenrouter(\.ai)?\b|coding agent of Anthropic`, `^web/(astro\.config\.mjs|src/(pages/vs/index\.astro|words/visitors\.js))$`,
+		"the page that compares Agenity with other tools, by their names"),
+}
+
+func namesIn(root string, stay ...staying) (map[string]int, error) {
 	names := map[string]*regexp.Regexp{}
 	dirs, err := os.ReadDir(filepath.Join(root, "connectors"))
 	if err != nil {
@@ -43,7 +83,7 @@ func namesIn(root string) (map[string]int, error) {
 		}
 		names[d.Name()] = regexp.MustCompile(pattern)
 	}
-	found := map[string]int{}
+	found, used := map[string]int{}, make([]bool, len(stay))
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -70,6 +110,11 @@ func namesIn(root string) (map[string]int, error) {
 			return nil
 		}
 		b = noName.ReplaceAll(append([]byte(path.Base(rel)+"\n"), b...), []byte(" "))
+		for i, k := range stay {
+			if k.files.MatchString(rel) && k.words.Match(b) {
+				b, used[i] = k.words.ReplaceAll(b, []byte(" ")), true
+			}
+		}
 		for name, is := range names {
 			if at := is.FindIndex(b); at != nil { // the first line here is the name of the file, and counts as 0
 				found[name+" "+rel] = bytes.Count(b[:at[1]], []byte("\n"))
@@ -77,14 +122,28 @@ func namesIn(root string) (map[string]int, error) {
 		}
 		return nil
 	})
+	for i, k := range stay {
+		if !used[i] {
+			found["nothing "+k.words.String()] = 0
+		}
+	}
 	return found, err
 }
 
 func TestNoProviderHasANameInTheProgram(t *testing.T) {
 	root := filepath.Join("..", "..")
-	found, err := namesIn(root)
+	found, err := namesIn(root, allThatStay...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, k := range allThatStay {
+		if k.why == "" {
+			t.Errorf("say why %s stays", k.words)
+		}
+		if _, none := found["nothing "+k.words.String()]; none {
+			t.Errorf("no file that it speaks of has %s any more. Take the row out of allThatStay", k.words)
+			delete(found, "nothing "+k.words.String())
+		}
 	}
 	b, err := os.ReadFile("testdata/names-left.txt")
 	if err != nil {
@@ -143,5 +202,13 @@ func TestTheNamesAreFound(t *testing.T) {
 	}
 	if line := found["iogrid internal/a/b.go"]; line != 3 {
 		t.Errorf("the line is %d, want 3", line)
+	}
+	found, err = namesIn(root, stays(`ioGrid`, `^internal/a/b\.go$`, "one word in one file"), stays(`kagent`, `\.svelte$`, "it is not there"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"github web/src/x.svelte", "iogrid internal/a/iogrid_way.go", "iogrid web/src/y.js", "nothing kagent"}
+	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, want) {
+		t.Errorf("with two rows found %q, want %q", got, want)
 	}
 }

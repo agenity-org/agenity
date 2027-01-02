@@ -1,4 +1,4 @@
-// A stand-in for a model behind OpenAI's chat interface, for scripts/real-cluster.sh: it costs
+// A stand-in for a model behind an OpenAI-compatible interface, for scripts/real-cluster.sh: it costs
 // nothing and does the same each time. What it does stands in the message to the agent:
 //
 //   word: <word>        its answer begins with this

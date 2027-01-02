@@ -190,7 +190,7 @@ elsewhere:
       existingClaim: ""
     # A Pod always reaches Agenity and the DNS of the cluster.
     network:
-      # The internet: a Claude agent talks with the servers of Anthropic itself, and most work
+      # The internet: an agent on a subscription talks with the servers of its maker itself, and most work
       # needs packages from somewhere.
       internet: true
       # Addresses that count as inside, such as the cluster and the network around it.

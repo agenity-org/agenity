@@ -1003,7 +1003,7 @@ func profileNameOrAuto(n string) string {
 //     BITBUCKET_TOKEN based on the provider's kind. This is the "token
 //     used to clone the repo also lets the agent push back" case (R1).
 //  2. Every vault credential whose provider declares a DefaultEnv —
-//     anthropic-api → ANTHROPIC_API_KEY, github-pat → GITHUB_TOKEN, etc.
+//     a key of a maker → its variable, github-pat → GITHUB_TOKEN, etc.
 //     Vault entries are the operator's "saved across all teams" tokens. One for a
 //     kind of Git server where its project has an account is not among them.
 //
@@ -3397,7 +3397,7 @@ func (s *Server) agentsCatalog(w http.ResponseWriter, r *http.Request) {
 		Label        string   `json:"label"`
 		Description  string   `json:"description"`
 		RequiresVCS  bool     `json:"requires_vcs"`  // GitHub etc. tokens useful
-		RequiresAuth string   `json:"requires_auth"` // "claude-oauth" | "openai-api" | "" (none)
+		RequiresAuth string   `json:"requires_auth"` // the kind of its account, "" (none)
 		RequiredEnv  []string `json:"required_env,omitempty"`
 	}
 	programs := register.Current().Programs

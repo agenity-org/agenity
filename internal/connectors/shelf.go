@@ -250,11 +250,12 @@ func (s *Shelf) Entries() (all register.Entries, state string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
-	all.Connectors, all.Problems = map[string]register.Brief{}, slices.Clone(s.wrong)
+	all.Connectors, all.Problems, all.Names = map[string]register.Brief{}, slices.Clone(s.wrong), map[string]string{}
 	items, rank := slices.Clone(s.items), map[Origin]int{Brought: 1, Own: 2}
 	slices.SortStableFunc(items, func(a, b Item) int { return cmp.Or(rank[a.Origin]-rank[b.Origin], a.At.Compare(b.At)) })
 	for _, it := range items {
 		all.Connectors[it.ID] = it.brief()
+		it.knows(&all)
 		for _, g := range it.Gives {
 			if !it.Is(g) || g.Kind == Code && it.Origin == BuiltIn { // a person connects an account there with its address
 				continue
@@ -297,11 +298,18 @@ func (it Item) EntriesOf(kind, gift string) (all register.Entries) {
 	return all
 }
 
-// gives is one service as an entry of the registers, which says who has added it.
+// gives is one service as an entry of the registers, which says who has added it. A program that reads the key of a maker that
+// comes with Agenity knows where that maker is: we have looked.
 func (it Item) gives(g Gift, values map[string]string) (register.Entries, error) {
 	e, err := it.entry(g, values)
 	for i := range e.Providers {
-		e.Providers[i].OfPerson = it.Origin == Own
+		p := &e.Providers[i]
+		if p.OfPerson = it.Origin == Own; it.Origin == BuiltIn && len(p.Programs) > 0 {
+			p.KnownBy = map[string]string{}
+			for _, program := range p.Programs {
+				p.KnownBy[program] = p.Env
+			}
+		}
 	}
 	return e, err
 }

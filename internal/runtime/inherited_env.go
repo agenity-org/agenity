@@ -75,13 +75,13 @@ func (m modelServer) goes(set map[string]string) bool {
 		return false
 	}
 	if m.key == "ANTHROPIC_AUTH_TOKEN" && set["ANTHROPIC_API_KEY"] != "" {
-		return false // a key for Anthropic itself, which opencode would send there
+		return false // a key for the maker itself, which opencode would send there
 	}
 	return os.Getenv(m.key) != "" && slices.ContainsFunc(m.addresses, func(name string) bool { return os.Getenv(name) != "" })
 }
 
 // keylessGateway says whether claude-code with these variables finds its models at
-// a server that is not Anthropic's and has no ANTHROPIC_AUTH_TOKEN for it. Then it
+// a server that is not its maker's and has no ANTHROPIC_AUTH_TOKEN for it. Then it
 // sends ANTHROPIC_API_KEY there if somebody said that it may use that, and else
 // the person's sign-in for claude.ai.
 func keylessGateway(env map[string]string) bool {
@@ -104,7 +104,7 @@ func hostOf(address string) string {
 	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }
 
-// foreign says whether the address of a model server is not Anthropic's own.
+// foreign says whether the address of a model server of claude-code is not its maker's own.
 func foreign(address string) bool {
 	h := hostOf(address)
 	return h != "" && h != "anthropic.com" && !strings.HasSuffix(h, ".anthropic.com")

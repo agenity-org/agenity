@@ -291,7 +291,7 @@
   {
    "id": "own",
    "name": "Your own service",
-   "about": "Any speech service with the interface of OpenAI's audio API.",
+   "about": "Any speech service whose audio API is OpenAI-compatible.",
    "listens": {},
    "speaks": {},
    "at": [

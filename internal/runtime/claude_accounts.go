@@ -54,7 +54,7 @@ const (
 	signInAt = places.SignInAt
 
 	// signInFolderEnv names the folder of the sign-in, when it is not that of the settings.
-	// It stands in no page of Anthropic, so claudeApart tries it.
+	// It stands in no page of its maker, so claudeApart tries it.
 	signInFolderEnv = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 	configFolderEnv = "CLAUDE_CONFIG_DIR"
 )
