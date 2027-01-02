@@ -140,6 +140,7 @@ internal/board	lookAgain	20 s	look again
 internal/board	mostEpicText	10000	most epic text
 internal/board	mostFiles	4	that are named for a ticket
 internal/board	mostGone	20	tickets that are looked for one by one
+internal/board	mostLeft	6	tickets that one sentence names
 internal/board	mostName	120	characters
 internal/board	mostNamed	20	tickets of a review that the server is asked for
 internal/board	mostProven	600	characters of that line

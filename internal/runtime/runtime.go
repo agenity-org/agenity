@@ -494,6 +494,7 @@ type Runtime struct {
 	unproven    func(repo string) []int // see KeepProofs
 	unsized     func(repo string) []int // see KeepSizes
 	toReview    Reviews                 // see KeepReviews
+	notDone     NotDone                 // see KeepDone
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond

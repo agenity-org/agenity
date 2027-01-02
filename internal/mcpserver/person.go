@@ -267,6 +267,9 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 	kind, named := foryou.KindOf(a.Kind)
 	item := foryou.Item{Title: short(strings.Join(strings.Fields(a.Title), " "), 140), Text: body, Why: strings.TrimSpace(a.Why), Choices: a.Choices, Meanwhile: strings.TrimSpace(a.Meanwhile), Ticket: int(a.Ticket),
 		Form: foryou.FormFrom(a.Form), Number: a.Number.Number, Facts: a.Facts, Due: day(a.Due)}
+	if no := s.notDone(from, kind, item.Ticket, body); no != nil {
+		return nil, no
+	}
 	if !named { // where it stands Agenity decides by what it knows, see foryou.Goes
 		if lead := s.rt.LeadFor(from); lead != "" && runtime.IsQuestion(body) && !s.rt.OwesPerson(from) {
 			return s.asksLead(from, lead, item)

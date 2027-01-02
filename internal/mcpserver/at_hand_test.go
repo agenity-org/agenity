@@ -117,6 +117,12 @@ func TestTheShortFormsFitTheTools(t *testing.T) {
 				t.Errorf("%s needs %s, and the short form does not say so", b.tool, name)
 			}
 		}
+		if title := b.fields["title"]; b.tool == "write_ticket" && b.fields["proven_when"] != "" && (!strings.Contains(title, "what will be there") || !strings.Contains(title, "proven_when")) {
+			t.Errorf("who makes a ticket reads of its title %q", title)
+		}
+		if about := b.does; b.tool == "use_tool" && !strings.Contains(about, "You get its answer") {
+			t.Errorf("who uses a connected tool reads %q", about)
+		}
 	}
 	for _, one := range inAWord {
 		if full[one[0]] == nil {

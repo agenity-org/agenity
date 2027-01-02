@@ -69,7 +69,26 @@ is the program's own: 51,600 and 56,000 characters.
   switch off single tools of its own, and nothing here does that yet: it needs real work that shows which ones are never used.
 - **A text that a person has changed.** It stays as it is, also where the shipped one became shorter.
 
+## What a ticket is called, and when all is done
+
+Two things that a lead reads in a short form, or used to find out from the long one, are held by the code as well, so a model of any size gets them right.
+
+**7. A title says what will be there.** The short form of `write_ticket` says so in one line, and that how it is proven has its own field. A title that is the proof
+is not taken from an agent, and neither is a second open ticket of a project with the title of another: the answer is one sentence that says what to write, and nothing is
+made. Case, spaces and a full stop at the end make no other title. To look and then to make is one step for each project (*check-then-act under a lock per
+repository*), because a model asks for several tickets in one breath. What a person writes is taken as it is.
+
+**8. That all is done is measured at the log.** `board.NotDone` says which tickets of a repository are to be done and not proven, each with where it stands. When a lead sends
+a person word that its work is finished, or writes its last words while nothing goes on in the project any more, it hears that first, with the number of each ticket. No
+words are read for it: a reading of words knows neither every language nor every way to say it. What it has written is kept, its turn goes on, and it writes what is right. It
+hears it once for each ticket (*told once*): when it writes the same again, that goes, and when it writes nothing, what was kept goes. So a person always
+gets an answer. Nothing is held while an agent works or a ticket is in work, where no ticket is proven yet, and with a question. A wish of a person that nobody has planned does not count.
+
+Left out: to refuse an answer for good (a lead can have a reason that the log does not know), and to add the list to its words for the person (they would read two voices that
+say different things).
+
 ## Where it lies
 
+`internal/mcpserver/titles.go` (titles, word that it is finished), `internal/board/done.go` (what is not proven), `internal/runtime/all_done.go` (last words that wait),
 `internal/mcpserver/at_hand.go` (what is at hand, the door), `internal/history/door.go` (which tool a call means), `internal/texts/shipped` (the texts),
 `internal/runtime/agent_briefing.go` and `carries.go` (how they come together), `internal/e2e/light_start_test.go` (the measurement).

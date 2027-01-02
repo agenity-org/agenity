@@ -606,27 +606,12 @@ func (s *Scribe) Looks(repo string, number int) string {
 	return is.Looks()
 }
 
-// Unproven are the tickets that are in, and that nobody was asked to look at. It is what is known at this moment. The server is
-// asked only when somebody did something there a moment ago: an agent hands in and ends its step in one breath.
+// Unproven are the tickets that are in, and that nobody was asked to look at. It is what is known at this moment.
 func (s *Scribe) Unproven(repo string) (numbers []int) {
 	if s == nil {
 		return nil
 	}
-	k := s.of(runtime.RepoAddress(repo))
-	s.mu.Lock()
-	soon := !k.wished.IsZero()
-	s.mu.Unlock()
-	if soon {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = s.Read(ctx, repo) // it says so itself, and what was known counts
-		cancel()
-	}
-	k.book.Lock()
-	issues := make([]Issue, 0, len(k.tickets))
-	for _, i := range k.tickets {
-		issues = append(issues, i)
-	}
-	k.book.Unlock()
+	issues := s.known(repo)
 	known := s.standing(repo)
 	for _, i := range issues {
 		if is := known.now(i); is.Place() == ledger.Unproven && is.Asked == "" {

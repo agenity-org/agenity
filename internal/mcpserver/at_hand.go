@@ -58,7 +58,8 @@ var briefs = []brief{
 		map[string]string{"state": "", "column": "", "text": "only those with it", "epic": "only those of it"}},
 	{"ticket", nil, "One ticket with its description and its newest comments.", map[string]string{"number": ""}},
 	{"write_ticket", whoseBacklog, "Make a ticket (with title), or change one (with number)." + allReads, map[string]string{
-		"number": "", "title": "", "type": "",
+		"number": "", "type": "",
+		"title":       "what will be there, in a few words: “Total of a basket”. How it is proven belongs into proven_when",
 		"text":        "takes the place of the old one. Its line “Needs: #3, #7” or “Needs: nothing” says what has to be there first",
 		"proven_when": "one sentence, before the work begins: what somebody who did not build it does where people use it, and what they see then. Without it a ticket stays a wish",
 		"epic":        "the name of its epic",
@@ -140,7 +141,7 @@ var briefs = []brief{
 	{"set_scorecard", toShepherds, "Record 0 to 10 for a worker: G goal clarity, V velocity, F focus, E nearness to the end, D discipline.", map[string]string{"name": "", "G": "", "V": "", "F": "", "E": "", "D": "", "note": ""}},
 	{"record_verdict", toShepherds, "Record your verdict of this tick for a worker.", map[string]string{"name": "", "verdict": "", "message": ""}},
 	{"find_tools", nil, "The tools of the services that are connected to your project: say what you want to do. Then agenity.use_tool.", map[string]string{"words": ""}},
-	{"use_tool", nil, "Use a tool that agenity.find_tools has shown. For one that changes something a person is asked first: then end your turn, a message brings you what came of it.", map[string]string{
+	{"use_tool", nil, "Use a tool that agenity.find_tools has shown. You get its answer. If that says that the person is asked first, end your turn: a message brings you what came of it.", map[string]string{
 		"connector": "", "tool": "", "arguments": "as it says there", "why": "one sentence for that person",
 	}},
 }

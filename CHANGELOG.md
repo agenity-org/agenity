@@ -201,6 +201,9 @@ All notable changes to Agenity (called chepherd until June 2026). Format based o
 - **On an iPhone you speak on with the screen off.** Put the phone in your pocket: Agenity hears you and reads its answers aloud. A note says with whom you are speaking, and ends it with one tap. After a minute and a half without a word, or when it cannot hear you any more, it says so and ends by itself.
 - **The phone app stands at once when you open it.** You see Home, State and your chats as they were the last time, with how long ago that was, and a moment later as they are now. Without a network they stay readable.
 - **Your project has sprints of four hours, and nothing waits for them.** They begin by themselves when eight tickets are open and somebody works, and end by your clock. Home says what the one that runs promises, which ticket is its goal, and what the last ones brought: new things, upkeep, repairs and what was learned, each with its own pattern. Tap one that is over and you read what was promised and kept, what came in between, what came back and what held it up most. When it kept less than it promised, your lead changes one thing, and you see which. Urgent work goes in at once and stands there as added. Under "Change" you choose two hours, four or a day, or none at all: points, burn-down and the date of the end do without them. After some sprints the page says which length fits what was measured.
+- **Each ticket says in its title what will be there.** How it is proven stands below it, in its own line. A lead cannot write a second open ticket with the same title.
+- **"All is done" means proven.** Before your lead tells you that its work is finished, it hears which tickets are not proven yet, with their numbers, and goes on or tells you what is left.
+- **The page Records goes on by itself.** What happens while it is open comes in at the top, and the earlier ones that you asked for stay.
 
 ### Changed
 

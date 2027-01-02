@@ -59,6 +59,7 @@ type proofs struct {
 	base, dir        string
 	server           *Server
 	lead, hand, eyes agent
+	many             int // tickets that made has made
 }
 
 func proving(t *testing.T, kind string) *proofs {
@@ -109,7 +110,11 @@ func (p *proofs) stands(when string, number int, place string) {
 
 func (p *proofs) made(more map[string]any) int {
 	p.t.Helper()
-	args := map[string]any{"title": "The door opens", "text": "Now it does not.", "proven_when": "a person walks through", "points": 3, "agent": "hand"}
+	title := "The door opens"
+	if p.many++; p.many > 1 {
+		title = fmt.Sprintf("Door %d opens", p.many)
+	}
+	args := map[string]any{"title": title, "text": "Now it does not.", "proven_when": "a person walks through", "points": 3, "agent": "hand"}
 	for k, v := range more {
 		args[k] = v
 	}

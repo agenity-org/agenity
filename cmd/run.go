@@ -993,6 +993,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		go above.KeepItself(shepCtx)
 	}
 	rt.KeepProofs(scribe.Unproven)
+	rt.KeepDone(scribe.NotDone)
 	automationsOver := make(chan struct{})
 	go func() {
 		defer close(automationsOver)

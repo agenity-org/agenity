@@ -120,6 +120,9 @@ func (t *Ticket) Place() string {
 	return Wishes
 }
 
+// OfPerson is whether a person has made it.
+func (t *Ticket) OfPerson() bool { return t.person }
+
 // Looks is who was asked to look whether it works, "" when it is not in: there is nothing to look at then.
 func (t *Ticket) Looks() string {
 	if t.Place() != Unproven {

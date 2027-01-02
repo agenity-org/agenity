@@ -161,8 +161,18 @@ func (r *Runtime) endsTurn(by Caller, last saidLast) bool {
 	words := last.beginning(by.Name)
 	r.mu.Lock()
 	d := r.desired[by.ID]
+	left, all := "", []int(nil)
+	if d != nil && !last.goesOn && words != "" && (d.wish.Owes || d.wish.Serves) { // who knows that asks the log
+		r.mu.Unlock()
+		left, all = r.whatIsLeft(d, words)
+		r.mu.Lock()
+		d = r.desired[by.ID]
+	}
 	if d != nil && !last.goesOn {
 		d.over = time.Now()
+		if words == "" { // it has nothing to add to what it wrote before it heard what is left
+			words = d.kept
+		}
 		if words != "" && (d.promise.Gave != "" || len(d.promise.Hear) > 0) {
 			d.promise.Words = cutTo(words, lastOfTurn)
 			_ = r.saveLocked(d)
@@ -198,7 +208,13 @@ func (r *Runtime) endsTurn(by Caller, last saidLast) bool {
 		}
 	}
 	tells := words != "" && (waits || w.Serves && d.worked.After(w.Told) && d.asked.IsZero() && !r.toldLocked(d, words))
+	if tells && left != "" {
+		r.keepsWordsLocked(d, w, words, left, all)
+		r.mu.Unlock()
+		return false
+	}
 	if !last.goesOn {
+		d.kept = ""
 		w = wish{Owes: w.Owes && !tells, Open: w.Open && r.worksBelowLocked(d), Told: w.Told, Tool: w.Tool, Of: w.Of, With: w.With}
 	}
 	r.wishLocked(d, w)

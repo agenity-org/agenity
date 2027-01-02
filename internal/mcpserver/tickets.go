@@ -296,7 +296,17 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		if no := begun(a.Title + "\n" + written); no != nil {
 			return nil, no
 		}
-		if issue, err = b.Create(ctx, a.Title, written); err == nil {
+		ends := s.makes.turn(repo)
+		if w.agent {
+			no = titleFits(ctx, b, 0, a.Title, board.ProvenWhen(written))
+		}
+		if no == nil {
+			issue, err = b.Create(ctx, a.Title, written)
+		}
+		if ends(); no != nil {
+			return nil, no
+		}
+		if err == nil {
 			ticket.Number = issue.Number
 		}
 		if no := do("made", err); no != nil {
@@ -308,6 +318,15 @@ func (s *Server) ticketCall(tool string, args json.RawMessage, w who) (any, *rpc
 		}
 		if a.Title != "" {
 			change.Title = &a.Title
+		}
+		if w.agent && a.Title != "" && a.Title != issue.Title {
+			proven := issue.Proven
+			if a.ProvenWhen != nil {
+				proven = *a.ProvenWhen
+			}
+			if no := titleFits(ctx, b, issue.Number, a.Title, proven); no != nil {
+				return nil, no
+			}
 		}
 		if w.agent && s.Scribe != nil {
 			keep, no := s.beforeItIsProven(ctx, repo, issue, w, a.Title, a.ProvenWhen, a.Type, a.Text != "", a.Closed != nil && *a.Closed || a.Column == board.Done.ID)

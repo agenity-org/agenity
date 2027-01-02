@@ -112,13 +112,16 @@ type desired struct {
 	// reads is how far the conversation of a Claude Code was read for its answers, see claude_reads.go.
 	reads *claudeReads
 
-	method   *method   // what is known of its work, see method.go. Not saved are the next six
+	method   *method   // what is known of its work, see method.go. Not saved are the next nine
 	worked   time.Time // it used a tool then, as its program has said
 	over     time.Time // its program said then that its turn is over
 	asked    time.Time // it has asked the person something then, and they have not answered
 	seen     int64     // so much had its screen printed when the end of its last step was looked at
 	looked   bool      // that is being done
 	unlooked bool      // another one worked in its folder when its last step ended, so nobody has looked at that yet
+	left     []int     // these tickets are not proven, and it has heard that before its words went to the person, see all_done.go
+	kept     string    // those words, until it has said others
+	first    string    // and what it hears in their place
 
 	// What it does, for the next Agenity, see goes_on.go. Only work is saved.
 	work     work

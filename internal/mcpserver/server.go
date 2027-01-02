@@ -117,6 +117,8 @@ type Server struct {
 	projects *project.Projects // with other Agenities, see SetProjects
 	above    Above             // see SetItself
 	noReason noReason          // see person.go
+	saidDone noReason          // who has heard what is not proven, and says all the same that it is finished, see titles.go
+	makes    oneByOne          // tickets, see titles.go
 
 	// Scribe writes into the log what happens to the tickets, nil when nobody keeps one.
 	Scribe *board.Scribe
