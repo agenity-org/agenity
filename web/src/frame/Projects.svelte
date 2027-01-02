@@ -20,29 +20,25 @@
 <div class="projects" {@attach stays('projects')}>
   <Head title={f.projects}>{#snippet actions()}<Button sign="plus" onclick={newWork}>{f.newWork}</Button>{/snippet}</Head>
   <div class="in">
-    {#if project.all.length}
+    {#if !project.all.length && live.known}<Empty title={f.noWork}>{f.noWorkWhy}</Empty>{/if}
+    {#if project.all.length || live.known}
       <Rows label={f.projects}>
         {#each project.all as name (name)}
           {#snippet faces()}<Faces people={inIt(name)} size={28} />{/snippet}
           <Row title={projectName(name)} more={f.manyAgents(many(name))} current={name === here.project} onclick={() => opens(name)} tail={inIt(name).length > 1 ? faces : undefined} />
         {/each}
+        <!-- What is about several of them stands behind them, one thing to press each. -->
+        {#snippet waiting()}<Button href={to('waits')} label={`${f.openWithOthers}: ${f.waits}`} onclick={(e) => { if (plain(e)) choose(''); }}>{f.openWithOthers}</Button>{/snippet}
+        {#snippet shared()}<Button label={`${f.openWithOthers}: ${f.withOthers}`} onclick={() => withOthers()}>{f.openWithOthers}</Button>{/snippet}
+        {#if project.all.length > 1}<Row title={f.waits} tail={waiting} />{/if}
+        <Row title={f.withOthers} more={f.withOthersWhy} tail={shared} />
       </Rows>
-    {:else if live.known}<Empty title={f.noWork}>{f.noWorkWhy}</Empty>{/if}
-    {#if project.all.length > 1}<p class="gap"><Button href={to('waits')} onclick={(e) => { if (plain(e)) choose(''); }}>{f.waits}</Button></p>{/if}
+    {/if}
     <Elsewhere onlook={opens} />
-    <section aria-labelledby="with-others">
-      <h2 id="with-others">{f.withOthers}</h2>
-      <p>{f.withOthersWhy}</p>
-      <Button onclick={() => withOthers()}>{f.openWithOthers}</Button>
-    </section>
   </div>
 </div>
 
 <style>
   .projects { flex: 1; min-height: 0; overflow-y: auto; }
-  .in { max-width: 44rem; padding: var(--s3) var(--side) var(--s6); }
-  .gap { margin-top: var(--s5); }
-  section { margin-top: var(--s6); }
-  h2 { margin: 0 0 6px; font-size: var(--title); font-weight: var(--w-head); line-height: var(--l-head); }
-  p { margin: 0 0 var(--s3); color: var(--soft); }
+  .in { padding: var(--s3) var(--side) var(--s6); }
 </style>

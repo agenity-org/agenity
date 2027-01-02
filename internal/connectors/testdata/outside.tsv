@@ -69,7 +69,6 @@ program of programInContainer(agent, argv[0]) in Runtime.resolve	internal/runtim
 program of strings.ReplaceAll(command[i], TheCopy, at) in Brings.gives	internal/drive	agent programs	stays	the daemon names the command with which a program takes a conversation
 
 # ---- where agents run
-program of call.Args in giteaShowsInContainer	internal/runtime	agents run on	connector	the engine that a connector brings, in which the built-in Git server runs
 place here	internal/register/shipped	agents run on	to move	its line in the list of places
 package podman	Containerfile	agents run on	to move	installed into the image of Agenity
 package fuse-overlayfs	Containerfile	agents run on	to move	podman needs it there
@@ -102,14 +101,6 @@ program sh, bash, git, head	internal/delivery	language kits	part of the system
 program Xvfb	internal/delivery	browser for tests	part of the system	a display that nobody sees
 
 # ---- repositories and tickets
-address docker.io/gitea/gitea	internal/runtime	repositories	to move	the included Git server
-program gitea	internal/runtime	repositories	to move	the included Git server
-program of c.cmd.Path in giteaChild.again	internal/runtime	repositories	to move	the same program, started again
-made for Gitea	internal/runtime/embedded_gitea.go	repositories	to move	starts it, with from_before_gitea.go and gitea_own.go
-made for Gitea	internal/runtime/gitea_program.go	repositories	to move	its program without a container
-made for Gitea	internal/runtime/gitea_logins.go	repositories	to move	who may do what there
-program gh	internal/scrummaster	repositories	to move	reads what happens at a repository, and the connected Git service knows it too
-program cp, sync	internal/runtime	repositories	part of the system	a copy before the included Git server becomes a newer one
 program git	cmd	repositories	part of the system
 program git	internal/apart	repositories	part of the system
 program git	internal/memory	repositories	part of the system

@@ -174,7 +174,7 @@ func (r *Runtime) tokenNow(spec SpawnSpec) (account string, noOther, short []Git
 			kind = string(kindOfApp(r.stateDir, b.ID))
 			short = append(short, GitProviderKind(kind))
 		} else if b.ID == string(GitProviderEmbedded) {
-			kind = string(BuiltInKind)
+			kind = string(BuiltInKind(r.stateDir))
 		}
 		id := ""
 		for _, p := range accounts {

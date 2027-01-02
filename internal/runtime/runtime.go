@@ -953,11 +953,12 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	cr := DetectRuntime(chosen)
+	cr := DetectRuntime(chosen(connectors.Place))
 	containers, _ := cr.(*Containers)
 	if containers != nil {
 		containers.stateDir = stateDir
 	}
+	startsGitServer(stateDir, chosen(connectors.GitServer), cr.Name() == "bare")
 	if says := besideSays(cr); says != "" {
 		fmt.Fprintln(os.Stderr, "[agenity] "+says)
 	}

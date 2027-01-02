@@ -42,6 +42,9 @@ test.afterEach(async () => {
 const folder = (more: Partial<Place> = {}): Place => ({ id: 'p1', title: 'Suppliers', url: 'https://files.example.com/own/f1', files: 41, unread: 3, ...more });
 const ann = (more: Partial<Connection> = {}): Connection => ({ id: 'k1', kind: 'cabinet', at: 'Cabinet', account: 'ann@bakery.example', read: '2027-01-06T09:10:00Z', places: [folder()], ...more });
 const section = (page: Page) => page.getByTestId('library-elsewhere');
+const folders = (page: Page) => section(page).getByTestId('folders').getByRole('listitem');
+/** What else one can do with an account stands in its row, and the row opens it. */
+const account = (page: Page, name = 'ann@bakery.example') => section(page).getByRole('button', { name: new RegExp(`^${name.replaceAll('.', '[.]')}`) });
 const more = (page: Page) => section(page).getByRole('link', { name: 'Connect a place of documents' });
 const choose = (page: Page) => page.getByTestId('source-choose');
 const press = (within: { getByRole: Page['getByRole'] }, name: string) => within.getByRole('button', { name, exact: true }).click();
@@ -78,13 +81,13 @@ test('somebody chooses a folder of what is theirs, and reads how far it is', asy
   await expect(choose(page)).toBeHidden();
   expect(api.sources.asked.at(-1)).toEqual({ what: 'POST /k1/places', body: { team: 'shop', drive: 'own', folder: 'f1', title: 'Suppliers', url: 'https://files.example.com/own/f1' } });
   await expect(section(page).getByRole('status')).toHaveText('Suppliers is connected. Its documents come into the Library one after the other.');
-  await expect(section(page).getByRole('listitem')).toContainText('Is read for the first time.');
+  await expect(folders(page)).toContainText('Is read for the first time.');
   Object.assign(api.sources.connections[0].places[0], { files: 41, unread: 29 });
-  await expect(section(page).getByRole('listitem')).toContainText('Is read for the first time: 12 of 41 so far.');
+  await expect(folders(page)).toContainText('Is read for the first time: 12 of 41 so far.');
   // What is read stands there without a hand.
   Object.assign(api.sources.connections[0].places[0], { new: false, files: 41, unread: 3 });
-  await expect(section(page).getByRole('listitem')).toContainText('41 documents, 3 of them still to be read');
-  await expect(section(page).getByRole('link', { name: 'Open Suppliers at Cabinet' })).toHaveAttribute('href', 'https://files.example.com/own/f1');
+  await expect(folders(page)).toContainText('41 documents, 3 of them still to be read');
+  await expect(section(page).getByRole('link', { name: 'Open Suppliers at Cabinet. 41 documents, 3 of them still to be read' })).toHaveAttribute('href', 'https://files.example.com/own/f1');
 });
 
 test('a library of a site is found by any address in it', async ({ page }) => {
@@ -118,6 +121,7 @@ test('every state of a connection says what it means, and what one can do', asyn
     const one = page.getByTestId('connection');
     await expect(one, state).toContainText(says);
     const signs = can[0].startsWith('Sign');
+    if (!signs) await account(page).click();
     for (const name of can) await expect(one.getByRole(signs ? 'link' : 'button', { name, exact: true }), state).toBeVisible();
     await expect(one.getByRole('link', { name: signs ? 'Sign in again as ann@bakery.example' : 'The account ann@bakery.example' }), 'the account stands under Connectors').toHaveAttribute('href', '#/connectors/cabinet');
     await expect(one.getByRole('button', { name: /^(Add a folder|Look now)/ })).toHaveCount(signs ? 0 : 2); // only what can work
@@ -130,6 +134,8 @@ test('every state of a connection says what it means, and what one can do', asyn
     const one = page.getByTestId('connection');
     await expect(one).toContainText('Cabinet is switched off or not there any more, and nothing from here is found.');
     await expect(one.getByRole('link', { name: 'To the connectors' })).toHaveAttribute('href', `#/connectors${ends ? '' : '/cabinet'}`);
+    await expect(account(page), 'what else there is opens in its row').toHaveCount(ends);
+    if (ends) await account(page).click();
     await expect(one.getByRole('button', { name: 'Disconnect ann@bakery.example' })).toHaveCount(ends);
   }
   await press(section(page), 'Disconnect ann@bakery.example');
@@ -141,7 +147,7 @@ test('every state of a connection says what it means, and what one can do', asyn
 test('when much has gone at once nothing goes before the person has answered', async ({ page }) => {
   api.sources.connections = [ann({ places: [folder({ state: 'many', goes: 30, of: 41 }), folder({ id: 'p2', title: 'Rent', state: 'gone' }), folder({ id: 'p3', title: 'All', state: 'too_large' })] })];
   await open(page);
-  const [much, away, large] = [0, 1, 2].map((n) => section(page).getByRole('listitem').nth(n));
+  const [much, away, large] = [0, 1, 2].map((n) => folders(page).nth(n));
   await expect(much).toContainText('30 of 41 documents are not there any more. That is much at once, so nothing was taken away yet.');
   await expect(away).toContainText('stays until you say what holds');
   await expect(large).toContainText('Choose folders inside of it');
@@ -186,6 +192,7 @@ test('what is taken away is gone here, also out of what the page kept, and nothi
   await tab(page, 'Sources').click();
   // A folder of another project stands there by its name, also when that project is gone, and one can take it away here.
   const beside = section(page).getByRole('list', { name: 'What ann@bakery.example has in other projects' });
+  await account(page).click();
   await expect(beside.getByRole('listitem')).toContainText('git.example/ann/kiosk');
   await press(beside, 'Take Awnings away');
   await press(beside.getByRole('group', { name: 'Take Awnings away' }), 'Take Awnings away');
@@ -233,7 +240,7 @@ test('folders of a service that a connector brings are chosen with an account of
   await expect(choose(page)).toBeHidden();
   expect(api.sources.asked.slice(-2)).toEqual([{ what: 'POST /services', body: { service: 'meadow' } }, { what: 'POST /given/places', body: { team: 'shop', drive: 'given', folder: '/plans/', title: 'plans', url: '' } }]);
   const its = section(page).getByRole('article', { name: 'Meadow' });
-  await expect(its.getByRole('listitem')).toContainText('Is read for the first time.');
+  await expect(its.getByTestId('folders').getByRole('listitem')).toContainText('Is read for the first time.');
   await expect(section(page).getByRole('button', { name: 'Connect Meadow', exact: true })).toHaveCount(0);
 
   // How it is, in words that name this service.
@@ -249,6 +256,7 @@ test('folders of a service that a connector brings are chosen with an account of
   Object.assign(c, { state: undefined, places: [{ ...places[0], state: 'gone' }] });
   await page.reload();
   await expect(its).toContainText('This folder is not at Meadow any more, or you may not open it any more.');
+  await account(page, 'Meadow').click();
   await press(its, 'Disconnect Meadow');
   await expect(its).toContainText('What was read is deleted here: 41 documents. At Meadow nothing changes, and your account for it stays under Connectors.');
   await press(its.getByRole('group', { name: 'Disconnect Meadow' }), 'Disconnect Meadow');
@@ -259,7 +267,13 @@ test('folders of a service that a connector brings are chosen with an account of
 test('what holds is said before a folder is chosen: who reads it', async ({ page }) => {
   api.sources.connections = [ann({ places: [] })];
   await open(page);
-  await expect(section(page)).toContainText('is read only by the people who may open it');
+  await expect(section(page)).toContainText('Only you and your agents find these; what an agent writes into the project, everybody here reads.');
+  // The whole of it is behind the sign at the top right.
+  await page.getByTestId('library-page').getByRole('button', { name: 'Who finds what is connected here?' }).click();
+  const tells = page.getByRole('dialog', { name: 'Who finds what is connected here?' });
+  for (const says of ['Agenity only reads them.', 'an agent finds only what all of you may open', 'is read only by the people who may open it', 'are read by everybody here.']) await expect(tells).toContainText(says);
+  await page.keyboard.press('Escape');
+  await expect(tells).toHaveCount(0);
   await press(section(page), 'Add a folder of ann@bakery.example');
   await expect(choose(page)).toContainText('The files, commits, tickets and plans that it writes are read by everybody here.');
 });
@@ -271,7 +285,9 @@ test('where agents are not kept apart and several people are here, a connection 
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));
   await page.goto(`${api.url}/app/?project=shop#/library/sources`);
   await expect(section(page)).toContainText('It rests, and nothing from here is found');
-  await expect(section(page)).toContainText('No account can be connected here now.');
+  await section(page).getByRole('button', { name: /^No account can be connected here now\./ }).click();
+  await expect(section(page)).toContainText('an agent of somebody else could take your sign-in');
+  await account(page).click();
   for (const name of [/^Connect/, /^Add a folder/, /^Look now/, /^Sign in/]) await expect(section(page).getByRole('button', { name }).or(section(page).getByRole('link', { name })), String(name)).toHaveCount(0);
   await expect(section(page).getByRole('link', { name: 'The account ann@bakery.example' })).toBeVisible();
 });
@@ -283,7 +299,7 @@ test('what does not work says so where it was pressed', async ({ page }) => {
   await open(page);
   await press(section(page), 'Take Suppliers away');
   await press(section(page).getByRole('group', { name: 'Take Suppliers away' }), 'Take Suppliers away');
-  await expect(section(page).getByRole('listitem').getByRole('alert')).toContainText('That was not done. That could not be done now.');
+  await expect(folders(page).getByRole('alert')).toContainText('That was not done. That could not be done now.');
   await press(section(page), 'Add a folder of ann@bakery.example');
   await expect(choose(page)).toContainText('Cabinet does not answer.');
   api.sources.refuses = {};
@@ -393,7 +409,7 @@ test.describe('with the real program and the stand-in of a service', () => {
     await choose(page).getByRole('button', { name: /Suppliers/ }).click();
     await shot('choose');
     await press(choose(page), 'Take “Suppliers”');
-    await expect(section(page).getByRole('listitem')).toContainText('Suppliers2 documents', soon);
+    await expect(folders(page)).toContainText('Suppliers2 documents', soon);
     await shot('read');
 
     // What lies in the folder is found, and what lies beside it is not.
@@ -413,6 +429,7 @@ test.describe('with the real program and the stand-in of a service', () => {
     // What changes there changes here.
     await at.does('put', 'own', 'flour', 'suppliers', 'Flour agreement.md', '# Agreement for flour\n\n## 4. Price\n\nThe heliotrope flour costs 55 dirhams.\n');
     await sources();
+    await account(page, 'ann@example.com').click();
     await press(section(page), 'Look now at what ann@example.com has connected');
     await find('What does the heliotrope flour cost?');
     await expect(async () => { await page.reload(); await expect(answer).toContainText('costs 55 dirhams', { timeout: 2000 }); }).toPass(soon);
@@ -422,6 +439,7 @@ test.describe('with the real program and the stand-in of a service', () => {
     await sources();
     await expect(section(page)).toContainText('What changes there changes here by itself.', soon); // what was asked for before is read
     await at.does('out', 'ann');
+    await account(page, 'ann@example.com').click();
     await press(section(page), 'Look now at what ann@example.com has connected');
     await expect(section(page)).toContainText('Microsoft 365 wants you to sign in again.', soon);
     await find('What does the heliotrope flour cost?');
@@ -444,6 +462,7 @@ test.describe('with the real program and the stand-in of a service', () => {
     await expect(async () => { await page.reload(); await expect(answer).toContainText('costs 55 dirhams', { timeout: 2000 }); }).toPass(soon);
 
     await sources();
+    await account(page, 'ann@example.com').click();
     await section(page).getByRole('link', { name: 'The account ann@example.com' }).click();
     await press(page, 'Disconnect ann@example.com');
     await press(page.getByRole('dialog', { name: 'Disconnect ann@example.com' }), 'Disconnect');

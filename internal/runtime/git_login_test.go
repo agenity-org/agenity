@@ -492,7 +492,7 @@ func TestClosedSettingsGiveNoOtherLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	for address, want := range map[string]string{
-		"https://git.example.org:3000/o/r":         "oauth2:own",
+		"https://git.example.org:3000/o/r":          "oauth2:own",
 		"https://github.com-mirror.example.org/o/r": "",
 	} {
 		name := SanitizeID(address)

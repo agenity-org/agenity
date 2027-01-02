@@ -310,11 +310,11 @@ func TestNoAgentMergesPastTheCheckAtARealGitea(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(rt.Close)
-	info, err := runtime.EnsureEmbeddedGitea(state, "shop")
+	made, err := runtime.EnsureBuiltInGit(state, "shop")
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := info.CloneURLBase + "/" + info.AdminUser + "/shop.git"
+	repo := made.Address
 	agenity, err := Open(state, repo)
 	if err != nil {
 		t.Fatal(err)

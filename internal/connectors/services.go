@@ -525,6 +525,8 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 			return "It is part of Agenity, and ready.", nil
 		}
 		return "It reads the reports of a check.", s.readsWell(ctx, it, g)
+	case GitServer: // what it says itself stands beside the choice, on the page Connectors
+		return "It is part of Agenity.", nil
 	case Events:
 		return "It took a call that was signed.", events{at}.Hear(ctx, Event{ID: "try", Kind: "connector_tried", At: time.Now(), Says: "Agenity tries whether this address hears it."})
 	}

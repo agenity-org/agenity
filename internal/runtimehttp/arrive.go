@@ -218,7 +218,7 @@ func (s *Server) aboutRepo(account, address, name string) string {
 		return repo
 	}
 	if account == string(runtime.GitProviderEmbedded) && name != "" { // one of the built-in server has only a name on the page
-		if at, login := s.rt.EmbeddedGitea(); at != "" {
+		if at, login := s.rt.BuiltInGitAccount(); at != "" {
 			user, _, _ := strings.Cut(login, ":")
 			return runtime.RepoAddress(strings.TrimRight(at, "/") + "/" + user + "/" + path.Base(name))
 		}

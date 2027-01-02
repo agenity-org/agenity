@@ -23,14 +23,12 @@ mkdir -p web/dist && [ -e web/dist/index.html ] || echo '<!doctype html>' > web/
 
 left=internal/connectors/testdata/names-left.txt
 need=internal/connectors/testdata/tests-need.txt
-kept=internal/connectors/testdata/names-kept.txt
 gone=()
 for folder in connectors/*/; do
   [ -e "$folder/connector.yaml" ] || continue
   name=$(basename "$folder")
   grep -q "^$name " "$left" && continue
   grep -qx "$name" "$need" && continue
-  grep -q "^$name internal/runtime/embedded_" "$kept" && continue # Agenity itself starts that one, and speaks with it through its folder
   rm -r "$folder"
   gone+=("$name")
 done

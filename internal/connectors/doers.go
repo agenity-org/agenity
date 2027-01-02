@@ -9,6 +9,7 @@ import (
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/builtin"
 	"github.com/agenity-org/agenity/internal/codemap"
+	"github.com/agenity-org/agenity/internal/gitserver"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/ocr"
@@ -20,8 +21,9 @@ import (
 
 // A job that one tool does for all of Agenity, or for a project, is a kind of service with two forms: FormImage for a tool that is part of
 // the image, and FormJSON for one of somebody else. Who does it is chosen, see rules.DoneBy and
-// docs/adr/0096-what-agenity-brings-along-is-a-connector-too.md. Places for agents have the form FormImage as well, and are no such job:
-// the computer of Agenity and the computers elsewhere stand side by side, see docs/adr/0105-where-agents-run-is-a-connector-too.md.
+// docs/adr/0096-what-agenity-brings-along-is-a-connector-too.md. Places for agents and Git servers have the form FormImage as well, and are
+// no such job: each stands side by side with those of other services, and who starts them is settled once, when Agenity begins. See
+// docs/adr/0105-where-agents-run-is-a-connector-too.md and docs/adr/0106-the-git-server-that-comes-along-is-a-connector-too.md.
 
 // Job is what a service does, by the name with which somebody is chosen for it: its kind, and where several tools do one kind together also
 // its part, such as "safety/secret" (docs/adr/0101).
@@ -58,7 +60,7 @@ func JobOf(kind, part string) (job string, is bool) {
 	return job, OneDoes(job)
 }
 
-// inImage has for each of these jobs, and for a place with the form FormImage, whether the image has the tool of a connector.
+// inImage has for each of these jobs, and for what is settled at the start, whether the image has the tool of a connector.
 var inImage = map[string]func(connector string) bool{
 	Map:          func(id string) bool { return codemap.Built.Has(id) },
 	Scans:        func(id string) bool { return ocr.Built.Has(id) },
@@ -69,6 +71,7 @@ var inImage = map[string]func(connector string) bool{
 	Relations:    func(id string) bool { return stores.BuiltRelations.Has(id) },
 	Place:        places.Has,
 	Browser:      func(id string) bool { return browsers.Built.Has(id) },
+	GitServer:    gitserver.Has,
 }
 
 // builtFor says whether the image has the tool of a connector for a job.
@@ -83,8 +86,11 @@ func builtFor(job, connector string) bool {
 // OneDoes says whether one tool at a time does a job.
 func OneDoes(job string) bool {
 	kind, part, _ := strings.Cut(job, "/")
-	return job != Place && inImage[job] != nil || (kind == Release || kind == Kit) && part != "" && slices.Contains(PartsOf(kind), part)
+	return !AtStart(job) && inImage[job] != nil || (kind == Release || kind == Kit) && part != "" && slices.Contains(PartsOf(kind), part)
 }
+
+// AtStart says whether who does the work of a kind is settled when Agenity begins, for all projects together.
+func AtStart(kind string) bool { return kind == Place || kind == GitServer }
 
 // knownToTool is a gift whose address only a tool of the image knows to read, such as that of a database, see toolAt. A safe for secrets
 // has a usual one.

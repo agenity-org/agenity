@@ -52,8 +52,8 @@ func TestThePageStartsAnAgentElsewhere(t *testing.T) {
 	s, _, state := bareServer(t)
 	there := wayTo(t, s, "kubernetes")
 	besideGitea(t)
-	ensureEmbeddedGiteaFn = func(_, name string) (*runtime.EmbeddedGiteaInfo, error) {
-		return &runtime.EmbeddedGiteaInfo{CloneURLBase: "http://git.example:3000", AdminUser: "chepherd-admin", AdminPass: "leakme"}, nil
+	ensureBuiltInGitFn = func(_, name string) (*runtime.BuiltInRepository, error) {
+		return &runtime.BuiltInRepository{Address: "http://git.example:3000/chepherd-admin/" + name + ".git"}, nil
 	}
 
 	start := func(name, more string) (int, string) {

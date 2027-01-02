@@ -1,5 +1,5 @@
-// How lean every page is, measured: where its content begins, how high a row of a list is, how many things there are to press in one row, and whether a list
-// stands under a heading. Every tab of every place in lib/address.js is opened, with the made-up data of a full installation, so a new page is measured too.
+// How lean every page is, measured: where its content begins, how high a row of a list is, how many things there are to press in one row, whether a list
+// stands under a heading, and whether a paragraph stands there that is read like a letter. Every tab of every place in lib/address.js is opened, with the made-up data of a full installation, so a new page is measured too.
 // What a page holds and does is in the spec of that page.
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
@@ -14,8 +14,9 @@ import { thing } from './stand-in/inbox';
 import { pile } from './stand-in/loose';
 import { ticket } from './tickets';
 
-/** begins: where the first content below the title may begin at the latest, from the top of the screen. high: a row of a list. controls: things to press in it. */
-const LIMITS = { begins: 160, high: 56, controls: 1, headless: 0 };
+/** begins: where the first content below the title may begin at the latest, from the top of the screen. high: a row of a list. controls: things to press in it. lines: of a paragraph. An empty page says what
+ *  to do, a row that is open says all of it, and what an agent or a person has written is no explanation: these are not measured. */
+const LIMITS = { begins: 160, high: 56, controls: 1, headless: 0, lines: 2 };
 type Measured = typeof LIMITS;
 
 /** Pages that may be above a limit, up to this number, and why. "to repair" is a page that somebody still makes lean: then its line here goes. */
@@ -108,7 +109,7 @@ function fills(api: StandIn) {
  *  (a choice, a slider with its steps) or a number with its steps is one thing. */
 const measures = (page: Page) => page.evaluate(() => {
   const content = document.querySelector('#content'), title = content?.querySelector('header h1, h1');
-  if (!content || !title) return { begins: Infinity, high: 0, controls: 0, headless: 0, rows: 0, highest: '', fullest: '', bare: '' }; // it is not there yet
+  if (!content || !title) return { begins: Infinity, high: 0, controls: 0, headless: 0, lines: 0, rows: 0, highest: '', fullest: '', bare: '', longest: '' }; // it is not there yet
   const head = (title.closest('header') ?? title).getBoundingClientRect();
   const drawn = (e: Element) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.opacity !== '0' && !e.closest('.heard'); };
   const seen = (e: Element) => drawn(e) && !e.closest('[inert], [aria-hidden="true"]');
@@ -136,10 +137,18 @@ const measures = (page: Page) => page.evaluate(() => {
   const lists = [...new Set(rows.map((e) => e.closest('ul, ol, table, [role=list], [role=table], [role=grid]')))].filter((l): l is Element => !!l && seen(l)), HEAD = 'h2, h3, h4, legend, summary, caption, th, [role=heading]';
   const heads = [...content.querySelectorAll(HEAD)].filter(seen), headed = (l: Element) => !!l.querySelector(HEAD) || heads.some((h) => h.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING);
   const headless = lists.length > 1 ? lists.filter((l) => !headed(l)) : [];
+
+  // The paragraph with the most lines, counted by where its words stand.
+  const LEFT = '.empty, [role=dialog], [role=log], li:has([aria-expanded=true])';
+  const long = [...content.querySelectorAll('p')].filter((e) => seen(e) && !e.closest(LEFT)).map((e) => {
+    const all = document.createRange(); all.selectNodeContents(e);
+    const ends = [...all.getClientRects()].filter((r) => r.width > 1).map((r) => r.bottom).sort((a, b) => a - b);
+    return { says: says(e), lines: ends.filter((y, n) => !n || y - ends[n - 1] > 8).length };
+  }).sort((a, b) => b.lines - a.lines)[0];
   const worst = (by: 'high' | 'controls') => [...of].sort((a, b) => b[by] - a[by])[0];
   return {
-    begins: Math.round(begins), high: worst('high')?.high ?? 0, controls: worst('controls')?.controls ?? 0, headless: headless.length,
-    rows: of.length, highest: worst('high')?.says ?? '', fullest: worst('controls')?.says ?? '', bare: headless.map(says).join(' | '),
+    begins: Math.round(begins), high: worst('high')?.high ?? 0, controls: worst('controls')?.controls ?? 0, headless: headless.length, lines: long?.lines ?? 0,
+    rows: of.length, highest: worst('high')?.says ?? '', fullest: worst('controls')?.says ?? '', bare: headless.map(says).join(' | '), longest: long?.says ?? '',
   };
 });
 
@@ -160,7 +169,7 @@ async function settled(page: Page) {
 }
 
 const MENU = Object.entries(PLACES as Record<string, { tabs?: string[]; what?: unknown }>).filter(([place, is]) => is.what !== 'must' && place !== 'more');
-for (const [place, { tabs = [''] }] of MENU) test(`${place}: content near the top, one thing to press in a row, and rows that are not high`, async ({ page }, info) => {
+for (const [place, { tabs = [''] }] of MENU) test(`${place}: content near the top, one thing to press in a row, rows that are not high, and no long explanation`, async ({ page }, info) => {
   const api = await standIn(), wrong: string[] = [];
   page.on('pageerror', (e) => wrong.push(e.message));
   try {
@@ -172,7 +181,7 @@ for (const [place, { tabs = [''] }] of MENU) test(`${place}: content near the to
       await page.goto(`${api.url}/app/?project=shop&at=${at}#/${[at, OF[at]].filter(Boolean).join('/')}`);
       const is = await settled(page);
       await page.screenshot({ path: info.outputPath(`lean-${at.replaceAll('/', '-')}.png`), animations: 'disabled' });
-      const over = (Object.keys(LIMITS) as (keyof Measured)[]).filter((what) => is[what] > (may[what] ?? LIMITS[what])).map((what) => `${what} ${is[what]}, at most ${may[what] ?? LIMITS[what]}: ${{ begins: 'the content', high: is.highest, controls: is.fullest, headless: is.bare }[what]}`);
+      const over = (Object.keys(LIMITS) as (keyof Measured)[]).filter((what) => is[what] > (may[what] ?? LIMITS[what])).map((what) => `${what} ${is[what]}, at most ${may[what] ?? LIMITS[what]}: ${{ begins: 'the content', high: is.highest, controls: is.fullest, headless: is.bare, lines: is.longest }[what]}`);
       expect.soft(over, `#/${at}`).toEqual([]);
       const spare = (Object.keys(may) as (keyof Measured)[]).filter((what) => is[what] <= LIMITS[what]);
       expect.soft(spare, `#/${at} is lean now: take its exception away (${why})`).toEqual([]);

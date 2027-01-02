@@ -129,7 +129,7 @@ func OpenForAgent(stateDir, address string) (*Board, error) {
 	lacks := ""
 	var refusal *runtime.GitRefusal
 	if errors.As(err, &refusal) { // the server gives no login for this project now
-		kind, lacks = cmp.Or(kind, refusal.At, runtime.BuiltInKind), refusal.Words
+		kind, lacks = cmp.Or(kind, refusal.At, runtime.BuiltInKind(stateDir)), refusal.Words
 	} else if err != nil {
 		return nil, notRead(err)
 	}
@@ -165,6 +165,8 @@ func OpenForAgent(stateDir, address string) (*Board, error) {
 	}
 	parts := strings.Split(path, "/")
 	switch {
+	case kind == "" && lacks != "": // the server that had it does not run here any more, and nobody knows how it answered
+		return nil, Refusal{Status: http.StatusUnprocessableEntity, Words: lacks}
 	case kind == "":
 		return nil, Refusal{Status: http.StatusUnprocessableEntity, Words: "To see the issues of this repository, connect your account at " + u.Host + " " + whereAccounts + "."}
 	case its.Service == nil:

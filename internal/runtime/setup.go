@@ -214,16 +214,6 @@ func withInstallation(stored []*GitProvider) []*GitProvider {
 	return slices.DeleteFunc(stored, func(p *GitProvider) bool { return p.OfInstallation() && !brought[p.ID] })
 }
 
-// EmbeddedGitea is the built-in Git server as an account: its address, and the name and
-// password that Agenity itself asks it with, as its administrator. The address is empty until somebody used it.
-func (r *Runtime) EmbeddedGitea() (address, login string) {
-	g, err := loadGiteaCredsFromState(r.stateDir)
-	if err != nil || g.AdminPass == "" {
-		return "", ""
-	}
-	return g.CloneURLBase, g.AdminUser + ":" + g.AdminPass
-}
-
 // DefaultGitAccount is the account that is offered first: the one that the person chose, else
 // the one that the installation brings, else the newest of their own, else the built-in Git
 // server, when builtin says that there is one: who connects an account means that one.

@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtime/giteatest"
@@ -220,14 +221,14 @@ func TestTheBuiltInGitServerIsAskedOnceItRuns(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	embeddedGitea(t, &gitHost{url: srv.URL}, state, "secret")
-	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) {
+	ensureBuiltInGitFn = func(string, string) (*runtime.BuiltInRepository, error) {
 		runs.Store(true)
-		return &runtime.EmbeddedGiteaInfo{}, nil
+		return &runtime.BuiltInRepository{}, nil
 	}
 	if rec := call(t, s, http.MethodGet, "/api/v1/discovery/repos?token-id=embedded", ""); rec.Code != http.StatusOK {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
-	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) {
+	ensureBuiltInGitFn = func(string, string) (*runtime.BuiltInRepository, error) {
 		return nil, errors.New("no room on the disk")
 	}
 	if rec := call(t, s, http.MethodGet, "/api/v1/discovery/repos?token-id=embedded", ""); !strings.Contains(rec.Body.String(), "no room on the disk") {
@@ -239,7 +240,7 @@ func TestTheBuiltInGitServerIsAskedOnceItRuns(t *testing.T) {
 // it: with the login of the administrator and no other.
 func embeddedGitea(t *testing.T, h *gitHost, state, password string) {
 	t.Helper()
-	info := runtime.EmbeddedGiteaInfo{CloneURLBase: h.url, AdminUser: "chepherd-admin", AdminPass: password}
+	info := gitea.Login{CloneURLBase: h.url, AdminUser: gitea.AdminUser, AdminPass: password}
 	b, err := json.Marshal(info)
 	if err != nil {
 		t.Fatal(err)
@@ -253,9 +254,11 @@ func embeddedGitea(t *testing.T, h *gitHost, state, password string) {
 	h.mu.Lock()
 	h.builtIn = builtIn
 	h.mu.Unlock()
-	orig := ensureEmbeddedGiteaFn
-	ensureEmbeddedGiteaFn = func(string, string) (*runtime.EmbeddedGiteaInfo, error) { return &info, nil }
-	t.Cleanup(func() { ensureEmbeddedGiteaFn = orig })
+	orig := ensureBuiltInGitFn
+	ensureBuiltInGitFn = func(_, name string) (*runtime.BuiltInRepository, error) {
+		return &runtime.BuiltInRepository{Address: info.CloneURLForRepo(name)}, nil
+	}
+	t.Cleanup(func() { ensureBuiltInGitFn = orig })
 }
 
 func writeFile(t *testing.T, path, body string) {

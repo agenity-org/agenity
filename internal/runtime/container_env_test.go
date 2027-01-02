@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
 	_ "github.com/agenity-org/agenity/internal/envalias" // the program has it
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/runtime/giteatest"
@@ -392,9 +393,9 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 	inTheContainer(t)
 	ip := containerAddress(t)
-	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", ip, giteaInternalPort))
+	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", ip, gitea.Port))
 	if err != nil {
-		t.Skipf("the test needs port %d: %v", giteaInternalPort, err)
+		t.Skipf("the test needs port %d: %v", gitea.Port, err)
 	}
 	var signedIn []string
 	var host *giteatest.Host
@@ -428,8 +429,6 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 		{name: "error", answer: broken, exit: 1, wantErr: "database is locked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			giteaCached = nil
-			t.Cleanup(func() { giteaCached = nil })
 			dir := t.TempDir()
 			shown = dir
 			state := filepath.Join(dir, "state")
@@ -437,7 +436,7 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.stored != "" {
-				if err := saveGiteaCredsToState(state, &EmbeddedGiteaInfo{AdminUser: giteaAdminUser, AdminPass: tc.stored}); err != nil {
+				if err := builtIn(state).Save(&gitea.Login{AdminUser: gitea.AdminUser, AdminPass: tc.stored}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -450,13 +449,13 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-			signedIn, host = nil, giteatest.Open("", giteaAdminUser, tc.want)
+			signedIn, host = nil, giteatest.Open("", gitea.AdminUser, tc.want)
 
-			info, err := EnsureEmbeddedGitea(state, "repo")
-			projects := must1(readGiteaProjects(state))(t)
+			info, err := EnsureBuiltInGit(state, "repo")
+			projects := must1(builtIn(state).Projects())(t)
 			b, _ := os.ReadFile(calls)
 			for _, line := range strings.Split(string(b), "\n") {
-				if strings.Contains(line, "marker") || slices.ContainsFunc(projects, func(p giteaProject) bool { return strings.Contains(line, p.Token) }) || strings.Contains(line, "--password ") {
+				if strings.Contains(line, "marker") || slices.ContainsFunc(projects, func(p gitea.Project) bool { return strings.Contains(line, p.Token) }) || strings.Contains(line, "--password ") {
 					t.Errorf("the password is on the command line: podman %s", line)
 				}
 			}
@@ -469,16 +468,16 @@ func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if info.AdminPass != tc.want {
-				t.Errorf("password = %q, want %q", info.AdminPass, tc.want)
+			if !info.Made {
+				t.Error("the project was there before it was made")
 			}
-			if stored, err := loadGiteaCredsFromState(state); err != nil || stored.AdminPass != tc.want {
+			if stored, err := builtIn(state).Load(); err != nil || stored.AdminPass != tc.want {
 				t.Errorf("stored = %+v (%v), want the password %q", stored, err, tc.want)
 			}
-			if slices.Sort(signedIn); !slices.Equal(slices.Compact(signedIn), []string{giteaAdminUser + ":" + tc.want}) {
+			if slices.Sort(signedIn); !slices.Equal(slices.Compact(signedIn), []string{gitea.AdminUser + ":" + tc.want}) {
 				t.Errorf("signed in to Gitea as %q", signedIn)
 			}
-			if len(projects) != 1 || host.May(projects[0].User, projects[0].Token, giteaAdminUser+"/repo") != "write" {
+			if len(projects) != 1 || host.May(projects[0].User, projects[0].Token, gitea.AdminUser+"/repo") != "write" {
 				t.Errorf("the project has no login: %d of them", len(projects))
 			}
 		})

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -20,6 +21,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
 )
 
 // These run where AGENITY_REAL_GITEA names a folder with the program gitea, as
@@ -92,6 +95,18 @@ func (g realServer) does(as signedAs, method, path string, body any) (said struc
 	return said
 }
 
+// accounts are all that the server has.
+func (g realServer) accounts(r *Runtime) (all []struct {
+	Login string
+	Admin bool `json:"is_admin"`
+}) {
+	g.t.Helper()
+	if status, text := g.ask(g.admin(r), "GET", "/admin/users?limit=50", nil); status != http.StatusOK || json.Unmarshal(text, &all) != nil {
+		g.t.Fatalf("its accounts: %d %s", status, text)
+	}
+	return all
+}
+
 func (g realServer) git(as signedAs, dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-c", `credential.helper=!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$IS" "$WORD"; }; f`}, args...)...)
 	cmd.Dir = dir
@@ -112,7 +127,7 @@ func (g realServer) gitDoes(as signedAs, dir string, args ...string) string {
 
 func (g realServer) login(r *Runtime, project string) signedAs {
 	g.t.Helper()
-	user, token, err := giteaLoginAt(r.stateDir, g.base+"/"+giteaOwner+"/"+project+".git")
+	user, token, err := builtInLoginAt(r.stateDir, g.base+"/"+gitea.Owner+"/"+project+".git")
 	if err != nil {
 		g.t.Fatal(err)
 	}
@@ -145,9 +160,9 @@ func allMoved(t *testing.T, r *Runtime, meanwhile func()) {
 func TestAProjectAtTheRealProgram(t *testing.T) {
 	r := withRealGitea(t)
 	withGrace(t, 3*time.Second)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
+	info := stands(t, r, "")
 	g := realServer{t, info.CloneURLBase}
-	const own, other = "/repos/" + giteaOwner + "/shop", "/repos/" + giteaOwner + "/bank"
+	const own, other = "/repos/" + gitea.Owner + "/shop", "/repos/" + gitea.Owner + "/bank"
 
 	// A server as it can be found: projects that everybody reads, and accounts, tokens and rules that
 	// were made by hand.
@@ -155,7 +170,7 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 	password := signedAs{former.user, "made-up-word-of-the-administrator"} // that is the login where the server runs in a container
 	g.does(former, "PATCH", "/admin/users/"+former.user, map[string]any{"login_name": former.user, "source_id": 0, "password": password.word, "must_change_password": false})
 	info.AdminPass = password.word
-	if err := saveGiteaCredsToState(r.stateDir, info); err != nil {
+	if err := builtIn(r.stateDir).Save(info); err != nil {
 		t.Fatal(err)
 	}
 	names := append([]string{"shop", "bank", "old"}, slices.DeleteFunc(slices.Clone(awkward), func(name string) bool { return name == "-" || name == "Shop" })...) // the server has these two not, or already
@@ -166,16 +181,16 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 	for _, name := range names {
 		g.does(former, "POST", "/user/repos", map[string]any{"name": name, "auto_init": true, "default_branch": "main", "private": false})
 	}
-	g.does(former, "PATCH", "/repos/"+giteaOwner+"/old", map[string]any{"archived": true})
+	g.does(former, "PATCH", "/repos/"+gitea.Owner+"/old", map[string]any{"archived": true})
 
 	// Nobody sees a login in the list of processes while all of the following happens.
 	stop, watched := make(chan struct{}), make(chan string, 1)
 	secrets := func() []string {
 		all := []string{former.word, password.word, taken.word}
-		if info, err := loadGiteaCredsFromState(r.stateDir); err == nil {
+		if info, err := builtIn(r.stateDir).Load(); err == nil {
 			all = append(all, info.AdminPass)
 		}
-		projects, _ := readGiteaProjects(r.stateDir)
+		projects, _ := builtIn(r.stateDir).Projects()
 		for _, p := range projects {
 			all = append(all, p.Token, p.ItselfToken)
 		}
@@ -201,7 +216,7 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 
 	// The update, with an agent that pushes all the time.
 	work, pushes := filepath.Join(t.TempDir(), "work"), 0
-	g.gitDoes(g.login(r, "shop"), t.TempDir(), "clone", "-q", g.base+"/"+giteaOwner+"/shop.git", work)
+	g.gitDoes(g.login(r, "shop"), t.TempDir(), "clone", "-q", g.base+"/"+gitea.Owner+"/shop.git", work)
 	push := func() {
 		t.Helper()
 		pushes++
@@ -236,12 +251,12 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 			t.Errorf("%s has the account of another one, %s", name, as.user)
 		}
 		seen[as.user] = true
-		it := g.does(as, "GET", "/repos/"+giteaOwner+"/"+name, nil)
+		it := g.does(as, "GET", "/repos/"+gitea.Owner+"/"+name, nil)
 		if !it.May.Push || it.May.Admin || !it.Private {
 			t.Errorf("%s: its account may %+v, private %v", name, it.May, it.Private)
 		}
 		for _, not := range names {
-			if status, _ := g.ask(as, "GET", "/repos/"+giteaOwner+"/"+not, nil); not != name && status != http.StatusNotFound {
+			if status, _ := g.ask(as, "GET", "/repos/"+gitea.Owner+"/"+not, nil); not != name && status != http.StatusNotFound {
 				t.Errorf("the account of %s asks for %s: %d", name, not, status)
 			}
 		}
@@ -290,10 +305,10 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 	g.does(shop, "POST", at+"/merge", map[string]any{"Do": "merge"})
 	for _, name := range names[3:] { // an archived one takes no push, from nobody
 		dir := filepath.Join(t.TempDir(), "c")
-		g.gitDoes(g.login(r, name), ".", "clone", "-q", g.base+"/"+giteaOwner+"/"+name+".git", dir)
+		g.gitDoes(g.login(r, name), ".", "clone", "-q", g.base+"/"+gitea.Owner+"/"+name+".git", dir)
 		g.gitDoes(g.login(r, name), dir, "push", "-q", "origin", "HEAD:refs/heads/work")
 	}
-	g.gitDoes(g.login(r, "old"), ".", "ls-remote", g.base+"/"+giteaOwner+"/old.git")
+	g.gitDoes(g.login(r, "old"), ".", "ls-remote", g.base+"/"+gitea.Owner+"/old.git")
 
 	// What it cannot do, each by itself.
 	g.does(agenity, "POST", own+"/branch_protections", map[string]any{"rule_name": "main", "enable_push": false, "block_admin_merge_override": true})
@@ -306,12 +321,12 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 	}
 	accountsThere := func() string { _, text := g.ask(agenity, "GET", "/admin/users?limit=50", nil); return stable(text) }
 	mainOfShop, mainOfBank, accounts := is(own), is(other), accountsThere()
-	bank := g.base + "/" + giteaOwner + "/bank.git"
+	bank := g.base + "/" + gitea.Owner + "/bank.git"
 	for _, args := range [][]string{
 		{"ls-remote", bank}, {"clone", bank, filepath.Join(t.TempDir(), "bank")}, {"fetch", bank, "main"},
 		{"push", bank, "HEAD:refs/heads/mine"}, {"push", "--force", bank, "HEAD:main"}, {"push", bank, ":main"},
 		{"push", "origin", "main"}, {"push", "--force", "origin", "main"}, {"push", "origin", "HEAD:refs/heads/main"}, {"push", "origin", ":main"},
-		{"push", g.base + "/" + shop.user + "/mine.git", "HEAD:main"}, {"push", g.base + "/" + giteaOwner + "/new.git", "HEAD:main"},
+		{"push", g.base + "/" + shop.user + "/mine.git", "HEAD:main"}, {"push", g.base + "/" + gitea.Owner + "/new.git", "HEAD:main"},
 	} {
 		if out, err := g.git(shop, work, args...); err == nil {
 			t.Errorf("git %s works: %s", strings.Join(args, " "), out)
@@ -348,8 +363,8 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 		// the server
 		{"GET", "/admin/users", nil}, {"POST", "/admin/users", map[string]any{"username": "x", "email": "x@example.org", "password": "made-up-word"}}, {"PATCH", "/admin/users/" + shop.user, account},
 		{"DELETE", "/admin/users/eve", nil}, {"GET", "/admin/cron", nil}, {"GET", "/admin/hooks", nil}, {"GET", "/admin/unadopted", nil},
-		{"GET", "/users/" + giteaOwner + "/tokens", nil}, {"POST", "/users/" + giteaOwner + "/tokens", map[string]any{"name": "x", "scopes": []string{"all"}}},
-		{"GET", "/user?sudo=" + giteaOwner, nil},
+		{"GET", "/users/" + gitea.Owner + "/tokens", nil}, {"POST", "/users/" + gitea.Owner + "/tokens", map[string]any{"name": "x", "scopes": []string{"all"}}},
+		{"GET", "/user?sudo=" + gitea.Owner, nil},
 	} {
 		if status, text := g.ask(shop, c.method, c.path, c.body); status != http.StatusUnauthorized && status != http.StatusForbidden && status != http.StatusNotFound {
 			t.Errorf("%s %s is not refused for the rights: %d %s", c.method, c.path, status, text)
@@ -395,19 +410,19 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 	if open("POST", "/user/login", url.Values{"user_name": {shop.user}, "password": {shop.word}, "remember": {"on"}}) {
 		t.Error("the page signs in whoever has the login of a project")
 	}
-	open("GET", "/"+giteaOwner+"/shop", nil)
+	open("GET", "/"+gitea.Owner+"/shop", nil)
 	for _, c := range []struct {
 		method, path string
 		form         url.Values
 	}{
 		{"GET", "/user/settings", nil}, {"GET", "/user/settings/applications", nil}, {"GET", "/-/admin", nil}, {"GET", "/-/admin/users", nil}, {"GET", "/repo/create", nil},
-		{"GET", "/" + giteaOwner + "/bank", nil}, {"GET", "/" + giteaOwner + "/bank/src/branch/main/README.md", nil}, {"GET", "/" + giteaOwner + "/bank/raw/branch/main/README.md", nil},
-		{"GET", "/" + giteaOwner + "/shop/settings", nil}, {"GET", "/" + giteaOwner + "/shop/settings/branches", nil}, {"GET", "/" + giteaOwner + "/shop/settings/collaboration", nil},
+		{"GET", "/" + gitea.Owner + "/bank", nil}, {"GET", "/" + gitea.Owner + "/bank/src/branch/main/README.md", nil}, {"GET", "/" + gitea.Owner + "/bank/raw/branch/main/README.md", nil},
+		{"GET", "/" + gitea.Owner + "/shop/settings", nil}, {"GET", "/" + gitea.Owner + "/shop/settings/branches", nil}, {"GET", "/" + gitea.Owner + "/shop/settings/collaboration", nil},
 		{"POST", "/user/settings/applications", url.Values{"name": {"x"}, "scope": {"all"}, "scope-admin": {"write:admin"}, "scope-repository": {"write:repository"}}},
 		{"POST", "/user/settings/account", url.Values{"old_password": {shop.word}, "password": {"another-made-up-word"}, "retype": {"another-made-up-word"}}},
-		{"POST", "/" + giteaOwner + "/shop/settings/branches/edit", url.Values{"rule_name": {"main"}, "enable_push": {"all"}}},
-		{"POST", "/" + giteaOwner + "/shop/settings/collaboration", url.Values{"collaborator": {"eve"}}},
-		{"POST", "/" + giteaOwner + "/shop/settings", url.Values{"action": {"visibility"}, "repo_id": {giteaOwner + "/shop"}}},
+		{"POST", "/" + gitea.Owner + "/shop/settings/branches/edit", url.Values{"rule_name": {"main"}, "enable_push": {"all"}}},
+		{"POST", "/" + gitea.Owner + "/shop/settings/collaboration", url.Values{"collaborator": {"eve"}}},
+		{"POST", "/" + gitea.Owner + "/shop/settings", url.Values{"action": {"visibility"}, "repo_id": {gitea.Owner + "/shop"}}},
 	} {
 		if open(c.method, c.path, c.form) {
 			t.Errorf("%s of the page %s works", c.method, c.path)
@@ -428,12 +443,12 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 		t.Helper()
 		info := theAdmin(t, r)
 		info.AdminPass = word
-		if err := saveGiteaCredsToState(r.stateDir, info); err != nil {
+		if err := builtIn(r.stateDir).Save(info); err != nil {
 			t.Fatal(err)
 		}
 	}
 	keeps("made-up-and-wrong")
-	project, into := g.base+"/"+giteaOwner+"/shop", t.TempDir()
+	project, into := g.base+"/"+gitea.Owner+"/shop", t.TempDir()
 	if _, commit, err := r.Mirror(t.Context(), project); err != nil || commit != mainOfShop {
 		t.Errorf("the memory reads %q, %v", commit, err)
 	}
@@ -455,7 +470,7 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 	}
 	g.gitDoes(g.login(r, "shop"), work, "push", "-q", "origin", "HEAD:refs/heads/after-the-name")
 	g.does(agenity, "DELETE", other, nil)
-	must1(EnsureEmbeddedGitea(r.stateDir, "bank"))(t)
+	stands(t, r, "bank")
 	g.does(g.login(r, "bank"), "GET", other, nil)
 	if g.login(r, "bank") == gone {
 		t.Error("a new project has the login of the one before")
@@ -480,7 +495,7 @@ func TestAProjectAtTheRealProgram(t *testing.T) {
 	if program := <-watched; program != "" {
 		t.Errorf("a login stood in the arguments of %s", program)
 	}
-	said := content(filepath.Join(giteaDir(r.stateDir), "gitea.log"))
+	said := content(filepath.Join(builtIn(r.stateDir).Dir(), "gitea.log"))
 	if slices.ContainsFunc(secrets(), func(one string) bool { return strings.Contains(said, one) }) {
 		t.Error("the log of the server has a login")
 	}
@@ -505,11 +520,11 @@ func stable(text []byte) string {
 func TestTheWordsOfAProjectStayInItAtTheRealProgram(t *testing.T) {
 	r := withRealGitea(t)
 	withGrace(t, 0)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	must1(EnsureEmbeddedGitea(r.stateDir, "bank"))(t)
+	info := stands(t, r, "shop")
+	stands(t, r, "bank")
 	g := realServer{t, info.CloneURLBase}
-	const own, other = "/repos/" + giteaOwner + "/shop", "/repos/" + giteaOwner + "/bank"
-	accounts := must1(GitAccountsToWrite(r.stateDir, g.base+"/"+giteaOwner+"/shop.git"))(t)
+	const own, other = "/repos/" + gitea.Owner + "/shop", "/repos/" + gitea.Owner + "/bank"
+	accounts := must1(GitAccountsToWrite(r.stateDir, g.base+"/"+gitea.Owner+"/shop.git"))(t)
 	if len(accounts) != 1 {
 		t.Fatalf("Agenity writes with %d accounts", len(accounts))
 	}
@@ -532,7 +547,7 @@ func TestTheWordsOfAProjectStayInItAtTheRealProgram(t *testing.T) {
 	tickets := map[string]ticket{}
 	closes := func(way string) string {
 		tickets[way] = ticket{g.does(agents, "POST", own+"/issues", map[string]any{"title": way}).Number, g.does(admin, "POST", other+"/issues", map[string]any{"title": way}).Number}
-		return fmt.Sprintf("As you wanted, closes %s/bank#%d, closes #%d", giteaOwner, tickets[way].there, tickets[way].here)
+		return fmt.Sprintf("As you wanted, closes %s/bank#%d, closes #%d", gitea.Owner, tickets[way].there, tickets[way].here)
 	}
 	file := func(message string, more map[string]any) map[string]any {
 		all := map[string]any{"content": base64.StdEncoding.EncodeToString([]byte(message)), "message": message}
@@ -573,8 +588,8 @@ func TestTheWordsOfAProjectStayInItAtTheRealProgram(t *testing.T) {
 func TestWhatTheFormerLoginLeftAtTheRealProgram(t *testing.T) {
 	r := withRealGitea(t)
 	withGrace(t, 0)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
-	g, bank := realServer{t, info.CloneURLBase}, "/repos/"+giteaOwner+"/bank"
+	info := stands(t, r, "")
+	g, bank := realServer{t, info.CloneURLBase}, "/repos/"+gitea.Owner+"/bank"
 	admin := g.admin(r)
 	word := func(user string) signedAs {
 		as := signedAs{user, "made-up-word-of-" + user}
@@ -594,38 +609,35 @@ func TestWhatTheFormerLoginLeftAtTheRealProgram(t *testing.T) {
 		g.does(admin, "PUT", bank+"/collaborators/"+name, map[string]any{"permission": may})
 	}
 	g.does(people["eve"], "POST", "/user/repos", map[string]any{"name": "notes", "auto_init": true, "private": true})
-	word(giteaOwner)
+	word(gitea.Owner)
 
 	// The file of an earlier version, which keeps the pages.
 	restart := func() {
 		r.endBuiltInGit()
-		must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
+		stands(t, r, "")
 	}
 	r.endBuiltInGit()
-	ini := filepath.Join(giteaDir(r.stateDir), "app.ini")
-	put(t, ini, strings.Replace(content(ini), "[session]\n"+noKeptPages+"\n\n", "", 1))
-	kept := giteaCommand(giteaProgram(), giteaDir(r.stateDir), "web")
+	ini := filepath.Join(builtIn(r.stateDir).Dir(), "app.ini")
+	put(t, ini, strings.Replace(content(ini), "[session]\n"+gitea.NoKeptPages+"\n\n", "", 1))
+	kept := gitea.Command(gitea.Program(), builtIn(r.stateDir).Dir(), "web")
 	if err := kept.Start(); err != nil {
 		t.Fatal(err)
 	}
 	go kept.Wait()
 	defer kept.Process.Kill()
-	for end := time.Now().Add(time.Minute); !info.answers(); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); !info.Answers(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("it does not start")
 		}
 	}
-	open := openPage(t, g.base, giteaOwner, "made-up-word-of-"+giteaOwner)
+	open := openPage(t, g.base, gitea.Owner, "made-up-word-of-"+gitea.Owner)
 
 	pid := func() int {
-		if giteaRun == nil {
-			return kept.Process.Pid
-		}
-		return giteaRun.cmd.Process.Pid
+		return cmp.Or(builtIn(r.stateDir).Process(), kept.Process.Pid)
 	}
 	settle := func() {
 		t.Helper()
-		if err := settleGitea(t.Context(), r.stateDir); err != nil {
+		if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -687,7 +699,7 @@ func TestWhatTheFormerLoginLeftAtTheRealProgram(t *testing.T) {
 func TestTheMoveAtTheRealProgramGoesOnAfterEachStop(t *testing.T) {
 	r := withRealGitea(t)
 	withGrace(t, 0)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, ""))(t)
+	info := stands(t, r, "")
 	g, names := realServer{t, info.CloneURLBase}, []string{"shop", "bank"}
 	for _, name := range names {
 		g.does(g.admin(r), "POST", "/user/repos", map[string]any{"name": name, "auto_init": true, "private": false})
@@ -705,7 +717,7 @@ func TestTheMoveAtTheRealProgramGoesOnAfterEachStop(t *testing.T) {
 	between := httptest.NewServer(proxy)
 	defer between.Close()
 	info.CloneURLBase = between.URL
-	if err := saveGiteaCredsToState(r.stateDir, info); err != nil {
+	if err := builtIn(r.stateDir).Save(info); err != nil {
 		t.Fatal(err)
 	}
 	g.base = between.URL
@@ -713,14 +725,14 @@ func TestTheMoveAtTheRealProgramGoesOnAfterEachStop(t *testing.T) {
 	for n := 1; ; n++ {
 		// As it is before the update.
 		for _, name := range names {
-			g.does(g.admin(r), "PATCH", "/repos/"+giteaOwner+"/"+name, map[string]any{"private": false})
+			g.does(g.admin(r), "PATCH", "/repos/"+gitea.Owner+"/"+name, map[string]any{"private": false})
 		}
-		for _, u := range must1(giteaAdmin{t.Context(), r.stateDir}.accounts())(t) {
+		for _, u := range g.accounts(r) {
 			if !u.Admin {
 				g.does(g.admin(r), "DELETE", "/admin/users/"+u.Login, nil)
 			}
 		}
-		_ = os.Remove(giteaProjectsPath(r.stateDir))
+		_ = os.Remove(builtIn(r.stateDir).ProjectsPath())
 
 		ctx, stop := context.WithCancel(t.Context())
 		changes := 0
@@ -731,25 +743,25 @@ func TestTheMoveAtTheRealProgramGoesOnAfterEachStop(t *testing.T) {
 			}
 			return changes == n
 		}
-		err := settleGitea(ctx, r.stateDir)
+		err := builtIn(r.stateDir).Settle(ctx, false)
 		stop()
 		lost = func() bool { return false }
 		if err != nil {
 			for _, name := range names {
-				if it := g.does(g.login(r, name), "GET", "/repos/"+giteaOwner+"/"+name, nil); !it.May.Push {
+				if it := g.does(g.login(r, name), "GET", "/repos/"+gitea.Owner+"/"+name, nil); !it.May.Push {
 					t.Errorf("stopped after %d changes: nobody can push to %s", n, name)
 				}
 			}
-			if again := settleGitea(t.Context(), r.stateDir); again != nil {
+			if again := builtIn(r.stateDir).Settle(t.Context(), false); again != nil {
 				t.Fatalf("stopped after %d changes, the next start says: %v", n, again)
 			}
 		}
-		accounts := must1(giteaAdmin{t.Context(), r.stateDir}.accounts())(t)
+		accounts := g.accounts(r)
 		if len(accounts) != 2*len(names)+1 {
 			t.Errorf("stopped after %d changes: there are %+v", n, accounts)
 		}
 		for _, u := range accounts {
-			if !slices.Contains([]string{giteaOwner, "agenity-shop", "agenity-bank", "agenity-itself-shop", "agenity-itself-bank"}, u.Login) {
+			if !slices.Contains([]string{gitea.Owner, "agenity-shop", "agenity-bank", "agenity-itself-shop", "agenity-itself-bank"}, u.Login) {
 				t.Errorf("stopped after %d changes: a project has the account %s now", n, u.Login)
 			}
 			var tokens []any

@@ -26,16 +26,16 @@ const (
 	startedFile = "started-by" // the engines that may still have containers of this Agenity, one in a line
 )
 
-// chosenHere is the connector that a person chose for it, "" while nobody did.
-func chosenHere(store persistence.Store) (string, error) {
+// chosenHere has the connector that a person chose for a job that is settled at the start, "" while nobody did.
+func chosenHere(store persistence.Store) (func(job string) string, error) {
 	if store == nil {
-		return "", nil
+		return func(string) string { return "" }, nil
 	}
 	book, err := rules.Open(context.Background(), store.Rules())
 	if err != nil {
-		return "", fmt.Errorf("who starts the agents on this computer: %w", err)
+		return nil, fmt.Errorf("who starts the agents and the Git server on this computer: %w", err)
 	}
-	return book.DoneBy(connectors.Place, ""), nil
+	return func(job string) string { return book.DoneBy(job, "") }, nil
 }
 
 // mayStart are the engines that persons let start containers: the one that was chosen, or each that is switched on. Where there is none,

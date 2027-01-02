@@ -7,12 +7,35 @@ import (
 )
 
 func TestTheListIsUpToDate(t *testing.T) {
-	want, err := list("..")
-	if err != nil {
+	for name, of := range map[string]func(string) (string, error){"services.go": list, "folders.go": folders} {
+		want, err := of("..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join("..", name)); err != nil || string(got) != want {
+			t.Errorf("connectors/%s is not that of the folders (%v): run \"go generate ./connectors\"", name, err)
+		}
+	}
+}
+
+// A pattern without a file does not compile, so each is there only with a file of its own.
+func TestTheFilesOfTheFolders(t *testing.T) {
+	dir := t.TempDir()
+	is := func(embeds string) {
+		t.Helper()
+		if got, err := folders(dir); err != nil || got != head+"\nimport \"embed\"\n\n"+embeds+"var Folders embed.FS\n" {
+			t.Errorf("%q, %v", got, err)
+		}
+	}
+	is("")
+	if err := os.Mkdir(filepath.Join(dir, "forge"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile("../services.go"); err != nil || string(got) != want {
-		t.Errorf("connectors/services.go is not that of the folders (%v): run \"go generate ./connectors\"", err)
+	for _, file := range [][2]string{{"connector.yaml", "//go:embed */connector.yaml\n"}, {"sign.svg", "//go:embed */connector.yaml */*.svg\n"}} {
+		if err := os.WriteFile(filepath.Join(dir, "forge", file[0]), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		is(file[1])
 	}
 }
 

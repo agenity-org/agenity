@@ -34,7 +34,6 @@
 {#if all}
   <section data-testid="library-stores">
     <h2>{t.title}</h2>
-    <p class="how">{t.lede}</p>
     <Rows label={t.title}>
       {#each STORES as what (what)}
         {@const s = all.find((s) => s.for === what)}
@@ -46,5 +45,4 @@
 
 <style>
   section { margin-top: var(--s5); }
-  .how { margin: var(--s1) 0 var(--s3); color: var(--soft); font-size: var(--small); }
 </style>

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
 	"github.com/agenity-org/agenity/internal/apart"
+	"github.com/agenity-org/agenity/internal/gitserver"
 )
 
 // gitTries runs git as a server does, also where it may fail.
@@ -24,7 +26,7 @@ func gitTries(dir, in string, args ...string) (string, error) {
 func twoServed(t *testing.T) (dir, shop, bank string) {
 	t.Helper()
 	dir = t.TempDir()
-	in := filepath.Join(dir, "repositories", giteaOwner)
+	in := filepath.Join(dir, "repositories", gitea.Owner)
 	if err := os.MkdirAll(in, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +65,7 @@ func TestEachProjectOfTheServerHasItsObjectsItself(t *testing.T) {
 	dir, shop, bank := twoServed(t)
 	was, list := pushed(t, shop, "of the shop"), filepath.Join(shop, "objects", "info", "alternates")
 	for what, settles := range map[string]func() error{
-		"served": func() error { return giteaFolderAnew(dir) },
+		"served": func() error { return gitea.New(gitserver.In{Outside: toHostPath}).FolderAnew(dir) },
 		"a copy": func() error { return apart.GitFolder(shop, filepath.Dir(shop)) },
 	} {
 		put(t, list, "../../bank.git/objects\n")
@@ -99,10 +101,10 @@ func TestNoRepositoryLiesAmongTheBranchesOrTheirLogs(t *testing.T) {
 			if err := apart.GitFolder(shop, shop); err == nil {
 				t.Error("a copy with it is taken for a plain one")
 			}
-			if err := giteaFolderAnew(dir); err != nil {
+			if err := gitea.New(gitserver.In{Outside: toHostPath}).FolderAnew(dir); err != nil {
 				t.Fatal(err)
 			}
-			if isThere(shop) || !isThere(filepath.Join(dir, giteaAside, giteaOwner, "shop.git", in, "HEAD")) {
+			if isThere(shop) || !isThere(filepath.Join(dir, gitea.AsideFolder, gitea.Owner, "shop.git", in, "HEAD")) {
 				t.Error("it is served, or something of it is deleted")
 			}
 			if !isThere(bank) {
@@ -135,7 +137,7 @@ func TestAGitThatWasEndedLaysNothingAside(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+":"+path)
-			if err := giteaFolderAnew(dir); !errors.Is(err, apart.ErrNoAnswer) || !isThere(shop) || isThere(filepath.Join(dir, giteaAside)) {
+			if err := gitea.New(gitserver.In{Outside: toHostPath}).FolderAnew(dir); !errors.Is(err, apart.ErrNoAnswer) || !isThere(shop) || isThere(filepath.Join(dir, gitea.AsideFolder)) {
 				t.Errorf("the server says %v, and the project is served: %v", err, isThere(shop))
 			}
 			if err := r.gitOfAnAgent(work); !errors.Is(err, apart.ErrNoAnswer) || errors.As(err, new(staysError)) || errors.As(err, new(noGitThere)) {
@@ -143,7 +145,7 @@ func TestAGitThatWasEndedLaysNothingAside(t *testing.T) {
 			}
 
 			t.Setenv("PATH", path)
-			if err := giteaFolderAnew(dir); err != nil || !isThere(shop) {
+			if err := gitea.New(gitserver.In{Outside: toHostPath}).FolderAnew(dir); err != nil || !isThere(shop) {
 				t.Errorf("the next time the server says %v", err)
 			}
 			if err := r.gitOfAnAgent(work); err != nil {

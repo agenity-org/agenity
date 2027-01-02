@@ -33,9 +33,9 @@ import (
 // Gitea is the sandbox only there. Else it is local_sandbox.go.
 func besideGitea(t *testing.T) {
 	t.Helper()
-	was := reachesEmbeddedGiteaFn
-	reachesEmbeddedGiteaFn = func(*runtime.Runtime) bool { return true }
-	t.Cleanup(func() { reachesEmbeddedGiteaFn = was })
+	was := reachesBuiltInGitFn
+	reachesBuiltInGitFn = func(*runtime.Runtime) bool { return true }
+	t.Cleanup(func() { reachesBuiltInGitFn = was })
 }
 
 func TestP1_682_EmbeddedProvider_RoutesToEmbeddedPath_NotNotRegistered(t *testing.T) {
@@ -63,12 +63,12 @@ func TestP1_682_EmbeddedProvider_RoutesToEmbeddedPath_NotNotRegistered(t *testin
 	// we see "not registered" instead.
 	var gotRepo string
 	sentinel := errors.New("stub-embedded-boot-reached")
-	orig := ensureEmbeddedGiteaFn
-	ensureEmbeddedGiteaFn = func(stateDir, repoName string) (*runtime.EmbeddedGiteaInfo, error) {
+	orig := ensureBuiltInGitFn
+	ensureBuiltInGitFn = func(stateDir, repoName string) (*runtime.BuiltInRepository, error) {
 		gotRepo = repoName
 		return nil, sentinel
 	}
-	t.Cleanup(func() { ensureEmbeddedGiteaFn = orig })
+	t.Cleanup(func() { ensureBuiltInGitFn = orig })
 
 	// This is exactly what the wizard sends for Solo + Built-in:
 	// provider_id "embedded", empty clone_url, cwd under repos/<owner>/<repo>.
@@ -102,7 +102,7 @@ func TestThePageSaysWhyTheBuiltInGitDoesNotRun(t *testing.T) {
 	podman.Socket = filepath.Join(bin, "podman.sock")
 	t.Cleanup(func() { podman.Socket = was })
 	writeFile(t, podman.Socket, "")
-	ensureEmbeddedGiteaFn = runtime.EnsureEmbeddedGitea
+	ensureBuiltInGitFn = runtime.EnsureBuiltInGit
 	writeFile(t, filepath.Join(state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://127.0.0.1:1","admin_pass":"made-up"}`)
 	account := func() setupGit {
 		t.Helper()

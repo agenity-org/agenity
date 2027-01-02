@@ -1,6 +1,6 @@
 <!--
-  Elsewhere: the folders that the person has chosen for this project from where their documents lie (docs/adr/0050, 0086): each account with its
-  folders, how they are, and what one can do. A place of documents is connected under Connectors, and its account stands there (docs/adr/0097).
+  Elsewhere: the folders that the person has chosen for this project from where their documents lie (docs/adr/0050, 0086): each account is a row with one
+  thing to press, it opens what else one can do there, and its folders stand under it. A place of documents is connected under Connectors, and its account stands there (docs/adr/0097).
   That somebody else has connected something is said nowhere.
 
     team      the project
@@ -10,6 +10,8 @@
   import { tick, untrack } from 'svelte';
   import Choose from './Choose.svelte';
   import Button from '../../parts/Button.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import { forgetKept, known } from '../../lib/kept.svelte.js';
@@ -48,6 +50,8 @@
   let leaving = $state(''); // the ID of what the person is about to take away
   let busy = $state(''), wrong = $state(null); // what is being done, and { id, why } of what was not
   let says = $state();
+  let wide = $state(''); // the row that says all of it, and what else one can do there
+  const shows = (id) => { leaving = ''; wide = wide === id ? '' : id; };
 
   // at is the name of the service that it is about.
   async function does(id, at, what, then = () => {}) {
@@ -86,75 +90,78 @@
   </div>
 {/snippet}
 {#snippet folder(c, p)}
-  <li>
-    <div class="folder"><b>{p.title}</b>{#if p.project}<span>{p.project.replace(/^https?:\/\//, '')}</span>{/if}<span>{place(p, words)}</span></div>
-    {#if leaving !== p.id}<div class="acts">{#if p.url}<Button quiet href={p.url} target="_blank" rel="noopener noreferrer" label={t.openIt(p.title, lies(c))}>{t.openThere(lies(c))}</Button>{/if}<Button quiet onclick={() => { leaving = p.id; wrong = null; }} label={t.leaveIt(p.title)}>{t.leave}</Button></div>{/if}
+  {#snippet leaves()}<Button quiet onclick={() => { leaving = p.id; wrong = null; }} label={t.leaveIt(p.title)}>{t.leave}</Button>{/snippet}
+  {@const holds = [p.project?.replace(/^https?:\/\//, ''), place(p, words)].filter(Boolean).join(' · ')}
+  <!-- The row leads to where it lies. -->
+  <Row title={p.title} more={holds} href={p.url || undefined} {...p.url ? { target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${t.openIt(p.title, lies(c))}. ${holds}` } : {}} tail={leaving === p.id ? undefined : leaves}>
     {#if p.state}
       <div class="question">
-        <p class="needs">{stops(c, p, words)}</p>
+        <p>{stops(c, p, words)}</p>
         {#if p.state === 'gone' || p.state === 'many'}<div class="acts"><Button busy={busy === `${p.id} true`} onclick={() => answer(c, p, true)}>{p.state === 'gone' ? t.isGone : t.areGone}</Button><Button busy={busy === `${p.id} false`} onclick={() => answer(c, p, false)}>{t.again}</Button></div>{/if}
       </div>
     {/if}
     {#if leaving === p.id}{@render asked(p.id, t.leaves(p.files, say(p.files), lies(c)), () => leave(c, p), t.leaveIt(p.title))}{/if}
     {@render failed(p.id)}
-  </li>
+  </Row>
 {/snippet}
 {#snippet failed(id)}{#if wrong && (wrong.id === id || wrong.id.startsWith(`${id} `))}<p class="bad" role="alert">{t.notDone}. {wrong.why}</p>{/if}{/snippet}
 
 <section class="elsewhere" data-testid="library-elsewhere">
-  <h2>{t.title}</h2>
-  <p class="soft">{t.lede}</p>
+  <header>
+    <h2>{t.title}</h2>
+    <p>{t.who}</p>
+    {#if is && !is.rests}<Button sign="plus" quiet href={to('connectors', 'job', 'documents')}>{t.connect}</Button>{/if}
+  </header>
   {#if !is && trouble}<Trouble title={t.failed} why={trouble} onagain={load} />
   {:else if !is}<Waiting what={t.what} />
   {:else}
     <div role="status" tabindex="-1" bind:this={says}>
       {#if said}<p class="said" class:bad={!said.good}>{said.text}</p>{/if}
     </div>
+    {#if is.rests}<Rows label={t.restsNow}><Row title={t.restsNow} more={t.restsWhy} clip={wide !== 'rests'} onclick={() => shows('rests')} aria-expanded={wide === 'rests'} /></Rows>{/if}
     {#each is.connections as c (c.id)}
+      {@const adds = !out(c) && !rests(c) && c.state !== 'off' && !shut(c)}{@const inside = !out(c) && !shut(c) || endsHere(c) || !!c.beside?.length}{@const shown = inside && (wide === c.id || leaving === c.id || !!c.beside?.some((p) => p.state || p.id === leaving))}
       <article aria-label={c.account} data-testid="connection">
-        <h3>{c.account}</h3>
-        <p class="how" class:needs={out(c) || rests(c) || shut(c)}>{connection(c, words)}</p>
-        {#if out(c)}<div class="acts"><Button full href={connectorOf(c)} label={t.signInOf(c.account)}>{t.signIn}</Button></div>{/if}
-        {#if shut(c)}<div class="acts"><Button href={connectorOf(c)}>{c.state === 'account' ? t.accountFor(c.account) : t.toConnectors}</Button></div>{/if}
-        {#if c.places.length}
-          <ul>
-            {#each c.places as p (p.id)}{@render folder(c, p)}{/each}
-          </ul>
-        {/if}
-        {#if c.beside?.length}
-          <h4>{t.beside}</h4>
-          <ul aria-label={t.besideOf(c.account)}>
-            {#each c.beside as p (p.id)}{@render folder(c, p)}{/each}
-          </ul>
-        {/if}
-        {#if leaving === c.id}{@render asked(c.id, (isGiven(c) ? t : w.documents).disconnects(count(c), say(count(c)), !!c.beside?.length, lies(c)), () => disconnect(c), t.disconnectIt(c.account))}
-        {:else}
-          <div class="acts">
-            {#if !out(c) && !rests(c) && c.state !== 'off'}
-              <Button full={!c.places.length} onclick={() => (sheet = { of: c })} label={t.addOf(c.account)}>{t.add}</Button>
-              {#if c.places.length || c.beside}<Button busy={busy === `${c.id} look` || c.reads} onclick={() => look(c)} label={t.lookAt(c.account)}>{t.look}</Button>{/if}
+        {#snippet helps()}
+          {#if out(c)}<Button full href={connectorOf(c)} label={t.signInOf(c.account)}>{t.signIn}</Button>
+          {:else if shut(c)}<Button href={connectorOf(c)} label={c.state === 'account' ? t.accountFor(c.account) : undefined}>{c.state === 'account' ? t.giveAccount : t.toConnectors}</Button>
+          {:else}<Button full={!c.places.length} onclick={() => (sheet = { of: c })} label={t.addOf(c.account)}>{t.add}</Button>{/if}
+        {/snippet}
+        <Rows label={c.account}>
+          <Row title={c.account} more={connection(c, words)} clip={!shown && !out(c) && !shut(c) && !rests(c)} onclick={inside ? () => shows(c.id) : undefined} aria-expanded={inside ? shown : undefined} tail={rests(c) ? undefined : helps}>
+            {#if shown}
+              {#if leaving === c.id}{@render asked(c.id, (isGiven(c) ? t : w.documents).disconnects(count(c), say(count(c)), !!c.beside?.length, lies(c)), () => disconnect(c), t.disconnectIt(c.account))}
+              {:else}
+                <div class="acts">
+                  {#if adds && (c.places.length || c.beside)}<Button busy={busy === `${c.id} look` || c.reads} onclick={() => look(c)} label={t.lookAt(c.account)}>{t.look}</Button>{/if}
+                  {#if endsHere(c)}<Button onclick={() => { leaving = c.id; wrong = null; }} label={t.disconnectIt(c.account)}>{t.disconnect}</Button>
+                  {:else if !out(c) && !shut(c)}<Button quiet href={connectorOf(c)} label={t.accountOf(c.account)}>{t.account}</Button>{/if}
+                </div>
+              {/if}
+              {#if c.beside?.length}
+                <h3>{t.beside}</h3>
+                <Rows label={t.besideOf(c.account)}>{#each c.beside as p (p.id)}{@render folder(c, p)}{/each}</Rows>
+              {/if}
             {/if}
-            {#if endsHere(c)}<Button onclick={() => { leaving = c.id; wrong = null; }} label={t.disconnectIt(c.account)}>{t.disconnect}</Button>
-            {:else if !out(c) && !shut(c)}<Button quiet href={connectorOf(c)} label={t.accountOf(c.account)}>{t.account}</Button>{/if}
-          </div>
-        {/if}
-        {@render failed(c.id)}
+            {@render failed(c.id)}
+          </Row>
+        </Rows>
+        {#if c.places.length}<div class="folders" data-testid="folders"><Rows label={t.foldersOf(c.account)}>{#each c.places as p (p.id)}{@render folder(c, p)}{/each}</Rows></div>{/if}
       </article>
     {:else}
-      <p class="none">{services.length ? t.noneYet : t.none}</p>
+      {#if !services.length || is.rests}<p class="none">{t.none}</p>{/if}
     {/each}
-    {#if is.rests}<p class="soft connects">{t.rests}</p>
-    {:else}
-      <div class="acts connects">
+    {#if services.length && !is.rests}
+      <Rows label={t.noneYet}>
         {#each services as s (s.id)}
-          {#if s.account}<Button sign="plus" busy={busy === `service ${s.id}`} onclick={() => connects(s)}>{t.connectTo(s.name)}</Button>
-          {:else}<Button sign="plus" href={to('connectors', s.connector)}>{t.accountFor(s.name)}</Button>{/if}
+          {#snippet takes()}
+            {#if s.account}<Button busy={busy === `service ${s.id}`} onclick={() => connects(s)} label={t.connectTo(s.name)}>{t.connectIt}</Button>
+            {:else}<Button href={to('connectors', s.connector)} label={t.accountFor(s.name)}>{t.giveAccount}</Button>{/if}
+          {/snippet}
+          <Row title={s.name} more={t.noneYet} tail={takes}>{@render failed(`service ${s.id}`)}</Row>
         {/each}
-        <Button sign="plus" quiet={!!is.connections.length || !!services.length} href={to('connectors', 'job', 'documents')}>{t.connect}</Button>
-      </div>
-      {#each services as s (s.id)}{@render failed(`service ${s.id}`)}{/each}
+      </Rows>
     {/if}
-    <p class="soft">{t.whose} {t.says}</p>
   {/if}
 </section>
 
@@ -162,26 +169,17 @@
 
 <style>
   .elsewhere { margin-top: var(--s5); scroll-margin-top: var(--s3); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s4); min-height: var(--size-tap); }
+  header p { flex: 1 1 16rem; color: var(--soft); font-size: var(--small); }
+  @media (max-width: 719px) { header { justify-content: space-between; } header p { flex-basis: 100%; order: 1; padding-bottom: var(--s2); } }
   [role='status']:focus { outline: 0; }
-  h3 { font-size: 1rem; overflow-wrap: anywhere; }
-  h4 { margin-top: var(--s4); font-size: var(--small); }
-  article { margin-top: var(--s4); padding: var(--s4); border: 1px solid var(--edge); }
-  .soft, .how, .none { color: var(--soft); font-size: var(--small); }
-  .how { margin-top: var(--s1); }
-  .none { margin-top: var(--s4); }
-  h2 + .soft { margin-top: var(--s1); }
-  article > .soft { margin-top: var(--s3); }
-  .needs { color: var(--ink); font-size: inherit; }
-  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s3); }
-  .connects { margin: var(--s4) 0; }
-  ul { margin-top: var(--s3); list-style: none; }
-  li { padding: var(--s3) 0; border-top: 1px solid var(--line); }
-  li:last-child { border-bottom: 1px solid var(--line); }
-  li .acts { gap: var(--s2) var(--s4); margin-top: var(--s1); }
-  .folder { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-  .folder span { color: var(--soft); font-size: var(--small); }
-  .question, .sure { margin-top: var(--s3); padding: var(--s3); background: var(--sun-wash); }
+  h3 { margin-top: var(--s2); font-size: var(--small); }
+  article, article + :global(ul) { border-top: 1px solid var(--line); }
+  .folders { margin-inline-start: var(--s5); border-top: 1px solid var(--line); }
+  .none { color: var(--soft); font-size: var(--small); }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
+  .question, .sure { margin-bottom: var(--s2); padding: var(--s3); background: var(--sun-wash); }
   .question .acts, .sure .acts { margin-top: var(--s3); gap: var(--s2); }
-  .said { margin-top: var(--s3); font-weight: var(--w-strong); overflow-wrap: anywhere; }
+  .said { padding-bottom: var(--s2); font-weight: var(--w-strong); overflow-wrap: anywhere; }
   .bad { margin-top: var(--s2); color: var(--red); }
 </style>

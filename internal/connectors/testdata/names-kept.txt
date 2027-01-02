@@ -85,13 +85,6 @@ bitbucket internal/arrive/names.go A word of everyday work, and so no name that 
 openbao internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
 openbao internal/arrive/usual.go A word of everyday work, and so no name that a text must not say.
 
-# The built-in Git server is a program that Agenity itself starts. Speaking with it goes the way of every Git service.
-gitea internal/runtime/embedded_gitea.go The built-in Git server: it is started and kept here.
-gitea internal/runtime/gitea_logins.go The built-in Git server: the accounts that Agenity makes at its own server.
-gitea internal/runtime/gitea_own.go The built-in Git server: whether the one that answers is our own.
-gitea internal/runtime/gitea_program.go The built-in Git server: it is started and kept here as a program.
-gitea internal/runtime/from_before_gitea.go Before each start the built-in Git server gets its settings, hooks and pages anew.
-
 # What starts a container is a connector. The image of this project is built with them, and the one that runs beside its agents has the client.
 podman Containerfile The image has the client, for an Agenity that runs beside its agents.
 docker Containerfile Says with which programs a person can build this image.

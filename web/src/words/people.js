@@ -96,6 +96,7 @@ export default {
     choose: 'Choose',
     address: 'Their address',
     addressWhy: 'The one with which they sign in here. They are in as soon as they do.',
+    about: 'Who can come in, and on what their work runs',
     nobodyLeft: 'Everybody who uses this Agenity is in this project already.',
     newFirst: 'Make a new user first.',
     askFirst: (who) => `${who} lets people into this Agenity.`,

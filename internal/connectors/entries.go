@@ -138,6 +138,10 @@ func (c *Connector) entry(g Gift, values map[string]string) (e register.Entries,
 			return e, err
 		}
 		e.Voices = append(e.Voices, v)
+	case g.Kind == GitServer: // its repositories are at a Git service like all others, and who works there says internal/runtime
+		if at != "" || g.Account != "" {
+			return e, errors.New("a Git server that runs beside Agenity makes its address and its accounts itself")
+		}
 	case g.Place != nil && g.Form == FormImage && !places.IsCluster(c.ID):
 		// It starts containers on the computer of Agenity. That is one place whichever engine does it, and the register has it already.
 		if !reflect.DeepEqual(*g.Place, PlaceGift{}) || at != "" {

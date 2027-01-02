@@ -5,12 +5,12 @@
 # do there, that no agent merges there past the check, and the memory of a project.
 # It loads the program from its official place, compares the checksum, starts it in a
 # folder of its own for this one run, and needs no container and no root. Without a
-# version it is the one that Agenity starts itself (internal/runtime/embedded_gitea.go).
+# version it is the one that Agenity starts itself (connectors/gitea/server/container.go).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-version="${1:-$(sed -n 's/^[[:space:]]*giteaVersion *= "\(.*\)".*/\1/p' internal/runtime/embedded_gitea.go)}"
+version="${1:-$(sed -n 's/^[[:space:]]*Version *= "\(.*\)".*/\1/p' connectors/gitea/server/container.go)}"
 dir="$(mktemp -d)"
 server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$dir"' EXIT

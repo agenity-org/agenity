@@ -22,13 +22,13 @@ func startsNow(t *testing.T, r *Runtime, h *giteatest.Host) (asked func() int, s
 	t.Helper()
 	var n atomic.Int64
 	h.Refuse(func(string, string) bool { n.Add(1); return true })
-	giteaAt.Store(GitServer(h.URL))
-	giteaComes.Store(true)
-	t.Cleanup(func() { giteaComes.Store(false); giteaAt.Store("") })
+	gitAt.Store(GitServer(h.URL))
+	gitComes.Store(true)
+	t.Cleanup(func() { gitComes.Store(false); gitAt.Store("") })
 	return func() int { return int(n.Load()) }, func() {
 		t.Helper()
 		h.Refuse(nil)
-		if err := noteGitea(r.stateDir, nil); err != nil {
+		if err := noteGitServer(r.stateDir, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -198,7 +198,7 @@ func TestAnOldCloneWhileTheServerDoesNotAnswer(t *testing.T) {
 	h := builtInFromBefore(t, r, "shop")
 	shop := h.URL + "/" + its("shop") + ".git"
 	_, stands := startsNow(t, r, h)
-	giteaComes.Store(false)
+	gitComes.Store(false)
 	inAProject(t, r, "ada", "embedded-shop", origin(shop))
 	says := func(want string) {
 		t.Helper()
@@ -207,12 +207,12 @@ func TestAnOldCloneWhileTheServerDoesNotAnswer(t *testing.T) {
 		}
 	}
 	says("The built-in Git server does not answer now. Try again in a minute.")
-	giteaTrouble.Store("The built-in Git server does not run: the disk is full.")
-	t.Cleanup(func() { giteaTrouble.Store("") })
+	gitTrouble.Store("The built-in Git server does not run: the disk is full.")
+	t.Cleanup(func() { gitTrouble.Store("") })
 	forgets(r)
 	says("The built-in Git server does not run: the disk is full.")
-	giteaTrouble.Store("")
-	giteaComes.Store(true)
+	gitTrouble.Store("")
+	gitComes.Store(true)
 	stands()
 	if repo, err := r.WhichRepo(standing(t, r, "ada")); err != nil || !SameRepository(repo, shop) {
 		t.Errorf("as soon as it stands it has %q, %v", repo, err)

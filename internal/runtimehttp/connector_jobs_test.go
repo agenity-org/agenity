@@ -32,7 +32,7 @@ func TestEachKindOfConnectorHasItsJob(t *testing.T) {
 		}
 	}
 	for _, k := range kinds {
-		if !slices.Contains(ids, k) {
+		if k != connectors.GitServer && !slices.Contains(ids, k) { // that one belongs to the repositories
 			t.Errorf("the kind %s has no job", k)
 		}
 	}

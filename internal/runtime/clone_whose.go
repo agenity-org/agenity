@@ -32,15 +32,15 @@ func (unclear) Error() string {
 // lookedUp is a clone for which no repository was found.
 type lookedUp struct {
 	until time.Time
-	stood int64 // see giteaStood
+	stood int64 // see gitStood
 	err   error
 }
 
 // A page asks for the repository of each agent, each time that it is drawn.
 const (
-	giteaOneLook = 10 * time.Second
-	lookAgain    = time.Minute     // when there was none
-	lookSoon     = 3 * time.Second // when the server did not answer
+	builtInOneLook = 10 * time.Second
+	lookAgain      = time.Minute     // when there was none
+	lookSoon       = 3 * time.Second // when the server did not answer
 )
 
 func plainAddress(address string) string {
@@ -115,12 +115,12 @@ func (r *Runtime) builtInRepository(dir string) (string, error) {
 		return "", err
 	}
 	if its != "" {
-		if giteaPath(r.stateDir, its) == "" {
+		if builtInPath(r.stateDir, its) == "" {
 			return "", nil
 		}
 		return its, nil
 	}
-	stood := giteaStood.Load()
+	stood := gitStood.Load()
 	if had, is := r.unfound.Load(dir); is && had.(lookedUp).stood == stood && time.Now().Before(had.(lookedUp).until) {
 		return "", had.(lookedUp).err
 	}
@@ -133,7 +133,7 @@ func (r *Runtime) builtInRepository(dir string) (string, error) {
 		if err != nil && !errors.As(err, new(unclear)) {
 			wait = lookSoon
 			fmt.Fprintf(os.Stderr, "runtime: of which repository %s is: %v\n", filepath.Base(dir), err)
-			err = &GitRefusal{Words: cmp.Or(BuiltInGitSilent(giteaLogin(r.stateDir).address), trouble.Says("The built-in Git server does not answer now.", err))}
+			err = &GitRefusal{Words: cmp.Or(BuiltInGitSilent(builtInLogin(r.stateDir).address), trouble.Says("The built-in Git server does not answer now.", err))}
 		}
 		r.unfound.Store(dir, lookedUp{time.Now().Add(wait), stood, err})
 		return "", err
@@ -155,7 +155,7 @@ func (r *Runtime) builtInRepository(dir string) (string, error) {
 
 // lookUpRepository finds the one repository of the built-in Git server that the name of a folder fits.
 func (r *Runtime) lookUpRepository(dir string) (string, error) {
-	at, clone := giteaLogin(r.stateDir), filepath.Base(dir)
+	at, clone := builtInLogin(r.stateDir), filepath.Base(dir)
 	is := func(name string) bool { return strings.EqualFold(SanitizeID(name), clone) } // on some disks one folder
 	low, server := strings.ToLower(clone), strings.ToLower(SanitizeID(at.address))
 	if !at.builtIn || !strings.HasPrefix(low, "embedded-") && !strings.HasPrefix(low, server) {
@@ -164,24 +164,25 @@ func (r *Runtime) lookUpRepository(dir string) (string, error) {
 	if BuiltInGitStarts(at.address) {
 		return "", &GitRefusal{Words: BuiltInGitSilent(at.address)}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), giteaOneLook)
+	ctx, cancel := context.WithTimeout(context.Background(), builtInOneLook)
 	defer cancel()
-	repos, err := giteaAdmin{ctx, r.stateDir}.repositories()
+	git := gitServerHere(r.stateDir)
+	repos, err := git.Repositories(ctx)
 	if err != nil {
 		return "", err
 	}
-	fits := slices.DeleteFunc(repos, func(repo giteaRepository) bool {
+	fits := slices.DeleteFunc(repos, func(repo string) bool {
 		// One that Agenity made itself is called by the name alone, so it is one of its own account.
-		owner, name, _ := strings.Cut(repo.FullName, "/")
-		ours := (owner == giteaOwner || owner == giteaAdminUser) && is("embedded-"+name)
-		whole := at.address + "/" + repo.FullName
+		owner, name, _ := strings.Cut(repo, "/")
+		ours := git.Ours(owner) && is("embedded-"+name)
+		whole := at.address + "/" + repo
 		return !ours && !is(whole) && !is(whole+".git")
 	})
 	if len(fits) == 0 {
 		return "", nil
 	}
-	its := at.address + "/" + fits[0].FullName
-	if says := r.GitRemote(dir); len(fits) > 1 || giteaPath(r.stateDir, says) != "" && !SameRepository(says, its) {
+	its := at.address + "/" + fits[0]
+	if says := r.GitRemote(dir); len(fits) > 1 || builtInPath(r.stateDir, says) != "" && !SameRepository(says, its) {
 		return "", unclear{}
 	}
 	return its, nil
@@ -194,11 +195,11 @@ func (r *Runtime) lookUpRepository(dir string) (string, error) {
 // none gets a login for it (GitLoginFor). The error says that nobody can tell it now: then nothing is
 // given, and nobody says that it has none.
 func (r *Runtime) itsRepository(folder, address string) (bool, error) {
-	if l := giteaLogin(r.stateDir); !l.builtIn || GitServer(address) != GitServer(l.address) {
+	if l := builtInLogin(r.stateDir); !l.builtIn || GitServer(address) != GitServer(l.address) {
 		return r.itsShort(folder, address)
 	}
 	dir, is := r.cloneOf(folder)
-	if !is || giteaPath(r.stateDir, address) == "" {
+	if !is || builtInPath(r.stateDir, address) == "" {
 		return false, nil
 	}
 	its, err := r.builtInRepository(dir)

@@ -39,7 +39,7 @@
   let { project = '', tab = 'users', id = '' } = $props();
   const t = w.users, EVERY = 5000, same = (is) => JSON.stringify({ ...is, now: 0 });
 
-  let all = $state.raw(known('/access')?.value ?? null), trouble = $state(''), no = $state.raw(null), waits = $state(0), making = $state(false), leaves = $state(''), link = $state.raw(null);
+  let all = $state.raw(known('/access')?.value ?? null), trouble = $state(''), no = $state.raw(null), waits = $state(0), making = $state(false), about = $state(false), leaves = $state(''), link = $state.raw(null);
   let turn = 0, line = Promise.resolve();
   const busy = $derived(waits > 0);
   async function read() {
@@ -116,6 +116,7 @@
 </script>
 
 {#snippet actions()}
+  {#if inside}<Button quiet sign="question" label={w.people.inProject.about} onclick={() => (about = true)} />{/if}
   <Button sign="records" label={t.log} href={to('records', '', '', { kind: 'people' })} />
   {#if changes && !alone}<Button sun onclick={() => { no = null; making = true; }}>{news[tab]}</Button>{/if}
 {/snippet}
@@ -140,8 +141,7 @@
     {:else}
       <div>
       {#if inside}
-        {#key inside}<InProject team={inside} after={all} />{/key}
-        <p class="all"><Button quiet href={to('users', '', '', { project: '' })}>{t.everybody}</Button></p>
+        {#key inside}<InProject team={inside} after={all} bind:about>{#snippet beside()}<Button quiet href={to('users', '', '', { project: '' })}>{t.everybody}</Button>{/snippet}</InProject>{/key}
       {:else}
         {#if open.length}
           <Rows label={t.title} data-testid="users-list">
@@ -181,7 +181,6 @@
 
 <style>
   h2 { margin: var(--s6) 0 var(--s1); font-size: 1.0625rem; }
-  .all { margin-block-start: var(--s5); }
   .tag { padding: 3px 10px; border-radius: 999px; background: var(--sun-wash); font-size: var(--small); font-weight: var(--w-strong); }
   .soft { color: var(--soft); font-size: var(--small); }
   .none { color: var(--warn); font-size: var(--small); font-weight: var(--w-strong); }

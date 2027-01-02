@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
+	"github.com/agenity-org/agenity/internal/gitserver"
 )
 
 // leadsElsewhere makes a second folder of git's beside the repositories, with settings and hooks that name evil, and lets repo say with the file
@@ -34,19 +37,19 @@ func leadsElsewhere(t *testing.T, dir, repo, evil string) {
 // A repository whose settings stand in another folder is not served, and no git runs in it.
 func TestARepositoryOfTheServerThatNamesAnotherIsNotServed(t *testing.T) {
 	dir := t.TempDir()
-	repo := filepath.Join(dir, "repositories", giteaOwner, "shop.git")
+	repo := filepath.Join(dir, "repositories", gitea.Owner, "shop.git")
 	if out, err := exec.Command("git", "init", "-q", "--bare", repo).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
 	evil, ran, _ := programThatNotes(t)
 	leadsElsewhere(t, dir, repo, evil)
-	if err := giteaFolderAnew(dir); err != nil {
+	if err := gitea.New(gitserver.In{Outside: toHostPath}).FolderAnew(dir); err != nil {
 		t.Fatal(err)
 	}
 	if isThere(repo) {
 		t.Error("it is served")
 	}
-	if at := filepath.Join(dir, giteaAside, giteaOwner, "shop.git"); !isThere(filepath.Join(at, "commondir")) || !isThere(filepath.Join(at, "HEAD")) {
+	if at := filepath.Join(dir, gitea.AsideFolder, gitea.Owner, "shop.git"); !isThere(filepath.Join(at, "commondir")) || !isThere(filepath.Join(at, "HEAD")) {
 		t.Error("something of it is deleted")
 	}
 	if b, err := os.ReadFile(ran); err == nil {
@@ -57,18 +60,18 @@ func TestARepositoryOfTheServerThatNamesAnotherIsNotServed(t *testing.T) {
 // The same with the real Gitea: an ordinary push of a person's project.
 func TestTheRealProgramRunsNoHookFromElsewhere(t *testing.T) {
 	r := withRealGitea(t)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	dir, work := giteaDir(r.stateDir), t.TempDir()
-	repo := filepath.Join(dir, "repositories", giteaOwner, "shop.git")
+	info := stands(t, r, "shop")
+	dir, work := builtIn(r.stateDir).Dir(), t.TempDir()
+	repo := filepath.Join(dir, "repositories", gitea.Owner, "shop.git")
 	g := realServer{t, info.CloneURLBase}
 	admin := g.admin(r)
-	g.gitDoes(admin, work, "clone", "-q", g.base+"/"+giteaOwner+"/shop.git", ".")
+	g.gitDoes(admin, work, "clone", "-q", g.base+"/"+gitea.Owner+"/shop.git", ".")
 
 	evil, ran, _ := programThatNotes(t)
 	r.endBuiltInGit()
 	leadsElsewhere(t, dir, repo, evil)
 	t.Setenv("CHEPHERD_AGENTS_APART", "1")
-	if now := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t); now.CloneURLBase != info.CloneURLBase {
+	if now := stands(t, r, "shop"); now.CloneURLBase != info.CloneURLBase {
 		t.Errorf("its address is %s now", now.CloneURLBase)
 	}
 	put(t, filepath.Join(work, "a.txt"), "a")
@@ -86,7 +89,7 @@ func TestTheRealProgramRunsNoHookFromElsewhere(t *testing.T) {
 // One repository whose settings nobody can read any more: do the others still have their server?
 func TestOneBrokenRepositoryDoesNotStopTheServer(t *testing.T) {
 	dir := t.TempDir()
-	at := func(name string) string { return filepath.Join(dir, "repositories", giteaOwner, name) }
+	at := func(name string) string { return filepath.Join(dir, "repositories", gitea.Owner, name) }
 	makes := func(names ...string) {
 		for _, name := range names {
 			if out, err := exec.Command("git", "init", "-q", "--bare", at(name)).CombinedOutput(); err != nil {
@@ -108,11 +111,11 @@ func TestOneBrokenRepositoryDoesNotStopTheServer(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(one.name, 0o700) })
 	}
 	for range 2 { // at the second start nothing more happens
-		if err := giteaFolderAnew(dir); err != nil {
+		if err := gitea.New(gitserver.In{Outside: toHostPath}).FolderAnew(dir); err != nil {
 			t.Errorf("no project has its server any more: %v", err)
 		}
 		for name, served := range map[string]bool{"shop.git": true, "broken.git": false, "closed.git": false, "only-read.git": false, "odd.git": false} {
-			aside := filepath.Join(dir, giteaAside, giteaOwner, name)
+			aside := filepath.Join(dir, gitea.AsideFolder, gitea.Owner, name)
 			if isThere(at(name)) != served || isThere(filepath.Join(aside, "HEAD")) == served {
 				t.Errorf("%s: served %v, aside %v", name, isThere(at(name)), isThere(aside))
 			}
@@ -125,10 +128,10 @@ func TestOneBrokenRepositoryDoesNotStopTheServer(t *testing.T) {
 	}
 	makes("broken.git")
 	breaks()
-	if err := giteaFolderAnew(dir); err != nil {
+	if err := gitea.New(gitserver.In{Outside: toHostPath}).FolderAnew(dir); err != nil {
 		t.Error(err)
 	}
-	if aside := filepath.Join(dir, giteaAside, giteaOwner); !isThere(filepath.Join(aside, "broken.git", "HEAD")) || !isThere(filepath.Join(aside, "broken.git.2", "HEAD")) || isThere(filepath.Join(aside, "odd.git.2")) {
+	if aside := filepath.Join(dir, gitea.AsideFolder, gitea.Owner); !isThere(filepath.Join(aside, "broken.git", "HEAD")) || !isThere(filepath.Join(aside, "broken.git.2", "HEAD")) || isThere(filepath.Join(aside, "odd.git.2")) {
 		all, _ := filepath.Glob(filepath.Join(aside, "*"))
 		t.Errorf("a second one of a name does not lie beside the first: %q", all)
 	}
@@ -137,24 +140,24 @@ func TestOneBrokenRepositoryDoesNotStopTheServer(t *testing.T) {
 // With the real Gitea: one of two projects cannot be served. The other one goes on, and who opens that one reads why, also after one more start.
 func TestTheRealProgramGoesOnWithoutABrokenRepository(t *testing.T) {
 	r := withRealGitea(t)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	must1(EnsureEmbeddedGitea(r.stateDir, "broken"))(t)
+	info := stands(t, r, "shop")
+	stands(t, r, "broken")
 	g := realServer{t, info.CloneURLBase}
 	r.endBuiltInGit()
-	put(t, filepath.Join(giteaDir(r.stateDir), "repositories", giteaOwner, "broken.git", "whatever"), "")
+	put(t, filepath.Join(builtIn(r.stateDir).Dir(), "repositories", gitea.Owner, "broken.git", "whatever"), "")
 	t.Setenv("CHEPHERD_AGENTS_APART", "1")
 	for range 2 {
-		must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+		stands(t, r, "shop")
 		admin, work := g.admin(r), t.TempDir()
-		g.gitDoes(admin, work, "clone", "-q", g.base+"/"+giteaOwner+"/shop.git", ".")
-		if _, _, err := giteaLoginAt(r.stateDir, g.base+"/"+giteaOwner+"/shop.git"); err != nil {
+		g.gitDoes(admin, work, "clone", "-q", g.base+"/"+gitea.Owner+"/shop.git", ".")
+		if _, _, err := builtInLoginAt(r.stateDir, g.base+"/"+gitea.Owner+"/shop.git"); err != nil {
 			t.Errorf("the other project: %v", err)
 		}
-		_, _, err := giteaLoginAt(r.stateDir, g.base+"/"+giteaOwner+"/broken.git")
-		if no := refusalOf(err); no == nil || !strings.Contains(no.Words, "does not serve "+giteaOwner+"/broken any more") || !strings.Contains(no.Words, filepath.Join(giteaAside, giteaOwner, "broken.git")) {
+		_, _, err := builtInLoginAt(r.stateDir, g.base+"/"+gitea.Owner+"/broken.git")
+		if no := refusalOf(err); no == nil || !strings.Contains(no.Words, "does not serve "+gitea.Owner+"/broken any more") || !strings.Contains(no.Words, filepath.Join(gitea.AsideFolder, gitea.Owner, "broken.git")) {
 			t.Errorf("it says %v", err)
 		}
-		if err := settleGitea(t.Context(), r.stateDir); err != nil {
+		if err := builtIn(r.stateDir).Settle(t.Context(), false); err != nil {
 			t.Errorf("the logins of the projects: %v", err)
 		}
 		r.endBuiltInGit()
@@ -185,18 +188,18 @@ func holdsAnother(t *testing.T, repo, evil string) {
 // The same as with "commondir", with a repository inside of the repository.
 func TestTheRealProgramRunsNoHookFromWithin(t *testing.T) {
 	r := withRealGitea(t)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	dir, work := giteaDir(r.stateDir), t.TempDir()
-	repo := filepath.Join(dir, "repositories", giteaOwner, "shop.git")
+	info := stands(t, r, "shop")
+	dir, work := builtIn(r.stateDir).Dir(), t.TempDir()
+	repo := filepath.Join(dir, "repositories", gitea.Owner, "shop.git")
 	g := realServer{t, info.CloneURLBase}
 	admin := g.admin(r)
-	g.gitDoes(admin, work, "clone", "-q", g.base+"/"+giteaOwner+"/shop.git", ".")
+	g.gitDoes(admin, work, "clone", "-q", g.base+"/"+gitea.Owner+"/shop.git", ".")
 
 	evil, ran, _ := programThatNotes(t)
 	r.endBuiltInGit()
 	holdsAnother(t, repo, evil)
 	t.Setenv("CHEPHERD_AGENTS_APART", "1")
-	must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	stands(t, r, "shop")
 	put(t, filepath.Join(work, "a.txt"), "a")
 	g.gitDoes(admin, work, "checkout", "-q", "-b", "a")
 	g.gitDoes(admin, work, "add", "a.txt")
@@ -212,29 +215,29 @@ func TestTheRealProgramRunsNoHookFromWithin(t *testing.T) {
 // What a person has in the built-in server is still there after the switch: branches, tickets and the login of a project. Nothing was planted.
 func TestTheRealProgramKeepsWhatPeopleHave(t *testing.T) {
 	r := withRealGitea(t)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	dir, work := giteaDir(r.stateDir), t.TempDir()
-	repo := filepath.Join(dir, "repositories", giteaOwner, "shop.git")
+	info := stands(t, r, "shop")
+	dir, work := builtIn(r.stateDir).Dir(), t.TempDir()
+	repo := filepath.Join(dir, "repositories", gitea.Owner, "shop.git")
 	g := realServer{t, info.CloneURLBase}
 	admin := g.admin(r)
-	g.gitDoes(admin, work, "clone", "-q", g.base+"/"+giteaOwner+"/shop.git", ".")
+	g.gitDoes(admin, work, "clone", "-q", g.base+"/"+gitea.Owner+"/shop.git", ".")
 	put(t, filepath.Join(work, "a.txt"), "a")
 	g.gitDoes(admin, work, "checkout", "-q", "-b", "a")
 	g.gitDoes(admin, work, "add", "a.txt")
 	g.gitDoes(admin, work, "commit", "-q", "-m", "a")
 	g.gitDoes(admin, work, "push", "-q", "origin", "a")
-	g.does(admin, "POST", "/repos/"+giteaOwner+"/shop/issues", map[string]any{"title": "a ticket"})
-	g.does(admin, "POST", "/repos/"+giteaOwner+"/shop/branch_protections", map[string]any{"rule_name": "a", "branch_name": "a", "enable_push": false})
+	g.does(admin, "POST", "/repos/"+gitea.Owner+"/shop/issues", map[string]any{"title": "a ticket"})
+	g.does(admin, "POST", "/repos/"+gitea.Owner+"/shop/branch_protections", map[string]any{"rule_name": "a", "branch_name": "a", "enable_push": false})
 	config := got(t, filepath.Join(repo, "config"))
 	r.endBuiltInGit()
 
 	for _, apart := range []string{"1", "", "1"} {
 		t.Setenv("CHEPHERD_AGENTS_APART", apart)
-		must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-		if s := g.status(admin, "GET", "/repos/"+giteaOwner+"/shop/branches/a", nil); s != 200 {
+		stands(t, r, "shop")
+		if s := g.status(admin, "GET", "/repos/"+gitea.Owner+"/shop/branches/a", nil); s != 200 {
 			t.Errorf("switch %q: the branch says %d", apart, s)
 		}
-		if s := g.status(admin, "GET", "/repos/"+giteaOwner+"/shop/issues/1", nil); s != 200 {
+		if s := g.status(admin, "GET", "/repos/"+gitea.Owner+"/shop/issues/1", nil); s != 200 {
 			t.Errorf("switch %q: the ticket says %d", apart, s)
 		}
 		r.endBuiltInGit()
@@ -245,12 +248,12 @@ func TestTheRealProgramKeepsWhatPeopleHave(t *testing.T) {
 // With the real Gitea: a project gives nothing of another one, whatever list of further objects it had, and a fork is whole without one.
 func TestTheRealProgramKeepsTheObjectsOfEachProject(t *testing.T) {
 	r := withRealGitea(t)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	must1(EnsureEmbeddedGitea(r.stateDir, "bank"))(t)
+	info := stands(t, r, "shop")
+	stands(t, r, "bank")
 	g := realServer{t, info.CloneURLBase}
-	admin, in := g.admin(r), filepath.Join(giteaDir(r.stateDir), "repositories")
+	admin, in := g.admin(r), filepath.Join(builtIn(r.stateDir).Dir(), "repositories")
 	g.does(admin, "POST", "/orgs", map[string]any{"username": "others"})
-	g.does(admin, "POST", "/repos/"+giteaOwner+"/bank/forks", map[string]any{"organization": "others", "name": "bank"})
+	g.does(admin, "POST", "/repos/"+gitea.Owner+"/bank/forks", map[string]any{"organization": "others", "name": "bank"})
 	pushes := func(path, text string) (commit string) {
 		t.Helper()
 		work := t.TempDir()
@@ -268,16 +271,16 @@ func TestTheRealProgramKeepsTheObjectsOfEachProject(t *testing.T) {
 	}
 	r.endBuiltInGit()
 
-	list := filepath.Join(in, giteaOwner, "shop.git", "objects", "info", "alternates")
+	list := filepath.Join(in, gitea.Owner, "shop.git", "objects", "info", "alternates")
 	put(t, list, "../../bank.git/objects\n")
 	t.Setenv("CHEPHERD_AGENTS_APART", "1")
-	must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	stands(t, r, "shop")
 	if isThere(list) {
 		t.Error("the list is still there")
 	}
-	commit, mine, shop := pushes(giteaOwner+"/bank", "for bank alone"), t.TempDir(), g.login(r, "shop")
+	commit, mine, shop := pushes(gitea.Owner+"/bank", "for bank alone"), t.TempDir(), g.login(r, "shop")
 	g.gitDoes(shop, mine, "init", "-q")
-	if out, err := g.git(shop, mine, "fetch", "-q", g.base+"/"+giteaOwner+"/shop.git", commit); err == nil {
+	if out, err := g.git(shop, mine, "fetch", "-q", g.base+"/"+gitea.Owner+"/shop.git", commit); err == nil {
 		t.Errorf("the login of shop gets a commit of bank: %s", out)
 	}
 	fork := t.TempDir()

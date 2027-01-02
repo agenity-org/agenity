@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
 )
 
 // leftInGitea lays into the folder of the built-in Git server what an agent could write there, and returns what is to be gone afterwards. Each of
@@ -61,10 +63,10 @@ func programThatNotes(t *testing.T) (evil, ran, outside string) {
 // address stay.
 func TestTheBuiltInGitServerStartsWithNothingFromBefore(t *testing.T) {
 	r := withStandInGitea(t)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	info := stands(t, r, "shop")
 	r.endBuiltInGit()
-	dir := giteaDir(r.stateDir)
-	repo := filepath.Join(dir, "repositories", giteaOwner, "shop.git")
+	dir := builtIn(r.stateDir).Dir()
+	repo := filepath.Join(dir, "repositories", gitea.Owner, "shop.git")
 	if err := os.Remove(filepath.Join(dir, "repositories")); err != nil { // the stand-in has a file there
 		t.Fatal(err)
 	}
@@ -77,14 +79,14 @@ func TestTheBuiltInGitServerStartsWithNothingFromBefore(t *testing.T) {
 	gone := leftInGitea(t, dir, repo, evil, outside)
 	moved := *info
 	moved.CloneURLBase = "http://127.0.0.1:1"
-	if err := saveGiteaCredsToState(r.stateDir, &moved); err != nil {
+	if err := builtIn(r.stateDir).Save(&moved); err != nil {
 		t.Fatal(err)
 	}
 	before := got(t, filepath.Join(dir, "app.ini"))
 	put(t, filepath.Join(dir, "calls"), "")
 
 	t.Setenv("CHEPHERD_AGENTS_APART", "1")
-	now := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	now := stands(t, r, "shop")
 	if now.CloneURLBase != info.CloneURLBase || now.AdminPass != info.AdminPass || theAdmin(t, r).CloneURLBase != info.CloneURLBase {
 		t.Errorf("it answers at %s as another one than before, %s", now.CloneURLBase, info.CloneURLBase)
 	}
@@ -113,7 +115,7 @@ func TestTheBuiltInGitServerStartsWithNothingFromBefore(t *testing.T) {
 	}
 
 	// It is done for each start and not for each question.
-	must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	stands(t, r, "shop")
 	if again := got(t, filepath.Join(dir, "calls")); again != calls {
 		t.Errorf("a question calls %s", strings.TrimPrefix(again, calls))
 	}
@@ -124,7 +126,7 @@ func TestTheBuiltInGitServerStartsWithNothingFromBefore(t *testing.T) {
 	if err := errors.Join(os.RemoveAll(home), os.Symlink(filepath.Join(outside, "nowhere"), home)); err != nil {
 		t.Fatal(err)
 	}
-	must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	stands(t, r, "shop")
 	if is, err := os.Lstat(home); err != nil || !is.IsDir() {
 		t.Errorf("its home is %v, %v", is, err)
 	}
@@ -132,7 +134,7 @@ func TestTheBuiltInGitServerStartsWithNothingFromBefore(t *testing.T) {
 
 	// Without its hooks it does not start, and nobody pushes past the rules of a project.
 	put(t, filepath.Join(dir, "broken"), "")
-	if _, err := EnsureEmbeddedGitea(r.stateDir, "shop"); err == nil || !strings.Contains(err.Error(), "hooks") || info.answers() {
+	if _, err := EnsureBuiltInGit(r.stateDir, "shop"); err == nil || !strings.Contains(err.Error(), "hooks") || info.Answers() {
 		t.Errorf("without hooks it says %v", err)
 	}
 	// A link in place of its folder is not it.
@@ -142,7 +144,7 @@ func TestTheBuiltInGitServerStartsWithNothingFromBefore(t *testing.T) {
 	if err := os.Symlink(dir+"-other", dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := EnsureEmbeddedGitea(r.stateDir, "shop"); err == nil || !strings.Contains(err.Error(), "link") {
+	if _, err := EnsureBuiltInGit(r.stateDir, "shop"); err == nil || !strings.Contains(err.Error(), "link") {
 		t.Errorf("with a link in place of its folder it says %v", err)
 	}
 }
@@ -150,12 +152,12 @@ func TestTheBuiltInGitServerStartsWithNothingFromBefore(t *testing.T) {
 // The same with the real program: a push to a repository that an agent had prepared runs nothing of it, and Gitea's own hooks take part in it.
 func TestTheRealProgramStartsNothingFromBefore(t *testing.T) {
 	r := withRealGitea(t)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
-	dir, work := giteaDir(r.stateDir), t.TempDir()
-	repo := filepath.Join(dir, "repositories", giteaOwner, "shop.git")
+	info := stands(t, r, "shop")
+	dir, work := builtIn(r.stateDir).Dir(), t.TempDir()
+	repo := filepath.Join(dir, "repositories", gitea.Owner, "shop.git")
 	g := realServer{t, info.CloneURLBase}
 	admin := g.admin(r)
-	address := g.base + "/" + giteaOwner + "/shop.git"
+	address := g.base + "/" + gitea.Owner + "/shop.git"
 	g.gitDoes(admin, work, "clone", "-q", address, ".")
 	pushes := func(branch string) {
 		t.Helper()
@@ -165,7 +167,7 @@ func TestTheRealProgramStartsNothingFromBefore(t *testing.T) {
 		g.gitDoes(admin, work, "commit", "-q", "-m", branch)
 		g.gitDoes(admin, work, "push", "-q", "origin", branch)
 		until(t, "Gitea has the branch "+branch+" in its tables", func() bool {
-			return g.status(admin, "GET", "/repos/"+giteaOwner+"/shop/branches/"+branch, nil) == 200
+			return g.status(admin, "GET", "/repos/"+gitea.Owner+"/shop/branches/"+branch, nil) == 200
 		})
 	}
 	pushes("before")
@@ -176,7 +178,7 @@ func TestTheRealProgramStartsNothingFromBefore(t *testing.T) {
 	t.Setenv("CHEPHERD_AGENTS_APART", "1")
 	for round, branch := range []string{"first", "second"} { // the second start finds what the first has made
 		began := time.Now()
-		if now := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t); now.CloneURLBase != info.CloneURLBase {
+		if now := stands(t, r, "shop"); now.CloneURLBase != info.CloneURLBase {
 			t.Errorf("its address is %s now", now.CloneURLBase)
 		}
 		t.Logf("start %d took %s", round+1, time.Since(began).Round(time.Millisecond))
@@ -189,7 +191,7 @@ func TestTheRealProgramStartsNothingFromBefore(t *testing.T) {
 		}
 		// A rule of Gitea holds only with its hooks.
 		if round == 0 {
-			g.does(admin, "POST", "/repos/"+giteaOwner+"/shop/branch_protections", map[string]any{"rule_name": "before", "branch_name": "before", "enable_push": false})
+			g.does(admin, "POST", "/repos/"+gitea.Owner+"/shop/branch_protections", map[string]any{"rule_name": "before", "branch_name": "before", "enable_push": false})
 		}
 		if out, err := g.git(admin, work, "push", "-q", "origin", branch+":before"); err == nil {
 			t.Errorf("%s: a push goes past the rule of the branch: %s", branch, out)

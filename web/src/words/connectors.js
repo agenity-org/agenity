@@ -36,6 +36,7 @@ export default {
     safety: ['Security checks', 'Each change is looked through before it is merged.'],
     kit: ['Build and test', 'How a project begins, is built and is tested in its language.', 'Languages'],
     browser: ['Browser for tests', 'The tests of your projects open pages in it, in the version that each project names.', 'Browsers for tests'],
+    'git-server': ['The built-in Git server'],
   },
   /** What a kind of service is called. */
   kindOf(id) { return this.jobs[id]?.[2] ?? this.jobs[id]?.[0] ?? id; },
@@ -88,6 +89,10 @@ export default {
     cannot: 'can start none now',
     idle: 'not for where this Agenity runs',
     next: (name) => (name ? `From the next start of Agenity on, ${name} does it. Agents that run now go on until then.` : 'From the next start of Agenity on, nothing starts agents on this computer.'),
+    beside: 'The built-in Git server',
+    besideNobody: 'every project is at a Git server that you connect',
+    besideNone: 'No Git server runs beside this Agenity. Every project is at one that you connect.',
+    besideNext: (name) => (name ? `From the next start of Agenity on, it is ${name}. Until then everything stays as it is.` : 'From the next start of Agenity on, no Git server runs beside it. The projects there rest then. Nothing of them is deleted, and they come back when you choose it again.'),
     roles: 'Who thinks with which model',
     accounts: 'My accounts',
     servers: 'Models at an address of a person',

@@ -413,7 +413,7 @@ test('the project stands in the address, holds for each place, and the way back 
   await page.goto(api.url + '/app/?project=blog#/projects');
   await expect(listed).toContainText('blog');
   await page.goto(api.url + '/app/#/projects');
-  await expect(page.locator('.projects .row')).toHaveCount(2);
+  await expect(page.locator('.projects .row')).toHaveText([/^\s*(shop|blog)/, /^\s*(shop|blog)/, /^\s*Who waits for whom/, /^\s*Projects with others/]);
   await expect(listed, 'all of them are chosen, not the last one').toHaveCount(0);
 });
 

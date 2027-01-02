@@ -46,7 +46,7 @@ type jobPart struct {
 func connectorJobs(stores []memory.HomeState, doing func(job string) map[string]string) []job {
 	all := []job{
 		{ID: connectors.Models},
-		{ID: connectors.Code},
+		{ID: connectors.Code}, // and who is the built-in Git server: runtime.BuiltInGitChoice
 		{ID: connectors.Place, called: "the agents on this computer"}, // who starts them: runtime.StartsHere
 		{ID: jobChecks},
 		{ID: jobTests},

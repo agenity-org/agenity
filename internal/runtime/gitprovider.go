@@ -24,7 +24,7 @@ import (
 // GitProviderKind identifies the type of git hosting service.
 type GitProviderKind = forge.Kind
 
-// GitProviderEmbedded is the built-in Git server, which answers as a server of the kind BuiltInKind.
+// GitProviderEmbedded is the built-in Git server, which answers as a server of the kind that BuiltInKind says.
 const GitProviderEmbedded GitProviderKind = "embedded"
 
 // GitProvider is a registered git repository + token, persisted in state.
@@ -34,13 +34,13 @@ const GitProviderEmbedded GitProviderKind = "embedded"
 // save. The persisted JSON has TokenCipher (base64) instead. Callers that
 // need the raw token use it directly off this struct in memory.
 type GitProvider struct {
-	ID           string          `json:"id"`            // stable slug derived from URL
+	ID           string          `json:"id"` // stable slug derived from URL
 	Kind         GitProviderKind `json:"kind"`
-	RepoURL      string          `json:"repo_url"`      // e.g. https://github.com/org/repo
-	Token        string          `json:"-"`             // cleartext — NEVER persisted
+	RepoURL      string          `json:"repo_url"`               // e.g. https://github.com/org/repo
+	Token        string          `json:"-"`                      // cleartext — NEVER persisted
 	TokenCipher  string          `json:"token_cipher,omitempty"` // base64(nonce|ciphertext)
-	User         string          `json:"user,omitempty"` // the name that a password was typed with; a token needs none
-	DisplayName  string          `json:"display_name"`  // user-facing label
+	User         string          `json:"user,omitempty"`         // the name that a password was typed with; a token needs none
+	DisplayName  string          `json:"display_name"`           // user-facing label
 	RegisteredAt time.Time       `json:"registered_at"`
 
 	// Person is who has connected it, "" for the first person. See whose_accounts.go.

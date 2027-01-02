@@ -60,9 +60,10 @@ const (
 	// MeaningModel says what a text means, for the store that does Meaning.
 	MeaningModel = "meaning-model"
 	Safety       = "safety"
-	Release      = "release" // programs for the steps that need a key
-	Kit          = "kit"     // how a project is built and tested in its language
-	Browser      = "browser" // for the tests of a project
+	Release      = "release"    // programs for the steps that need a key
+	Kit          = "kit"        // how a project is built and tested in its language
+	Browser      = "browser"    // for the tests of a project
+	GitServer    = "git-server" // that runs beside Agenity, for whoever has none of their own
 )
 
 // Kinds are all of them, in the order of the page, with the open forms of each that Agenity speaks. Those of code are the
@@ -92,6 +93,7 @@ var Kinds = []struct {
 	{Release, []string{FormProgram}},
 	{Kit, []string{FormCommands, FormJSON, FormImage}},
 	{Browser, []string{FormJSON, FormImage}},
+	{GitServer, []string{FormImage}},
 }
 
 // Forms are those of a kind, the usual one first.
@@ -478,6 +480,8 @@ func (g *Gift) UnmarshalYAML(node *yaml.Node) error {
 		g.head, g.Kit, err = read[KitGift](node)
 	case Browser:
 		g.head, g.Browser, err = read[BrowserGift](node)
+	case GitServer:
+		g.head, _, err = read[struct{}](node)
 	default:
 		err = fmt.Errorf("gives: the kind is %q, want one of %s", g.Kind, strings.Join(kinds(), ", "))
 	}
@@ -611,7 +615,7 @@ func (c *Connector) check() error {
 	for i := range c.Gives {
 		g := &c.Gives[i]
 		g.ID, g.Name = cmp.Or(g.ID, c.ID), cmp.Or(g.Name, c.Name)
-		if g.Account == "" && len(c.Asks) == 1 && !g.Voice.near() && !(g.Way != nil && hasSecret(c.Asks[0])) { // no account goes to those
+		if g.Account == "" && len(c.Asks) == 1 && g.Kind != GitServer && !g.Voice.near() && !(g.Way != nil && hasSecret(c.Asks[0])) { // no account goes to those
 			g.Account = c.Asks[0].ID
 		}
 		if s := g.SignIn; s != nil && s.People != nil && s.People.Form != "" {
@@ -742,7 +746,7 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	case forms != nil && !slices.Contains(forms, g.Form):
 		return fmt.Errorf("the form is %q, want one of %s", g.Form, strings.Join(forms, ", "))
 	case g.Form == FormImage && !builtFor(g.Job(), c.ID):
-		return fmt.Errorf("the form is %s, and no tool %s is part of Agenity. A tool of your own has the form %s", FormImage, c.ID, forms[0])
+		return fmt.Errorf("the form is %s, and no tool %s is part of Agenity.%s", FormImage, c.ID, howToBring(g.Kind))
 	case !isID.MatchString(g.ID):
 		return fmt.Errorf("id %q: small letters, digits and hyphens", g.ID)
 	case g.ByPerson() && (g.Address != "" || g.By != "" || g.Account != ""):
@@ -823,6 +827,17 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	_, err := c.entry(*g, nil)
 	return err
 }
+
+// howToBring is how somebody brings a tool of this kind that is no part of the image.
+func howToBring(kind string) string {
+	if !CanBring(kind) {
+		return " One of your own is built into an image of your own, see docs/PLUGINS.md"
+	}
+	return " One of your own has the form " + Forms(kind)[0]
+}
+
+// CanBring says whether somebody can add a service of this kind to an Agenity that runs, and not only to its image.
+func CanBring(kind string) bool { return !slices.Equal(Forms(kind), []string{FormImage}) }
 
 // usualForm is the one that a kind has when the file does not say it.
 func usualForm(g *Gift) string {

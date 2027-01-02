@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	gitea "github.com/agenity-org/agenity/connectors/gitea/server"
 	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
 
@@ -152,7 +153,7 @@ func TestAnOldCloneIsOfTheProjectThatItsFolderNames(t *testing.T) {
 	may(shop, "shop")
 	says(at("blog"))
 	may(shop, "shop")
-	h.Make(giteaOwner+"/shop", true) // that one fits the folder too, and comes too late
+	h.Make(gitea.Owner+"/shop", true) // that one fits the folder too, and comes too late
 	forgets(r)
 	may(shop, "shop")
 
@@ -183,7 +184,7 @@ func TestAnOldCloneIsOfTheProjectThatItsFolderNames(t *testing.T) {
 	// The server does not answer: that is no answer about the clone, and is not kept as one.
 	h.Refuse(func(_, path string) bool { return strings.HasPrefix(path, "/repos/search") })
 	r2, _ := bareRuntime(t)
-	put(t, filepath.Join(giteaDir(r2.stateDir), "credentials.json"), got(t, filepath.Join(giteaDir(r.stateDir), "credentials.json")))
+	put(t, filepath.Join(builtIn(r2.stateDir).Dir(), "credentials.json"), got(t, filepath.Join(builtIn(r.stateDir).Dir(), "credentials.json")))
 	late, dir := inAProject(t, r2, "late", "embedded-blog", origin(at("blog")))
 	if to, why := mayPush(t, r2, h, late, names...); to != nil || !strings.Contains(why, "does not answer") {
 		t.Errorf("while the server does not answer it pushes to %q: %s", to, why)

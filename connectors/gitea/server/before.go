@@ -1,4 +1,4 @@
-package runtime
+package server
 
 import (
 	"bytes"
@@ -19,12 +19,12 @@ import (
 // a program, a page of their own, a hook of a repository. So before each start of it what Agenity and Gitea themselves write is written anew,
 // and the rest goes. The projects, the accounts and the tables stay.
 
-// giteaSecret is what Gitea makes itself. Only this one has to stay: with it Gitea reads what it keeps enciphered. It makes the others anew.
-var giteaSecret = regexp.MustCompile(`(?m)^[ \t]*SECRET_KEY[ \t]*=[ \t]*([A-Za-z0-9_.=+/-]{16,200})[ \t]*$`)
+// secretLine is what Gitea makes itself. Only this one has to stay: with it Gitea reads what it keeps enciphered. It makes the others anew.
+var secretLine = regexp.MustCompile(`(?m)^[ \t]*SECRET_KEY[ \t]*=[ \t]*([A-Za-z0-9_.=+/-]{16,200})[ \t]*$`)
 
 // runs says whether this Agenity has started it and it has not ended.
-func (c *giteaChild) runs(stateDir string) bool {
-	if c == nil || c.stateDir != stateDir {
+func (c *child) runs() bool {
+	if c == nil {
 		return false
 	}
 	select {
@@ -35,16 +35,16 @@ func (c *giteaChild) runs(stateDir string) bool {
 	}
 }
 
-// giteaFolderAnew does that for its folder. The hooks of the repositories are gone after it: giteaHooksAnew lets Gitea write them.
-func giteaFolderAnew(dir string) error {
+// FolderAnew does that for its folder. The hooks of the repositories are gone after it: hooksAnew lets Gitea write them.
+func (s *Server) FolderAnew(dir string) error {
 	if is, err := os.Lstat(dir); err != nil {
-		return withoutPath(err)
+		return inFolder(err)
 	} else if !is.IsDir() {
 		return errors.New("the folder of the built-in Git server was replaced by a link")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return withoutPath(err)
+		return inFolder(err)
 	}
 	defer root.Close()
 	for _, in := range []string{".", "data", "repositories"} {
@@ -55,16 +55,16 @@ func giteaFolderAnew(dir string) error {
 	// Its pages and what it loads from there, and the homes of Gitea and of its git with their settings.
 	for _, gone := range []string{"custom", "home", "data/home", "gitea.log", "app.ini.tmp"} {
 		if err := root.RemoveAll(gone); err != nil {
-			return withoutPath(err)
+			return inFolder(err)
 		}
 	}
 	if err := root.Mkdir("home", 0o700); err != nil {
-		return withoutPath(err)
+		return inFolder(err)
 	}
 
 	was, err := root.ReadFile("app.ini")
 	if err == nil {
-		port := giteaPort.FindSubmatch(was)
+		port := portLine.FindSubmatch(was)
 		if port == nil {
 			return errors.New("the settings of the built-in Git server name no port")
 		}
@@ -72,20 +72,20 @@ func giteaFolderAnew(dir string) error {
 		if err != nil || number < 1024 {
 			return errors.New("the settings of the built-in Git server name no port that it can have")
 		}
-		now := fmt.Appendf(nil, giteaSettings, dir, number)
-		if secret := giteaSecret.FindSubmatch(was); secret != nil {
+		now := fmt.Appendf(nil, Settings, dir, number)
+		if secret := secretLine.FindSubmatch(was); secret != nil {
 			now = withSetting(now, "security", "SECRET_KEY = "+string(secret[1]))
 		}
 		if !bytes.Equal(was, now) {
 			if err := root.WriteFile("app.ini.tmp", now, 0o600); err != nil {
-				return withoutPath(err)
+				return inFolder(err)
 			}
 			if err := root.Rename("app.ini.tmp", "app.ini"); err != nil {
-				return withoutPath(err)
+				return inFolder(err)
 			}
 		}
-	} else if !errors.Is(err, fs.ErrNotExist) { // without it giteaAddress makes a new one
-		return withoutPath(err)
+	} else if !errors.Is(err, fs.ErrNotExist) { // without it Address makes a new one
+		return inFolder(err)
 	}
 
 	return eachRepository(root, func(name string) error {
@@ -96,24 +96,24 @@ func giteaFolderAnew(dir string) error {
 			err = apart.ServedFolder(filepath.Join(dir, name), filepath.Join(dir, "repositories"))
 		}
 		if is := (apart.NotPlain{}); errors.As(err, &is) || errors.Is(err, fs.ErrPermission) {
-			err = setAside(root, dir, name, err)
+			err = s.setAside(root, dir, name, err)
 		}
 		if err != nil {
-			return fmt.Errorf("the repository %s of the built-in Git server: %w", filepath.Base(name), withoutPath(err))
+			return fmt.Errorf("the repository %s of the built-in Git server: %w", filepath.Base(name), inFolder(err))
 		}
 		return nil
 	})
 }
 
-// giteaAside is the folder for the repositories that are not served: what lies in them is not what git makes there, so no git runs in them.
+// AsideFolder is the one for the repositories that are not served: what lies in them is not what git makes there, so no git runs in them.
 // Nothing of them is deleted, and all others go on.
-const giteaAside = "aside"
+const AsideFolder = "aside"
 
-func setAside(root *os.Root, dir, name string, why error) error {
+func (s *Server) setAside(root *os.Root, dir, name string, why error) error {
 	if err := root.Chmod(name, 0o700); err != nil { // one that is closed cannot be moved
 		return err
 	}
-	to := giteaAside + strings.TrimPrefix(name, "repositories")
+	to := AsideFolder + strings.TrimPrefix(name, "repositories")
 	if err := root.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
@@ -130,27 +130,26 @@ func setAside(root *os.Root, dir, name string, why error) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "[agenity-git] the repository %s is not served any more: %v. Nothing of it is deleted, it lies in %s now\n",
-		strings.TrimPrefix(name, "repositories/"), withoutPath(why), toHostPath(filepath.Join(dir, at)))
+		strings.TrimPrefix(name, "repositories/"), inFolder(why), s.in.Outside(filepath.Join(dir, at)))
 	return nil
 }
 
-// liesAside says to a person that the repository at path (giteaPath) is not served, and "" when it is.
-func liesAside(stateDir, path string) string {
-	at := filepath.Join(giteaDir(stateDir), giteaAside, path+".git")
-	if !onDisk(at) || onDisk(filepath.Join(giteaDir(stateDir), "repositories", path+".git", "HEAD")) {
+// Aside is where the repository at path lies when it is not served, and "" when it is.
+func (s *Server) Aside(path string) string {
+	at := filepath.Join(s.Dir(), AsideFolder, path+".git")
+	if !onDisk(at) || onDisk(filepath.Join(s.Dir(), "repositories", path+".git", "HEAD")) {
 		return ""
 	}
-	return fmt.Sprintf("The built-in Git server does not serve %s any more: in its folder lies something that git does not make there, and Agenity opens no such folder. Nothing of it is deleted. It lies in %s.",
-		path, toHostPath(at))
+	return s.in.Outside(at)
 }
 
-// giteaIsAt writes into the login of Agenity there where the server is, when somebody has written another address.
-func giteaIsAt(stateDir, base string) error {
-	b, err := os.ReadFile(filepath.Join(giteaDir(stateDir), "credentials.json"))
+// isAt writes into the login of Agenity there where the server is, when somebody has written another address.
+func (s *Server) isAt(base string) error {
+	b, err := os.ReadFile(filepath.Join(s.Dir(), "credentials.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	var info EmbeddedGiteaInfo
+	var info Login
 	if err == nil {
 		err = json.Unmarshal(b, &info)
 	}
@@ -158,7 +157,7 @@ func giteaIsAt(stateDir, base string) error {
 		return err
 	}
 	info.CloneURLBase = base
-	return saveGiteaCredsToState(stateDir, &info)
+	return s.Save(&info)
 }
 
 // eachRepository calls do with each folder of a repository there, as a name in root.
@@ -167,7 +166,7 @@ func eachRepository(root *os.Root, do func(name string) error) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
-		return withoutPath(err)
+		return inFolder(err)
 	}
 	for _, owner := range owners {
 		in := "repositories/" + owner.Name()
@@ -175,14 +174,14 @@ func eachRepository(root *os.Root, do func(name string) error) error {
 			continue
 		}
 		if err := root.Chmod(in, 0o700); err != nil { // one closed folder does not stop the server of all
-			return withoutPath(err)
+			return inFolder(err)
 		}
 		if err := linksGone(root, in); err != nil {
 			return err
 		}
 		all, err := fs.ReadDir(root.FS(), in)
 		if err != nil {
-			return withoutPath(err)
+			return inFolder(err)
 		}
 		for _, one := range all {
 			if one.IsDir() {
@@ -201,32 +200,32 @@ func linksGone(root *os.Root, in string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
-		return withoutPath(err)
+		return inFolder(err)
 	}
 	for _, e := range all {
 		if !e.IsDir() && !e.Type().IsRegular() {
 			if err := root.Remove(filepath.Join(in, e.Name())); err != nil {
-				return withoutPath(err)
+				return inFolder(err)
 			}
 		}
 	}
 	return nil
 }
 
-// giteaHooksAnew lets Gitea write its hooks into each repository. Without them a push goes past the rules of a project, so the server does not
+// hooksAnew lets Gitea write its hooks into each repository. Without them a push goes past the rules of a project, so the server does not
 // start then. After an update its tables can need a change first.
-func giteaHooksAnew(program, dir string) error {
+func hooksAnew(program, dir string) error {
 	write := func() ([]byte, error) {
-		return giteaCommand(program, dir, "admin", "regenerate", "hooks").CombinedOutput()
+		return Command(program, dir, "admin", "regenerate", "hooks").CombinedOutput()
 	}
 	out, err := write()
 	if err != nil {
-		if _, failed := giteaCommand(program, dir, "migrate").CombinedOutput(); failed == nil {
+		if _, failed := Command(program, dir, "migrate").CombinedOutput(); failed == nil {
 			out, err = write()
 		}
 	}
 	if err != nil {
-		_, said := splitGiteaPassword(string(out))
+		_, said := splitPassword(string(out))
 		return fmt.Errorf("the built-in Git server writes no hooks: %w (%s)", err, lastLine(said))
 	}
 	return nil

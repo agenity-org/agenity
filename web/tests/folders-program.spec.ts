@@ -91,7 +91,7 @@ asks:
     expect(await tooSmall(choose(page), 'button')).toEqual([]);
     await choose(page).getByRole('button', { name: /^plans/ }).click();
     await choose(page).getByRole('button', { name: 'Take “plans”' }).click();
-    await expect(section(page).getByRole('listitem')).toContainText('plans2 documents', soon);
+    await expect(section(page).getByTestId('folders').getByRole('listitem')).toContainText('plans2 documents', soon);
     await section(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await looks('folders-read');
   });
@@ -111,6 +111,7 @@ asks:
   await test.step('a file that is moved there is found where it is now', async () => {
     there.move('/plans/Flour agreement.md', '/plans/2027/Flour agreement.md');
     await sources();
+    await section(page).getByRole('button', { name: /^Meadow/ }).click(); // its row opens what else one can do there
     await section(page).getByRole('button', { name: 'Look now at what Meadow has connected' }).click();
     await finds('What does the heliotrope flour cost?', 'costs 41 dirhams');
   });
@@ -118,8 +119,9 @@ asks:
   await test.step('a folder that is gone there is a question, and nothing of it is found', async () => {
     there.move('/plans/', '/old/');
     await sources();
+    await section(page).getByRole('button', { name: /^Meadow/ }).click(); // its row opens what else one can do there
     await section(page).getByRole('button', { name: 'Look now at what Meadow has connected' }).click();
-    await expect(section(page).getByRole('listitem')).toContainText('This folder is not at Meadow any more', soon);
+    await expect(section(page).getByTestId('folders').getByRole('listitem')).toContainText('This folder is not at Meadow any more', soon);
     await section(page).evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await looks('folders-gone');
     await find('What does the heliotrope flour cost?');

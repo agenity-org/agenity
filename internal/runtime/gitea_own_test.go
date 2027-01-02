@@ -82,10 +82,10 @@ func noLoginForSomebodyElse(t *testing.T) {
 	withGrace(t, 0)
 	r, _ := bareRuntime(t)
 	t.Cleanup(r.endBuiltInGit)
-	info := must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+	info := stands(t, r, "shop")
 	base, address := info.CloneURLBase, info.CloneURLForRepo("shop")
 	ada, _ := inAProject(t, r, "ada", "embedded-shop", origin(address))
-	user, token, err := giteaLoginAt(r.stateDir, address)
+	user, token, err := builtInLoginAt(r.stateDir, address)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +94,9 @@ func noLoginForSomebodyElse(t *testing.T) {
 		name string
 		do   func() error
 	}{
-		{"Agenity asks as the administrator", func() error { return theAdmin(t, r).ask(t.Context(), http.MethodGet, "/user", nil, nil) }},
-		{"Agenity makes a project", func() error { _, err := ensureGiteaRepo(theAdmin(t, r), "bank"); return err }},
-		{"Agenity makes the logins", func() error { return settleGitea(t.Context(), r.stateDir) }},
+		{"Agenity asks as the administrator", func() error { return theAdmin(t, r).Ask(t.Context(), http.MethodGet, "/user", nil, nil) }},
+		{"Agenity makes a project", func() error { _, err := theAdmin(t, r).MakeRepository("bank"); return err }},
+		{"Agenity makes the logins", func() error { return builtIn(r.stateDir).Settle(t.Context(), false) }},
 		{"git of Agenity", func() error { return gitFrom(address, user, token, "", gitReply, "ls-remote", "--", address) }},
 		{"git of an agent", func() error { _, _, err := r.GitLoginFor(ada, base); return err }},
 		{"git of an agent on another computer", func() error {
@@ -125,15 +125,15 @@ func noLoginForSomebodyElse(t *testing.T) {
 		if _, err := r.saves(&SessionInfo{}, saveOrder{Address: address, User: user, Password: token, Branches: []string{"agenity/ada"}}); !errors.Is(err, discovery.ErrNotOwn) {
 			t.Errorf("%s, the work of an agent is saved: %v", when, err)
 		}
-		_, err := EnsureEmbeddedGitea(r.stateDir, "shop")
+		_, err := EnsureBuiltInGit(r.stateDir, "shop")
 		if err == nil || !strings.Contains(err.Error(), "address already in use") {
 			t.Errorf("%s, a person reads %v", when, err)
 		}
 		other.leaves()
-		must1(EnsureEmbeddedGitea(r.stateDir, "shop"))(t)
+		stands(t, r, "shop")
 		all("then it is back", true)
 	}
-	if left := must1(filepath.Glob(filepath.Join(giteaDir(r.stateDir), "custom", "public", "assets", "agenity-*")))(t); len(left) != 1 {
+	if left := must1(filepath.Glob(filepath.Join(builtIn(r.stateDir).Dir(), "custom", "public", "assets", "agenity-*")))(t); len(left) != 1 {
 		t.Errorf("it keeps %d of the texts that it has shown", len(left))
 	} else if is := must1(os.Stat(left[0]))(t); is.Mode().Perm() != 0o600 {
 		t.Errorf("others can read its text: %v", is.Mode())

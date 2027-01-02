@@ -120,6 +120,8 @@
     <p class="bad" role="alert">{error} <Button quiet onclick={load}>{w.again}</Button></p>
   {:else if !git}
     <Waiting what={w.git.waits} rows={2} />
+  {:else if !within && !only && !git.accounts.length}
+    <p>{g.none}</p>
   {/if}
 
   {#if accounts.length || within?.rows}

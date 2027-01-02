@@ -1,0 +1,177 @@
+=== state/built-in-git/ 0700
+=== state/built-in-git/app.ini 0600
+RUN_MODE = prod
+WORK_PATH = {{state}}/built-in-git
+
+[server]
+HTTP_ADDR = 127.0.0.1
+HTTP_PORT = {{port}}
+ROOT_URL = http://127.0.0.1:{{port}}/
+DISABLE_SSH = true
+OFFLINE_MODE = true
+
+[database]
+DB_TYPE = sqlite3
+PATH = {{state}}/built-in-git/gitea.db
+
+[repository]
+ROOT = {{state}}/built-in-git/repositories
+DEFAULT_BRANCH = main
+ALLOW_FORK_WITHOUT_MAXIMUM_LIMIT = false
+
+[security]
+INSTALL_LOCK = true
+
+[service]
+DISABLE_REGISTRATION = true
+REQUIRE_SIGNIN_VIEW = true
+
+[session]
+PROVIDER = memory
+
+[openid]
+ENABLE_OPENID_SIGNIN = false
+
+[oauth2]
+ENABLED = false
+
+[actions]
+ENABLED = false
+
+[packages]
+ENABLED = false
+
+[indexer]
+ISSUE_INDEXER_TYPE = db
+
+[picture]
+DISABLE_GRAVATAR = true
+
+[cron.update_checker]
+ENABLED = false
+
+[log]
+MODE = console
+LEVEL = Warn
+
+=== state/built-in-git/credentials.json 0600
+{
+  "clone_url_base": "http://127.0.0.1:{{port}}",
+  "admin_user": "agenity",
+  "admin_pass": "00000000000000000000000000000000000000a1"
+}
+=== state/built-in-git/gitea.json 0600
+{"Last":7,"Accounts":{"agenity":{"Name":"agenity","Email":"","Password":"made-up-1","Admin":true,"Set":{"login_name":"agenity","must_change_password":false,"password":"made-up-1","source_id":0},"Tokens":[{"ID":7,"Word":"00000000000000000000000000000000000000a1","Scopes":["all"]}],"Last":"0001-01-01T00:00:00Z"},"agenity-blog":{"Name":"agenity-blog","Email":"agenity-blog@project.agenity.local","Password":"made-up-2","Admin":false,"Set":{"active":true,"admin":false,"allow_create_organization":false,"allow_git_hook":false,"allow_import_local":false,"email":"agenity-blog@project.agenity.local","login_name":"agenity-blog","max_repo_creation":0,"must_change_password":false,"password":"made-up-2","prohibit_login":false,"restricted":true,"source_id":0,"username":"agenity-blog","visibility":"private"},"Tokens":[{"ID":5,"Word":"00000000000000000000000000000000000000a2","Scopes":["write:repository","write:issue","read:user"]}],"Last":"0001-01-01T00:00:00Z"},"agenity-itself-blog":{"Name":"agenity-itself-blog","Email":"agenity-itself-blog@project.agenity.local","Password":"made-up-3","Admin":false,"Set":{"active":true,"admin":false,"allow_create_organization":false,"allow_git_hook":false,"allow_import_local":false,"email":"agenity-itself-blog@project.agenity.local","login_name":"agenity-itself-blog","max_repo_creation":0,"must_change_password":false,"password":"made-up-3","prohibit_login":false,"restricted":true,"source_id":0,"username":"agenity-itself-blog","visibility":"private"},"Tokens":[{"ID":6,"Word":"00000000000000000000000000000000000000a3","Scopes":["write:repository","write:issue","read:user"]}],"Last":"0001-01-01T00:00:00Z"},"agenity-itself-shop":{"Name":"agenity-itself-shop","Email":"agenity-itself-shop@project.agenity.local","Password":"made-up-4","Admin":false,"Set":{"active":true,"admin":false,"allow_create_organization":false,"allow_git_hook":false,"allow_import_local":false,"email":"agenity-itself-shop@project.agenity.local","login_name":"agenity-itself-shop","max_repo_creation":0,"must_change_password":false,"password":"made-up-4","prohibit_login":false,"restricted":true,"source_id":0,"username":"agenity-itself-shop","visibility":"private"},"Tokens":[{"ID":3,"Word":"00000000000000000000000000000000000000a4","Scopes":["write:repository","write:issue","read:user"]}],"Last":"0001-01-01T00:00:00Z"},"agenity-shop":{"Name":"agenity-shop","Email":"agenity-shop@project.agenity.local","Password":"made-up-5","Admin":false,"Set":{"active":true,"admin":false,"allow_create_organization":false,"allow_git_hook":false,"allow_import_local":false,"email":"agenity-shop@project.agenity.local","login_name":"agenity-shop","max_repo_creation":0,"must_change_password":false,"password":"made-up-5","prohibit_login":false,"restricted":true,"source_id":0,"username":"agenity-shop","visibility":"private"},"Tokens":[{"ID":2,"Word":"00000000000000000000000000000000000000a5","Scopes":["write:repository","write:issue","read:user"]}],"Last":"0001-01-01T00:00:00Z"}},"Repos":[{"ID":1,"Owner":"agenity","Name":"shop","Private":true,"May":{"agenity-itself-shop":"admin","agenity-shop":"write"}},{"ID":4,"Owner":"agenity","Name":"blog","Private":true,"May":{"agenity-blog":"write","agenity-itself-blog":"admin"}}]}
+=== state/built-in-git/gitea.log 0600
+
+=== state/built-in-git/home/ 0700
+=== state/built-in-git/logins.json 0600
+[
+  {
+    "id": 1,
+    "path": "agenity/shop",
+    "user": "agenity-shop",
+    "token": "00000000000000000000000000000000000000a5",
+    "itself": "agenity-itself-shop",
+    "itself_token": "00000000000000000000000000000000000000a4"
+  },
+  {
+    "id": 4,
+    "path": "agenity/blog",
+    "user": "agenity-blog",
+    "token": "00000000000000000000000000000000000000a2",
+    "itself": "agenity-itself-blog",
+    "itself_token": "00000000000000000000000000000000000000a3"
+  }
+]
+=== state/built-in-git/repositories/ 0775
+=== state/built-in-git/repositories/agenity/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/HEAD 0664
+ref: refs/heads/main
+
+=== state/built-in-git/repositories/agenity/blog.git/config 0664
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = true
+
+=== state/built-in-git/repositories/agenity/blog.git/hooks/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/hooks/pre-receive 0755
+#!/usr/bin/env bash
+# AUTO GENERATED BY GITEA, DO NOT MODIFY
+
+=== state/built-in-git/repositories/agenity/blog.git/hooks/pre-receive.d/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/objects/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/objects/14/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/objects/14/efdd8cb2a9c6586aed341651f2e0c50341ad08 0444 base64
+eAFLyslPUjC0YAjJSFUozy/KVshPU0jKyU/X4wIAbwEIHg==
+=== state/built-in-git/repositories/agenity/blog.git/objects/91/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/objects/91/e2d70d83ef6ba501bfa85be6184478b4ef3a59 0444 base64
+eAGNjUEKwjAQAD3nFXsXZNOmzQaK+Ag/kI2bVmy6EiL6fIsvcA5zGyZpKfcGdgiHVkWAGUVSly15pD7kIYR8I4kOvac0ut5ZQmZr4qstWiFuG0y7LvKJ5bnKSet8BusDjZ0jRDjijkm/TZO/A3NdBN5aH6AZeNXZfAH3sTJZ
+=== state/built-in-git/repositories/agenity/blog.git/objects/bb/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/objects/bb/0eec2f1870839f599fd8ea40778c6434180bb1 0444 base64
+eAErKUpNVTA2ZzA0MDAzMVEIcnV08XXVy01hEHl/t2fTymMRWW9NxAI/PTjK7LiWAwBHsRCe
+=== state/built-in-git/repositories/agenity/blog.git/objects/info/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/objects/pack/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/refs/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/refs/heads/ 0775
+=== state/built-in-git/repositories/agenity/blog.git/refs/heads/main 0664
+91e2d70d83ef6ba501bfa85be6184478b4ef3a59
+
+=== state/built-in-git/repositories/agenity/blog.git/refs/tags/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/HEAD 0664
+ref: refs/heads/main
+
+=== state/built-in-git/repositories/agenity/shop.git/config 0664
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = true
+
+=== state/built-in-git/repositories/agenity/shop.git/hooks/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/hooks/pre-receive 0755
+#!/usr/bin/env bash
+# AUTO GENERATED BY GITEA, DO NOT MODIFY
+
+=== state/built-in-git/repositories/agenity/shop.git/hooks/pre-receive.d/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/objects/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/objects/74/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/objects/74/4910038cbed8fae6379593c559f5434376ab22 0444 base64
+eAGNjUEKwjAQAD3nFXsXZBOSdhdEfIQfSNONEU23xIg+3+ILnMPchkla662DDbzrTQSIPSUfJDBP0TnMSDT7kQdBm51LM3uRKQcTX71og7gscNx0lk+s60MO2q4nsCPT4Dwhwh43TPptuvwdmEsReGu7g2Z4Fl3NF+rmMnw=
+=== state/built-in-git/repositories/agenity/shop.git/objects/84/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/objects/84/79d9ec060a8a8924e21bee9285cfe419193dea 0444 base64
+eAFLyslPUjC0YAjJSFUozy/KVshPUyjOyC/Q4wIAb24INA==
+=== state/built-in-git/repositories/agenity/shop.git/objects/89/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/objects/89/48c45e599ba220f088d4796e01f22cd94eebf5 0444 base64
+eAErKUpNVTA2ZzA0MDAzMVEIcnV08XXVy01haKm8+YaNq6tT5ZH0u0mt559IStq+AgA67BBO
+=== state/built-in-git/repositories/agenity/shop.git/objects/info/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/objects/pack/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/refs/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/refs/heads/ 0775
+=== state/built-in-git/repositories/agenity/shop.git/refs/heads/main 0664
+744910038cbed8fae6379593c559f5434376ab22
+
+=== state/built-in-git/repositories/agenity/shop.git/refs/tags/ 0775
+=== state/built-in-git/user 0600
+agenity
+
+=== state/projects.json 0600
+{
+  "embedded-blog": {
+    "address": "http://127.0.0.1:{{port}}/agenity/blog.git",
+    "used": "2026-12-30T10:00:00Z",
+    "accounts": []
+  },
+  "embedded-shop": {
+    "address": "http://127.0.0.1:{{port}}/agenity/shop.git",
+    "used": "2026-12-30T10:00:00Z",
+    "accounts": []
+  }
+}
+=== state/setup.json 0600
+{
+  "git_account": "embedded",
+  "finished": true
+}

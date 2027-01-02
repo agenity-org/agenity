@@ -377,7 +377,10 @@ func (r *Runtime) Accounts(address, person string) ([]*GitProvider, error) {
 // the login of the project alone, which sees no other one: so whoever names an address gets no
 // further with the daemon than with that login.
 func GitAccounts(stateDir, address string) ([]*GitProvider, error) {
-	l := giteaLogin(stateDir)
+	l := builtInLogin(stateDir)
+	if why := BuiltInGitRests(address); why != "" {
+		return nil, &GitRefusal{Words: why}
+	}
 	if !l.builtIn || GitServer(address) != GitServer(l.address) {
 		accounts, err := connectedAccounts(stateDir, address)
 		if err != nil {
@@ -388,7 +391,7 @@ func GitAccounts(stateDir, address string) ([]*GitProvider, error) {
 	if err := l.fresh(stateDir, address); err != nil {
 		return nil, err
 	}
-	return []*GitProvider{{Kind: BuiltInKind, RepoURL: l.address, User: l.user, Token: l.password}}, nil
+	return []*GitProvider{{Kind: BuiltInKind(stateDir), RepoURL: l.address, User: l.user, Token: l.password}}, nil
 }
 
 // GitAccountsToWrite is the account with which Agenity itself writes in a project at the built-in Git
@@ -398,7 +401,7 @@ func GitAccounts(stateDir, address string) ([]*GitProvider, error) {
 // who writes them. At another server that gives logins for one repository it is one for Agenity's own
 // work. Else it is nil, and GitAccounts does both.
 func GitAccountsToWrite(stateDir, address string) ([]*GitProvider, error) {
-	l := giteaLogin(stateDir)
+	l := builtInLogin(stateDir)
 	if !l.builtIn || GitServer(address) != GitServer(l.address) {
 		p, err := shortAccount(stateDir, address, ByAgenity)
 		if err != nil || p == nil {
@@ -406,11 +409,11 @@ func GitAccountsToWrite(stateDir, address string) ([]*GitProvider, error) {
 		}
 		return []*GitProvider{p}, nil
 	}
-	user, token, err := giteaItselfAt(stateDir, address)
+	user, token, err := builtInItselfAt(stateDir, address)
 	if err != nil {
 		return nil, err
 	}
-	return []*GitProvider{{Kind: BuiltInKind, RepoURL: l.address, User: user, Token: token}}, nil
+	return []*GitProvider{{Kind: BuiltInKind(stateDir), RepoURL: l.address, User: user, Token: token}}, nil
 }
 
 func connectedAccounts(stateDir, address string) ([]*GitProvider, error) {

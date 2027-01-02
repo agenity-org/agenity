@@ -9,6 +9,7 @@ export default {
   title: 'What you have said',
   how: 'Every agent that works for you gets the newest of this before it begins, and can look for the rest, also after a change of its program or its model. Nobody else sees it here.',
   shared: (projects, n) => `Not in ${projects}: others take part ${n === 1 ? 'in this project' : 'in these projects'}, so no agent there gets any of this. What is to hold there for everybody belongs into the rules of the project.`,
+  about: 'What do agents get of this?',
   one: 'You have said',
   looking: 'what is yours',
   failed: 'What is yours cannot be shown now',
@@ -78,6 +79,8 @@ export default {
     folder: 'It lies encrypted on the computer where Agenity runs. The key lies in another folder of the same computer: who has a copy of the whole disk has both.',
     beside: 'It is not protected yet: the key lies in the same folder. Who has a copy of that folder can read all of this. Whoever runs this Agenity can give the key a place of its own.',
   },
+  /** The same in one line. others: more people use this Agenity. */
+  inShort: (place, others) => (place === 'beside' ? 'Not protected yet: the key lies in the same folder.' : `Encrypted on the computer where Agenity runs. ${others ? 'Who rules it, or opens the terminal of an agent, can read it all the same.' : 'Who rules it can read it all the same.'}`),
   /** The key lies in the safe of a connector. */
   liesIn: (name) => `It lies encrypted on the computer where Agenity runs. The key lies in ${name || 'a safe that is not connected any more'}.`,
   limits: 'Agenity opens it to use it. So whoever rules that computer can read it while Agenity runs, and what an agent reads goes to the maker of its model.',
