@@ -102,11 +102,13 @@ for (const width of [1440, 390]) test(`what is done with an account stands in it
   api.of.connectors.all.push(brings('dale', 'Dale', 'tools'));
   api.vault.push({ id: 'k1', label: 'Dale account', provider: 'dale.account' });
   await open(page, '#/connectors/dale', { width });
-  const one = side(page, 'Dale'), middle = async (it: Locator) => { const at = (await it.boundingBox())!; return at.y + at.height / 2; };
+  // Both are measured in one look: on a phone the sheet still comes up.
+  const one = side(page, 'Dale'), middle = (at: DOMRect) => at.y + at.height / 2;
+  const apart = async (these: Locator, that: Locator) => { const other = await that.elementHandle(); return these.evaluate((el, o) => [el.getBoundingClientRect().toJSON(), (o as Element).getBoundingClientRect().toJSON()], other).then(([x, y]) => Math.abs(middle(x) - middle(y))); };
   const removes = one.getByRole('button', { name: 'Remove Dale account' }), adds = one.getByRole('button', { name: 'Another account' });
   await expect(removes).toBeVisible();
-  expect(Math.abs(await middle(removes) - await middle(one.getByText('Dale account', { exact: true })))).toBeLessThan(4);
-  expect(Math.abs(await middle(adds) - await middle(one.getByRole('heading', { name: '1 account' })))).toBeLessThan(4);
+  expect(await apart(removes, one.getByText('Dale account', { exact: true }))).toBeLessThan(4);
+  expect(await apart(adds, one.getByRole('heading', { name: '1 account' }))).toBeLessThan(4);
   expect(await tooSmall(one, 'button')).toEqual([]);
   await page.screenshot({ path: info.outputPath(`used-account-${width}.png`) });
   await removes.click();
