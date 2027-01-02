@@ -224,6 +224,8 @@ def walk(page):
     lead = page.get_by_role('region', name='What do you want to get done?')
     def begins():
         to('Home'); shot('home-empty'); fits('Home before the first project'); tap(main.get_by_role('button', name='New work', exact=True).first)
+    out(all(x['is'] == 0 for x in api('/api/v1/rules/limits')['limits'] if x['id'] in ('ask-first', 'agents-ask', 'tools-ask', 'steps-ask', 'circles-ask', 'readers-ask', 'proof-ask')), 'nobody is asked for a yes unless a person switched it on')
+    first = ask('PUT', B + '/api/v1/rules/limits', body={'limit': 'proof-ask', 'value': 1, 'known': True}); out(first[0] == 200, 'this person wants to look at finished tickets', first[1][:200] if first[0] != 200 else '')
     begins(); lead.wait_for(timeout=soon); shot('new-work'); fits('New work'); lead.get_by_role('textbox').first.fill(GOAL); send = lead.get_by_role('button', name='Send', exact=True)
     until(60, send.is_enabled) or out(False, 'the goal can be sent', lead.inner_text()); tap(send)
     try: lead.wait_for(state='detached', timeout=soon)
