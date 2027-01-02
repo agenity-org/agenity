@@ -773,6 +773,7 @@ internal/runtime	copySays	3 s	when the dashboard hears of it
 internal/runtime	copyTime	15 min	how long podman may take for copyImage
 internal/runtime	desired.limitsOfBefore.firstUSD	2	that version gave them to each lead, whatever a person has set here since
 internal/runtime	desired.limitsOfBefore.unseenUSD	20	that version gave them to each lead, whatever a person has set here since
+internal/runtime	desired.movedLine.most	12	names of files that stayed, in the one line that the person reads
 internal/runtime	drawTime	300 ms	what claude-code needs until the input is empty after an Enter
 internal/runtime	endTime	3 s	how long the end of a container may take to reach the daemon
 internal/runtime	enterLooks	20	enter looks
