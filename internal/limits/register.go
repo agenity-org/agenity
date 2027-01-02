@@ -84,6 +84,7 @@ const (
 	CallMemory    ID = "connector-memory"
 	ToolTime      ID = "tool-time"
 	ToolLetters   ID = "tool-letters"
+	ToolsAsk      ID = "tools-ask"
 	ToolsAsked    ID = "tools-asked"
 	TellTime      ID = "tell-time"
 
@@ -287,6 +288,8 @@ var Register = []Limit{
 		Means: "An agent waits longer for a tool that hangs."},
 	{ID: ToolLetters, Area: Work, Name: "An agent reads of the answer of a connected tool", Unit: "letters", Least: 1000, Most: 200000, Shipped: 20000, Looser: More,
 		Means: "Each turn after it pays for more words from outside."},
+	{ID: ToolsAsk, Area: Work, Name: "You are asked before a connected tool changes something", Shipped: 0, Looser: Less, Choices: noOrYes,
+		Means: "Agents use every connected tool on their own, also one that changes or deletes something."},
 	{ID: ToolsAsked, Area: Work, Name: "Calls of connected tools that wait for a yes", Unit: "calls", Least: 1, Most: 50, Shipped: 5, Looser: More,
 		Means: "More questions lie in your Inbox at the same time."},
 	{ID: TellTime, Area: Work, Name: "A connected service is told again for", Unit: "hours", Least: 1, Most: 168, Shipped: 24, Looser: More, All: true,

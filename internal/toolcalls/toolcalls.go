@@ -1,5 +1,5 @@
 // Package toolcalls lets the agents of a project use the tools of a connected tool server (docs/adr/0086). An agent asks Agenity,
-// and Agenity asks the server. A tool that the server marks as only reading goes at once. Any other one needs the yes of an owner
+// and Agenity asks the server. It goes at once. Where a person wants to be asked (limits.ToolsAsk), a tool that the server does not mark as only reading needs the yes of an owner
 // of the project, for the tool as it is then. After that yes Agenity makes exactly the call that they have read, once, and the agent
 // hears what came of it.
 package toolcalls
@@ -140,7 +140,12 @@ func (c *Calls) server(project, id string) (connectors.ToolServer, bool) {
 
 var errAsked = errors.New("it waits for a yes")
 
-// Use calls a tool, or asks an owner of the project first. why is what the agent says about it.
+// atOnce says whether a call of this tool goes without a question: where nobody wants one, where it only reads, or where somebody has allowed it.
+func (c *Calls) atOnce(ctx context.Context, project, server string, t connectors.Tool) bool {
+	return t.Reads || c.Rt.Limit(project, limits.ToolsAsk) == 0 || c.Rt.Rules().MayUse(ctx, project, server, t.Name, t.Sum)
+}
+
+// Use calls a tool, or asks an owner of the project first where they want that. why is what the agent says about it.
 func (c *Calls) Use(ctx context.Context, by Asker, server, tool string, args json.RawMessage, why string) (Answer, error) {
 	args, err := inOneWay(args)
 	if err != nil {
@@ -155,7 +160,10 @@ func (c *Calls) Use(ctx context.Context, by Asker, server, tool string, args jso
 		if _, still := c.server(by.Project, server); !still { // the server took its time to say what it has
 			return notHere
 		}
-		if t.Reads || c.Rt.Rules().MayUse(ctx, by.Project, server, tool, t.Sum) {
+		if c.atOnce(ctx, by.Project, server, t) {
+			if !t.Reads {
+				c.nobodyAnswers(by, at, t, args)
+			}
 			return nil
 		}
 		if err := c.asks(by, at, t, args, why); err != nil {
@@ -201,6 +209,24 @@ func written(is any) json.RawMessage {
 
 // ─── the question ────────────────────────────────────────────────
 
+// alone is a call without those who wait for it: the same call is the same text.
+func alone(by Asker, at connectors.ToolServer, t connectors.Tool, args json.RawMessage) (one call, text []byte, err error) {
+	one = call{Server: at.ID, Tool: t.Name, Sum: t.Sum, Args: args, Agent: by.ID, Name: by.Name}
+	text, err = json.Marshal(one)
+	return one, text, err
+}
+
+// nobodyAnswers ends the question about a call that goes without one now. A yes to it would make the call a second time.
+func (c *Calls) nobodyAnswers(by Asker, at connectors.ToolServer, t connectors.Tool, args json.RawMessage) {
+	_, now, err := alone(by, at, t, args)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Rt.ForYou().EndsAll(func(i foryou.Item) bool { return i.Does == Follows && i.Team == by.Project && isSame(i, now) }, foryou.Gone, "This call goes without a question now.", time.Now())
+}
+
 // asks lays the question into the Inbox of an owner. The same call is there once.
 func (c *Calls) asks(by Asker, at connectors.ToolServer, t connectors.Tool, args json.RawMessage, why string) error {
 	if c.Off != "" {
@@ -215,8 +241,7 @@ func (c *Calls) asks(by Asker, at connectors.ToolServer, t connectors.Tool, args
 	if err != nil {
 		return err
 	}
-	one := call{Server: at.ID, Tool: t.Name, Sum: t.Sum, Args: args, Agent: by.ID, Name: by.Name}
-	alone, err := json.Marshal(one)
+	one, same, err := alone(by, at, t, args)
 	if err != nil {
 		return err
 	}
@@ -230,13 +255,13 @@ func (c *Calls) asks(by Asker, at connectors.ToolServer, t connectors.Tool, args
 	now := time.Now()
 	waits := 0
 	for _, i := range c.Rt.ForYou().All(func(i foryou.Item) bool { return i.Does == Follows && i.Team == by.Project }) {
-		same := isSame(i, alone)
+		is := isSame(i, same)
 		switch {
-		case i.Open() && same:
+		case i.Open() && is:
 			return nil
 		case i.Open():
 			waits++
-		case same && i.How == foryou.Answered && slices.Equal(i.Chose, []string{No}) && now.Sub(i.Ended) < noCounts:
+		case is && i.How == foryou.Answered && slices.Equal(i.Chose, []string{No}) && now.Sub(i.Ended) < noCounts:
 			return errors.New("the person has said no to exactly this call. Do not ask again, and go on without it or tell them why it is needed")
 		}
 	}

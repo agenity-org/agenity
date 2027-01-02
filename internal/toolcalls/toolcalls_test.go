@@ -63,6 +63,9 @@ func atTheLake(t *testing.T) *lake {
 		t.Fatal(err)
 	}
 	rt.KeepRules(book)
+	if err := book.ChangeLimit(t.Context(), "", "", string(limits.ToolsAsk), 1, true); err != nil { // most tests here are about the question
+		t.Fatal(err)
+	}
 	shelf := &connectors.Shelf{}
 	if err := shelf.Open(t.TempDir()); err != nil {
 		t.Fatal(err)
@@ -231,6 +234,53 @@ func TestWhatOnlyReadsGoesAtOnce(t *testing.T) {
 }
 
 // An agent of another project neither finds nor uses them.
+// Nobody is asked where nobody has said that they want to be, and that is so by default. The switch holds for one project or for all, from the next call on.
+// A question about a call that goes without one now ends, so that no yes makes it a second time.
+func TestNobodyIsAskedUnlessTheyWantIt(t *testing.T) {
+	l := atTheLake(t)
+	is := func(project string, value int) {
+		t.Helper()
+		l.well(l.Rt.Rules().ChangeLimit(t.Context(), "", project, string(limits.ToolsAsk), value, true))
+	}
+	asks := func() bool {
+		t.Helper()
+		found := l.Find(t.Context(), "shop", "rent_boat")
+		if len(found.Tools) != 1 {
+			t.Fatalf("it finds %+v", found)
+		}
+		return found.Tools[0].Asks
+	}
+	if shipped(limits.ToolsAsk) != 0 {
+		t.Error("it asks without anybody having said so")
+	}
+	first := l.asks(`{"boat":"Anna"}`)
+	other := l.asks(`{"boat":"Berta"}`)
+	l.called()
+
+	is("", 0)
+	if asks() {
+		t.Error("the agent reads that somebody is asked")
+	}
+	if a, err := l.use("ada", "rent_boat", `{"boat":"Anna"}`); err != nil || a.Asked || a.Text == "" {
+		t.Fatalf("it does not go at once: %+v %v", a, err)
+	}
+	l.called(`rent_boat {"boat":"Anna"}`)
+	if open := l.open(); len(open) != 1 || open[0].ID != other.ID {
+		t.Errorf("open are %+v", open)
+	}
+	if i, _ := l.Rt.ForYou().One(first.ID); i.How != foryou.Gone {
+		t.Errorf("the question about that call ended with %+v", i)
+	}
+	l.called(`rent_boat {"boat":"Anna"}`)
+
+	is("shop", 1)
+	if !asks() {
+		t.Error("the agent does not read that somebody is asked")
+	}
+	l.asks(`{"boat":"Clara"}`)
+	l.called(`rent_boat {"boat":"Anna"}`)
+}
+
 func TestAnotherProject(t *testing.T) {
 	l := atTheLake(t)
 	if found := l.Find(t.Context(), "mill", "boat"); len(found.Tools)+len(found.Others)+len(found.Silent) > 0 || l.Any("mill") || l.Any("") || !l.Any("shop") {
