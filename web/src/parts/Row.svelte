@@ -22,8 +22,7 @@
   <div class="line">
     <svelte:element this={href ? 'a' : onclick ? 'button' : 'div'} role={href || !onclick ? undefined : 'button'} class="body" class:opens={href || onclick} {href} type={onclick && !href ? 'button' : undefined} aria-current={current ? 'true' : undefined} data-leads={href || onclick ? '' : undefined} {onclick} {...rest}>
       {#if lead}<span class="lead">{@render lead()}</span>{/if}
-      <span class="words"><b class:clip title={clip ? title : undefined}>{title}</b>{#if says}<span class="says">{says}</span>{/if}{#if more}<span class="more" class:wrong class:clip title={clip ? more : undefined}>{more}</span>{/if}</span>
-      {#if here}<Icon name="down" size={20} />{/if}
+      <span class="words"><b class:clip title={clip ? title : undefined}>{title}</b>{#if says}<span class="says">{says}</span>{/if}{#if more}<span class="more" class:wrong class:clip title={clip ? more : undefined}>{more}</span>{/if}</span>{#if here}<Icon name="down" size={20} />{/if}
     </svelte:element>
     {#if tail}<div class="tail">{@render tail()}</div>{/if}
   </div>
@@ -48,7 +47,7 @@
   @media (max-width: 719px) { b.clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; } }
   .lead { flex: 0 0 auto; }
   .body > :global(svg) { flex: 0 0 auto; margin-inline-start: auto; transition: transform var(--quick); }
-  .body[aria-expanded='true'] > :global(svg) { transform: rotate(180deg); }
+  .body[aria-expanded='true'] > :global(svg) { transform: scaleY(-1); } /* turned round, its corners would stand over the edge on the way */
   .tail { flex: 0 0 auto; display: flex; align-items: center; gap: var(--s2); }
   .under:has(> :global(*)) { padding-bottom: var(--s2); } /* no room for what is not open */
 </style>
