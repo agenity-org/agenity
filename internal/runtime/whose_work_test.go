@@ -31,7 +31,7 @@ func TestAnAgentStartsOnASubscriptionOfWhoOrderedIt(t *testing.T) {
 	gets("Ada, although the newest is Grace's", ada, "work")
 	gets("Grace", grace, "newest")
 	gets("Eve", eve, "")
-	if why := h.picks(eve); !strings.HasPrefix(why, "Eve ordered this work") || !strings.Contains(why, "Eve connects one under their picture, My subscriptions") {
+	if why := h.picks(eve); !strings.HasPrefix(why, "Eve ordered this work") || !strings.Contains(why, "Eve connects one under their picture, My accounts") {
 		t.Errorf("it does not say whose it needs and what helps: %q", why)
 	}
 

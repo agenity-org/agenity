@@ -20,7 +20,7 @@ export default {
   },
   advice: {
     model: (model) => `Its account does not have the model ${model}. Its lead was told. An agent on another model can take its place.`,
-    plan: (maker) => `${maker} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under your picture, My subscriptions.`,
+    plan: (maker) => `${maker} refuses its subscription: it has ended, or a payment is due. Pay it at the maker, or connect another one under your picture, My accounts.`,
     limit: (halt) => `${halt}. The agent goes on by itself then.`,
     signIn: (maker) => `Its ${maker} sign-in has ended. The agent goes on after you sign in again.`,
   },
@@ -106,7 +106,7 @@ export default {
     slash: 'A name cannot have / or \\ in it.',
     taken: (name) => `The name "${name}" is taken. Choose another one.`,
   },
-  noSubscription: 'Connect a subscription first, under your picture, My subscriptions.',
+  noSubscription: 'Connect a subscription first, under your picture, My accounts.',
   noAccountAt: (host) => `The repository of this project is at ${host}. Connect your account there first, under Connectors.`,
 
   // Its work goes on with another model. `model` is the one that it goes on with.

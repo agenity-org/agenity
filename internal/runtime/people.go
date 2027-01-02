@@ -194,7 +194,7 @@ func (r *Runtime) itselfCan(person string) bool {
 }
 
 // needsForItself is what somebody reads who has nothing on which Agenity itself could answer them.
-const needsForItself = "I answer you on a subscription of your own, and none is connected that I can use. Connect one under your picture, My subscriptions, and I answer what you have written."
+const needsForItself = "I answer you on a subscription of your own, and none is connected that I can use. Connect one under your picture, My accounts, and I answer what you have written."
 
 // putsAside keeps what nobody can answer now out of the way of what can be answered, and brings it back as soon as a
 // subscription is there: what one person lacks holds up nobody else. An agent does not wait: it hears what it can do

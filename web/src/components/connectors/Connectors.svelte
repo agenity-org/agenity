@@ -13,6 +13,7 @@
   import Side from '../../parts/Side.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
+  import { backFrom } from '../../lib/accounts.js';
   import { AT, cameBack } from '../../lib/connectors.js';
   import { EMBEDDED } from '../../lib/git.js';
   import { go, to } from '../../lib/here.svelte.js';
@@ -32,7 +33,10 @@
   let all = $state.raw(known(AT)?.value ?? null), trouble = $state(''), said = $state('');
   const t = w.connectors, jobs = jobsHere(() => all);
   // From a service at which somebody has signed in the browser comes back to the connector from which it went.
-  let back = $state(cameBack()), documents = $state(fromDocuments());
+  // Whoever went there from the page My accounts comes back to that one, and it reads how it was.
+  const mine = backFrom();
+  $effect(() => { if (mine) untrack(() => go(to('me', 'accounts', mine.part), { replace: true })); });
+  let back = $state(mine ? '' : cameBack()), documents = $state(mine ? '' : fromDocuments());
   const backTo = untrack(() => tab);
   $effect(() => { if (tab !== backTo) back = documents = ''; });
   let turn = 0;
@@ -55,7 +59,7 @@
   const may = $derived(change || (!!all?.may_account && !isPast()));
   // Whoever comes back from a Git server and not to where they were: what it has said stands with the accounts there.
   $effect(() => {
-    if (tab || !all || !new URL(location.href).searchParams.has('git')) return;
+    if (mine || tab || !all || !new URL(location.href).searchParams.has('git')) return;
     const codes = all.connectors.filter((c) => c.gives.some((g) => g.kind === 'code')), c = codes.find((c) => c.accounts.length) ?? codes[0];
     if (c) go(to('connectors', c.id), { replace: true });
   });

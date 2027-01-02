@@ -27,10 +27,10 @@
 </li>
 
 <style>
-  .row { border-top: 1px solid var(--line); padding: var(--s1) 0; }
+  .row { border-top: 1px solid var(--line); padding: var(--row-pad, var(--s1)) 0; } /* settings/Set.svelte has them closer together */
   .row:first-child { border-top: 0; }
   .line { display: flex; align-items: center; gap: var(--s3); }
-  .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: var(--s2) 0; border: 0; background: none; color: inherit; text-align: start; text-decoration: none; }
+  .body { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); min-height: 52px; padding: var(--row-in, var(--s2)) 0; border: 0; background: none; color: inherit; text-align: start; text-decoration: none; }
   .opens { cursor: pointer; }
   @media (hover: hover) { .opens:hover b { text-decoration: underline; text-underline-offset: 3px; } }
   .current { background: var(--tint); box-shadow: inset 4px 0 0 var(--ink); }

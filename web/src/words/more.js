@@ -74,7 +74,7 @@ export default {
     unknown: 'You see how full it is once an agent works on it.',
     none: 'There is no subscription here.',
     handsOver: 'Agents on one that is nearly full hand over to the next one by themselves.',
-    stays: 'Agents stay on their subscription. You can change that under “My subscriptions”.',
+    stays: 'Agents stay on their subscription. You can change that under “My accounts”.',
     agents: 'Your agents',
     agentsHere: 'The agents of this project',
     agent: 'Agent',

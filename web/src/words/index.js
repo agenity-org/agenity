@@ -1,6 +1,7 @@
 // Every text of the page, in this one folder: a file for each view, and nothing that is written out in a component.
 // A sentence with a number or a name in it is a function, because another language puts them somewhere else.
 // Another language is another folder with the same names, and `lang` and `dir` go to the page with it.
+import accounts from './accounts.js';
 import agent from './agent.js';
 import agents from './agents.js';
 import aloud from './aloud.js';
@@ -50,7 +51,7 @@ import works from './works.js';
 import { lang } from './lang.js';
 
 export { dir, lang } from './lang.js';
-export const w = { agent, agents, aloud, artifacts, begin, board, bring, changes, chat, checks, clusters, connectors, documents, filter, frame, home, inbox, library, loose, me, mine, more, once, others, parts, people, places, plan, records, room, rules, scores, settings, setup, signin, sources, sprint, state, steps, team, there, users, visitors, voice, waits, works };
+export const w = { accounts, agent, agents, aloud, artifacts, begin, board, bring, changes, chat, checks, clusters, connectors, documents, filter, frame, home, inbox, library, loose, me, mine, more, once, others, parts, people, places, plan, records, room, rules, scores, settings, setup, signin, sources, sprint, state, steps, team, there, users, visitors, voice, waits, works };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

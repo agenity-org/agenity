@@ -13,6 +13,7 @@
   import { tick } from 'svelte';
   import ClaudeAccountConnect from './ClaudeAccountConnect.svelte';
   import Entry from './Entry.svelte';
+  import OwnModels from './OwnModels.svelte';
   import { calledOf } from '../../lib/chats.svelte.js';
   import { EMPTY, loadRegister, ofInstallation, takesKey } from '../../lib/register.js';
   import { calledBy, several } from '../../lib/people.svelte.js';
@@ -137,8 +138,6 @@
   let adder = $state(null);
 
   let key = $state('');
-  let own = $state({ name: '', address: '', key: '', model: '' });
-  let models = $state([]); // at the address of one's own, where a person has to choose
   let busy = $state(false);
   let refused = $state('');
 
@@ -147,8 +146,6 @@
     what = id;
     again = account;
     key = refused = news = '';
-    own = { name: '', address: '', key: '', model: '' };
-    models = [];
   }
   async function changed(words) {
     open = false;
@@ -180,16 +177,6 @@
     await ask('/vault', 'POST', { provider: account, label, value: key.trim() });
     await changed(w.isConnected(label));
   });
-  const saveOwn = (event) => send(event, async () => {
-    const answer = await ask('/setup/models', 'POST', own);
-    if (answer.models) {
-      models = answer.models;
-      own.model = models[0];
-      return;
-    }
-    await changed(m.ownWith(own.name.trim() || own.address, answer.model));
-  });
-  function otherAddress() { models = []; own.model = refused = ''; }
 </script>
 
 <div class="setup" data-testid="setup-models">
@@ -255,22 +242,7 @@
         <ClaudeAccountConnect kind={what} account={again} oncomplete={() => changed(w.isConnected(signInOf(what).maker))} oncancel={() => { what = ''; open = false; }} />
       {/key}
     {:else if what === OWN}
-      <form class="form" onsubmit={saveOwn}>
-        <h3>{m.ownTitle}</h3>
-        <p>{m.ownHow}</p>
-        {#if models.length}
-          <Field label={m.which}><select bind:value={own.model}>{#each models as id (id)}<option>{id}</option>{/each}</select></Field>
-        {:else}
-          <Field label={m.address}><input type="text" inputmode="url" bind:value={own.address} placeholder="https://models.example.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
-          <Field label={m.keyIf}><input type="password" bind:value={own.key} autocomplete="off" /></Field>
-          <Field label={m.name}><input type="text" bind:value={own.name} placeholder={m.example} autocomplete="off" /></Field>
-        {/if}
-        {#if refused}<p class="bad" role="alert">{refused}</p>{/if}
-        <div class="buttons">
-          <Button full {busy} disabled={!own.address.trim()} type="submit">{busy ? w.asking : w.connect}</Button>
-          {#if models.length}<Button quiet onclick={otherAddress}>{m.another}</Button>{/if}
-        </div>
-      </form>
+      <OwnModels onconnected={changed} bind:busy />
     {:else if source}
       <form class="form" onsubmit={saveKey}>
         <h3>{source.name}</h3>

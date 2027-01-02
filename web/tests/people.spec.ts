@@ -2,7 +2,7 @@
 // how somebody goes. The way in and out with the real program (program.ts), the rest with a stand-in for the daemon.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { agentsList, content, go, ofProject, show, signsOut, tab, tells, theRed } from './page';
+import { account, agentsList, aside, content, go, ofProject, opensAccount, opensConnector, show, signsOut, tab, tells, theRed } from './page';
 import { agenity, endAll, notBuilt, soon } from './program';
 import { agent, standIn, type StandIn } from './stand-in';
 import { addAgent, sheet } from './start';
@@ -340,7 +340,6 @@ test.describe('what each of them sees', () => {
     await expect(yes).toContainText('You said yes to the plan on', { timeout: 6000 });
   });
 
-  const entry = (page: Page, name: string) => page.getByRole('list', { name: 'Connected subscriptions' }).getByRole('listitem').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
   test('nobody can do anything with the subscription of somebody else', async ({ page }) => {
     api.claude = [{ id: 'work', label: 'work' }, { id: 'home', label: 'home' }, { id: 'hers', label: 'hers', ended: true, agents: ['ben'] }];
     api.vault = [{ id: 'k1', label: 'My key', provider: 'openrouter' }, { id: 'k2', label: 'Her key', provider: 'openrouter', owner: 'Grace' }];
@@ -348,26 +347,35 @@ test.describe('what each of them sees', () => {
     api.rules = false;
     api.people = { ...api.people, people: [{ ...ada, me: false }, person('p-3', 'Tim', { me: true })] };
     await page.goto(api.url + '/app/');
-    await tells(page, 'My subscriptions');
-    await expect(entry(page, 'hers')).toContainText('connected by Grace');
-    await expect(entry(page, 'hers')).toContainText('Only the work that Grace has ordered runs on it.');
-    await expect(entry(page, 'Her key')).toContainText('connected by Grace');
-    for (const name of ['hers', 'Her key']) await expect(entry(page, name).locator('button, select, input'), `there is nothing to press on ${name}`).toHaveCount(0);
-    await expect(entry(page, 'work')).not.toContainText('connected by');
-    await expect(entry(page, 'work').getByRole('button')).toHaveText(['Remove', 'Sign in again']);
-    await expect(entry(page, 'My key').getByRole('button')).toHaveText(['Remove']);
-    await expect(entry(page, 'home').getByRole('combobox')).toHaveCount(1);
-    await expect(page.getByText('Ada has chosen that for everybody here')).toBeVisible(); // it is her Agenity
-    await expect(page.getByTestId('setup-models').getByRole('checkbox')).toHaveCount(0);
-    expect(await paleTexts(page, '[data-testid="setup-models"]')).toEqual([]);
+    await tells(page, 'My accounts');
+    for (const name of ['work', 'home', 'My key']) await expect(account(page, name)).toBeVisible();
+    await expect(page.getByTestId('accounts').locator('[data-kind=models]').getByRole('listitem'), 'of Grace nothing is here').toHaveCount(3);
+    await expect((await opensAccount(page, 'My key')).getByRole('button', { name: /^(Remove|Sign in)/ })).toHaveText(['Remove']);
+    const work = await opensAccount(page, 'work');
+    await expect(work.getByRole('button', { name: /^(Remove|Sign in)/ })).toHaveText(['Sign in again', 'Remove']);
+    await expect(work.getByRole('combobox')).toHaveCount(1);
+    await expect(work.getByText('Ada has chosen that for everybody here')).toBeVisible(); // it is her Agenity
+    await expect(work.getByRole('checkbox')).toHaveCount(0);
+    expect(await paleTexts(page, '[data-testid="me-accounts"]')).toEqual([]);
+    // What is of Grace stands with its service, on the page Connectors.
+    await go(page, 'Connectors');
+    const entry = (service: string, name: string) => aside(page, service).getByRole('listitem').filter({ has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
+    for (const [id, service, name] of [['anthropic', 'Anthropic', 'hers'], ['openrouter', 'OpenRouter', 'Her key']]) {
+      await opensConnector(page, id);
+      await expect(entry(service, name)).toContainText('of Grace');
+      await expect(entry(service, name).locator('button, select, input'), `there is nothing to press on ${name}`).toHaveCount(0);
+    }
+    await opensConnector(page, 'anthropic');
+    await expect(entry('Anthropic', 'hers')).toContainText('Only the work that Grace has ordered runs on it.');
+    expect(await paleTexts(page, '#content')).toEqual([]);
 
     // What somebody has left who was taken out, the first person takes away. Nobody else could.
     api.rules = true; api.left = ['hers'];
     await page.reload();
-    await tells(page, 'My subscriptions');
-    await expect(entry(page, 'hers')).toContainText('Grace is not here any more');
-    await expect(entry(page, 'hers').getByRole('button')).toHaveText(['Remove']);
-    await expect(page.getByTestId('setup-models').getByRole('checkbox')).toHaveCount(1);
+    await expect(entry('Anthropic', 'hers')).toContainText('Grace is not here any more');
+    await expect(entry('Anthropic', 'hers').getByRole('button')).toHaveText(['Remove']);
+    await tells(page, 'My accounts');
+    await expect((await opensAccount(page, 'work')).getByRole('checkbox')).toHaveCount(1);
   });
 
   test('who is alone here reads nothing of other people at the subscriptions', async ({ page }) => {
@@ -380,9 +388,9 @@ test.describe('what each of them sees', () => {
     await tells(page, 'Users');
     await expect(page.getByTestId('users')).toBeVisible();
     await expect(page.getByTestId('project-people')).toHaveCount(0);
-    await tells(page, 'My subscriptions');
-    await expect(entry(page, 'work')).toBeVisible();
-    await expect(page.getByTestId('setup-models')).not.toContainText(/lend|lent|same person/);
+    await tells(page, 'My accounts');
+    await expect((await opensAccount(page, 'work')).getByRole('checkbox')).toHaveCount(1);
+    await expect(page.getByTestId('me-accounts')).not.toContainText(/lend|lent|same person/);
   });
 
   // Who is in the project "shop" (docs/adr/0062), as the daemon says it to Ada.
@@ -718,10 +726,10 @@ test.describe('what each of them sees', () => {
   });
 
   test('Agenity says to somebody without a subscription what they need', async ({ page }) => {
-    api.itself = { state: 'off', why: 'I answer you on a subscription of your own, and none is connected that I can use. Connect one under your picture, My subscriptions, and I answer what you have written.' };
+    api.itself = { state: 'off', why: 'I answer you on a subscription of your own, and none is connected that I can use. Connect one under your picture, My accounts, and I answer what you have written.' };
     await page.goto(api.url + '/app/#/talk');
     await (await agentsList(page)).getByRole('link', { name: /Agenity.*cannot answer now/ }).click();
-    await expect(page.getByTestId('conversation').getByRole('status')).toContainText('Connect one under your picture, My subscriptions');
+    await expect(page.getByTestId('conversation').getByRole('status')).toContainText('Connect one under your picture, My accounts');
   });
 
   const NOBODY = 'This Agenity was used before, and nobody has said yet whose it is. So it lets nobody in. Whoever runs it has to set AGENITY_FIRST_PERSON to the address of that person, or to the name that the sign-in service of your company has for them, and start it again.';
@@ -819,8 +827,8 @@ test.describe('what each of them sees', () => {
     test('the closed door, the subscriptions and the people of a project fit', async ({ page }) => {
       const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
       const long = 'grace.with.a.long.address@example.org';
-      api.claude = [{ id: 'work', label: 'work' }, { id: 'hers', label: long }];
-      api.owners = { hers: 'Grace' };
+      api.claude = [{ id: 'work', label: 'work' }, { id: 'mine', label: long }];
+      api.owners = { work: 'Grace' };
       together([{ ...ada, may: 'owns' }, { id: 'p-9', name: 'Grace with quite a long name that she wants the others to see', may: 'orders' }], { others: [grace], asked: [{ mail: long, may: 'looks', since: at(9), by: 'Ada' }] });
       api.raci.shop = { team: 'shop', lead: 'lead', goal: 'A shop', who: [{ name: 'person' }, { name: 'lead', leads: true }], rows: [] };
       await page.goto(api.url + '/app/#/state');
@@ -833,8 +841,10 @@ test.describe('what each of them sees', () => {
       await people.getByRole('button', { name: 'Change what Ada may do here' }).click();
       for (const what of [...await people.getByRole('button').all(), ...await people.locator('label').all()]) expect((await what.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect(await fits()).toBe(true);
-      await tells(page, 'My subscriptions');
-      await expect(entry(page, long.replaceAll('.', '\\.'))).toBeVisible();
+      await tells(page, 'My accounts');
+      await expect(account(page, long)).toBeVisible();
+      expect(await fits()).toBe(true);
+      await opensAccount(page, long);
       expect(await fits()).toBe(true);
       api.closed = { error: NOBODY, out: false };
       await page.reload();

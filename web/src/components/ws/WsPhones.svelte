@@ -1,16 +1,19 @@
 <!--
-  WsPhones: the phones that may talk to this Agenity. A new one comes in with a code that is on the screen for ten
+  WsPhones: My devices, the phones that may talk to this Agenity. A new one comes in with a code that is on the screen for ten
   minutes and works once; from then on it has a key of its own (docs/adr/0020).
 -->
 <script>
   import Button from '../../parts/Button.svelte';
+  import Page from '../../parts/Page.svelte';
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
   import { onMount } from 'svelte';
   import { ask } from '../../lib/setup.js';
   import Icon from '../Icon.svelte';
+  import Set from '../settings/Set.svelte';
   import more from '../../words/more.js';
 
+  let { title } = $props();
   const w = more.phones;
 
   const APP = 'https://github.com/agenity-org/agenity/releases/latest';
@@ -83,6 +86,9 @@
   }
 </script>
 
+{#snippet actions()}{#if !code && !loading && hub}<Button sun onclick={connect} busy={making}>{making ? w.connecting : w.connect}</Button>{/if}{/snippet}
+
+<Page {title} narrow {actions} data-testid="me-devices"><Set>
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 {#if trouble && !error}<p class="bad" role="alert">{w.trouble(trouble)}</p>{/if}
 {#if welcome}<p class="good" role="status"><Icon name="check" size={18} /> {w.isConnected(welcome)}</p>{/if}
@@ -105,9 +111,7 @@
       </div>
     </div>
   </div>
-{:else if !loading && hub}
-  <p><Button full onclick={connect} busy={making}>{making ? w.connecting : w.connect}</Button></p>
-{:else if !loading && !error}
+{:else if !loading && !hub && !error}
   <p class="aaa">{w.noHub[0]} <code>--hub-url</code> {w.noHub[1]} <code>--direct-address</code> {w.noHub[2]}</p>
 {/if}
 
@@ -125,6 +129,7 @@
   </Rows>
 {/if}
 <p class="lede after">{w.why}</p>
+</Set></Page>
 
 <style>
   .code { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s5); align-items: center; max-width: 44rem; margin-bottom: var(--s5); padding: var(--s4); background: var(--tint); }

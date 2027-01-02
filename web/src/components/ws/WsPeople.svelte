@@ -20,12 +20,14 @@
   let link = $state.raw(null); // { id, link, onlyHere, until, mine } while it is on the screen; nobody can read it again later
   let name = $state('');
   let known = ''; // the name that the daemon said last: what the person writes over it stays
-  let saved = $state(false);
+  let saved = $state(false), box = $state();
 
   const all = $derived(people());
   const company = $derived(all.how === 'company');
   const me = $derived(all.me);
   const browsers = $derived(all.browsers ?? []);
+  const other = $derived(name.trim() !== '' && name.trim() !== (me?.name ?? ''));
+  const mayLink = $derived(!link && !!me && !company && !me.there);
 
   async function load() {
     const had = link?.id; // an answer that was on its way before a link was made knows nothing of it
@@ -49,7 +51,7 @@
     link = { id: a.id, until: a.until, mine: true, ...linkFor(a.code, 'mine') };
   });
   const takeBack = () => set(async () => { await ask(`/people/links/${encodeURIComponent(link.id)}`, 'DELETE'); link = null; });
-  const rename = () => set(async () => { await ask('/people/me', 'PATCH', { name }); saved = true; });
+  const rename = () => set(async () => { await ask('/people/me', 'PATCH', { name }); saved = true; box?.focus(); }); // the button goes away
   const joins = () => set(() => goesThere('join'));
   const signOutThere = (b) => set(() => ask(`/people/browsers/${encodeURIComponent(b.id)}`, 'DELETE'));
 
@@ -63,24 +65,28 @@
   const inLine = (...parts) => parts.filter(Boolean).join(' · ');
 </script>
 
+{#snippet theLink()}<div class="link"><LinkBox {link} {busy} onback={takeBack} onclose={() => (link = null)} /></div>{/snippet}
+
 {#if error}<p class="bad" role="alert">{error}</p>{/if}
 
 {#if me && !company && !me.there}
-  <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
-    <Field label={p.yourName}><input type="text" maxlength="80" autocomplete="name" bind:value={name} oninput={() => (saved = false)} /></Field>
-    <Button type="submit" disabled={busy || !name.trim() || name.trim() === (me.name ?? '')}>{p.save}</Button>
+  <form class="setting" onsubmit={(e) => { e.preventDefault(); if (other) rename(); }}>
+    <Field beside label={p.yourName}><input type="text" maxlength="80" autocomplete="name" bind:this={box} bind:value={name} oninput={() => (saved = false)} /></Field>
+    {#if other}<Button type="submit" disabled={busy}>{p.save}</Button>{/if}
     {#if saved}<span class="soft" role="status">{p.saved}</span>{/if}
   </form>
 {/if}
 
 {#if me && all.service}
-  <h3>{s.mine}</h3>
-  {#if me.there}<p class="soft">{s.isMine(all.service)}</p>
-  {:else}<p class="soft">{s.joinsWhy(all.service)}</p><div class="acts"><Button disabled={busy} onclick={joins}>{s.with(all.service)}</Button></div>{/if}
+  <div class="setting">
+    <div><h3>{s.mine}</h3><p class="soft">{me.there ? s.isMine(all.service) : s.joinsWhy(all.service)}</p></div>
+    {#if !me.there}<Button disabled={busy} onclick={joins}>{s.with(all.service)}</Button>{/if}
+  </div>
 {/if}
 
 {#if browsers.length}
-  <h3>{p.signedIn}</h3>
+  <div class="head"><h3>{p.signedIn}</h3>{#if mayLink}<Button disabled={busy} onclick={makeLink}>{p.anotherDevice}</Button>{/if}</div>
+  {#if link}{@render theLink()}{/if}
   <Rows label={p.signedIn}>
     {#each browsers as b (b.id)}
       {#snippet out()}<Button disabled={busy} label={p.signOutIn(b.what)} onclick={() => signOutThere(b)}>{p.signOutThere}</Button>{/snippet}
@@ -89,13 +95,16 @@
   </Rows>
 {/if}
 
-{#if link}<div class="link"><LinkBox {link} {busy} onback={takeBack} onclose={() => (link = null)} /></div>
-{:else if me && !company && !me.there}<div class="acts"><Button disabled={busy} onclick={makeLink}>{p.anotherDevice}</Button></div>{/if}
+{#if !browsers.length}
+  {#if link}{@render theLink()}{:else if mayLink}<div class="acts"><Button disabled={busy} onclick={makeLink}>{p.anotherDevice}</Button></div>{/if}
+{/if}
 
 <style>
-  h3 { margin: var(--s5) 0 var(--s1); font-size: 1.0625rem; }
-  form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3); max-width: 40rem; margin-bottom: var(--s5); }
-  form > :global(.field) { flex: 1 1 14rem; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s4); margin: var(--s4) 0 var(--s1); }
+  .head h3 { margin: 0; font-size: 1.0625rem; }
+  .setting h3 { margin: 0; font-size: var(--text); }
+  form.setting { border-top: 0; }
+  form > :global(.field) { flex: 1 1 auto; }
   .soft { color: var(--soft); font-size: var(--small); }
   .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); }
   .acts { margin: var(--s2) 0; }

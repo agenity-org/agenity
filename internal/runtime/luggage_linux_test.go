@@ -220,6 +220,50 @@ func TestWhatGoesAlongAndWhatDoesNot(t *testing.T) {
 	}
 }
 
+// An agent that does not run cannot make room in its folder. What is small goes along, its notes before all, and the large things stay
+// where they are, each by its name: a folder of which nothing goes along is one name.
+func TestWhoDoesNotRunLeavesWhatIsTooLarge(t *testing.T) {
+	m := newMovers(t)
+	own := m.clones("ada")
+	info := &SessionInfo{Name: "ada", Cwd: own, folder: folder{at: own, real: own}}
+	large := func(kb int) string { return strings.Repeat("x", kb<<10) }
+	for name, text := range map[string]string{
+		".agenity/state.md": "what is open\n", ".agenity/a name\nof two lines": "x", ".agenity/files/a picture.png": large(100), "new.go": "package new\n", "-a film.bin": large(2100),
+		".agenity/tmp/browser/one.bin": large(2300), ".agenity/tmp/browser/two.bin": large(2300), ".agenity/tmp/notes.md": "small\n", ".agenity/tmp/node_modules/x/y.js": large(300),
+		".agenity/build/main.bin": large(2200), ".agenity/build/main.txt": "small\n",
+	} {
+		write(t, filepath.Join(own, name), text)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(own, ".agenity", "elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+	const most = 2 << 10 // KB
+	if _, err := m.r.packs(info, packOrder{alone: true, most: most}); !errors.As(err, new(staysError)) {
+		t.Errorf("an agent that runs makes room itself, and here it says %v", err)
+	}
+	p, err := m.r.packs(info, packOrder{alone: true, stood: true, most: most})
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := []string{"the one of two lines", ".agenity/tmp/browser/", ".agenity/build/main.bin", "-a film.bin"}
+	if got := len(p.left); got != len(left) || !strings.Contains(p.left[0], "of two lines") || !slices.Equal(p.left[1:], left[1:]) || !slices.Equal(p.made, []string{".agenity/tmp/node_modules/"}) || !p.unfinished || p.head == "" {
+		t.Errorf("packed is %+v", p)
+	}
+	next := m.clones("next")
+	if err := m.r.laysHere(next, t.TempDir(), p.kept); err != nil {
+		t.Fatal(err)
+	}
+	for name, goes := range map[string]bool{".agenity/state.md": true, ".agenity/files/a picture.png": true, "new.go": true, ".agenity/tmp/notes.md": true, ".agenity/build/main.txt": true, ".agenity/elsewhere": true,
+		".agenity/tmp/browser": false, ".agenity/build/main.bin": false, ".agenity/tmp/node_modules": false, "-a film.bin": false} {
+		if isThere(filepath.Join(next, name)) != goes {
+			t.Errorf("%s is there: %v", name, !goes)
+		}
+		if !isThere(filepath.Join(own, name)) {
+			t.Errorf("%s is gone from the old folder", name)
+		}
+	}
+}
+
 // In the middle of a rebase the commits that are still to come stand nowhere but in the folder of git, and
 // what lies in the files is half of something. Such an agent stays until that is done.
 func TestAFolderInTheMiddleOfSomethingStays(t *testing.T) {

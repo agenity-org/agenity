@@ -544,7 +544,7 @@ func (r *Runtime) pause(agents []*desired, account string, until time.Time, all 
 	}
 	r.mu.Unlock()
 	if who := r.NameOfPerson(by.Person); who != "" { // the project is read by all, so it says whose is needed
-		why = fmt.Sprintf("%s ordered this work and has no other one with room for it. %s can connect one more under their picture, My subscriptions, or somebody else who orders work here takes it over. ", who, who)
+		why = fmt.Sprintf("%s ordered this work and has no other one with room for it. %s can connect one more under their picture, My accounts, or somebody else who orders work here takes it over. ", who, who)
 		whose = "The agents"
 	}
 	if stays != nil {

@@ -54,7 +54,7 @@ const MOVED: [string, object][] = [
   ['#/state', is('home')], ['#/talk', is('agents')], ['#/talk/my%20agent', is('agents', 'chat', 'my agent')], ['#/mine', is('library', 'memory')], ['#/mine/prices', is('library', 'memory', 'prices')],
   ['#/library', is('library')], ['#/library/why%20rial', is('map', 'why rial')], ['#/library/why%20rial/adr%2F0034', is('map', 'why rial', 'adr/0034')], ['#/library//adr%2F0034', is('map', '', 'adr/0034')],
   ['#/inbox/q7', is('inbox', 'open', 'q7')], ['#/settings', is('more')], ['#/settings/nothing', is('more')], ['#/settings/constructor', is('more')],
-  ['#/settings/appearance', is('me', 'appearance')], ['#/settings/voice', is('me', 'voice')], ['#/settings/accounts', is('me', 'subscriptions')], ['#/settings/phones', is('me', 'devices')],
+  ['#/settings/appearance', is('me', 'appearance')], ['#/settings/voice', is('me', 'voice')], ['#/settings/accounts', is('me', 'accounts')], ['#/me/subscriptions', is('me', 'accounts')], ['#/settings/phones', is('me', 'devices')],
   ['#/settings/people', is('users')], ['#/people', is('users')], ['#/settings/roles', is('rules', 'roles')], ['#/people/roles', is('rules', 'roles')], ['#/settings/clusters', is('connectors', 'job', 'checks')], ['#/settings/checks', is('connectors', 'job', 'checks')], ['#/settings/costs', is('home', 'cost')],
   ['#/settings/runtime', is('rules', 'limits')], ['#/places/agents', is('rules', 'limits')], ['#/settings/skills', is('rules', 'skills')], ['#/places/skills', is('rules', 'skills')], ['#/settings/rules', is('rules', 'texts', 'project')], ['#/places/rules', is('rules', 'texts', 'project')], ['#/settings/about', is('me', 'about')],
   // Places was a page beside Connectors before docs/adr/0095

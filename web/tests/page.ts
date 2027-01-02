@@ -69,7 +69,7 @@ export async function ofProject(page: Page, name = '') {
   await (await opensFilter(page, 'Project')).getByRole('link', { name: name ? new RegExp(`^${name}(, \\d+ things? waits? for you)?$`) : 'All my work' }).click();
 }
 
-/** The person's own pages, behind their picture: 'Appearance', 'My subscriptions'. */
+/** The person's own pages, behind their picture: 'Appearance', 'My accounts'. */
 export async function own(page: Page, name?: string) {
   if (!wide(page) && !(await page.getByTestId('me').isVisible())) await go(page, 'Home'); // a conversation and a terminal fill a phone
   if (!(await ownPages(page).isVisible())) await page.getByTestId('me').click();
@@ -79,9 +79,9 @@ export async function own(page: Page, name?: string) {
 export async function organization(page: Page, name: string, itsTab?: string) { await go(page, name); if (itsTab) await tab(page, itsTab).click(); }
 
 // Where each thing that Agenity can be told to do stands.
-const OWN = ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity'];
+const OWN = ['Profile', 'My accounts', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity'];
 const TOLD: Record<string, [string, string?]> = {
-  Users: ['Users'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Places: ['Connectors'], Checks: ['Connectors'], Clusters: ['Connectors'], Skills: ['Rules', 'Skills'],
+  Users: ['Users'], Roles: ['Rules', 'Roles'], 'Git accounts': ['Connectors'], Models: ['Connectors'], Places: ['Connectors'], Checks: ['Connectors'], Clusters: ['Connectors'], Skills: ['Rules', 'Skills'],
 };
 /** Goes to where this is told: 'Appearance' of the person's own pages, 'Skills' of the organization, 'Costs and limits' at Home. */
 export async function tells(page: Page, name: string, connector = 'github') {
@@ -90,8 +90,26 @@ export async function tells(page: Page, name: string, connector = 'github') {
   await organization(page, ...TOLD[name]);
   if (name === 'Git accounts') await opensConnector(page, connector);
   // Where a part of the work runs is a job of Connectors, and the clusters stand with the checks.
-  const job = { Places: 'place', Checks: 'checks', Clusters: 'checks' }[name];
+  const job = { Models: 'models', Places: 'place', Checks: 'checks', Clusters: 'checks' }[name];
   if (job) await opensJob(page, job);
+}
+/** The row of an account on the page My accounts. */
+export const account = (page: Page, name: string) => page.getByTestId('accounts').getByRole('listitem').filter({ has: page.locator('b').getByText(name, { exact: true }) });
+/** What is open beside a page, by its name. */
+export const aside = (page: Page, name: string | RegExp) => page.getByRole('complementary', { name }).or(page.getByRole('dialog', { name }));
+/** Opens an account beside the page My accounts. */
+export async function opensAccount(page: Page, name: string) {
+  await account(page, name).getByRole('link', { name: `Change ${name}` }).click();
+  await aside(page, name).waitFor();
+  return aside(page, name);
+}
+/** Another account on the page My accounts: of this kind, 'AI', at this service. */
+export async function addsAccount(page: Page, kind: string, service: string) {
+  await page.getByRole('link', { name: 'Add an account' }).click();
+  await aside(page, 'Add an account').getByRole('link', { name: new RegExp(`^${kind}\\b`) }).click();
+  await aside(page, 'Which service?').getByRole('link', { name: new RegExp(`^${service}\\b`) }).click();
+  await aside(page, service).waitFor();
+  return aside(page, service);
 }
 /** The line of a job on the page Connectors. */
 export const job = (page: Page, id: string) => page.getByTestId('jobs').locator(`[data-job="${id}"]`);

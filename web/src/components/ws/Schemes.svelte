@@ -27,24 +27,25 @@
 </div>
 
 <style>
-  .schemes { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: var(--s3); max-width: 40rem; }
-  label { position: relative; display: grid; gap: var(--s2); padding: var(--s2); border: var(--size-stroke) solid var(--line); cursor: pointer; }
+  .schemes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s2); }
+  @container set (max-width: 600px) { .schemes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  label { position: relative; display: grid; gap: var(--s1); padding: 6px; border: var(--size-stroke) solid var(--line); cursor: pointer; }
   label.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
   @media (hover: hover) { label:hover:not(.on) { border-color: var(--edge); } }
   label:has(:focus-visible) { outline: var(--size-ring) solid var(--ink); outline-offset: 3px; }
   input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-  b { font-size: var(--small); }
-  .small { display: grid; grid-template-columns: 30% 1fr; height: 84px; overflow: hidden; border: 1px solid var(--line); background: var(--ground); }
+  b { font-size: var(--small); text-align: center; }
+  .small { display: grid; grid-template-columns: 30% 1fr; height: 58px; overflow: hidden; border: 1px solid var(--line); background: var(--ground); }
   i { display: block; }
-  .names { display: grid; align-content: start; gap: 6px; padding: 8px 6px; border-inline-end: 1px solid var(--line); }
+  .names { display: grid; align-content: start; gap: 5px; padding: 5px; border-inline-end: 1px solid var(--line); }
   .names > i { height: 5px; width: 75%; background: var(--edge); }
-  .names > .here { height: 11px; width: 100%; background: var(--sun); }
-  .page { display: grid; align-content: start; gap: 7px; }
-  .head { padding: 8px; background: var(--head); }
-  .head > i { height: 6px; width: 70%; background: var(--on-head); }
-  .row { display: flex; align-items: center; gap: 6px; padding-inline: 8px; }
-  .work, .asks { width: 8px; height: 8px; border-radius: 50%; background: var(--sea); }
+  .names > .here { height: 8px; width: 100%; background: var(--sun); }
+  .page { display: grid; align-content: start; gap: 5px; }
+  .head { padding: 5px; background: var(--head); }
+  .head > i { height: 5px; width: 70%; background: var(--on-head); }
+  .row { display: flex; align-items: center; gap: 5px; padding-inline: 5px; }
+  .work, .asks { width: 7px; height: 7px; border-radius: 50%; background: var(--sea); }
   .asks { background: var(--red); }
   .text { flex: 1; height: 4px; background: var(--soft); }
-  .full { width: 40%; height: 11px; margin-inline-start: 8px; background: var(--ink); }
+  .full { width: 40%; height: 8px; margin-inline-start: 5px; background: var(--ink); }
 </style>

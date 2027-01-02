@@ -22,10 +22,11 @@
 # "pack" and "save" are for an agent that goes on in another place (luggage.go), and change nothing here
 # either. "pack" gives out what no server has: the files that are in no commit, and what else is nowhere
 # but here. In come, each in a line, "ends" when this place is gone after that, or "look" to hear only which
-# files are in no commit, "alone" when nobody else
+# files are in no commit, or "stood" when the agent does not run and its folder stays: then the large ones stay there. "alone" when nobody else
 # works in this folder, how many KB may go, and the folder of the notes of Claude Code. $3 is the home
 # when it is the agent's alone. "folder" is the same for an agent of a container that works in no repository
-# which Agenity knows: all that lies there goes along. "try" gives out what lies here now, for a box that runs a
+# which Agenity knows: all that lies there goes along. "files" is "pack" without git: for a folder in which git is in the middle of something
+# that only the agent could finish, and it does not run. "try" gives out what lies here now, for a box that runs a
 # command on it (try.go): how many KB may go comes in, and then the commits that Agenity has. "put" lays down a file that
 # the person gives to the agent: its name comes in as the first line, and then the bytes. "save" sends the last commit of the agent, and nothing else, to a branch
 # at the Git server. In come the address, the user, the password, whether nobody else works in this folder,
@@ -82,7 +83,7 @@ stays() {
 	give stays 2000
 	exit 0
 }
-size() { xargs -0 sh -c '[ $# = 0 ] || du -sk "$@"' sh 2>/dev/null; }
+size() { xargs -0 sh -c '[ $# = 0 ] || du -sk -- "$@"' sh 2>/dev/null; }
 # too_much <KB> <what the agent can do> <a sentence about the biggest one>
 too_much() {
 	stays "what no server has comes to $(($1 / 1024)) MB there, and Agenity takes along $((most / 1024)) MB at most.${3:-} The agent has to $2 what nobody needs"
@@ -99,6 +100,67 @@ again='again() {
 	[ -f "$1/CACHEDIR.TAG" ]
 }
 '
+# An agent that does not run cannot make room. So what is small goes along, and what is large stays where it is. A large folder is opened for
+# that. One of so many files that nobody wants to read their names stays whole, but for the first one: there are the notes of Agenity.
+makes_room() {
+	eval "$again"
+	: >"$own/whole"
+	: >"$own/kept"
+	: >"$own/stayed"
+	for of in loose extra; do
+		xargs -0 sh -c 'for f do printf "%s\0" "${f%/}"; done' sh <"$own/$of" >"$own/open" 2>"$own/error" || fail
+		: >"$own/$of"
+		for deep in 1 2 3 4 5 6; do
+			[ -s "$own/open" ] || break
+			# A name of two lines cannot be read below.
+			xargs -0 sh -c 'own=$1 && shift && for f do case $f in *"
+"*) printf "%s\0" "$f" >>"$own/left" ;; *) printf "%s\0" "$f" ;; esac; done' sh "$own" <"$own/open" | size >"$own/sizes"
+			: >"$own/open"
+			while IFS= read -r line; do
+				f=${line#*	} kb=${line%%	*}
+				if [ "$kb" -le $((most / 16)) ] || [ "$deep" = 6 ] || [ -L "$f" ] || [ ! -d "$f" ]; then
+					printf '%s\t%s\t%s\n' "$kb" "$of" "$f" >>"$own/whole"
+				elif again "$f"; then
+					printf '%s/\0' "$f" >>"$own/made"
+				elif [ ! -r "$f" ] || [ ! -x "$f" ]; then
+					printf '%s/\0' "$f" >>"$own/left"
+				else
+					set -- "$f"/* "$f"/.[!.]* "$f"/..?*
+					if [ "$deep" != 1 ] && [ $# -gt 300 ]; then
+						printf '%s\t%s\t%s\n' "$kb" "$of" "$f" >>"$own/whole"
+						continue
+					fi
+					for one do
+						[ ! -e "$one" ] && [ ! -L "$one" ] || printf '%s\0' "$one" >>"$own/open"
+					done
+				fi
+			done <"$own/sizes"
+		done
+	done
+	sum=0
+	sort -n "$own/whole" >"$own/sizes"
+	while IFS= read -r line; do
+		kb=${line%%	*} line=${line#*	}
+		of=${line%%	*} f=${line#*	}
+		sum=$((sum + kb))
+		if [ "$sum" -le "$most" ]; then
+			printf '%s\0' "$f" >>"$own/$of"
+			printf '%s\n' "$f" >>"$own/kept"
+		else
+			[ ! -d "$f" ] || [ -L "$f" ] || f=$f/
+			printf '%s\t%s\n' "$kb" "$f" >>"$own/stayed"
+		fi
+	done <"$own/sizes"
+	# The largest first, and a folder of which nothing goes along by its own name.
+	awk 'FILENAME == ARGV[1] { at = $0; while (sub(/\/[^\/]*$/, "", at)) has[at] = 1; next }
+		{
+			kb = $0; sub(/\t.*/, "", kb); name = $0; sub(/^[^\t]*\t/, "", name)
+			at = name; sub(/\/$/, "", at)
+			while (sub(/\/[^\/]*$/, "", at) && !(at in has) && at ~ /(^|\/)\.agenity(\/|$)/) name = at "/"
+			all[name] += kb
+		}
+		END { for (name in all) printf "%d\t%s\n", all[name], name }' "$own/kept" "$own/stayed" | sort -k 1,1rn -k 2 | cut -f 2- | tr '\n' '\000' >>"$own/left"
+}
 # What lies beside the work in the home of an agent that is alone there. What begins with a dot is of its
 # programs, but for the .env files.
 beside() {
@@ -235,8 +297,8 @@ top=${top:-/}
 cd "$top" 2>"$own/error" || fail
 
 # In this folder no git of Agenity's runs (from_before_git.go). What lies there goes along as files, without what git keeps.
-if [ -n "${AGENITY_NO_GIT:-}" ]; then
-	[ "$1" = pack ] || exit 1
+if [ -n "${AGENITY_NO_GIT:-}" ] || [ "$1" = files ]; then
+	[ "$1" = pack ] || [ "$1" = files ] || exit 1
 	IFS= read -r ends && IFS= read -r alone && IFS= read -r most && IFS= read -r notes || exit 1
 	mkdir "$own/pack"
 	for name in left made extra its keys; do : >"$own/$name"; done
@@ -501,7 +563,11 @@ if [ "$1" = pack ]; then
 		[ -z "$home" ] || (cd "$home" && size <"$own/home")
 	} >"$own/sizes"
 	kb=$(awk '{ s += $1 } END { printf "%d", s }' "$own/sizes")
-	[ "$kb" -le "$most" ] || too_much "$kb" "commit and push it, or delete" "$(biggest)"
+	if [ "$kb" -gt "$most" ]; then
+		[ "$ends" = stood ] || too_much "$kb" "commit and push it, or delete" "$(biggest)"
+		makes_room
+		cat "$own/tracked" "$own/loose" >"$own/files"
+	fi
 
 	# Without a commit there is nothing to lay a difference on. Then the files go as they are.
 	commit() { ours -c user.name=Agenity -c user.email=agenity@localhost commit-tree "$@" 2>"$own/error" </dev/null; }

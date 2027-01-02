@@ -48,6 +48,7 @@ test.beforeEach(async ({ page }) => {
   const can = ['project.see', 'history.read', 'project.comment', 'work.order', 'project.change', 'people.change'], mine = { name: 'Ada', may: 'owns', you: true };
   api.rights = { bakery: { may: 'owns', can, people: [mine] }, zither: { may: 'owns', can, people: [mine, { name: 'Harper', may: 'orders' }] } };
   api.inProject.bakery = { may: 'owns', can, how: 'choose', asked: [], others: [], looks: [], changes: [], people: [{ ...ada, may: 'owns', since: '2026-12-01T00:00:00Z', by: '', you: true }] };
+  api.phones = [{ id: 'a', name: 'The phone of Ada', added: new Date().toISOString(), seen: new Date().toISOString(), here: true }];
   api.skillFit = { checks: true, skills: [{ id: 'tdd', name: 'Tests first', asks: 'A test for each thing.', full: 'Write the test.', measurable: true }], models: [{ program: 'claude-code', model: 'claude-opus-5-6', fits: { tdd: { level: 'light', by: 'person' } } }] };
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem('chepherd-token', 'x'));

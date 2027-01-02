@@ -1029,7 +1029,12 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 			return c, err
 		}
 		user, password := login.pair()
-		p, err := r.packs(info, packOrder{alone: alone, most: mostLuggage, notes: r.notesOf(from)})
+		order := packOrder{alone: alone, stood: c.to.Stood && was.Where == "", most: mostLuggage, notes: r.notesOf(from)}
+		p, err := r.packs(info, order)
+		if order.stood && errors.As(err, new(staysError)) { // only the agent could change that, and it would wait here for ever
+			order.files = true
+			p, err = r.packs(info, order)
+		}
 		if c.kept = p.kept; err != nil {
 			return c, err
 		}
@@ -1460,7 +1465,12 @@ func (d *desired) movedLine() string {
 		line += " Its conversation did not come along. It has got its orders and its last words again, and knows nothing else of before."
 	}
 	if left := d.took.Moved.Left; len(left) > 0 {
-		line += fmt.Sprintf(" These files did not go along: %s. They are where they were, in %s.", strings.Join(left, ", "), d.took.Moved.Folder)
+		const most = 12 // names. The agent has all of them
+		more := ""
+		if n := len(left) - most; n > 1 {
+			left, more = left[:most], fmt.Sprintf(" and %d more", n)
+		}
+		line += fmt.Sprintf(" These files did not go along: %s%s. They are where they were, in %s.", strings.Join(left, ", "), more, d.took.Moved.Folder)
 	}
 	return line
 }
@@ -1542,6 +1552,9 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 	d.placeBack(b)
 	d.took.Says = fmt.Sprintf("%s could not move: %s. It goes on where it was.", name, why)
 	if mv.ByItself {
+		if r.apart() { // it has just been tried, and that counts
+			d.behind = cmp.Or(d.behind, outSoon)
+		}
 		d.took.Says = r.countsLocked(d, cmp.Or(was.spec.Where, here), errors.New(why), now)
 	}
 	d.took.Begin, d.took.Text = false, ""

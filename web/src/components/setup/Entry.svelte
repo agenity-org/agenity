@@ -3,6 +3,7 @@
 
   Props:
     name, about    what a person reads
+    called         of what it is asked before it goes, where `name` is not its name
     says           its state: a few words stand in the row, a sentence below it; with wrong it needs the person
     lines          more about it, each in a line of its own
     installation   the installation brings it: nobody removes it here
@@ -15,7 +16,7 @@
   import Row from '../../parts/Row.svelte';
   import w from '../../words/setup.js';
 
-  let { name, about = '', says = '', lines = [], wrong = false, installation = false, remove = null, children } = $props();
+  let { name, called = name, about = '', says = '', lines = [], wrong = false, installation = false, remove = null, children } = $props();
 
   const sentence = $derived(says.length > 20);
   let sure = $state(false);
@@ -46,14 +47,14 @@
 <Row title={name} more={[about, installation && w.fromInstallation].filter(Boolean).join(', ')}>
   {#snippet tail()}
     {#if says && !sentence}<span class="says" class:bad={wrong}>{says}</span>{/if}
-    {#if remove && !installation && !sure}<Button bind:element={first} quiet aria-label={w.entry.removeOf(name)} onclick={() => turn(true)}>{w.entry.remove}</Button>{/if}
+    {#if remove && !installation && !sure}<Button bind:element={first} quiet aria-label={w.entry.removeOf(called)} onclick={() => turn(true)}>{w.entry.remove}</Button>{/if}
   {/snippet}
   {#if sentence}<p class="line" class:bad={wrong}>{says}</p>{/if}
   {#each lines as line (line)}<p class="line">{line}</p>{/each}
   <div class="do">
     {@render children?.()}
     {#if sure}
-      <Button bind:element={yes} quiet disabled={busy} onclick={go}>{w.entry.yes(name)}</Button>
+      <Button bind:element={yes} quiet disabled={busy} onclick={go}>{w.entry.yes(called)}</Button>
       <Button quiet disabled={busy} onclick={() => turn(false)}>{w.entry.keep}</Button>
     {/if}
   </div>

@@ -342,7 +342,7 @@ test('a model has one name wherever it stands, and its ID is never seen', async 
   });
   const names: Record<string, string> = { '#/home/cost': 'Opus 5.6', '#/team': 'Opus 5.6', '#/agent/ada/about': 'Opus 5.6', '#/agent/ben/about': 'Opus 5.6', '#/chat/ada': 'Opus 5.6', '#/chat/cem': 'Opus 5.6', '#/settings/costs': 'Claude Code, Opus 5.6', '#/settings/skills': 'Opus 5.6 on Claude Code', '#/new': 'Claude Code with Opus 5.6' };
   const seesNone = async (at: string) => expect((await says()).match(/\b(?:claude-(?:opus|sonnet|haiku|fable)|gpt|glm|kimi|gemini|deepseek)-[\w.\-]*\d[\w.\-]*/gi) ?? [], at).toEqual([]);
-  for (const at of ['#/', '#/home/quality', '#/inbox', '#/board', '#/library', '#/room', '#/projects', '#/me/subscriptions', '#/connectors', '#/rules/roles', ...Object.keys(names)]) {
+  for (const at of ['#/', '#/home/quality', '#/inbox', '#/board', '#/library', '#/room', '#/projects', '#/me/accounts', '#/connectors', '#/rules/roles', ...Object.keys(names)]) {
     await page.evaluate((to) => { location.hash = to; }, at);
     if (/cost/.test(at)) await unfolds(page); // the models stand below the numbers
     if (names[at]) await expect.poll(says, `${at} says which model it is`).toContain(names[at]);
@@ -673,7 +673,7 @@ for (const theme of ['light', 'dark']) test(`every place and every section can b
   test.slow();
   api.itself = { state: 'works' };
   await open(page, { theme });
-  const PLACES = ['#/', '#/home/quality', '#/home/cost', '#/inbox', '#/inbox/asked', '#/inbox/done', '#/board', '#/team', '#/library', '#/library/memory', '#/users', '#/users/groups', '#/users/roles', '#/rules/roles', '#/connectors', '#/connectors/job/checks', '#/rules/skills', '#/rules/limits', '#/rules/texts', '#/me/about', '#/rules', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/me/devices', '#/more', '#/projects', '#/chat', '#/chat/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
+  const PLACES = ['#/', '#/home/quality', '#/home/cost', '#/inbox', '#/inbox/asked', '#/inbox/done', '#/board', '#/team', '#/library', '#/library/memory', '#/users', '#/users/groups', '#/users/roles', '#/rules/roles', '#/connectors', '#/connectors/job/checks', '#/rules/skills', '#/rules/limits', '#/rules/texts', '#/me/about', '#/rules', '#/records', '#/records/storage', '#/me', '#/me/accounts', '#/me/tell', '#/me/appearance', '#/me/voice', '#/me/devices', '#/more', '#/projects', '#/chat', '#/chat/ann', '#/room', '#/agent/ann', '#/agent/ann/files', '#/agent/ann/about', '#/agent/Agenity', '#/agent/nobody', '#/watch/agents', '#/watch/terminal', '#/watch/changes'];
   for (const to of PLACES) {
     await page.evaluate((h) => { location.hash = h; }, to);
     await page.mouse.move(700, 5);
@@ -694,7 +694,7 @@ for (const [theme, phone] of [['light', true], ['dark', true], ['light', false],
   api.people = { how: 'link', me: ada, address: '', found: false, token: true, links: [{ id: 'l1', until: '2030-01-01T10:00:00Z' }], browsers: [{ id: 'b1', me: true, what: 'Firefox on Linux', since: now, seen: now }, { id: 'b2', what: 'Chrome on Windows', since: now, seen: now, by: 'Ada' }],
     people: [ada, { id: 'p2', name: 'Grace', shown: 'Grace with quite a long name that she wants the others to see', seen: now }, { id: 'p3', name: 'Eve', shown: 'Eve', out: true }] };
   await open(page, { theme, phone });
-  const PARTS = ['me', 'me/subscriptions', 'me/tell', 'me/appearance', 'me/voice', 'me/devices', 'users', 'users/users/p2', 'users/groups', 'users/roles', 'rules/roles', 'connectors', 'places', 'rules/skills', 'rules/skills/code-review', 'rules/limits', 'rules/texts', 'places/about', 'home/cost', 'rules', 'records', 'records/storage'];
+  const PARTS = ['me', 'me/accounts', 'me/accounts/a', 'me/accounts/add', 'me/accounts/add.models', 'me/tell', 'me/appearance', 'me/voice', 'me/devices', 'users', 'users/users/p2', 'users/groups', 'users/roles', 'rules/roles', 'connectors', 'places', 'rules/skills', 'rules/skills/code-review', 'rules/limits', 'rules/texts', 'places/about', 'home/cost', 'rules', 'records', 'records/storage'];
   for (const name of PARTS) {
     await page.evaluate((to) => { location.hash = `#/${to}`; }, name);
     await page.mouse.move(1, 1);

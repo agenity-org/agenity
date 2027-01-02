@@ -38,7 +38,7 @@ export default function More() {
         <Row title={me.tabs.tell} lead={sign('bell')} onPress={() => router.push('/settings/tell')} />
         <Row title={me.tabs.appearance} lead={sign('look')} onPress={() => router.push('/settings/look')} />
         <Row title={w.more.phone} more={w.settings.states[state]} lead={sign('phone')} onPress={() => router.push('/settings')} />
-        {address ? there('person', me.tabs.profile, 'me', `${me.tabs.subscriptions}, ${me.tabs.devices}`) : null}
+        {address ? there('person', me.tabs.profile, 'me', `${me.tabs.accounts}, ${me.tabs.devices}`) : null}
       </Rows></Group>
       <Group title={frame.organization} foot={address ? w.more.inBrowser : w.more.onComputer}><Rows label={frame.organization}>{ORGANIZATION.map(([icon, name, place]) => there(icon, name, place))}</Rows></Group>
     </Place>

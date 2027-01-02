@@ -390,7 +390,7 @@ export async function standIn() {
     if (path === '/api/v1/repositories') {
       if (method !== 'POST') return json({ projects: s.earlier });
       const on = s.providers.find((p) => p.id === body.account), full = `${on.login}/${body.name}`;
-      if (on.app) return json({ error: `A new project at ${on.display_name} is made there: ${on.repo_url}/new?name=${body.name}. Then Agenity is let in there, under your picture, My subscriptions, and the project is chosen in the list.` }, 422);
+      if (on.app) return json({ error: `A new project at ${on.display_name} is made there: ${on.repo_url}/new?name=${body.name}. Then Agenity is let in there, under your picture, My accounts, and the project is chosen in the list.` }, 422);
       if (s.repos[on.id]?.includes(full)) return json({ error: `${on.display_name} has a project ${body.name} already. Choose it in the list, or take another name.` }, 409);
       (s.repos[on.id] ??= []).push(full);
       return json({ account: on.id, repo: { name: body.name, full_name: full, clone_url: `${on.repo_url}/${full}.git`, visibility: body.private ? 'private' : 'public' } }, 201);

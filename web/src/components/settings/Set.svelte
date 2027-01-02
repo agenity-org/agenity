@@ -1,4 +1,7 @@
-<!-- Set: how a page looks on which something is set: a line for each thing, what it is called, and what one has to know about it. -->
+<!--
+  Set: how a page looks on which something is set: a line for each thing, `.setting`. At its left stands what it is called, in <b>, with what one has to
+  know about it in <small>, and at its right, in the same row, what sets it.
+-->
 <script>
   let { children } = $props();
 </script>
@@ -6,17 +9,18 @@
 <div class="set">{@render children()}</div>
 
 <style>
-  .set { container: set / inline-size; min-width: 0; }
+  .set { --row-pad: 0; --row-in: var(--s1); container: set / inline-size; min-width: 0; }
+  .set :global(.setting) { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 52px; border-top: 1px solid var(--line); }
+  .set > :global(.setting:first-child) { border-top: 0; }
+  .set :global(.setting > :first-child:not(.field)) { flex: 0 1 auto; min-width: 0; }
+  .set :global(.setting b) { font-weight: var(--w-strong); }
+  .set :global(.setting small) { display: block; color: var(--soft); font-size: var(--small); }
   .set :global(h2) { margin: 0 0 var(--s1); font-size: var(--title); }
   .set :global(h3) { margin-bottom: var(--s2); font-size: 1.0625rem; }
   .set :global(.lede) { max-width: 40rem; margin-bottom: var(--s4); color: var(--soft); }
   .set :global(.lede.after) { margin: var(--s5) 0 0; }
   .set :global(.part) { max-width: 44rem; margin-bottom: var(--s6); }
   .set > :global(.field) { max-width: 40rem; margin-bottom: var(--s5); }
-  .set :global(.field-label) { display: flex; gap: var(--s2); align-items: baseline; margin-bottom: var(--s2); font-weight: var(--w-strong); }
-  .set :global(.fs-val) { font-weight: var(--w-text); color: var(--soft); }
-  .set :global(.font-row) { display: flex; align-items: center; gap: var(--s3); }
-  .set :global(.font-row input) { flex: 1; min-width: 0; accent-color: var(--ink); }
   .set :global(.field input[type='number']) { width: 7rem; }
   .set :global(.says) { margin-top: var(--s1); color: var(--soft); font-size: var(--small); }
   .set :global(.bad) { margin-bottom: var(--s4); color: var(--red); font-weight: var(--w-strong); }

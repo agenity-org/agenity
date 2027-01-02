@@ -18,6 +18,7 @@
   import Rows from '../../parts/Rows.svelte';
   import Tile from '../../parts/Tile.svelte';
   import Tiles from '../../parts/Tiles.svelte';
+  import { isOwn } from '../../lib/accounts.js';
   import { accountsFor, isConnected, isOff, needsNone, oneAt } from '../../lib/connectors.js';
   import { EMBEDDED } from '../../lib/git.js';
   import { to } from '../../lib/here.svelte.js';
@@ -31,6 +32,7 @@
   import SetupVoice from '../setup/SetupVoice.svelte';
   import WsChecks from '../ws/WsChecks.svelte';
   import WsClusters from '../ws/WsClusters.svelte';
+  import Brought from './Brought.svelte';
   import Full from './Full.svelte';
   import Sign from './Sign.svelte';
 
@@ -45,8 +47,9 @@
     if (id === 'code') return server ? [{ title: server.name, more: t.noAccount, href: to('connectors', EMBEDDED), state: server.trouble ? t.state.wrong : '' }] : [];
     if (id === 'documents') return [{ title: t.included.documents, more: t.filesWhy, href: to('library', 'sources') }];
     if (id === 'tools') return programs.length ? [{ title: t.included.tools, more: programs.join(', ') }] : [];
-    if (id === 'models') return included.map((i) => ({ title: i.name, more: i.about, href: to('me', 'subscriptions') }));
-    return id === 'sign-in' ? included.map((i) => ({ title: i.name, more: i.about })) : [];
+    if (id === 'models') return included.filter((i) => !isOwn({ provider: i.id })).map((i) => ({ title: i.name, more: i.about || w.setup.fromInstallation }));
+    if (id === 'sign-in') return included.map((i) => ({ title: i.name, more: i.about }));
+    return [];
   });
   const under = (c) => { const signs = c.gives.find((g) => g.kind === id && g.signs); if (signs) return signs.in_use ? w.signin.inUse : t.state.not; const n = accountsFor(c, id).length; return n ? t.accounts(n) : c.ready ? t.fromStart : needsNone(c) ? t.noAccount : t.state.not; };
   const ofConnectors = $derived(all.connectors.flatMap((c) => c.accounts.map((a) => a.id)));
@@ -76,7 +79,7 @@
 {#if wrong}<p class="bad" role="alert">{wrong}</p>{/if}
 
 <Set>
-  {#if id === 'models'}<div class="leads"><Button quiet href={to('me', 'subscriptions')}>{j.subscriptions}</Button><Button quiet href={to('rules', 'roles')}>{j.roles}</Button></div>
+  {#if id === 'models'}<div class="leads"><Button quiet href={to('me', 'accounts')}>{j.accounts}</Button><Button quiet href={to('rules', 'roles')}>{j.roles}</Button></div><Brought />
   {:else if id === 'code'}
     {#if jobs.project && jobs.server}<p>{j.keeps(projectName(jobs.project), jobs.server)}</p>{/if}
     {#if servers.length > 1}

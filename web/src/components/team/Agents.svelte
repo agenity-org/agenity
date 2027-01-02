@@ -124,7 +124,7 @@
           {#each mine as a (a.id)}{@const q = fuller(a)}<Bar label={a.label} part={(q?.used ?? 0) / 100} says={q ? f.used(Math.round(q.used)) : f.notKnown} more={saysOf(a, q)} needs={!!(a.ended || a.barred)} />{/each}
         {:else if accounts}<p>{theirs.length ? w.people.noneOfYours : f.noSubscription}</p>{/if}
         {#if theirs.length}<Rows label={w.people.ofOthers}>{#each theirs as a (a.id)}<Row title={a.label} more={w.people.connectedBy(owners[a.id])} />{/each}</Rows>{/if}
-        <Button href={to('me', 'subscriptions')}>{f.accounts}</Button>
+        <Button href={to('me', 'accounts')}>{f.accounts}</Button>
       </section>
       {#if fullBoxes()}
         <section aria-labelledby="team-boxes" data-testid="team-boxes">

@@ -7,6 +7,8 @@
     came      how a sign-in was from which the browser comes back, a word of w.documents.ended, '' for none
     keeps     an account can be kept
     onread    the page reads the connectors again
+    only      on the page My accounts: the ID of the one account that is shown, or '' for a new one
+    onleft    ({ text, link, open }) the one that was shown is away, and where the service says what is allowed yet
 -->
 <script>
   import { tick, untrack } from 'svelte';
@@ -26,11 +28,11 @@
   import { clock, connection, out, rests } from '../../lib/sources.js';
   import { lang, say, w } from '../../words/index.js';
   import AskFirst from '../ws/AskFirst.svelte';
-  let { c, came = '', keeps = true, onread = () => {} } = $props();
+  let { c, came = '', keeps = true, onread = () => {}, only = null, onleft = () => {} } = $props();
   const t = w.documents, k = w.connectors, id = $props.id();
 
   let is = $state.raw(null), trouble = $state(''), now = $state(Date.now());
-  const one = $derived(is?.signs.find((s) => s.kind === c.id)), all = $derived((is?.connections ?? []).filter((o) => o.kind === c.id)), at = $derived(one?.name ?? c.name);
+  const one = $derived(is?.signs.find((s) => s.kind === c.id)), all = $derived((is?.connections ?? []).filter((o) => o.kind === c.id && (only === null || o.id === only))), at = $derived(one?.name ?? c.name);
   const r = $derived(one?.registration), gives = $derived(one?.gives.filter((g) => g.on) ?? []), sites = $derived(!!one?.gives.some((g) => g.sites));
   async function load() {
     try { is = await ask('/sources'); trouble = ''; now = Date.now(); } catch (e) { trouble = e.message; }
@@ -41,7 +43,7 @@
   let code = $state.raw(null), changes = $state(false), gift = $state('');
   let said = $state.raw(null), first = $state(false), busy = $state(''), wrong = $state.raw(null), adder = $state(null); // wrong: { at, why, field }
   // Whoever opens one that is not connected came to connect it.
-  const can = $derived(!!one && keeps && !is.rests && gives.length > 0), shows = $derived(can ? form ?? (all.length ? null : {}) : null);
+  const can = $derived(!!one && keeps && !is.rests && gives.length > 0), shows = $derived(can ? form ?? (all.length || only ? null : {}) : null);
   const step = $derived(!shows ? '' : changes || (one.registers && !r.client) ? (r.may ? 'register' : 'nobody') : code ? 'code' : 'sign');
   const chosen = $derived(gives.find((g) => g.id === gift) ?? gives.find((g) => shows?.again && !!g.sites === !!shows.again.sites) ?? gives[0]);
 
@@ -88,8 +90,10 @@
   async function left(o) {
     const { documents: n, key } = await ask(`/sources/${encodeURIComponent(o.id)}`, 'DELETE');
     forgetKept(); // what was read is gone, also out of the memory of this page
+    const now = { text: (key ? t.gone : t.goneKept)(n, say(n), at), good: key, link: one?.page.permissions };
+    if (only) { await onleft({ text: now.text, link: now.link, open: t.permissions(at) }); return; }
     await Promise.all([load(), onread()]);
-    said = { text: (key ? t.gone : t.goneKept)(n, say(n), at), good: key, link: one?.page.permissions };
+    said = now;
     await tick();
     adder?.focus();
   }
@@ -102,10 +106,10 @@
 {#if !is && trouble}<Trouble title={w.sources.failed} why={trouble} onagain={load} />
 {:else if !is}<Waiting what={w.sources.what} rows={2} />
 {:else}
-  <div class="top">
+  {#if only === null}<div class="top">
     <h3 id="{id}-accounts">{k.accounts(all.length)}</h3>
     {#if can && !shows}<Button bind:element={adder} quiet sign="plus" onclick={() => begins()}>{k.another}</Button>{/if}
-  </div>
+  </div>{/if}
   {#if said}
     <div class="said" class:bad={!said.good} role={said.good ? 'status' : 'alert'} data-testid="source-said">
       <p>{said.text}{#if said.link}{' '}<a href={said.link} target="_blank" rel="noopener noreferrer">{t.permissions(at)}</a>{/if}</p>

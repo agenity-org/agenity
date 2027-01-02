@@ -109,7 +109,7 @@ test("the settings of a voice stand in one row each, and count at once", async (
   await withVoice(page);
   await page.goto(api.url + "/app/#chat");
   await settings(page);
-  await expect(rows(page).locator(".row > label > span, .row > .label > span:first-child")).toHaveText(["Microphone", "Speakers", "Spoken language", "Listening", "Hold to record", "Style", "Speed"]);
+  await expect(rows(page).locator(".row > label > span, .row > .label > span:first-child")).toHaveText(["Microphone", "Speakers", "Spoken language", "Listening", /^Hold to record/, "Style", "Speed"]);
   await row(page, "Microphone").selectOption(ONE);
   await expect.poll(() => bar(rows(page)), { timeout: 14000, intervals: ODD }).toBeGreaterThan(20);
 

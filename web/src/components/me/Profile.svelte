@@ -25,8 +25,9 @@
     <div>
       {#if name}<strong data-testid="me-name">{name}</strong>{:else}<p>{w.me.noName}</p>{/if}
       {#if me?.address && me.address !== name}<p>{me.address}</p>{/if}
-      {#if several() && people().me?.first}<p>{w.me.first}</p>{/if}
     </div>
+    {#if several() && people().me?.first}<p class="first">{w.me.first}</p>{/if}
+    {#if me?.signOut || live.takesToken}<span class="out"><Button danger sign="out" onclick={leave}>{w.frame.signOut}</Button></span>{/if}
   </div>
   {#if tellsApart()}<WsPeople />{/if}
   {#if mine.length}
@@ -40,15 +41,17 @@
       </Rows>
     </section>
   {/if}
-  {#if me?.signOut || live.takesToken}<div class="out"><Button danger sign="out" onclick={leave}>{w.frame.signOut}</Button></div>{/if}
 </Set>
 
 <style>
-  .who { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s5); }
-  .who > div { min-width: 0; overflow-wrap: anywhere; }
+  .who { display: grid; grid-template: 'face name out' auto 'face first out' auto / auto 1fr auto; align-items: center; column-gap: var(--s4); margin-bottom: var(--s3); }
+  .who > :global(:first-child) { grid-area: face; }
+  .who > div { grid-area: name; min-width: 0; overflow-wrap: anywhere; }
+  .first { grid-area: first; }
   strong { font-size: var(--title); }
   p, .may { color: var(--soft); }
-  section { margin-top: var(--s5); }
-  h3 { margin: 0 0 var(--s2); font-size: var(--text); }
-  .out { margin-top: var(--s6); }
+  section { margin-top: var(--s4); }
+  h3 { margin: 0; font-size: 1.0625rem; }
+  .out { grid-area: out; }
+  @container set (max-width: 600px) { .who { grid-template-areas: 'face name out' 'first first first'; row-gap: var(--s2); } }
 </style>

@@ -34,7 +34,7 @@ export const PLACES = {
   connectors: { bar: 'connectors', what: true, parts: 'any' }, // one of them, or 'job' with one, or 'add' with a kind, or 'own'
   rules: { bar: 'rules', tabs: ['who', 'roles', 'skills', 'limits', 'texts', 'keys'], parts: 'any' }, // by what the agents work, in all projects or in the chosen one; also one role, skill, text or step
   records: { bar: 'records', tabs: ['audit', 'storage'], parts: 'any' },
-  me: { bar: 'me', tabs: ['profile', 'subscriptions', 'tell', 'appearance', 'voice', 'devices', 'about'] }, // the person's own pages
+  me: { bar: 'me', tabs: ['profile', 'accounts', 'tell', 'appearance', 'voice', 'devices', 'about'], parts: 'any' }, // the person's own pages; also one account, or 'add' for another one
   more: { bar: 'more' }, // a phone: all that has no name in its bar
 };
 
@@ -74,7 +74,7 @@ export function linkIn(hash) {
 
 // Where the places stood until 0.38.1, and where the same stands now (docs/adr/0064). What one asked or opened there goes along.
 const SETTINGS = {
-  appearance: ['me', 'appearance'], voice: ['me', 'voice'], accounts: ['me', 'subscriptions'], phones: ['me', 'devices'],
+  appearance: ['me', 'appearance'], voice: ['me', 'voice'], accounts: ['me', 'accounts'], phones: ['me', 'devices'],
   people: ['users'], roles: ['rules', 'roles'], clusters: ['connectors', 'job', 'checks'], checks: ['connectors', 'job', 'checks'], costs: ['home', 'cost'],
   runtime: ['rules', 'limits'], skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], about: ['me', 'about'],
 };
@@ -93,6 +93,7 @@ const MOVED = {
   people: (tab) => (tab === 'roles' ? ['rules', 'roles'] : ['users']),
   places: (tab, part) => ({ skills: ['rules', 'skills'], rules: ['rules', 'texts', 'project'], agents: ['rules', 'limits'], about: ['me', 'about'] })[tab] // until 0.45 and 0.51
     ?? (Object.hasOwn(PARTS, part) ? ['connectors', 'job', PARTS[part]] : ['connectors']),
+  me: (tab) => tab === 'subscriptions' && ['me', 'accounts'], // while the page held the subscriptions alone
   settings: (section) => (Object.hasOwn(SETTINGS, section) ? SETTINGS[section] : ['more']),
 };
 // The names that views had until 0.38. A view that a person has made has the address of its own name.
