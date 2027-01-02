@@ -90,6 +90,18 @@ esac
 	return stand(dir)
 }
 
+// nobodyElse keeps the engines that Agenity brings, and that this computer may have, from starting anything.
+func nobodyElse(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range []string{"docker", "podman"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
 func (s stand) calls() string {
 	all, _ := os.ReadFile(filepath.Join(string(s), "calls"))
 	return string(all)

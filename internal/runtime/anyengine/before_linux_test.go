@@ -62,6 +62,7 @@ func TestAnEngineOfBeforeThatHangsHoldsUpNothing(t *testing.T) {
 func TestWhatWasLeftBeforeTheUpdateIsRemovedToo(t *testing.T) {
 	yard := program(t, "shipyard")
 	program(t, "harbour")
+	nobodyElse(t)
 	shut["shipyard"] = "the yard is shut"
 	t.Cleanup(func() { shut["shipyard"], shut["harbour"] = "", usuallyShut })
 	yard.leaves("old") // it began before there was a file with who started it

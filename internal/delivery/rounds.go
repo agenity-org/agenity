@@ -132,6 +132,15 @@ type Took struct {
 	Seconds float64 `json:"seconds"`
 }
 
+// LookedThrough says that its step "safe" is over. That step comes twice: first the files are made ready, and then the box opens, in
+// which they are looked at. Until that box is there, nobody has looked.
+func (r Round) LookedThrough() bool {
+	took := func(step string) bool {
+		return slices.ContainsFunc(r.Took, func(one Took) bool { return one.Step == step })
+	}
+	return took(stepSafe) && r.Step != stepSafe && (r.Step != stepTools || took(stepTools))
+}
+
 // Waiting is what a round waits for.
 type Waiting struct {
 	Before int    `json:"before"`        // so many go first
