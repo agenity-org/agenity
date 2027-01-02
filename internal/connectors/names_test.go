@@ -23,6 +23,9 @@ import (
 // noPlace are the providers that stand nowhere any more, each with how it is written within a word. checkAgent is none.
 var noPlace = map[string]string{"openova": "Open[oO]va", "iogrid": "I[oO][gG][rR]id", "kagent": "Kagent"}
 
+// alsoCalled are the providers whose services have names of their own.
+var alsoCalled = map[string]string{"microsoft": `onedrive|sharepoint`}
+
 // notRead are no sources: what comes from others, tests, the texts about the program, and the table of numbers, which is
 // written from the names of the folders.
 var notRead = regexp.MustCompile(`^(\.git|docs|connectors|web/(tests|dist|node_modules|test-results)|mobile/(app/(tests|node_modules)|core/target)|internal/safety/rules|internal/ocr/engine/target|relay/(\.git|bin)|build)/|^internal/limits/technical\.tsv$|(^|/)(node_modules|testdata|target|\.venv|Pods)/|_test\.go$|test/[^/]+\.go$|(^|/)(CHANGELOG|LICENSE[^/]*|README|UAT_MESH_GOLIVE)(\.md)?$|(\.lock|-lock\.json|/go\.sum|^go\.sum|/go\.mod|^go\.mod)$|^(zz|KEEP)`)
@@ -63,6 +66,10 @@ var allThatStay = []staying{
 		"addresses and packages that have nothing to do with models"),
 	stays(`(?i)\bgoogle\b`, `^(internal/browsers/browsers\.go|mobile/app/quiet\.ts|internal/register/shipped/voices\.yaml|web/src/lib/voice\.js|\.github/workflows/release\.yml)$`,
 		"the maker of Chrome and of Android, and whom that browser sends the sound to: a person has to read that"),
+	stays(`\bdownload\.prss\.microsoft\.com\b`, `^internal/browsers/browsers\.go$`,
+		"where the makers of Playwright keep the browsers that a check runs with"),
+	stays(`\bmicrosoft\b`, `^internal/credential/logins\.go$`,
+		"a word that stands in a text beside a password and is none"),
 	stays(`\bgoogle\b|\bkimi\|qwen\b`, `^internal/credential/(credential|logins)\.go$`,
 		"words that stand in a text beside a password and are none"),
 	stays(`"kimi": +Counts\b`, `^internal/quota/quota\.go$`,
@@ -84,6 +91,9 @@ func namesIn(root string, stay ...staying) (map[string]int, error) {
 		pattern := `(?i)\b` + d.Name() + `(\b|_)`
 		if within := noPlace[d.Name()]; within != "" {
 			pattern = `(?i:(^|[^a-z])` + d.Name() + `)|[a-z]` + within
+		}
+		if also := alsoCalled[d.Name()]; also != "" {
+			pattern += `|` + also
 		}
 		names[d.Name()] = regexp.MustCompile(pattern)
 	}

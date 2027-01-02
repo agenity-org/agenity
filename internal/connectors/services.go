@@ -299,7 +299,7 @@ const tryTime = 90 * time.Second // for one service, with the start of a contain
 // Try calls each service of a connector once. mine gives the accounts of whoever tries one that is on the shelf: nobody tries
 // with those of somebody else. For one that was only read it is nil, and counts what was typed.
 func (s *Shelf) Try(ctx context.Context, it Item, mine func(kind string, to To) string) []Found {
-	if it.mine = mine; mine == nil {
+	if it.mine, it.tried = mine, true; mine == nil {
 		it.mine = func(string, To) string { return "" }
 	}
 	all := make([]Found, len(it.Gives))
@@ -348,6 +348,8 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 	switch {
 	case g.Form == FormProgram:
 		return "", untried("Its program signs in itself, when you connect an account.")
+	case g.ByPerson():
+		return "", untried("Everybody signs in there for themselves.")
 	case g.Voice != nil && g.Voice.Runs != nil:
 		return "", untried("It runs on a computer that you rent, so nothing was ordered to try it.")
 	}
@@ -448,6 +450,16 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 			says += fmt.Sprintf(" It knows %s.", count(len(all), "person", "people"))
 		}
 		return says, nil
+	case Map:
+		tool, err := s.mapOf(it, g)
+		if err != nil {
+			return "", err
+		}
+		if away, is := tool.(mapService); is {
+			return "It draws a map.", away.Works(ctx)
+		}
+		_, err = tool.Version()
+		return "It is part of Agenity, and ready.", err
 	case Events:
 		return "It took a call that was signed.", events{at}.Hear(ctx, Event{ID: "try", Kind: "connector_tried", At: time.Now(), Says: "Agenity tries whether this address hears it."})
 	}

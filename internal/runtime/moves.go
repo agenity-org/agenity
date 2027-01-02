@@ -217,7 +217,7 @@ func (r *Runtime) cannotMove(name string) (cluster, why string) {
 	case signerFor(spec.AgentSlug) != nil && !r.keepsSignIn(cluster, spec.AgentSlug):
 		return cluster, "The cluster has no place for the sign-in of its account."
 	case r.StartsIn(cluster, &spec) != cluster:
-		return cluster, "Nobody has signed in to its account there yet. Places, \"Where agents run\", asks for it."
+		return cluster, "Nobody has signed in to its account there yet. Connectors, \"Agents run on\", asks for it."
 	}
 	there, err := r.specThere(spec, name, cluster)
 	login, has := r.loginFor(there)
@@ -453,7 +453,7 @@ func (r *Runtime) movesByItself(now time.Time) {
 }
 
 const movesLine = "Your agents get containers of their own now, one after the other, each when it has nothing to do, so none takes the memory of another. They keep their work and what they know. " +
-	"A program that one of them has started ends, and files outside of its repository stay in this installation. Places, \"Where agents run\", turns this off."
+	"A program that one of them has started ends, and files outside of its repository stay in this installation. Connectors, \"Agents run on\", turns this off."
 
 // saysThatTheyMove is one line in the chat of the project, for all its agents together and before the
 // first one goes.

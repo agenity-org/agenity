@@ -40,7 +40,7 @@ token (`wayout.Beside`).
 An agent of a connector that is switched off gets no work: the run of an automation that names it fails and says why, also with a key of its owner. An automation keeps only the address of the
 card. So when the connector was taken away altogether, that counts as an address which a person has typed, unless it is one of an adapter.
 
-OneDrive and SharePoint have no file of a connector, so their hosts stand in the program (`internal/sources/microsoft`): that of the sign-in, that of Graph, and the domains where Microsoft
+OneDrive and SharePoint get their files from hosts that no file of a connector can name, so these stand in the code of their connector (`connectors/microsoft`): beside that of the sign-in and that of Graph the domains where Microsoft
 keeps files. Graph answers the question for a file with an address (`302`), and Agenity fetches the file there without the token of the person. Such an answer may name any host. So the way
 out is asked only for one of these domains and what is below it: `sharepoint.com`, `microsoftpersonalcontent.com`, `files.1drv.com`, `onedrive.live.com`, `storage.live.com` and
 `livefilestore.com`, and for the clouds of states `sharepoint.us`, `sharepoint-mil.us` and `sharepoint.cn`. Any other host is called directly, as before: one that Microsoft takes tomorrow

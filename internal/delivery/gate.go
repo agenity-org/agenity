@@ -134,7 +134,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "This step does not name "+r.Host+" among its hosts.", http.StatusForbidden)
 			return
 		}
-		http.Error(w, "A box does not reach "+r.Host+". The person who runs this Agenity can allow it under Places.", http.StatusForbidden)
+		http.Error(w, "A box does not reach "+r.Host+". The person who runs this Agenity can allow it under Connectors.", http.StatusForbidden)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), reachTime)

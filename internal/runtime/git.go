@@ -8,7 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/codemap"
+	"github.com/agenity-org/agenity/internal/connectors"
 )
 
 // What the dashboard shows of the repository that an agent works in. An agent
@@ -122,10 +123,11 @@ func (r *Runtime) graphFolder(dir string) (real, top string, err error) {
 // OpenGraphFolder is GraphFolder, opened: every link that leads out of it is an error. With it
 // comes what the repository around it says about files that are none of its code. Whoever calls
 // closes Files.
-func (r *Runtime) OpenGraphFolder(dir string) (f graphify.Folder, err error) {
+func (r *Runtime) OpenGraphFolder(dir string) (f codemap.Folder, err error) {
 	if f.Path, f.Top, err = r.graphFolder(dir); err != nil {
 		return f, err
 	}
+	f.Leaves = connectors.Here.Leaves()
 	f.Modules = r.readSmall(filepath.Join(f.Top, ".gitmodules"))
 	if _, settings, err := r.gitFolders(filepath.Join(f.Top, ".git")); err == nil {
 		f.Exclude = r.readSmall(filepath.Join(settings, "info/exclude"))

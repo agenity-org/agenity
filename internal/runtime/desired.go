@@ -183,7 +183,7 @@ type savedSpec struct {
 	GitProvider   string          `json:"git_provider,omitempty"`
 	Args          []string        `json:"args,omitempty"`
 	ArgsLost      bool            `json:"args_lost,omitempty"`
-	NoGraphify    bool            `json:"no_graphify,omitempty"`
+	NoMap         bool            `json:"no_map,omitempty"`
 	For           string          `json:"for,omitempty"`   // see SpawnSpec.For, "" in a row of a version before
 	Words         string          `json:"words,omitempty"` // see SpawnSpec.words
 	Others        []string        `json:"others,omitempty"`
@@ -232,6 +232,7 @@ type savedSpec struct {
 	Work          *work           `json:"work,omitempty"` // nil in a row of a version that did not note it
 	About         *about          `json:"about,omitempty"`
 	Promise       promise         `json:"promise,omitzero"`
+	olderSwitches
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -286,7 +287,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Cwd: d.spec.Cwd, FolderAt: d.spec.folder.at, FolderReal: d.spec.folder.real,
 		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, Because: d.spec.because, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
-		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
+		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoMap: d.spec.NoMap,
 		Named: d.named, Moved: d.moved,
 		For: d.spec.For, Words: d.spec.words, Others: d.others, Knows: d.knows, Only: d.only, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
@@ -396,7 +397,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
 			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, because: s.Because, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
-			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
+			AgentArgs: s.Args, NoMap: s.NoMap || s.NoGraphify,
 			For: s.For, words: s.Words, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},

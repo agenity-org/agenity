@@ -226,6 +226,8 @@ var told = map[string]rule{
 	"gives.service.public": brings, "gives.service.looks": brings, "gives.service.ssh": brings,
 	"gives.service.workflow.at": brings, "gives.service.workflow.text": brings, "gives.service.workflow.reads": brings,
 
+	"gives.documents.sites": fact("It opens what people share with each other there too, as far as each of them may open it."),
+
 	"gives.signin.client_id":      registers,
 	"gives.signin.scopes":         says("The sign-in asks for these rights too: %s."),
 	"gives.signin.with":           says("It sends people to the sign-in with these words: %s."),
@@ -237,6 +239,13 @@ var told = map[string]rule{
 	"gives.signin.people.id":   says("It is the same user here when it says the same %s of them."),
 	"gives.signin.people.page": leads("To add users it sends you to %s."),
 	"gives.signin.people.hint": says("It tells you, when you let it send its users: %s"),
+
+	"gives.map.leaves": {always: true, says: func(t thing) string {
+		if t.g.Form == FormImage {
+			return "It reads the code of the projects inside Agenity, and sends nothing away."
+		}
+		return "It gets the code of each project for which it draws the map."
+	}},
 
 	"gives.events.of": {always: true, says: func(t thing) string {
 		return fmt.Sprintf("It hears what happens in the projects that use it: %s.", cmp.Or(t.String(), "everything"))

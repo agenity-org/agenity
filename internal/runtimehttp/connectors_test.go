@@ -211,9 +211,10 @@ func TestWhoMayChangeAConnector(t *testing.T) {
 	} {
 		answer(t, h.person, h.grace(), one[0], "/api/v1/connectors"+one[1], one[2], 403, nil)
 	}
-	var all asConnectors
+	var all, adas asConnectors
+	answer(t, h.person, h.ada(), "GET", "/api/v1/connectors", "", 200, &adas)
 	answer(t, h.person, h.grace(), "GET", "/api/v1/connectors", "", 200, &all)
-	if all.May_change || len(all.Connectors) < 10 {
+	if all.May_change || len(all.Connectors) == 0 || len(all.Connectors) != len(adas.Connectors) {
 		t.Errorf("she sees %d connectors and may change them: %v", len(all.Connectors), all.May_change)
 	}
 	ask := all.one(t, "deepseek").Asks[0]

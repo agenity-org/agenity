@@ -8,7 +8,6 @@ const FROM = {
   work: () => import('../components/agents/Work.svelte'),
   users: () => import('../components/users/Users.svelte'),
   connectors: () => import('../components/connectors/Connectors.svelte'),
-  places: () => import('../components/places/Places.svelte'),
   me: () => import('../components/me/Me.svelte'),
 };
 let got = $state.raw({});

@@ -35,6 +35,7 @@ func valley(t *testing.T) *httptest.Server {
 	says("POST /v1/audio/speech", "RIFF-a-word")
 	says("POST /v1/audio/transcriptions", `{"text":"yes"}`)
 	says("GET /programs", `{"programs":[{"id":"p1","phase":"running"}]}`)
+	says("POST /map/draw", `{"nodes":["one"]}`)
 	says("GET /api/v4/user", `{"username":"anna"}`)
 	says("GET /Users", `{"totalResults":2,"Resources":[{"id":"1","userName":"anna","emails":[{"value":"anna@example.com"}],"groups":[{"display":"makers"}]},{"id":"2","userName":"gone","active":false}]}`)
 	mux.HandleFunc("PROPFIND /files/", func(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +93,7 @@ gives:
   - {kind: tools, address: AT/mcp}
   - {kind: sign-in, address: AT, people: {form: scim, address: AT}}
   - {kind: events, address: AT/events}
+  - {kind: map, address: AT/map}
 asks: [{id: account, name: Valley account}]
 faults:
   - {status: 401, says: Valley does not know this key., link: "https://valley.example.com/keys"}
@@ -119,6 +121,7 @@ func TestATryOfEachKind(t *testing.T) {
 		Tools:     "It has 2 tools: search, draw.",
 		SignIn:    "People can sign in there. It knows 1 person.",
 		Events:    "It took a call that was signed.",
+		Map:       "It draws a map.",
 	}
 	for _, f := range s.Try(t.Context(), it, nil) {
 		if f.Came != Works || !strings.HasPrefix(f.Says, want[f.Kind]) {
@@ -130,7 +133,7 @@ func TestATryOfEachKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range s.Try(t.Context(), it, nil) {
-		if slices.Contains([]string{Models, Voice, Place, Code}, f.Kind) && (f.Came != Fails || f.Says != "Valley does not know this key." || f.Link != "https://valley.example.com/keys") {
+		if slices.Contains([]string{Models, Voice, Place, Code, Map}, f.Kind) && (f.Came != Fails || f.Says != "Valley does not know this key." || f.Link != "https://valley.example.com/keys") {
 			t.Errorf("%s with a wrong key, in the words of the provider: %+v", f.Kind, f)
 		}
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/sources/port"
 	"github.com/agenity-org/agenity/internal/wayout"
 )
 
@@ -48,6 +49,7 @@ const (
 	Tools     = "tools"
 	Documents = "documents"
 	Events    = "events"
+	Map       = "map" // of the code
 )
 
 // Kinds are all of them, in the order of the page, with the open forms of each that Agenity speaks. Those of code are the
@@ -65,6 +67,7 @@ var Kinds = []struct {
 	{Documents, []string{"webdav"}},
 	{SignIn, []string{FormOIDC}},
 	{Events, []string{FormSigned}},
+	{Map, []string{FormJSON, FormImage}},
 }
 
 // Forms are those of a kind, the usual one first.
@@ -92,6 +95,8 @@ const (
 	FormSigned  = "signed-call"    // a POST whose body is signed
 	FormSCIM    = "scim"           // the people of a sign-in: SCIM 2.0
 	FormList    = "list"           // likewise: a list at an address
+	FormJSON    = "json"           // calls with JSON over HTTP, as docs/PLUGINS.md says for the kind
+	FormImage   = "image"          // a tool that is part of the image of Agenity
 )
 
 // Connector is what the file says.
@@ -172,6 +177,7 @@ type Gift struct {
 	Tools     *ToolsGift
 	Documents *DocumentsGift
 	Events    *EventsGift
+	Map       *MapGift
 }
 
 // what says of which kind a service is, and who speaks its form.
@@ -233,7 +239,18 @@ type AgentsGift struct{}
 type ToolsGift struct{}
 
 // DocumentsGift is where documents lie.
-type DocumentsGift struct{}
+type DocumentsGift struct {
+	// Sites says that people share libraries with each other there, and that this opens those too. Only a service at which each person signs
+	// in has it, see ByPerson.
+	Sites bool `yaml:"sites"`
+}
+
+// ByPerson says that each person signs in there for what they may open, and that the code of the connector speaks for it: see
+// internal/sources/port. The form of such a service is the id of its connector.
+func (g Gift) ByPerson() bool {
+	_, is := port.Of(g.Form)
+	return is && g.Kind == Documents
+}
 
 // EventsGift is an address that hears what happens.
 type EventsGift struct {
@@ -378,6 +395,8 @@ func (g *Gift) UnmarshalYAML(node *yaml.Node) error {
 		g.head, g.Documents, err = read[DocumentsGift](node)
 	case Events:
 		g.head, g.Events, err = read[EventsGift](node)
+	case Map:
+		g.head, g.Map, err = read[MapGift](node)
 	default:
 		err = fmt.Errorf("gives: the kind is %q, want one of %s", g.Kind, strings.Join(kinds(), ", "))
 	}
@@ -445,7 +464,7 @@ func (c *Connector) check() error {
 		return fmt.Errorf("picture %q: a file beside %s that ends with .svg or .png", c.Picture, FileName)
 	case c.Adapter != "" && (!path.IsAbs("/"+c.Adapter) || path.Clean(c.Adapter) != c.Adapter || strings.HasPrefix(c.Adapter, "..") || strings.HasPrefix(c.Adapter, "/") || c.Adapter == "."):
 		return fmt.Errorf("adapter %q: a program in the folder", c.Adapter)
-	case c.Adapter == "" && len(c.Reaches) > 0 && !slices.ContainsFunc(c.Gives, func(g Gift) bool { return g.Kind == SignIn }):
+	case c.Adapter == "" && len(c.Reaches) > 0 && !slices.ContainsFunc(c.Gives, func(g Gift) bool { return g.Kind == SignIn || g.ByPerson() }):
 		return errors.New("reaches is for an adapter, or for a sign-in service that has doors at other hosts. Without them Agenity itself calls the addresses that stand in the file")
 	case c.Settings.Hub != "" && address(c.Settings.Hub) != nil:
 		return fmt.Errorf("settings: hub: %w", address(c.Settings.Hub))
@@ -602,6 +621,9 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	} else if g.Code != nil && g.Form != c.ID && !reflect.DeepEqual(g.Facts, forge.Facts{}) {
 		return fmt.Errorf("service: Agenity knows what is so at a %s. Only a service with an adapter says it itself", g.Form)
 	}
+	if _, its := port.Of(c.ID); its && g.Kind == Documents {
+		forms = append(slices.Clone(forms), c.ID)
+	}
 	if g.By == "" && c.Adapter != "" && g.Address == "" && slices.Contains(byAdapter, g.Kind) && (g.Voice == nil || g.Voice.Runs == nil) {
 		g.By = ByAdapter
 	}
@@ -614,8 +636,14 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 		return fmt.Errorf("an adapter cannot give %s: they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
 	case forms != nil && !slices.Contains(forms, g.Form):
 		return fmt.Errorf("the form is %q, want one of %s", g.Form, strings.Join(forms, ", "))
+	case g.Form == FormImage && !inImage[g.Kind](c.ID):
+		return fmt.Errorf("the form is %s, and no tool %s is part of Agenity. A tool of your own has the form %s", FormImage, c.ID, forms[0])
 	case !isID.MatchString(g.ID):
 		return fmt.Errorf("id %q: small letters, digits and hyphens", g.ID)
+	case g.ByPerson() && (g.Address != "" || g.By != "" || g.Account != ""):
+		return errors.New("its own code knows where it is, and each person signs in there: it has no address and no account")
+	case g.Documents != nil && g.Documents.Sites && !g.ByPerson():
+		return errors.New("sites: only a service at which each person signs in has them")
 	case g.Account != "" && !slices.ContainsFunc(c.Asks, func(a Ask) bool { return a.ID == g.Account }):
 		return fmt.Errorf("account %q is none of asks", g.Account)
 	}
@@ -649,6 +677,11 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 			if !wayout.IsHost(host) {
 				return fmt.Errorf("hosts: %q is no name of a host on the internet. Write it like api.example.com, in small letters, without a port, a path or a star", host)
 			}
+		}
+	}
+	if g.Map != nil {
+		if err := g.Map.check(); err != nil {
+			return err
 		}
 	}
 	if g.Events != nil {
@@ -696,7 +729,7 @@ func needsAddress(g *Gift) bool {
 	case g.Place != nil:
 		return g.Form == FormPlaces
 	}
-	return true
+	return g.Form != FormImage && !g.ByPerson()
 }
 
 func address(of string) error {

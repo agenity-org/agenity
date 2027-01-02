@@ -9,8 +9,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/sources"
-	"github.com/agenity-org/agenity/internal/sources/microsoft"
-	"github.com/agenity-org/agenity/internal/sources/microsoft/standin"
+	"github.com/agenity-org/agenity/internal/sources/sourcestest"
 	"github.com/agenity-org/agenity/internal/vault"
 )
 
@@ -34,13 +33,9 @@ func aShopOfAda(t *testing.T) (*twoPeople, *boardtest.Host) {
 // Grace is not in the shop. Whatever she writes behind the ?, she never hears where its repository is.
 func TestTheSourcesNameNoRepositoryOfSomebodyElse(t *testing.T) {
 	h, git := aShopOfAda(t)
-	at := standin.New(theProgram)
-	t.Cleanup(at.Close)
 	keys, err := vault.Open(filepath.Join(t.TempDir(), "vault.json"))
 	h.works("the vault", err)
-	service, err := microsoft.New(at.Login(), at.Graph(), "test")
-	h.works("the stand-in", err)
-	h.person.Sources = sources.New(sources.Options{Store: h.store.Sources(), Vault: keys, Memory: h.person.Memory, Kinds: map[string]sources.Kind{microsoft.Name: service}, Owners: SourceOwners(h.person.People), Rests: func() bool { return false }})
+	h.person.Sources = sources.New(sources.Options{Store: h.store.Sources(), Vault: keys, Memory: h.person.Memory, Kinds: map[string]sources.Kind{sourcestest.Name: sourcestest.New(theProgram)}, Owners: SourceOwners(h.person.People), Rests: func() bool { return false }})
 	repo := runtime.RepoAddress(git.Repo())
 	hears := func(when string) {
 		t.Helper()

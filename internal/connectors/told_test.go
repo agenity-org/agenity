@@ -245,8 +245,9 @@ var fieldsOfInstallation = map[string]bool{
 	"gives.code.key_file": true, "gives.code.client_id_file": true, "gives.code.client_secret_file": true,
 	"gives.voice.runs.listens.key_env": true, "gives.voice.runs.listens.keeps": true, "gives.voice.runs.listens.settings.at": true, "gives.voice.runs.listens.settings.text": true,
 	"gives.voice.runs.speaks.key_env": true, "gives.voice.runs.speaks.keeps": true, "gives.voice.runs.speaks.settings.at": true, "gives.voice.runs.speaks.settings.text": true,
-	"gives.code.server":   true, // the form has it
-	"gives.service.hosts": true, "gives.service.whole_host": true, "gives.service.scheme": true, "gives.service.headers": true, "gives.service.unchanged": true,
+	"gives.code.server":     true, // the form has it
+	"gives.documents.sites": true, // its own code knows them
+	"gives.service.hosts":   true, "gives.service.whole_host": true, "gives.service.scheme": true, "gives.service.headers": true, "gives.service.unchanged": true,
 	"gives.service.public": true, "gives.service.looks": true, "gives.service.ssh": true,
 	"gives.service.workflow.at": true, "gives.service.workflow.text": true, "gives.service.workflow.reads": true,
 }

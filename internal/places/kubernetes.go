@@ -63,7 +63,7 @@ func (k *Kubernetes) Facts(ctx context.Context) (is Facts, err error) {
 	}
 	err = k.askAt(ctx, http.MethodGet, "/v1/most", nil, &is)
 	if CodeOf(err) == NotThere && k.called != "" {
-		err = &Refusal{Code: NotPossible, Message: "What Agenity has installed in the cluster " + k.called + " is of an older version. A new command under Places brings it up to date."}
+		err = &Refusal{Code: NotPossible, Message: "What Agenity has installed in the cluster " + k.called + " is of an older version. A new command under Connectors brings it up to date."}
 	} else if CodeOf(err) == NotThere {
 		err = &Refusal{Code: NotPossible, Message: "The program that starts Pods here is from before Agenity had boxes. It needs the version of Agenity itself."}
 	}

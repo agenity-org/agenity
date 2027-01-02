@@ -13,7 +13,6 @@ export default {
   map: 'Library',
   users: 'Users',
   connectors: 'Connectors',
-  places: 'Places',
   rules: 'Rules',
   records: 'Records',
   me: 'Your own pages',

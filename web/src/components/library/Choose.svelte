@@ -1,6 +1,6 @@
 <!--
-  Choose: a folder of a OneDrive, a library of a SharePoint site or a folder in it, or what lies at a connected service, for a project
-  (docs/adr/0050, 0086). All of somebody's own OneDrive cannot be taken: what is theirs alone would come along.
+  Choose: a folder of what is somebody's own at a place of documents, a library of a site there or a folder in it, or what lies at a connected
+  service, for a project (docs/adr/0050, 0086). All that is somebody's own cannot be taken at once: what is theirs alone would come along.
 
     team       the project
     of         the connection

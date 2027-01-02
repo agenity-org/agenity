@@ -7,6 +7,7 @@
     may       who looks may change this Agenity
     keeps     an account can be kept
     came      how a sign-in at the service was from which the browser comes back, a word of w.there.came
+    documents    the same of a sign-in for the documents of one person, a word of w.documents.ended
     onread    the page reads the connectors again
     onsaid    (words) what was done
     ongone    (words) the whole connector is away
@@ -21,7 +22,7 @@
   import Entry from '../setup/Entry.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import AskFirst from '../ws/AskFirst.svelte';
-  import { couldSignThere, goesTo, isConnected, isOff, needsNone, oneAt, signsThere, talksWith } from '../../lib/connectors.js';
+  import { couldSignThere, eachSigns, goesTo, isConnected, isOff, needsNone, oneAt, signsThere, talksWith } from '../../lib/connectors.js';
   import { to } from '../../lib/here.svelte.js';
   import { ask as call, setupChanged } from '../../lib/setup.js';
   import { clockOf } from '../team/times.js';
@@ -30,23 +31,24 @@
   import Full from './Full.svelte';
   import Sign from './Sign.svelte';
   import SignIn from './SignIn.svelte';
+  import SignInDocuments from './SignInDocuments.svelte';
   import SignInThere from './SignInThere.svelte';
   import UsedIn from './UsedIn.svelte';
-  let { c, others = [], may = false, keeps = true, came = '', onread = () => {}, onsaid = () => {}, ongone = () => {} } = $props();
+  let { c, others = [], may = false, keeps = true, came = '', documents = '', onread = () => {}, onsaid = () => {}, ongone = () => {} } = $props();
   const t = w.connectors, f = t.facts;
   let form = $state.raw(null), busy = $state(''), no = $state(''), found = $state.raw(null), first = $state.raw(null), adder = $state(null);
   const id = $props.id();
   const kinds = $derived([...new Set(c.gives.map((g) => g.kind))]), forms = $derived(c.gives.filter((g) => g.kind === 'code').map((g) => g.form));
   // What people sign in with is typed where it is tried, and is no account here.
-  const signs = $derived(c.gives.find((g) => g.signs)), onlySigns = $derived(c.gives.every((g) => g.signs));
-  const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kinds[kind]?.[0] ?? kind;
+  const signs = $derived(c.gives.find((g) => g.signs)), onlySigns = $derived(c.gives.every((g) => g.signs)), each = $derived(eachSigns(c));
+  const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kindOf(kind);
   // What it wants is known after a try, or after somebody was there and has not said yes.
   const wanted = $derived(!c.accounts.length && (!!found?.some((one) => one.there) || (!!came && came !== 'yes')));
-  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests && !a.ended) || !asks.length ? 'connected' : c.accounts.some((a) => a.ended) ? 'ended' : c.accounts.length ? 'rests' : wanted ? 'not' : needsNone(c) ? 'connected' : c.ready ? 'ready' : 'not');
+  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests && !a.ended) || (!asks.length && !each) ? 'connected' : c.accounts.some((a) => a.ended) ? 'ended' : c.accounts.length ? 'rests' : wanted ? 'not' : needsNone(c) ? 'connected' : c.ready ? 'ready' : 'not');
   // A repository's service has its accounts in a form that knows more: an App, a sign-in there, which one is for new projects.
   // A sign-in there of which its file says nothing is one of them as soon as there is one.
   const open = $derived(asks.filter((a) => (!a.implied || signsThere(c, a) || form?.ask?.id === a.id) && !(forms.length && c.gives.every((g) => g.ask !== a.id || g.kind === 'code'))));
-  const accounts = $derived(c.accounts.filter((a) => a.kept !== 'git')), GIT = { id: 'code', git: true };
+  const accounts = $derived(c.accounts.filter((a) => !['git', 'documents'].includes(a.kept))), GIT = { id: 'code', git: true };
   // One sign-in there can be for everybody, and so can a key that all agents use. Who may not change this Agenity reads who can connect it, and has no way to it.
   const notMine = (a) => !may && ((!!a.for_all && signsThere(c, a)) || !!a.agents_use), closed = $derived(open.filter(notMine));
   // Each way to connect an account, and what such an account is for. A person reads it where there is more than one.
@@ -60,7 +62,7 @@
   const isFor = (a, ask) => (one || !ask ? '' : nameOf(ask) === a.name ? serves(ask) : wayOf(ask));
   const again = (a) => !!(a.ended || a.wants?.length);
   const inUse = (a) => w.there.inUse[c.gives.some((g) => g.kind === 'tools' && g.ask === a.ask) ? 'tools' : 'all'](a.mine);
-  const titleOf = (g) => { const is = perUse(g) ? t.perUse.toLowerCase() : g.name; return g.name === c.name || is === called(g.kind) ? called(g.kind) : `${called(g.kind)}: ${is}`; };
+  const titleOf = (g) => { const is = perUse(g) ? t.perUse : g.name; return is === t.perUse ? is : g.name === c.name || is === called(g.kind) ? called(g.kind) : `${called(g.kind)}: ${is}`; };
 
   // Whoever opens one that is not connected came to connect it. With more than one way they choose first.
   const shows = $derived(form ?? (there || !ways.length ? null : ways.length > 1 ? {} : { ask: ways[0] })), git = $derived(!!shows?.ask?.git);
@@ -109,7 +111,7 @@
     [f.from, own ? f.own(c.from, c.by, c.at && clockOf(c.at)) : c.origin === 'brought' ? f.brought : f.builtIn],
     [f.offers, kinds.map(called).join(', ')],
     [f.speaks, [...new Set(c.gives.map((g) => g.form).filter(Boolean))].join(', ')],
-    [f.asks, c.asks?.length ? [...new Set(c.asks.map((a) => (a.implied && !signsThere(c, a) ? w.there.asked : f.with[a.with])))].join(', ') : f.nothing],
+    [f.asks, each ? f.with['sign-in-there'] : c.asks?.length ? [...new Set(c.asks.map((a) => (a.implied && !signsThere(c, a) ? w.there.asked : f.with[a.with])))].join(', ') : f.nothing],
     [f.talks, [...talksWith(c), ...(talksWith(c).length < c.talks.length ? [f.nobody] : [])].join('\n') || f.nothing],
     [f.set, Object.entries(c.values ?? {}).map(([name, is]) => `${name} = ${is}`).join('\n')],
     [f.does, c.does?.join('\n')],
@@ -124,6 +126,7 @@
 {#if c.trouble}<p class="bad" role="alert">{c.trouble}</p>{/if}
 {#if came && came !== 'yes' && !found}<p class="bad" role="alert" data-testid="came-back">{w.there.came[came] ?? w.there.came.failed}</p>{/if}
 {#if signs}<SignIn {c} gift={signs} {onread} {onsaid} />{/if}
+{#if each}<SignInDocuments {c} came={documents} {keeps} {onread} />{/if}
 
 {#snippet rows()}
   {#each accounts as a (a.id)}
@@ -162,7 +165,7 @@
     {/each}
     {#if c.used}<UsedIn {c} {may} {onread} {onsaid} />{/if}
   </Rows>
-  {#if there && c.gives.some((g) => g.kind === 'documents' && g.on)}<p class="to"><Button quiet href={to('library', 'sources')}>{t.folders}</Button></p>{/if}
+  {#if there && c.gives.some((g) => g.kind === 'documents' && g.on && !g.each)}<p class="to"><Button quiet href={to('library', 'sources')}>{t.folders}</Button></p>{/if}
 {/if}
 
 {#if found}
@@ -174,7 +177,7 @@
 {/if}
 {#if no}<p class="bad" role="alert">{no}</p>{/if}
 <div class="does">
-  {#if !onlySigns}<Button sign="check" busy={busy === 'try'} onclick={tries}>{busy === 'try' ? t.tries : t.try}</Button>{/if}
+  {#if !c.gives.every((g) => g.signs || g.each)}<Button sign="check" busy={busy === 'try'} onclick={tries}>{busy === 'try' ? t.tries : t.try}</Button>{/if}
   {#if own && may}<Button danger busy={busy === 'away' || busy === 'yes'} onclick={goes}>{t.takeAway}</Button>{/if}
 </div>
 

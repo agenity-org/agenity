@@ -448,6 +448,29 @@
    ]
   },
   {
+   "about": "Draws a map of the code of a project, without a model and without the network.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "It reads the code of the projects inside Agenity, and sends nothing away."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "graphify",
+     "kind": "map",
+     "name": "Graphify",
+     "on": true
+    }
+   ],
+   "id": "graphify",
+   "name": "Graphify",
+   "origin": "built-in",
+   "page": "https://github.com/safishamsi/graphify",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "Open models that answer very fast and cost per use.",
    "accounts": [],
    "asks": [
@@ -712,6 +735,43 @@
    "sign": true,
    "talks": [
     "api.kimi.ai"
+   ]
+  },
+  {
+   "about": "The documents in your OneDrive, and those on the sites of SharePoint that you may open.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "It opens what people share with each other there too, as far as each of them may open it."
+   ],
+   "gives": [
+    {
+     "about": "Folders of your own OneDrive.",
+     "each": true,
+     "form": "microsoft",
+     "id": "onedrive",
+     "kind": "documents",
+     "name": "OneDrive",
+     "on": true
+    },
+    {
+     "about": "Folders of your own OneDrive, and libraries of sites.",
+     "each": true,
+     "form": "microsoft",
+     "id": "sharepoint",
+     "kind": "documents",
+     "name": "OneDrive and SharePoint",
+     "on": true
+    }
+   ],
+   "id": "microsoft",
+   "name": "Microsoft 365",
+   "origin": "built-in",
+   "page": "https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage",
+   "sign": true,
+   "talks": [
+    "graph.microsoft.com",
+    "login.microsoftonline.com"
    ]
   },
   {
@@ -1169,6 +1229,77 @@
    "name": "Kubernetes"
   }
  ],
+ "jobs": [
+  {
+   "id": "models"
+  },
+  {
+   "id": "code"
+  },
+  {
+   "id": "place"
+  },
+  {
+   "id": "checks"
+  },
+  {
+   "id": "tests"
+  },
+  {
+   "id": "release"
+  },
+  {
+   "id": "voice"
+  },
+  {
+   "id": "sign-in"
+  },
+  {
+   "id": "documents"
+  },
+  {
+   "id": "tools"
+  },
+  {
+   "id": "events"
+  },
+  {
+   "id": "agents"
+  },
+  {
+   "id": "map",
+   "now": {
+    "": "graphify"
+   }
+  },
+  {
+   "by": [
+    "PP-OCRv6"
+   ],
+   "fixed": true,
+   "id": "scans"
+  },
+  {
+   "fixed": true,
+   "id": "meaning"
+  },
+  {
+   "by": [
+    "osv-scanner",
+    "betterleaks",
+    "opengrep"
+   ],
+   "fixed": true,
+   "id": "safety"
+  },
+  {
+   "by": [
+    "Chromium"
+   ],
+   "fixed": true,
+   "id": "browser"
+  }
+ ],
  "kinds": [
   "models",
   "code",
@@ -1178,7 +1309,8 @@
   "tools",
   "documents",
   "sign-in",
-  "events"
+  "events",
+  "map"
  ],
  "may_account": true,
  "may_change": true,

@@ -1,0 +1,28 @@
+# A place of documents that does not know WebDAV. docs/PLUGINS.md says what its adapter is asked.
+#   agenity connector try <this folder>
+version: agenity.org/v1
+kind: connector
+id: example-documents
+name: Example Documents
+about: The folders and files of Example Documents.
+page: https://example.com
+picture: sign.svg
+release: 0.1.0
+
+gives:
+  - kind: documents
+    by: adapter
+    address: "{address}"
+
+# Each person gives an account of their own, and finds what that one opens.
+asks:
+  - id: example-documents
+    name: An account of Example Documents
+    get_key: https://example.com/keys
+    fields:
+      - {id: address, name: Address of the server, hint: "https://files.example.com"}
+      - {id: key, name: Key, secret: true}
+
+# The adapter reaches this host and no other. A service at one address has its name here, such as files.example.com.
+adapter: adapter.py
+reaches: ["{address}"]

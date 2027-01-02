@@ -22,6 +22,10 @@ gitlab web/src/words/visitors.js The page for visitors says which services are t
 gitea web/src/words/visitors.js The page for visitors says which services are tried.
 bitbucket web/src/words/visitors.js The page for visitors says which services are tried.
 
+# The tool that draws the map of the code is part of the image, and had a switch and a name in earlier versions.
+graphify Containerfile The image has its program, in one release.
+graphify .gitignore What the program leaves here when a person runs it.
+
 # Copilot is an agent program. Its product, its folder and its sign-in have the name of its maker.
 github internal/register/shipped/programs.yaml The agent program Copilot by the name of its product, and its own sign-in.
 github internal/runtime/repository_settings_kinds.go The files in which the program Copilot has its settings.

@@ -26,7 +26,7 @@ import { Trouble } from './Trouble';
 import { Waiting } from './Waiting';
 
 type Folder = { id: string; title: string; project?: string; files: number; unread: number; new?: boolean; state?: string; goes?: number; of?: number; url?: string };
-type Connection = { id: string; kind?: string; account: string; state?: string; until?: string; read?: string; reads?: boolean; places: Folder[]; beside?: Folder[] };
+type Connection = { id: string; kind?: string; at?: string; account: string; state?: string; until?: string; read?: string; reads?: boolean; places: Folder[]; beside?: Folder[] };
 type Elsewhere = { connections: Connection[]; rests?: boolean };
 type Stores = { stores: { for: string; name?: string; state?: string; waits?: number; since?: string; why?: string }[] };
 const useStyles = styles((c) => ({ in: { marginHorizontal: SIZE.side, marginTop: SPACE[2] }, needs: { color: c.red }, one: { gap: SPACE[1], marginTop: SPACE[3] }, soft: { marginTop: SPACE[1] } }));

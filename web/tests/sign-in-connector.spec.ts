@@ -93,7 +93,7 @@ test('the token of this Agenity lets in beside the service', async ({ page }) =>
 
 test('the first person tries a service in a second tab, reads what came, and then uses it', async ({ page, context }) => {
   await open(page);
-  await expect(page.getByTestId('kind-sign-in').getByText('people sign in with it'), 'nothing is connected yet').toHaveCount(0);
+  await expect(page.locator('[data-job="sign-in"]').getByText('OpenID Connect'), 'nothing is connected yet').toHaveCount(0);
   await expect(signs(page).getByLabel('The service sends people back to', { exact: true })).toHaveValue(is().about.back);
   await expect(signs(page).getByText('What it gives')).toHaveCount(0);
   await signs(page).getByRole('button', { name: 'Try it' }).click();
@@ -267,7 +267,7 @@ test('taking it away names who is out, and who cancels changes nothing', async (
   Object.assign(is().about, inUse(), { out: ['Ben', 'Cem'] });
   for (const c of api.of.connectors.all) for (const g of c.gives) if (g.signs) g.in_use = c.id === 'any-openid-connect';
   await open(page);
-  await expect(page.getByTestId('kind-sign-in').getByRole('link', { name: /^OpenID Connect/ })).toContainText('people sign in with it');
+  await expect(page.locator('[data-job="sign-in"]')).toContainText('OpenID Connect');
   await expect(side(page).getByRole('button', { name: 'Take the whole connector away' })).toHaveCount(0);
   const asks = page.getByRole('dialog', { name: 'Take Our company away?' });
   await signs(page).getByRole('button', { name: 'Take it away' }).click();

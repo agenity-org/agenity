@@ -230,7 +230,7 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 		return ErrSlowLook
 	}
 
-	run := []string{"/bin/sh", "-c", changesScript, "sh", what, r.ownPlace(info)}
+	run := []string{"/bin/sh", "-c", changesScriptHere(), "sh", what, r.ownPlace(info)}
 	if far != nil {
 		return r.inFarPlace(ctx, far, append(run, farHome), file, length, out)
 	}

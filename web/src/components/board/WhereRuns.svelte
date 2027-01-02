@@ -1,5 +1,5 @@
 <!--
-  WhereRuns: where a push goes: the Git server, the checks, the test place and the release, each with the place where it is now. Each leads to its line in Places.
+  WhereRuns: where a push goes: the Git server, the checks, the test place and the release, each with the place where it is now. Each leads to its job in Connectors.
 
     table    see Backlog
     checks   what the daemon says of them (delivery.Shown), null while nobody knows
@@ -21,7 +21,7 @@
 
 <ul role="list" aria-label={w.whereRuns} data-testid="where-runs">
   {#each parts as p (p.id)}
-    <li><a href={to('places', 'all', p.id)} data-part={p.id}><Icon name={p.sign} size={20} /><span><small>{t.parts[p.id]}</small><b>{p.is || '…'}</b></span></a></li>
+    <li><a href={to('connectors', 'job', p.id === 'git' ? 'code' : p.id)} data-part={p.id}><Icon name={p.sign} size={20} /><span><small>{t.parts[p.id]}</small><b>{p.is || '…'}</b></span></a></li>
   {/each}
 </ul>
 

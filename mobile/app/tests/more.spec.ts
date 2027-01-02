@@ -15,12 +15,12 @@ test('More lies behind the picture, and the places of the organization open in t
   await app('/inbox');
   await page.getByTestId('me').click();
   const places = page.getByRole('list', { name: 'Your organization' }).getByRole('link');
-  await expect(places).toHaveText(['Users', 'Connectors', 'Places', 'Rules', 'Records']);
+  await expect(places).toHaveText(['Users', 'Connectors', 'Rules', 'Records']);
   await expect(page.getByText('They open in the browser of this phone.')).toBeVisible();
-  for (let i = 0; i < 5; i++) await places.nth(i).click();
+  for (let i = 0; i < 4; i++) await places.nth(i).click();
   await page.getByRole('link', { name: /^Profile/ }).click();
   await page.getByRole('link', { name: 'Who waits for whom' }).click();
-  await expect.poll(went).toEqual(['users', 'connectors', 'places', 'rules', 'records', 'me', 'waits'].map((place) => `${PAGE}/app/#/${place}`));
+  await expect.poll(went).toEqual(['users', 'connectors', 'rules', 'records', 'me', 'waits'].map((place) => `${PAGE}/app/#/${place}`));
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(/\/inbox$/);
 });
@@ -28,7 +28,7 @@ test('More lies behind the picture, and the places of the organization open in t
 test('without an address one sentence says where the places are, and nothing looks as if it opened', async ({ app, page }) => {
   await app('/more');
   await expect(page.getByText('You find these in Agenity on your computer')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Your organization' }).getByRole('listitem')).toHaveCount(5);
+  await expect(page.getByRole('list', { name: 'Your organization' }).getByRole('listitem')).toHaveCount(4);
   await expect(page.getByRole('link')).toHaveCount(0);
   await expect(page.getByText('Profile', { exact: true })).toHaveCount(0);
 });
@@ -36,7 +36,7 @@ test('without an address one sentence says where the places are, and nothing loo
 test('an address that is none opens nothing', async ({ app, agenity, page }) => {
   agenity.state.address = 'javascript:alert(1)//';
   await app('/more');
-  await expect(page.getByRole('list', { name: 'Your organization' }).getByRole('listitem')).toHaveCount(5);
+  await expect(page.getByRole('list', { name: 'Your organization' }).getByRole('listitem')).toHaveCount(4);
   await expect(page.getByRole('link')).toHaveCount(0);
 });
 

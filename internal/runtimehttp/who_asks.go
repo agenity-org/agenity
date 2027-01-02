@@ -234,6 +234,7 @@ var whoMay = map[string]access{
 	"POST /api/v1/connectors/{id}/try":                           aPerson,
 	"POST /api/v1/connectors/{id}/account":                       aPerson,
 	"PUT /api/v1/connectors/{id}":                                aPerson,
+	"PUT /api/v1/connectors/jobs/{job}":                          aPerson,
 	"DELETE /api/v1/connectors/{id}":                             aPerson,
 	"POST /api/v1/connectors/{id}/ask-again":                     aPerson,
 	"POST /api/v1/connectors/{id}/tell-again":                    aPerson,

@@ -273,7 +273,7 @@ func (r *Runtime) startItself() {
 		return
 	}
 	_, _, err = r.Spawn(SpawnSpec{
-		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, DisableGraphify: true,
+		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, NoMap: true,
 		StatSheet: AgentStatSheet{ModelTier: model}, with: with, For: on,
 	})
 	if errors.Is(err, ErrBusy) {

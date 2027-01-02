@@ -150,7 +150,7 @@ func (r *Runtime) sitDown(named string, s Seat, one *seated, usd float64) (*Sitt
 		}
 		var info *SessionInfo
 		if info, _, err = r.Spawn(SpawnSpec{
-			Name: name, Team: name, AgentSlug: s.Program, Role: RoleWorker, Cwd: folder, itself: true, seat: one, DisableGraphify: true,
+			Name: name, Team: name, AgentSlug: s.Program, Role: RoleWorker, Cwd: folder, itself: true, seat: one, NoMap: true,
 			ClaudeTokenID: s.Account, StatSheet: AgentStatSheet{ModelTier: s.Model, TokenBudgetUSD: usd},
 		}); errors.Is(err, ErrBusy) {
 			continue

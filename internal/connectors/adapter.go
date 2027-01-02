@@ -75,6 +75,9 @@ func (m *Misbehaved) Apart() (ours, theirs string) { return m.says, m.line }
 // errOff is for whoever calls a service that is switched off or taken away, also while the call goes on.
 var errOff = &Misbehaved{says: "This connector is switched off, or it is not there any more."}
 
+// Is says of errOff that it is ErrNotOn: an open way ends as one that does not open.
+func (m *Misbehaved) Is(other error) bool { return m == errOff && other == ErrNotOn }
+
 // ForPerson is for whoever calls an adapter without knowing it, see internal/places.
 func (m *Misbehaved) ForPerson() string { return m.Error() }
 
@@ -218,8 +221,12 @@ func (w *way) calls(req *http.Request, path string) (*http.Response, error) {
 	}
 	a, err := w.answer(req, done, hides(env[accountVariable], true))
 	var no *Misbehaved
-	if errors.As(err, &no) && w.it.trial == nil && w.it.mine == nil { // whoever tries it reads it there
-		w.s.troubled(w.it.ID, no.Error())
+	if errors.As(err, &no) && w.it.trial == nil && !w.it.tried { // whoever tries it reads it there
+		says := no.Error()
+		if w.it.mine != nil { // everybody reads this, and the words of the adapter can name what only this person may see
+			says = no.says
+		}
+		w.s.troubled(w.it.ID, says)
 	}
 	return a, err
 }
@@ -365,12 +372,12 @@ type underWay struct {
 }
 
 // begins notes a call, so that it ends when its service is switched off, and says who starts the adapter. Nothing begins for
-// one that is off already. Whoever only tries a connector that is not on the shelf is not meant.
+// one that is off already. Whoever only tries a connector is not meant.
 func (s *Shelf) begins(ctx context.Context, it Item, g Gift) (context.Context, Runner, func(), error) {
 	ctx, ends := context.WithCancelCause(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if it.trial != nil || it.mine != nil {
+	if it.trial != nil || it.tried {
 		return ctx, s.box, func() { ends(nil) }, nil
 	}
 	call := &underWay{it.ID, it.sum, g, ends}

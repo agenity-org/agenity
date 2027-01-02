@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
@@ -693,7 +694,9 @@ func TestOurFilesStayOutOfTheCommits(t *testing.T) {
 	s, home, _ := bareServer(t)
 	sandbox := startAgent(t, s, map[string]any{"name": "worker", "agent": "sovereign-shell", "cwd": wizardCwd + "demo", "provider_id": "embedded",
 		"agent_args": []string{"-c", "sleep 30"}})
-	writeFile(t, filepath.Join(sandbox, "graphify-out", "graph.json"), "{}")
+	for _, left := range connectors.Here.Leaves() {
+		writeFile(t, filepath.Join(sandbox, left, "graph.json"), "{}")
+	}
 	if _, err := os.Lstat(filepath.Join(sandbox, ".mcp.json")); err != nil {
 		t.Fatal(err)
 	}

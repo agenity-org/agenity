@@ -23,7 +23,7 @@ var gitsOfAgenity = map[string]struct {
 	"internal/runtime/git_clone.go":         {1, "it speaks to a server for a new clone or a copy of Agenity's own, without the settings of the home"},
 	"internal/runtime/mirror.go":            {1, "a copy of Agenity's own, without hooks"},
 	"internal/memory/repository.go":         {1, "the same copy"},
-	"internal/graphify/files.go":            {1, "a git folder of its own, made for this one look"},
+	"internal/codemap/files.go":             {1, "a git folder of its own, made for this one look"},
 	"internal/delivery/round.go":            {1, "a copy of Agenity's own, without hooks and without the settings of the home"},
 	"internal/delivery/container_linux.go":  {1, "it runs in the container of a round"},
 	"internal/delivery/by_hand.go":          {2, "the program in the place of an agent, where that agent runs"},

@@ -13,6 +13,7 @@ import chat from './chat.js';
 import checks from './checks.js';
 import clusters from './clusters.js';
 import connectors from './connectors.js';
+import documents from './documents.js';
 import filter from './filter.js';
 import frame from './frame.js';
 import home from './home.js';
@@ -49,7 +50,7 @@ import works from './works.js';
 import { lang } from './lang.js';
 
 export { dir, lang } from './lang.js';
-export const w = { agent, agents, aloud, artifacts, begin, board, bring, changes, chat, checks, clusters, connectors, filter, frame, home, inbox, library, loose, me, mine, more, once, others, parts, people, places, plan, records, room, rules, scores, settings, setup, signin, sources, sprint, state, steps, team, there, users, visitors, voice, waits, works };
+export const w = { agent, agents, aloud, artifacts, begin, board, bring, changes, chat, checks, clusters, connectors, documents, filter, frame, home, inbox, library, loose, me, mine, more, once, others, parts, people, places, plan, records, room, rules, scores, settings, setup, signin, sources, sprint, state, steps, team, there, users, visitors, voice, waits, works };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

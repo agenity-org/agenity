@@ -65,7 +65,7 @@ written yourself. It ends with an error when something does not work.`,
 var exampleOf string
 
 func init() {
-	connectorNewCmd.Flags().StringVar(&exampleOf, "kind", connectors.Voice, "what the example is for: "+strings.Join(connectors.Templates, " or "))
+	connectorNewCmd.Flags().StringVar(&exampleOf, "kind", connectors.Voice, "what the example is for: "+strings.Join(connectors.Templates, ", "))
 	connectorCmd.AddCommand(connectorNewCmd, connectorTryCmd)
 	rootCmd.AddCommand(connectorCmd)
 }

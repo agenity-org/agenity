@@ -197,7 +197,7 @@ test('where it comes from: the sources, the pages that are pictures, the folders
   await expect(front(page, 'store').filter({ hasText: 'Neo4j' })).toContainText('Not connected.');
   is.sources.connections = [];
   await page.reload();
-  await expect(page.getByText('No account is connected.').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('No place of documents is connected').filter({ visible: true })).toBeVisible();
 });
 
 test('an older Agenity has the files that it can name, and says what it cannot', async ({ app, agenity, page }) => {

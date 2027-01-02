@@ -19,12 +19,12 @@ func sources(t *testing.T, r persistence.SourceRepository) {
 			t.Fatal(err)
 		}
 	}
-	if body, err := r.Registration(ctx, "microsoft"); err != nil || body != "" {
+	if body, err := r.Registration(ctx, "cabinet"); err != nil || body != "" {
 		t.Errorf("before anybody has said it: %q, %v", body, err)
 	}
-	must(r.SetRegistration(ctx, "microsoft", "one"))
-	must(r.SetRegistration(ctx, "microsoft", "two"))
-	if body, err := r.Registration(ctx, "microsoft"); err != nil || body != "two" {
+	must(r.SetRegistration(ctx, "cabinet", "one"))
+	must(r.SetRegistration(ctx, "cabinet", "two"))
+	if body, err := r.Registration(ctx, "cabinet"); err != nil || body != "two" {
 		t.Errorf("%q, %v", body, err)
 	}
 

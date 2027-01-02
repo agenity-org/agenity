@@ -1439,9 +1439,9 @@ type beginAgent struct {
 	UseDefaultPrompt bool                   `json:"use_default_prompt"`
 	StatSheet        runtime.AgentStatSheet `json:"stat_sheet"`
 	ClaudeTokenID    string                 `json:"claude_token_id"`
-	DisableGraphify  bool                   `json:"disable_graphify"`
-	Roles            []string               `json:"roles"` // what it answers for, see runtime.SpawnSpec.Carries
-	Goal             string                 `json:"goal"`  // it leads, see runtime.Plan
+	NoMap            bool                   `json:"no_map"` // no map of the code is drawn for it
+	Roles            []string               `json:"roles"`  // what it answers for, see runtime.SpawnSpec.Carries
+	Goal             string                 `json:"goal"`   // it leads, see runtime.Plan
 	Skills           []string               `json:"owned_skills"`
 	Place            string                 `json:"place"`  // where it runs, see Runtime.PlaceFor
 	Beside           string                 `json:"beside"` // an agent whose repository it works on too, instead of an own one
@@ -1449,6 +1449,7 @@ type beginAgent struct {
 	Says             string                 `json:"-"`      // what it hears first, when that is not the goal
 	Said             string                 `json:"said"`   // the ID of that message, see once.go
 	private          string                 // who else reads that
+	olderStart
 }
 
 // badAgent is what is wrong with such a wish.
@@ -1528,21 +1529,21 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		}
 	}
 	info, _, err := s.rt.Spawn(runtime.SpawnSpec{
-		Name:            req.Name,
-		AgentSlug:       req.Agent,
-		Team:            req.Team,
-		Role:            role,
-		Member:          req.Team != "",
-		Cwd:             cwd,
-		ByPerson:        true,
-		SystemPrompt:    systemPrompt,
-		StatSheet:       req.StatSheet,
-		AgentArgs:       args,
-		For:             s.who(ctx),
-		ClaudeTokenID:   req.ClaudeTokenID,
-		GitAccess:       true,
-		GitProvider:     req.ProviderID,
-		DisableGraphify: req.DisableGraphify,
+		Name:          req.Name,
+		AgentSlug:     req.Agent,
+		Team:          req.Team,
+		Role:          role,
+		Member:        req.Team != "",
+		Cwd:           cwd,
+		ByPerson:      true,
+		SystemPrompt:  systemPrompt,
+		StatSheet:     req.StatSheet,
+		AgentArgs:     args,
+		For:           s.who(ctx),
+		ClaudeTokenID: req.ClaudeTokenID,
+		GitAccess:     true,
+		GitProvider:   req.ProviderID,
+		NoMap:         req.NoMap || req.DisableGraphify,
 		// #651 — carry the Stage 2 clone_url so SessionInfo stores the
 		// lossless repo URL (dashboard repo link is exact, not decoded
 		// from the cwd-encoded path).

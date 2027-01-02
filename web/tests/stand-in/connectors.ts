@@ -32,6 +32,7 @@ export const connectors = () => ({
   folders: {} as Record<string, any>, // what lies at an address, or in a folder by the ID in its file, or in what an agent has handed in
   uses: {} as Record<string, any[]>, // by "<id>" or "<id>/<kind>/<gift>"
   found: {} as Record<string, any>, // what a try of one shows, by "<id>/<kind>": { came, says, link }
+  does: {} as Record<string, Record<string, string>>, // who does a job that one tool at a time does, by job and project, beside what the file says
   waits: '', // who finishes a step first
   told: [] as any[], // the bodies of the calls that change something
   no: '',
@@ -49,6 +50,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
       })),
       ...s.vault.filter((one: any) => one.provider === a.id).map((one: any) => ({ id: one.id, ask: a.id, name: one.label, kept: 'key', rests: one.rests, ...(one.there && { kept: 'there', at: one.there, for_all: one.for_all, ended: one.ended }), ...others(one) })),
     ]),
+    ...(c.gives.some((g: any) => g.each) ? s.sources.connections.filter((o: any) => o.kind === c.id).map((o: any) => ({ id: o.id, name: o.account, kept: 'documents', mine: true, ended: ['signed_out', 'admin', 'refused', 'registration'].includes(o.state) || undefined })) : []),
     ...s.providers.filter((p: any) => c.gives.some((g: any) => g.kind === 'code' && g.form === p.kind)).map((p: any) => ({ id: p.id, name: p.display_name, kept: 'git', mine: true, more: p.repo_url, ended: p.ended })),
   ];
   const shown = (c: any) => ({ ...c, accounts: accounts(c) }), one = is.all.find((c) => c.id === id);
@@ -56,7 +58,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   const read = () => { const { more, gone, same, ...c } = is.folders[body.sum]; return { c, more, gone, same }; };
   const picture = (of: any) => { const file = new URL(`../../../connectors/${of.id}/sign.svg`, import.meta.url); return of.origin !== 'own' && existsSync(file) ? readFileSync(file) : SIGN; };
 
-  if (!id && method === 'GET') return [{ ...COMES, connectors: is.all.map(shown), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
+  if (!id && method === 'GET') return [{ ...COMES, connectors: is.all.map(shown), jobs: COMES.jobs.map((one: any) => (one.now ? { ...one, now: { ...one.now, ...is.does[one.id] } } : one)), problems: is.change ? is.problems : null, proposed: is.proposed, may_change: is.change, may_account: is.keeps }];
   if (!id) { // the yes
     is.told.push(body);
     const { c } = read();
@@ -78,6 +80,12 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   }
   if (id === 'trial') { const { c } = read(); return [{ found: tried(c, body.accounts), connector: c }]; }
   if (method === 'DELETE' && is.proposed.some((p) => p.sum === id)) { is.proposed = is.proposed.filter((p) => p.sum !== id); return [{ ok: true }]; }
+  if (id === 'jobs') {
+    is.told.push({ job: what, ...body });
+    const { [body.project]: _, ...others } = is.does[what] ?? {};
+    is.does[what] = { ...others, ...(body.by && { [body.project]: body.by }) };
+    return [{ ok: true }];
+  }
   if (!one) return [{ error: 'There is no such connector any more.' }, 404];
   if (what === 'picture') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end(picture(one)); return true; }
   if (what === 'uses') return [{ uses: is.uses[[id, query.get('kind'), query.get('gift')].filter(Boolean).join('/')] ?? [] }];

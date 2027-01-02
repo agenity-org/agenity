@@ -1,10 +1,13 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
+	"github.com/agenity-org/agenity/internal/sources/port"
 	"github.com/agenity-org/agenity/internal/webdav"
 )
 
@@ -59,7 +62,7 @@ var (
 func (s *Shelf) DocumentServers() (all []DocumentServer) {
 	for _, it := range s.All() {
 		for _, g := range it.Gives {
-			if g.Kind == Documents && it.Is(g) {
+			if g.Kind == Documents && !g.ByPerson() && it.Is(g) {
 				all = append(all, DocumentServer{it.idOf(g), it.ID, g.Name})
 			}
 		}
@@ -70,11 +73,32 @@ func (s *Shelf) DocumentServers() (all []DocumentServer) {
 // DocumentsIn are the IDs of those of one connector, also of those that are switched off. gift is one of its services, "" for all.
 func (it Item) DocumentsIn(gift string) (ids []string) {
 	for _, g := range it.Gives {
-		if g.Kind == Documents && (gift == "" || g.ID == gift) {
+		if g.Kind == Documents && !g.ByPerson() && (gift == "" || g.ID == gift) {
 			ids = append(ids, it.idOf(g))
 		}
 	}
 	return ids
+}
+
+// DocumentsByPerson are those of one connector at which each person signs in, by whether sites belong to it. gift is as in DocumentsIn.
+func (it Item) DocumentsByPerson(gift string) (sites []bool) {
+	for _, g := range it.Gives {
+		if g.ByPerson() && (gift == "" || g.ID == gift) {
+			sites = append(sites, g.Documents.Sites)
+		}
+	}
+	return sites
+}
+
+// PeopleSignIn says how a place of documents is called at which each person signs in, and whether it is switched on: for what is theirs, or for
+// sites too. kind is the id of its connector.
+func (s *Shelf) PeopleSignIn(kind string, sites bool) (name string, on bool) {
+	e, there := port.Of(kind)
+	it, is := s.Get(kind)
+	if !there || !is {
+		return cmp.Or(e.Name, kind), false
+	}
+	return e.Name, slices.ContainsFunc(it.Gives, func(g Gift) bool { return g.ByPerson() && g.Documents.Sites == sites && it.Is(g) })
 }
 
 // DocumentsAt is the way to the folders of a service. theirs gives the account of whoever looks there, for the address to which it goes:
@@ -82,7 +106,7 @@ func (it Item) DocumentsIn(gift string) (ids []string) {
 func (s *Shelf) DocumentsAt(server string, theirs func(kind string, to To) string) (webdav.Server, error) {
 	for _, it := range s.All() {
 		for _, g := range it.Gives {
-			if g.Kind != Documents || !it.Is(g) || it.idOf(g) != server {
+			if g.Kind != Documents || g.ByPerson() || !it.Is(g) || it.idOf(g) != server {
 				continue
 			}
 			if it.mine = theirs; theirs == nil { // without one it would be that of anybody

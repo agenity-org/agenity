@@ -254,7 +254,7 @@ func (it Item) AgentsUse(ask string) bool {
 var takesKeys = []string{Tools, Documents, Agents, Voice, Place}
 
 func (g Gift) takesKeys() bool {
-	return g.By != ByAdapter && slices.Contains(takesKeys, g.Kind) && (g.Voice == nil || g.Voice.Runs == nil)
+	return g.By != ByAdapter && !g.ByPerson() && slices.Contains(takesKeys, g.Kind) && (g.Voice == nil || g.Voice.Runs == nil)
 }
 
 // noSignIn says why nobody can sign in there for this service, "" when somebody can.

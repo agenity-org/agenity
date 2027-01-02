@@ -1,0 +1,21 @@
+version: agenity.org/v1
+kind: connector
+id: microsoft
+name: Microsoft 365
+about: The documents in your OneDrive, and those on the sites of SharePoint that you may open.
+page: https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage
+picture: sign.svg
+reaches: [login.microsoftonline.com, graph.microsoft.com]
+gives:
+  # One account there opens both. Who wants no sites asks for no right to them, so these are two things and not one.
+  - kind: documents
+    id: onedrive
+    name: OneDrive
+    about: Folders of your own OneDrive.
+    form: microsoft
+  - kind: documents
+    id: sharepoint
+    name: OneDrive and SharePoint
+    about: Folders of your own OneDrive, and libraries of sites.
+    form: microsoft
+    sites: true

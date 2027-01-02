@@ -20,7 +20,7 @@ import { useLook } from '../theme';
 import { w } from '../words';
 import { speakWith } from '../written';
 
-const ORGANIZATION: [Sign, string, string][] = [['person', frame.users, 'users'], ['plug', frame.connectors, 'connectors'], ['cluster', frame.places, 'places'], ['settings', frame.rules, 'rules'], ['records', frame.records, 'records']];
+const ORGANIZATION: [Sign, string, string][] = [['person', frame.users, 'users'], ['plug', frame.connectors, 'connectors'], ['settings', frame.rules, 'rules'], ['records', frame.records, 'records']];
 export default function More() {
   const c = useLook(), router = useRouter(), { names } = useProject(), above = useApp((a) => itself(a.chats)), state = useApp((a) => a.line.state), address = useAgenity()?.address ?? '';
   const sign = (name: Sign) => <Icon name={name} color={c.ink} />;

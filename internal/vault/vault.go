@@ -49,7 +49,7 @@ var KnownProviders = map[string]ProviderMeta{
 	},
 	"document-source": {
 		Label:       "Documents that lie elsewhere",
-		Description: "The key with which a sign-in at OneDrive or SharePoint is renewed. No agent gets it, see internal/sources",
+		Description: "The key with which a sign-in at a place of documents is renewed. No agent gets it, see internal/sources",
 	},
 	"voice-service": {
 		Label:       "Your own voice service",

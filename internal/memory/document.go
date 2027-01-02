@@ -11,7 +11,7 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
-// Document is the kind of address of a document that lies elsewhere, in OneDrive for example (docs/adr/0050). Its name begins with the
+// Document is the kind of address of a document that lies elsewhere, at a service that somebody has connected (docs/adr/0050). Its name begins with the
 // kind of that place, internal/sources makes and reads it.
 const Document = "document"
 

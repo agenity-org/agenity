@@ -145,7 +145,7 @@ func codeWords(text string) (all []string) {
 
 // isCode leaves out texts, and what a program has written.
 func isCode(name string) bool {
-	if _, text := isText(name); text || notOurs.MatchString(name) {
+	if _, text := isText(name); text || isOfOthers(name) {
 		return false
 	}
 	switch strings.ToLower(path.Ext(name)) {

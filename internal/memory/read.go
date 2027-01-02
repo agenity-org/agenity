@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/credential"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
@@ -37,16 +38,19 @@ var (
 	textEndings = []string{".md", ".markdown", ".mdx", ".txt", ".rst", ".adoc", ".org"}
 	pageEndings = []string{".html", ".htm", ".xhtml"}
 	documents   = regexp.MustCompile(`(?i)(^|/)(docs?|documentation)/`) // elsewhere a page is a part of a program
-	notOurs     = regexp.MustCompile(`(^|/)(node_modules|vendor|third_party|dist|build|\.venv|graphify-out)/`)
+	notOurs     = regexp.MustCompile(`(^|/)(node_modules|vendor|third_party|dist|build|\.venv)/`)
 	decisions   = regexp.MustCompile(`(?i)(^|/)(adrs?|decisions?|decision-records?)/[^/]+$`)
 	lessons     = regexp.MustCompile(`(?i)(^|/)lessons?/[^/]+$`)
 	rules       = regexp.MustCompile(`(^|/)(AGENTS|CLAUDE|GEMINI|CONTRIBUTING)\.md$`)
 	legal       = regexp.MustCompile(`(?i)(^|/)(licen[cs]es?|copying|notice|third.?party.?notices)(\.[a-z]+)?$`)
 )
 
+// isOfOthers says whether a file belongs to somebody else, or was made by the tool of a connector.
+func isOfOthers(name string) bool { return notOurs.MatchString(name) || connectors.Here.IsLeft(name) }
+
 // isText says whether a file of a repository is a source here, and as what.
 func isText(name string) (kind string, is bool) {
-	if notOurs.MatchString(name) || legal.MatchString(name) {
+	if isOfOthers(name) || legal.MatchString(name) {
 		return "", false
 	}
 	if why := unreadable(name); why != "" {

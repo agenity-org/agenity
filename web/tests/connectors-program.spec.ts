@@ -85,7 +85,7 @@ test('a provider that nobody has heard of is a file, and does its work', async (
   await page.goto(`http://127.0.0.1:${a.port}/app/#/connectors`);
   await expect(bar(page)).toBeVisible(soon);
   await brings(page, 'Dale', file('Dale', `{kind: voice, address: "${voice.at}/v1", listens: {model: ear}, speaks: {model: mouth, voices: [anna]}}`), voice.at, 'Voice', 'Voice works');
-  await brings(page, 'Fell', file('Fell', `{kind: place, form: places, address: "${place.at}", trust: own, for: [agents], internet: true}`), place.at, 'Places', 'Places works');
+  await brings(page, 'Fell', file('Fell', `{kind: place, form: places, address: "${place.at}", trust: own, for: [agents], internet: true}`), place.at, 'Places for agents', 'Places for agents works');
   await brings(page, 'Gill', file('Gill', `{kind: sign-in, address: "${signIn.at}", people: {form: scim, address: "${signIn.at}"}}`), signIn.at, 'Sign-in', 'It knows 2 people.');
   await page.screenshot({ path: info.outputPath('connectors-real.png') });
 

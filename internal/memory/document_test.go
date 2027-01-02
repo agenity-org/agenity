@@ -23,7 +23,7 @@ type theirs struct {
 func (r *theirs) May(_ context.Context, _ string, persons, names []string) ([]bool, string) {
 	r.asked = append(r.asked, names)
 	if r.dead {
-		return nil, "OneDrive did not answer."
+		return nil, "Cabinet did not answer."
 	}
 	may := make([]bool, len(names))
 	for i, n := range names {
@@ -199,7 +199,7 @@ func TestNoAnswerIsNo(t *testing.T) {
 	if text := asJSON(t, a.Results) + asJSON(t, a.Near); strings.Contains(text, "document:") {
 		t.Errorf("a document without a yes: %s", text)
 	}
-	if i := slices.IndexFunc(a.Silent, func(s Silent) bool { return s.Source == Documents }); i < 0 || a.Silent[i].Why != "OneDrive did not answer." {
+	if i := slices.IndexFunc(a.Silent, func(s Silent) bool { return s.Source == Documents }); i < 0 || a.Silent[i].Why != "Cabinet did not answer." {
 		t.Errorf("it says that the source did not answer: %+v", a.Silent)
 	}
 	if len(rights.asked) != 1 {

@@ -253,7 +253,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 				case far && !p.AnySource && !r.keepsSignIn(where, p.ID): // it has a sign-in of its own there, and the next one gets another computer
 					o.Why = "On another computer it needs a sign-in of its own. Add an agent for that."
 				case apart && signerFor(p.ID) != nil && o.Why == "" && !r.signedInThere(o.Account):
-					o.Why = "Nobody has signed in to it in the cluster yet. Places, \"Where agents run\", asks for it."
+					o.Why = "Nobody has signed in to it in the cluster yet. Connectors, \"Agents run on\", asks for it."
 				}
 				for _, m := range s.Models {
 					o := o

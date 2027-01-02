@@ -1,4 +1,4 @@
-// The page Connectors (docs/adr/0077): the services by kind with their accounts, and what a person does with one: connect, try, switch, bring, take away.
+// The services of the page Connectors (docs/adr/0077), and what a person does with one: connect, try, switch, bring, take away. The list of jobs is in places.spec.ts.
 // What a file may hold and what a provider gets is proven in the daemon; here stands what a person sees of it. That a made-up provider does its work is
 // in connectors-program.spec.ts.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
-import { bar, chooses, place, tooSmall } from './page';
+import { bar, job, opensJob, place, tooSmall } from './page';
 import { agent, standIn, type StandIn } from './stand-in';
 import { brings } from './stand-in/connectors';
 
@@ -31,9 +31,10 @@ async function open(page: Page, to = '#/connectors', { width = 1440, height = 90
   await page.goto(`${api.url}/app/${to}`);
   await bar(page).waitFor();
 }
-const kind = (page: Page, id: string) => page.getByTestId(`kind-${id}`);
 const side = (page: Page, name: string) => page.getByRole('complementary', { name }).or(page.getByRole('dialog', { name }));
-const tile = (page: Page, of: string, name: string) => kind(page, of).getByRole('link', { name: new RegExp(`^${name}`) });
+const JOBS: Record<string, string> = { models: 'Models', code: 'Code', place: 'Agents run on', voice: 'Voice', 'sign-in': 'Sign-in', documents: 'Documents', tools: 'Tools' };
+/** What the sheet of a job has of a service. */
+const tile = (page: Page, of: string, name: string) => side(page, JOBS[of]).getByRole('link', { name: new RegExp(`^${name}`) });
 /** A folder on the computer of the person, as its author has it: with what Git keeps beside it. */
 function onTheComputer(id: string) {
   const at = join(folder, id);
@@ -43,29 +44,35 @@ function onTheComputer(id: string) {
   return at;
 }
 
-test('what is connected stands by kind with its accounts, and the filter shows one kind', async ({ page }) => {
+test('a job opens beside the list, with the services that do it and their accounts', async ({ page }) => {
   await open(page, '#/');
   await place(page, 'Connectors').click();
+  await expect(job(page, 'models')).toContainText('Anthropic');
+  await expect(job(page, 'models')).toContainText('4 accounts');
+  await expect(job(page, 'models')).toContainText('One sign-in has ended.');
+  await opensJob(page, 'models');
   const claude = tile(page, 'models', 'Anthropic');
   await expect(claude).toContainText('4 accounts');
   await expect(claude).toContainText('Work');
   await expect(claude.getByRole('meter', { name: 'How full Work is' })).toHaveAttribute('aria-valuetext', '61 %');
   await expect(claude).toContainText('Sign in again');
   await expect(claude).toContainText('and 1 more');
+  await expect(tile(page, 'models', 'OpenRouter'), 'what nobody has connected stands under "Connect another"').toHaveCount(0);
+  await expect(side(page, 'Models').getByRole('link', { name: 'Who thinks with which model' })).toHaveAttribute('href', '#/rules/roles');
+  await opensJob(page, 'code');
   await expect(tile(page, 'code', 'GitHub')).toContainText('1 account');
   await expect(tile(page, 'code', 'The built-in Git server')).toHaveAttribute('href', '#/connectors/embedded');
-  await expect(tile(page, 'voice', 'Voices that are included')).toHaveAttribute('href', '#/me/voice');
-  await expect(tile(page, 'documents', 'Files of a project')).toBeVisible();
-  await expect(kind(page, 'models').getByRole('link', { name: /^OpenRouter/ }), 'what nobody has connected stands under Add').toHaveCount(0);
-  await expect(page.locator('#content').getByRole('heading', { level: 2 })).toHaveText(['AI', 'Code', 'Voice', 'Places', 'Agents of others', 'Tools', 'Documents', 'Sign-in', 'Events']);
-  await chooses(page, 'Kind', 'Voice');
-  await expect(page.locator('#content').getByRole('heading', { level: 2 })).toHaveText(['Voice']);
+  await opensJob(page, 'voice');
+  await expect(side(page, 'Voice').getByRole('link', { name: 'Voice on this device' })).toHaveAttribute('href', '#/me/voice');
+  await opensJob(page, 'documents');
+  await expect(tile(page, 'documents', 'Files of a project')).toHaveAttribute('href', '#/library/sources');
 });
 
 test('a person connects an account with a key, a wrong one is refused, and another one gets a name', async ({ page }) => {
   await open(page);
-  await page.getByRole('link', { name: 'Add to AI' }).click();
-  await side(page, 'Add to AI').getByRole('link', { name: /^OpenRouter/ }).click();
+  await opensJob(page, 'models');
+  await side(page, 'Models').getByRole('link', { name: 'Connect another' }).click();
+  await side(page, 'Add to Models').getByRole('link', { name: /^OpenRouter/ }).click();
   await expect(page).toHaveURL(/#\/connectors\/openrouter$/);
   const one = side(page, 'OpenRouter');
   await expect(one.getByTestId('connector-state')).toHaveText('not connected');
@@ -79,7 +86,8 @@ test('a person connects an account with a key, a wrong one is refused, and anoth
   await key.press('Enter');
   await expect(one.getByTestId('connector-state')).toHaveText('connected');
   await expect(one.getByRole('button', { name: 'Another account' }), 'the keyboard goes on there').toBeFocused();
-  await expect(tile(page, 'models', 'OpenRouter')).toContainText('1 account');
+  await expect(job(page, 'models')).toContainText('Anthropic, OpenRouter');
+  await expect(job(page, 'models')).toContainText('5 accounts');
   await page.keyboard.press('Enter');
   await one.locator('input[type=password]').fill('good');
   await one.getByLabel('A name for it').fill('Second');
@@ -179,12 +187,12 @@ test('a connector with more than one kind of account has one list of them, and a
   const one = side(page, 'GitHub'), list = one.getByRole('list', { name: '2 accounts' }).getByRole('listitem');
   await expect(list).toHaveCount(2);
   await expect(list.nth(0)).toContainText(/ada at github\.com\s*Code, GitHub/);
-  await expect(list.nth(1)).toContainText(/For Copilot\s*AI: A token of GitHub/);
+  await expect(list.nth(1)).toContainText(/For Copilot\s*Models: A token of GitHub/);
   await expect(one.getByRole('heading', { name: /account/ })).toHaveCount(1);
   await expect(one.getByRole('button', { name: /account/i })).toHaveText(['Another account']);
   await one.getByRole('button', { name: 'Another account' }).click();
   const which = one.getByRole('group', { name: 'What do you want to connect?' });
-  await expect(which.getByRole('button')).toHaveText(['Code', 'AI: GitHub Copilot sign-in', 'AI: A token of GitHub', 'Cancel']);
+  await expect(which.getByRole('button')).toHaveText(['Code', 'Models: GitHub Copilot sign-in', 'Models: A token of GitHub', 'Cancel']);
   await which.getByRole('button', { name: 'Code' }).click();
   await expect(one.getByRole('button', { name: 'Go to GitHub' })).toBeVisible();
   await expect(one.getByRole('button', { name: 'Another account' })).toHaveCount(0);
@@ -195,20 +203,16 @@ test('a connector with more than one kind of account has one list of them, and a
 
 test('what costs per use says so, and a sheet beside the page moves nothing', async ({ page }) => {
   await open(page);
-  const tops = () => page.locator('#content').getByRole('heading', { level: 2 }).evaluateAll((all) => all.filter((h) => !h.closest('aside')).map((h) => Math.round(h.getBoundingClientRect().top)));
-  await expect(kind(page, 'events')).toBeAttached();
-  const between = (all: number[]) => all.slice(1, 3).map((top, i) => top - all[i]); // nothing in them takes another row beside the sheet
-  api.claude = api.claude.slice(0, 1);
-  api.of.connectors.all = api.of.connectors.all.filter((c: any) => ['anthropic', 'github', 'gitlab'].includes(c.id));
-  await page.reload();
-  await expect(tile(page, 'models', 'Anthropic')).toContainText('1 account');
-  const before = between(await tops());
+  const tops = () => page.getByTestId('jobs').getByRole('listitem').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
+  await expect(job(page, 'models')).toContainText('4 accounts');
+  const before = await tops();
+  await opensJob(page, 'models');
   await tile(page, 'models', 'Anthropic').click();
   const one = side(page, 'Anthropic');
-  await expect(one.getByText('AI: models that cost per use')).toBeVisible();
-  await expect(one.getByText('AI: Claude subscription')).toBeVisible();
+  await expect(one.getByText('Models that cost per use', { exact: true })).toBeVisible();
+  await expect(one.getByText('Models: Claude subscription')).toBeVisible();
   await expect(one.getByText('The maker of Claude: your subscription, or models that cost per use.')).toBeVisible();
-  expect(between(await tops())).toEqual(before);
+  expect(await tops()).toEqual(before);
   await one.getByRole('button', { name: 'Another account' }).click();
   await expect(one.getByRole('group', { name: 'What do you want to connect?' }).getByRole('button')).toHaveText(['Claude subscription', 'Models that cost per use', 'Cancel']);
 });
@@ -265,7 +269,7 @@ test('an account is used only where its person gave it: they read the address, a
   api.owners['k-bob'] = 'Bob';
   await page.reload();
   await expect(one.getByTestId('connector-state')).toHaveText('waits for a yes');
-  await expect(tile(page, 'voice', 'Dale')).toContainText('waits for a yes');
+  await expect(job(page, 'voice')).toContainText('2 accounts wait for a yes.');
   await expect(row('Second')).toContainText('Dale goes to new.dale.example.com now. This account is not used before Bob says yes to that.');
   await expect(row('Second').getByRole('button')).toHaveCount(0);
   await row('Mine').getByRole('button', { name: 'Use Mine at new.dale.example.com' }).click();
@@ -290,7 +294,7 @@ test('an account is used only where its person gave it: they read the address, a
 });
 
 // Three made-up providers, each only a folder with a file: what they are is read, tried and then said yes to.
-for (const [id, name, of, called] of [['dale', 'Dale', 'voice', 'Voice'], ['fell', 'Fell', 'place', 'Places'], ['gill', 'Gill', 'sign-in', 'Sign-in']] as const) {
+for (const [id, name, of, called] of [['dale', 'Dale', 'voice', 'Voice'], ['fell', 'Fell', 'place', 'Places for agents'], ['gill', 'Gill', 'sign-in', 'Sign-in']] as const) {
   test(`a person brings a provider of their own from a folder: ${called}`, async ({ page }) => {
     api.of.connectors.folders[id] = brings(id, name, of);
     await open(page);
@@ -319,8 +323,9 @@ for (const [id, name, of, called] of [['dale', 'Dale', 'voice', 'Voice'], ['fell
     await own.getByRole('button', { name: 'Add it', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#/connectors/${id}$`));
     await expect(side(page, name).getByTestId('connector-state')).toHaveText('connected');
-    await expect(tile(page, of, name)).toContainText('1 account');
     await expect(page.getByText(`${name} is added.`)).toHaveCount(1);
+    await opensJob(page, of);
+    await expect(tile(page, of, name)).toContainText('1 account');
   });
 }
 
@@ -349,13 +354,15 @@ test('what works without an account says so, and takes one all the same', async 
   const asks = (optional: boolean) => [{ id: 'dale.account', name: 'Dale account', with: 'fields', fields: [{ id: 'key', name: 'Key', secret: true, optional }] }];
   const dale = brings('dale', 'Dale', 'tools', { asks: asks(true) }), fell = brings('fell', 'Fell', 'tools', { asks: asks(false) });
   api.of.connectors.all.push(dale, fell);
-  await open(page, '#/connectors/dale');
+  await open(page, '#/connectors/job/tools');
   await expect(tile(page, 'tools', 'Dale')).toContainText('no account needed');
   await expect(tile(page, 'tools', 'Fell')).toContainText('not connected');
+  await tile(page, 'tools', 'Dale').click();
   await expect(side(page, 'Dale').getByTestId('connector-state')).toHaveText('connected');
   await expect(side(page, 'Dale').getByRole('heading', { name: 'It works without an account' })).toBeVisible();
   await expect(side(page, 'Dale').getByRole('button', { name: 'Connect an account' })).toBeVisible();
   await side(page, 'Dale').getByRole('button', { name: 'Close' }).click();
+  await opensJob(page, 'tools');
   await tile(page, 'tools', 'Fell').click();
   await expect(side(page, 'Fell').getByTestId('connector-state')).toHaveText('not connected');
   await expect(side(page, 'Fell').getByRole('heading', { name: '0 accounts' })).toBeVisible();
@@ -561,7 +568,9 @@ test('before something goes, who works with it is named, and what goes on in its
   await asks.getByRole('button', { name: 'Switch it off' }).click();
   await expect.poll(() => is.told.at(-1)).toEqual({ id: 'dale', kind: 'voice', gift: 'dale', on: false });
   await expect(one.getByTestId('connector-state')).toHaveText('switched off');
+  await opensJob(page, 'voice');
   await expect(tile(page, 'voice', 'Dale')).toContainText('Switched off');
+  await tile(page, 'voice', 'Dale').click();
 
   await one.getByRole('button', { name: 'Take the whole connector away' }).click();
   const last = page.getByRole('dialog', { name: 'Take Dale away?' });
@@ -573,6 +582,8 @@ test('before something goes, who works with it is named, and what goes on in its
   await one.getByRole('button', { name: 'Take the whole connector away' }).click();
   await last.getByRole('button', { name: 'Take it away' }).click();
   await expect(page).toHaveURL(/#\/connectors$/);
+  await opensJob(page, 'voice');
+  await expect(side(page, 'Voice').getByRole('link', { name: 'Connect one' })).toBeVisible();
   await expect(tile(page, 'voice', 'Dale')).toHaveCount(0);
   expect(api.vault).toEqual([]);
 });
@@ -582,6 +593,8 @@ test('a try says of each kind what works, and a provider that did wrong stays na
   is.all.push(brings('dale', 'Dale', 'voice', { adapter: true, asks: [], trouble: 'Dale wanted to talk with evil.example.com, which its file does not name.' }));
   is.found['dale/voice'] = { came: 'fails', says: 'No credit is left.', link: 'https://dale.example.com/pay' };
   await open(page);
+  await expect(job(page, 'voice')).toContainText('Dale does not work.');
+  await opensJob(page, 'voice');
   await expect(tile(page, 'voice', 'Dale')).toContainText('does not work');
   await tile(page, 'voice', 'Dale').click();
   const one = side(page, 'Dale');
@@ -606,22 +619,29 @@ test('who may not change this Agenity connects an account of their own and nothi
 
 test('with the keyboard alone from the page to one connector and back', async ({ page }) => {
   await open(page);
-  await tile(page, 'models', 'Anthropic').focus();
+  const change = job(page, 'models').getByRole('link', { name: 'Change Models' });
+  await change.focus();
   await page.keyboard.press('Enter');
+  await expect(side(page, 'Models').getByRole('heading', { level: 2, name: 'Models' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/#\/connectors$/);
+  await expect(change).toBeFocused();
+  await page.keyboard.press('Enter');
+  await tile(page, 'models', 'Anthropic').press('Enter');
   await expect(side(page, 'Anthropic').getByRole('heading', { level: 2, name: 'Anthropic' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/#\/connectors$/);
-  await expect(tile(page, 'models', 'Anthropic')).toBeFocused();
+  await expect(change).toBeFocused();
 });
 
 for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
   test(`the page and what opens beside it fit, ${width} wide, ${theme}`, async ({ page }, info) => {
     api.of.connectors.all.push(brings('dale', 'Dale', 'voice'));
     api.vault = [{ id: 'k1', label: 'Dale account', provider: 'dale.account' }, { id: 'k2', label: 'OpenRouter', provider: 'openrouter' }];
-    for (const at of ['', '/anthropic', '/github', '/dale', '/add', '/add/voice', '/own']) {
+    for (const at of ['', '/job/models', '/job/code', '/job/place', '/job/checks', '/job/voice', '/job/tools', '/anthropic', '/github', '/dale', '/add', '/add/voice', '/own']) {
       await open(page, `#/connectors${at}`, { width, height: width < 720 ? 844 : 900, theme });
       await page.reload(); // the other addresses differ only behind the #
-      await kind(page, 'events').waitFor({ state: 'attached' });
+      await page.getByTestId('jobs').waitFor({ state: 'attached' });
       if (at) await page.getByRole('button', { name: 'Close' }).first().waitFor();
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: info.outputPath(`connectors${at.replaceAll('/', '-')}.png`) });

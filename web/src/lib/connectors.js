@@ -5,18 +5,24 @@ import { w } from '../words/index.js';
 export const AT = '/connectors';
 export const oneAt = (id, what = '') => `${AT}/${encodeURIComponent(id)}${what && `/${what}`}`;
 
-/** The sign of each kind, a name of components/Icon.svelte. */
-export const SIGNS = { models: 'starred', code: 'changes', voice: 'wave', place: 'cluster', agents: 'agents', tools: 'plug', documents: 'library', 'sign-in': 'person', events: 'bell' };
+/** The sign of each job, a name of components/Icon.svelte. */
+export const SIGNS = {
+  models: 'starred', code: 'changes', place: 'cluster', checks: 'check', tests: 'test', release: 'news', voice: 'wave', 'sign-in': 'person', documents: 'library', tools: 'plug', events: 'bell', agents: 'agents',
+  map: 'project', scans: 'text', meaning: 'find', safety: 'lock', browser: 'look',
+};
+
+/** Each person signs in there for the documents that are theirs (docs/adr/0097). Such an account stands for nobody else, and nothing else works with it. */
+export const eachSigns = (c) => c.gives.some((g) => g.each);
 
 /** What a person has connected for this service: its accounts, or true where it needs none. With a sign-in, whether people come in by it. */
-const serves = (c, g) => (g.signs ? !!g.in_use : g.kind === 'code' ? c.accounts.some((a) => a.kept === 'git') : g.ask ? c.accounts.some((a) => a.ask === g.ask) : c.accounts.length > 0);
+const serves = (c, g) => (g.signs ? !!g.in_use : g.each ? c.accounts.some((a) => a.kept === 'documents') : g.kind === 'code' ? c.accounts.some((a) => a.kept === 'git') : g.ask ? c.accounts.some((a) => a.ask === g.ask) : c.accounts.length > 0);
 /** It is connected here for that kind of service, or for any. What somebody brought, or the installation has connected, stands there before it has an account. */
 export const isConnected = (c, kind = '') => {
-  const stands = (g) => (g.signs ? c.origin === 'own' : c.ready || c.origin !== 'built-in' || !c.asks?.length);
+  const stands = (g) => (g.each ? false : g.signs ? c.origin === 'own' : c.ready || c.origin !== 'built-in' || !c.asks?.length);
   return c.gives.some((g) => (!kind || g.kind === kind) && (stands(g) || serves(c, g)));
 };
 /** It works without an account: it asks for none, or somebody brought it here and everything that it asks for may stay empty. */
-export const needsNone = (c) => !c.asks?.length || (c.origin === 'own' && c.asks.every(mayStayEmpty));
+export const needsNone = (c) => (!c.asks?.length && !eachSigns(c)) || (c.origin === 'own' && c.asks.every(mayStayEmpty));
 const mayStayEmpty = (a) => a.implied || (a.with === 'fields' && !a.signs_in && (a.fields ?? []).every((f) => f.optional));
 /** For this account one signs in at the service: its file says so, or somebody has done it. */
 export const signsThere = (c, ask) => (ask.with === 'sign-in-there' && !ask.implied) || c.accounts.some((a) => a.ask === ask.id && a.kept === 'there');
@@ -32,8 +38,8 @@ export function cameBack() {
 }
 /** The accounts of a connector with which that kind of service works. */
 export function accountsFor(c, kind) {
-  const asks = c.gives.filter((g) => g.kind === kind).map((g) => g.ask);
-  return c.accounts.filter((a) => (a.kept === 'git' ? kind === 'code' : asks.includes(a.ask) || asks.includes(undefined)));
+  const asks = c.gives.filter((g) => g.kind === kind && !g.each).map((g) => g.ask);
+  return c.accounts.filter((a) => (a.kept === 'git' ? kind === 'code' : a.kept === 'documents' ? kind === 'documents' : asks.includes(a.ask) || asks.includes(undefined)));
 }
 export const isOff = (c, kind = '') => c.gives.filter((g) => !kind || g.kind === kind).every((g) => !g.on);
 

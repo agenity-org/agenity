@@ -1012,7 +1012,7 @@ test('what leads there over several steps: each step is a sentence with its sour
 });
 
 test('a database that does not answer: the own one goes on, and one sentence says so', async ({ page }) => {
-  const why = 'OneDrive does not answer, so nothing of it is shown.', its = BAKERY.ways[`${FLOUR}|text|`];
+  const why = 'Cabinet does not answer, so nothing of it is shown.', its = BAKERY.ways[`${FLOUR}|text|`];
   api.library.shop.ways[`${FLOUR}|text|`] = { ...its, silent: [{ source: 'documents', why }] };
   const said = "PostgreSQL with pgvector does not answer. Agenity's own database is used instead.";
   api.library.shop.search[ASK.nothing].not_asked = [{ source: 'meaning', why: said }];

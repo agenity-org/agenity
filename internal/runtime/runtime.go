@@ -85,10 +85,9 @@ type SessionInfo struct {
 	stopped bool     // somebody stopped it; not set for one that ended by itself
 	// OwnFolder: nobody named a folder for it, and Cwd is one that Agenity made. See own_folder.go.
 	OwnFolder bool `json:"own_folder,omitempty"`
-	// GraphifyDisabled opts the session out of the #725 code-graph plugin
-	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
-	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	// NoMap: it was started without a map of the code, see SpawnSpec.NoMap.
+	NoMap     bool      `json:"no_map,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 	// AgentCreatedAt is when the agent was started for the first time. CreatedAt is its
 	// last start. Lists sort by it, so that an agent keeps its place.
 	AgentCreatedAt time.Time `json:"agent_created_at,omitzero"`
@@ -1213,10 +1212,8 @@ type SpawnSpec struct {
 	cameBack bool     // then: nobody asked for it
 	asked    bool     // then: a person asked for this start, and not the daemon by itself
 
-	// DisableGraphify opts this session out of the Graphify code-graph
-	// plugin (#725). Default false → graphify builds on spawn (default-on);
-	// the provisioning Plugins step sets this true when the operator opts out.
-	DisableGraphify bool
+	// NoMap: no map of the code is drawn for it (#725).
+	NoMap bool
 }
 
 // spawnPendingSentinel stands in byName for the ID of an agent that is still being
@@ -1654,7 +1651,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Role:             spec.Role,
 		Cwd:              spec.Cwd,
 		folder:           spec.folder,
-		GraphifyDisabled: spec.DisableGraphify,
+		NoMap:            spec.NoMap,
 		CreatedAt:        time.Now().UTC(),
 		PID:              s.PID(),
 		SystemPrompt:     spec.SystemPrompt,

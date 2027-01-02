@@ -621,7 +621,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	statSheet.TokenBudgetUSD = cmp.Or(spec.StatSheet.TokenBudgetUSD, statSheet.TokenBudgetUSD)
 	info := &SessionInfo{
 		ID: id, Name: spec.Name, AgentSlug: spec.AgentSlug, Team: spec.Team, Role: spec.Role,
-		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, GraphifyDisabled: true,
+		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, NoMap: true,
 		RepoURL: run.Repo, Branch: run.Branch,
 		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: cmp.Or(run.now.Reason, "It is ordered."), Keeps: run.Keeps},
 		CameBack: spec.cameBack, Resumed: !begins || brings != "", container: spec.place, goesOn: spec.goesOn, run: run,

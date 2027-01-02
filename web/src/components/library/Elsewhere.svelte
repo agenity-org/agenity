@@ -1,6 +1,6 @@
 <!--
-  Elsewhere: what the person has connected for this project from where their documents lie: each account, its folders, how they are, and
-  what one can do. Beside the one service that Agenity brings itself (docs/adr/0050) there is each that a connector brings (docs/adr/0086).
+  Elsewhere: the folders that the person has chosen for this project from where their documents lie (docs/adr/0050, 0086): each account with its
+  folders, how they are, and what one can do. A place of documents is connected under Connectors, and its account stands there (docs/adr/0097).
   That somebody else has connected something is said nowhere.
 
     team      the project
@@ -9,7 +9,6 @@
 <script>
   import { tick, untrack } from 'svelte';
   import Choose from './Choose.svelte';
-  import Connect from './Connect.svelte';
   import Button from '../../parts/Button.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
@@ -18,7 +17,7 @@
   import { when } from '../../lib/library.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
-  import { cameBack, clock, connection, isGiven, lies, out, PERMISSIONS, place, rests, shut, stops } from '../../lib/sources.js';
+  import { clock, connection, isGiven, lies, out, place, rests, shut, stops } from '../../lib/sources.js';
   import { lang, say, w } from '../../words/index.js';
 
   let { team, onnews = () => {} } = $props();
@@ -44,28 +43,11 @@
   $effect(() => { const again = setInterval(() => { if (!document.hidden) load(); }, early ? 2000 : 60_000); return () => clearInterval(again); });
   $effect(() => { const back = () => { if (!document.hidden) load(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); });
 
-  let sheet = $state(null); // { again } to sign in, or { of } to choose in this connection
-  let said = $state(null); // { text, good, link, id }: what has just happened
+  let sheet = $state(null); // { of } to choose in this connection
+  let said = $state(null); // { text, good }: what has just happened
   let leaving = $state(''); // the ID of what the person is about to take away
   let busy = $state(''), wrong = $state(null); // what is being done, and { id, why } of what was not
-  let head = $state(), says = $state();
-
-  // From the sign-in at Microsoft: how it was stands in the address, once.
-  const how = cameBack();
-  if (how) $effect(() => { if (is) untrack(() => ended(how)); });
-  let shown = false;
-  async function ended(how, again = false) {
-    if (shown && !again) return;
-    shown = true;
-    sheet = null;
-    said = { text: t.ended[how] || t.ended.silent, good: how === 'connected', id: how === 'admin' ? is.registration.client : '' };
-    if (again) await load();
-    await tick();
-    head?.scrollIntoView({ block: 'start' });
-    head?.focus({ preventScroll: true });
-    const last = is.connections.at(-1);
-    if (how === 'connected' && last && !last.places.length && !last.beside && !last.state) sheet = { of: last };
-  }
+  let says = $state();
 
   // at is the name of the service that it is about.
   async function does(id, at, what, then = () => {}) {
@@ -78,7 +60,7 @@
   // What was read is gone, also out of the memory of this page.
   async function without(text) { forgetKept(); said = text; await load(); onnews(); await tick(); says?.focus(); }
   const leave = (c, p) => does(p.id, lies(c), () => ask(at(c, 'places', p.id), 'DELETE'), ({ documents: n }) => without({ text: t.left(p.title, n, say(n)), good: true }));
-  const disconnect = (c) => does(c.id, lies(c), () => ask(at(c), 'DELETE'), ({ documents: n, key }) => without(isGiven(c) ? { text: t.goneGiven(n, say(n)), good: true } : { text: (key ? t.gone : t.goneKept)(n, say(n)), good: key, link: true }));
+  const disconnect = (c) => does(c.id, lies(c), () => ask(at(c), 'DELETE'), ({ documents: n, key }) => without(isGiven(c) || key ? { text: t.goneGiven(n, say(n)), good: true } : { text: w.documents.goneKept(n, say(n), lies(c)), good: false }));
   const look = (c) => does(`${c.id} look`, lies(c), () => ask(at(c, 'read'), 'POST'), load);
   const answer = (c, p, gone) => does(`${p.id} ${gone}`, lies(c), () => ask(at(c, 'places', p.id, 'answer'), 'POST', { gone }), load);
 
@@ -89,7 +71,9 @@
     const c = is.connections.find((c) => c.id === id);
     if (c) sheet = { of: c };
   });
-  const connectorOf = (c) => to('connectors', is.services?.find((s) => s.id === c.service)?.connector ?? '');
+  const connectorOf = (c) => to('connectors', isGiven(c) ? (is.services?.find((s) => s.id === c.service)?.connector ?? '') : is.signs.some((s) => s.kind === c.kind) ? c.kind : '');
+  // A sign-in is ended where it was begun, under Connectors. What no connector stands for any more ends here.
+  const endsHere = (c) => isGiven(c) || (c.state === 'off' && !is.signs.some((s) => s.kind === c.kind));
 
   const count = (c) => folders(c).reduce((n, p) => n + p.files, 0);
   const words = $derived({ clock, say, when: (at) => when(at, now, lang) });
@@ -104,7 +88,7 @@
 {#snippet folder(c, p)}
   <li>
     <div class="folder"><b>{p.title}</b>{#if p.project}<span>{p.project.replace(/^https?:\/\//, '')}</span>{/if}<span>{place(p, words)}</span></div>
-    {#if leaving !== p.id}<div class="acts">{#if p.url}<Button quiet href={p.url} target="_blank" rel="noopener noreferrer" label={t.openIt(p.title)}>{t.openThere}</Button>{/if}<Button quiet onclick={() => { leaving = p.id; wrong = null; }} label={t.leaveIt(p.title)}>{t.leave}</Button></div>{/if}
+    {#if leaving !== p.id}<div class="acts">{#if p.url}<Button quiet href={p.url} target="_blank" rel="noopener noreferrer" label={t.openIt(p.title, lies(c))}>{t.openThere(lies(c))}</Button>{/if}<Button quiet onclick={() => { leaving = p.id; wrong = null; }} label={t.leaveIt(p.title)}>{t.leave}</Button></div>{/if}
     {#if p.state}
       <div class="question">
         <p class="needs">{stops(c, p, words)}</p>
@@ -118,19 +102,19 @@
 {#snippet failed(id)}{#if wrong && (wrong.id === id || wrong.id.startsWith(`${id} `))}<p class="bad" role="alert">{t.notDone}. {wrong.why}</p>{/if}{/snippet}
 
 <section class="elsewhere" data-testid="library-elsewhere">
-  <h2 tabindex="-1" bind:this={head}>{t.title}</h2>
+  <h2>{t.title}</h2>
   <p class="soft">{t.lede}</p>
   {#if !is && trouble}<Trouble title={t.failed} why={trouble} onagain={load} />
   {:else if !is}<Waiting what={t.what} />
   {:else}
     <div role="status" tabindex="-1" bind:this={says}>
-      {#if said}<p class="said" class:bad={!said.good}>{said.text}{#if said.link}{' '}<a href={PERMISSIONS} target="_blank" rel="noopener noreferrer">{t.permissions}</a>{/if}</p>{#if said.id}<p class="said">{t.application}: <code>{said.id}</code></p>{/if}{/if}
+      {#if said}<p class="said" class:bad={!said.good}>{said.text}</p>{/if}
     </div>
     {#each is.connections as c (c.id)}
       <article aria-label={c.account} data-testid="connection">
         <h3>{c.account}</h3>
         <p class="how" class:needs={out(c) || rests(c) || shut(c)}>{connection(c, words)}</p>
-        {#if out(c)}<div class="acts"><Button full onclick={() => (sheet = { again: c })} label={t.signInOf(c.account)}>{t.signIn}</Button></div>{/if}
+        {#if out(c)}<div class="acts"><Button full href={connectorOf(c)} label={t.signInOf(c.account)}>{t.signIn}</Button></div>{/if}
         {#if shut(c)}<div class="acts"><Button href={connectorOf(c)}>{c.state === 'account' ? t.accountFor(c.account) : t.toConnectors}</Button></div>{/if}
         {#if c.places.length}
           <ul>
@@ -143,29 +127,30 @@
             {#each c.beside as p (p.id)}{@render folder(c, p)}{/each}
           </ul>
         {/if}
-        {#if leaving === c.id}{@render asked(c.id, (isGiven(c) ? t.disconnectsGiven : t.disconnects)(count(c), say(count(c)), !!c.beside?.length, lies(c)), () => disconnect(c), t.disconnectIt(c.account))}
+        {#if leaving === c.id}{@render asked(c.id, (isGiven(c) ? t : w.documents).disconnects(count(c), say(count(c)), !!c.beside?.length, lies(c)), () => disconnect(c), t.disconnectIt(c.account))}
         {:else}
           <div class="acts">
             {#if !out(c) && !rests(c) && c.state !== 'off'}
               <Button full={!c.places.length} onclick={() => (sheet = { of: c })} label={t.addOf(c.account)}>{t.add}</Button>
               {#if c.places.length || c.beside}<Button busy={busy === `${c.id} look` || c.reads} onclick={() => look(c)} label={t.lookAt(c.account)}>{t.look}</Button>{/if}
             {/if}
-            <Button onclick={() => { leaving = c.id; wrong = null; }} label={t.disconnectIt(c.account)}>{t.disconnect}</Button>
+            {#if endsHere(c)}<Button onclick={() => { leaving = c.id; wrong = null; }} label={t.disconnectIt(c.account)}>{t.disconnect}</Button>
+            {:else if !out(c) && !shut(c)}<Button quiet href={connectorOf(c)} label={t.accountOf(c.account)}>{t.account}</Button>{/if}
           </div>
         {/if}
         {@render failed(c.id)}
       </article>
     {:else}
-      <p class="none">{t.none}</p>
+      <p class="none">{services.length ? t.noneYet : t.none}</p>
     {/each}
     {#if is.rests}<p class="soft connects">{t.rests}</p>
     {:else}
       <div class="acts connects">
-        <Button sign="plus" onclick={() => { said = null; sheet = { again: null }; }}>{is.connections.every(isGiven) ? t.connect : t.another}</Button>
         {#each services as s (s.id)}
           {#if s.account}<Button sign="plus" busy={busy === `service ${s.id}`} onclick={() => connects(s)}>{t.connectTo(s.name)}</Button>
           {:else}<Button sign="plus" href={to('connectors', s.connector)}>{t.accountFor(s.name)}</Button>{/if}
         {/each}
+        <Button sign="plus" quiet={!!is.connections.length || !!services.length} href={to('connectors', 'job', 'documents')}>{t.connect}</Button>
       </div>
       {#each services as s (s.id)}{@render failed(`service ${s.id}`)}{/each}
     {/if}
@@ -173,13 +158,11 @@
   {/if}
 </section>
 
-{#if sheet?.of}<Choose {team} of={sheet.of} onclose={() => (sheet = null)} onchosen={(title) => { sheet = null; said = { text: t.taken(title), good: true }; load(); }} />
-{:else if sheet}<Connect {is} again={sheet.again} onknown={(answer) => (is = { ...is, registration: answer.registration })} onclose={() => (sheet = null)} onended={(how) => ended(how, true)} />{/if}
+{#if sheet?.of}<Choose {team} of={sheet.of} onclose={() => (sheet = null)} onchosen={(title) => { sheet = null; said = { text: t.taken(title), good: true }; load(); }} />{/if}
 
 <style>
   .elsewhere { margin-top: var(--s5); scroll-margin-top: var(--s3); }
-  h2 { scroll-margin-top: var(--s4); }
-  h2:focus, [role='status']:focus { outline: 0; }
+  [role='status']:focus { outline: 0; }
   h3 { font-size: 1rem; overflow-wrap: anywhere; }
   h4 { margin-top: var(--s4); font-size: var(--small); }
   article { margin-top: var(--s4); padding: var(--s4); border: 1px solid var(--edge); }
@@ -200,6 +183,5 @@
   .question, .sure { margin-top: var(--s3); padding: var(--s3); background: var(--sun-wash); }
   .question .acts, .sure .acts { margin-top: var(--s3); gap: var(--s2); }
   .said { margin-top: var(--s3); font-weight: var(--w-strong); overflow-wrap: anywhere; }
-  .said a { color: inherit; text-underline-offset: 3px; }
   .bad { margin-top: var(--s2); color: var(--red); }
 </style>

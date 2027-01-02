@@ -9,11 +9,16 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/connectors"
 )
 
-// graphify runs only for a repository, once for the agents that start there together,
+// A map of the code is drawn only for a repository, once for the agents that start there together,
 // and not again when nothing changed. Nobody waits for it.
 func TestACodeGraphIsForARepository(t *testing.T) {
+	if _, err := connectors.Here.Mapper(""); err != nil {
+		t.Skip("no tool for it is part of the image: " + err.Error()) // TestAToolOfSomebodyElseDrawsTheMap is about that too
+	}
 	h := newHouse(t, ".local/state/chepherd", "plain", "repos/a/.git", "repos/a/sub", "repos/b/.git", "repos/none/.git", "repos/large/.git", ".local/state/chepherd/graphs/left/source")
 	tools := t.TempDir()
 	calls, slow, left := filepath.Join(tools, "calls"), filepath.Join(tools, "slow"), filepath.Join(h.state, "graphs/left/source")
@@ -65,7 +70,7 @@ echo '{"nodes":[]}' > "$GRAPHIFY_OUT/graph.json"
 	built := func(agents []string, want ...string) {
 		t.Helper()
 		for _, name := range agents {
-			until("nothing about the graph of "+name, func() bool { return strings.Contains(h.output(), "[graphify] "+name+": ") })
+			until("nothing about the graph of "+name, func() bool { return strings.Contains(h.output(), "[code map] "+name+": ") })
 		}
 		got := all()[seen:]
 		seen += len(got)
@@ -108,7 +113,7 @@ echo '{"nodes":[]}' > "$GRAPHIFY_OUT/graph.json"
 		"home":    "the home of the person who runs Agenity lies in this folder, so there is no code graph",
 		"nowhere": "this folder is no git repository, so there is no code graph",
 		"plain":   "this folder is no git repository, so there is no code graph",
-		"none":    "there is no code graph: graphify ended with an error, which stands in the log of Agenity; Agenity tries again after an hour",
+		"none":    "there is no code graph: Graphify ended with an error, which stands in the log of Agenity; Agenity tries again after an hour",
 		"a":       "the answer",
 	} {
 		if answer := asks(agent); !strings.Contains(answer, want) {
@@ -136,7 +141,7 @@ echo '{"nodes":[]}' > "$GRAPHIFY_OUT/graph.json"
 	}
 	defer resp.Body.Close()
 	events, err := io.ReadAll(resp.Body)
-	if n := strings.Count(string(events), "There is no code map of none: graphify ended with an error"); err != nil || n != 1 {
+	if n := strings.Count(string(events), "There is no code map of none: Graphify ended with an error"); err != nil || n != 1 {
 		t.Errorf("the person reads it %d times (%v): %s", n, err, events)
 	}
 

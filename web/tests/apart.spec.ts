@@ -30,18 +30,17 @@ async function open(page: Page, at: string, { theme = 'light', width = 1440 } = 
 }
 
 for (const width of [1440, 390]) for (const theme of ['light', 'dark']) test(`the installation itself is no place for agents (${width}, ${theme})`, async ({ page }, info) => {
-  await open(page, '#/places/all/agents', { theme, width });
-  const line = page.getByTestId('where').locator('li[data-part="agents"]'), places = line.getByTestId('setup-places');
-  await expect(line.locator('.now b')).toHaveText('Containers of their own');
-  await expect(line.locator('.else')).toContainText(/This installation\s*not allowed here/);
+  await open(page, '#/connectors/job/place', { theme, width });
+  const places = page.getByTestId('setup-places');
+  await expect(page.locator('[data-job="place"] p b')).toHaveText('Containers of their own');
   const here = places.locator('.place', { has: page.getByRole('checkbox', { name: 'This installation' }) });
   await expect(here.getByRole('checkbox')).toBeDisabled();
   await expect(here.getByRole('checkbox')).not.toBeChecked();
   await expect(here).toContainText(NOT_HERE);
   await expect(here, 'one reason is enough').not.toContainText('No agent can start there now');
   await expect(places.locator('.place', { hasText: 'Kubernetes' }), 'another place is only not ready').toContainText('No agent can start there now');
-  expect(await paleTexts(page, '[data-testid=where]')).toEqual([]);
-  expect(await tooSmall(page.getByTestId('where'))).toEqual([]);
+  expect(await paleTexts(page, '[data-testid=setup-places]')).toEqual([]);
+  expect(await tooSmall(places)).toEqual([]);
   expect(await page.evaluate(() => document.querySelector('.page')!.scrollWidth - document.querySelector('.page')!.clientWidth)).toBeLessThanOrEqual(0);
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: info.outputPath('agents.png'), animations: 'disabled' });

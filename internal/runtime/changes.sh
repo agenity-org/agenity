@@ -31,6 +31,9 @@
 # at the Git server. In come the address, the user, the password, whether nobody else works in this folder,
 # the branches that others have, and then the names of the branches to try.
 
+# The folders that the tools of connectors leave in a repository (changes.go puts them in here). They are nobody's work.
+left_by_tools='@LEFT@'
+
 set -u
 umask 077
 ulimit -f 2097152 2>/dev/null # no file that it writes gets over 1 GB
@@ -240,7 +243,9 @@ if [ -n "${AGENITY_NO_GIT:-}" ]; then
 	printf 'what git keeps there, with each commit that was sent nowhere\0' >"$own/left"
 	[ -r . ] || printf 'all files: nobody may look into the folder\0' >>"$own/left"
 	# What is closed stays, and so does what is no file. What programs make again is not looked into.
-	find . -mindepth 1 \( -name .git -o -name graphify-out -o -type l -name .mcp.json \) -prune \
+	leaves=
+	for name in $left_by_tools; do leaves="$leaves -o -name $name"; done
+	find . -mindepth 1 \( -name .git $leaves -o -type l -name .mcp.json \) -prune \
 		-o -type d \( -name node_modules -o -name bower_components -o -name .venv -o -name venv -o -name __pycache__ -o -name '.*_cache' -o -name .cache -o -name .tox -o -name .gradle \
 		-o -name .next -o -name .nuxt -o -name .svelte-kit -o -name .turbo -o -name .parcel-cache -o -name .terraform \) -prune -fprintf "$own/made" '%P/\0' \
 		-o -type d ! \( -readable -executable \) -prune -fprintf "$own/shut" '%P/\0' \
@@ -320,7 +325,7 @@ for file in "$dir"/sharedindex.*; do
 	[ -n "$plain" ] || [ ! -f "$file" ] || cp -p "$file" "$own/git/" 2>"$own/error" || fail
 done
 # What Agenity itself puts into the folder of an agent is no change of the agent (notToCommit).
-echo graphify-out/ >"$own/git/info/exclude"
+for name in $left_by_tools; do echo "$name/"; done >"$own/git/info/exclude"
 for at in "$top" "$place"; do
 	[ ! -L "$at/.mcp.json" ] || printf '%s\n' "${at#"$top"}/.mcp.json" | sed 's/[][*?\\]/\\&/g' >>"$own/git/info/exclude"
 done
@@ -428,13 +433,15 @@ if [ "$1" = pack ]; then
 	# What git leaves out: the notes of Agenity always go along, and what programs make again never does. What a build
 	# has made can be small and part of the work. When it is large it is made again too.
 	ours ls-files --others --ignored --exclude-standard --directory -z >"$own/ignored" 2>"$own/error" || fail
-	xargs -0 sh -c "$again"'own=$1 ends=$2 && shift 2
+	left_by_tools=$left_by_tools xargs -0 sh -c "$again"'own=$1 ends=$2 && shift 2
 		for f do
+			for name in $left_by_tools; do
+				case ${f%/} in "$name" | */"$name") continue 2 ;; esac
+			done
 			into=left
 			[ "$ends" != ends ] || into=extra
 			case ${f%/} in
 			.agenity | */.agenity) into=extra ;;
-			graphify-out | */graphify-out) continue ;;
 			.mcp.json | */.mcp.json) [ ! -L "$f" ] || continue ;;
 			esac
 			case ${f%/} in

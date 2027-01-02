@@ -1,4 +1,7 @@
-// Connectors (docs/adr/0077): the services that Agenity works with, by kind, each with its accounts. None is named here: what one is called comes from its file.
+// Connectors (docs/adr/0077, 0095): who does each job for Agenity, and the services that it works with, each with its accounts. None is named here: what one
+// is called comes from its file.
+import places from './places.js';
+
 const isNow = (name, { hosts, program }) => [program && `The program of ${name} is another one now.`, hosts.length && `${name} goes to ${hosts.join(' and ')} now.`].filter(Boolean).join(' ');
 
 export default {
@@ -8,21 +11,72 @@ export default {
   failed: 'The connectors cannot be shown',
   now: 'This is how it is now. To change something, go back to now.',
   add: 'Add a connector',
-  addOf: (kind) => `Add to ${kind}`,
-  addShort: 'Add',
-  kind: 'Kind',
-  everyKind: 'Every kind',
-  /** A kind of service: its name, and what it is good for. */
-  kinds: {
-    models: ['AI', 'Your agents think with these'],
-    code: ['Code', 'Repositories and tickets'],
-    voice: ['Voice', 'Listens and speaks'],
-    place: ['Places', 'Where agents and checks run'],
-    agents: ['Agents of others', 'They work with yours'],
-    tools: ['Tools', 'What your agents can use'],
-    'sign-in': ['Sign-in', 'Who comes in here'],
-    documents: ['Documents', 'What your agents may read'],
-    events: ['Events', 'Who hears what happens'],
+  /** A job: its name, what it is for, and what a service of this kind is called where the name of the job does not say it. */
+  jobs: {
+    models: ['Models', 'Your agents think with these.'],
+    code: [places.parts.git, 'Repositories, tickets and pull requests.'],
+    place: ['Agents run on', 'Where each of your agents works.', 'Places for agents'],
+    checks: [places.parts.checks, 'They run after each push.'],
+    tests: [places.parts.tests, 'Where the work is tried before it goes out.'],
+    release: [places.parts.release, 'Where people use what you make.'],
+    voice: ['Voice', 'It hears you and reads to you.'],
+    'sign-in': ['Sign-in', 'How people come in here.'],
+    documents: ['Documents', 'What your agents may read.'],
+    tools: ['Tools', 'What your agents can use besides.'],
+    events: ['Events', 'Who hears what happens here.'],
+    agents: ['Agents of others', 'They work with yours.'],
+    map: ['Code map', 'Your agents see in it how the code hangs together.'],
+    scans: ['Scanned documents'],
+    meaning: ['Search by meaning'],
+    safety: ['Security checks'],
+    browser: ['Browser for tests'],
+  },
+  /** What a kind of service is called. */
+  kindOf(id) { return this.jobs[id]?.[2] ?? this.jobs[id]?.[0] ?? id; },
+
+  // The lines: one for each job
+  lines: 'Who does what',
+  change: 'Change',
+  look: 'Look',
+  changeOf: (job) => `Change ${job}`,
+  lookOf: (job) => `Look at ${job}`,
+  builtIn: 'built in',
+  everywhere: 'for all projects',
+  notYet: 'Not set up yet',
+  unknown: 'Not known now',
+  byLink: 'A link that you send',
+  wordsAlone: 'Words alone: no store for the meaning is connected',
+  notHere: 'Not used in this project',
+  allOff: 'Switched off',
+  nobody: 'Nobody',
+  isGone: 'What was chosen for it is not there any more.',
+  fails: (name) => `${name} does not work.`,
+  waitsFor: (n) => (n === 1 ? 'One account waits for a yes.' : `${n} accounts wait for a yes.`),
+  /** What one can do for a job, beside the list. */
+  job: {
+    connected: 'Connected',
+    another: 'Connect another',
+    first: 'Connect one',
+    forNew: 'For a new project',
+    keeps: (project, server) => `${project} is on ${server.replace(/^The /, 'the ')} and stays there. What you choose here holds for new projects.`,
+    inProject: (project) => `Used in ${project}`,
+    everywhere: 'in every project',
+    does: 'Who does it',
+    doesIn: (project) => `Who does it in ${project}`,
+    likeAll: 'As in all projects',
+    apart: (names) => `Chosen apart for ${names}.`,
+    roles: 'Who thinks with which model',
+    subscriptions: 'My subscriptions',
+    voice: 'Voice on this device',
+    who: 'Who may come in',
+    withChecks: 'It goes with the checks. Choose where they run, and the work is tried there too.',
+    noTests: 'The work of an agent is tried in a box of its own, and there is none here yet. Let the checks run in a cluster.',
+    checks: 'Where the checks run',
+    builds: 'Builds and checks',
+    clusters: 'Your clusters',
+    pipeline: 'Set it at the pipeline',
+    release: 'Each project says at its pipeline where its work goes.',
+    noRelease: 'A project says that at its pipeline. There is no project yet.',
   },
   accounts: (n) => (n === 1 ? '1 account' : `${n} accounts`),
   connectedTo: (n) => (n === 1 ? '1 connected' : `${n} connected`),
@@ -38,10 +92,7 @@ export default {
   atWork: (n) => (n === 1 ? '1 agent' : `${n} agents`),
   more: (n) => `and ${n} more`,
   /** What is no connector: a part of Agenity, or a thing that the installation brings. */
-  included: {
-    models: 'Models that are included', voice: 'Voices that are included', place: 'Places that are included', code: 'Git servers that are included',
-    documents: 'Files of a project', tools: 'Programs of this installation', 'sign-in': 'Set by your installation',
-  },
+  included: { documents: 'Files of a project', tools: 'Programs of this installation' },
   filesWhy: 'Pages, folders and mail that belong to it',
   keys: 'Keys for programs',
   keysWhy: 'A program of your agents finds its key under a name',
@@ -62,7 +113,6 @@ export default {
   another: 'Another account',
   connect: 'Connect an account',
   connectTo: (name) => `Connect ${name}`,
-  change: 'Change',
   which: 'What do you want to connect?',
   nobodyKeeps: 'Nothing can be connected now: the store for keys is closed.',
   onlyWho: 'Only who may change this Agenity can do this.',

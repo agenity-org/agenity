@@ -3,12 +3,7 @@ import { lang } from '../words/index.js';
 
 export * from './elsewhere.js';
 
-/** Where a person sees at Microsoft which applications they have let in, and takes that back. */
-export const PERMISSIONS = 'https://myapps.microsoft.com';
-/** Where an application is registered at Microsoft. */
-export const ENTRA = 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade';
-
-/** How a sign-in at Microsoft was from which the browser comes back, '' for none. It says it once. */
+/** How a sign-in at a place of documents was from which the browser comes back, '' for none. It says it once. */
 export function cameBack() {
   const url = new URL(location.href), how = url.searchParams.get('source');
   if (!how) return '';

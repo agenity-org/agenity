@@ -40,7 +40,7 @@ import (
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/board"
-	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/codemap"
 	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/lessons"
 	"github.com/agenity-org/agenity/internal/limits"
@@ -73,8 +73,8 @@ type taskFetchMarker interface {
 // chepherd-run process. The HTTP/WebSocket listener is started via
 // StartHTTP() and torn down via Stop().
 type Server struct {
-	// Graphs makes the code graphs, and DrawMap brings that of an agent's folder up to date.
-	Graphs  *graphify.Client
+	// Maps are the maps of the code, and DrawMap brings that of an agent's folder up to date.
+	Maps    *codemap.Maps
 	DrawMap func(agent, cwd string)
 
 	rt           *runtime.Runtime
@@ -1457,14 +1457,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "graph_explain: 'node' required"}
 			return resp
 		}
-		gp, of, gerr := s.graphPathForCaller(caller)
+		maps, gp, of, gerr := s.mapForCaller(caller)
 		if gerr != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: gerr.Error()}
 			return resp
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), graphAnswer)
 		defer cancel()
-		out, err := s.graphs().Explain(ctx, gp, a.Node)
+		out, err := maps.Explain(ctx, gp, a.Node)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
@@ -1479,14 +1479,14 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 			resp.Error = &rpcErr{Code: -32602, Message: "graph_path: 'from' and 'to' required"}
 			return resp
 		}
-		gp, of, gerr := s.graphPathForCaller(caller)
+		maps, gp, of, gerr := s.mapForCaller(caller)
 		if gerr != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: gerr.Error()}
 			return resp
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), graphAnswer)
 		defer cancel()
-		out, err := s.graphs().ShortestPath(ctx, gp, a.From, a.To)
+		out, err := maps.Path(ctx, gp, a.From, a.To)
 		if err != nil {
 			resp.Error = &rpcErr{Code: -32000, Message: err.Error()}
 			return resp
@@ -1530,60 +1530,66 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 	return resp
 }
 
-// graphPathForCaller resolves the calling agent's OWN session working dir and
-// returns the path to its code knowledge graph (#725). This is the per-agent
+// mapForCaller resolves the calling agent's OWN session working dir and
+// returns the path to the map of its code (#725), with the tool that answers for it. This is the per-agent
 // scoping primitive: an agent can only query the graph for the repo it is
 // assigned, because the path is derived from its own session — never an
 // arbitrary one. of says from when the graph is. The error says why there is none.
 // It is made beside the agents: nobody waits for it, and whoever asks has somebody
 // look whether it is still right.
-func (s *Server) graphPathForCaller(caller string) (path, of string, err error) {
+func (s *Server) mapForCaller(caller string) (maps *codemap.Drawn, path, of string, err error) {
 	if caller == "" {
-		return "", "", fmt.Errorf("graph query: no caller identity")
+		return nil, "", "", fmt.Errorf("graph query: no caller identity")
 	}
 	_, info := s.rt.Get(caller)
 	if info == nil || info.Cwd == "" {
-		return "", "", fmt.Errorf("graph query: caller %q has no workspace", caller)
+		return nil, "", "", fmt.Errorf("graph query: caller %q has no workspace", caller)
 	}
 	dir, err := s.rt.GraphFolder(info.Cwd)
 	if err != nil {
-		return "", "", fmt.Errorf("graph query: %w", err)
+		return nil, "", "", fmt.Errorf("graph query: %w", err)
 	}
-	graphs := s.graphs()
-	path = graphs.GraphPath(dir)
-	_, none := os.Stat(path)
-	switch {
-	case none != nil && info.GraphifyDisabled:
-		return "", "", errors.New("graph query: the code graph was turned off when this agent was started")
-	case none != nil && !graphs.Available():
-		return "", "", errors.New("graph query: graphify is not installed where Agenity runs, so there is no code graph")
+	tool, err := s.rt.MapTool(info.Team)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("graph query: there is no code graph here: %w. Read the files", err)
 	}
-	why, at := graphs.WhyNot(dir), graphs.AsOf(dir)
-	how, runs := graphs.Progress(dir)
-	if !runs && !info.GraphifyDisabled && s.DrawMap != nil && graphs.Due(dir) {
+	maps = s.maps().By(tool)
+	path = maps.GraphPath(dir)
+	none := error(nil)
+	if _, none = os.Stat(path); none != nil {
+		if info.NoMap {
+			return nil, "", "", errors.New("graph query: the code graph was turned off when this agent was started")
+		}
+		if _, err := tool.Tool.Version(); err != nil {
+			return nil, "", "", fmt.Errorf("graph query: there is no code graph here: %s: %w. Read the files", tool.Name, err)
+		}
+	}
+	why, at := maps.WhyNot(dir), maps.AsOf(dir)
+	how, runs := maps.Progress(dir)
+	if !runs && !info.NoMap && s.DrawMap != nil && maps.Due(dir) {
 		go s.DrawMap(caller, info.Cwd)
 	}
 	switch {
 	case none == nil && why != "":
-		return path, fmt.Sprintf("of the files as they were on %s. It could not be renewed: %s", at.UTC().Format("2 January 15:04 UTC"), why), nil
+		return maps, path, fmt.Sprintf("of the files as they were on %s. It could not be renewed: %s", at.UTC().Format("2 January 15:04 UTC"), why), nil
 	case none == nil:
-		return path, "of the files as they were on " + at.UTC().Format("2 January 15:04 UTC"), nil
+		return maps, path, "of the files as they were on " + at.UTC().Format("2 January 15:04 UTC"), nil
 	case runs:
-		return "", "", fmt.Errorf("graph query: the code graph of this folder is being made: %s. Go on without it, and ask again in some minutes", how)
+		return nil, "", "", fmt.Errorf("graph query: the code graph of this folder is being made: %s. Go on without it, and ask again in some minutes", how)
 	case why != "":
-		return "", "", fmt.Errorf("graph query: there is no code graph: %s", why)
+		return nil, "", "", fmt.Errorf("graph query: there is no code graph: %s", why)
 	}
-	return "", "", errors.New("graph query: the code graph of this folder is being made. Go on without it, and ask again in some minutes")
+	return nil, "", "", errors.New("graph query: the code graph of this folder is being made. Go on without it, and ask again in some minutes")
 }
 
-// graphAnswer is how long an agent waits for one: graphify reads the whole graph for each.
+// graphAnswer is how long an agent waits for one: a tool reads the whole map for each.
 const graphAnswer = time.Minute
 
-func (s *Server) graphs() *graphify.Client {
-	if s.Graphs != nil {
-		return s.Graphs
+func (s *Server) maps() *codemap.Maps {
+	if s.Maps != nil {
+		return s.Maps
 	}
-	return graphify.New(s.rt.StateDir())
+	return &codemap.Maps{StateDir: s.rt.StateDir()}
 }
 
 // ownTeam is where an agent goes that the caller starts without naming a team: the

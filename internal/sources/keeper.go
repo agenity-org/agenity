@@ -24,12 +24,14 @@ type Options struct {
 	Store  persistence.SourceRepository
 	Vault  *vault.Vault // where the renewal tokens lie, and nowhere else
 	Memory *memory.Keeper
-	Kinds  map[string]Kind
+	// Kinds are the services at which people sign in, by the id of their connector.
+	Kinds map[string]Kind
+	// Here says how such a service is called, and whether it is switched on for what a connection asks for. It is asked each time. nil is for
+	// all of them, by their ids.
+	Here func(kind string, sites bool) (name string, on bool)
 	// Services are those that are connected, nil for none.
 	Services Services
-	// Carried are the registrations that this release has with it.
-	Carried map[string]Registration
-	Owners  Owners
+	Owners   Owners
 	// Rests says that no sign-in may be made or used now, because agents of several persons run as the same user as Agenity
 	// and could read it. It is asked each time.
 	Rests func() bool
@@ -172,10 +174,24 @@ func (k *Keeper) Registration(ctx context.Context, kind string) (r Registration,
 		}
 	}
 	if r.Client == "" {
-		r = k.o.Carried[kind]
+		if at := k.o.Kinds[kind]; at != nil {
+			r = at.Carried()
+		}
 		return r, r.Client != "", nil
 	}
 	return r, false, nil
+}
+
+// Kind is the service of this kind at which people sign in, nil when Agenity has none.
+func (k *Keeper) Kind(kind string) Kind { return k.o.Kinds[kind] }
+
+// here says how the service of a connection is called, and whether it can be asked now.
+func (k *Keeper) here(kind string, sites bool) (name string, on bool) {
+	name, on = kind, true
+	if k.o.Here != nil {
+		name, on = k.o.Here(kind, sites)
+	}
+	return name, on && k.o.Kinds[kind] != nil
 }
 
 // Register writes it down. One without a client takes the one of this release again.
@@ -259,10 +275,15 @@ func (k *Keeper) of(c *Connection) *live {
 	if l == nil {
 		l = &live{}
 		id := c.ID
-		if kind := k.o.Kinds[c.Kind]; c.Kind == Given && k.o.Services != nil {
+		switch kind := k.o.Kinds[c.Kind]; {
+		case c.Kind != Given:
+			its := gate{on: func() bool { _, on := k.here(c.Kind, c.Ask.Sites); return on }}
+			if kind != nil {
+				its.at = kind.As(func(ctx context.Context, refused bool) (string, error) { return k.access(ctx, l, id, refused) })
+			}
+			l.files = its
+		case k.o.Services != nil:
 			l.files = k.o.Services.As(c.Account.Key, id, func() (string, error) { return k.whoseNow(id) })
-		} else if kind != nil {
-			l.files = kind.As(func(ctx context.Context, refused bool) (string, error) { return k.access(ctx, l, id, refused) })
 		}
 		k.live[c.ID] = l
 	}
@@ -360,6 +381,9 @@ func (k *Keeper) signedOut(ctx context.Context, id string, why error) error {
 func (k *Keeper) connects(ctx context.Context, s *signIn, g *Grant) error {
 	if k.o.Rests() { // somebody else can have come since it was begun
 		return &Trouble{State: Resting}
+	}
+	if _, on := k.here(s.kind, s.ask.Sites); !on { // it was switched off since
+		return errOff
 	}
 	k.write.Lock()
 	defer k.write.Unlock()
@@ -473,6 +497,20 @@ func (k *Keeper) With(ctx context.Context, services ...string) (persons []string
 	return persons, nil
 }
 
+// SignedIn are the persons who have a connection of this kind, for what is theirs or for sites too, as sites says.
+func (k *Keeper) SignedIn(ctx context.Context, kind string, sites ...bool) (persons []string, err error) {
+	all, err := k.all(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range all {
+		if person, here := k.o.Owners.Whose(c.ID); here && kind != Given && c.Kind == kind && slices.Contains(sites, c.Ask.Sites) {
+			persons = append(persons, person)
+		}
+	}
+	return persons, nil
+}
+
 // Gone ends the connections of all persons to the services of a connector, with what was read there, but for those that it still has. They are
 // found among the connections and not among the services: nobody here knows any more what the connector had once.
 func (k *Keeper) Gone(ctx context.Context, connector string, still ...string) error {
@@ -539,7 +577,7 @@ func (k *Keeper) Choose(ctx context.Context, person, id string, p Place) error {
 	}
 	if p.Folder == "" {
 		own, err := k.of(c).files.Drives(ctx, "")
-		if err != nil && StateOf(err) != Vanished { // somebody can have no OneDrive at all
+		if err != nil && StateOf(err) != Vanished { // somebody can have nothing of their own there
 			return err
 		}
 		if slices.ContainsFunc(own, func(d Drive) bool { return d.ID == p.Drive }) {
@@ -714,10 +752,16 @@ func (l *live) stops() {
 	}
 }
 
+// NeedsSignIn says that a connection in this state goes on once its person has signed in again.
+func NeedsSignIn(state string) bool {
+	return slices.Contains([]string{SignedOut, Admin, Refused, Registered}, state)
+}
+
 // View is a connection as its person sees it.
 type View struct {
 	ID      string      `json:"id"`
 	Kind    string      `json:"kind"`
+	At      string      `json:"at,omitempty"` // what the service is called at which they have signed in
 	Account string      `json:"account"`
 	Service string      `json:"service,omitempty"` // the connected service, of one of these
 	Sites   bool        `json:"sites,omitempty"`
@@ -761,6 +805,14 @@ func (k *Keeper) Theirs(ctx context.Context, person, project string) ([]View, er
 		}
 		if c.State == Busy {
 			v.Until = c.Until
+		}
+		if c.Kind != Given {
+			name, on := k.here(c.Kind, c.Ask.Sites)
+			if v.At = name; !on {
+				v.State, v.Until = Off, time.Time{}
+			} else if v.State == Off { // the next round notes it
+				v.State = ""
+			}
 		}
 		if k.o.Rests() { // whatever else is with it
 			v.State = Resting

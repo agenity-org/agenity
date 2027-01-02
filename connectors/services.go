@@ -7,4 +7,6 @@ import (
 	_ "github.com/agenity-org/agenity/connectors/gitea"
 	_ "github.com/agenity-org/agenity/connectors/github"
 	_ "github.com/agenity-org/agenity/connectors/gitlab"
+	_ "github.com/agenity-org/agenity/connectors/graphify"
+	_ "github.com/agenity-org/agenity/connectors/microsoft"
 )

@@ -572,7 +572,7 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		inWhich["GET /api/v1/teams/{name}/"+part] = ofTeam
 	}
 	// A connector is for everybody here.
-	for _, route := range []string{"PUT /api/v1/connectors/{id}", "DELETE /api/v1/connectors/{id}", "POST /api/v1/connectors/{id}/try",
+	for _, route := range []string{"PUT /api/v1/connectors/{id}", "PUT /api/v1/connectors/jobs/{job}", "DELETE /api/v1/connectors/{id}", "POST /api/v1/connectors/{id}/try",
 		"POST /api/v1/connectors/read", "POST /api/v1/connectors/trial", "POST /api/v1/connectors"} {
 		inWhich[route] = always(inAll(rights.ChangeInstallation, forAll))
 	}

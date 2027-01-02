@@ -4,10 +4,10 @@
 import library from '../words/library.js';
 import t from '../words/sources.js';
 
-/** Whether it is one of the services that a connector brings (docs/adr/0086), and not the one that Agenity brings itself. */
+/** Whether it is a service that opens with an account kept for it (docs/adr/0086), and not one at which each person signs in for what is theirs (0050, 0097). */
 export const isGiven = (c) => c.kind === 'connector';
 /** The name of the service where it lies. */
-export const lies = (c) => (isGiven(c) ? c.account : 'Microsoft');
+export const lies = (c) => (isGiven(c) ? c.account : c.at);
 
 export const rests = (c) => c.state === 'resting'; // no sign-in helps
 export const shut = (c) => ['off', 'account'].includes(c.state); // it is put right where the connector stands

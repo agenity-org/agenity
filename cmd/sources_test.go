@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
 	"github.com/agenity-org/agenity/internal/sources"
-	"github.com/agenity-org/agenity/internal/sources/microsoft"
-	"github.com/agenity-org/agenity/internal/sources/microsoft/standin"
+	"github.com/agenity-org/agenity/internal/sources/sourcestest"
 	"github.com/agenity-org/agenity/internal/vault"
 )
 
@@ -25,15 +25,13 @@ import (
 func TestAConnectionStaysWithTheHuman(t *testing.T) {
 	const shop, back = "https://git.example.org/ada/shop", "http://localhost:9090/api/v1/sources/callback"
 	dir := t.TempDir()
-	at := standin.New("program")
-	t.Cleanup(at.Close)
-	at.Back = back
-	at.Drive("d", "OneDrive", "mira", "")
+	at := sourcestest.New("program")
+	at.Known(t)
+	connectorstest.Brings(t, sourcestest.Connector)
+	at.Back, at.Carries.Client = back, "program"
+	at.Drive("d", "Cabinet", "mira", "")
 	at.Put("d", "work", "", "Work/", "")
 	at.Put("d", "1", "work", "Supply Agreement.md", "# Supply Agreement\n\nThe heliotrope flour costs 41 dirhams.")
-	t.Setenv("CHEPHERD_MICROSOFT_LOGIN", at.Login())
-	t.Setenv("CHEPHERD_MICROSOFT_GRAPH", at.Graph())
-	t.Setenv("CHEPHERD_MICROSOFT_CLIENT", "program")
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -77,12 +75,12 @@ func TestAConnectionStaysWithTheHuman(t *testing.T) {
 
 	starts("mira@example.com")
 	mira := comes("mira")
-	address, key, err := is.Browser(t.Context(), mira, sources.Want{Kind: microsoft.Name}, back)
+	address, key, err := is.Browser(t.Context(), mira, sources.Want{Kind: sourcestest.Name}, back)
 	must(err)
 	end, err := at.Signs(address, "mira")
 	must(err)
 	u, _ := url.Parse(end)
-	if how, err := is.Back(t.Context(), key, u.Query().Get("state"), u.Query().Get("code"), nil); how != sources.Connected {
+	if how, err := is.Back(t.Context(), key, sources.Came{State: u.Query().Get("state"), Code: u.Query().Get("code")}); how != sources.Connected {
 		t.Fatal(how, err)
 	}
 	id := has(mira)[0].ID

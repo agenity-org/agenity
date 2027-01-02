@@ -49,6 +49,7 @@ faults:                          # your own sentences, at most 50, by status, by
 | `documents` | `webdav` | |
 | `sign-in` | `openid-connect` | `client_id`, `people` (`push`: the service can send them as SCIM 2.0; `id`: the word of the ID token that has the ID it sends them with; `page` and `hint`: where and how one sets that up there; `form`: `scim` or `list`, `address`) |
 | `events` | `signed-call` | `of`, empty: everything |
+| `map` | `json`; `image` is for the tools that are part of Agenity | see [A tool of your own for a job](#a-tool-of-your-own-for-a-job) |
 
 - **An address that only the person knows:** `address: "{server}"`, and a field with the id `server`.
 - **An account:** one key at most, and as many other fields as you need. With `with: browser` and an `address`, the person signs in there (RFC 8628) and copies nothing.
@@ -91,7 +92,7 @@ A connector with `events` gets a `POST` at its address for each thing that happe
 
 ## An adapter, when the service has a form of its own
 
-Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `code`, `agents` and `events`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
+Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `code`, `agents`, `events`, `documents` and `map`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
 
 - The call is in `REQUEST_METHOD`, `PATH_INFO`, `QUERY_STRING`, `CONTENT_TYPE` and `HTTP_...`; its body is on standard input. A library for CGI, such as that of Go, puts `SCRIPT_NAME` before the path: take it off.
 - The answer goes to standard output: `Status: 200`, `Content-Type: ...`, an empty line, the body. What you write to standard error is shown when it fails.
@@ -108,12 +109,42 @@ A voice answers `/audio/transcriptions` and `/audio/speech` as OpenAI does. A pl
 
 An agent answers its card at `/.well-known/agent-card.json` and the calls of A2A at `/`. The address in its card is `http://$SERVER_NAME$SCRIPT_NAME`.
 
+A place of documents answers three calls, as WebDAV has them. `agenity connector new --kind documents dale` writes an example that works:
+
+| Call | Answer |
+|---|---|
+| `PROPFIND /plans/` with `Depth: 1` | `207` and a `multistatus`: first the folder itself, then what lies in it. Each `href` is `$SCRIPT_NAME` with the path behind it. A folder has a `collection` and ends with `/`, a file has a `getetag` that changes with its text |
+| `GET /plans/a.md` | the file |
+| `HEAD /plans/a.md` | `200` when this account may open it now, otherwise `401`, `403` or `404`. It is asked before somebody finds the file, and no answer within two seconds is a no |
+
+Follow no redirect of your service, as most libraries do by themselves: a page for signing in answers `200`, and that would be a yes. Say `401` then, as the example does.
+
+A service at which each person signs in, and that needs more than [ADR 0090](adr/0090-a-person-signs-in-at-the-service.md) has, such as a registration by hand, is code that comes with Agenity: a folder in `connectors/` whose `service.go` speaks `internal/sources/port` and registers itself ([ADR 0097](adr/0097-a-place-of-documents-is-a-connector.md)).
+
 What holds for it:
 
 - It runs in a container of its own, with the account that the person gave for this service and no other. Beside it lie the files of its folder, without `connector.yaml` and the picture. It has bash, curl and python3. For a compiled one bring both processors: a script that starts `bin/$(uname -m)`.
 - It reaches the hosts in `reaches` and no other, without wildcards. Whoever tries another one is stopped and named, and its answer does not count.
 - A host in the network around Agenity counts only when the person types it (`"{server}"`) or the file has it in numbers.
 - It has 60 seconds and 32 MB for an answer, and it keeps nothing between two calls: `$HOME` and `$TMPDIR` are empty each time.
+
+## A tool of your own for a job
+
+Some jobs one tool at a time does, and Agenity brings one along: a folder in [`connectors/`](../connectors) like yours, with its code in the image. Yours takes its place without a change of Agenity ([ADR 0096](adr/0096-what-agenity-brings-along-is-a-connector-too.md)). Once it is added, somebody chooses it: Connectors, the line of the job, "Change". With a project in the filter the choice is for that one, otherwise for all. "Nobody" can be chosen too, and your agents work on without it.
+
+**The map of the code** (`map`). Agents ask it what a name is connected with, and how one thing leads to another. `gives: [{kind: map, address: "https://dale.example.com/map"}]`, or no address and an `adapter`. These calls come to the address, in JSON:
+
+| Call | Answer |
+|---|---|
+| `POST /draw` `{files: [{path, text}]}` | the map, in any JSON that you like, at most 20 MiB. 204: there is no code in it that you know |
+| `POST /explain` `{map, node}` | `{text}`: what is around this name, or which names are like it |
+| `POST /path` `{map, from, to}` | `{text}`: how one leads to the other |
+
+- **What you get** is the code of each project for which somebody has chosen you, up to 20 MiB: what git lists there, without packages, texts, data and what a program has made ([the whole list](GRAPHIFY-PLUGIN.md#what-it-does)). Nothing comes before you are chosen. The page says so to whoever adds your connector.
+- **Agenity keeps the map** and sends it along with each question, so you keep nothing. `text` goes to the agent as it is.
+- **When** it is drawn: when an agent starts, and behind a question, when a file of code has changed. One at a time for all of Agenity.
+- **How long:** a service has 30 minutes for a map. An adapter has 60 seconds and 32 MB, as for every call.
+- **When you cannot,** answer with an error, such as 500. The person reads once that you did not draw it, the agent works on with the files, and Agenity tries again after an hour, a day, a week.
 
 ## A Git service
 

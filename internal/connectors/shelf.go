@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	shipped "github.com/agenity-org/agenity/connectors"
+	"github.com/agenity-org/agenity/internal/builtin"
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/limits"
@@ -48,8 +49,10 @@ type Item struct {
 	mark  string // ProgramMark and the sum of its adapter, "" when it has none
 	// trial are the accounts that a person typed to try it. Nobody has said yes to it yet.
 	trial map[string]string
-	// mine has those of whoever tries it, when it is on the shelf already.
+	// mine has those of the one person for whom it is called, when it is on the shelf already.
 	mine func(kind string, to To) string
+	// tried: somebody tries it, and reads there what comes of it. Every other call ends with its service.
+	tried bool
 	// signsIn are the hosts at which people sign in for it, by their own word. They stand in no file.
 	signsIn []string
 	heard   *heard // for a try, see there.go
@@ -502,8 +505,8 @@ func (s *Shelf) put(it Item, where string, err error) {
 // standsAlone says what is wrong with the names in a connector that did not come with Agenity: each one begins with its
 // own, so that none takes the place of something else.
 func (c *Connector) standsAlone() error {
-	// add, own and embedded are words in the addresses of the page.
-	for _, taken := range []string{"add", "own", "embedded", register.InBrowser, register.OnDevice, register.Here, register.OnKubernetes, register.AtService} {
+	// add, own, job, jobs and embedded are words in the addresses of the page, and two are chosen where no connector is.
+	for _, taken := range []string{"add", "own", "job", "jobs", "embedded", builtin.Nobody, builtin.Gone, register.InBrowser, register.OnDevice, register.Here, register.OnKubernetes, register.AtService} {
 		if c.ID == taken {
 			return fmt.Errorf("the id %s is a word of Agenity", taken)
 		}
@@ -531,6 +534,12 @@ func (c *Connector) ofPerson() error {
 		}
 		if file != "" {
 			return fmt.Errorf("%s is for the connectors that an installation brings: it is a file beside Agenity", file)
+		}
+		if g.Map != nil && len(g.Map.Leaves) > 0 {
+			return errors.New("leaves is for the connectors that an installation brings: what agents make in such a folder is not handed over")
+		}
+		if g.Form == FormImage {
+			return fmt.Errorf("the form %s is for the tools that are part of Agenity. One of your own has the form %s", FormImage, Forms(g.Kind)[0])
 		}
 		if g.Models != nil && g.Models.Env != "" {
 			return errors.New("env is for the connectors that an installation brings: it names one of its variables. Agents reach the models of this one through Agenity, and need no key")

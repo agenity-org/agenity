@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/codemap"
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/places"
@@ -68,6 +69,8 @@ type (
 	EventService interface {
 		Hear(ctx context.Context, e Event) error
 	}
+	// MapService draws a map of code and answers questions about it. internal/codemap keeps the maps.
+	MapService = codemap.Tool
 )
 
 var (

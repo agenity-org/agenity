@@ -38,12 +38,21 @@ func TestThePagesConnectors(t *testing.T) {
 	h.works("what it holds", json.Unmarshal(b, &want))
 	// Each of them is a folder that somebody can take away. What is left is the same.
 	there := []any{}
+	stays := func(id any) bool {
+		_, err := os.Stat(filepath.Join("..", "..", "connectors", id.(string)))
+		return err == nil
+	}
 	for _, c := range want["connectors"].([]any) {
-		if _, err := os.Stat(filepath.Join("..", "..", "connectors", c.(map[string]any)["id"].(string))); err == nil {
+		if stays(c.(map[string]any)["id"]) {
 			there = append(there, c)
 		}
 	}
 	want["connectors"] = there
+	for _, one := range want["jobs"].([]any) {
+		if now, does := one.(map[string]any)["now"].(map[string]any); does && !stays(now[""]) {
+			now[""] = "" // nobody can do it then
+		}
+	}
 	if !reflect.DeepEqual(is, want) {
 		t.Errorf("%s is not what the daemon says any more: run this test with -update", path)
 	}

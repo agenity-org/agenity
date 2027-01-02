@@ -21,7 +21,7 @@ const MORE = [
   { id: 'file:scans/menu-1987.pdf', title: 'scans/menu-1987.pdf', kind: 'unread', when: before(900), there: true },
 ];
 export const folder = (more: Partial<Place> = {}): Place => ({ id: 'p1', title: 'Suppliers', url: 'https://files.example.com/own/f1', files: 41, unread: 3, ...more });
-export const account = (more: Partial<Connection> = {}): Connection => ({ id: 'k1', kind: 'microsoft', account: 'ann@bakery.example', read: before(0.2), places: [folder()], ...more });
+export const account = (more: Partial<Connection> = {}): Connection => ({ id: 'k1', kind: 'cabinet', at: 'Cabinet', account: 'ann@bakery.example', read: before(0.2), places: [folder()], ...more });
 
 /** An Agenity of today: all of it is there, and a phone may read it. */
 export function shelves(state: State, made = MADE()): Shelves {

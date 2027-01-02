@@ -230,7 +230,7 @@ test('an installation that brings everything asks nothing, and the settings say 
   await expect(lead(page).locator('.runs')).toContainText('Your lead is OpenCode with Big.');
   for (const [at, name, what] of [['My subscriptions', 'Connected subscriptions', 'Our models'], ['Git accounts', '1 account', 'Our Gitea'], ['Places', '', 'Our cluster']]) {
     await tells(page, at, 'gitea');
-    const row = (name ? page.getByRole('list', { name }) : at === 'Places' ? page.getByRole('region', { name: 'Agents' }) : content(page)).getByRole('listitem').filter({ hasText: what });
+    const row = (name ? page.getByRole('list', { name }) : at === 'Places' ? page.getByTestId('setup-places') : content(page)).getByRole('listitem').filter({ hasText: what });
     await expect(row, at).toContainText('from your installation');
     await expect(row.getByRole('button', { name: /Remove/ }), at).toHaveCount(0);
   }
@@ -323,7 +323,7 @@ test('a sign-in that has ended is begun again in the settings', async ({ page },
   await expect(row).not.toContainText('Sign-in ended');
   await expect(page.getByTestId('setup-git').getByText('You signed in')).toBeInViewport();
   await expect(page).toHaveURL(api.url + '/app/#/connectors/gitea');
-  await expect(page.getByTestId('kind-code').getByRole('link', { name: /^GitHub/ }), 'the account at another server stands there').toContainText('ada at github.com');
+  await expect(page.locator('[data-job="code"]'), 'the account at another server stands there').toContainText('ada at github.com');
 });
 
 test('the settings say why the built-in Git server does not run, and where what it had lies', async ({ page }, info) => {

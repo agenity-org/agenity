@@ -171,6 +171,15 @@ internal/browsers	unused	30 d	after which one that no round has wanted goes
 internal/buildings	looks	30 s	The times of Watch
 internal/buildings	most	1024	how many lines of Pods one of them may pass on at once
 internal/buildings	writes	10 min	The times of Watch
+internal/builtin	Run.group	1	PRIO_PGRP
+internal/codemap	headOfAFile	8000	in which git looks for a zero too
+internal/codemap	mostFiles	20000	most files
+internal/codemap	mostOfAFile	2 MiB	a larger one is made by a program
+internal/codemap	mostOfAll	512 MiB	of the copy
+internal/codemap	restAfterUpdate	5	times as long as it took, before the next one
+internal/codemap	restOfComplete	20	times as long as it took, before the next one that is owed
+internal/codemap	restWhenMuch	5	the same, when more than a tenth of the files changed
+internal/codemap	waits	[]time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}	how long after the first failure, the second and all further ones the next try comes
 internal/colleague	mostAnswer	4 MiB	most answer
 internal/colleague	mostWait	10 s	between two looks at a task
 internal/colleague	oneCall	30 s	one call
@@ -180,10 +189,12 @@ internal/connectors	goodbye	5 s	how long a tool server has to hear that a conver
 internal/connectors	hearTime	15 s	what a service has to take one event
 internal/connectors	mostAnswer	32 MiB	how much a connector may answer, some minutes of sound
 internal/connectors	mostBytes	50 MiB	how big all files of a connector may be together
+internal/connectors	mostCode	20 MiB	that goes to it in one call
 internal/connectors	mostFaults	50	how many sentences of its own a connector can have for what goes wrong
 internal/connectors	mostFile	256 KiB	how long the file of a connector can be
 internal/connectors	mostFiles	300	how many files a connector may have
 internal/connectors	mostHosts	12	how many hosts the program of a maker can talk with
+internal/connectors	mostMap	20 MiB	that comes back
 internal/connectors	mostName	128	signs of the name of a tool
 internal/connectors	mostPages	20	of the list of tools of one server
 internal/connectors	mostRefusal	4 KiB	of an answer that is no good one
@@ -361,15 +372,6 @@ internal/foryou	mostLines	100	under one item
 internal/foryou	mostLinks	4000	most links
 internal/foryou	mostTitle	140	letters
 internal/foryou	writes	20 s	how long the database has for a change
-internal/graphify	headOfAFile	8000	in which git looks for a zero too
-internal/graphify	mostFiles	20000	most files
-internal/graphify	mostOfAFile	2 MiB	a larger one is made by a program
-internal/graphify	mostOfAll	512 MiB	of the copy
-internal/graphify	restAfterUpdate	5	times as long as it took, before the next one
-internal/graphify	restOfComplete	20	times as long as it took, before the next one that is owed
-internal/graphify	restWhenMuch	5	the same, when more than a tenth of the files changed
-internal/graphify	run.group	1	PRIO_PGRP
-internal/graphify	waits	[]time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}	how long after the first failure, the second and all further ones the next try comes
 internal/history	goAtOnce	200	so many are left out together
 internal/history	inMore	240	in more
 internal/history	inTitle	200	letters
@@ -1021,14 +1023,14 @@ internal/signin	BeginLasts	10 min	how long somebody can take at the service
 internal/signin	away	30 s	after a service has not answered
 internal/signin	mostWaits	1000	sign-ins whose page has not taken its session yet
 internal/signin	trialLasts	30 min	from the sign-in to the yes
-internal/sources	AtOnce	20	how many items MayRead takes
+internal/sources/port	AtOnce	20	how many items MayRead takes
 internal/sources	SignInLasts	10 min	how long a person can take for it in their browser
-internal/sources	Unknown	-1	what a folder holds when its source does not say
+internal/sources/port	Unknown	-1	what a folder holds when its source does not say
 internal/sources	compares.broken	3	a folder above it is not known
 internal/sources	compares.in	1	in
 internal/sources	compares.out	2	out
 internal/sources	complete	24 h	"no more than once per day"
-internal/sources	every	5 min	Microsoft names no pace for a small number of libraries
+internal/sources	every	5 min	a service names no pace for a small number of libraries
 internal/sources	fewGo	5	A folder can lose so many documents in one round, or this part of them, before the person is asked
 internal/sources	inARow	5	so many files that do not open, and none between them that does, are the trouble of the source
 internal/sources	mostItems	500000	of one library

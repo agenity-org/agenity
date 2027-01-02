@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/forge"
 )
 
@@ -349,8 +350,14 @@ func readCloneServers(stateDir string) (all map[string][]string, err error) {
 	return all, json.Unmarshal(b, &all)
 }
 
-// notToCommit are the files that Agenity puts into the folder of an agent.
-var notToCommit = []string{".mcp.json", "graphify-out/", ".agenity/"}
+// notToCommit are the files that Agenity puts into the folder of an agent, and what the tools of connectors leave there.
+func notToCommit() []string {
+	all := []string{".mcp.json"}
+	for _, folder := range connectors.Here.Leaves() {
+		all = append(all, folder+"/")
+	}
+	return append(all, ".agenity/")
+}
 
 var (
 	urlLine  = regexp.MustCompile(`(?mi)^[ \t]*(?:push)?url[ \t]*=.*$`)
@@ -507,7 +514,7 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 	}
 	after := strings.Split(strings.TrimSuffix(exclude, "\n"), "\n")
 	n := len(after)
-	for _, name := range notToCommit {
+	for _, name := range notToCommit() {
 		if !slices.Contains(after, name) {
 			after = append(after, name)
 		}

@@ -19,7 +19,7 @@ import (
 // stands in the table, so the next round goes on there.
 
 const (
-	every    = 5 * time.Minute // Microsoft names no pace for a small number of libraries. A question with a mark costs one unit of 1,250 in a minute.
+	every    = 5 * time.Minute // No service that Agenity knows names a pace for a small number of libraries, and a question with a mark is the cheapest one there is.
 	complete = 24 * time.Hour  // "no more than once per day"
 	// A folder can lose so many documents in one round, or this part of them, before the person is asked.
 	fewGo, partGoes = 5, 20
@@ -635,7 +635,7 @@ func (k *Keeper) read(ctx context.Context, l *live, c *Connection, p *Place, i p
 			return nil
 		}
 		var err error
-		if d.Content, err = l.files.Open(ctx, Ref{i.Drive, i.ID, i.Parent, i.Name}, most); errors.Is(err, ErrLarge) {
+		if d.Content, err = l.files.Open(ctx, Ref{Drive: i.Drive, ID: i.ID, In: i.Parent, Name: i.Name}, most); errors.Is(err, ErrLarge) {
 			d.Why, err = "large", nil
 		}
 		if ctx.Err() != nil {

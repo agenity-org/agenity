@@ -169,6 +169,7 @@ var deeds = map[string]deed{
 	"POST " + libraryAt + "/remove":               {kind: history.OfSettings, says: "has removed the skill {it}", named: skillSaysGone, first: true},
 	"POST " + libraryAt + "/back":                 {kind: history.OfSettings, says: "{it}", named: skillSaysBack, first: true},
 	"PUT /api/v1/connectors/{id}":                 {kind: history.OfSettings, says: "{it}", named: connectorSwitched, first: true},
+	"PUT /api/v1/connectors/jobs/{job}":           {kind: history.OfSettings, says: "{it}", named: jobGiven, first: true},
 	"DELETE /api/v1/connectors/{id}":              {kind: history.OfSettings, says: "has taken the connector {it} away", named: (*Server).connectorName, first: true},
 	"POST /api/v1/connectors/{id}/account":        {kind: history.OfSettings, says: "has connected an account of {it}", named: (*Server).connectorName},
 	"POST " + signInAt + "/try":                   {kind: history.OfSettings, says: "has begun to try a sign-in service"},

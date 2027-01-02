@@ -17,7 +17,7 @@ func TestFiftyThousandFiles(t *testing.T) {
 		t.Skip("AGENITY_MANY is not set")
 	}
 	h := newHouse(t)
-	h.at.Page = 500
+	h.at.Size = 500
 	for i := range n {
 		h.at.Put("d", fmt.Sprintf("n%05d", i), "deep", fmt.Sprintf("report %d.md", i), fmt.Sprintf("# Report %d\n\nThe jasmine number%d is in bloom.\n", i, i))
 	}

@@ -16,10 +16,12 @@ import (
 
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/sources"
 	"github.com/agenity-org/agenity/internal/texts"
 	"github.com/agenity-org/agenity/internal/trouble"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -37,6 +39,7 @@ import (
 //	                                          go on to the hosts of now: {"ask", "account", "to"}
 //	PUT    /api/v1/connectors/{id}            {"kind", "gift", "on"}, {"values"}, or where it is used: {"project", "on"} or
 //	                                          {"everywhere", "on"}, see connector_used.go
+//	PUT    /api/v1/connectors/jobs/{job}      who does a job that one tool at a time does: {"by", "project"}, see connector_does.go
 //	POST   /api/v1/connectors/{id}/ask-again  a tool that was allowed in a project asks again: {"project", "server", "tool"}
 //	POST   /api/v1/connectors/{id}/tell-again what it did not take of what happened here is sent once more
 //	DELETE /api/v1/connectors/{id}            takes one away that a person has added, with its accounts
@@ -53,6 +56,7 @@ func (s *Server) connectorsRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/connectors/{id}/try", s.connectorTry)
 	mux.HandleFunc("POST /api/v1/connectors/{id}/account", s.connectorAccount)
 	mux.HandleFunc("PUT /api/v1/connectors/{id}", s.connectorChange)
+	mux.HandleFunc("PUT /api/v1/connectors/jobs/{job}", s.connectorDoes)
 	mux.HandleFunc("DELETE /api/v1/connectors/{id}", s.connectorRemove)
 	mux.HandleFunc("POST /api/v1/connectors/{id}/ask-again", s.connectorAsks)
 	mux.HandleFunc("POST /api/v1/connectors/{id}/tell-again", s.connectorTellsAgain)
@@ -104,6 +108,8 @@ type shownGift struct {
 	InUse  bool `json:"in_use,omitempty"` // people sign in here with it
 	Signs  bool `json:"signs,omitempty"`  // people can sign in here with it
 	World  bool `json:"world,omitempty"`  // anybody in the world can have an account there
+	// Each person signs in there for their own documents, see sources.go. Its accounts here are those of who asks, and nobody hears of others.
+	Each bool `json:"each,omitempty"`
 }
 
 type shownAsk struct {
@@ -124,7 +130,7 @@ type shownAccount struct {
 	ID    string   `json:"id"`
 	Ask   string   `json:"ask,omitempty"`
 	Name  string   `json:"name"`
-	Kept  string   `json:"kept"` // key, program, git or there: how it is changed
+	Kept  string   `json:"kept"` // key, program, git, there or documents: how it is changed
 	Owner string   `json:"owner,omitempty"`
 	Mine  bool     `json:"mine,omitempty"`
 	Left  bool     `json:"left,omitempty"` // who asks may take it away nevertheless
@@ -175,6 +181,11 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 			all[i].Accounts = append(all[i].Accounts, shownAccount{ID: g.ID, Name: g.Name(), Kept: "git", Mine: true, More: runtime.GitServer(g.RepoURL), Ended: g.SignIn.Ended, Rests: either(g.Rests(), items[i].Calls(), nil)})
 		}
 	}
+	for _, v := range s.theirDocuments(r.Context()) {
+		if i := slices.IndexFunc(items, func(it connectors.Item) bool { return it.ID == v.Kind }); i >= 0 {
+			all[i].Accounts = append(all[i].Accounts, shownAccount{ID: v.ID, Name: v.Account, Kept: connectors.Documents, Mine: true, Ended: sources.NeedsSignIn(v.State)})
+		}
+	}
 	kinds := []string{}
 	for _, k := range connectors.Kinds {
 		kinds = append(kinds, k.ID)
@@ -183,12 +194,28 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 	if s.Company != nil {
 		besides = append(besides, included{connectors.SignIn, "gate", hostOf(s.Company.Issuer()), "Your installation has set it. It cannot be changed here."})
 	}
+	stores := []memory.HomeState{}
+	if s.Memory != nil {
+		stores = s.Memory.Homes()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"connectors": all, "included": besides, "kinds": kinds, "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
+		"connectors": all, "included": besides, "kinds": kinds, "jobs": connectorJobs(stores, func(job string) map[string]string { return s.doneBy(r.Context(), job) }), "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
 		"proposed":   either(s.mayConnect(r.Context()), connectors.Here.Proposals(), nil),
 		"may_change": s.mayConnect(r.Context()), "may_account": s.Vault != nil,
 		"asks": s.rt.TextFor("", texts.Connector, nil), // what the person wants goes in at {what}
 	})
+}
+
+// theirDocuments are the connections of who asks to places where documents lie. Those of anybody else are said nowhere.
+func (s *Server) theirDocuments(ctx context.Context) []sources.View {
+	if s.Sources == nil {
+		return nil
+	}
+	all, err := s.Sources.Theirs(ctx, s.sourcePerson(ctx), "")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "http: connectors: what lies elsewhere cannot be read: %v\n", err)
+	}
+	return all
 }
 
 func (s *Server) mayConnect(ctx context.Context) bool {
@@ -206,7 +233,7 @@ func (s *Server) shownItem(ctx context.Context, it connectors.Item) shownConnect
 		c.At, c.By = &at, s.nameOf(it.By)
 	}
 	for _, g := range it.Gives {
-		c.Gives = append(c.Gives, shownGift{Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: formOf(g), Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.SignIn || g.Kind == connectors.Code && it.Origin == connectors.BuiltIn, InUse: g.Kind == connectors.SignIn && s.signsInBy(it.ID), Signs: g.LetsIn(), World: g.SignIn != nil && g.SignIn.World})
+		c.Gives = append(c.Gives, shownGift{Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: formOf(g), Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.SignIn || g.Kind == connectors.Code && it.Origin == connectors.BuiltIn, InUse: g.Kind == connectors.SignIn && s.signsInBy(it.ID), Signs: g.LetsIn(), World: g.SignIn != nil && g.SignIn.World, Each: g.ByPerson()})
 	}
 	for _, a := range it.Asks {
 		shown := shownAsk{ID: a.ID, Name: a.Name, With: a.With, GetKey: a.GetKey, Fields: a.Fields, To: connectors.Here.GoesTo(a.ID), SignsIn: it.OnlySignsIn(a.ID), Implied: a.Implied}
@@ -395,7 +422,7 @@ func (s *Server) usesOf(ctx context.Context, it connectors.Item, kind, gift stri
 		}
 		all = append(all, u)
 	}
-	return append(append(all, s.automationUses(ctx, it, kind, gift)...), s.folderUses(ctx, it, kind, gift)...)
+	return slices.Concat(all, s.automationUses(ctx, it, kind, gift), s.folderUses(ctx, it, kind, gift), s.jobUses(ctx, it, kind))
 }
 
 // folderUses are the folders of a connector that persons have connected to the Library. That somebody else has some is said without
@@ -408,6 +435,13 @@ func (s *Server) folderUses(ctx context.Context, it connectors.Item, kind, gift 
 	if err != nil {
 		return nil
 	}
+	signed, err := s.Sources.SignedIn(ctx, it.ID, it.DocumentsByPerson(gift)...)
+	if err != nil {
+		return nil
+	}
+	persons = append(persons, signed...)
+	slices.Sort(persons)
+	persons = slices.Compact(persons)
 	why := "what was read there is found again when it is switched on again."
 	if kind == "" {
 		why = "what was read there goes out of the Library."

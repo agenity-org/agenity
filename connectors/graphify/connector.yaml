@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: graphify
+name: Graphify
+about: Draws a map of the code of a project, without a model and without the network.
+page: https://github.com/safishamsi/graphify
+picture: sign.svg
+gives:
+  - kind: map
+    form: image
+    leaves: [graphify-out]

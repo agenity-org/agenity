@@ -7,14 +7,14 @@
 <script>
   import Button from '../../parts/Button.svelte';
   import Icon from '../Icon.svelte';
-  import { isConnected } from '../../lib/connectors.js';
+  import { eachSigns, isConnected } from '../../lib/connectors.js';
   import { to } from '../../lib/here.svelte.js';
   import { w } from '../../words/index.js';
   import Sign from './Sign.svelte';
   let { all, kind = '' } = $props();
   const t = w.connectors, a = t.adding;
-  const kinds = $derived(all.kinds.filter((one) => !kind || one === kind).map((id) => ({ id, name: t.kinds[id]?.[0] ?? id, there: all.connectors.filter((c) => c.gives.some((g) => g.kind === id)) })).filter((one) => kind || one.there.length));
-  const says = (c, id) => (!c.asks?.length ? t.noAccount : isConnected(c, id) && c.accounts.length ? t.connectedTo(c.accounts.length) : t.withAccount);
+  const kinds = $derived(all.kinds.filter((one) => !kind || one === kind).map((id) => ({ id, name: t.kindOf(id), there: all.connectors.filter((c) => c.gives.some((g) => g.kind === id)) })).filter((one) => kind || one.there.length));
+  const says = (c, id) => (!c.asks?.length && !eachSigns(c) ? t.noAccount : isConnected(c, id) && c.accounts.length ? t.connectedTo(c.accounts.length) : t.withAccount);
 </script>
 
 {#snippet tile(href, name, about, mark, own = false)}
