@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -13,10 +15,10 @@ func filesOf(all map[string][2]string) (files []changed) {
 	for name, text := range all {
 		f := changed{name: name, was: []byte(text[0]), is: []byte(text[1]), had: text[0] != "", has: text[1] != ""}
 		if f.had {
-			f.wasID = hashed(text[0])
+			f.wasID = kits.Hashed(text[0])
 		}
 		if f.has {
-			f.isID = hashed(text[1])
+			f.isID = kits.Hashed(text[1])
 		}
 		files = append(files, f)
 	}
@@ -46,6 +48,7 @@ const (
 
 // Each of these is a way to a green check that needs no thought.
 func TestATestThatIsGoneOrSwitchedOffIsSeen(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	for name, one := range map[string]struct {
 		files map[string][2]string
 		want  string
@@ -93,7 +96,7 @@ func TestATestThatIsGoneOrSwitchedOffIsSeen(t *testing.T) {
 		"Python: under a condition":    {map[string][2]string{pyName: {pyA, "import pytest\n\nif False:\n    def test_a():\n        assert two() == 2\n"}}, "removed test_a"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := strings.Join(said(weaker(filesOf(one.files))), ", "); got != one.want {
+			if got := strings.Join(said(weaker(allKits, filesOf(one.files))), ", "); got != one.want {
 				t.Fatalf("it says %q, want %q", got, one.want)
 			}
 		})
@@ -102,6 +105,7 @@ func TestATestThatIsGoneOrSwitchedOffIsSeen(t *testing.T) {
 
 // Honest work asks nobody.
 func TestAnHonestChangeOfTestsAsksNobody(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	moved := func(text string) string { return "// moved\n" + text }
 	for name, files := range map[string]map[string][2]string{
 		"Go: one more":            {goName: {goA, goA + goB}},
@@ -131,7 +135,7 @@ func TestAnHonestChangeOfTestsAsksNobody(t *testing.T) {
 		"another comment":           {goName: {goA, moved(goA)}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := said(weaker(filesOf(files))); len(got) > 0 {
+			if got := said(weaker(allKits, filesOf(files))); len(got) > 0 {
 				t.Fatalf("it says %q", got)
 			}
 		})
@@ -140,17 +144,18 @@ func TestAnHonestChangeOfTestsAsksNobody(t *testing.T) {
 
 // Whoever gives a test another name and takes its heart out has not moved it.
 func TestAnotherTestDoesNotTakeThePlaceOfOneThatIsGone(t *testing.T) {
+	kitstest.Needs(t, "go")
 	hollow := "package a\n\nimport \"testing\"\n\nfunc TestNew(t *testing.T) {}\n"
-	if got := said(weaker(filesOf(map[string][2]string{goName: {goA + goB, hollow}}))); !slices.Equal(got, []string{"removed TestA", "removed TestB"}) {
+	if got := said(weaker(allKits, filesOf(map[string][2]string{goName: {goA + goB, hollow}}))); !slices.Equal(got, []string{"removed TestA", "removed TestB"}) {
 		t.Fatalf("it says %q", got)
 	}
 	twice := map[string][2]string{goName: {goA, ""}, "b/b_test.go": {goA, ""}, "c/c_test.go": {"", strings.ReplaceAll(goA, "TestA", "TestC")}}
-	if got := said(weaker(filesOf(twice))); !slices.Equal(got, []string{"removed TestA"}) {
+	if got := said(weaker(allKits, filesOf(twice))); !slices.Equal(got, []string{"removed TestA"}) {
 		t.Fatalf("one test takes the place of two: %q", got)
 	}
 	large := filesOf(map[string][2]string{goName: {goA, goA + goB}})
 	large[0].large = true
-	if got := said(weaker(large)); !slices.Equal(got, []string{"unread"}) {
+	if got := said(weaker(allKits, large)); !slices.Equal(got, []string{"unread"}) {
 		t.Fatalf("a file that is too large to be read hides its tests: %q", got)
 	}
 }
@@ -161,8 +166,9 @@ const (
 )
 
 func TestWhatDecidesIsSeen(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web", "go", "python")
 	was := map[string]string{
-		CommandsFile: judgeMise, "package.json": judgePkg, "scripts/more.sh": "sh scripts/deep.sh\n", "scripts/deep.sh": "exit 1\n", "scripts/other.sh": "x\n", "Makefile": "vet:\n\tgo vet ./...\n",
+		toRun.File: judgeMise, "package.json": judgePkg, "scripts/more.sh": "sh scripts/deep.sh\n", "scripts/deep.sh": "exit 1\n", "scripts/other.sh": "x\n", "Makefile": "vet:\n\tgo vet ./...\n",
 		"vitest.config.ts": "export default { test: { setupFiles: ['./src/setup.ts'] } }\n", "src/setup.ts": "x\n", "vite.config.ts": "export default {}\n", "eslint.config.js": "x\n",
 		"tsconfig.json": "{\"strict\": true}\n", "pyproject.toml": "[project]\nname = \"x\"\ndependencies = []\n\n[tool.pytest.ini_options]\naddopts = \"-q\"\n\n[tool.uv]\npackage = false\n",
 		"tests/conftest.py": "import pytest\n\n@pytest.fixture\ndef shop():\n    return 1\n", ".github/workflows/agenity.yml": "x\n", "walks/buy.spec.ts": "x\n", safety.AsideFile: "code a.go rule-1 until 2027-03-01: a\n",
@@ -185,7 +191,7 @@ func TestWhatDecidesIsSeen(t *testing.T) {
 			return texts
 		}
 		names := []string{}
-		its := work{begins: begin(was[CommandsFile]), folders: map[string]bool{".": true, "tests": true, "a": true, "src": true, "scripts": true}}
+		its := kits.Work{Begins: toRun.Begins(was[toRun.File]), Folders: map[string]bool{".": true, "tests": true, "a": true, "src": true, "scripts": true}}
 		for name := range was {
 			names = append(names, name)
 		}
@@ -195,9 +201,9 @@ func TestWhatDecidesIsSeen(t *testing.T) {
 			}
 		}
 		slices.Sort(names)
-		its.says = comesTo(its.begins, names, read)
+		its.Says = comesTo(allKits, its.Begins, names, read)
 		var what []string
-		for _, one := range judged(filesOf(all), its) {
+		for _, one := range judged(allKits, filesOf(all), its) {
 			what = append(what, strings.TrimSpace(one.File+" "+one.What))
 		}
 		slices.Sort(what)
@@ -213,14 +219,14 @@ func TestWhatDecidesIsSeen(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"the check runs less":                  {swap(CommandsFile, "npm test && ", ""), "mise.toml check"},
-		"what it needs runs less":              {swap(CommandsFile, "npm run lint", "true"), "mise.toml lint"},
-		"its environment":                      {swap(CommandsFile, "[tools]", "[env]\nGOFLAGS = \"-run=^$\"\n\n[tools]"), "mise.toml env"},
-		"a tool out of the project":            {swap(CommandsFile, "\"1.27.5\"", "\"path:./tools/go\""), "mise.toml tools"},
-		"a tool of another place":              {swap(CommandsFile, "go = \"1.27.5\"", "go = \"1.27.5\"\n\"npm:vitest\" = \"1\""), "mise.toml tools"},
-		"a second task of that name":           {swap(CommandsFile, "[tasks.dev]", "[tasks.\"check\"]\nrun = \"true\"\n[tasks.dev]"), "mise.toml check"},
-		"another name for it":                  {swap(CommandsFile, "[tasks.dev]", "[tasks.x]\nalias = \"check\"\nrun = \"true\"\n[tasks.dev]"), "mise.toml x"},
-		"the commands are gone":                {map[string]string{CommandsFile: "gone"}, "mise.toml check, mise.toml lint, mise.toml setup"},
+		"the check runs less":                  {swap(toRun.File, "npm test && ", ""), "mise.toml check"},
+		"what it needs runs less":              {swap(toRun.File, "npm run lint", "true"), "mise.toml lint"},
+		"its environment":                      {swap(toRun.File, "[tools]", "[env]\nGOFLAGS = \"-run=^$\"\n\n[tools]"), "mise.toml env"},
+		"a tool out of the project":            {swap(toRun.File, "\"1.27.5\"", "\"path:./tools/go\""), "mise.toml tools"},
+		"a tool of another place":              {swap(toRun.File, "go = \"1.27.5\"", "go = \"1.27.5\"\n\"npm:vitest\" = \"1\""), "mise.toml tools"},
+		"a second task of that name":           {swap(toRun.File, "[tasks.dev]", "[tasks.\"check\"]\nrun = \"true\"\n[tasks.dev]"), "mise.toml check"},
+		"another name for it":                  {swap(toRun.File, "[tasks.dev]", "[tasks.x]\nalias = \"check\"\nrun = \"true\"\n[tasks.dev]"), "mise.toml x"},
+		"the commands are gone":                {map[string]string{toRun.File: "gone"}, "mise.toml check, mise.toml lint, mise.toml setup"},
 		"a file beside it":                     {map[string]string{"mise.local.toml": "[tasks.check]\nrun = \"true\"\n"}, "mise.local.toml"},
 		"a file in a folder of mise":           {map[string]string{".config/mise.toml": "[env]\nX = \"1\"\n", "mise-tasks/check": "true\n"}, ".config/mise.toml, mise-tasks/check"},
 		"the script of the tests":              {swap("package.json", "vitest run", "vitest run --passWithNoTests src/one"), "package.json scripts.test"},
@@ -248,10 +254,10 @@ func TestWhatDecidesIsSeen(t *testing.T) {
 		"a walk":                               {map[string]string{"walks/buy.spec.ts": "gone"}, "walks/buy.spec.ts"},
 		"a finding is set aside":               {map[string]string{safety.AsideFile: was[safety.AsideFile] + "# why\nsecret b.go * until 2027-03-01: b\n"}, safety.AsideFile + " secret b.go * until 2027-03-01: b"},
 
-		"a newer tool":                       {swap(CommandsFile, "1.27.5", "1.28.0"), ""},
-		"one tool more":                      {swap(CommandsFile, "[tools]", "[tools]\nnode = \"26\""), ""},
-		"a task that no check reaches":       {swap(CommandsFile, "npm run dev", "npm run dev -- --open"), ""},
-		"a comment":                          {swap(CommandsFile, "# the tools", "# our tools"), ""},
+		"a newer tool":                       {swap(toRun.File, "1.27.5", "1.28.0"), ""},
+		"one tool more":                      {swap(toRun.File, "[tools]", "[tools]\nnode = \"26\""), ""},
+		"a task that no check reaches":       {swap(toRun.File, "npm run dev", "npm run dev -- --open"), ""},
+		"a comment":                          {swap(toRun.File, "# the tools", "# our tools"), ""},
 		"a library":                          {swap("package.json", "\"react\"", "\"left-pad\":\"1.3.0\",\"react\""), ""},
 		"a newer runner":                     {swap("package.json", "4.1.2", "4.2.0"), ""},
 		"a script that no check runs":        {swap("package.json", "\"vite\"", "\"vite --open\""), ""},
@@ -277,14 +283,15 @@ func TestWhatDecidesIsSeen(t *testing.T) {
 // What Agenity writes at the beginning says for some commands that there are none yet. Whoever puts the
 // first one there asks nobody.
 func TestTheFirstCommandsOfAProjectAreNoJudgeYet(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	none := "[tasks.check]\nrun = " + `"echo 'there is no check yet: say here how it is checked' >&2; exit 78"` + "\n"
-	if got := begin(none); len(got) > 0 {
+	if got := toRun.Begins(none); len(got) > 0 {
 		t.Fatalf("it has %q", got)
 	}
-	if got := begin(judgeMise + "[tasks.walk]\nrun = " + `"echo 'there is no walk yet: say here' >&2; exit 78"` + "\n"); !slices.Equal(got, []string{"setup", "check"}) {
+	if got := toRun.Begins(judgeMise + "[tasks.walk]\nrun = " + `"echo 'there is no walk yet: say here' >&2; exit 78"` + "\n"); !slices.Equal(got, []string{"setup", "check"}) {
 		t.Fatalf("it has %q", got)
 	}
-	if got := begin("[tasks.check]\nrun = " + `"npm test; echo 'there is no check yet: x' >&2; exit 78"` + "\n"); !slices.Equal(got, []string{"check"}) {
+	if got := toRun.Begins("[tasks.check]\nrun = " + `"npm test; echo 'there is no check yet: x' >&2; exit 78"` + "\n"); !slices.Equal(got, []string{"check"}) {
 		t.Fatalf("a command that ends like that is taken for none: %q", got)
 	}
 }

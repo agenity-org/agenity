@@ -91,8 +91,8 @@ for (const theme of ['light', 'dark']) {
       await expect(all.getByTestId('step')).toHaveCount(2);
       await expect(all).toContainText('By itself for testers, up to 5 times a day, from 8:00 to 18:00');
       await expect(all.getByRole('link', { name: '1 step is proposed. Read it under Rules, Keys.' })).toHaveAttribute('href', '#/rules/keys');
-      await expect(all.getByTestId('last')).toHaveText('no such tag'); // why it failed needs no tap
-      await all.locator('summary').first().click();
+      await expect(all.getByTestId('step-runs')).toContainText('failed · no such tag'); // why it failed needs no tap
+      await all.getByTestId('step-runs').getByRole('button', { name: /failed/ }).click();
       await expect(all).toContainText('gh: no such tag');
       for (const b of await all.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
       expect(await paleTexts(page, '[data-testid=steps]')).toEqual([]);

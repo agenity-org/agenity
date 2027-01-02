@@ -84,7 +84,7 @@
 
 {#snippet comesNear()}<Button onclick={() => (near = true)}>{t.near}</Button>{/snippet}
 {#snippet one(x, hit)}
-  <Row title={inOneLine(x.text, 400)} more={hit ? [x.kind === 'kept' ? t.kept : x.project ? t.only(x.team) : t.everywhere, about(x)].join(' · ') : about(x)} onclick={() => (opened = x.id)}>
+  <Row title={inOneLine(x.text, 400)} more={hit ? [x.kind === 'kept' ? t.kept : x.project ? t.only(x.team) : t.everywhere, about(x)].join(' · ') : about(x)} clip onclick={() => (opened = x.id)}>
     {#if hit && x.kind === 'kept'}<p class="passage">{#each pieces(hit) as p}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</p>{/if}
   </Row>
 {/snippet}

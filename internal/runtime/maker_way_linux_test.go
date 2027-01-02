@@ -89,7 +89,7 @@ func TestTheQuestionBeforeAMoveReachesTheMaker(t *testing.T) {
 	if out := m.asksAsAgenity(run.ID, asksOver(another, "")); !strings.HasPrefix(strings.TrimSpace(out), "403") {
 		t.Errorf("%s: %q", another, out)
 	}
-	for _, at := range []string{"/which", "/start", "/luggage", "/begins", "/sign-in", "/conversation", "/mcp", "/model/v1/models", TalkPath} {
+	for _, at := range []string{"/which", "/start", "/luggage", "/begins", "/sign-in", "/conversation", "/mcp", "/model/v1/models", TalkPath, KitsPath, BrowsersPath} {
 		for _, method := range []string{"GET", "POST"} {
 			if out := m.asksAsAgenity(run.ID, "curl -s -X "+method+" -o /dev/null -w '%{http_code}' "+farAddress+at); out != "403" {
 				t.Errorf("%s %s: %q", method, at, out)

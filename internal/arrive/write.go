@@ -268,7 +268,7 @@ func (a *Arrival) Page() string {
 		fmt.Fprintf(&b, " When it was brought along nobody else could read the repository. Now everybody reads %s: say that to the person first, because something in there can name somebody.", a.Became.Made())
 	}
 	b.WriteString("\n\nThe person may still work on this repository in their terminal. So work on branches of your own, fetch before each piece, and do not touch their branches. When you see that both change the same files, say so to them before you go on.\n\n")
-	b.WriteString("**The checks of this project:** when it has no `mise.toml` yet, its ticket about them comes before the first change. Put `setup` and `check` around the commands that the project has already, and change no line of its product code for that.\n\n")
+	b.WriteString("**The checks of this project:** when it has no `setup` and `check` for Agenity yet, its ticket about them comes before the first change. Put the two around the commands that the project has already, and change no line of its product code for that.\n\n")
 	return b.String()
 }
 

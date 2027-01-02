@@ -29,7 +29,7 @@ import (
 // product, a person adds the line "made for <product>", and it holds as long as the code there says that name.
 
 // stillToMove is how many lines are "to move". It only falls: with each tool that became a connector, write the new number here.
-const stillToMove = 99
+const stillToMove = 59
 
 const ourModule = "github.com/agenity-org/agenity/"
 

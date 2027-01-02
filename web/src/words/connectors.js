@@ -34,7 +34,8 @@ export default {
     'meaning-model': ['The model for it', 'Says what a text means.', 'Models for the meaning'],
     relations: ['Copy of the relations', 'How things belong together, for whoever wants to look at it with their own tools. Agenity does not ask it.', 'Stores for the relations'],
     safety: ['Security checks', 'Each change is looked through before it is merged.'],
-    browser: ['Browser for tests'],
+    kit: ['Build and test', 'How a project begins, is built and is tested in its language.', 'Languages'],
+    browser: ['Browser for tests', 'The tests of your projects open pages in it, in the version that each project names.', 'Browsers for tests'],
   },
   /** What a kind of service is called. */
   kindOf(id) { return this.jobs[id]?.[2] ?? this.jobs[id]?.[0] ?? id; },
@@ -45,7 +46,6 @@ export default {
   look: 'Look',
   changeOf: (job) => `Change ${job}`,
   lookOf: (job) => `Look at ${job}`,
-  builtIn: 'built in',
   everywhere: 'for all projects',
   notYet: 'Not set up yet',
   unknown: 'Not known now',
@@ -70,10 +70,14 @@ export default {
     doesIn: (project) => `Who does it in ${project}`,
     looks: (part, project) => `Who looks for ${{ library: 'known vulnerabilities', secret: 'secrets', code: 'insecure code' }[part] ?? part}${project && ` in ${project}`}`,
     brings: (program, project) => `Who brings ${program}${project && ` in ${project}`}`,
+    /** A language has a name, and what runs the commands of every project has none. */
+    knows: (language, project) => `${language ? `Who knows ${language}` : 'Who runs the commands'}${project && ` in ${project}`}`,
+    runs: 'Runs the commands of each project',
+    inAll: 'Used in all projects',
     programs: 'A step with a key can use a program. It runs in the box of that step alone, and only after you have accepted the step.',
     likeAll: 'As in all projects',
     /** What a change means for what is there already. */
-    stays: { pdf: 'What is read stays. Whoever you choose reads what is new or has changed.', scans: 'What is read stays. Whoever you choose reads the pages that still wait.' },
+    stays: { pdf: 'What is read stays. Whoever you choose reads what is new or has changed.', scans: 'What is read stays. Whoever you choose reads the pages that still wait.', kit: 'A project in a language that is off is still checked with the commands that it has. Agenity begins none in it then, and does not know its tests one by one.', browser: 'The browsers that are here stay. One that no project has used for 30 days goes.' },
     atStart: (name) => `The start of this Agenity names ${name}. It is changed there.`,
     apart: (names) => `Chosen apart for ${names}.`,
     forAll: 'The same one does it for every project. A project can only go without it.',

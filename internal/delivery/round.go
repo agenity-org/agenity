@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/safety"
 )
@@ -49,7 +50,7 @@ type workplace struct {
 	home   string // of its programs, empty at the beginning
 	tmp    string
 	cache  string // what the package managers have fetched
-	tools  string // Node, Go, Python as mise.lock names them
+	tools  string // as the lock file of the project names them
 	log    string
 }
 
@@ -126,11 +127,15 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		_, _ = fmt.Fprintf(log, "== %s ==\n%s\n", stepMerge, fits)
 		return did{state: Red, step: stepMerge, words: "It does not fit onto " + main + " any more: " + fits, first: fits}
 	}
-	judge, unseen, err := r.compares(ctx, w.tree, job, p.Good)
+	k := r.kits(job.Repo)
+	if k.Starts == nil { // it was chosen a moment ago
+		return broke(stepMerge, r.unset(job.Repo), helpOff, errors.New(NoStarter))
+	}
+	judge, unseen, err := r.compares(ctx, k, w.tree, job, p.Good)
 	if err != nil {
 		return broke(stepMerge, "What this change does to the tests could not be read.", helpLog, err)
 	}
-	tests, err := r.proves(ctx, w.tree, judge)
+	tests, err := r.proves(ctx, k, w.tree, judge)
 	if err != nil {
 		return broke(stepMerge, "The new tests could not be read.", helpLog, err)
 	}
@@ -138,7 +143,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	var its itsTests
 	itsWords := ""
 	if job.ForTest > 0 {
-		if saw.files, beside, err = r.apart(ctx, w.tree, judge); err != nil {
+		if saw.files, beside, err = r.apart(ctx, k, w.tree, judge); err != nil {
 			return broke(stepMerge, "The files of the test could not be read.", helpLog, err)
 		} else if len(saw.files) == 0 {
 			return did{state: Red, step: stepTests, words: "No file of this push belongs to a test."}
@@ -154,13 +159,13 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 			}
 		}()
 	}
-	text, sources := r.lies(ctx, w.tree)
+	text, sources := r.lies(ctx, k, w.tree)
 	switch {
-	case !HasLine(text):
-		words := CommandsFile + " has no check any more. Without it nobody knows whether this works."
+	case !k.Has(text, stepCheck):
+		words := k.Starts.File + " has no check any more. Without it nobody knows whether this works."
 		return did{state: Red, step: stepCheck, words: words, first: words}
-	case saysNothing(text):
-		words := "The check in " + CommandsFile + " only says yes: it runs nothing that could fail."
+	case k.Starts.Idle(text, stepCheck):
+		words := "The check in " + k.Starts.File + " only says yes: it runs nothing that could fail."
 		return did{state: Red, step: stepCheck, words: words, first: words}
 	}
 
@@ -168,7 +173,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	job.files = strings.TrimSpace(job.files)
 	var look *safety.Job
 	if r.Safety != nil && job.ForTest == 0 { // a test is looked through with the code for it
-		job.notes = r.counts(ctx, r.repoIn(w.tree), r.asksWhat(ctx, job, w, where).Base, "HEAD")
+		job.notes = r.counts(ctx, k, r.repoIn(w.tree), r.asksWhat(ctx, job, w, where).Base, "HEAD")
 		defer func() { <-job.notes.counted }() // it reads the files of the round
 		at(stepSafe)
 		if look, err = r.prepares(ctx, job, w, where, own); err != nil {
@@ -182,10 +187,12 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		}
 	}
 
-	at(stepTools)
+	if look == nil { // else the search still waits for a place to run in, and nobody may read that it is over
+		at(stepTools)
+	}
 	if where.Place != InBox {
 		most, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
-		job.browser = r.browserOf(most, w.tree, runtime.GOARCH, log)
+		job.browser = r.browserOf(most, job.Repo, w.tree, runtime.GOARCH, log)
 		end()
 	}
 	opens, end := ctx, context.CancelFunc(func() {})
@@ -193,7 +200,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 		opens, end = context.WithTimeoutCause(ctx, where.limit, errLimit)
 	}
 	defer end()
-	b, err := r.open(opens, job, w, where, main, true, log)
+	b, err := r.open(opens, job, w, where, k, main, true, log)
 	if wait := (waitsFor{}); errors.As(err, &wait) {
 		return did{state: Waits, words: wait.words, help: wait.help}
 	} else if errors.Is(err, errTooMuch) {
@@ -235,8 +242,8 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	if err := b.lays(tools, beside); err != nil {
 		return broke(stepTools, "What was pushed beside the test could not be laid back.", helpLog, err)
 	}
-	e, said, err := run(tools, stepTools, stepTools, "install")
-	if d := r.came(ctx, job, where, b, stepTools, e, said, err); d != nil {
+	e, said, err := run(tools, stepTools, stepTools, k.Starts.Install...)
+	if d := r.came(ctx, k, job, where, b, stepTools, e, said, err); d != nil {
 		return *d
 	}
 
@@ -254,13 +261,14 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 				return *d
 			}
 		}
-		if step != stepCheck && !hasTask(text, step) {
+		if step != stepCheck && !k.Has(text, step) {
 			continue
 		}
 		at(step)
-		e, said, err := run(whole, step, step, "run", step)
+		e, said, err := run(whole, step, step, k.Starts.Run(step)...)
 		job.notes.hears(step, said, e, err)
 		if step == stepCheck {
+			job.notes.results(whole, b)
 			job.notes.covers(whole, b)
 		}
 		if err == nil && e.Code == None && e.Limit == "" { // it says so itself, and that is no pass
@@ -269,7 +277,7 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 			}
 			continue
 		}
-		if d := r.came(ctx, job, where, b, step, e, said, err); d != nil {
+		if d := r.came(ctx, k, job, where, b, step, e, said, err); d != nil {
 			return *d
 		}
 		if step == stepWalk {
@@ -300,19 +308,19 @@ func (r *Rounds) runs(ctx context.Context, job *Round, p project, where Where, a
 	switch {
 	case whole.Err() != nil || errors.Is(err, errBoxGone) || err != nil && noRoom.MatchString(err.Error()):
 		if whole.Err() == nil {
-			return *r.came(ctx, job, where, b, stepCheck, ending{}, "", err)
+			return *r.came(ctx, k, job, where, b, stepCheck, ending{}, "", err)
 		}
 	case err != nil || broken == 0:
 		return did{state: Red, step: stepCheck, words: takesAway, first: strings.TrimSuffix(takesAway, "."), noWalk: d.noWalk}
 	}
-	e, _, err = run(whole, stepCheck, fmt.Sprintf("check once more, with %d broken source files: it has to say no", broken), "run", stepCheck)
+	e, _, err = run(whole, stepCheck, fmt.Sprintf("check once more, with %d broken source files: it has to say no", broken), k.Starts.Run(stepCheck)...)
 	switch {
 	case err != nil && whole.Err() == nil:
-		return *r.came(ctx, job, where, b, stepCheck, e, "", err)
+		return *r.came(ctx, k, job, where, b, stepCheck, e, "", err)
 	case err != nil:
 		d.words = "Whether the check notices a fault was not seen in time."
 	case e.Limit == limitFull || e.Limit == limitUnclear || e.Limit == limitComputer && where.Place == InBox:
-		return *r.came(ctx, job, where, b, stepCheck, e, "", nil)
+		return *r.came(ctx, k, job, where, b, stepCheck, e, "", nil)
 	case e.Limit != "": // it was within them before, and it can have been one of them that stopped it
 		d.words = "Whether the check notices a fault was not seen: with broken files it came to a limit of its box."
 	case e.Code == 0:
@@ -326,22 +334,22 @@ const atWork = "at-"
 
 // open makes the box of a round, with the files of its commit in it, and stocked what its main branch has
 // fetched before.
-func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, main string, stocked bool, log io.Writer) (box, error) {
-	locked := r.has(ctx, w.tree, lockFile)
+func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where, k kits.Set, main string, stocked bool, log io.Writer) (box, error) {
+	locked := r.locks(ctx, k, w.tree)
 	if where.Place != InBox {
 		ctx, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 		defer end()
-		mise, err := r.Mise.Program(ctx)
+		program, err := k.Starts.Program(ctx, filepath.Join(r.Launchers, k.Starts.Name))
 		if err != nil {
 			return nil, err
 		}
-		return beside{r: r, w: w, mise: mise, log: log, locked: locked, browser: job.browser}, nil
+		return beside{r: r, w: w, kits: k, program: program, log: log, locked: locked, browser: job.browser}, nil
 	}
 	bundle, commit, err := r.bundle(ctx, w, main, where.DiskMiB)
 	if err != nil {
 		return nil, fmt.Errorf("the files of the commit could not be packed: %w", err)
 	}
-	c, err := r.getsBox(ctx, job.ID, job.Repo, where, log, func(what waitsFor) { r.says(job.ID, what) })
+	c, err := r.getsBox(ctx, job.ID, job.Repo, where, k, log, func(what waitsFor) { r.says(job.ID, what) })
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +364,7 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 		err = c.stocks(ctx, r.stockOf(job.Repo, c.processor))
 	}
 	if err == nil {
-		err = c.browses(ctx, r, w.tree)
+		err = c.browses(ctx, r, job.Repo, w.tree)
 	}
 	if err != nil {
 		c.close()
@@ -366,12 +374,12 @@ func (r *Rounds) open(ctx context.Context, job *Round, w workplace, where Where,
 }
 
 // getsBox starts an empty box for a round, or for something else of a project that has an ID of its own.
-func (r *Rounds) getsBox(ctx context.Context, id, repo string, where Where, log io.Writer, says func(waitsFor)) (c *container, err error) {
+func (r *Rounds) getsBox(ctx context.Context, id, repo string, where Where, k kits.Set, log io.Writer, says func(waitsFor)) (c *container, err error) {
 	r.mu.Lock()
 	hosts := slices.Concat(r.kept.Settings.Hosts, r.kept.Settings.HostsOf[repo])
 	r.mu.Unlock()
 	if err = r.sweeps(ctx, where.site); err == nil {
-		c, err = r.boxes.open(ctx, where.site, id, where, hosts, log, says)
+		c, err = r.boxes.open(ctx, where.site, id, where, k, hosts, log, says)
 	}
 	if no := (*places.Refusal)(nil); errors.As(err, &no) && no.Later {
 		if no.Code == places.NotReached { // it does not answer now
@@ -386,9 +394,9 @@ func (r *Rounds) getsBox(ctx context.Context, id, repo string, where Where, log 
 }
 
 // came says what came out of a round whose step ended like this, nil when it goes on.
-func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step string, e ending, said string, err error) *did {
+func (r *Rounds) came(ctx context.Context, k kits.Set, job *Round, where Where, b box, step string, e ending, said string, err error) *did {
 	refused, failed := b.net()
-	first, last := firstError(said)
+	first, last := firstError(k, said)
 	over := func(state, words, first string) *did {
 		return &did{state: state, step: step, words: capital(words) + ".", first: first, last: last, limit: e.Limit, refused: refused}
 	}
@@ -466,11 +474,10 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	if words, help := job.browser.lacks(step, said); words != "" {
 		return unknown(words, help)
 	}
-	if other := job.browser.other(said); other != "" {
-		words := "the tests want " + other + ", and Agenity has Chromium for them"
+	if words := job.browser.other(said); words != "" {
 		return over(Red, words, words)
 	}
-	d := red(step, said)
+	d := red(k, step, said, job.notes.first(step))
 	d.refused = refused
 	return &d
 }
@@ -494,9 +501,10 @@ func inOneLine(names []string) string {
 	return strings.Join(names, "")
 }
 
-func red(step, said string) did {
-	first, last := firstError(said)
-	first = cmp.Or(first, "it ended with a fault and wrote nothing")
+// red is a step that says no. knows is the first error that stands in a report of it, which is better than the best line of its log.
+func red(k kits.Set, step, said, knows string) did {
+	first, last := firstError(k, said)
+	first = cmp.Or(knows, first, "it ended with a fault and wrote nothing")
 	return did{state: Red, step: step, words: step + " is red: " + first, first: first, last: last}
 }
 
@@ -510,19 +518,21 @@ var noNetwork = regexp.MustCompile(`(?i)could ?n[o']t resolve|temporary failure 
 
 // beside is the box of a round that has no container.
 type beside struct {
-	r      *Rounds
-	w      workplace
-	mise   string
-	log    io.Writer
-	locked bool
+	r       *Rounds
+	w       workplace
+	kits    kits.Set
+	program string // that runs the commands
+	log     io.Writer
+	locked  bool
 	browser
 }
 
 func (s beside) run(ctx context.Context, step string, args ...string) (ending, string, error) {
 	said := &ends{to: s.log}
-	spec := Spec{Run: append([]string{s.mise}, args...), Dir: s.w.tree, Must: s.r.Agents.Contained(), Ports: s.r.Ports(),
-		Env:   boxEnv(s.w.home, s.w.tmp, s.w.cache, slices.Concat(proxies(os.Environ()), miseEnv(s.w.tree, s.w.home, s.w.cache, s.w.tools, s.locked))...),
-		Write: []string{s.w.tree, s.w.home, s.w.tmp, s.w.cache}, Read: []string{s.w.mirror, s.mise}}
+	its := s.kits.Starts.Env(kits.Folders{Tree: s.w.tree, Home: s.w.home, Cache: s.w.cache, Tools: s.w.tools, Locked: s.locked})
+	spec := Spec{Run: append([]string{s.program}, args...), Dir: s.w.tree, Must: s.r.Agents.Contained(), Ports: s.r.Ports(),
+		Env:   boxEnv(s.w.home, s.w.tmp, s.w.cache, slices.Concat(s.kits.Keeps(s.w.cache), proxies(os.Environ()), its)...),
+		Write: []string{s.w.tree, s.w.home, s.w.tmp, s.w.cache}, Read: []string{s.w.mirror, s.program}}
 	if step == stepTools { // only there: the checks do not change the tools for the next round
 		spec.Write = append(spec.Write, s.w.tools)
 	} else {
@@ -826,31 +836,6 @@ func layOne(root *os.Root, f laid) error {
 	return errors.Join(err, to.Close())
 }
 
-// saysNothing is for a check like `true` or `echo ok`, which needs no try.
-func saysNothing(text string) bool {
-	_, task, found := strings.Cut(text, "[tasks.check]")
-	if !found {
-		return false
-	}
-	if end := strings.Index(task, "\n["); end >= 0 {
-		task = task[:end]
-	}
-	_, run, found := strings.Cut(task, "\nrun")
-	if !found || strings.Contains(task, "\ndepends") {
-		return false
-	}
-	words := 0
-	for _, quote := range regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|'([^']*)'`).FindAllStringSubmatch(run, -1) {
-		for _, one := range regexp.MustCompile(`&&|\|\||;|\\n|\n`).Split(quote[1]+quote[2], -1) {
-			if one = strings.TrimSpace(one); one != "" && !regexp.MustCompile(`^(true|:|exit 0|(echo|printf)\b[^|>$(`+"`"+`]*)$`).MatchString(one) {
-				return false
-			}
-			words++
-		}
-	}
-	return words > 0
-}
-
 // ─── git ─────────────────────────────────────────────────────────
 
 // git runs it in a repository of Agenity's own. No setting and no program of the person or of the
@@ -973,17 +958,21 @@ func (r *Rounds) merge(ctx context.Context, w workplace, job *Round, main string
 }
 
 // lies reads what the round needs to know of the files, before code of the change runs.
-func (r *Rounds) lies(ctx context.Context, tree string) (commands string, sources []string) {
+func (r *Rounds) lies(ctx context.Context, k kits.Set, tree string) (commands string, sources []string) {
 	root, err := os.OpenRoot(tree)
 	if err != nil {
 		return "", nil
 	}
 	defer root.Close()
 	p := place{root}
-	commands = p.read(CommandsFile)
+	if k.Starts != nil {
+		commands = p.Read(k.Starts.File)
+	}
 	calls := commands
-	for _, name := range []string{"package.json", "Makefile", "makefile", "GNUmakefile", "justfile", "Justfile", ".justfile"} {
-		calls += "\n" + p.read(name)
+	for _, its := range k.Runners() {
+		for _, name := range its.Files {
+			calls += "\n" + p.Read(name)
+		}
 	}
 	names, err := r.git(ctx, tree, "ls-files", "-z")
 	if err != nil {
@@ -992,11 +981,16 @@ func (r *Rounds) lies(ctx context.Context, tree string) (commands string, source
 	for name := range strings.SplitSeq(names, "\x00") {
 		// A file that the commands call by its name is the check itself. If it were broken, the
 		// check would say no for that reason alone.
-		if slices.Contains(languages, path.Ext(name)) && !notOurs.MatchString(name) && !strings.Contains(calls, name) {
+		if (slices.Contains(languages, path.Ext(name)) || k.Counts(path.Ext(name))) && !notOurs.MatchString(name) && !strings.Contains(calls, name) {
 			sources = append(sources, name)
 		}
 	}
 	return commands, sources
+}
+
+// locks says whether the lock file of the tools is in the commit.
+func (r *Rounds) locks(ctx context.Context, k kits.Set, tree string) bool {
+	return k.Starts != nil && k.Starts.Lock != "" && r.has(ctx, tree, k.Starts.Lock)
 }
 
 func (r *Rounds) has(ctx context.Context, tree, name string) bool {

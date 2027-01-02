@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/forge/forgetest"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 )
 
 func folder(t *testing.T, files map[string]string) string {
@@ -50,7 +52,8 @@ func taskOf(text, name string) string {
 }
 
 func TestANewProjectGetsSevenCommands(t *testing.T) {
-	for _, stack := range Stacks {
+	kitstest.Needs(t, kits.Starts)
+	for _, stack := range Stacks(allKits) {
 		dir := folder(t, map[string]string{"README.md": "# mine\n"})
 		w, err := WriteLine(dir, Wanted{Stack: stack})
 		if err != nil {
@@ -58,7 +61,7 @@ func TestANewProjectGetsSevenCommands(t *testing.T) {
 		}
 		text := read(t, dir, "mise.toml")
 		for _, name := range Names {
-			if !hasTask(text, name) {
+			if !toRun.Has(text, name) {
 				t.Errorf("%s: no %s in\n%s", stack, name, text)
 			}
 		}
@@ -93,7 +96,25 @@ func TestANewProjectGetsSevenCommands(t *testing.T) {
 	}
 }
 
+// Nobody is asked to name another language, and nothing is written.
+func TestTheLanguageOfAProjectIsSwitchedOff(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go", "python")
+	on := []*kits.Kit{{Part: kits.Starts, Starts: allKits.Starts}}
+	for _, one := range allKits.Kits {
+		if one.Part != "go" {
+			on = append(on, one)
+		}
+	}
+	for file, want := range map[string]string{"go.mod": "the language of this project, go, is switched off for it", "README.md": "Name it: "} {
+		dir := folder(t, map[string]string{file: "module example.org/shop\n"})
+		if w, err := WriteLine(dir, Wanted{Kits: kits.Of(on...)}); err == nil || !strings.Contains(err.Error(), want) || len(w.Files) > 0 {
+			t.Errorf("with %s: %v, %v", file, w.Files, err)
+		}
+	}
+}
+
 func TestTheCommandsCallWhatTheProjectHas(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web", "go", "python")
 	for name, c := range map[string]struct {
 		files map[string]string
 		want  map[string][]string // of a command, what has to stand in it in this order
@@ -155,16 +176,17 @@ func TestTheCommandsCallWhatTheProjectHas(t *testing.T) {
 }
 
 func TestTheVersionThatTheProjectNames(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web", "go", "python")
 	for name, c := range map[string]struct {
 		stack, file, says, want string
 		lock                    bool
 	}{
-		"another node":        {Web, ".nvmrc", "26\n", `node = "26"`, false},
-		"an exact one":        {Web, ".node-version", "v22.21.1\n", `node = "22.21.1"`, false},
-		"the usual one":       {Web, ".nvmrc", "24\n", `node = "24"`, true},
-		"a word of nvm alone": {Web, ".nvmrc", "lts/*\n", `node = "24"`, true},
-		"another python":      {Python, ".python-version", "3.12\n", `python = "3.12"`, false},
-		"of another tool":     {Go, ".nvmrc", "26\n", `go = "1.27"`, true},
+		"another node":        {"web", ".nvmrc", "26\n", `node = "26"`, false},
+		"an exact one":        {"web", ".node-version", "v22.21.1\n", `node = "22.21.1"`, false},
+		"the usual one":       {"web", ".nvmrc", "24\n", `node = "24"`, true},
+		"a word of nvm alone": {"web", ".nvmrc", "lts/*\n", `node = "24"`, true},
+		"another python":      {"python", ".python-version", "3.12\n", `python = "3.12"`, false},
+		"of another tool":     {"go", ".nvmrc", "26\n", `go = "1.27"`, true},
 	} {
 		dir := t.TempDir()
 		put(t, dir, map[string]string{c.file: c.says})
@@ -172,14 +194,15 @@ func TestTheVersionThatTheProjectNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, noLock := os.Stat(filepath.Join(dir, lockFile))
-		if text := read(t, filepath.Join(dir, CommandsFile)); !strings.Contains(text, "\n"+c.want+"\n") || c.lock != (noLock == nil) || c.lock == strings.Contains(strings.Join(w.Notes, " "), "agenity mise lock") {
+		_, noLock := os.Stat(filepath.Join(dir, toRun.Lock))
+		if text := read(t, filepath.Join(dir, toRun.File)); !strings.Contains(text, "\n"+c.want+"\n") || c.lock != (noLock == nil) || c.lock == strings.Contains(strings.Join(w.Notes, " "), "agenity mise lock") {
 			t.Errorf("%s: lock %v, %q\n%s", name, noLock == nil, w.Notes, text)
 		}
 	}
 }
 
 func TestWhatStandsInMiseTomlStays(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	const own = "[tools]\nnode = \"22\"\n\n[tasks]\nwalk = \"npm run walk\"\n\n[tasks.check]\nrun = \"make all\"\n"
 	dir := folder(t, map[string]string{"mise.toml": own, "package.json": "{}", ".github/workflows/agenity.yml": "name: mine\n"})
 	w, err := WriteLine(dir, Wanted{})
@@ -193,7 +216,7 @@ func TestWhatStandsInMiseTomlStays(t *testing.T) {
 	if n := strings.Count(text, "[tasks.check]"); n != 1 {
 		t.Errorf("check stands there %d times", n)
 	}
-	if strings.Contains(text, "[tasks.walk]") || !hasTask(text, "deploy") || strings.Count(text, "[tools]") != 1 {
+	if strings.Contains(text, "[tasks.walk]") || !toRun.Has(text, "deploy") || strings.Count(text, "[tools]") != 1 {
 		t.Errorf("it is now\n%s", text)
 	}
 	if slices.Contains(w.Files, "mise.lock") || len(w.Notes) != 2 {
@@ -205,19 +228,20 @@ func TestWhatStandsInMiseTomlStays(t *testing.T) {
 }
 
 func TestOneWorkflowForEachServer(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	forgetest.Needs(t, "gitlab")
 	hub, lab := folder(t, nil), folder(t, nil)
-	if _, err := WriteLine(hub, Wanted{Stack: Go}); err != nil {
+	if _, err := WriteLine(hub, Wanted{Stack: "go"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WriteLine(lab, Wanted{Stack: Go, Server: "gitlab"}); err != nil {
+	if _, err := WriteLine(lab, Wanted{Stack: "go", Server: "gitlab"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(lab, ".github")); err == nil {
 		t.Error("a GitLab got the file for GitHub")
 	}
 	for _, text := range []string{read(t, hub, ".github/workflows/agenity.yml"), read(t, lab, ".gitlab-ci.yml")} {
-		for _, want := range []string{"mise run setup", "mise run check", "mise run walk || test $? -eq 78", "AGENITY_RUNNER", miseVersion, miseForPipelines["x64"], miseForPipelines["arm64"], "sha256sum -c"} {
+		for _, want := range []string{"mise run setup", "mise run check", "mise run walk || test $? -eq 78", "AGENITY_RUNNER", toRun.Version, sums()[0], sums()[1], "sha256sum -c"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%q is not in\n%s", want, text)
 			}
@@ -229,22 +253,5 @@ func TestOneWorkflowForEachServer(t *testing.T) {
 	// Without the variable the job must not wait for a machine that nobody has, nor take one of GitHub's.
 	if text := read(t, hub, ".github/workflows/agenity.yml"); !strings.Contains(text, "if: vars.AGENITY_RUNNER != ''") || strings.Contains(text, "runs-on: ubuntu") {
 		t.Error("it runs without a runner of the person")
-	}
-}
-
-func TestHasLine(t *testing.T) {
-	for text, want := range map[string]bool{
-		"[tasks.check]\nrun = \"x\"\n":          true,
-		"[tasks.\"check\"]\nrun = \"x\"\n":      true,
-		"[tasks]\ncheck = \"x\"\n":              true,
-		"[tasks]\ncheck.run = \"x\"\n":          true,
-		"[tasks.\"check:fast\"]\nrun = \"x\"\n": false,
-		"[tasks]\nx = \"y\"\n[env]\ncheck=1\n":  false,
-		"# [tasks.check]\n":                     false,
-		"":                                      false,
-	} {
-		if HasLine(text) != want {
-			t.Errorf("HasLine(%q) is %v", text, !want)
-		}
 	}
 }

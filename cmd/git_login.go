@@ -68,37 +68,49 @@ func gitLogin(in io.Reader, out io.Writer) error {
 		name, value, _ := strings.Cut(lines.Text(), "=")
 		asked[name] = value
 	}
+	said, err := askAgenity("/"+runtime.GitLoginCommand, url.Values{"server": {asked["protocol"] + "://" + asked["host"]}}, 45*time.Second) // it may have to renew the token
+	switch {
+	case errors.Is(err, errNoAgent):
+		return errors.New("only the git of an agent gets its login from Agenity") // git goes on and asks the person
+	case err != nil:
+		// Nobody else has a login, and git must not ask for one in the terminal of the agent.
+		_, _ = fmt.Fprintln(out, "quit=1")
+		return err
+	}
+	_, err = out.Write(said)
+	return err
+}
+
+// errNoAgent: a person started this, and not an agent, which has a credential of its own.
+var errNoAgent = errors.New("no agent asks")
+
+// askAgenity asks the daemon from the place of an agent, with the credential of that agent.
+func askAgenity(path string, form url.Values, most time.Duration) ([]byte, error) {
 	tools, err := url.Parse(os.Getenv("CHEPHERD_MCP_URL"))
 	credential := os.Getenv("CHEPHERD_TOKEN")
 	if err != nil || tools.Host == "" || credential == "" {
-		return errors.New("only the git of an agent gets its login from Agenity") // git goes on and asks the person
+		return nil, errNoAgent
 	}
-	at := url.URL{Scheme: "http", Host: tools.Host, Path: "/" + runtime.GitLoginCommand}
+	at := url.URL{Scheme: "http", Host: tools.Host, Path: path}
 	if tools.Scheme == "wss" || tools.Scheme == "https" {
 		at.Scheme = "https"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second) // it may have to renew the token
+	ctx, cancel := context.WithTimeout(context.Background(), most)
 	defer cancel()
-	form := url.Values{"server": {asked["protocol"] + "://" + asked["host"]}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at.String(), strings.NewReader(form.Encode()))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Authorization", "Bearer "+credential)
 	resp, err := (&http.Client{Transport: &http.Transport{}}).Do(req) // past the proxy that the agent may have
-	if err == nil {
-		defer resp.Body.Close()
-		var said []byte
-		if said, err = io.ReadAll(io.LimitReader(resp.Body, 1<<16)); err == nil && resp.StatusCode == http.StatusOK {
-			_, err = out.Write(said)
-			return err
-		}
-		if err == nil {
-			err = errors.New(strings.TrimSpace(string(said)))
-		}
+	if err != nil {
+		return nil, err
 	}
-	// Nobody else has a login, and git must not ask for one in the terminal of the agent.
-	_, _ = fmt.Fprintln(out, "quit=1")
-	return err
+	defer resp.Body.Close()
+	said, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err == nil && resp.StatusCode != http.StatusOK {
+		err = errors.New(strings.TrimSpace(string(said)))
+	}
+	return said, err
 }

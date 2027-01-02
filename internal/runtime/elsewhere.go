@@ -1034,7 +1034,7 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			r.beganWith(run, said)
 		case strings.HasPrefix(req.URL.Path, farRepository+"/"):
 			r.serveRepository(w, req, run)
-		case req.Method == http.MethodConnect, at == req.URL.Path && (at == "/mcp" || at == TalkPath || strings.HasPrefix(at, "/model/")):
+		case req.Method == http.MethodConnect, at == req.URL.Path && (at == "/mcp" || at == TalkPath || at == KitsPath || at == BrowsersPath || strings.HasPrefix(at, "/model/")):
 			req = req.Clone(req.Context())
 			for _, name := range []string{"X-Chepherd-Token", "X-Chepherd-Agent", "X-Api-Key", "X-Goog-Api-Key", "Cookie", "Proxy-Authorization"} {
 				req.Header.Del(name)

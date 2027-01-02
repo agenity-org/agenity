@@ -63,7 +63,7 @@ func OlderThan(a, b string) bool {
 }
 
 // counted says whether a library in a lock file is looked at. The standard library of Go is not one of the file: which one builds the program
-// stands in mise.lock. only are those of which the version is pinned, nil for all.
+// stands in the lock file of the tools. only are those of which the version is pinned, nil for all.
 func counted(name, kind string, only map[string]bool) bool {
 	return !(kind == "Go" && (name == "stdlib" || name == "toolchain")) && (only == nil || only[KeyOf(kind, name)])
 }

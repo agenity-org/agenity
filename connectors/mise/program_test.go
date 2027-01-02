@@ -1,4 +1,4 @@
-package delivery
+package mise
 
 import (
 	"archive/tar"
@@ -20,7 +20,7 @@ func TestWhereMiseCannotBeFetchedItSaysNoSignedAddress(t *testing.T) {
 	gone.Close()
 	page := httptest.NewServer(http.RedirectHandler(gone.URL+"/a/file?sp=r&sig=a-signature&jwt=a-token", http.StatusFound))
 	defer page.Close()
-	_, err := (&Mise{Dir: t.TempDir(), from: page.URL}).Program(t.Context())
+	_, err := (&place{dir: t.TempDir(), from: page.URL}).program(t.Context())
 	if err == nil || strings.Contains(err.Error(), "sig") || !strings.Contains(err.Error(), "github.com: "+strings.TrimPrefix(gone.URL, "http://")+": ") || !strings.Contains(err.Error(), "refused") {
 		t.Errorf("it says %v", err)
 	}
@@ -53,29 +53,32 @@ func TestMiseComesOnlyWithItsChecksum(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	bad := &Mise{Dir: t.TempDir(), from: srv.URL, sum: strings.Repeat("0", 64)}
-	if at, err := bad.Program(t.Context()); err == nil || !strings.Contains(err.Error(), "checksum") {
+	bad := &place{dir: t.TempDir(), from: srv.URL, sum: strings.Repeat("0", 64)}
+	if at, err := bad.program(t.Context()); err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Errorf("another file was taken: %q, %v", at, err)
 	}
-	if left, _ := os.ReadDir(bad.Dir + "/mise-" + miseVersion); len(left) != 0 {
+	if left, _ := os.ReadDir(bad.dir + "/mise-" + version); len(left) != 0 {
 		t.Errorf("it left %v", left)
 	}
 	sum := sha256.Sum256(packed.Bytes())
-	good := &Mise{Dir: t.TempDir(), from: srv.URL, sum: hex.EncodeToString(sum[:])}
+	good := &place{dir: t.TempDir(), from: srv.URL, sum: hex.EncodeToString(sum[:])}
 	for range 2 {
-		at, err := good.Program(t.Context())
+		at, err := good.program(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		if is, err := os.Stat(at); err != nil || is.Mode().Perm() != 0o755 || read(t, at) != program {
+		if is, err := os.Stat(at); err != nil || is.Mode().Perm() != 0o755 {
 			t.Errorf("it is %v, %v", is, err)
+		}
+		if text, _ := os.ReadFile(at); string(text) != program {
+			t.Errorf("it is %q", text)
 		}
 	}
 	if asked != 2 {
 		t.Errorf("it was fetched %d times, once for each folder is enough", asked)
 	}
 	t.Setenv("CHEPHERD_MISE", "/opt/mise") // the installation brings it
-	if at, err := (&Mise{Dir: t.TempDir(), from: "http://127.0.0.1:1"}).Program(t.Context()); at != "/opt/mise" || err != nil {
+	if at, err := (&place{dir: t.TempDir(), from: "http://127.0.0.1:1"}).program(t.Context()); at != "/opt/mise" || err != nil {
 		t.Errorf("%q, %v", at, err)
 	}
 }

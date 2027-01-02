@@ -11,9 +11,6 @@ import (
 // Where a kind of service does it, the job has the ID of that kind.
 type job struct {
 	ID string `json:"id"`
-	// Fixed is a job that comes with Agenity and that nobody can give to something else. By is what does it, and it is empty when nothing does.
-	Fixed bool     `json:"fixed,omitempty"`
-	By    []string `json:"by,omitempty"`
 	// Now is who does a job that one tool at a time does, by project: a connector, "nobody", or "gone" when it was taken away. "" holds for
 	// each project that has no choice of its own.
 	Now map[string]string `json:"now,omitempty"`
@@ -40,8 +37,9 @@ const (
 
 // jobPart is what one tool at a time does of such a job, and who does it, see job.Now.
 type jobPart struct {
-	ID  string            `json:"id"`
-	Now map[string]string `json:"now"`
+	ID   string            `json:"id"`
+	Name string            `json:"name,omitempty"` // of a language, as its connector says it
+	Now  map[string]string `json:"now"`
 }
 
 // connectorJobs are the jobs. doing says who does one of them, by project; it may be nil.
@@ -53,6 +51,7 @@ func connectorJobs(stores []memory.HomeState, doing func(job string) map[string]
 		{ID: jobChecks},
 		{ID: jobTests},
 		{ID: connectors.Release, called: "the program"},
+		{ID: connectors.Kit, called: "the building and testing"},
 		{ID: connectors.Voice},
 		{ID: connectors.SignIn},
 		{ID: connectors.Documents},
@@ -68,7 +67,7 @@ func connectorJobs(stores []memory.HomeState, doing func(job string) map[string]
 		{ID: connectors.MeaningModel, Of: connectors.Meaning, called: "the model of the search by meaning"},
 		{ID: connectors.Relations, ForAll: true, called: "the copy of the relations"},
 		{ID: connectors.Safety, called: "the search for"},
-		{ID: "browser", Fixed: true, By: []string{"Chromium"}},
+		{ID: connectors.Browser, ForAll: true, called: "the browser for tests"},
 	}
 	for i, one := range all {
 		if doing != nil && connectors.OneDoes(one.ID) {
@@ -81,7 +80,7 @@ func connectorJobs(stores []memory.HomeState, doing func(job string) map[string]
 		}
 		for _, part := range connectors.PartsOf(one.ID) {
 			if job, is := connectors.JobOf(one.ID, part); is && doing != nil {
-				all[i].Parts = append(all[i].Parts, jobPart{part, doing(job)})
+				all[i].Parts = append(all[i].Parts, jobPart{part, connectors.Here.Language(job), doing(job)})
 			}
 		}
 	}

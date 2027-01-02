@@ -25,6 +25,8 @@ import (
 	"time"
 
 	boxjobs "github.com/agenity-org/agenity/connectors/podman"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
 	"github.com/agenity-org/agenity/internal/wayout/wayouttest"
@@ -284,7 +286,7 @@ func nobodyBelieves(t *testing.T, place func(*bench) engine, setup bool) {
 		"setup removes the check":    {files: map[string]string{"tasks/setup": "rm tasks/check\n"}, step: "check"},
 		"setup says that there is no network": {
 			files: map[string]string{"tasks/setup": "echo 'npm error network ENOTFOUND registry.npmjs.org'; exit 1\n"}, step: "setup", first: "Something could not be fetched: npm error network ENOTFOUND", unknown: true},
-		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", CommandsFile: line}, step: "walk", first: "walk was not finished after 15 seconds", limit: 15 * time.Second},
+		"it is not there in time": {files: map[string]string{"tasks/walk": "sleep 300\n", toRun.File: line}, step: "walk", first: "walk was not finished after 15 seconds", limit: 15 * time.Second},
 	} {
 		if c.here && real || (c.files["tasks/setup"] != "") != setup {
 			continue
@@ -606,6 +608,7 @@ func TestTwoBoxesOnOneDisk(t *testing.T) {
 }
 
 func TestABoxReachesOnlyTheHostsOfItsList(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web", "go", "python")
 	there := someServer(t)
 	b := newBench(t)
 	b.boxed()
@@ -787,6 +790,7 @@ func TestWithoutABox(t *testing.T) {
 
 // Only the main branch fills the stock. What another branch leaves is gone with its box.
 func TestTheStockIsOfTheMainBranch(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web")
 	b := newBench(t)
 	engine := b.boxed()
 	b.foreignFirst("main", "tools", map[string]string{
@@ -846,6 +850,7 @@ const fetch = "curl -s -S -p -o /dev/null http://registry.npmjs.org:443/pack || 
 // A box begins with nothing. On a slow network it needs longer than a round may take, and that is no
 // fault of the change.
 func TestASlowNetwork(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web")
 	b := newBench(t)
 	b.standIn()
 	b.limit = 6 * time.Second // its own steps have to fit, on a busy computer too
@@ -883,6 +888,7 @@ func TestWhatFetchesForEverEnds(t *testing.T) {
 // The stock is what helps on a slow network, so it does not wait for a green round. And a round that is
 // tried again waits for it.
 func TestTheStockComesWithoutAGreenRound(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "go")
 	b := newBench(t)
 	engine := b.boxed()
 	b.foreignFirst("main", "tools", map[string]string{"tasks/install": "mkdir -p $MISE_DATA_DIR; echo good >$MISE_DATA_DIR/node\n"})
@@ -1032,7 +1038,7 @@ func serves(t *testing.T, g http.Handler) string {
 
 func TestTheGate(t *testing.T) {
 	there := someServer(t)
-	g := &gate{own: []string{"registry.example.org", "git.example.org:8443"}, dialer: func(control) dial {
+	g := &gate{usual: []string{"github.com", "nodejs.org"}, own: []string{"registry.example.org", "git.example.org:8443"}, dialer: func(control) dial {
 		return func(ctx context.Context, network, host string) (net.Conn, error) {
 			if strings.HasPrefix(host, "nodejs.org") {
 				return nil, errors.New("no route to host")
@@ -1074,7 +1080,7 @@ func TestTheGate(t *testing.T) {
 func TestWhichBoxTakesTheWayOut(t *testing.T) {
 	there := someServer(t)
 	var directly []string
-	g := &gate{own: []string{"voice.example.com", "box.example.com:8443"}, only: true, dialer: func(control) dial {
+	g := &gate{usual: []string{"github.com"}, own: []string{"voice.example.com", "box.example.com:8443"}, only: true, dialer: func(control) dial {
 		return func(ctx context.Context, network, host string) (net.Conn, error) {
 			directly = append(directly, host)
 			return (&net.Dialer{}).DialContext(ctx, network, there)
@@ -1144,7 +1150,7 @@ func TestTheGateBehindAProxy(t *testing.T) {
 		go func() { _, _ = io.Copy(out, c) }()
 		_, _ = io.Copy(c, out)
 	}))
-	g := &gate{proxy: func(*http.Request) (*url.URL, error) { return url.Parse("http://ada:pw@" + other) }}
+	g := &gate{usual: []string{"github.com"}, proxy: func(*http.Request) (*url.URL, error) { return url.Parse("http://ada:pw@" + other) }}
 	c, from, code := connect(t, serves(t, g), "github.com:443")
 	fmt.Fprintln(c, "hello")
 	if said, _ := from.ReadString('\n'); code != 200 || said != "hello\n" {

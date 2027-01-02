@@ -52,7 +52,6 @@ export default {
   why: 'What for:',
   meanwhile: 'What goes on until then:',
   same: (name) => `Others asked ${name} the same, and all get one answer`,
-  more: 'More about it',
   more40: (n) => `Show ${many(n, 'more', 'more')}`,
 
   /** How it stands. */

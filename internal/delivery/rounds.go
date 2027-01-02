@@ -22,6 +22,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/apart"
 	"github.com/agenity-org/agenity/internal/browsers"
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/places"
@@ -132,15 +133,6 @@ type Took struct {
 	Seconds float64 `json:"seconds"`
 }
 
-// LookedThrough says that its step "safe" is over. That step comes twice: first the files are made ready, and then the box opens, in
-// which they are looked at. Until that box is there, nobody has looked.
-func (r Round) LookedThrough() bool {
-	took := func(step string) bool {
-		return slices.ContainsFunc(r.Took, func(one Took) bool { return one.Step == step })
-	}
-	return took(stepSafe) && r.Step != stepSafe && (r.Step != stepTools || took(stepTools))
-}
-
 // Waiting is what a round waits for.
 type Waiting struct {
 	Before int    `json:"before"`        // so many go first
@@ -222,7 +214,7 @@ const mostKept = 200
 type Pusher struct {
 	Agent string
 	ID    string // its lasting one, "" where there is none
-	Line  string // the mise.toml of that commit, "" when it has none
+	Line  string // the file with the commands in that commit, "" when it has none
 }
 
 // Agents are those of this Agenity.
@@ -275,13 +267,17 @@ type Log interface{ Event(Event) }
 
 // Options are what Rounds needs.
 type Options struct {
-	Dir    string   // a folder of its own in the state folder
-	Self   []string // how this program is called, for the box
-	Mise   *Mise
-	Server Server
-	Agents Agents
-	Git    Git
-	Log    Log
+	Dir  string   // a folder of its own in the state folder
+	Self []string // how this program is called, for the box
+	// Kits are how a project is built and tested (docs/adr/0103), by the repository. What holds for all projects is asked without one. Nil: all
+	// that Agenity brings.
+	Kits func(repo string) kits.Set
+	// Launchers is the folder for the programs that run the commands of projects beside Agenity, each in one of its own.
+	Launchers string
+	Server    Server
+	Agents    Agents
+	Git       Git
+	Log       Log
 	// Limits are those of the work (docs/adr/0080), by the repository. What holds for all projects is asked without one.
 	Limits limits.Reads
 	// MayAsk says whether something waits for the person there (docs/adr/0098). Nil: nothing does.
@@ -295,8 +291,9 @@ type Options struct {
 	Limit time.Duration
 	// Safety looks each change through for what is not safe. Nil only in tests: then no round has the step.
 	Safety *safety.Search
-	// Browsers are those that the tests of projects drive. Nil only in tests.
-	Browsers *browsers.Kept
+	// Browsers are those that the tests of projects drive, and BrowsersBy is who has them for the project of a repository. Nil only in tests.
+	Browsers   *browsers.Kept
+	BrowsersBy func(repo string) browsers.Choice
 	// Look is how often somebody looks for new commits, 20 seconds when it is 0.
 	Look time.Duration
 	// Site gives each round a container of its own. It has no Boxes where nothing can, and NoSite says
@@ -500,7 +497,15 @@ func (r *Rounds) NewProject(ctx context.Context, repo string) {
 
 // firstTicket makes it, unless it is there. What does not work now is tried again at the next look.
 func (r *Rounds) firstTicket(ctx context.Context, repo string) {
-	number, err := firstTicket(ctx, r.Server, repo)
+	k := r.kits(repo)
+	if k.Starts == nil {
+		return // nobody would try out what it asks for. It is made as soon as somebody does
+	}
+	var tests browsers.By
+	if r.BrowsersBy != nil {
+		tests = r.BrowsersBy(repo).By
+	}
+	number, err := firstTicket(ctx, k, r.Server, repo, tests)
 	if number > 0 {
 		r.Log.Event(Event{Kind: Line, Repo: repo, Ticket: number})
 	}
@@ -685,6 +690,7 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 	r.guard(ctx, at, repo, main, p, heads)
 	defer r.lookForTags(ctx, at, repo) // after the rounds, for which somebody waits
 	var pushes []onePush
+	k := r.kits(repo)
 	for _, branch := range slices.Sorted(maps.Keys(heads)) {
 		commit := heads[branch]
 		if p.Heads[branch] == commit {
@@ -719,7 +725,7 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 		if ours && branch != main {
 			test, late = r.testOf(repo, branch, who.Agent, nil)
 		}
-		if ours && (HasLine(who.Line) || p.Stands) && !off && !late {
+		if ours && k.Starts != nil && (k.Has(who.Line, stepCheck) || p.Stands) && !off && !late {
 			one := &Round{Repo: repo, Branch: branch, From: p.Heads[branch], Commit: commit, Agent: who.Agent, AgentID: who.ID}
 			onto := main
 			if heads[main] == "" {
@@ -776,15 +782,33 @@ func (r *Rounds) look(ctx context.Context, repo string) {
 	}
 }
 
+// kits are those of a project.
+func (r *Rounds) kits(repo string) kits.Set {
+	if r.Kits == nil {
+		return kits.All()
+	}
+	return r.Kits(repo)
+}
+
+// unset says why no check of a project runs, when nobody is set up who runs its commands. Then its work goes on without one, as in a project that
+// has no commands.
+func (r *Rounds) unset(repo string) string {
+	if r.kits(repo).Starts != nil {
+		return ""
+	}
+	return "No check runs: " + NoStarter + "."
+}
+
 // guard sees to the rule of the main branch, at the first look and with each push: somebody can have
 // changed it since (docs/adr/0049).
 func (r *Rounds) guard(ctx context.Context, at *looking, repo, main string, p project, heads map[string]string) {
-	want := fmt.Sprint(main, " ", p.Stands)
+	green := p.Stands && r.unset(repo) == "" // nobody waits at the server for a check that never comes
+	want := fmt.Sprint(main, " ", green)
 	if at.guards == want && maps.Equal(p.Heads, heads) {
 		return
 	}
 	fault := ""
-	if err := r.Server.Guard(ctx, repo, main, p.Stands); err != nil {
+	if err := r.Server.Guard(ctx, repo, main, green); err != nil {
 		want, fault = "", err.Error()
 	}
 	if fault != "" && fault != at.fault {
@@ -908,7 +932,7 @@ func (r *Rounds) next(ctx context.Context) (run func()) {
 		return nil
 	}
 	one := r.kept.Rounds[at]
-	if off := r.off(where); off != "" {
+	if off := cmp.Or(r.off(where), r.unset(one.Repo)); off != "" {
 		r.overLocked(one, Broke, off)
 		one.Help = helpOff
 		_ = r.keepLocked()
@@ -1264,12 +1288,12 @@ func (r *Rounds) Set(s Settings) error {
 		return fmt.Errorf("A box gets between 1 and %d processors.", mostCores)
 	}
 	var err error
-	if s.Hosts, err = asHosts(s.Hosts, nil); err != nil {
+	if s.Hosts, err = asHosts(s.Hosts, r.kits("").Hosts()); err != nil {
 		return err
 	}
 	of := map[string][]string{}
 	for repo, typed := range s.HostsOf {
-		hosts, err := asHosts(typed, s.Hosts)
+		hosts, err := asHosts(typed, slices.Concat(r.kits(repo).Hosts(), s.Hosts))
 		if err != nil {
 			return err
 		}
@@ -1351,7 +1375,7 @@ func asHosts(typed, anyway []string) (hosts []string, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if !slices.Contains(hosts, host) && !slices.Contains(usualHosts, host) && !slices.Contains(anyway, host) {
+		if !slices.Contains(hosts, host) && !slices.Contains(anyway, host) {
 			hosts = append(hosts, host)
 		}
 	}
@@ -1460,9 +1484,9 @@ func (r *Rounds) Show(repo string) Shown {
 	where, offered := r.now(context.Background()), r.offered()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := Shown{Rounds: []Round{}, Where: where, Own: r.Site.Kind, Clusters: offered, Settings: r.kept.Settings, Open: where.open, Off: r.off(where), Mute: map[string]string{}}
+	s := Shown{Rounds: []Round{}, Where: where, Own: r.Site.Kind, Clusters: offered, Settings: r.kept.Settings, Open: where.open, Off: cmp.Or(r.off(where), r.unset(repo)), Mute: map[string]string{}}
 	if where.Place == InBox {
-		s.Usual = usualHosts
+		s.Usual = r.kits(repo).Hosts()
 	}
 	before := r.waitingLocked(where)
 	for _, one := range slices.Backward(r.kept.Rounds) {
@@ -1567,6 +1591,9 @@ func (r *Rounds) LogFile(id string) string {
 // MayClose says in one line why a ticket is not done yet, "" when nothing speaks against it. It
 // looks for new commits first: an agent can push and close in one breath.
 func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
+	if r.unset(repo) != "" {
+		return ""
+	}
 	off := r.off(r.now(ctx))
 	if off == "" {
 		r.look(ctx, repo)
@@ -1613,7 +1640,7 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 		return is.notDone(ticket, branch, r.Readers.Lead(is.Agent))
 	}
 	if ticket == p.Line && !p.Stands {
-		return fmt.Sprintf("Ticket #%d is not done: this project has had no green round. Push %s with its check, and Agenity tells you what came out.", ticket, CommandsFile)
+		return fmt.Sprintf("Ticket #%d is not done: this project has had no green round. Push %s with its check, and Agenity tells you what came out.", ticket, r.kits(repo).CommandsFile())
 	}
 	return ""
 }
@@ -1641,6 +1668,9 @@ func (r *Rounds) newestLocked(repo string, ticket int) (all []*Round, good time.
 // Checking says whether the checks of a ticket are red, or still come to an end by themselves. Then it is with the agent that
 // pushed, and nobody has to look yet whether the ticket works. One that could not be run, or cannot begin, holds nobody up.
 func (r *Rounds) Checking(ctx context.Context, repo string, ticket int) bool {
+	if r.unset(repo) != "" {
+		return false
+	}
 	if r.off(r.now(ctx)) == "" {
 		r.look(ctx, repo) // somebody can have pushed a moment ago
 	}

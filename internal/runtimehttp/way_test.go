@@ -23,7 +23,7 @@ func (g goingRounds) Show(string) checks.Shown { return *g.shown }
 // a ticket has gone them. Of several rounds and tries the newest one counts.
 func TestWhereATicketIsNow(t *testing.T) {
 	s, h := aBoard(t, "github")
-	for _, title := range []string{"Seats", "A hall", "A lamp", "A door", "A stage", "A curtain", "A bell"} {
+	for _, title := range []string{"Seats", "A hall", "A lamp", "A door", "A stage"} {
 		h.Add(boardtest.Issue{Title: title, Labels: []string{"status/in-progress"}})
 	}
 	if rec := saveAccount(t, s, "github", h.URL, leak); rec.Code >= 300 {
@@ -44,9 +44,6 @@ func TestWhereATicketIsNow(t *testing.T) {
 		{ID: "r2", State: checks.Runs, Step: "tests", Tickets: []int{3}}, // a newer one is over
 		{ID: "r1", State: checks.Green, Tickets: []int{4}},
 		{ID: "r0", State: checks.Runs, Step: "tests", Took: []checks.Took{{Step: "safe", Seconds: 4}}, Tickets: []int{5}},
-		// The files are ready and the box opens, in which they are looked at. Then it is over, and the box gets its tools.
-		{ID: "q9", State: checks.Runs, Step: "tools", Took: []checks.Took{{Step: "merge"}, {Step: "safe"}}, Tickets: []int{6}},
-		{ID: "q8", State: checks.Runs, Step: "tools", Took: []checks.Took{{Step: "merge"}, {Step: "safe"}, {Step: "tools"}}, Tickets: []int{7}},
 	}, Tries: []checks.Try{{ID: "t3", State: checks.Ended, Ticket: 1}, {ID: "t2", State: checks.Runs, Ticket: 4}, {ID: "t1", State: checks.Waits, Ticket: 4}, {ID: "t0", State: checks.Runs}}}
 	s.Rounds = goingRounds{someRounds{t.TempDir()}, &shown}
 	table, _ := tableOf(t, s, h)
@@ -54,13 +51,13 @@ func TestWhereATicketIsNow(t *testing.T) {
 	for _, c := range table.Cards {
 		now[c.Number] = c.Now
 	}
-	if want := map[int]map[string]string{1: {"safe": "runs", "read": "spared"}, 2: {"checked": "waits", "read": "spared"}, 3: {"checked": "asks", "read": "spared"}, 4: {"tried": "runs", "read": "spared"}, 5: {"safe": "passed", "checked": "runs", "read": "spared"}, 6: {"checked": "runs", "read": "spared"}, 7: {"safe": "passed", "checked": "runs", "read": "spared"}}; !reflect.DeepEqual(now, want) {
+	if want := map[int]map[string]string{1: {"safe": "runs", "read": "spared"}, 2: {"checked": "waits", "read": "spared"}, 3: {"checked": "asks", "read": "spared"}, 4: {"tried": "runs", "read": "spared"}, 5: {"safe": "passed", "checked": "runs", "read": "spared"}}; !reflect.DeepEqual(now, want) {
 		t.Errorf("now %v, and not %v", now, want)
 	}
 	if want := []string{ledger.Wishes, ledger.Ready, ledger.InWork, ledger.Checked, ledger.Safe, ledger.Read, ledger.Tried, ledger.Proven}; !reflect.DeepEqual(table.Steps, want) {
 		t.Errorf("the project has %v", table.Steps)
 	}
-	if is := s.wayNow(t.Context(), h.Repo()).round; len(is) != 7 || is[3].ID != "r3" || is[9].ID != "" {
+	if is := s.wayNow(t.Context(), h.Repo()).round; len(is) != 5 || is[3].ID != "r3" || is[9].ID != "" {
 		t.Errorf("the newest rounds are %+v", is)
 	}
 

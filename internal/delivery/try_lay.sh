@@ -1,9 +1,10 @@
 # Lays the files of a try out in its box, over those of the try before (try_box.go). It runs inside the walls of a step.
-# $1 is the box, $2 the commit, $3 the commit at which it left the main branch or "", $4 the name of that branch. In the
+# $1 is the box, $2 the commit, $3 the commit at which it left the main branch or "", $4 the name of that branch, $5 the
+# pattern of the files that name tools or packages, $6 the lock file of the tools, $7 the file with the commands; both can be "". In the
 # folder in lie the two packs, and the commits at which the history ends. What comes out: one line that changes when a file
-# changes that names tools or packages, "locked" or an empty line, and mise.toml.
+# changes that names tools or packages, "locked" or an empty line, and the file with the commands.
 set -eu
-in=$1/in commit=$2 base=$3 main=$4
+in=$1/in commit=$2 base=$3 main=$4 names=$5 lock=$6 commands=$7
 cd "$1/tree"
 # The command of the try before can have written settings into this repository.
 git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c gc.auto=0 -c maintenance.auto=false -c advice.detachedHead=false "$@"; }
@@ -21,6 +22,6 @@ if [ -n "$base" ]; then
 fi
 git checkout -q -f --detach "$commit"
 git clean -q -ffd
-git ls-tree -r "$commit" | grep -E '[/	](mise\.toml|mise\.lock|package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|go\.mod|go\.sum|go\.work|go\.work\.sum|uv\.lock|poetry\.lock|pyproject\.toml|Pipfile\.lock|requirements\.txt|Cargo\.lock|composer\.lock|Gemfile\.lock)$' | git hash-object --stdin
-if [ -f mise.lock ]; then echo locked; else echo; fi
-[ ! -f mise.toml ] || head -c 200000 mise.toml
+git ls-tree -r "$commit" | grep -E "$names" | git hash-object --stdin
+if [ -n "$lock" ] && [ -f "$lock" ]; then echo locked; else echo; fi
+[ -z "$commands" ] || [ ! -f "$commands" ] || head -c 200000 "$commands"

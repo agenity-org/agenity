@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: mise
+name: mise
+about: Runs the commands of a project, and brings each tool in the version that the project names.
+page: https://mise.jdx.dev
+picture: sign.svg
+gives:
+  - kind: kit
+    part: commands
+    form: image

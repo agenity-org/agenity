@@ -3,11 +3,13 @@ package connectors
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/safety"
 )
@@ -151,18 +153,27 @@ var told = map[string]rule{
 			of = "PDF files"
 		case Way:
 			of = "the way between devices"
+		case Kit:
+			of = "projects in " + t.g.Kit.Part
+			if t.g.Kit.Part == kits.Starts {
+				of = "the commands of each project"
+			}
+		case Browser:
+			of = "the browser of tests"
 		}
 		return fmt.Sprintf("It is there for %s: %s.", of, t.name())
 	}},
 	"gives.agents": quiet, "gives.tools": quiet, // their files say nothing more, and the kind is told
 	"gives.form": {rough: true, says: func(t thing) string {
-		if t.String() == FormImage {
+		if t.String() == FormImage || t.String() == FormCommands {
 			return ""
 		}
 		return map[string]string{
+			Kit:          "It gets what the checks of these projects write into their reports.",
 			Meaning:      "It gets numbers for what the texts of your projects and the questions about them mean, and no text.",
 			MeaningModel: "It gets the texts of your projects, and what people and agents look for.",
 			Relations:    "It gets which texts, tickets and files of your projects belong together, by their names.",
+			Browser:      "It gets the version of the browser that a project needs, and nothing else of the project.",
 		}[t.g.Kind]
 	}},
 	"gives.by": quiet, "gives.id": quiet, "gives.name": quiet, "gives.about": quiet,
@@ -301,6 +312,22 @@ var told = map[string]rule{
 		return "It gets the PDF files of the projects that use it."
 	}},
 	"gives.way": quiet, "gives.keys": quiet, "gives.meaning": quiet, "gives.relations": quiet, // their kind says it all
+	"gives.kit.part": quiet, "gives.kit.says": quiet, "gives.kit.packages": quiet, "gives.kit.endings": quiet, "gives.kit.tests": quiet, "gives.kit.decides": quiet, "gives.kit.locks": quiet,
+	"gives.kit.projects":   says("It is for projects with one of these files at the top: %s."),
+	"gives.kit.tools.name": says("Each of these projects gets this program: %s."), "gives.kit.tools.version": quiet, "gives.kit.tools.named": quiet,
+	"gives.kit.hosts": says("The checks can reach %s, in every project where this language is on."),
+	"gives.kit.keeps": quiet,
+	"gives.kit.commands": {says: func(t thing) string {
+		if t.is.Len() == 0 {
+			return ""
+		}
+		var all []string
+		for _, name := range slices.Sorted(maps.Keys(t.g.Kit.Commands)) {
+			all = append(all, name+": "+strings.Join(t.g.Kit.Commands[name].Run, "; "))
+		}
+		return "Agenity runs these commands in each of these projects, apart from everything else. " + strings.Join(all, " | ")
+	}, rough: true},
+	"gives.kit.reports.file": quiet, "gives.kit.reports.form": quiet, "gives.kit.reports.tool": quiet,
 	"gives.model.model": quiet,
 
 	"gives.safety.looks_for": {always: true, says: func(t thing) string {
@@ -313,6 +340,24 @@ var told = map[string]rule{
 			safety.Secret:   "the files of each project that it looks through, with each password that stands in them.",
 		}[t.String()]
 	}},
+
+	"gives.browser.has":           says("The tests of projects drive this browser of it, beside their code: %s."),
+	"gives.browser.version.files": quiet, "gives.browser.version.words": quiet,
+	"gives.browser.from": {rough: true, says: func(t thing) string {
+		var hosts []string
+		for _, from := range t.g.Browser.From {
+			host := cmp.Or(HostOf(from), t.c.typed(from))
+			if !slices.Contains(hosts, host) {
+				hosts = append(hosts, host)
+			}
+		}
+		return "Agenity fetches the browser from " + strings.Join(hosts, ", ") + "."
+	}},
+	"gives.browser.sets": {says: func(t thing) string {
+		return "The tests get these variables with it: " + strings.ReplaceAll(t.String(), "{folder}", "(its folder)") + "."
+	}},
+	"gives.browser.lacks.browser": quiet, "gives.browser.lacks.libraries": quiet, "gives.browser.lacks.display": quiet, "gives.browser.others": quiet,
+	"gives.browser.libraries": says("Where the browser does not start, people read that they can type this on the computer of Agenity: %s"),
 
 	"gives.release.program.from": {rough: true, says: func(t thing) string {
 		return fmt.Sprintf("A step that needs %s gets this program from %s, and it runs there with the keys of that step. You accept each such step by itself.", t.g.Release.Program.Name, HostOf(t.String()))
@@ -345,6 +390,18 @@ type kept struct {
 	rough bool // one says a part of it
 }
 
+// typed says in words where a person types the address that begins with such a field, "" when none does.
+func (c *Connector) typed(address string) string {
+	for _, a := range c.Asks {
+		for _, f := range a.Fields {
+			if inBraces.FindString(address) == "{"+f.ID+"}" {
+				return "the address that you type under " + f.Name
+			}
+		}
+	}
+	return ""
+}
+
 // tells makes the list. values are those of which no sentence says all, by what they belong to and by their field.
 func (it Item) tells() (all []spoken, values map[string]map[string]kept, err error) {
 	values = map[string]map[string]kept{}
@@ -354,11 +411,7 @@ func (it Item) tells() (all []spoken, values map[string]map[string]kept, err err
 		}
 	}
 	for _, host := range it.inFile() {
-		for _, a := range it.Asks {
-			if i := slices.IndexFunc(a.Fields, func(f Field) bool { return "{"+f.ID+"}" == host }); i >= 0 {
-				host = "the address that you type under " + a.Fields[i].Name
-			}
-		}
+		host = cmp.Or(it.typed(host), host)
 		say("", "It talks with "+host+".", true)
 	}
 	var walk func(field, at, owner string, one thing)

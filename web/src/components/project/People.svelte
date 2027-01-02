@@ -100,7 +100,7 @@
         {#snippet changes()}<Button quiet label={p.changeOf(one.name)} aria-expanded={open === one.id} onclick={() => (open === one.id ? shows('') : shows(one.id, one.may))}>{p.change}</Button>{/snippet}
         {#snippet lead()}<Face person name={one.name} size={36} />{/snippet}
         {#snippet leaves()}<Button quiet onclick={() => shows(`out ${one.id}`)}>{p.leave}</Button>{/snippet}
-        <Row title={one.name} more={says(one)} href={one.gone ? undefined : to('users', 'users', one.id)} {lead} tail={decides && one.may ? changes : one.you && one.may ? leaves : undefined}>
+        <Row title={one.name} more={says(one)} clip={!one.gone} href={one.gone ? undefined : to('users', 'users', one.id)} {lead} tail={decides && one.may ? changes : one.you && one.may ? leaves : undefined}>
           {#if open === one.id}
             <form id="{id}-open" tabindex="-1" onsubmit={(e) => { e.preventDefault(); change(one); }}>
               {@render rights(one.you ? p.mayYou : p.may)}
@@ -123,7 +123,7 @@
       {#each all.asked as one (one.mail)}
         {#snippet lead()}<Face person name={one.mail} size={36} />{/snippet}
         {#snippet back()}<Button quiet label={p.takeBackOf(one.mail)} {busy} onclick={() => takeBack(one)}>{p.takeBack}</Button>{/snippet}
-        <Row title={one.mail} more={inLine(p.rights[one.may], also(one), p.waits)} href={to('users', 'users', one.mail)} {lead} tail={decides && one.may ? back : undefined} />
+        <Row title={one.mail} more={inLine(p.rights[one.may], also(one), p.waits)} clip href={to('users', 'users', one.mail)} {lead} tail={decides && one.may ? back : undefined} />
       {/each}
     </Rows>
 

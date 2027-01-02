@@ -30,7 +30,7 @@ gives:
         at: .github/workflows/agenity.yml
         reads: '^\.github/(workflows/.+\.ya?ml$|actions/.+)'
         text: |
-          # Written by Agenity, for GitHub, Gitea and Forgejo. The work itself stands in mise.toml.
+          # Written by Agenity, for GitHub, Gitea and Forgejo. The work itself stands in {runner_file}.
           name: agenity
           on:
             push: { branches: [main, 'agenity-land/**'] }
@@ -50,14 +50,14 @@ gives:
               steps:
                 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, the only foreign action
                   with: { fetch-depth: 0, persist-credentials: false }
-                - name: mise {mise}, by its checksum
+                - name: {runner} {runner_version}, by its checksum
                   run: |
-                    {fetch_mise $RUNNER_TEMP}
-                    echo "$RUNNER_TEMP/mise/bin" >>"$GITHUB_PATH"
-                    echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE" >>"$GITHUB_ENV"
-                - run: mise run setup
-                - run: mise run check
-                - run: mise run walk || test $? -eq {none} # that is: the project has no walk yet, and says so
+                    {fetch_runner $RUNNER_TEMP}
+                    echo "$RUNNER_TEMP/{runner_bin}" >>"$GITHUB_PATH"
+                    echo "{runner_trusts}=$GITHUB_WORKSPACE" >>"$GITHUB_ENV"
+                - run: {run setup}
+                - run: {run check}
+                - run: {run walk} || test $? -eq {none} # that is: the project has no walk yet, and says so
   - kind: models
     id: copilot-login
     name: GitHub Copilot sign-in

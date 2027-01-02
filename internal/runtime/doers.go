@@ -6,9 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/builtin"
 	"github.com/agenity-org/agenity/internal/codemap"
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/ocr"
 	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/safety"
@@ -30,6 +32,19 @@ func (r *Runtime) PDFTool(project string) (pdf.Reader, error) {
 func (r *Runtime) ScanTool(project string) (ocr.By, error) {
 	return connectors.Here.Scanner(r.Rules().DoneBy(connectors.Scans, project))
 }
+
+// Browsers is who has the browsers for the tests of a project, and BrowsersAt the same for a repository (docs/adr/0104). One does it for all
+// projects, and for a project it can be nobody.
+func (r *Runtime) Browsers(project string) browsers.Choice {
+	return connectors.Here.Browsers(r.Rules().DoneBy(connectors.Browser, project))
+}
+
+func (r *Runtime) BrowsersAt(repo string) browsers.Choice {
+	return connectors.Here.Browsers(r.chosenAt(repo)(connectors.Browser))
+}
+
+// BrowsersPath is where an agent asks who has them for its project, at the tool server.
+const BrowsersPath = "/browsers"
 
 // Stores are who helps the memory of the projects now (docs/adr/0100). One does it for all projects, and for a project it can be nobody.
 func (r *Runtime) Stores() stores.Now {
@@ -114,6 +129,22 @@ func (r *Runtime) StepTool(repo, name string) (safety.Program, error) {
 // StepTemplates are the steps that they propose for this project.
 func (r *Runtime) StepTemplates(repo string) []steps.Template {
 	return connectors.Here.ReleaseSteps(repo, r.chosenAt(repo))
+}
+
+// KitsAt is how the project of a repository is built and tested (docs/adr/0103). It is a delivery.Options.Kits.
+func (r *Runtime) KitsAt(repo string) kits.Set { return connectors.Here.Kits(r.chosenAt(repo)) }
+
+// KitsPath is where the program `agenity commands` asks for them in the place of an agent, at the tool server.
+const KitsPath = "/kits"
+
+// KitsFor is how the project of an agent is built and tested.
+func (r *Runtime) KitsFor(by Caller) kits.Set {
+	is, _ := r.Standing(by.Name)
+	return r.kitsOf(is.Team)
+}
+
+func (r *Runtime) kitsOf(project string) kits.Set {
+	return connectors.Here.Kits(func(job string) string { return r.Rules().DoneBy(job, project) })
 }
 
 // chosenAt is who was chosen for a job in the project of a repository.

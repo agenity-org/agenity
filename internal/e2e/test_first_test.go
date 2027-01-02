@@ -17,7 +17,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	_ "github.com/agenity-org/agenity/connectors"
 	"github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -30,6 +33,7 @@ type pair struct {
 
 func newPair(t *testing.T, files map[string]string) *pair {
 	t.Helper()
+	kitstest.Needs(t, kits.Starts, "go")
 	tools := t.TempDir()
 	if out, err := exec.Command("go", "build", "-o", filepath.Join(tools, "claude"), "./testdata/hired").CombinedOutput(); err != nil {
 		t.Fatalf("the stand-in for claude-code: %v\n%s", err, out)
@@ -162,7 +166,7 @@ func TestTheTestOfATicketComesBeforeItsCode(t *testing.T) {
 	}
 	p := newPair(t, map[string]string{
 		"go.mod": "module example.org/shop\n\ngo 1.24\n", "shop.go": "package shop\n", "tasks/setup": "true\n", "tasks/check": "go vet ./... && go test ./...\n",
-		delivery.CommandsFile: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
+		"mise.toml": "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
 	})
 	p.git.git("-C", p.clone(), "switch", "-q", "-c", "begin")
 	p.git.git("-C", p.clone(), "commit", "-q", "--allow-empty", "-m", "Begin")

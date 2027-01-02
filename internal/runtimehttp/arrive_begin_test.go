@@ -18,6 +18,8 @@ import (
 	"github.com/agenity-org/agenity/internal/arrive/arrivetest"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	checks "github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -519,6 +521,7 @@ func (h *aMove) readies(public bool) {
 // Each single request to the Git server fails once: it never arrives, or it is done and its answer is lost. After a second yes all is there, and
 // nothing twice.
 func TestAFaultAtEachRequest(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	for _, c := range []struct {
 		kind   string
 		public bool

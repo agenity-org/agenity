@@ -9,7 +9,7 @@
 <div class="set">{@render children()}</div>
 
 <style>
-  .set { --row-pad: 0; --row-in: var(--s1); container: set / inline-size; min-width: 0; }
+  .set { container: set / inline-size; min-width: 0; }
   .set :global(.setting) { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 52px; border-top: 1px solid var(--line); }
   .set > :global(.setting:first-child) { border-top: 0; }
   .set :global(.setting > :first-child:not(.field)) { flex: 0 1 auto; min-width: 0; }

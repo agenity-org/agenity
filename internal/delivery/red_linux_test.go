@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -34,7 +36,7 @@ func redBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	b.push("main", "a shop (#1)", map[string]string{
-		"tasks/check":           "[ ! -e shop/" + goPart + "/" + goPart + ".go ] || echo something is left\n" + honest,
+		"tasks/check":           "[ ! -e shop/agenitybroken/agenitybroken.go ] || echo something is left\n" + honest,
 		"shop/go.mod":           "module example.org/shop\n\ngo 1.24\n",
 		"shop/price.go":         "package shop\n\nimport \"errors\"\n\nvar prices = map[string]int{\"tea\": 3}\n\nvar ErrNone = errors.New(\"nobody sells that\")\n\nfunc Price(what string) (int, error) {\n\tif p, is := prices[what]; is {\n\t\treturn p, nil\n\t}\n\treturn 0, ErrNone\n}\n",
 		"shop/cmd/till/main.go": "package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.org/shop\"\n)\n\nfunc main() { fmt.Println(shop.Price(\"tea\")) }\n",
@@ -51,6 +53,7 @@ func inGo(body string) string {
 const twice = "package shop\n\nfunc Twice(n, new int) int { return 2*n + new }\n\nfunc Must(n int) int {\n\tif n < 0 {\n\t\tpanic(\"less than nothing\")\n\t}\n\treturn n\n}\n"
 
 func TestANewTestHasToBeSeenRed(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	b := redBench(t)
 	b.run()
 	never := func(name, file string) string {
@@ -122,6 +125,7 @@ const shopTests = "grep -q 'broken by Agenity' shop.py || { echo 'PASSED test_sh
 // Safety, the new tests and the question about the judge in one round, in this order (docs/adr/0046 and 0049): what is not safe stops a change
 // before anything of it has run, and no yes about the checks lets it through. A line that sets a finding aside is a change of the judge too.
 func TestWhatIsNotSafeComesFirstAndNoYesHelps(t *testing.T) {
+	kitstest.Needs(t, kits.Starts, "web", "python")
 	for _, place := range []string{Beside, InBox} {
 		t.Run(place, func(t *testing.T) {
 			b := newBench(t)
@@ -184,6 +188,7 @@ func TestWhatIsNotSafeComesFirstAndNoYesHelps(t *testing.T) {
 // In a box the files go through the program of ours in it. A box that is too slow for the new tests, or
 // has another runner, is no reason to send anybody back.
 func TestNewTestsInABox(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	b := newBench(t)
 	b.strict, b.limit = true, 24*time.Second // a third of it is for the new tests, and one of the runners below takes longer
 	if err := os.WriteFile(b.mise, []byte("#!/bin/sh\ncase $1 in run) exec sh \"tasks/$2\" ;; exec) shift 2; exec \"$@\" ;; esac\n"), 0o755); err != nil {
@@ -223,117 +228,25 @@ func TestNewTestsInABox(t *testing.T) {
 	b.nothingLeft(engine)
 }
 
-// What the runners write, as they have written it.
-func TestWhatTheRunnersSay(t *testing.T) {
-	p := proof{texts: map[string]string{"go.mod": "module example.org/x\n", "a_test.go": "", "tests/test_a.py": "from app.main import x\n", "web/a.test.ts": ""}, modules: map[string]bool{"app": true, "main": true}}
-	one := func(file, name string) *newTest {
-		return &newTest{test: test{file: file, name: name}, stack: stackOf(file)}
-	}
-	for name, it := range map[string]struct {
-		dir   string
-		tests []*newTest
-		said  string
-		want  []colour
-		ended bool
-	}{
-		"Go": {".", []*newTest{one("a_test.go", "TestA"), one("a_test.go", "TestB"), one("a_test.go", "TestC"), one("b/a_test.go", "TestA"), one("c/a_test.go", "TestA")},
-			"=== RUN   TestA\nhere: --- PASS: TestA (0.00s)\n=== RUN   TestB\n=== RUN   TestB/x\n    --- FAIL: TestB/x (0.00s)\n--- FAIL: TestB (0.00s)\n=== RUN   TestC\n--- SKIP: TestC (0.00s)\nFAIL\nFAIL\texample.org/x\t0.003s\n" +
-				"FAIL\texample.org/x/b [build failed]\n=== RUN   TestA\n--- PASS: TestA (0.00s)\nPASS\nok  \texample.org/x/c\t0.002s\nFAIL\n",
-			[]colour{isGreen, isRed, nobodyKnows, nobodyKnows, isGreen}, false},
-		"Go, and one takes all with it": {".", []*newTest{one("a_test.go", "TestA"), one("a_test.go", "TestB"), one("a_test.go", "TestC")},
-			"=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\npanic: broken\n\ngoroutine 9 [running]:\nFAIL\texample.org/x\t0.003s\nFAIL\n", []colour{isGreen, isRed, nobodyKnows}, true},
-		"Python": {".", []*newTest{one("tests/test_a.py", "test_a"), one("tests/test_a.py", "test_b"), one("tests/test_a.py", "test_c"), one("tests/test_a.py", "test_d")},
-			pythonLoaded + "app.main\n.F\n=== short test summary info ===\nPASSED tests/test_a.py::test_a\nPASSED tests/test_a.py::TestIt::test_b[1-a b]\nFAILED tests/test_a.py::TestIt::test_b[2] - assert 1 == 2\nERROR tests/test_a.py::test_c - no\nERROR tests/test_b.py\n",
-			[]colour{isGreen, isRed, isRed, nobodyKnows}, false},
-		"web": {".", []*newTest{one("web/a.test.ts", "adds"), one("web/a.test.ts", `it\'s ${n} of %s`), one("web/a.test.ts", "later"), one("web/a.test.ts", "add")},
-			"noise\n" + `{"numTotalTestSuites":1,"testResults":[{"name":"/box/tree/web/a.test.ts","assertionResults":[{"ancestorTitles":["x"],"title":"adds","status":"passed"},{"title":"it's 3 of tea","status":"failed"},{"title":"later","status":"pending"}]}]}` + "\nmore\n",
-			[]colour{isGreen, isRed, nobodyKnows, nobodyKnows}, false},
-		"web, and it is none": {".", []*newTest{one("web/a.test.ts", "adds")}, `{"numTotalTestSuites":1,"testRes`, []colour{nobodyKnows}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, ended := p.read(it.tests[0].stack, it.dir, it.tests, it.said)
-			for i, one := range it.tests {
-				if got[one] != it.want[i] || one.spared {
-					t.Errorf("%s of %s is %d, and not %d (%v)", one.name, one.file, got[one], it.want[i], one.spared)
-				}
-			}
-			if ended != it.ended {
-				t.Errorf("a fault ended it: %v", ended)
-			}
-		})
-	}
-	// A copy that is installed was not broken, so what is green there says nothing.
-	its := one("tests/test_a.py", "test_a")
-	if p.read(Python, ".", []*newTest{its}, "PASSED tests/test_a.py::test_a\n"); !its.spared {
-		t.Error("a test that looks at an installed copy is said to notice nothing")
-	}
-}
-
-func TestHowTheTestsAreCalled(t *testing.T) {
-	for says, want := range map[string]string{
-		"ruff check . && uv run --no-sync --no-project pytest -q": "uv run --no-sync --no-project pytest",
-		"[\"ruff check .\", \"CI=1 python3 -m pytest tests\"]":    "python3 -m pytest",
-		".venv/bin/pytest":               ".venv/bin/pytest",
-		"coverage run $X -m pytest\ntox": "uv run --no-sync pytest",
-	} {
-		if got := strings.Join(pytestOf(says, true), " "); got != want {
-			t.Errorf("%q is called as %q, and not %q", says, got, want)
-		}
-	}
-	if got := strings.Join(pytestOf("tox", false), " "); got != "python -m pytest" {
-		t.Errorf("without uv it is %q", got)
-	}
-}
-
-// Each module keeps its names, and none of them works.
-func TestABrokenModuleHasTheSameNames(t *testing.T) {
-	for name, it := range map[string]struct{ text, quiet string }{
-		"functions and values": {"import x from 'x';\nexport type A = string;\nexport interface B { a: string }\nexport async function load(a: B): Promise<A> { return x(a) }\nexport class Shop<T> extends x.Y {}\nexport const add = (a: number, b: number): number => a + b, late = 1;\nexport const most: number = 5;\nexport default function () { return 1 }\n",
-			"export const load = function () {};\nexport const Shop = function () {};\nexport const add = function () {};\nexport const most = undefined;\nconst agenityDefault = function () {};\nexport default agenityDefault;\n"},
-		"a list": {"function a() {}\nconst b = 1;\ntype C = 1;\nexport { a, b as c, type C };\n// export const no = 1\nconst s = 'export const neither = 1';\n",
-			"export const a = function () {};\nexport const c = undefined;\n"},
-		"handed on": {"export * from './a';\nexport { b } from \"./b\";\nexport const [c, d] = two();\nexport const { e, f: g } = two();\nexport enum H { I }\nexport default h;\n",
-			"export * from './a';\nexport { b } from \"./b\";\nexport const c = undefined;\nexport const d = undefined;\nexport const e = undefined;\nexport const g = undefined;\nexport const H = undefined;\nconst agenityDefault = undefined;\nexport default agenityDefault;\n"},
-		"nothing":     {"document.title = 'x';\n", "export {};\n"},
-		"the old way": {"module.exports = { a };\n", quietCommon},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got := brokenWeb(it.text, quietly); got != it.quiet {
-				t.Errorf("it is\n%s\nand not\n%s", got, it.quiet)
-			}
-			if loud := brokenWeb(it.text, loudly); name != "nothing" && !strings.Contains(loud, brokenWords) {
-				t.Errorf("it does not say that it is broken:\n%s", loud)
-			}
-		})
-	}
-}
-
 // What the runner needs itself stays whole, and so does what is no part of the program.
 func TestWhatIsNotBroken(t *testing.T) {
+	kitstest.Needs(t, "web", "go", "python")
 	all := map[string]string{"vite.config.ts": "export default { test: { setupFiles: ['./src/prepare.ts'] } }", "package.json": `{"scripts": {"x": "node tools/make.js"}}`,
 		"src/prepare.ts": "export const a = 1", "tools/make.js": "export const a = 1", "src/a.ts": "export const a = 1", "src/a.test.ts": "export const a = 1",
 		"src/testSetup.ts": "export const a = 1", "src/A.svelte": "<p>a</p>", "node_modules/x/index.js": "export const a = 1", "tests/help.ts": "export const a = 1"}
 	var got []string
-	for name := range breakWeb(all, loudly) {
+	broken := func(part string, texts map[string]string) map[string]string {
+		p := proof{kits: allKits, texts: texts}
+		return allKits.For(part).Breaks(p.program())[0].Files
+	}
+	for name := range broken("web", all) {
 		got = append(got, name)
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"src/A.svelte", "src/a.ts"}) {
 		t.Errorf("broken are %q", got)
 	}
-	// Whoever waits for any fault does not get this one.
-	if python, err := exec.LookPath("python3"); err == nil {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "shop.py"), []byte(brokenPython), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command(python, "-B", "-c", "import shop\ntry:\n    shop.Price.of('tea') + 1\nexcept Exception:\n    pass\n")
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "AgenityBroken") {
-			t.Errorf("a test that takes any fault is content: %v\n%s", err, out)
-		}
-	}
-	its := breakPython(map[string]string{"app/__init__.py": "", "app/main.py": "x = 1\n", "conftest.py": "x = 1\n", "setup.py": "x = 1\n", "tests/help.py": "x = 1\n", "app/test_main.py": "x = 1\n"})
+	its := broken("python", map[string]string{"app/__init__.py": "", "app/main.py": "x = 1\n", "conftest.py": "x = 1\n", "setup.py": "x = 1\n", "tests/help.py": "x = 1\n", "app/test_main.py": "x = 1\n"})
 	if len(its) != 1 || its["app/main.py"] == "" {
 		t.Errorf("broken are %v", its)
 	}

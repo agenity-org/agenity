@@ -81,10 +81,11 @@
     <tbody>
       {#each all.roles as role (role.id)}
         {@const has = names(role.skills)}{@const set = Object.keys(role.set ?? {})}
+        {@const under = [project ? role.who?.map(calledOf).join(', ') || r.nobody : role.own ? r.own : '', role.model !== SIZE && r.thinks(modelSays(all, role.model))].filter(Boolean).join(' · ')}
         <tr class:current={role.id === id}>
-          <th scope="row"><a href={to('rules', 'roles', role.id)} aria-current={role.id === id ? 'true' : undefined}>{role.name}</a>{#if set.length}<i class="dot"></i><span class="heard">{t.changed(set.length)}</span>{/if}{#if project}<small>{role.who?.map(calledOf).join(', ') || r.nobody}</small>{:else if role.own}<small>{r.own}</small>{/if}{#if role.model !== SIZE}<small>{r.thinks(modelSays(all, role.model))}</small>{/if}</th>
-          <td>{role.what}</td>
-          <td class="skills">{#if has.length}{has.slice(0, 3).join(', ')}{#if has.length > 3}{' '}<span title={has.slice(3).join(', ')}>{r.more(has.length - 3)}</span>{/if}{:else}{r.noSkill}{/if}</td>
+          <th scope="row"><div class="name"><a href={to('rules', 'roles', role.id)} title={role.name} aria-current={role.id === id ? 'true' : undefined}>{role.name}</a>{#if set.length}<i class="dot"></i><span class="heard">{t.changed(set.length)}</span>{/if}</div>{#if under}<small title={under}>{under}</small>{/if}</th>
+          <td title={role.what}>{role.what}</td>
+          <td class="skills" title={has.join(', ')}>{has.join(', ') || r.noSkill}</td>
         </tr>
       {/each}
     </tbody>
@@ -160,20 +161,26 @@
 </script>
 
 <style>
-  table { width: 100%; border-collapse: collapse; }
-  th, td { padding: var(--s3) var(--s4) var(--s3) 0; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }
+  /* One line for the name, one for what stands under it. What is cut is whole in its title and in what the row opens. */
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  th, td { padding: var(--s1) var(--s4) var(--s1) 0; border-block-end: 1px solid var(--line); text-align: start; vertical-align: middle; }
+  td, small, a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  tbody td { height: 44px; }
   thead th { padding-block: 0 var(--s2); color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
   tbody tr { position: relative; }
-  tbody th { width: 26%; font-weight: var(--w-strong); }
+  thead th:first-child { width: 28%; }
+  thead th:last-child { width: 32%; }
+  tbody th { font-weight: var(--w-strong); }
+  .name { display: flex; align-items: center; gap: var(--s2); }
   @media (hover: hover) { tbody tr:hover { background: var(--tint); } }
   .current { background: var(--tint); }
-  a { display: inline-block; min-height: var(--size-tap); padding-block: var(--s3); margin-block: calc(-1 * var(--s3)); color: inherit; text-decoration: none; }
+  a { min-width: 0; box-sizing: border-box; min-height: var(--size-tap); padding-block: 10px; margin-block: -10px; color: inherit; text-decoration: none; }
   a::after { content: ''; position: absolute; inset: 0; }
   a:focus-visible { outline: 0; }
   a:focus-visible::after { outline: var(--size-ring) solid var(--ink); outline-offset: -2px; }
   small { display: block; color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
-  .skills { width: 32%; color: var(--soft); }
-  .dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: var(--s2); border-radius: 50%; background: var(--warn); }
+  .skills { color: var(--soft); }
+  .dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
   form > :global(.field) { margin-block-start: 0; }
   .trouble { color: var(--red); font-weight: var(--w-strong); }
@@ -187,9 +194,11 @@
   @media (max-width: 719px) {
     thead { position: absolute; clip-path: inset(50%); }
     table, tbody { display: block; }
-    tbody tr { display: block; padding-block: var(--s2); border-block-end: 1px solid var(--line); }
-    tbody th, td { display: block; width: auto; padding: 0; border: 0; }
-    a { margin-block: 0 calc(-1 * var(--s2)); }
-    .skills { width: auto; font-size: var(--small); }
+    tbody tr { display: block; padding-block: var(--s1); border-block-end: 1px solid var(--line); }
+    tbody th, tbody td { display: block; height: auto; padding: 0; border: 0; }
+    tbody th { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+    .name { flex: 0 1 auto; min-width: 50%; }
+    tbody td { color: var(--soft); font-size: var(--small); }
+    tbody .skills { display: none; } /* they stand in what the row opens */
   }
 </style>

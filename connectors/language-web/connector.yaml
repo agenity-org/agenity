@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: language-web
+name: TypeScript and JavaScript
+about: "Knows projects in TypeScript and JavaScript: how one begins, how it is built and tested with Node.js, and what its tests and its linters write."
+page: https://nodejs.org
+picture: sign.svg
+gives:
+  - kind: kit
+    part: web
+    form: image

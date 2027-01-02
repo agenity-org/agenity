@@ -47,7 +47,7 @@
   {:else if !has}<Waiting what={t.filesLooking} rows={4} />
   {:else}
     <Rows label={t.filesTitle}>
-      {#each has.files as f (f.id)}<Row title={called(f)} more={[w.library.kind(f.kind), pathOf(f.id), when(f.when, Date.now(), lang)].filter(Boolean).join(' · ')} onclick={() => onopen(f.id)}>{#snippet lead()}<Icon name={signOf(f.kind)} size={20} />{/snippet}</Row>{/each}
+      {#each has.files as f (f.id)}<Row title={called(f)} more={[w.library.kind(f.kind), pathOf(f.id), when(f.when, Date.now(), lang)].filter(Boolean).join(' · ')} clip onclick={() => onopen(f.id)}>{#snippet lead()}<Icon name={signOf(f.kind)} size={20} />{/snippet}</Row>{/each}
     </Rows>
     {#if !has.files.length}<p class="soft">{q || kind ? t.filesNone : t.filesEmpty}</p>{/if}
     {#if trouble}<p class="soft" role="alert">{trouble}</p>{/if}

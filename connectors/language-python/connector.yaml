@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: language-python
+name: Python
+about: "Knows projects in Python: how one begins, how it is built and tested, and what its tests and its linters write."
+page: https://www.python.org
+picture: sign.svg
+gives:
+  - kind: kit
+    part: python
+    form: image

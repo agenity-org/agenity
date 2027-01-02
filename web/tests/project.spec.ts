@@ -142,9 +142,9 @@ for (const theme of ['light', 'dark']) {
     api.roundLogs['4'] = 'the whole story\n<img src=x onerror=alert(1)>';
     await open(page, theme, 'Quality');
     const rows = page.getByTestId('checks').getByRole('listitem');
-    await expect(rows).toHaveText([/waits feat\/pay 66666666, builder, #6/, /runs feat\/basket.*check/s, /red feat\/search.*check: search\.test\.ts:14: <b>expected<\/b> 3, got 2/s, /green main.*there is no walk yet/s]);
+    await expect(rows).toHaveText([/^\s*feat\/pay\s*waits · 66666666, builder, #6/, /^\s*feat\/basket\s*runs · check/, /^\s*feat\/search\s*red · check: search\.test\.ts:14: <b>expected<\/b> 3, got 2/, /^\s*main\s*green · .*there is no walk yet/]);
     await expect(project(page)).toContainText('here it is not kept from: the ports of Agenity, ending other programs of yours.');
-    await rows.nth(2).getByText('The log').click();
+    await rows.nth(2).getByRole('button').click();
     await expect(rows.nth(2).locator('pre')).toHaveText('the whole story\n<img src=x onerror=alert(1)>');
     expect(await page.getByTestId('checks').locator('img, code b').count()).toBe(0);
     expect(await paleTexts(page, '.project')).toEqual([]);
@@ -169,14 +169,19 @@ for (const theme of ['light', 'dark']) {
     await open(page, theme, 'Quality');
     const rows = page.getByTestId('checks').getByRole('listitem');
     await expect(project(page)).toContainText('Each check runs in a box of its own on this computer, because podman is here.');
+    const opens = (n: number) => rows.nth(n).getByRole('button').first().click(); // what stands at the right of a row comes after it
+    await opens(0);
     await expect(rows.nth(0)).toContainText('Look whether the Git server of this project answers. It is tried again by itself in about 5 minutes.');
+    await expect(rows.nth(0).getByRole('button', { name: 'Check again' })).toBeVisible();
     await expect(rows.nth(1)).toContainText('2 checks run, and no more run at once. 1 check goes first. It begins in about 2 minutes.');
     await expect(rows.nth(4)).toContainText('Check needed more than the 4 GB of memory that a box may use.');
+    await opens(4);
     await expect(rows.nth(4)).toContainText('the person can raise it under Connectors.');
     await expect(rows.nth(4)).toContainText('It ran beside Agenity'); // elsewhere than now
+    await expect(rows.nth(4).getByRole('button'), 'nothing to press but the row').toHaveCount(1);
+    await opens(3);
     await expect(rows.nth(3)).toContainText('Joined with the main branch at abcdef01.');
     await expect(rows.nth(3)).not.toContainText('It ran');
-    await expect(rows.nth(4).getByRole('button')).toHaveCount(0);
     expect(await paleTexts(page, '.project')).toEqual([]);
     await page.getByTestId('checks').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`project-boxes-${theme}.png`) });
@@ -184,8 +189,14 @@ for (const theme of ['light', 'dark']) {
     // The phone has another frame, so all of it is built anew.
     await expect(() => page.getByTestId('checks').scrollIntoViewIfNeeded({ timeout: 1000 })).toPass();
     expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    const lets = rows.nth(3).getByRole('button', { name: 'Let the checks of this project reach registry.example.org, and check again' });
+    await expect(async () => {
+      if (!await lets.isVisible()) await opens(3);
+      await expect(lets).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: info.outputPath(`project-boxes-phone-${theme}.png`) });
-    await rows.nth(3).getByRole('button', { name: 'Let the checks of this project reach registry.example.org, and check again' }).click();
+    await lets.click();
     await expect.poll(() => api.again).toEqual(['3']);
     expect(api.rounds.settings).toEqual({ memory_mib: 4096, hosts: ['npm.example.org'], hosts_of: { [api.progress.shop.repo]: ['registry.example.org'] } });
   });
@@ -199,7 +210,7 @@ test('a check whose box waits for a computer of the cluster', async ({ page }, i
     where: { place: 'box', kind: 'cluster', words: 'Each check runs in a box of its own in the cluster, because Agenity itself runs there.' } };
   await open(page, 'light', 'Quality');
   const row = page.getByTestId('checks').getByRole('listitem');
-  await expect(row).toHaveText(/^waits feat\/basket .*, #6 No computer of the cluster has room for it now\. It waits\. It has waited 4 minutes\.\s*$/);
+  await expect(row).toHaveText(/^\s*feat\/basket\s*waits · No computer of the cluster has room for it now\. It waits\. It has waited 4 minutes\. · .*, #6\s*$/);
   await expect(row).not.toContainText('tools');
   await page.getByTestId('checks').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('project-cluster.png') });
@@ -218,12 +229,14 @@ for (const theme of ['light', 'dark']) {
     await page.setViewportSize({ width: 390, height: 900 });
     await open(page, theme, 'Quality');
     const rows = page.getByTestId('checks').locator(':scope > li');
+    await expect(rows.nth(1)).toContainText('check: pay.go:3: no');
+    await rows.nth(1).getByRole('button').click();
+    await expect(rows.nth(1).getByRole('listitem')).toHaveText([less.says]);
+    await expect(rows.nth(1).getByRole('button'), 'nothing to press but the row').toHaveCount(1);
     await expect(rows.nth(0)).toContainText('waits until somebody who has not written it lets that stay');
+    await rows.nth(0).getByRole('button').click();
     await expect(rows.nth(0).getByRole('listitem')).toHaveText([gone.says, less.says]);
     await expect(rows.nth(0)).toContainText('builder says why: Nobody pays with that any more.');
-    await expect(rows.nth(1)).toContainText('check: pay.go:3: no');
-    await expect(rows.nth(1).getByRole('listitem')).toHaveText([less.says]);
-    await expect(rows.nth(1).getByRole('button')).toHaveCount(0);
     expect(await page.getByTestId('checks').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
     await page.getByTestId('checks').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`project-weaker-${theme}.png`) });

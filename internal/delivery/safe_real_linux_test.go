@@ -66,10 +66,8 @@ func TestTheRealSearchInEachPlace(t *testing.T) {
 // They run with AGENITY_TEST_MISE=1 and AGENITY_TEST_SAFE=1, or a folder with the programs in place of the 1. AGENITY_TEST_SAFE_DATA is a
 // folder that keeps what was fetched of that.
 func TestEachStackWithTheRealSearch(t *testing.T) {
-	mise, search := realMise(t), realSearch(t)
-	if _, err := mise.Program(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	tools, _ := realTools(t)
+	search := realSearch(t)
 	lock := func(version string) string { return npmLock("minimist@" + version) }
 	for _, c := range []struct {
 		stack, ext, badCode, goodCode string
@@ -78,13 +76,13 @@ func TestEachStackWithTheRealSearch(t *testing.T) {
 		bad                           string // a version with a fault. The round says which one has none
 		library, repair               string
 	}{
-		{Web, "js", "const { exec } = require('child_process');\nexports.go = (name) => exec(`ls ${name}`);\n", "const { execFile } = require('child_process');\nexports.go = (name) => execFile('ls', [name]);\n",
+		{"web", "js", "const { exec } = require('child_process');\nexports.go = (name) => exec(`ls ${name}`);\n", "const { execFile } = require('child_process');\nexports.go = (name) => execFile('ls', [name]);\n",
 			"tools/package-lock.json", lock, "1.2.0", "minimist 1.2.0", "Take minimist 1.2.6 or newer."},
-		{Go, "go", "package old\n\nimport \"os/exec\"\n\nfunc list(name string) error { return exec.Command(\"sh\", \"-c\", \"ls \"+name).Run() }\n", "package old\n\nimport \"os/exec\"\n\nfunc list(name string) error { return exec.Command(\"ls\", \"--\", name).Run() }\n",
+		{"go", "go", "package old\n\nimport \"os/exec\"\n\nfunc list(name string) error { return exec.Command(\"sh\", \"-c\", \"ls \"+name).Run() }\n", "package old\n\nimport \"os/exec\"\n\nfunc list(name string) error { return exec.Command(\"ls\", \"--\", name).Run() }\n",
 			"tools/go.mod", func(version string) string {
 				return "module example.org/tools\n\ngo 1.24\n\nrequire golang.org/x/text v" + version + "\n"
 			}, "0.3.0", "golang.org/x/text 0.3.0", "or newer."},
-		{Python, "py", "import subprocess\n\n\ndef listed(name):\n    return subprocess.run(f\"ls {name}\", shell=True, check=True)\n", "import subprocess\n\n\ndef listed(name):\n    return subprocess.run([\"ls\", name], check=True)\n",
+		{"python", "py", "import subprocess\n\n\ndef listed(name):\n    return subprocess.run(f\"ls {name}\", shell=True, check=True)\n", "import subprocess\n\n\ndef listed(name):\n    return subprocess.run([\"ls\", name], check=True)\n",
 			"tools/requirements.txt", func(version string) string { return "jinja2==" + version + "\n" }, "2.10", "jinja2 2.10", "or newer."},
 	} {
 		t.Run(c.stack, func(t *testing.T) {
@@ -104,7 +102,7 @@ func TestEachStackWithTheRealSearch(t *testing.T) {
 			}
 			b.pushes(false, "main", "an old project", old)
 			r := b.open()
-			r.Mise = mise
+			r.Launchers = tools
 			r.look(t.Context(), b.repo)
 			b.goOn()
 
@@ -127,7 +125,7 @@ func TestEachStackWithTheRealSearch(t *testing.T) {
 				t.Errorf("ten old findings: %+v", m)
 			}
 
-			if m := b.measures(clean.Commit)[ledger.Coverage]; c.stack == Go && (m.State != ledger.Got || m.Of < 5) {
+			if m := b.measures(clean.Commit)[ledger.Coverage]; c.stack == "go" && (m.State != ledger.Got || m.Of < 5) {
 				t.Errorf("nobody knows which lines its tests have run: %+v", m)
 			}
 

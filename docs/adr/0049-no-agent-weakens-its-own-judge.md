@@ -27,7 +27,7 @@ then, and nothing in the project says how it is compared. A push to the main bra
 
 A file of tests that is larger than 2 MB is not read, and a change of it needs the yes too.
 
-**3. The files that decide are one list**, `decide` in `internal/delivery/judge.go`, and nobody else has a second one: the commands of the project (`mise.toml`, only what `setup`, `check` and `walk`
+**3. The files that decide are one list**, `decide` in `internal/delivery/judge.go`, and nobody else has a second one: the commands of the project (since 2 January 2027 each connector of a language names its own files, [0103](0103-how-a-project-is-built-and-tested-comes-from-connectors.md); `mise.toml`, only what `setup`, `check` and `walk`
 reach), the workflow files that are there, settings of test runners and of the lint, the scripts that the check calls, `TestMain`, the hooks of `conftest.py`, `walks/`, and the lines of `.agenity/set-aside`
 that are new (0046). Where a file says other things too (`package.json`, `pyproject.toml`), only the parts that decide count, so a new library or a newer Go asks nobody. A project whose main branch has no check yet
 has no judge, so its first ticket asks nobody for this.

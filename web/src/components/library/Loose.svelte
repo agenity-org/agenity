@@ -1,6 +1,6 @@
 <!--
   Loose: what belongs to no project, sorted by the daemon (docs/adr/0083). Each row says how many of the whole it is, what they have in common, and where
-  they would go; one yes is for all of them. Below stands what was said, and each of it can be taken back. Agents in no project that have nothing to do
+  they would go; one yes is for all of them. It opens what they are, and another place for them. Below stands what was said, and each of it can be taken back. Agents in no project that have nothing to do
   are a row too: stopped, and started again.
 
     onwork   New work opens: they become a project
@@ -81,10 +81,11 @@
 {#snippet number(n, of)}<span class="n"><b>{say(n)}</b> <small>{t.of(say(of))}</small></span>{/snippet}
 
 {#snippet acts(p)}
-  {@const key = keyOf(p)}{@const title = titleOf(p)}{@const n = p.things.length}
-  {#if t.yes[p.why]}{@const does = t.yes[p.why](projectName(p.project))}<Button label={t.about(does, title, n)} busy={busy === key} onclick={() => yes(p, PLACE[p.why](p))}>{does}</Button>{/if}
-  <Button quiet={!!t.yes[p.why]} label={t.about(t.yes[p.why] ? t.other : t.where, title, n)} onclick={() => (asks = p)}>{t.yes[p.why] ? t.other : t.where}</Button>
+  {#if t.yes[p.why]}{@const does = t.yes[p.why](projectName(p.project))}<Button label={t.about(does, titleOf(p), p.things.length)} busy={busy === keyOf(p)} onclick={() => yes(p, PLACE[p.why](p))}>{does}</Button>
+  {:else}{@render elsewhere(p, t.where)}{/if}
 {/snippet}
+
+{#snippet elsewhere(p, says)}<Button label={t.about(says, titleOf(p), p.things.length)} onclick={() => (asks = p)}>{says}</Button>{/snippet}
 
 {#snippet stops()}<Button busy={busy === 'agents'} onclick={() => all(quiet, 'stop', '[data-stopped] button')}>{quiet.length === 1 ? t.stopOne : t.stop}</Button>{/snippet}
 
@@ -97,24 +98,24 @@
     {#if piles.length || quiet.length}
       <Rows label={t.list}>
         {#each piles as p (keyOf(p))}
-          {@const key = keyOf(p)}{@const shows = opened === key && p.shown.length > 0}
-          <Row title={titleOf({ ...p, project: projectName(p.project) })} more={t.why[p.why]} onclick={p.shown.length ? () => (opened = shows ? '' : key) : undefined} aria-expanded={p.shown.length ? shows : undefined} data-why={p.why}>
+          {@const key = keyOf(p)}{@const shows = opened === key}{@const other = !!t.yes[p.why]}{@const opens = other || p.shown.length > 0}
+          <Row title={titleOf({ ...p, project: projectName(p.project) })} more={size.tight && opens && !shows ? '' : t.why[p.why]} clip={opens && !shows} onclick={opens ? () => (opened = shows ? '' : key) : undefined} aria-expanded={opens ? shows : undefined} data-why={p.why}>
             {#snippet lead()}{@render number(p.things.length, has.total)}{/snippet}
-            {#snippet tail()}{#if !size.tight}{@render acts(p)}{/if}{/snippet}
-            {#if size.tight}<div class="acts">{@render acts(p)}</div>{/if}
-            {#if shows}
+            {#snippet tail()}{@render acts(p)}{/snippet}
+            {#if shows && p.shown.length}
               <ul class="things" role="list" aria-label={titleOf(p)}>
                 {#each p.shown as a (a.id)}<li><a href={to('library', 'artifacts', a.id)}>{a.title}</a><small>{w.artifacts.kind(a.kind)}, {whenWas(a.changed)}</small></li>{/each}
                 {#if p.things.length > p.shown.length}<li><small>{t.more(say(p.things.length - p.shown.length))}</small></li>{/if}
               </ul>
             {/if}
+            {#if shows && other}<div class="acts">{@render elsewhere(p, t.other)}</div>{/if}
           </Row>
         {/each}
         {#if quiet.length}
-          <Row title={t.agents} more={t.agentsWhy} data-why="agents">
+          {@const shows = opened === 'agents'}
+          <Row title={t.agents} more={size.tight && !shows ? '' : t.agentsWhy} onclick={size.tight ? () => (opened = shows ? '' : 'agents') : undefined} aria-expanded={size.tight ? shows : undefined} data-why="agents">
             {#snippet lead()}{@render number(quiet.length, alone.length)}{/snippet}
-            {#snippet tail()}{#if !size.tight}{@render stops()}{/if}{/snippet}
-            {#if size.tight}<div class="acts">{@render stops()}</div>{/if}
+            {#snippet tail()}{@render stops()}{/snippet}
           </Row>
         {/if}
       </Rows>

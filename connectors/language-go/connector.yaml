@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: language-go
+name: Go
+about: "Knows projects in Go: how one begins, how it is built and tested, and what its tests and its linters write."
+page: https://go.dev
+picture: sign.svg
+gives:
+  - kind: kit
+    part: go
+    form: image

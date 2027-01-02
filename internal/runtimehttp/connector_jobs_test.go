@@ -8,7 +8,7 @@ import (
 	"github.com/agenity-org/agenity/internal/memory"
 )
 
-// Each kind of service has its job, so none is without a line on the page. A job that nobody can change says what does it.
+// Each kind of service has its job, so none is without a line on the page.
 func TestEachKindOfConnectorHasItsJob(t *testing.T) {
 	store := memory.HomeState{Name: "A store", For: memory.Meaning, State: memory.Connected}
 	all := connectorJobs([]memory.HomeState{store}, func(string) map[string]string { return map[string]string{"": "dale"} })
@@ -21,10 +21,6 @@ func TestEachKindOfConnectorHasItsJob(t *testing.T) {
 			t.Errorf("the job %s is there twice", one.ID)
 		}
 		ids = append(ids, one.ID)
-		isKind := slices.Contains(kinds, one.ID)
-		if one.Fixed == (isKind || len(one.By) == 0) {
-			t.Errorf("the job %s is fixed (%v), a kind (%v), and done by %q", one.ID, one.Fixed, isKind, one.By)
-		}
 		for i, part := range connectors.PartsOf(one.ID) {
 			if len(one.Parts) != len(connectors.PartsOf(one.ID)) || one.Parts[i].ID != part || one.Parts[i].Now[""] != "dale" || one.called == "" {
 				t.Errorf("the parts of the job %s: %+v, and it is called %q", one.ID, one.Parts, one.called)

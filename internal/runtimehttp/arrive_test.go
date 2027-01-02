@@ -22,6 +22,8 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	checks "github.com/agenity-org/agenity/internal/delivery"
+	"github.com/agenity-org/agenity/internal/kits"
+	"github.com/agenity-org/agenity/internal/kits/kitstest"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -205,6 +207,7 @@ func (h *aMove) rulesOf(person string) (all []string) {
 }
 
 func TestAProjectThatRunsMovesIn(t *testing.T) {
+	kitstest.Needs(t, kits.Starts)
 	for _, kind := range []string{"github", "gitlab", "gitea"} {
 		t.Run(kind, func(t *testing.T) {
 			h := moves(t, kind)

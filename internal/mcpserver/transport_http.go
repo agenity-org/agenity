@@ -142,6 +142,8 @@ func (s *Server) buildMux() *http.ServeMux {
 	if s.rt != nil {
 		mux.HandleFunc("/model/", s.handleModel)
 		mux.HandleFunc("POST /"+runtime.GitLoginCommand, s.handleGitLogin)
+		mux.HandleFunc("POST "+runtime.KitsPath, s.handleKits)
+		mux.HandleFunc("GET "+runtime.BrowsersPath, s.handleBrowsers)
 		mux.HandleFunc("GET "+runtime.TalkPath, s.handleTalk)
 		mux.HandleFunc("PUT "+runtime.TalkPath, s.handleTalk)
 	}

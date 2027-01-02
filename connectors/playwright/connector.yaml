@@ -1,0 +1,33 @@
+version: agenity.org/v1
+kind: connector
+id: playwright
+name: Playwright
+about: Brings the Chromium that tests written with Playwright drive, in the version that the lock file of a project names.
+page: https://playwright.dev
+picture: sign.svg
+gives:
+  - kind: browser
+    form: image
+    has: Chromium
+    version:
+      - files: [package-lock.json, npm-shrinkwrap.json]
+        words: '"(?:[^"]*/)?node_modules/playwright-core":\s*\{[^{}]*?"version":\s*"(\d{1,4}\.\d{1,4}\.\d{1,4})"'
+      - files: [pnpm-lock.yaml, yarn.lock, bun.lock]
+        words: '\bplaywright-core@(?:npm:)?(\d{1,4}\.\d{1,4}\.\d{1,4})\b'
+    from:
+      - https://registry.npmjs.org/
+      - https://storage.googleapis.com/chrome-for-testing-public/
+      - https://cdn.playwright.dev/builds/cft/
+      - https://playwright.download.prss.microsoft.com/dbazure/download/playwright/
+      - https://cdn.playwright.dev/dbazure/download/playwright/
+    sets:
+      PLAYWRIGHT_BROWSERS_PATH: '{folder}'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    lacks:
+      browser: "Executable doesn't exist at|npx playwright install"
+      libraries: Host system is missing dependencies
+      display: without having a XServer running
+    others:
+      Firefox: Executable doesn't exist at \S*/firefox-\d+/
+      WebKit: Executable doesn't exist at \S*/webkit-\d+/
+    libraries: npx playwright install-deps chromium

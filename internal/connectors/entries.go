@@ -21,7 +21,7 @@ import (
 var errUnset = errors.New("a field is not filled in yet")
 
 // byAdapter are the kinds for which an adapter can speak. The others are called by a program that is not Agenity itself.
-var byAdapter = []string{Voice, Place, Agents, Documents, Events, Code, Map, Scans, PDF, Keys, Meaning, MeaningModel, Relations, Safety}
+var byAdapter = []string{Voice, Place, Agents, Documents, Events, Code, Map, Scans, PDF, Keys, Meaning, MeaningModel, Relations, Safety, Kit, Browser}
 
 // adapterHost ends the address of an adapter. No name ends like this on any network (RFC 2606), so a call that does not
 // go through the adapter goes nowhere.

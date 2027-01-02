@@ -103,8 +103,10 @@ type Links struct {
 
 // Workflow is the file with which the server runs something by itself.
 type Workflow struct {
-	// At is the file that Agenity writes, and Text what stands in it. {mise} is the version of mise there,
-	// {fetch_mise <folder>} on a line of its own brings it into a folder, and {none} is the code of "there is none yet".
+	// At is the file that Agenity writes, and Text what stands in it. {runner} is the program that runs the commands of a project there (package
+	// kits), {runner_version} its version, {runner_file} the file with the commands, and {run check} how it is called for one of them.
+	// {fetch_runner <folder>} on a line of its own brings it into a folder, where it lies in {runner_bin}, and {runner_trusts} is the variable
+	// with the folder whose commands it may run. {none} is the code of "there is none yet".
 	At   string `yaml:"at"`
 	Text string `yaml:"text"`
 	// Reads are the files of a repository that say what runs there.

@@ -12,7 +12,7 @@ import (
 
 // What the container of a job is in every place. See docs/adr/0039-each-round-has-a-box-of-its-own.md.
 const (
-	// BoxLabel is on an image that can hold a job: its agenity knows how, and mise is in it.
+	// BoxLabel is on an image that can hold a job: its agenity knows how, and the program that runs the commands of a project is in it.
 	BoxLabel = "org.agenity.box"
 	// JobProgram is the first process of a job, in the image.
 	JobProgram = "/usr/local/bin/agenity"

@@ -75,6 +75,10 @@
   const canDo = (kind, part) => connectedFor(kind).filter((c) => c.gives.some((g) => g.kind === kind && (g.part ?? '') === part)), called = (by) => all.connectors.find((c) => c.id === by)?.name ?? t.nobody;
   let given = $state({}); // by job and part, until the daemon says it too
   async function gives(kind, part, by) { given = { [`${kind}/${part}`]: by }; await does(kind, async () => { await ask(`/connectors/jobs/${kind}`, 'PUT', { by, project, ...(part && { part }) }); await Promise.all([onread(), kind === 'place' && asksStarts()]); }); given = {}; }
+  // A language that one connector alone knows is on or off, and nobody has to choose. In a project it goes with all others until it is switched there.
+  const alone = $derived(id === 'kit' ? parts.filter((part) => canDo(id, part.id).length === 1) : []), chosen = $derived(parts.filter((part) => !alone.includes(part)));
+  const nowOf = (part) => given[`${id}/${part.id}`] ?? part.now[project] ?? '';
+  const turns = (part, c, on) => { const off = part.now[''] === NOBODY; return gives(id, part.id, on ? (project && off ? c.id : '') : project && off ? '' : NOBODY); };
   // The jobs that belong to this one are for all projects, and somebody can choose them as soon as there is something to use them.
   const also = $derived(!jobs.project && all.connectors.some((c) => c.id === job.does?.['']) ? (job.also ?? []) : []);
   const goes = (node) => { node?.scrollIntoView({ block: 'start' }); node?.focus({ preventScroll: true }); };
@@ -110,11 +114,22 @@
 {#if wrong}<p class="bad" role="alert">{wrong}</p>{/if}
 
 {#snippet chooses()}
-  {#each parts as part (part.id)}
+  {#if alone.length}
+    <fieldset><legend>{project ? j.inProject(projectName(project)) : j.inAll}</legend>
+      {#each alone as part (part.id)}
+        {@const c = canDo(id, part.id)[0]}
+        {@const off = isOff(c, id, part.id)}
+        {@const apart = jobs.project ? [] : Object.keys(part.now).filter(Boolean)}
+        {@const more = [part.name ? '' : j.runs, off ? t.off : project && part.now[project] === undefined ? j.likeAll : '', apart.length ? j.apart(apart.map(projectName).join(', ')) : ''].filter(Boolean).join('. ')}
+        <label class="tick"><input type="checkbox" checked={!off && (nowOf(part) || part.now['']) === c.id} disabled={!change || off} onchange={(e) => turns(part, c, e.currentTarget.checked)} /> <span>{part.name || c.name}{#if more}<small>{more}</small>{/if}</span></label>
+      {/each}
+    </fieldset>
+  {/if}
+  {#each chosen as part (part.id)}
     {@const now = part.now[project] ?? ''}
     {@const inIt = project && projectName(project)}
     {@const apart = jobs.project ? [] : Object.keys(part.now).filter(Boolean)}
-    <fieldset><legend>{part.id ? (id === 'release' ? j.brings : j.looks)(part.id, inIt) : inIt ? j.doesIn(inIt) : j.does}</legend>
+    <fieldset><legend>{id === 'kit' ? j.knows(part.name ?? '', inIt) : part.id ? (id === 'release' ? j.brings : j.looks)(part.id, inIt) : inIt ? j.doesIn(inIt) : j.does}</legend>
       {#if project}{@render can(id, part.id, now, '', j.likeAll, called(part.now['']))}{/if}
       {#if !(project && job.forAll)}{@render each(id, part.id, now)}{/if}
       {@render can(id, part.id, now, NOBODY, job.itself ? t.itself : t.nobody)}
@@ -191,6 +206,7 @@
   fieldset { margin: 0 0 var(--s4); padding: 0; border: 0; }
   legend { padding: 0; font-weight: var(--w-strong); }
   .tick { border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
+  .tick:has(small) { padding-block: var(--s1); }
   .tick small { display: block; color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
   .starts { margin-block: var(--s4) var(--s2); }
   .leads { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin-block: var(--s2); }

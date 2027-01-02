@@ -64,12 +64,16 @@ github internal/runtime/repository_settings_kinds.go The files in which the prog
 github internal/arrive/files.go The file in which the program Copilot has its rules.
 github mobile/app/src/names.ts The agent program Copilot by the name of its product.
 
+# The program that runs the commands of a project is part of the image of the agents, and our own checks of that image use it.
+mise Dockerfile.agent The image has this program, in one release, where its connector looks for it.
+mise .github/workflows/release-images.yml The pipeline looks whether the image has this program.
+mise scripts/agent-image-real-registry.sh Looks whether the image has this program, and the same one that its connector fetches.
+mise scripts/boxes-real-podman.sh Tries the box of a round with the real program in it.
+mise scripts/real-cluster.sh The project of this check has its commands in the file of this program.
+mise internal/arrive/usual.go A word of everyday work, and so no name that a text must not say.
+
 # The programs that checks run with.
-github internal/delivery/gate.go The tools of a check are fetched from there, whichever Git service the project has.
-github internal/delivery/mise.go The program mise is fetched from there, whichever Git service the project has.
 github internal/safety/ The names that a kind of secret, a vulnerability and its schema have wherever they are found.
-github internal/delivery/stacks/ The lock files of tools and packages, as those write them.
-gitlab internal/delivery/stacks/web/start/.prettierignore.tmpl The files that the program for the look of the code leaves alone.
 
 # How a secret looks in a text, and words that are no names of a person's project.
 github internal/credential/ How a secret looks in a text, whether its service is connected or not.
@@ -130,3 +134,16 @@ kubernetes mobile/app/src/voice/service.ts The same word, where the phone asks w
 kubernetes internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
 kubernetes web/src/words/clusters.js What a cluster of a person has to be, before they connect one.
 kubernetes web/src/words/visitors.js The page for visitors says what Agenity runs with.
+
+# Playwright is also what the tests of this project itself are written with, and what many projects have their tests in. Who brings its browser is in connectors/playwright/.
+playwright .containerignore What a tool of an agent leaves here while somebody works on this project.
+playwright .gitignore What a tool of an agent leaves here while somebody works on this project.
+playwright .github/ The tests of the page and of the phone app of this project are written with it.
+playwright web/ The tests of the page of this project are written with it.
+playwright mobile/app/ The tests of the phone app of this project are written with it.
+playwright scripts/v092-e2e-walk.sh Says what a person who tries this project does by hand afterwards.
+playwright scripts/a2a-conformance/walk-categoryC.sh Says what a person who tries this project does by hand afterwards.
+playwright catalog/2pizza.yaml A proposal for a team says how its agent tries the pages. A person reads and changes it.
+playwright catalog/gstack-scrum.yaml A proposal for a team says how its agent tries the pages. A person reads and changes it.
+playwright internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+playwright internal/artifacts/net.go The folder and the title of a report that a program has made, whoever brings its browser: nobody wrote it to be looked at.

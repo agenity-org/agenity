@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: runner-just
+name: just
+about: Takes the commands that a project has in its justfile.
+page: https://just.systems
+picture: sign.svg
+gives:
+  - kind: kit
+    part: just
+    form: image

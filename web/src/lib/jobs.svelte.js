@@ -1,4 +1,4 @@
-// Who does each job for this Agenity now, in one line for each (docs/adr/0095). Which jobs there are, and who does those that are built in, says the daemon
+// Who does each job for this Agenity now, in one line for each (docs/adr/0095). Which jobs there are, and who was chosen for them, says the daemon
 // (GET /api/v1/connectors); every other name comes from what is set up. A part that cannot be read says so in its own line, and the others stand.
 import { untrack } from 'svelte';
 import { boardAt, boardOf, followBoard } from './board.svelte.js';
@@ -114,9 +114,8 @@ export function jobsHere(connectors) {
   const away = () => is.rounds?.clusters?.find((c) => c.id === is.rounds.settings?.at)?.away ?? '';
 
   // A job that belongs to another one has no line of its own: that one brings it along.
-  const lines = $derived((connectors()?.jobs ?? []).filter((one) => !one.of).map(({ id, fixed, by, now: does, parts, itself, why: says, at_start: atStart, for_all: forAll }) => {
+  const lines = $derived((connectors()?.jobs ?? []).filter((one) => !one.of).map(({ id, now: does, parts, itself, why: says, at_start: atStart, for_all: forAll }) => {
     const name = t.jobs[id]?.[0] ?? id, sign = SIGNS[id] ?? 'plug';
-    if (fixed) return { id, name, sign, fixed, set: true, now: by?.join(', ') };
     const l = { now: '', n: 0, bad: '', ...(does ? oneDoes(id, does, { itself, why: says }) : parts && partsDo(id, parts)), ...DOES[id]?.() }, why = l.now === null ? wrong[l.of] : '';
     const ofProject = (parts ?? (does ? [{ now: does }] : [])).some((part) => part.now[chosen]);
     return { id, name, sign, set: l.now !== '' || l.off, now: l.now === null ? (why ? t.unknown : '…') : l.now || (l.off ? t.allOff : ''), n: l.n, bad: why || l.bad, all: !!chosen && !OF_A_PROJECT.includes(id) && !ofProject, does, parts, itself, atStart, forAll, also: connectors().jobs.filter((one) => one.of === id) };

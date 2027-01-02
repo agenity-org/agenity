@@ -38,7 +38,7 @@
     <Rows label={t.title}>
       {#each STORES as what (what)}
         {@const s = all.find((s) => s.for === what)}
-        <Row title={s?.name || t.name[what]} more={t.does[what]} href={to('connectors', 'job', what)}><p class="state" class:needs={!!s && !['connected', 'off'].includes(s.state)}>{store(s, what, words)}</p></Row>
+        <Row title={s?.name || t.name[what]} more={store(s, what, words)} href={to('connectors', 'job', what)} />
       {/each}
     </Rows>
   </section>
@@ -47,6 +47,4 @@
 <style>
   section { margin-top: var(--s5); }
   .how { margin: var(--s1) 0 var(--s3); color: var(--soft); font-size: var(--small); }
-  .state { font-size: var(--small); overflow-wrap: anywhere; }
-  .needs { font-weight: var(--w-strong); }
 </style>

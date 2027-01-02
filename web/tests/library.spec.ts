@@ -148,7 +148,7 @@ test('a decision that was replaced says so and leads to the one that holds', asy
   expect(names.findIndex((n) => n.startsWith('0004'))).toBeLessThan(names.findIndex((n) => n.startsWith('0001')));
 });
 
-test('how things belong together: each line has its word and its sentence, a tap goes there and back', async ({ page }) => {
+test('how things belong together: each line has its word, its sentence is one tap away, and a tap goes there and back', async ({ page }) => {
   await open(page, WIDTHS[2], 'light', 'Relations');
   const of = BAKERY.related[BAKERY.library.center.replace(/[@#].*/, '')];
   await expect(map(page).locator('[data-middle]')).toContainText(called(of.thing));
@@ -156,8 +156,8 @@ test('how things belong together: each line has its word and its sentence, a tap
   const { up, down } = boxes(of), all = [...up.slice(0, 3), ...down.slice(0, 3)];
   await expect(seen).toHaveCount(all.length);
   expect(new Set(all.map((b) => b.id)).size).toBe(all.length); // each thing once
-  // The sentence that says it, or a title that is this sentence.
-  for (const [i, b] of all.entries()) await expect(seen.nth(i)).toContainText(b.quote || b.title);
+  // Its name, and the sentence that says it in its title, or a name that is this sentence.
+  for (const [i, b] of all.entries()) { await expect(seen.nth(i)).toContainText(called(b)); await expect(seen.nth(i).locator('.box')).toHaveAttribute('title', new RegExp((b.quote || b.title).slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))); }
   // A line for each box, and each begins or ends at it.
   await expect(map(page).locator('path')).toHaveCount(await seen.count());
   const next = seen.locator('button').first(), title = await next.locator('b').innerText();
@@ -168,6 +168,7 @@ test('how things belong together: each line has its word and its sentence, a tap
   await library(page).getByRole('button', { name: /^Show all/ }).click();
   const every = library(page).getByRole('list', { name: 'How things belong together' }).getByRole('listitem');
   await expect(every).toHaveCount(of.up.length + of.down.length);
+  for (const [i, line] of [...of.up, ...of.down].entries()) await expect(every.nth(i), 'the whole sentence').toContainText(line.quote);
   await every.first().getByRole('button', { name: 'Open the sentence' }).click();
   await expect(sheet(page).locator('.place')).toBeInViewport();
   await page.keyboard.press('Escape');
@@ -320,7 +321,7 @@ test('documents lead to each other by the sentences that name them, and a compan
   const middle = map(page).locator('[data-middle]');
   await expect(middle).toContainText('Flour Agreement');
   await expect(map(page)).toContainText('is amended by');
-  await expect(map(page)).toContainText('Clause 2.1 is replaced by the following:');
+  await expect(map(page).getByRole('button', { name: /is amended by/ })).toHaveAttribute('title', /Clause 2\.1 is replaced by the following:/);
   // What speaks of the same has the words that both have.
   const same = library(page).getByRole('list', { name: 'Speaks of the same' }).getByRole('button', { name: /A morning at the mill/ });
   await expect(same).toContainText('ground');
@@ -337,7 +338,10 @@ test('documents lead to each other by the sentences that name them, and a compan
 
 test('what Agenity cannot read is known by its name, and says why', async ({ page }) => {
   await open(page, WIDTHS[2], 'light', 'Sources');
-  await expect(page.getByTestId('library-sources')).toContainText('Not read: 1 locked file, 1 scan that is still to be read');
+  const from = page.getByTestId('library-sources');
+  await expect(from).toContainText('Not read: 2 files');
+  await from.getByRole('button', { name: /^Repository/ }).click(); // which of them, and why, is one tap away
+  await expect(from).toContainText('Not read: 1 locked file, 1 scan that is still to be read');
   await tab(page, 'Files').click();
   await find(page, ASK.lease);
   await answer(page).locator('.name', { hasText: 'lease of the oven room.pdf' }).click();
@@ -1114,7 +1118,7 @@ for (const look of ['light', 'dark'] as const) {
       const shot = async (name: string) => { await page.mouse.move(1, 1); await page.waitForTimeout(250); await info.attach(name, { path: await page.screenshot({ path: info.outputPath(`${size[0]}-${look}-${name}.png`) }).then(() => info.outputPath(`${size[0]}-${look}-${name}.png`)) }); };
       const fits = async (root: string) => {
         expect(await paleTexts(page, root)).toEqual([]);
-        expect(await page.locator(root).evaluate((e) => [...e.querySelectorAll('*')].filter((x) => !x.closest('pre, .wide, svg') && x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX !== 'visible' && getComputedStyle(x).display !== 'inline').map((x) => `${x.className} ${x.textContent?.slice(0, 40)}`)), 'cut off').toEqual([]);
+        expect(await page.locator(root).evaluate((e) => [...e.querySelectorAll('*')].filter((x) => !x.closest('pre, .wide, svg') && x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflowX !== 'visible' && getComputedStyle(x).display !== 'inline' && !(getComputedStyle(x).textOverflow === 'ellipsis' && x.closest('[title]'))).map((x) => `${x.className} ${x.textContent?.slice(0, 40)}`)), 'cut off').toEqual([]);
         expect(await page.locator(root).evaluate((e) => [...e.querySelectorAll('button, a')].map((x) => [x, x.getBoundingClientRect()] as const).filter(([x, b]) => b.height && b.height < 44 && !x.closest('p, .words') && !x.matches('.text')).map(([x, b]) => `${x.textContent?.slice(0, 40)}: ${b.height}`)), 'too small to tap').toEqual([]);
       };
       await expect(map(page)).toBeVisible();

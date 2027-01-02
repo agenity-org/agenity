@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -31,21 +30,19 @@ func (r *Rounds) stockOf(repo, processor string) string {
 	return filepath.Join(r.folderOf(repo), "stock-"+filepath.Base(processor)+".tar.zst") // the box has said it
 }
 
-// lockFiles name what is fetched. When none of them has changed on the main branch, the stock is
-// still the right one.
-var lockFiles = strings.Fields("mise.toml mise.lock package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lock go.sum go.work.sum uv.lock poetry.lock Pipfile.lock requirements.txt Cargo.lock composer.lock Gemfile.lock")
-
-// stockKey is of what the main branch in the mirror needs, "" when nobody knows or it needs nothing.
+// stockKey is of what the main branch in the mirror needs, "" when nobody knows or it needs nothing. Lock files name what is
+// fetched: when none of them has changed on the main branch, the stock is still the right one.
 func (r *Rounds) stockKey(ctx context.Context, repo, main string) string {
 	out, err := r.git(ctx, r.mirrorOf(repo), "ls-tree", "-r", "-z", "refs/heads/"+main)
 	if err != nil {
 		return ""
 	}
+	k := r.kits(repo)
 	sum, commands := sha256.New(), false
 	for entry := range strings.SplitSeq(out, "\x00") {
-		if _, name, _ := strings.Cut(entry, "\t"); slices.Contains(lockFiles, path.Base(name)) {
+		if _, name, _ := strings.Cut(entry, "\t"); k.IsLock(path.Base(name)) {
 			_, _ = io.WriteString(sum, entry+"\x00")
-			commands = commands || name == CommandsFile
+			commands = commands || name == k.CommandsFile()
 		}
 	}
 	if !commands { // the main branch of a new project
@@ -78,11 +75,15 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 	if _, err := r.merge(ctx, w, job, main); err != nil { // onto itself: only its files
 		return "", err
 	}
-	text, _ := r.lies(ctx, w.tree)
+	k := r.kits(repo)
+	if k.Starts == nil {
+		return "", errors.New(NoStarter)
+	}
+	text, _ := r.lies(ctx, k, w.tree)
 	opens, end := context.WithTimeoutCause(ctx, where.limit, errLimit)
 	defer end()
 	where.called = "the tools for the checks"
-	b, err := r.open(opens, job, w, where, main, false, io.Discard) // from nothing: else it grows for ever
+	b, err := r.open(opens, job, w, where, k, main, false, io.Discard) // from nothing: else it grows for ever
 	if err != nil {
 		return "", err
 	}
@@ -94,15 +95,15 @@ func (r *Rounds) makesStock(ctx context.Context, repo, main, key string, where W
 	ctx, end = lasts(ctx, 2*where.limit, c.gate.came.Load)
 	defer end()
 	for _, step := range []string{stepTools, stepSetup} {
-		args := []string{"install"}
+		args := k.Starts.Install
 		if step == stepSetup {
-			if args = []string{"run", step}; !hasTask(text, step) {
+			if args = k.Starts.Run(step); !k.Has(text, step) {
 				continue
 			}
 		}
 		e, said, err := c.run(ctx, step, args...)
 		if err == nil && (e.Code != 0 && e.Code != None || e.Limit != "") {
-			first, _ := firstError(said)
+			first, _ := firstError(k, said)
 			err = fmt.Errorf("%s of the main branch ended with %d: %s", step, e.Code, first)
 		}
 		if err != nil {

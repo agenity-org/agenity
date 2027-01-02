@@ -1,6 +1,6 @@
 // Connectors: one line for each job, who does it now, and what can be chosen for it beside the list (docs/adr/0095). What one does with a service is in
 // connectors.spec.ts.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { paleTexts } from './contrast';
 import { job, opensJob, tooSmall } from './page';
 import { agent, inCluster, standIn, type StandIn } from './stand-in';
@@ -41,7 +41,6 @@ const now = (page: Page) => page.getByTestId('jobs').locator('li').evaluateAll((
 const side = (page: Page, name: string) => page.getByRole('complementary', { name }).or(page.getByRole('dialog', { name }));
 const notYet = (page: Page) => page.getByTestId('not-yet').getByRole('link');
 const sideways = (page: Page) => page.evaluate(() => { const p = document.querySelector('.page')!; return Math.max(p.scrollWidth - p.clientWidth, document.documentElement.scrollWidth - innerWidth); });
-const BUILT_IN = { browser: 'Chromium' };
 /** A service that a person has brought, with an account. */
 function has(id: string, name: string, kind: string, extra: any = {}) {
   api.of.connectors.all.push(brings(id, name, kind, extra));
@@ -55,15 +54,11 @@ for (const width of [1440, 390]) {
       await open(page, '#/connectors', { theme, width });
       await expect.poll(() => now(page)).toMatchObject({
         models: 'Anthropic', place: 'This installation, Our cluster', checks: 'The cluster in the hall', tests: 'The cluster in the hall', release: 'Each project has its own',
-        voice: "Your browser's voice", documents: 'Files of a project', map: 'Graphify', pdf: 'PDFium', scans: 'PP-OCRv6', way: 'Cloudflare STUN, Google STUN', keys: 'This computer', safety: 'OSV-Scanner, Betterleaks, Opengrep', ...BUILT_IN,
+        voice: "Your browser's voice", documents: 'Files of a project', map: 'Graphify', pdf: 'PDFium', scans: 'PP-OCRv6', way: 'Cloudflare STUN, Google STUN', keys: 'This computer', safety: 'OSV-Scanner, Betterleaks, Opengrep', kit: 'mise, Go, just, Python, Rust, Task, TypeScript and JavaScript', browser: 'Playwright',
       });
       await expect(job(page, 'code')).toContainText('Our Git, The Git of the press');
       await expect(job(page, 'models')).toContainText('2 accounts');
       await expect(page.getByTestId('jobs').getByText('for all projects'), 'no project is chosen').toHaveCount(0);
-      for (const id of Object.keys(BUILT_IN)) {
-        await expect(job(page, id)).toContainText('built in');
-        await expect(job(page, id).getByRole('link')).toHaveCount(0);
-      }
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: info.outputPath(`jobs-${width}-${theme}.png`), fullPage: true });
       expect(await paleTexts(page, '[data-testid=connectors]')).toEqual([]);
@@ -249,6 +244,87 @@ test('one part of a job is off for one project, and its tool for that part alone
   await expect(sheet.getByRole('radio')).toHaveCount(0);
 });
 
+// How a project is built and tested: what one connector alone knows is on or off, and nobody has to choose (docs/adr/0103).
+for (const width of [1440, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`each language is on until somebody switches it off (${width}, ${theme})`, async ({ page }, info) => {
+      company();
+      await open(page, '#/connectors', { theme, width });
+      await opensJob(page, 'kit');
+      const sheet = side(page, 'Build and test'), all = sheet.getByRole('group', { name: 'Used in all projects', exact: true });
+      await expect(all.getByRole('checkbox')).toHaveCount(7);
+      await expect(all.getByRole('checkbox', { checked: true })).toHaveCount(7);
+      await expect(sheet.getByRole('radio')).toHaveCount(0);
+      await expect(all.getByRole('checkbox', { name: 'mise' })).toHaveAccessibleName('mise Runs the commands of each project');
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: info.outputPath(`languages-${width}-${theme}.png`), animations: 'disabled' });
+      expect(await paleTexts(page, '[data-testid=connectors]')).toEqual([]);
+      expect(await tooSmall(page.getByTestId('connectors'))).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      // With the keyboard alone, there and back, and the others stay as they are.
+      await all.getByRole('checkbox', { name: 'Rust' }).focus();
+      await page.keyboard.press('Space');
+      await expect.poll(() => now(page)).toMatchObject({ kit: 'mise, Go, just, Python, Task, TypeScript and JavaScript' });
+      await expect(all.getByRole('checkbox', { name: 'Rust' })).not.toBeChecked();
+      await page.keyboard.press('Space');
+      await expect.poll(() => now(page)).toMatchObject({ kit: 'mise, Go, just, Python, Rust, Task, TypeScript and JavaScript' });
+      expect(api.of.connectors.told).toEqual([{ job: 'kit', part: 'rust', by: 'nobody', project: '' }, { job: 'kit', part: 'rust', by: '', project: '' }]);
+    });
+  }
+}
+
+test('a language is off for one project, or on for that one alone', async ({ page }) => {
+  company();
+  await open(page, '#/connectors/job/kit', { asks: '?project=bakery' });
+  const sheet = side(page, 'Build and test'), its = sheet.getByRole('group', { name: 'Used in bakery', exact: true }), python = its.getByRole('checkbox', { name: 'Python' });
+  await expect(python).toHaveAccessibleName('Python As in all projects');
+  await expect(job(page, 'kit')).toContainText('for all projects');
+  await python.click();
+  await expect(python).not.toBeChecked();
+  await expect(python).toHaveAccessibleName('Python');
+  await expect(job(page, 'kit')).not.toContainText('for all projects');
+  expect(api.of.connectors.told.at(-1)).toEqual({ job: 'kit', part: 'python', by: 'nobody', project: 'bakery' });
+  await open(page, '#/connectors/job/kit');
+  const all = sheet.getByRole('group', { name: 'Used in all projects', exact: true });
+  await expect(all.getByRole('checkbox', { name: 'Python' }), 'every other project goes on as before').toBeChecked();
+  await expect(all.getByRole('checkbox', { name: 'Python' })).toHaveAccessibleName('Python Chosen apart for bakery.');
+  // The other way round: off for all, and on for one.
+  await all.getByRole('checkbox', { name: 'Go', exact: true }).click();
+  await expect.poll(() => api.of.connectors.told.at(-1)).toEqual({ job: 'kit', part: 'go', by: 'nobody', project: '' });
+  await open(page, '#/connectors/job/kit', { asks: '?project=bakery' });
+  const go = its.getByRole('checkbox', { name: /^Go/ });
+  await expect(go).not.toBeChecked();
+  await go.click();
+  await expect(go).toBeChecked();
+  expect(api.of.connectors.told.at(-1)).toEqual({ job: 'kit', part: 'go', by: 'language-go', project: 'bakery' });
+});
+
+test('a language that somebody added is one more line, and two that know the same one are a choice', async ({ page }) => {
+  company();
+  for (const [id, name, part] of [['dale', 'Dale', 'dalish'], ['hills', 'Hills', 'go']]) {
+    has(id, name, 'kit', { asks: [] });
+    api.of.connectors.all.at(-1).gives[0].part = part;
+  }
+  api.of.connectors.more = { kit: [{ id: 'dalish', name: 'Dalish', now: { '': 'dale' } }] };
+  await open(page, '#/connectors/job/kit');
+  const sheet = side(page, 'Build and test'), go = sheet.getByRole('group', { name: 'Who knows Go', exact: true });
+  await expect(sheet.getByRole('group', { name: 'Used in all projects', exact: true }).getByRole('checkbox', { name: 'Dalish' })).toBeChecked();
+  await expect(go.getByRole('radio')).toHaveCount(3);
+  await expect(go.getByRole('radio', { name: 'Go', exact: true }), 'the one of Agenity goes first until somebody chooses').toBeChecked();
+  await go.getByRole('radio', { name: 'Hills' }).check();
+  await expect.poll(() => api.of.connectors.told.at(-1)).toEqual({ job: 'kit', part: 'go', by: 'hills', project: '' });
+  await expect(job(page, 'kit').locator('p b')).toContainText('Hills');
+  // Without any it is a job that nobody has set up, and no error.
+  const is = api.of.connectors;
+  is.all = is.all.filter((c: any) => !c.gives.some((g: any) => g.kind === 'kit'));
+  is.more = {};
+  is.does = Object.fromEntries(['commands', 'go', 'python', 'rust', 'web', 'just', 'task'].map((part) => [`kit/${part}`, { '': '' }]));
+  await page.reload();
+  await expect(notYet(page).filter({ hasText: 'Build and test' })).toHaveCount(1);
+  await expect(sheet.getByRole('link', { name: 'Connect one' })).toBeVisible();
+  await expect(sheet.getByRole('checkbox')).toHaveCount(0);
+});
+
 test('the program for a step is chosen under Released to, for all projects and for one', async ({ page }) => {
   company();
   has('dale', 'Dale', 'release', { asks: [] });
@@ -354,6 +430,43 @@ test('a project has another tool for a job than all others, and goes with them a
   await expect.poll(() => now(page)).toMatchObject({ map: 'Graphify' });
   expect(api.of.connectors.told.map((one: any) => [one.by, one.project])).toEqual([['nobody', 'bakery'], ['dale', 'bakery'], ['', 'bakery']]);
 });
+
+// Whose browser the tests drive (docs/adr/0104): one tool for all projects, and a project can go without it.
+for (const width of [1440, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`who has the browser for tests is chosen once for all projects (${width}, ${theme})`, async ({ page }, info) => {
+      company();
+      has('dale', 'Dale', 'browser', { asks: [] });
+      await open(page, '#/connectors', { theme, width });
+      await expect.poll(() => now(page)).toMatchObject({ browser: 'Playwright' });
+      await opensJob(page, 'browser');
+      const sheet = side(page, 'Browser for tests'), who = sheet.getByRole('group', { name: 'Who does it', exact: true });
+      await expect(who.getByRole('radio')).toHaveCount(3);
+      await expect(who.getByRole('radio', { name: 'Playwright' })).toBeChecked();
+      await expect(sheet).toContainText('The browsers that are here stay.');
+      await expect(sheet.getByRole('link', { name: 'Connect another' })).toHaveAttribute('href', /#\/connectors\/add\/browser$/);
+      await page.evaluate(() => document.fonts.ready);
+      await page.mouse.move(0, 0); // no card is marked because the mouse rests on it
+      await page.screenshot({ path: info.outputPath(`browser-${width}-${theme}.png`), animations: 'disabled' });
+      expect(await paleTexts(page, '[data-testid=connectors]')).toEqual([]);
+      expect(await tooSmall(page.getByTestId('connectors'))).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await who.getByRole('radio', { name: 'Dale' }).check();
+      await expect.poll(() => now(page)).toMatchObject({ browser: 'Dale' });
+
+      await open(page, '#/connectors/job/browser', { theme, width, asks: '?project=bakery' });
+      const here = side(page, 'Browser for tests').getByRole('group', { name: 'Who does it in bakery', exact: true });
+      await expect(here.getByRole('radio')).toHaveCount(2);
+      await expect(here.getByRole('radio', { name: 'As in all projects Dale' })).toBeChecked();
+      await expect(side(page, 'Browser for tests')).toContainText('A project can only go without it.');
+      // With the keyboard alone.
+      await here.getByRole('radio', { name: 'As in all projects' }).focus();
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => now(page)).toMatchObject({ browser: 'Switched off' });
+      expect(api.of.connectors.told.map((one: any) => [one.by, one.project])).toEqual([['dale', ''], ['nobody', 'bakery']]);
+    });
+  }
+}
 
 test('a job says when its tool is switched off, taken away, or was never there', async ({ page }) => {
   company();
@@ -492,12 +605,23 @@ test('everything stands on one screen, also with eight connected services', asyn
   await expect(page.getByTestId('jobs').getByRole('listitem')).toHaveCount(COMES.jobs.filter((one: any) => !one.of).length);
   await expect(page.getByTestId('not-yet'), 'each job is set up').toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
+  // In each size nothing is scrolled, not even the empty edge below the last line.
+  const oneScreen = async (last: Locator) => {
+    for (const size of [{ width: 1440, height: 900 }, { width: 1410, height: 915 }]) {
+      await page.setViewportSize(size);
+      await expect(last).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => [...document.querySelectorAll('#content, #content *')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map((e) => `${e.className} ${e.scrollHeight - e.clientHeight}`)), `nothing is scrolled at ${size.width}`).toEqual([]);
+    }
+  };
   await page.screenshot({ path: info.outputPath('one-screen.png') });
   const rows = await page.getByTestId('jobs').getByRole('listitem').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
   expect(Math.max(...rows), 'one row each').toBeLessThanOrEqual(48);
-  await expect(job(page, 'browser')).toBeInViewport({ ratio: 1 });
-  // Only the empty edge below the last line may lie outside.
-  expect(await page.evaluate(() => [...document.querySelectorAll('#content, #content *')].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 + parseFloat(getComputedStyle(e.firstElementChild ?? e).paddingBlockEnd)).map((e) => `${e.className} ${e.scrollHeight - e.clientHeight}`)), 'no line is scrolled to').toEqual([]);
+  await oneScreen(job(page, 'browser'));
+  // And with one that nobody has set up yet, which stands in the line at the end.
+  api.of.connectors.all.splice(api.of.connectors.all.findIndex((one: any) => one.id === 'pike'), 1);
+  await page.reload();
+  await expect(page.getByTestId('not-yet')).toHaveText(/Agents of others$/);
+  await oneScreen(page.getByTestId('not-yet'));
 });
 
 test('a line counts the accounts of what does it now, not those that are only connected', async ({ page }) => {
@@ -605,9 +729,6 @@ test('each address of Places leads to the line that took its place', async ({ pa
   }
   await page.evaluate(() => { location.hash = '#/places/about'; });
   await expect(page.locator('#content').getByRole('heading', { level: 1 })).toHaveText('About Agenity');
-  await page.evaluate(() => { location.hash = '#/connectors/job/browser'; }); // what is built in has nothing to open
-  await expect(job(page, 'browser')).toBeVisible();
-  await expect(side(page, 'Browser for tests')).toHaveCount(0);
 });
 
 test('the keyboard alone opens a job, sets it and goes back to its line', async ({ page }) => {

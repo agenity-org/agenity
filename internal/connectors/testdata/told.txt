@@ -7,6 +7,7 @@
 * It talks with models.lake.example.
 * It talks with people.lake.example.
 * It talks with plan.lake.example.
+* It talks with reads.lake.example.
 * It talks with second.lake.example.
 * It talks with sound.lake.example.
 * It talks with stun.lake.example:3478.
@@ -64,8 +65,21 @@
 * It is there for meaning model: Lake meaning.
   It gets the texts of your projects, and what people and agents look for.
 * Lake meaning works with the account Lake account.
+* It is there for projects in tongue: Lake tongue.
+  It gets what the checks of these projects write into their reports.
+* Lake tongue works with the account Lake account.
+  It is for projects with one of these files at the top: tongue.toml.
+  Each of these projects gets this program: tongue.
+  The checks can reach packs.tongue.example, in every project where this language is on.
+  Agenity runs these commands in each of these projects, apart from everything else. check: tongue lint; tongue test | setup: tongue fetch
 * It is there for events: Lake ears.
   It hears what happens in the projects that use it: step.over.
+* It is there for the browser of tests: Lake browser.
+  It gets the version of the browser that a project needs, and nothing else of the project.
+  The tests of projects drive this browser of it, beside their code: Lynx.
+  Agenity fetches the browser from files.lake.example, the address that you type under Server.
+  The tests get these variables with it: LYNX_AT=(its folder), LYNX_FETCHES=no.
+  Where the browser does not start, people read that they can type this on the computer of Agenity: lynx libraries
 * It is there for release: Lake lift.
   A step that needs lift gets this program from get.lake.example, and it runs there with the keys of that step. You accept each such step by itself.
   It proposes a step: Lift a version.

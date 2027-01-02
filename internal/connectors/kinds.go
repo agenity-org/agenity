@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/codemap"
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/forge"
@@ -76,6 +77,8 @@ type (
 	}
 	// MapService draws a map of code and answers questions about it. internal/codemap keeps the maps.
 	MapService = codemap.Tool
+	// BrowserService says which files the browser for the tests is. internal/browsers fetches and keeps them.
+	BrowserService = browsers.Tool
 	// ScanService reads the pictures of pages, and PDFService the pages of PDF files. internal/memory asks them.
 	ScanService = ocr.Tool
 	PDFService  = pdf.Tool

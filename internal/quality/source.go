@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/kits"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -101,36 +102,15 @@ func count(text []byte) int {
 	return n
 }
 
-// languages are the files whose lines count as code.
+// languages are the files whose lines count as code, whether somebody knows more of them or not. What a kit says comes with them.
 var languages = strings.Fields(".ts .tsx .mts .cts .js .jsx .mjs .cjs .astro .svelte .vue .go .py .rs .java .kt .kts .swift .c .h .cc .cpp .hpp .cs .rb .php .ex .exs .scala .dart .lua .zig .hs .ml .sh")
 
-func isCode(name string) bool {
-	return slices.Contains(languages, path.Ext(name)) && safety.IsOurs(name)
+func isCode(k kits.Set, name string) bool {
+	return (slices.Contains(languages, path.Ext(name)) || k.Counts(path.Ext(name))) && safety.IsOurs(name)
 }
 
-// function is one of them, with the ways through it.
-type function struct {
-	name string
-	ways int
-}
-
-// functionsOf finds the functions of a file. known is false for a language that nobody here can read.
-func functionsOf(name string, text []byte) (all []function, known bool) {
-	switch path.Ext(name) {
-	case ".go":
-		return ofGo(text), true
-	case ".py":
-		return ofPython(string(text)), true
-	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
-		return ofScript(string(text)), true
-	case ".svelte", ".vue", ".astro":
-		return ofScript(scriptsIn(string(text))), true
-	}
-	return nil, false
-}
-
-// Count reads the files of a commit. base is the one before the change, "" for none, and added are the lines of the change.
-func Count(ctx context.Context, repo safety.Repo, base, tree string, added Added) (s Source, err error) {
+// Count reads the files of a commit, with what the kits of its project know of their languages. base is the one before the change, "" for none, and added are the lines of the change.
+func Count(ctx context.Context, k kits.Set, repo safety.Repo, base, tree string, added Added) (s Source, err error) {
 	now, err := repo.List(ctx, tree)
 	if err != nil {
 		return s, err
@@ -139,7 +119,7 @@ func Count(ctx context.Context, repo safety.Repo, base, tree string, added Added
 	var blobs []string
 	left := int64(mostAll)
 	for _, f := range now {
-		if !isCode(f.Path) || f.Size > mostText || f.Size > left {
+		if !isCode(k, f.Path) || f.Size > mostText || f.Size > left {
 			continue
 		}
 		left -= f.Size
@@ -148,7 +128,7 @@ func Count(ctx context.Context, repo safety.Repo, base, tree string, added Added
 		}
 		names[f.Blob] = append(names[f.Blob], f.Path)
 	}
-	before, wasComplex, err := changed(ctx, repo, base, now)
+	before, wasComplex, err := changed(ctx, k, repo, base, now)
 	if err != nil {
 		return s, err
 	}
@@ -164,13 +144,13 @@ func Count(ctx context.Context, repo safety.Repo, base, tree string, added Added
 				continue
 			}
 			twins.add(name, sums)
-			functions, _ := functionsOf(name, text)
+			functions, _ := k.Functions(name, text)
 			for _, f := range functions {
 				s.Functions++
-				s.Most = max(s.Most, f.ways)
-				if f.ways > Limit {
+				s.Most = max(s.Most, f.Ways)
+				if f.Ways > Limit {
 					s.Complex++
-					if before[name] && !wasComplex[f.name] {
+					if before[name] && !wasComplex[f.Name] {
 						s.NewComplex++
 					}
 				}
@@ -183,7 +163,7 @@ func Count(ctx context.Context, repo safety.Repo, base, tree string, added Added
 }
 
 // changed are the files that are not as they were at base, and the names of the functions that were complex in them.
-func changed(ctx context.Context, repo safety.Repo, base string, now []safety.File) (files, wasComplex map[string]bool, err error) {
+func changed(ctx context.Context, k kits.Set, repo safety.Repo, base string, now []safety.File) (files, wasComplex map[string]bool, err error) {
 	files, wasComplex = map[string]bool{}, map[string]bool{}
 	if base == "" {
 		return files, wasComplex, nil
@@ -200,7 +180,7 @@ func changed(ctx context.Context, repo safety.Repo, base string, now []safety.Fi
 	for _, f := range was {
 		if has[f.Blob+" "+f.Path] {
 			same[f.Path] = true
-		} else if isCode(f.Path) && f.Size <= mostText {
+		} else if isCode(k, f.Path) && f.Size <= mostText {
 			old[f.Blob] = f.Path
 		}
 	}
@@ -212,10 +192,10 @@ func changed(ctx context.Context, repo safety.Repo, base string, now []safety.Fi
 		blobs = append(blobs, blob)
 	}
 	err = repo.Read(ctx, blobs, mostText, func(blob string, text []byte) error {
-		functions, _ := functionsOf(old[blob], text)
+		functions, _ := k.Functions(old[blob], text)
 		for _, f := range functions {
-			if f.ways > Limit {
-				wasComplex[f.name] = true
+			if f.Ways > Limit {
+				wasComplex[f.Name] = true
 			}
 		}
 		return ctx.Err()

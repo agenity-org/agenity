@@ -78,7 +78,7 @@
 {:else if all.length}
   <Rows label={p.list} data-testid="finished">
     {#each all as a (a.id)}
-      <Row title={a.name} says={inOneLine(a.says || a.first || '')} more={saysOf(a)} href={to('agents', 'steps', a.id, {})} current={a.id === id} data-agent={a.id}>
+      <Row title={a.name} more={[saysOf(a), inOneLine(a.says || a.first || '')].filter(Boolean).join(' · ')} clip href={to('agents', 'steps', a.id, {})} current={a.id === id} data-agent={a.id}>
         {#snippet lead()}<Icon name={SIGN[a.kind] ?? 'agents'} size={24} />{/snippet}
         {#snippet tail()}<span class="how" class:wrong={a.how === 'failed'}>{t.how[a.how] ?? t.how.ended}</span>{/snippet}
       </Row>

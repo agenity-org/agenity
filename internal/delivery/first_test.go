@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
@@ -68,7 +69,7 @@ func TestTheFirstTicket(t *testing.T) {
 	forgetest.Needs(t, "gitlab")
 	for server, want := range map[string]string{"GitHub": "`\nagenity commands web", "GitLab at git.example.org": "agenity commands --gitlab web"} {
 		g := &gitServer{name: server}
-		number, err := firstTicket(t.Context(), g, "https://git.example.org/ada/shop")
+		number, err := firstTicket(t.Context(), allKits, g, "https://git.example.org/ada/shop", browsers.By{Name: "Heron", Known: browsers.Known{Has: "Kestrel"}})
 		if err != nil || number != 1 || len(g.tickets) != 1 {
 			t.Fatalf("%s: %d, %v, %q", server, number, err, g.tickets)
 		}
@@ -76,11 +77,17 @@ func TestTheFirstTicket(t *testing.T) {
 			board.ProvenWhen(g.tickets[0]) == "" || g.points[0] == 0 {
 			t.Errorf("%s: %d points, %s", server, g.points[0], g.tickets[0])
 		}
-		if number, err := firstTicket(t.Context(), g, "https://git.example.org/ada/shop"); number != 0 || err != nil || len(g.tickets) != 1 {
+		if !strings.Contains(g.tickets[0], "\n\n**A walk through a page:** let it drive a browser with Heron. ") || !strings.Contains(g.tickets[0], " brings the Kestrel of the version ") || strings.Contains(g.tickets[0], "%!") {
+			t.Errorf("%s: who brings the browser: %s", server, g.tickets[0])
+		}
+		if number, err := firstTicket(t.Context(), allKits, g, "https://git.example.org/ada/shop", browsers.By{}); number != 0 || err != nil || len(g.tickets) != 1 {
 			t.Errorf("%s: a project with tickets got another one: %d, %v", server, number, err)
 		}
 	}
-	if _, err := firstTicket(t.Context(), &gitServer{name: "GitHub", down: errors.New("down")}, "x"); err == nil {
+	if _, err := firstTicket(t.Context(), allKits, &gitServer{name: "GitHub", down: errors.New("down")}, "x", browsers.By{}); err == nil {
 		t.Error("nobody hears that the server is down")
+	}
+	if text := lineText(allKits, "GitHub", browsers.By{}); strings.Contains(text, "walk through a page") || !strings.Contains(text, ".\n\n**The check:** ") {
+		t.Errorf("nobody brings a browser: %s", text)
 	}
 }

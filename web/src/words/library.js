@@ -88,7 +88,7 @@ export default {
   why: 'It is here because of this sentence:',
 
   together: 'How things belong together',
-  togetherHow: 'Tap one to go there. Each line was found in a text and shows its sentence.',
+  togetherHow: 'Tap one to go there. “Show all” has the sentence that says it.',
   alone: 'No text speaks of it, and it names nothing else.',
   all: (n) => `Show all ${n}`,
   fewer: 'Show fewer',

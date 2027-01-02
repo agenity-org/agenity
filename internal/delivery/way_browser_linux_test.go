@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
-	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
 )
 
@@ -56,10 +55,10 @@ exec 'PROGRAM' ` + podmantest.Command + ` "$@"
 
 // The check waits until the browser has seen that it runs.
 var ofTheWay = map[string]string{
-	delivery.CommandsFile: "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
-	"tasks/setup":         "true\n",
-	"tasks/check":         "until [ -e 'TOOLS/check' ]; do sleep 0.1; done\ngrep -q '^say Hello$' main.go || { echo 'main.go:1:1: it does not say Hello'; exit 1; }\n",
-	"main.go":             "say Hello\n",
+	"mise.toml":   "[tasks.setup]\nrun = \"sh tasks/setup\"\n[tasks.check]\nrun = \"sh tasks/check\"\n",
+	"tasks/setup": "true\n",
+	"tasks/check": "until [ -e 'TOOLS/check' ]; do sleep 0.1; done\ngrep -q '^say Hello$' main.go || { echo 'main.go:1:1: it does not say Hello'; exit 1; }\n",
+	"main.go":     "say Hello\n",
 }
 
 // For web/tests/way-program.spec.ts: what a ticket meets on its way outside of Agenity. That is a Git server that Git clones from and pushes to,

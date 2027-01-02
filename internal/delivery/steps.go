@@ -118,8 +118,8 @@ func (s StepBoxes) Do(ctx context.Context, job steps.Job, log io.Writer) (steps.
 	}
 	spec := Spec{
 		Run: []string{"/bin/bash", "--noprofile", "--norc", "{keep}/" + programFile}, Dir: "{box}/home",
-		Env: append(boxEnv("{box}/home", "{box}/tmp", "{box}/cache", "HTTPS_PROXY=http://{proxy}", "https_proxy=http://{proxy}",
-			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "WORK={box}/tree", "REACH={self} "+BoxCommand+" "+boxReach),
+		Env: append(boxEnv("{box}/home", "{box}/tmp", "{box}/cache", append(c.kits.Keeps("{box}/cache"), "HTTPS_PROXY=http://{proxy}", "https_proxy=http://{proxy}",
+			"NO_PROXY=localhost,127.0.0.1,::1", "no_proxy=localhost,127.0.0.1,::1", "WORK={box}/tree", "REACH={self} "+BoxCommand+" "+boxReach)...),
 			"PATH={box}/"+safety.BinFolder+":/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"),
 		Set: set, Keep: map[string][]byte{programFile: []byte(job.Program)}, KeepAs: map[string]string{},
 		Write: []string{"{box}/home", "{box}/tmp", "{box}/cache"}, Read: []string{"{box}/tree", "{box}/" + safety.Folder, "{self}"},
@@ -210,7 +210,7 @@ func (s StepBoxes) opens(ctx context.Context, job steps.Job, called string, host
 	}
 	near, end := context.WithTimeoutCause(ctx, stepOpens, waitsFor{words: "Its box did not come within " + inWords(stepOpens) + "."})
 	defer end()
-	c, err := r.boxes.open(near, site, job.ID, w, hosts, log, func(waitsFor) {})
+	c, err := r.boxes.open(near, site, job.ID, w, r.kits(job.Repo), hosts, log, func(waitsFor) {})
 	if err != nil {
 		return nil, err
 	}
@@ -346,19 +346,23 @@ func (s StepBoxes) makes(ctx context.Context, job steps.Job, own, file string, l
 	if err := c.stocks(ctx, r.stockOf(job.Repo, c.processor)); err != nil {
 		return err
 	}
-	c.locked = r.has(ctx, w.tree, lockFile)
+	k := c.kits
+	if k.Starts == nil {
+		return errors.New(NoStarter)
+	}
+	c.locked = r.locks(ctx, k, w.tree)
 	near, end := context.WithTimeoutCause(ctx, max(r.lasts(), job.Limit), errLimit)
 	defer end()
-	commands, _ := r.lies(ctx, w.tree)
+	commands, _ := r.lies(ctx, k, w.tree)
 	for _, one := range []struct {
 		step string
 		args []string
-	}{{stepTools, []string{"install"}}, {stepSetup, []string{"run", stepSetup}}, {job.Work.Make, []string{"run", job.Work.Make}}} {
-		if one.step == stepSetup && !hasTask(commands, stepSetup) {
+	}{{stepTools, k.Starts.Install}, {stepSetup, k.Starts.Run(stepSetup)}, {job.Work.Make, k.Starts.Run(job.Work.Make)}} {
+		if one.step == stepSetup && !k.Has(commands, stepSetup) {
 			continue
 		}
 		e, said, err := c.run(near, one.step, one.args...)
-		switch first, _ := firstError(said); {
+		switch first, _ := firstError(k, said); {
 		case errors.Is(err, errLimit):
 			return fmt.Errorf("%s took longer than %s", one.step, inWords(max(r.lasts(), job.Limit)))
 		case err != nil:
@@ -518,7 +522,7 @@ func (r *Rounds) GreenMain(ctx context.Context, repo, agent string) (steps.Head,
 	if is.Green = r.sameFiles(ctx, repo, main, head, green); is.Green {
 		return is, nil
 	}
-	if off := r.off(r.now(ctx)); off != "" {
+	if off := cmp.Or(r.off(r.now(ctx)), r.unset(repo)); off != "" {
 		is.Words = "Nobody has checked " + name + ". " + off
 		return is, nil
 	}

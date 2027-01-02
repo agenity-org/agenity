@@ -78,7 +78,7 @@ test('one yes moves all of them, and it can be taken back', async ({ page }) => 
 
 test('with the keyboard alone somebody reads what they are and gives them to another person', async ({ page }) => {
   await open(page);
-  const garden = list(page).getByRole('button', { name: /All about garden.*The word/ });
+  const garden = row(page, 'All about garden').locator('[data-leads]');
   await garden.focus();
   await page.keyboard.press('Enter');
   await expect(garden).toHaveAttribute('aria-expanded', 'true');
@@ -86,9 +86,14 @@ test('with the keyboard alone somebody reads what they are and gives them to ano
   await expect(titles.getByRole('listitem')).toHaveCount(4);
   await expect(titles.getByRole('link', { name: 'Garden in March' })).toHaveAttribute('href', /#\/library\/artifacts\/together-garden-1/);
   await expect(titles).toContainText(/Document, /);
-  // Of somebody who is gone one sees how many, and nothing opens.
-  await expect(row(page, 'Left behind by Eve')).toContainText('You see how many there are, and not what they are.');
-  await expect(row(page, 'Left behind by Eve').locator('[aria-expanded]')).toHaveCount(0);
+  // Of somebody who is gone one sees how many, and it opens only another place for them.
+  const eve = row(page, 'Left behind by Eve');
+  await expect(eve).toContainText('You see how many there are, and not what they are.');
+  await expect(eve.getByRole('button'), 'one thing to press beside what opens it').toHaveText([/Left behind by Eve/, 'Take over']);
+  await eve.locator('[data-leads]').click();
+  await expect(eve.getByRole('button', { name: 'Somewhere else: Left behind by Eve, 2 things' })).toBeVisible();
+  await expect(eve.getByRole('list')).toHaveCount(0);
+  await garden.click();
 
   await yes(page, 'Somewhere else: All about garden, 4 things').focus();
   await page.keyboard.press('Enter');
@@ -174,7 +179,9 @@ for (const theme of ['light', 'dark']) for (const [width, height] of [[1440, 900
     await open(page, '#/library/loose', { width, height, theme });
     await yes(page, 'To shop: About shop, 3 things').click();
     await expect(back(page, '3 things to shop')).toBeVisible();
-    await list(page).getByRole('button', { name: /All about garden.*The word/ }).click();
+    for (const r of await rows(page).all()) expect((await r.boundingBox())!.height, 'two lines').toBeLessThanOrEqual(width < 720 ? 64 : 56);
+    await row(page, 'All about garden').locator('[data-leads]').click();
+    await expect(row(page, 'All about garden')).toContainText('The word');
     await page.mouse.move(1, 1);
     await expect.poll(() => paleTexts(page, '[data-testid="loose"]')).toEqual([]);
     expect(await tooSmall(all(page))).toEqual([]);

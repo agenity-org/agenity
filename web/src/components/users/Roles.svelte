@@ -76,7 +76,7 @@
         {#each part.rights as right, k (right.id)}
           {@const row = k + (i ? parts[0].rights.length : 0)}
           <tr>
-            <th scope="row">{t.right(right.id)}<small>{t.rightWhy(right.id)}</small></th>
+            <th scope="row" title={t.rightWhy(right.id)}>{t.right(right.id)}<small>{t.rightWhy(right.id)}</small></th>
             {#each all.roles as role, j (role.id)}
               <td class:open={role.id === id}><input type="checkbox" role="switch" checked={role.can.includes(right.id)} aria-label={t.cell(t.role(role), t.right(right.id))} aria-disabled={!own(role)} data-at="{row}-{j}" tabindex={row === r && j === c ? 0 : -1} onfocus={() => { stop = [row, j]; }} {onkeydown} onchange={(e) => turn(e, role, right.id)} /></td>
             {/each}
@@ -134,20 +134,22 @@
 {/if}
 
 <style>
-  .wide { position: relative; max-width: 100%; overflow-x: auto; scroll-padding-inline-start: var(--first); --first: 18rem; }
+  .wide { position: relative; max-width: 100%; overflow-x: auto; scroll-padding-inline-start: var(--first); --first: 26rem; }
   table { border-collapse: separate; border-spacing: 0; }
   th, td { padding: 0; border-block-end: 1px solid var(--line); text-align: center; }
   th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; box-sizing: border-box; width: var(--first); min-width: var(--first); padding-inline-end: var(--s3); background: var(--ground); text-align: start; }
   thead th { vertical-align: bottom; font-size: var(--small); font-weight: var(--w-strong); line-height: 1.2; }
   thead th:not(:first-child) { min-width: 6rem; max-width: 9rem; }
   thead a { display: grid; place-items: center; min-height: var(--size-tap); padding-inline: var(--s1); color: inherit; text-decoration-color: var(--edge); text-underline-offset: 4px; overflow-wrap: anywhere; }
-  tbody th { padding-block: var(--s2); font-weight: var(--w-strong); }
-  .part th { position: static; padding-block: var(--s4) var(--s2); }
-  .part div { position: sticky; inset-inline-start: 0; max-width: calc(100vw - 2 * var(--s4)); width: fit-content; }
+  tbody th { padding-block: 0; font-weight: var(--w-strong); }
+  tbody th[scope="row"] { max-width: var(--first); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  tbody th[scope="row"] small { overflow: hidden; text-overflow: ellipsis; }
+  .part th { position: static; padding-block: var(--s4) var(--s1); }
+  .part div { position: sticky; inset-inline-start: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); max-width: calc(100vw - 2 * var(--s4)); width: fit-content; }
   .part strong { font-size: 1.0625rem; }
   small { display: block; color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
   .open { background: var(--tint); }
-  td { height: 56px; }
+  td { height: 52px; }
   input[role="switch"] { appearance: none; position: relative; box-sizing: border-box; width: 52px; height: 30px; margin: 0; border: var(--size-stroke) solid var(--ink); border-radius: 15px; background: var(--ground); vertical-align: middle; cursor: pointer; transition: background var(--quick); }
   input[role="switch"]::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); transition: inset-inline-start var(--quick); }
   input[role="switch"]::before { content: ""; position: absolute; inset: -9px; }
@@ -171,5 +173,5 @@
   label { display: flex; align-items: center; gap: var(--s3); min-height: var(--size-tap); cursor: pointer; }
   label input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); }
   @media (min-width: 960px) { .less { --first: 13rem; } .less thead th:not(:first-child) { min-width: 5.5rem; } }
-  @media (max-width: 959px) { .wide { --first: 10.5rem; } thead th:not(:first-child) { min-width: 4.75rem; } tbody th small { display: none; } .part small { display: block; } }
+  @media (max-width: 959px) { .wide { --first: 10.5rem; } thead th:not(:first-child) { min-width: 4.75rem; } tbody th[scope="row"] { white-space: normal; } tbody th small { display: none; } .part small { display: block; } }
 </style>
