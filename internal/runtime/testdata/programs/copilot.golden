@@ -6,7 +6,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.copilot/copilot-instructions.md (4515 bytes, 4ca8546133d352a755e8e205ef9)
+text state/agents/a1/home/.copilot/copilot-instructions.md (3355 bytes, 63a9737d237dc988e8d023d7cab)
 file state/agents/a1/home/.copilot/mcp-config.json
 {
   "mcpServers": {
@@ -59,7 +59,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env GITHUB_TOKEN=value-of-github-pat
-text state/agents/a1/home/.copilot/copilot-instructions.md (4515 bytes, 4ca8546133d352a755e8e205ef9)
+text state/agents/a1/home/.copilot/copilot-instructions.md (3355 bytes, 63a9737d237dc988e8d023d7cab)
 file state/agents/a1/home/.copilot/mcp-config.json
 {
   "mcpServers": {
@@ -108,6 +108,7 @@ also state/whose-files.json
 ##### in the person's home, no account, no model
 arg /usr/local/bin/copilot
 arg --allow-all-tools
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
@@ -118,7 +119,7 @@ env CHEPHERD_TOKEN=SECRET
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.copilot/copilot-instructions.md (4509 bytes, 33f141284a05fb3807521f2948e)
+text home/.copilot/copilot-instructions.md (3349 bytes, 760b88ca799561462454be532af)
 file home/.copilot/mcp-config.json
 {
   "mcpServers": {
@@ -167,6 +168,7 @@ also state/whose-files.json
 ##### in the person's home, every account, a model and a prompt
 arg /usr/local/bin/copilot
 arg --allow-all-tools
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
@@ -178,7 +180,7 @@ env GITHUB_TOKEN=value-of-github-pat
 env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
-text home/.copilot/copilot-instructions.md (4509 bytes, 33f141284a05fb3807521f2948e)
+text home/.copilot/copilot-instructions.md (3349 bytes, 760b88ca799561462454be532af)
 file home/.copilot/mcp-config.json
 {
   "mcpServers": {

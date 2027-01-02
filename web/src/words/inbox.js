@@ -80,6 +80,7 @@ export default {
   words: 'Something to add',
   whatNot: 'What does not work?',
   counts: 'Your yes counts once, for exactly what stands here.',
+  ifYouWant: 'If you want',
   mine: 'Or answer in your own words',
   mineHere: 'Your own words, or a question back',
   back: 'Ask back',

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,21 +58,36 @@ func TestTheDaemonsShepherdThatIsNotReadyGetsNothing(t *testing.T) {
 	}
 }
 
-// An agent image without the label is from before 0.9.8. No image is no fault.
+// An agent image without the label is from before 0.9.8. No image is no fault only where agents may run without a container, and in a cluster.
 func TestDoctorKnowsAnOldAgentImage(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	for says, want := range map[string]struct{ there, ok bool }{
-		"echo 2.1.357":      {true, true},
-		"echo":              {true, false},
-		"echo '<no value>'": {true, false},
-		"exit 1":            {false, false},
-	} {
-		if err := os.WriteFile(filepath.Join(dir, "podman"), []byte("#!/bin/sh\n"+says+"\n"), 0o755); err != nil {
+	// The last one stays: podman without the image.
+	for _, one := range []struct {
+		says      string
+		there, ok bool
+	}{{"echo 2.1.357", true, true}, {"echo", true, false}, {"echo '<no value>'", true, false}, {"exit 1", false, false}} {
+		if err := os.WriteFile(filepath.Join(dir, "podman"), []byte("#!/bin/sh\n"+one.says+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if c, there := checkAgentImage(); there != want.there || there && c.ok != want.ok || there && !c.ok && c.hint == "" {
-			t.Errorf("%s: %+v, there: %v", says, c, there)
+		if c, there := checkAgentImage(); there != one.there || there && c.ok != one.ok || there && !c.ok && c.hint == "" {
+			t.Errorf("%s: %+v, there: %v", one.says, c, there)
 		}
+	}
+
+	t.Setenv("CHEPHERD_AGENTS_BESIDE", "")
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	if c, there := checkAgentImage(); !there || c.ok || !strings.Contains(c.hint, "none starts here. Build it with `make agent-image`") {
+		t.Errorf("podman without the image: %+v, there: %v", c, there)
+	}
+	if err := os.Remove(filepath.Join(dir, "podman")); err != nil {
+		t.Fatal(err)
+	}
+	if c, there := checkAgentImage(); !there || c.ok || !strings.Contains(c.hint, "Docker or podman is needed") {
+		t.Errorf("neither podman nor Docker: %+v, there: %v", c, there)
+	}
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+	if c, there := checkAgentImage(); there {
+		t.Errorf("in a cluster: %+v", c)
 	}
 }

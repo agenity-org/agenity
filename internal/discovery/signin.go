@@ -13,9 +13,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
-// A person can sign in at their Gitea or GitLab instead of making a token there: OAuth 2,
+// At some hosts a person can sign in instead of making a token there: OAuth 2,
 // authorization code with PKCE (RFC 6749 and 7636). The code that comes back through the
 // browser is of no use without the verifier, which stays in the daemon.
 
@@ -38,15 +40,16 @@ type Pair struct {
 	Ends           time.Time // of the token, zero when it does not end
 }
 
-// signInAt are the pages of a host, and what Agenity asks for: code, issues, pull requests,
-// new repositories and who the person is, as a token that a person makes for it.
-var signInAt = map[Kind]struct{ consent, token, scopes string }{
-	KindGitea:  {"/login/oauth/authorize", "/login/oauth/access_token", "read:organization write:issue write:repository write:user"},
-	KindGitLab: {"/oauth/authorize", "/oauth/token", "api write_repository"},
+// signIn is how one signs in at such a host: its pages, and what Agenity asks for, as a token that a person makes for it.
+func signIn(kind Kind) forge.SignIn {
+	if e, _ := forge.Of(kind); e.SignIn != nil {
+		return *e.SignIn
+	}
+	return forge.SignIn{}
 }
 
 // CanSignIn says whether Agenity knows how one signs in at such a host.
-func CanSignIn(kind Kind) bool { return signInAt[kind].consent != "" }
+func CanSignIn(kind Kind) bool { return signIn(kind).Consent != "" }
 
 // NewVerifier makes the secret half of one sign-in.
 func NewVerifier() string { return rand.Text() + rand.Text() } // PKCE wants 43 characters or more
@@ -54,11 +57,11 @@ func NewVerifier() string { return rand.Text() + rand.Text() } // PKCE wants 43 
 // Consent is the page at which the host asks the person whether they agree.
 func (c Client) Consent(state, verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
-	return Home(c.Kind, c.Address) + signInAt[c.Kind].consent + "?" + url.Values{
+	return Home(c.Kind, c.Address) + signIn(c.Kind).Consent + "?" + url.Values{
 		"response_type":         {"code"},
 		"client_id":             {c.ID},
 		"redirect_uri":          {c.Back},
-		"scope":                 {signInAt[c.Kind].scopes},
+		"scope":                 {signIn(c.Kind).Scopes},
 		"state":                 {state},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
@@ -86,7 +89,7 @@ func (c Client) ask(form url.Values) (Pair, error) {
 	if c.Secret != "" {
 		form.Set("client_secret", c.Secret)
 	}
-	req, err := http.NewRequest(http.MethodPost, Home(c.Kind, c.Address)+signInAt[c.Kind].token, strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, Home(c.Kind, c.Address)+signIn(c.Kind).Token, strings.NewReader(form.Encode()))
 	if err != nil {
 		return Pair{}, err
 	}
@@ -107,10 +110,10 @@ func (c Client) ask(form url.Values) (Pair, error) {
 	}
 	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&said)
 	switch {
-	case resp.StatusCode/100 == 4 && (said.Error == "invalid_grant" || said.Error == "unauthorized_client"): // the second is Gitea's word
+	case resp.StatusCode/100 == 4 && (said.Error == "invalid_grant" || said.Error == "unauthorized_client"): // one of them has the second word
 		return Pair{}, fmt.Errorf("%w: %s: %q", ErrSignInEnded, said.Error, said.Words)
 	case resp.StatusCode != http.StatusOK:
-		return Pair{}, &HTTPError{c.Kind, resp.StatusCode, req.URL.Path, fmt.Sprintf("%s: %q", said.Error, said.Words)}
+		return Pair{}, &HTTPError{Kind: c.Kind, Status: resp.StatusCode, Path: req.URL.Path, Said: fmt.Sprintf("%s: %q", said.Error, said.Words)}
 	case err != nil || said.Token == "":
 		return Pair{}, fmt.Errorf("%w: it has no token", ErrNoAnswer)
 	}

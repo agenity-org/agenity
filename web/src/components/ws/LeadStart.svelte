@@ -92,7 +92,7 @@
         const full_name = pathOf(p.address);
         return { account: p.account, on: on(p.account).name, full_name, name: full_name.split('/').at(-1), clone_url: p.address };
       });
-      const its = standing.first, there = standing.now ? its && choiceOf(its.repo_url || its.github_url, recent, git.accounts) : recent[0] && { ...recent[0] };
+      const its = standing.first, there = standing.now ? its && choiceOf(its.repo_url, recent, git.accounts) : recent[0] && { ...recent[0] };
       if (!old || !on(old.account)) old = there || null;
       if (!fresh || !on(fresh.account)) fresh = { create: true, account: git.default, name: nameOfThese(), private: true };
       gitError = '';
@@ -174,7 +174,7 @@
     const of = `${lead.name} ${words}`;
     if (made.of === of) return made.body;
     try {
-      const { number, error: lacks } = await newTicket(lead.repo_url || lead.github_url, ticketOf(words));
+      const { number, error: lacks } = await newTicket(lead.repo_url, ticketOf(words));
       made = { of, body: b.ticket(number, words) };
       flash(lacks || b.isTicket(number), { stays: !!lacks });
     } catch (e) {

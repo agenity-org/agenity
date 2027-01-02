@@ -29,8 +29,10 @@ if [ -f "$own/bundle" ]; then
 	g fetch -q --no-tags --no-write-fetch-head "$own/bundle" '+refs/agenity/*:refs/agenity/*' || fail "git does not take it"
 fi
 head=$(g rev-parse -q --verify HEAD 2>/dev/null) || head= # there can be no repository
+over=--skip-old-files
 while read -r kind id rest; do
 	case $kind in
+	over) over=--recursive-unlink ;; # these files are its work, and not only what git leaves out
 	ref)
 		g update-ref "$rest" "$id" "" 2>/dev/null || [ "$(g rev-parse -q --verify "$rest")" = "$id" ] ||
 			g update-ref "refs/heads/kept/$(printf %.8s "$id")" "$id" || fail "git does not take $rest" ;;
@@ -49,8 +51,8 @@ done <"$own/what"
 if [ -f "$own/bundle" ]; then
 	g for-each-ref --format='delete %(refname)' refs/agenity | g update-ref --stdin || fail "git does not end it"
 fi
-lay() { [ ! -f "$own/$1" ] || { mkdir -p "$2" && tar -xpf "$own/$1" -C "$2" --skip-old-files; } || fail "its files do not fit"; }
-lay files.tar .
+lay() { [ ! -f "$own/$1" ] || { mkdir -p "$2" && tar -xpf "$own/$1" -C "$2" "${3:---skip-old-files}"; } || fail "its files do not fit"; }
+lay files.tar . "$over"
 lay home.tar "$2"
 lay notes.tar "$3"
 exit 0

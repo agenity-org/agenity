@@ -142,7 +142,7 @@ var errAsked = errors.New("it waits for a yes")
 
 // atOnce says whether a call of this tool goes without a question: where nobody wants one, where it only reads, or where somebody has allowed it.
 func (c *Calls) atOnce(ctx context.Context, project, server string, t connectors.Tool) bool {
-	return t.Reads || c.Rt.Limit(project, limits.ToolsAsk) == 0 || c.Rt.Rules().MayUse(ctx, project, server, t.Name, t.Sum)
+	return t.Reads || !c.Rt.MayAsk(project, limits.ToolsAsk) || c.Rt.Rules().MayUse(ctx, project, server, t.Name, t.Sum)
 }
 
 // Use calls a tool, or asks an owner of the project first where they want that. why is what the agent says about it.
@@ -404,6 +404,8 @@ func (c *Calls) Tidies() {
 			return "Whoever asked is not there any more.", ""
 		} else if _, used := c.server(o.Team, is.Server); !used {
 			return "Its connector is not used here any more.", fmt.Sprintf("Your call of %s was not made: its connector is not used in this project any more.", is.Tool)
+		} else if !c.Rt.MayAsk(o.Team, limits.ToolsAsk) {
+			return "You are not asked this any more: the agent makes the call again when it needs it.", fmt.Sprintf("Your call of %s was not made, and nobody is asked here any more. Make it again if you still need it: it goes at once.", is.Tool)
 		}
 		return "", ""
 	})

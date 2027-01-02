@@ -305,7 +305,7 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 			p.talked(p.start(first, SpawnSpec{
 				Name: "rich", Team: "crew", Role: RoleShepherd, Cwd: filepath.Join(other, "sub"), folder: whole, SystemPrompt: "the briefing",
 				StatSheet: AgentStatSheet{ModelTier: "claude-opus-4-7"}, ClaudeTokenID: "work", GitAccess: true, GitProvider: "forge",
-				AgentArgs: []string{"--effort", "high"}, DisableGraphify: true, RepoURL: "https://example.com/org/repo.git",
+				AgentArgs: []string{"--effort", "high"}, NoMap: true, RepoURL: "https://example.com/org/repo.git",
 			}))
 			p.talked(p.start(first, SpawnSpec{Name: "changed", Team: "crew", SystemPrompt: "old"}))
 			for _, err := range []error{
@@ -384,7 +384,7 @@ func TestTheAgentsThatRanComeBack(t *testing.T) {
 				same("the account", now.ClaudeAccount, before.ClaudeAccount)
 				same("the icon", now.Icon, before.Icon)
 				same("paused", now.Paused, before.Paused)
-				same("the graph", now.GraphifyDisabled, before.GraphifyDisabled)
+				same("the graph", now.NoMap, before.NoMap)
 				same("the repository", now.RepoURL, before.RepoURL)
 				same("the conversation", now.ClaudeUUID, before.ClaudeUUID)
 				talked := name != "crashed" && name != "silent"

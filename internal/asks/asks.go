@@ -62,11 +62,11 @@ type Ask struct {
 	Said  string    `json:"said,omitempty"`  // the answer, or the reason
 	Shown string    `json:"shown,omitempty"` // what there is to look at
 
-	Told   []Told    `json:"told,omitempty"`  // who heard of it in the project that is asked, since something is due
-	Silent time.Time `json:"silent,omitzero"` // the one who asked heard then that nothing comes
-	Person time.Time `json:"person,omitzero"` // the person was asked then, once for each ask
-	Heard  time.Time `json:"heard,omitzero"`  // the one who asked heard how it ended
-	Off    time.Time `json:"off,omitzero"`    // it was taken back, and the ones who did it heard that
+	Told    []Told    `json:"told,omitempty"`  // who heard of it in the project that is asked, since something is due
+	Silent  time.Time `json:"silent,omitzero"` // the one who asked heard then that nothing comes
+	Without time.Time `json:"person,omitzero"` // the one who asked heard then to go on without it. Before 0098 the person was asked
+	Heard   time.Time `json:"heard,omitzero"`  // the one who asked heard how it ended
+	Off     time.Time `json:"off,omitzero"`    // it was taken back, and the ones who did it heard that
 
 	Read   []string `json:"read,omitempty"`   // other projects that got this answer
 	Logged int      `json:"logged,omitempty"` // the log knows that the ticket waits (1), and that it waits no more (2)
@@ -82,7 +82,7 @@ type Told struct {
 func (a Ask) Open() bool { return a.Ended.IsZero() }
 
 // Waits says whether a ticket waits for it.
-func (a Ask) Waits() bool { return a.Open() && a.Ticket > 0 }
+func (a Ask) Waits() bool { return a.Open() && a.Ticket > 0 && a.Without.IsZero() }
 
 // Stops says whether those who do it have to hear that nobody needs it any more.
 func (a Ask) Stops() bool {

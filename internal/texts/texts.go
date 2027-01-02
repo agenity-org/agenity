@@ -81,6 +81,7 @@ var Register = []Text{
 		{Name: "merging", Is: "who brings work into the main branch, as “Who does what” says"},
 		{Name: "releasing", Is: "who does what needs a key, as “Who does what” says"},
 		{Name: "asking", Is: "how a lead asks another project, and nothing for all others"},
+		{Name: "deciding", Is: "what an agent asks the person and what it decides, as “You are asked” under Limits says"},
 	}, Adds: "Above it each one reads its name, its roles with their texts and who else is there, below it how a message reaches it. An agent on a small free model reads this text only when it is changed here."},
 	{ID: Project, Name: "For one project", Who: "Every agent of this project, after the text for everybody", Most: usually, Only: true,
 		Adds: "As long as nothing stands here, Agenity writes there who is in the project and how they reach each other."},

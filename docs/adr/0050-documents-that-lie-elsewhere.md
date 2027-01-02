@@ -1,6 +1,6 @@
 # 0050: Documents that lie elsewhere are found here, and only by those who may open them there
 
-- Status: accepted, 31 December 2026. OneDrive and SharePoint first
+- Status: accepted, 31 December 2026. OneDrive and SharePoint first. Since [0097](0097-a-place-of-documents-is-a-connector.md) their code is a connector, and they are connected under Connectors
 - Patterns: anti-corruption layer (what a source calls things ends in its adapter); ports and adapters, one socket for every source; change feed with a mark and a complete round as its net; two keys for each document; reference monitor (one door through which every answer passes); at-least-once with idempotent writes; fail closed
 - Builds on: [0036](0036-what-a-project-knows.md) (the memory and its sets of readers), [0044](0044-documents-and-their-clauses.md) (clauses), [0029](0029-people-sign-in-as-themselves.md) (persons), [0042](0042-what-agenity-knows-about-you.md) (when others take part)
 
@@ -24,7 +24,7 @@ So Agenity has to read them where they lie, follow what changes there, and never
 
 Beside it stand two for choosing (`Drives`, `Folders`) and those for signing in. Two more questions of the design, *who may read this* and
 *write this back*, have no caller yet; each becomes an interface of its own when it has one. All words of Microsoft (drive item, facet,
-delta link, AADSTS numbers) end in `internal/sources/microsoft`. That the socket is not made for Microsoft alone a test shows with a folder on a computer.
+delta link, AADSTS numbers) end in `connectors/microsoft`. That the socket is not made for Microsoft alone a test shows with a folder on a computer.
 
 **2. A person connects their account, and chooses folders.** The connection is theirs: made by their sign-in in their own browser, and nobody
 else sees that it is there. It is the connection of a human and not of a place: when the installation names somebody else as the first person, it stays with whoever made it (0029, 4). Then they choose for a project the folders of their OneDrive, or a library of a SharePoint site or folders in

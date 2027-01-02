@@ -32,7 +32,7 @@ export default function Parts() {
       {(['ground', 'ink', 'sun', 'night'] as Surface[]).map((surface) => (
         <Group key={surface} title={`Buttons on ${surface}`}>
           <On surface={surface}><Ground><Line>
-            <Button onPress={none}>Plain</Button><Button full onPress={none}>Full</Button>{surface === 'sun' ? null : <Button full sun onPress={none}>Sun</Button>}<Button on onPress={none}>On</Button>
+            <Button onPress={none}>Plain</Button><Button full onPress={none}>Full</Button><Button on onPress={none}>On</Button>
             <Button sign="mic" onPress={none}>Sign</Button><Button sign="close" label="Close" onPress={none} /><Button busy onPress={none}>Busy</Button><Button disabled onPress={none}>Off</Button><Button onPress={none}>{LONG}</Button>
           </Line></Ground></On>
         </Group>
@@ -43,14 +43,14 @@ export default function Parts() {
       </Rows></Group>
       <Group title="Cards"><View style={{ gap: SPACE[3] }}>
         <Card title="Card">Words in it.</Card><Card title={LONG} onPress={none}>It opens.</Card><Card title="It stands still" needs actions={<Button full onPress={none}>Go on</Button>}>Until you do something.</Card>
-        <Card ask title="Shall we go on?" actions={<><Button full sun onPress={none}>Yes</Button><Button onPress={none}>No</Button></>}>The reason in one sentence.</Card>
+        <Card ask title="Shall we go on?" actions={<><Button full onPress={none}>Yes</Button><Button onPress={none}>No</Button></>}>The reason in one sentence.</Card>
       </View></Group>
       <Group title="States"><View style={{ gap: SPACE[3] }}>
         <Empty title="No tickets yet" action={<Button onPress={none}>Write one</Button>}>The Tech Lead writes them.</Empty><Trouble title="It could not be shown" why="Nobody answers." onagain={() => new Promise((done) => { setTimeout(done, 800); })} /><Waiting what="your tickets" />
         <Bar label="Memory" part={0.3} says="1.1 of 4 GB" more="Enough for two more." /><Bar label="Room" part={0.95} says="19 of 20 GB" needs /><Line><Badge count={1} /><Badge count={120} /></Line><Dots label="Working on it" />
-        <Line><Face of={{ name: 'Agenity', itself: true }} /><Face of={{ name: 'ada', team: 'shop', lead: true }} /><Face of={{ name: 'kim', state: 'works' }} /></Line>
+        <Line><Face of={{ name: 'Agenity', itself: true }} /><Face of={{ name: 'ada' }} /><Face of={{ name: 'kim' }} /></Line>
       </View></Group>
-      <Group title="SayBox"><SayBox label="Message" placeholder="Message" value={text} onwrite={write} onsend={none} voice={<Button full sun sign="wave" label="Talk" onPress={none} />} /></Group>
+      <Group title="SayBox"><SayBox label="Message" placeholder="Message" value={text} onwrite={write} onsend={none} voice={<Button full sign="wave" label="Talk" onPress={none} />} /></Group>
       <Group title="Signs"><Line>{(Object.keys(LINES) as Sign[]).map((name) => <Icon key={name} name={name} color={c.ink} />)}</Line></Group>
     </ScrollView>
   );

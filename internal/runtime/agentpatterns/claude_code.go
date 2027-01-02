@@ -67,7 +67,7 @@ var claudePromptCursorUTF8 = []byte{0xe2, 0x9d, 0xaf}
 var claudeStreamResultRE = regexp.MustCompile(`"type":"result"[^}]*"stop_reason":"end_turn"`)
 
 // claudeAuthURLRE is the FALLBACK detector for third-party MCPs
-// that emit an OAuth challenge URL in prose (Sentry / GitHub-MCP-
+// that emit an OAuth challenge URL in prose (Sentry / MCP-
 // style "Authorize at: https://...").
 //
 // HISTORY + EMPIRICAL FINDING (#503 Wave H5 / 2026-05-31):

@@ -56,6 +56,11 @@ func TestEveryNumberHasItsPlace(t *testing.T) {
 		}
 	}
 	for _, one := range known {
+		if its := strings.Split(one.Where, "/"); its[0] == "connectors" {
+			if _, err := os.Stat(filepath.Join("../..", its[0], its[1])); err != nil {
+				continue // a connector can be taken away with its folder
+			}
+		}
 		gone = append(gone, one.line())
 	}
 	if len(add) > 0 {
@@ -206,7 +211,7 @@ func parsed(t *testing.T, set *token.FileSet, root string) map[string][]*ast.Fil
 		}
 		return err
 	}
-	tops := []string{filepath.Join(root, "internal"), filepath.Join(root, "cmd")}
+	tops := []string{filepath.Join(root, "internal"), filepath.Join(root, "cmd"), filepath.Join(root, "connectors")}
 	if root == "." {
 		tops = []string{root}
 	}

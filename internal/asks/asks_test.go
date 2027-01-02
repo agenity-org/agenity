@@ -178,10 +178,10 @@ func ladder(a Ask, lead func(minute int) Lead, up time.Time, minutes int) string
 			a.Told = append(a.Told, Told{is.ID, now})
 		case SaysSilent:
 			a.Silent = now
-		case AsksPerson:
-			a.Person = now
+		case GoesWithout:
+			a.Without = now
 		}
-		all = append(all, fmt.Sprintf("%d %s", m, []string{"", "tells", "again", "late", "silent", "person"}[step]))
+		all = append(all, fmt.Sprintf("%d %s", m, []string{"", "tells", "again", "late", "silent", "without"}[step]))
 	}
 	return strings.Join(all, ", ")
 }
@@ -201,17 +201,17 @@ func TestALeadThatNeverAnswers(t *testing.T) {
 		up   time.Time
 		want string
 	}{
-		{"it does nothing", asked, idle, noon, "0 tells, 15 again, 30 silent, 45 person"},
-		{"it is in one long turn", asked, func(m int) Lead { return Lead{ID: "b", Can: true, Idle: m >= 100} }, noon, "30 silent, 45 person, 100 tells, 115 again"},
-		{"it is stopped", asked, func(int) Lead { return Lead{ID: "b"} }, noon, "30 silent, 45 person"},
-		{"nobody leads there", asked, func(int) Lead { return Lead{} }, noon, "30 silent, 45 person"},
+		{"it does nothing", asked, idle, noon, "0 tells, 15 again, 30 silent, 45 without"},
+		{"it is in one long turn", asked, func(m int) Lead { return Lead{ID: "b", Can: true, Idle: m >= 100} }, noon, "30 silent, 45 without, 100 tells, 115 again"},
+		{"it is stopped", asked, func(int) Lead { return Lead{ID: "b"} }, noon, "30 silent, 45 without"},
+		{"nobody leads there", asked, func(int) Lead { return Lead{} }, noon, "30 silent, 45 without"},
 		{"another one leads after a while", asked, func(m int) Lead {
 			return Lead{ID: map[bool]string{true: "b", false: "c"}[m < 5], Can: true, Idle: true}
-		}, noon, "0 tells, 5 tells, 20 silent, 35 person"},
-		{"Agenity was away for an hour", asked, func(m int) Lead { return Lead{ID: "b", Can: true, Idle: m >= 60} }, after(60), "60 tells, 75 again, 90 silent, 105 person"},
-		{"it said when", taken, idle, noon, "60 late, 75 again, 90 silent, 105 person"},
-		{"it did not say when", untimed, idle, noon, "1440 late, 1455 again, 1470 silent, 1485 person"},
-		{"somebody else took it who is gone", taken, func(int) Lead { return Lead{ID: "c", Can: true, Idle: true} }, noon, "0 tells, 60 late, 75 again, 90 silent, 105 person"},
+		}, noon, "0 tells, 5 tells, 20 silent, 35 without"},
+		{"Agenity was away for an hour", asked, func(m int) Lead { return Lead{ID: "b", Can: true, Idle: m >= 60} }, after(60), "60 tells, 75 again, 90 silent, 105 without"},
+		{"it said when", taken, idle, noon, "60 late, 75 again, 90 silent, 105 without"},
+		{"it did not say when", untimed, idle, noon, "1440 late, 1455 again, 1470 silent, 1485 without"},
+		{"somebody else took it who is gone", taken, func(int) Lead { return Lead{ID: "c", Can: true, Idle: true} }, noon, "0 tells, 60 late, 75 again, 90 silent, 105 without"},
 		{"another one asked the same first", with, idle, noon, ""},
 	} {
 		if got := ladder(one.ask, one.lead, one.up, day+60); got != one.want {
@@ -220,18 +220,18 @@ func TestALeadThatNeverAnswers(t *testing.T) {
 	}
 }
 
-// The one who asked can hear nothing either, so nobody notes that it was told. The person is asked all the same.
-func TestThePersonIsAskedAlsoWhenBothAreAway(t *testing.T) {
+// The one who asked can hear nothing either, so nobody notes that it was told. It goes on without it all the same.
+func TestNobodyWaitsAlsoWhenBothAreAway(t *testing.T) {
 	a := Ask{At: noon, State: Asked}
 	var all []string
 	for m := range 200 {
-		if a.Next(Lead{}, noon, after(m), nil) == AsksPerson {
-			a.Person = after(m)
+		if a.Next(Lead{}, noon, after(m), nil) == GoesWithout {
+			a.Without = after(m)
 			all = append(all, fmt.Sprint(m))
 		}
 	}
 	if got := strings.Join(all, " "); got != "60" {
-		t.Errorf("the person is asked after %q minutes", got)
+		t.Errorf("it goes on without it after %q minutes", got)
 	}
 }
 

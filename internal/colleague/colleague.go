@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // Agent is one that was found by its card.
@@ -40,16 +42,19 @@ var errNever = errors.New("this address belongs to the machine itself and not to
 // metadata are the addresses of it that are not of the link, as some clouds have them.
 var metadata = []net.IP{net.ParseIP("fd00:ec2::254"), net.ParseIP("fd20:ce::254"), net.ParseIP("100.100.100.200")}
 
-// Client is one that asks no address of the link and follows nobody to another place, so a key goes nowhere else.
-func Client() *http.Client {
-	dial := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() || slices.ContainsFunc(metadata, ip.Equal) {
-			return errNever
-		}
-		return nil
-	}}
-	return &http.Client{Transport: &http.Transport{DialContext: dial.DialContext, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: time.Minute},
+// way asks no address of the link.
+var way = wayout.New(wayout.Patience, func(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if ip := net.ParseIP(host); err != nil || ip == nil || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() || slices.ContainsFunc(metadata, ip.Equal) {
+		return errNever
+	}
+	return nil
+})
+
+// Client is one for the agent that the connector who names, see wayout.For. It follows nobody to another place, so a key goes
+// nowhere else.
+func Client(who string, names func(host string) bool) *http.Client {
+	return &http.Client{Transport: way.For(who, names),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
@@ -129,6 +134,13 @@ func (a *Agent) asks(ctx context.Context, method, address string, body []byte, i
 	if err != nil {
 		if errors.Is(err, errNever) {
 			return errNever
+		}
+		var why interface { // the way there can know better why, see internal/places
+			error
+			ForPerson() string
+		}
+		if errors.As(err, &why) {
+			return why
 		}
 		return err
 	}

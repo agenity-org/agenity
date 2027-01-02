@@ -6,7 +6,51 @@ about: Repositories, tickets and merge requests, at gitlab.com or on a server of
 page: https://gitlab.com
 picture: sign.svg
 gives:
-  - {kind: code, form: gitlab, address: "https://gitlab.com"}
+  - kind: code
+    form: gitlab
+    address: https://gitlab.com
+    service:
+      tokens: [GITLAB_TOKEN]
+      looks: '^gl(pat|ptt|oas)-'
+      ssh: altssh.gitlab.com
+      files: [.gitlab, .gitlab-ci.yml]
+      links: {change: "/-/merge_requests/{number}", commit: "/-/commit/{commit}", file: "/-/blob/{commit}/{path}", lines: "L{from}-{to}"}
+      apart: true
+      hosts: [gitlab.com]
+      nested: true
+      rights: '“api”'
+      new_token:
+        page: "/-/user_settings/personal_access_tokens?name=agenity&scopes=api,write_repository"
+        help: 'What your agents use is ticked there already: api and write_repository.'
+      undated: true
+      workflow:
+        at: .gitlab-ci.yml
+        reads: '^\.gitlab-ci\.yml$'
+        text: |
+          # Written by Agenity, for GitLab. The work itself stands in mise.toml.
+          # Where it runs says the variable AGENITY_RUNNER of the project: the tag of a runner. Without it
+          # nothing runs here: Agenity runs the same commands by itself after each push.
+          workflow:
+            auto_cancel: { on_new_commit: interruptible }
+            rules:
+              - if: $AGENITY_RUNNER && $CI_PIPELINE_SOURCE == "merge_request_event"
+              - if: $AGENITY_RUNNER && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+              - if: $AGENITY_RUNNER && $CI_COMMIT_BRANCH =~ /^agenity-land\//
+          round:
+            tags: [$AGENITY_RUNNER]
+            image: buildpack-deps:trixie-scm
+            interruptible: true
+            timeout: 15 minutes
+            variables: { GIT_DEPTH: '0', MISE_TRUSTED_CONFIG_PATHS: $CI_PROJECT_DIR }
+            before_script:
+              - |
+                {fetch_mise /tmp}
+                export PATH="/tmp/mise/bin:$PATH"
+            script:
+              - mise run setup
+              - mise run check
+              - mise run walk || test $? -eq {none} # that is: the project has no walk yet, and says so
+      sign_in: {consent: /oauth/authorize, token: /oauth/token, scopes: api write_repository}
 asks:
   - id: gitlab-pat
     name: A token of GitLab

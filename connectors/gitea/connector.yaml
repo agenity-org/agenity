@@ -6,7 +6,56 @@ about: Repositories, tickets and pull requests on a server of your own. Forgejo 
 page: https://about.gitea.com
 picture: sign.svg
 gives:
-  - {kind: code, form: gitea, address: "{address}"}
+  - kind: code
+    form: gitea
+    address: "{address}"
+    service:
+      tokens: [GITEA_TOKEN]
+      files: [.gitea, .forgejo, .github]
+      links: {change: "/pulls/{number}", commit: "/commit/{commit}", file: "/src/commit/{commit}/{path}", newest: "/src/{path}", lines: "L{from}-L{to}"}
+      hosts: [gitea.com, codeberg.org]
+      scheme: token
+      pair: true
+      rights: '“issue: read and write”'
+      new_token:
+        page: /user/settings/applications
+        help: 'Choose “Read and write” there for issue, repository and user, and “Read” for organization. New projects need the one for user.'
+      workflow:
+        at: .github/workflows/agenity.yml
+        reads: '^\.(gitea|forgejo|github)/(workflows/.+\.ya?ml$|actions/.+)'
+        text: |
+          # Written by Agenity, for GitHub, Gitea and Forgejo. The work itself stands in mise.toml.
+          name: agenity
+          on:
+            push: { branches: [main, 'agenity-land/**'] }
+            pull_request:
+            merge_group:
+          permissions: { contents: read }
+          concurrency: # a newer push ends the older round of the same pull request
+            group: agenity-${{ github.head_ref || github.ref }}
+            cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+          jobs:
+            round:
+              # Where it runs says the variable AGENITY_RUNNER of the repository, for example ubuntu-latest.
+              # Without it nothing runs here: Agenity runs the same commands by itself after each push.
+              if: vars.AGENITY_RUNNER != ''
+              runs-on: ${{ vars.AGENITY_RUNNER || 'agenity' }}
+              timeout-minutes: 15
+              steps:
+                - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, the only foreign action
+                  with: { fetch-depth: 0, persist-credentials: false }
+                - name: mise {mise}, by its checksum
+                  run: |
+                    {fetch_mise $RUNNER_TEMP}
+                    echo "$RUNNER_TEMP/mise/bin" >>"$GITHUB_PATH"
+                    echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE" >>"$GITHUB_ENV"
+                - run: mise run setup
+                - run: mise run check
+                - run: mise run walk || test $? -eq {none} # that is: the project has no walk yet, and says so
+      sign_in:
+        consent: /login/oauth/authorize
+        token: /login/oauth/access_token
+        scopes: read:organization write:issue write:repository write:user
 asks:
   - id: gitea
     name: A token of Gitea

@@ -124,7 +124,7 @@ func (s *Server) endGitSignIn(w http.ResponseWriter, r *http.Request) {
 
 	how := "failed"
 	switch {
-	case q.Get("state") == "" && q.Get("code") == "": // so an older Gitea says no
+	case q.Get("state") == "" && q.Get("code") == "": // so an older server says no
 		how = "refused"
 	case !its || time.Now().After(one.ends) || !s.theirs(r, one.person):
 		how = "again"

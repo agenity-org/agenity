@@ -210,7 +210,7 @@ func (r *Runtime) rolesOf(spec SpawnSpec) (have []roles.Role) {
 }
 
 // ownWork are the roles whose whole text a lead reads: it does their work itself as long as
-// nobody else does. Of the others it reads a line, and gives them away or does what they say.
+// nobody else does. Of the others it reads the names, and gives them away or does their work.
 var ownWork = []string{TechLead, "product-owner", "scrum-master", "finance-manager"}
 
 // rolesText is the part of a briefing about the roles, "" without any.
@@ -227,13 +227,13 @@ func rolesText(spec SpawnSpec) string {
 	var short []string
 	for _, one := range spec.roles {
 		if leads && !slices.Contains(ownWork, one.ID) {
-			short = append(short, fmt.Sprintf("- %s (`%s`): %s", one.Name, one.ID, one.Description))
+			short = append(short, fmt.Sprintf("%s (`%s`)", one.Name, one.ID))
 			continue
 		}
 		fmt.Fprintf(&b, "**%s** (`%s`). %s\n\n", one.Name, one.ID, strings.TrimSpace(one.PrimaryPrompt))
 	}
 	if len(short) > 0 {
-		b.WriteString(strings.Join(short, "\n") + "\n\n")
+		b.WriteString("Yours too, as long as nobody else has them, and `agenity.choices` says what each answers for: " + strings.Join(short, ", ") + ".\n\n")
 	}
 	b.WriteString(spec.does)
 	if len(spec.asks) > 0 {

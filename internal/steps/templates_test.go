@@ -7,7 +7,8 @@ import (
 
 func TestEachTemplateIsAStepOnceItIsFilledIn(t *testing.T) {
 	names := map[string]bool{}
-	for _, one := range Templates("https://github.example/Ada/Shop") {
+	all := Templates("https://github.example/Ada/Shop")
+	for _, one := range all {
 		step := one.Step
 		step.Repo = shop
 		for i := range step.Settings {
@@ -42,7 +43,7 @@ func TestEachTemplateIsAStepOnceItIsFilledIn(t *testing.T) {
 		}
 		names[is.Name] = true
 	}
-	if len(names) != 6 {
-		t.Errorf("%v", names)
+	if len(names) != len(all) || len(names) < 4 {
+		t.Errorf("%d templates with the names %v", len(all), names)
 	}
 }

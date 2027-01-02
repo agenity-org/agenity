@@ -119,10 +119,14 @@ func (f *source) way() (at webdav.Server, err error) {
 
 // trouble says in the words of the Library what came of a question about a path.
 func (f *source) trouble(ctx context.Context, at webdav.Server, p string, err error) error {
-	no, ours := webdav.Status{}, (*sources.Trouble)(nil)
+	no, ours, not := webdav.Status{}, (*sources.Trouble)(nil), (*connectors.NotIn)(nil)
 	switch {
 	case err == nil || ctx.Err() != nil || errors.As(err, &ours):
 		return err
+	case errors.Is(err, connectors.ErrNotOn): // since this question began
+		return &sources.Trouble{State: sources.Off}
+	case errors.As(err, &not) && not.Again:
+		return &sources.Trouble{State: sources.NoAccount, Says: not.Says}
 	case errors.Is(err, webdav.ErrLarge):
 		return sources.ErrLarge
 	case errors.Is(err, webdav.ErrFile), errors.Is(err, webdav.ErrPath):
@@ -161,8 +165,7 @@ func (f *source) Changes(ctx context.Context, drive string, folders []string, ma
 	if drive != f.drive {
 		return nil, &sources.Trouble{State: sources.Vanished}
 	}
-	at, err := f.way()
-	if err != nil {
+	if _, err := f.way(); err != nil {
 		return nil, err
 	}
 	began := f.s.now()
@@ -180,7 +183,7 @@ func (f *source) Changes(ctx context.Context, drive string, folders []string, ma
 	case mark != "":
 		return &sources.Changes{Again: true}, nil
 	}
-	items, err := f.walk(ctx, at, folders)
+	items, err := f.walk(ctx, folders)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -192,8 +195,8 @@ func (f *source) Changes(ctx context.Context, drive string, folders []string, ma
 	case err == nil:
 		f.next = f.s.now().Add(max(rests, soonest))
 		return &sources.Changes{Items: items, Mark: walked}, nil
-	case sources.StateOf(err) == sources.NoAccount: // another one can come at any time, and this one is not shown again
-		rests = 0
+	case slices.Contains([]string{sources.NoAccount, sources.Off, sources.Resting}, sources.StateOf(err)):
+		rests = 0 // that can be over at any time. Until then way says so, and nobody asks there
 	}
 	f.next = f.s.now().Add(rests)
 	return nil, err
@@ -228,7 +231,7 @@ func (r *room) takes(e webdav.Entry) error {
 }
 
 // walk is all that lies in the folders, and each of them that is there itself.
-func (f *source) walk(ctx context.Context, at webdav.Server, folders []string) (items []sources.Item, err error) {
+func (f *source) walk(ctx context.Context, folders []string) (items []sources.Item, err error) {
 	all := &room{}
 	var level []string
 	for _, p := range folders { // one that lies in another one comes with it
@@ -240,7 +243,7 @@ func (f *source) walk(ctx context.Context, at webdav.Server, folders []string) (
 		}
 	}
 	for len(level) > 0 {
-		in, err := f.lists(ctx, at, level, all)
+		in, err := f.lists(ctx, level, all)
 		if err != nil {
 			return nil, err
 		}
@@ -263,12 +266,17 @@ type listed struct {
 	folders []string
 }
 
-// lists asks for what lies in each of these folders. As soon as all together is too much, nobody asks for more.
-func (f *source) lists(ctx context.Context, at webdav.Server, folders []string, all *room) ([]listed, error) {
+// lists asks for what lies in each of these folders. As soon as all together is too much, nobody asks for more. Going through them can take
+// hours, so each one asks for the way again: when the service is off or the account is gone, the walk ends.
+func (f *source) lists(ctx context.Context, folders []string, all *room) ([]listed, error) {
 	in := make([]listed, len(folders))
 	return in, each(ctx, len(folders), func(ctx context.Context, i int) error {
+		at, err := f.way()
+		if err != nil {
+			return err
+		}
 		is := listed{there: true}
-		err := at.Each(ctx, folders[i], func(e webdav.Entry) error {
+		err = at.Each(ctx, folders[i], func(e webdav.Entry) error {
 			if hidden(e) {
 				return nil
 			}
@@ -356,16 +364,16 @@ func (f *source) Open(ctx context.Context, r sources.Ref, most int64) ([]byte, e
 
 // MayRead implements sources.Source. The service itself is asked, with the account of the person, and nothing is taken for known.
 func (f *source) MayRead(ctx context.Context, items []sources.Ref) ([]bool, error) {
-	at, err := f.way()
-	if err != nil {
-		return nil, err
-	}
 	may := make([]bool, len(items))
-	err = each(ctx, len(items), func(ctx context.Context, i int) error {
+	err := each(ctx, len(items), func(ctx context.Context, i int) error {
 		if items[i].Drive != f.drive {
 			return nil
 		}
-		err := f.trouble(ctx, at, pathOf(items[i]), at.Opens(ctx, pathOf(items[i])))
+		at, err := f.way()
+		if err != nil {
+			return err
+		}
+		err = f.trouble(ctx, at, pathOf(items[i]), at.Opens(ctx, pathOf(items[i])))
 		if may[i] = err == nil; sources.StateOf(err) == sources.Vanished {
 			return nil
 		}

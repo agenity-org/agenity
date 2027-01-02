@@ -26,6 +26,11 @@ cmd/runner	relayTunnelDialTimeout	10 s	relay tunnel dial timeout
 cmd/runner	relayTunnelStateClosed	0	relay tunnel state closed
 cmd/runner	relayTunnelStateOpen	1	relay tunnel state open
 cmd/runner	runHubRelayTunnel.maxBackoff	30 s	max backoff
+connectors/gitea	sideBySide	4	side by side
+connectors/github	listBehind	30 s	list behind
+connectors/github	mostWritten	20	the newest that are read one by one
+connectors/github/app	aPage	100	entries at once
+connectors/iogrid/adapter	client	&http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLa… 25b9b8d0	follows nobody to another address
 internal/a2a	ErrCodeAuthRequired	-32011	chepherd transport
 internal/a2a	ErrCodeContentTypeNotSupported	-32005	§5.4 ContentTypeNotSupportedError
 internal/a2a	ErrCodeExtendedCardNotConfigured	-32007	§5.4 ExtendedAgentCardNotConfiguredError
@@ -44,6 +49,9 @@ internal/a2a	ErrCodeVersionNotSupported	-32009	§5.4 VersionNotSupportedError
 internal/a2a	webhookHTTPTimeout	5 s	webhook h t t p timeout
 internal/a2a	webhookInitialBackoff	250 ms	webhook initial backoff
 internal/a2a	webhookMaxAttempts	3	webhook max attempts
+internal/apart	Holds	3	the step of record 0094 that this build keeps
+internal/apart	mostGitSettings	4 MiB	most git settings
+internal/apart	movesAside.n	2	n
 internal/arrive	MostBytes	24 MiB	of all that is given at once, unpacked
 internal/arrive	MostFiles	400	most files
 internal/arrive	TakeIn.n	2	n
@@ -127,35 +135,28 @@ internal/board	eachSprint	20 s	the clock is looked at
 internal/board	eachTime	5 min	the servers are asked again
 internal/board	fresh	20 s	so long what was read counts as now
 internal/board	isNews	24 h	so long after its last ticket was proven it is still worth a word that an epic is done
-internal/board	listBehind	30 s	list behind
 internal/board	longRest	6 h	after hands that came to nothing
 internal/board	longest	3 min	for one repository
 internal/board	lookAgain	20 s	look again
-internal/board	mostComments	200	most comments
 internal/board	mostEpicText	10000	most epic text
 internal/board	mostFiles	4	that are named for a ticket
 internal/board	mostGone	20	tickets that are looked for one by one
-internal/board	mostIssues	500	of a list
+internal/board	mostLeft	6	tickets that one sentence names
 internal/board	mostName	120	characters
 internal/board	mostNamed	20	tickets of a review that the server is asked for
-internal/board	mostPages	12	of a list
 internal/board	mostProven	600	characters of that line
 internal/board	mostPulls	5	that the server is asked for
-internal/board	mostRead	100	pages of one list
 internal/board	mostRemark	100	most remark
 internal/board	mostShown	4000	characters of what a program printed
 internal/board	mostSizes	8	proven tickets as the measure
 internal/board	mostTalks	100	whose comments are asked for before another project has its turn
 internal/board	mostTrees	100	pages of files
-internal/board	mostWords	140	what a Git server takes for the sentence of a status, in characters
-internal/board	mostWritten	20	the newest that are read one by one
 internal/board	mostZones	8	from which people look at one project
 internal/board	opened	24 h	how long Opened knows a pull request
 internal/board	patience	5 s	a page waits so long for a project of which nothing is known yet
 internal/board	sameSecond	5 s	a Git server counts whole ones, so what was changed just now can change once more
 internal/board	sameTime	2 min	what was done here and what the server tells are one thing
 internal/board	settles	2 min	until then the history of a server can miss what its list shows
-internal/board	sideBySide	4	histories of tickets that are asked for
 internal/board	thriftFrom	1000000	tokens of poker in a week
 internal/board	usualTimes	dealTimes{quiet: time.Minute, first: 4 * time.Minute, talk: 2 * time.Minute, again: 10 * time.Minute}	usual times
 internal/board	week	7 d	week
@@ -171,6 +172,15 @@ internal/browsers	unused	30 d	after which one that no round has wanted goes
 internal/buildings	looks	30 s	The times of Watch
 internal/buildings	most	1024	how many lines of Pods one of them may pass on at once
 internal/buildings	writes	10 min	The times of Watch
+internal/builtin	Run.group	1	PRIO_PGRP
+internal/codemap	headOfAFile	8000	in which git looks for a zero too
+internal/codemap	mostFiles	20000	most files
+internal/codemap	mostOfAFile	2 MiB	a larger one is made by a program
+internal/codemap	mostOfAll	512 MiB	of the copy
+internal/codemap	restAfterUpdate	5	times as long as it took, before the next one
+internal/codemap	restOfComplete	20	times as long as it took, before the next one that is owed
+internal/codemap	restWhenMuch	5	the same, when more than a tenth of the files changed
+internal/codemap	waits	[]time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}	how long after the first failure, the second and all further ones the next try comes
 internal/colleague	mostAnswer	4 MiB	most answer
 internal/colleague	mostWait	10 s	between two looks at a task
 internal/colleague	oneCall	30 s	one call
@@ -180,13 +190,23 @@ internal/connectors	goodbye	5 s	how long a tool server has to hear that a conver
 internal/connectors	hearTime	15 s	what a service has to take one event
 internal/connectors	mostAnswer	32 MiB	how much a connector may answer, some minutes of sound
 internal/connectors	mostBytes	50 MiB	how big all files of a connector may be together
+internal/connectors	mostCode	20 MiB	that goes to it in one call
 internal/connectors	mostFaults	50	how many sentences of its own a connector can have for what goes wrong
 internal/connectors	mostFile	256 KiB	how long the file of a connector can be
 internal/connectors	mostFiles	300	how many files a connector may have
+internal/connectors	mostHosts	12	how many hosts the program of a maker can talk with
+internal/connectors	mostMap	20 MiB	that comes back
 internal/connectors	mostName	128	signs of the name of a tool
 internal/connectors	mostPages	20	of the list of tools of one server
+internal/connectors	mostRefusal	4 KiB	of an answer that is no good one
+internal/connectors	mostSides	100	the pages of a list of which all is needed
 internal/connectors	mostText	1 MiB	of one answer of a tool, before it is cut to what an agent reads
 internal/connectors	tryTime	90 s	how long the try of one service may take, with the start of a container
+internal/connectors/there	most	256 KiB	of an answer
+internal/connectors/there	mostAsks	60	things that a service wants to be allowed
+internal/connectors/there	mostKey	16 KiB	most key
+internal/connectors/there	mostWord	200	signs of a name, of one thing that is allowed
+internal/connectors/there	patience	10 s	patience
 internal/credential	inOneWord.i	2	i
 internal/credential	longestLine	32 KiB	how long a line can be that somebody reads
 internal/credential	mostNames	50	how many a sentence of a person can have
@@ -295,8 +315,8 @@ internal/delivery	waitsHere	30 min	on this computer it takes room on the disk an
 internal/delivery	wantedIn.most	50	of a repository with many parts
 internal/delivery	watchAgain	15 min	how soon somebody looks at a main branch again when it did not work
 internal/delivery	watchDisk.pause	200 ms	pause
-internal/deviceflow	client	&http.Client{ Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseL… ead91a0d	how long a sign-in at another service waits for an answer
 internal/deviceflow	longest	1800	longest
+internal/deviceflow	patience	10 s	how long a sign-in at another service waits for an answer
 internal/deviceflow	usualPause	5	usual pause
 internal/discovery	mostSeen	32 MiB	bytes of answers
 internal/discovery	ownAnswers	10 s	how long the server may take for its answer
@@ -341,6 +361,11 @@ internal/federation	FederationCertValidity	365 d	how long a freshly-issued cert 
 internal/federation	crossOrgJWTTTL	1 min	the issued JWT's lifetime
 internal/federation	jwtSafetyMargin	30 s	subtracted from jwt.exp when computing the client-side cache expiry, so cached entries are dropped before the JWT actually expires (avoids racing the validator on the receiving end)
 internal/fit	Usual	Numbers{More: 5, Days: 90, Cents: 10}	those that Agenity brings
+internal/forge	MostComments	200	most comments
+internal/forge	MostIssues	500	of a list
+internal/forge	MostPages	12	of a list
+internal/forge	mostRead	100	pages of a list of which all is needed
+internal/forge/gitapp	level	map[string]int{"read": 1, "write": 2, "admin": 3}	level
 internal/foryou	Names.n	2	n
 internal/foryou	aVisit	30 min	how long somebody is away before their next look is another visit
 internal/foryou	most	2000	most
@@ -348,17 +373,6 @@ internal/foryou	mostLines	100	under one item
 internal/foryou	mostLinks	4000	most links
 internal/foryou	mostTitle	140	letters
 internal/foryou	writes	20 s	how long the database has for a change
-internal/githubapp	aPage	100	entries at once
-internal/githubapp	level	map[string]int{"read": 1, "write": 2, "admin": 3}	level
-internal/graphify	headOfAFile	8000	in which git looks for a zero too
-internal/graphify	mostFiles	20000	most files
-internal/graphify	mostOfAFile	2 MiB	a larger one is made by a program
-internal/graphify	mostOfAll	512 MiB	of the copy
-internal/graphify	restAfterUpdate	5	times as long as it took, before the next one
-internal/graphify	restOfComplete	20	times as long as it took, before the next one that is owed
-internal/graphify	restWhenMuch	5	the same, when more than a tenth of the files changed
-internal/graphify	run.group	1	PRIO_PGRP
-internal/graphify	waits	[]time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}	how long after the first failure, the second and all further ones the next try comes
 internal/history	goAtOnce	200	so many are left out together
 internal/history	inMore	240	in more
 internal/history	inTitle	200	letters
@@ -446,6 +460,7 @@ internal/mcpserver	mostInsteadSteps	8	calls for one answer
 internal/mcpserver	mostInsteadWords	4000	tokens of one of them
 internal/mcpserver	mostModelCalls	32	how many calls an agent can have under way at the same time
 internal/mcpserver	mostNeeds	8	most needs
+internal/mcpserver	mostOfAnEnd	600	the letters of the output of an agent that stand in the answer to who asks what it does
 internal/mcpserver	mostOpened	20000	characters of one source
 internal/mcpserver	mostTalk	72 MiB	of a conversation that is packed
 internal/mcpserver	mostText	20000	characters of the ticket
@@ -681,7 +696,7 @@ internal/quality	Limit	15	from how many ways through a function on it counts as 
 internal/quality	alike	10	how many lines in a row have to stand somewhere else too, so that they count as doubled
 internal/quality	mostAll	256 MiB	and of all together
 internal/quality	mostText	1 MiB	bytes of a file
-internal/quota	client	&http.Client{ Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseL… 98f01644	how long the question for what is left of a subscription waits for an answer
+internal/quota	patience	15 s	how long the question for what is left of a subscription waits for an answer
 internal/register	mostOfFile	256 MiB	how big a file of a model for the page may be
 internal/register	mostRead	64 KiB	how much of an answer is searched for the words in which a maker says that a limit is reached
 internal/register	writtenMore	0.25	how much more than for other input is taken for what goes into the cache of a model for five minutes
@@ -854,6 +869,7 @@ internal/runtime	netLate	5 s	the note that a turn has begun can come a moment af
 internal/runtime	netTime	2 min	net time
 internal/runtime	opencodeContextWindow	131072	a generous context limit
 internal/runtime	opencodeMaxOutputTokens	1024	caps each opencode request's reserved completion budget
+internal/runtime	outAgain	5 min	its agent does not work meanwhile, so sooner than triedAgain
 internal/runtime	partOfOne	12	from how many bytes on a part of a sentence stands for the whole of it
 internal/runtime	partsWithin	10 min	so long a record that cannot be read now is waited for
 internal/runtime	personPause	3 s	how long a person has not typed before their text is put away
@@ -872,6 +888,7 @@ internal/runtime	saveTime	3 min	save time
 internal/runtime	saveWorth	0.25	how much has to come together before it is stored at once
 internal/runtime	saysItRuns	30 s	says it runs
 internal/runtime	serverWaits	[]time.Duration{5 * time.Second, 20 * time.Second, time.Minute}	how long a server that nobody reaches has until it is asked again
+internal/runtime	setAside.n	2	n
 internal/runtime	shortCalls	12	calls of its model
 internal/runtime	shortTalk	2	turns without a ticket, and
 internal/runtime	soonFrom	75	per cent
@@ -923,6 +940,7 @@ internal/runtimehttp	asksForTickets	8	asks for tickets
 internal/runtimehttp	asksSettle	3 s	how long after the end of a turn somebody looks
 internal/runtimehttp	asksStay	15 min	how long an ask outlives the last agent of a project
 internal/runtimehttp	callAge	5 min	how old a signed call can be
+internal/runtimehttp	fetchTime	25 s	for a repository: shorter than what stands in front of Agenity waits for the head of an answer
 internal/runtimehttp	filesIn.mostParts	5000	most parts
 internal/runtimehttp	firstWithin	10 s	how long Agenity itself has for it
 internal/runtimehttp	gitSignInLasts	10 min	how long a person can take for it
@@ -948,6 +966,7 @@ internal/runtimehttp	mostFinished	300	most finished
 internal/runtimehttp	mostGiven	45 MiB	bytes of an answer with files, as it comes
 internal/runtimehttp	mostListed	200	most listed
 internal/runtimehttp	mostLog	512 KiB	how much of a log a page gets
+internal/runtimehttp	mostLook	2	so many agents are asked about a ticket where the person is not
 internal/runtimehttp	mostLooked	64 KiB	how much of a body is looked at for the name of something
 internal/runtimehttp	mostModels	20	how many models of an address of one's own a lead can choose from
 internal/runtimehttp	mostNames	400	letters
@@ -974,6 +993,7 @@ internal/runtimehttp	shortestOne	6	letters
 internal/runtimehttp	slowVoice	3 s	slow voice
 internal/runtimehttp	smallLine	40	how often a project is looked at for its line on the page of all of them
 internal/runtimehttp	sortTime	5 min	for one answer
+internal/runtimehttp	stillComes	10 s	how often writesWhenThere says that the answer still comes
 internal/runtimehttp	waitedDays	7	waited days
 internal/safety	Job.readLocks.mostLock	32 MiB	most lock
 internal/safety	eachDay	20 h	after that somebody looks for a newer copy
@@ -999,18 +1019,18 @@ internal/scrummaster	MinInjectInterval	10 min	the hard minimum between coach inj
 internal/scrummaster	TypingDetectLines	4	how many lines from the bottom of the pane we compare
 internal/scrummaster	TypingDetectWindow	800 ms	how long we wait between the two capture-pane snapshots used to detect active keystrokes
 internal/scrummaster	readRecentEvents.chunk	65536	Backward-chunked seek so this works on multi-hundred-megabyte JSONLs
+internal/signedin	BeginLasts	10 min	how long a person can take for a sign-in
+internal/signedin	mostBegun	200	most begun
 internal/signin	BeginLasts	10 min	how long somebody can take at the service
 internal/signin	away	30 s	after a service has not answered
 internal/signin	mostWaits	1000	sign-ins whose page has not taken its session yet
 internal/signin	trialLasts	30 min	from the sign-in to the yes
-internal/sources	AtOnce	20	how many items MayRead takes
 internal/sources	SignInLasts	10 min	how long a person can take for it in their browser
-internal/sources	Unknown	-1	what a folder holds when its source does not say
 internal/sources	compares.broken	3	a folder above it is not known
 internal/sources	compares.in	1	in
 internal/sources	compares.out	2	out
 internal/sources	complete	24 h	"no more than once per day"
-internal/sources	every	5 min	Microsoft names no pace for a small number of libraries
+internal/sources	every	5 min	a service names no pace for a small number of libraries
 internal/sources	fewGo	5	A folder can lose so many documents in one round, or this part of them, before the person is asked
 internal/sources	inARow	5	so many files that do not open, and none between them that does, are the trouble of the source
 internal/sources	mostItems	500000	of one library
@@ -1027,6 +1047,8 @@ internal/sources/folders	share	20	one part of so many of the time is spent with 
 internal/sources/folders	soonest	4 min	so that the next round does it, and not the one after it
 internal/sources/folders	together	5	questions to one service at once
 internal/sources/folders	waits	5 min	when a service asks to wait and does not say how long
+internal/sources/port	AtOnce	20	how many items MayRead takes
+internal/sources/port	Unknown	-1	what a folder holds when its source does not say
 internal/speech	piece	1024	as the page makes it
 internal/speech	rate	16000	as the page makes it
 internal/speech	wavHeader	44	as the page makes it
@@ -1037,6 +1059,7 @@ internal/steps	behind	8	how many bytes that are written already stay in sight, f
 internal/steps	cover.keeps.bracket	2	bracket
 internal/steps	cover.keeps.escape	1	escape
 internal/steps	cover.where.address	6	digits, of the first byte in the line of a dump
+internal/steps	mostInVain	3	so often the very same step can end badly within a day, and then something has to change first
 internal/steps	mostMinutes	120	most minutes
 internal/steps	mostOf	40	values, settings, keys, hosts, and what a list has
 internal/steps	mostPrinted	2 MiB	most printed
@@ -1055,7 +1078,7 @@ internal/style	Title	65535	aqua
 internal/style	TitleRule	8900346	lightskyblue
 internal/telling	firstWait	30 s	after the first time that a service does not take one, twice as long after each other one
 internal/telling	keepsOff	30 d	so long one that did not arrive can be sent again
-internal/texts	Register	[]Text{ {ID: Everybody, Name: "For everybody", Who: "Every agent, first of all", Most: usually, Marks: []Mark{ {Name: "m… 3481c80c	all of them, in the order of the page
+internal/texts	Register	[]Text{ {ID: Everybody, Name: "For everybody", Who: "Every agent, first of all", Most: usually, Marks: []Mark{ {Name: "m… 30f2e24a	all of them, in the order of the page
 internal/texts	ofATicket	3000	what somebody reads on top of a ticket
 internal/texts	usually	8000	letters that a text has room for, where nothing smaller is said
 internal/toolcalls	mostAbout	300	letters of what its server says of a tool
@@ -1069,6 +1092,13 @@ internal/trouble	sqliteIOErr	10	sqlite i o err
 internal/trouble	sqliteIOErrFsync	sqliteIOErr | 4<<8	sqlite i o err fsync
 internal/trouble	sqliteIOErrWrite	sqliteIOErr | 3<<8	sqlite i o err write
 internal/vault	keySize	32	the length of the AES-256 key in vault.key (#141)
+internal/wayout	Patience	10 s	how long a host may say nothing before there is a connection
+internal/wayout	greets	10 s	how long a program may take for the first message of TLS
+internal/wayout	makerAgain	5 s	how often an open connection is asked whether it still may be
+internal/wayout	makerStill	10 min	how long a connection may be without a byte, as at the way out itself
+internal/wayout	mostOpen	32	how many connections one agent can have at once
+internal/wayout	reachTime	8 s	for the name and the connection together, shorter than Patience
+internal/wayout	secretName	65037	the extension of TLS with which a program hides the name that it wants behind another one (RFC 9849)
 internal/webdav	mostAnswer	64 MiB	bytes of one listing
 internal/webdav	mostDepth	32	elements in elements: a listing has six
 internal/webdav	mostEntries	100000	in one folder

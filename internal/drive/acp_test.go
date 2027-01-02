@@ -117,6 +117,7 @@ func (t *terminal) cut() {
 
 func (t *terminal) end() {
 	_ = t.cmd.Process.Kill()
+	t.cut() // whoever sits here may have stopped to read, and the last piece would wait for that for ever
 	<-t.done
 	_ = t.f.Close()
 }

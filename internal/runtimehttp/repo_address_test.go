@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtime/giteatest"
 )
@@ -342,8 +343,8 @@ func noPassword(t *testing.T, s *Server, h *gitHost, state string, mayHoldIt ...
 		}
 	}
 	for _, info := range s.rt.List() {
-		if strings.Contains(s.teamGitHubURL(info.Team), "leakme") {
-			t.Errorf("in the transcript of team %s: %s", info.Team, s.teamGitHubURL(info.Team))
+		if strings.Contains(s.teamRepoURL(info.Team), "leakme") {
+			t.Errorf("in the transcript of team %s: %s", info.Team, s.teamRepoURL(info.Team))
 		}
 	}
 	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "chepherd-askpass-*")); len(left) != 0 {
@@ -693,7 +694,9 @@ func TestOurFilesStayOutOfTheCommits(t *testing.T) {
 	s, home, _ := bareServer(t)
 	sandbox := startAgent(t, s, map[string]any{"name": "worker", "agent": "sovereign-shell", "cwd": wizardCwd + "demo", "provider_id": "embedded",
 		"agent_args": []string{"-c", "sleep 30"}})
-	writeFile(t, filepath.Join(sandbox, "graphify-out", "graph.json"), "{}")
+	for _, left := range connectors.Here.Leaves() {
+		writeFile(t, filepath.Join(sandbox, left, "graph.json"), "{}")
+	}
 	if _, err := os.Lstat(filepath.Join(sandbox, ".mcp.json")); err != nil {
 		t.Fatal(err)
 	}
@@ -750,7 +753,7 @@ func TestStoredTokenStaysWithItsServer(t *testing.T) {
 		{other.URL, true},
 	} {
 		if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{
-			{ID: "one", Kind: runtime.GitProviderGitea, RepoURL: c.account, Token: leak},
+			{ID: "one", Kind: "gitea", RepoURL: c.account, Token: leak},
 		}); err != nil {
 			t.Fatal(err)
 		}

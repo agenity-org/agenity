@@ -70,7 +70,7 @@ export function inboxSays(s: any, { method, path, query, body }: Call): Says {
   if (!does) return [whole()];
   if (does === 'read') {
     it.unread = false;
-    if (['answer', 'news'].includes(it.kind) && !it.state && !it.ended) Object.assign(it, { ended: new Date().toISOString(), how: 'read' });
+    if (['answer', 'news'].includes(it.kind) && !it.state && !it.ended && !it.choices) Object.assign(it, { ended: new Date().toISOString(), how: 'read' });
     if (it.answer) it.answer.unread = false;
     s.news();
     return [{ ok: true }];

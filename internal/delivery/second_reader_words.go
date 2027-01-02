@@ -127,11 +127,15 @@ func (r *Rounds) HowToRead(repo string, ticket int) string {
 }
 
 // toStart is for the lead, when nobody is there.
-func (is reading) toStart(branch, takes string) string {
+func (is reading) toStart(branch, takes string, asks bool) string {
+	then := "Agenity starts one"
+	if asks {
+		then = "the person is asked"
+	}
 	return fmt.Sprintf("Nobody is there who can read %s a second time. That is needed because %s, and it is not merged before. Whoever does that by the rules has worked at it, or does not run.\n"+
 		"Start an agent for it with agenity.spawn, with the role that “Read it a second time” has in .agenity/rules/who-does-what.md, and give it this as its task: Call agenity.read_change%s, and do what it says. It ends by itself with its answer. "+
-		"If this is your own work by the rules, and you have not worked at it, you can do it yourself. When nobody has come after %s the person is asked. You hear this once.\n%s",
-		is.called(branch), is.Why, is.with(branch), takes, message{Event: "review.nobody", Ticket: is.ticket(), Commit: short(is.Commit), Branch: branch})
+		"If this is your own work by the rules, and you have not worked at it, you can do it yourself. When nobody has come after %s, %s. You hear this once.\n%s",
+		is.called(branch), is.Why, is.with(branch), takes, then, message{Event: "review.nobody", Ticket: is.ticket(), Commit: short(is.Commit), Branch: branch})
 }
 
 // again is for the one who reads, when something has come since.
@@ -181,6 +185,8 @@ func (is reading) whoSays(lead string) string {
 		return is.By + " reads it."
 	case is.Person:
 		return "It lies before the person, who reads it at the ticket."
+	case !is.Vain.IsZero():
+		return "Nobody reads it yet: no agent is there for it, and none could be started. Agenity tries that again."
 	case !is.Started.IsZero():
 		return fmt.Sprintf("Nobody reads it yet: %s, the lead, was asked to start somebody for it.", cmp.Or(lead, "nobody"))
 	}

@@ -31,7 +31,7 @@ var connectorNewCmd = &cobra.Command{
 		if there, err := os.ReadDir(args[0]); err == nil && len(there) > 0 {
 			return fmt.Errorf("%s is there already, and it is not empty", args[0])
 		}
-		files, err := connectors.Template()
+		files, err := connectors.Template(exampleOf)
 		if err != nil {
 			return err
 		}
@@ -61,7 +61,11 @@ written yourself. It ends with an error when something does not work.`,
 	},
 }
 
+// exampleOf is the kind of service that the example is for.
+var exampleOf string
+
 func init() {
+	connectorNewCmd.Flags().StringVar(&exampleOf, "kind", connectors.Voice, "what the example is for: "+strings.Join(connectors.Templates, ", "))
 	connectorCmd.AddCommand(connectorNewCmd, connectorTryCmd)
 	rootCmd.AddCommand(connectorCmd)
 }
@@ -112,7 +116,7 @@ func tryConnector(ctx context.Context, out io.Writer, folder string, variable fu
 	fmt.Fprintln(out)
 	table, bad := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0), false
 	for _, f := range shelf.Try(ctx, it, nil) {
-		came := map[string]string{connectors.Works: "works", connectors.Fails: "DOES NOT WORK", connectors.Untried: "not tried"}[f.Came]
+		came := map[string]string{connectors.Works: "works", connectors.Fails: "DOES NOT WORK", connectors.Untried: "not tried", connectors.WantsSignIn: "works after a sign-in"}[f.Came]
 		bad = bad || f.Came == connectors.Fails
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", f.Kind, f.Name, came, strings.TrimSpace(f.Says+" "+f.Link))
 	}

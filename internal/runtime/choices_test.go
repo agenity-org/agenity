@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // The tests of the page answer /api/v1/register with a file. It is what the daemon says for
@@ -18,6 +20,7 @@ import (
 //
 //	go test ./internal/runtime -run TestThePagesRegister -update
 func TestThePagesRegister(t *testing.T) {
+	forgetest.Needs(t, "github") // it gives models too
 	r, _ := sharedHomeRuntime(t)
 	r.containerRuntime = &PodmanRuntime{} // whose image has every program
 	b, err := json.MarshalIndent(r.Choices(Order{}), "", " ")

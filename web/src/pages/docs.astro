@@ -17,8 +17,7 @@ make agent-image`],
 ];
 const CLUSTER = [
   [w.chart, `${CLONE}
-helm install agenity deploy/chart --namespace agenity --create-namespace \\
-  --set elsewhere.kubernetes.enabled=true`],
+helm install agenity deploy/chart --namespace agenity --create-namespace`],
   [w.forward, 'kubectl --namespace agenity port-forward svc/agenity-chepherd 8080:80'],
   [w.token, `kubectl --namespace agenity exec agenity-chepherd-0 -c chepherd -- \\
   cat /home/chepherd/.local/state/chepherd-v05/auth.printed`],

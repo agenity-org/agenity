@@ -11,6 +11,7 @@ import (
 // one that stands in its settings. An account is for the address that the person typed,
 // so its repositories have that one here.
 func TestRepositoriesAtTheAddressOfTheAccount(t *testing.T) {
+	needs(t, KindGitLab)
 	const named = "https://git.example.com"
 	at := "" // where the server says that its repositories are
 	answers := map[string]string{
@@ -79,6 +80,7 @@ func TestRepositoriesAtTheAddressOfTheAccount(t *testing.T) {
 // A token goes to the API of its own server: github.com, one that a company runs itself, or
 // one that GitHub runs for a company.
 func TestWhereAGitHubAnswers(t *testing.T) {
+	needs(t, KindGitHub)
 	for address, api := range map[string]string{
 		"https://github.com":             "https://api.github.com",
 		"https://www.github.com/ada/":    "https://api.github.com",

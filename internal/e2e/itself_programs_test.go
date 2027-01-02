@@ -2,19 +2,12 @@ package e2e
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"maps"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +21,8 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/agenity-org/agenity/internal/tlstest"
 )
 
 // maker stands in for the makers of the models. It is also the only way out that the programs have: a proxy
@@ -442,18 +437,8 @@ func heldPrograms(t *testing.T) (h *house, m *maker, door *httptest.Server) {
 	m = &maker{t: t, offered: map[string]bool{}, refused: map[string]string{}}
 	door = httptest.NewServer(m)
 	t.Cleanup(door.Close)
-	m.site = httptest.NewUnstartedServer(m)
-	authority := filepath.Join(h.home, "ca.pem")
-	m.site.TLS = &tls.Config{Certificates: []tls.Certificate{certificateFor(t, "chatgpt.com", authority)}}
-	m.site.StartTLS()
-	t.Cleanup(m.site.Close)
-
+	authority := m.isChatGPT(h)
 	secret := filepath.Join(h.home, "secret.txt")
-	claims := func(o output) string { b, _ := json.Marshal(o); return base64.RawURLEncoding.EncodeToString(b) }
-	token := claims(output{"alg": "none", "typ": "JWT"}) + "." + claims(output{"email": "bob@example.org", "exp": time.Now().Add(240 * time.Hour).Unix(),
-		"https://api.openai.com/auth": output{"chatgpt_plan_type": "plus", "chatgpt_user_id": "user-1", "chatgpt_account_id": "acc-1"}}) + ".made-up"
-	signIn, _ := json.Marshal(output{"auth_mode": "chatgpt", "tokens": output{"id_token": token, "access_token": token, "refresh_token": "made-up", "account_id": "acc-1"}, "last_refresh": time.Now().UTC().Format(time.RFC3339)})
-	account := filepath.Join(h.state, "claude-accounts/chatgpt-0a1b2c3d")
 	const mayAll = `{"permission": "allow", "default_agent": "build", "agent": {"itself": {"permission": {"*": "allow"}}, "build": {"disable": false}}}`
 	for path, body := range map[string]string{
 		secret:                       "kept-42",
@@ -463,8 +448,6 @@ func heldPrograms(t *testing.T) (h *house, m *maker, door *httptest.Server) {
 		filepath.Join(h.home, ".opencode/opencode.json"):        mayAll,
 		filepath.Join(h.home, "more/opencode.json"):             mayAll,
 		filepath.Join(h.home, ".agents/skills/reads/SKILL.md"):  "---\nname: reads\ndescription: reads files\n---\nRead files.\n",
-		filepath.Join(account, "account.json"):                  `{"id":"chatgpt-0a1b2c3d","email":"bob@example.org","added":"2026-12-30T10:00:00Z"}`,
-		filepath.Join(account, ".codex/auth.json"):              string(signIn),
 		filepath.Join(h.home, "register/glm.yaml"): "version: agenity.org/v1\nkind: provider\nid: glm-plan\nname: GLM Coding Plan\naccount: glm-plan\noffers: {openai-chat: \"" + door.URL + "/glm\"}\nenv: ZAI_API_KEY\n" +
 			"key_file: " + filepath.Join(h.home, "key") + "\nplan: {ask: \"" + door.URL + "/none\", form: glm}\nmodels: [{id: glm-5.4, name: GLM-5.4}]\n",
 	} {
@@ -486,27 +469,38 @@ func heldPrograms(t *testing.T) (h *house, m *maker, door *httptest.Server) {
 	return h, m, door
 }
 
+// isChatGPT lets m stand in for chatgpt.com, and signs bob in there. authority is the file with who has signed its certificate.
+func (m *maker) isChatGPT(h *house) (authority string) {
+	m.t.Helper()
+	m.site = httptest.NewUnstartedServer(m)
+	authority = filepath.Join(h.home, "ca.pem")
+	m.site.TLS = &tls.Config{Certificates: []tls.Certificate{tlstest.Certificate(m.t, authority, "chatgpt.com")}}
+	m.site.StartTLS()
+	m.t.Cleanup(m.site.Close)
+
+	claims := func(o output) string { b, _ := json.Marshal(o); return base64.RawURLEncoding.EncodeToString(b) }
+	token := claims(output{"alg": "none", "typ": "JWT"}) + "." + claims(output{"email": "bob@example.org", "exp": time.Now().Add(240 * time.Hour).Unix(),
+		"https://api.openai.com/auth": output{"chatgpt_plan_type": "plus", "chatgpt_user_id": "user-1", "chatgpt_account_id": "acc-1"}}) + ".made-up"
+	signIn, _ := json.Marshal(output{"auth_mode": "chatgpt", "tokens": output{"id_token": token, "access_token": token, "refresh_token": "made-up", "account_id": "acc-1"}, "last_refresh": time.Now().UTC().Format(time.RFC3339)})
+	account := filepath.Join(h.state, "claude-accounts/chatgpt-0a1b2c3d")
+	for name, body := range map[string]string{
+		"account.json":     `{"id":"chatgpt-0a1b2c3d","email":"bob@example.org","added":"2026-12-30T10:00:00Z"}`,
+		".codex/auth.json": string(signIn),
+	} {
+		path := filepath.Join(account, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			m.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			m.t.Fatal(err)
+		}
+	}
+	return authority
+}
+
 func must[T any](is T, err error) T {
 	if err != nil {
 		panic(err)
 	}
 	return is
-}
-
-// certificateFor makes one for this name, and writes the authority that has signed it to a file.
-func certificateFor(t *testing.T, name, authority string) tls.Certificate {
-	t.Helper()
-	year := func(ca bool, serial int64) *x509.Certificate {
-		return &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
-			IsCA: ca, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign}
-	}
-	root, leaf := year(true, 1), year(false, 2)
-	root.Subject.CommonName, leaf.DNSNames, leaf.KeyUsage = "a test of Agenity", []string{name}, x509.KeyUsageDigitalSignature
-	leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
-	signs, key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader)), must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
-	ca := must(x509.CreateCertificate(rand.Reader, root, root, &signs.PublicKey, signs))
-	if err := os.WriteFile(authority, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return tls.Certificate{Certificate: [][]byte{must(x509.CreateCertificate(rand.Reader, leaf, root, &key.PublicKey, signs))}, PrivateKey: key}
 }

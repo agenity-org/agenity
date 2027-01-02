@@ -73,7 +73,7 @@ test('new work takes the subscription with the most room, and the person can cha
 });
 
 test('the Board shows the issues, or what to connect', async ({ page }) => {
-  api.sessions = [agent('dev', { github_url: 'https://github.com/example/one' })];
+  api.sessions = [agent('dev', { repo_url: 'https://github.com/example/one' })];
   api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'leaf', id: 'a', widget: 'kanban', config: {} } }] };
   api.boardError = 'Connect your GitHub account to see the issues of example/one.';
   await page.addInitScript(() => localStorage.setItem('ws-default-view-v4', 'mine'));
@@ -113,7 +113,7 @@ for (const [server, repo, team, name] of [
   });
 
   test(`the Board moves the issues of a repository on ${server}`, async ({ page }) => {
-    api.sessions = [agent('dev', { repo_url: repo, team })]; // as the daemon says it: github_url is only for GitHub
+    api.sessions = [agent('dev', { repo_url: repo, team })];
     api.views = { mine: [{ id: 'mine', name: 'My own', layout: { kind: 'leaf', id: 'a', widget: 'kanban', config: {} } }] };
     api.board = { server, cards: [ticket(4, 'The door does not open', 'built', { type: 'bug', points: 5 }), ticket(5, 'Oil the door', 'ready', { type: 'chore', points: 1 })] };
     await page.addInitScript(() => localStorage.setItem('ws-default-view-v4', 'mine'));

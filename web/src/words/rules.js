@@ -57,6 +57,7 @@ export default {
     area: 'Part', every: 'Every part',
     shipped: 'as shipped', above: (by, when) => `as in all projects${by ? `: ${[by, when].filter(Boolean).join(', ')}` : ''}`, everywhere: 'the same in all projects', somebody: 'Somebody',
     less: (name) => `Less: ${name}`, more: (name) => `More: ${name}`, backTo: (value) => `Back to ${value}`,
+    under: (area, name) => capital(name.startsWith(`${area} `) ? name.slice(area.length + 1) : name), // the heading is not said again in each row
     setTo: (value) => `Set it to ${value}`, leave: 'Leave it',
     technical: 'Technical', technicalSays: (n) => `${n} numbers of the program that steer no work, to read`, several: 'several numbers',
   },

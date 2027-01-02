@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // An installation of an App has 5,000 questions in an hour, and a question to which GitHub answers "nothing has changed" is not
@@ -68,6 +69,7 @@ func TestWhatAProjectAsksOfGitHub(t *testing.T) {
 // At github.com the token in the environment of the daemon sees more than one repository. A project with an App never
 // goes with it, also when the App gives no login: this one has no key, so nothing is asked.
 func TestNoOtherTokenForAProjectWithAnApp(t *testing.T) {
+	forgetest.Needs(t, "github")
 	state := connected(t)
 	t.Setenv("GITHUB_TOKEN", "of-the-daemon")
 	app := `[{"server":"https://github.com","number":1,"slug":"agenity-x","owner":"acme","owner_number":2,"key_cipher":"","places":[{"id":3,"all":true,"rights":{"contents":"write"},"repositories":[{"id":4,"full_name":"acme/shop"}]}]}]`

@@ -258,7 +258,7 @@ func (b *BuiltIn) judges(a answer, r *http.Request, name, may, rest string, body
 		for _, m := range slices.Backward(b.marks[parts[1]]) {
 			all = append(all, map[string]any{"id": m.ID, "status": m.State, "context": m.Name, "description": m.Words, "creator": map[string]any{"login": m.By}})
 		}
-		a.say(200, page(r, "limit", 50, all))
+		a.say(200, page(a.w, r, "limit", 50, all))
 	default:
 		return false
 	}

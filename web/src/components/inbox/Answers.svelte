@@ -43,7 +43,7 @@
 {#snippet yours()}{#if decides}<Button onclick={() => inWords(YOURS)}>{YOURS}</Button>{/if}{/snippet}
 
 <div class="form" data-kind={is.kind} data-form={is.form} role="group" aria-labelledby="{id}-of" data-testid="in-form">
-  <h3 id="{id}-of">{t.form[is.form] ?? t.form.text}</h3>
+  <h3 id="{id}-of">{is.kind === 'news' ? t.ifYouWant : t.form[is.form] ?? t.form.text}</h3>
   {#if is.form === 'one'}
     <div class="choices">{#each all as c (c)}<Button onclick={() => one(c)}>{c}</Button>{/each}{@render yours()}</div>
   {:else if is.form === 'many'}
@@ -67,7 +67,7 @@
     <div class="does"><Button full={!files.length} onclick={() => picks.click()}>{t.chooseFile}</Button>{#if files.length}<Button full busy={reads} onclick={sendFiles}>{t.send}</Button>{/if}</div>
   {:else if is.form === 'yes'}
     <div class="does">{#each is.choices as c, i (c)}<Button full={i === 0 && !(is.over === 'rule' && is.choices.length > 2) && (is.over !== 'mcp' || /^yes\b/i.test(c))} onclick={() => one(c)}>{c}</Button>{/each}</div>
-    <p class="soft">{is.lasts || t.counts}</p>
+    {#if is.lasts || is.kind !== 'news'}<p class="soft">{is.lasts || t.counts}</p>{/if}
   {:else if is.form === 'proof'}
     <div class="does">
       <Button full onclick={() => one(all[0])}>{all[0]}</Button>

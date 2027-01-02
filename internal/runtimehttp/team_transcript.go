@@ -18,8 +18,8 @@
 //     (resolveTeamLead → scrum-master > tech-lead > orchestrator > architect >
 //     shepherd > the first agent of the person > "operator" fallback). Persisted message gets
 //     routed_to_default=true + default_target=@<lead> in the GET response.
-//   - #663 per-team github_url for #-ticket links. Derived from any live
-//     member's GitHubURL (same source the kanban widget uses). Included in
+//   - #663 per-team repo_url for #-ticket links. Derived from any live
+//     member's RepoURL (same source the kanban widget uses). Included in
 //     every GET response + per-row in the multi-team merged endpoint.
 //   - #667 alert-kind stripe metadata. Messages routed via the alert_human MCP
 //     tool land in Runtime.Inbox() with a "[<kind>] " prefix on body; merged
@@ -257,17 +257,17 @@ func (s *Server) resolveTeamLeadRole(team, lead string) string {
 	return "operator"
 }
 
-// teamGitHubURL derives the repo URL for a team from any live member's
-// GitHubURL (#663). Same source the kanban widget uses (SessionInfo.GitHubURL
+// teamRepoURL derives the repo URL for a team from any live member's
+// RepoURL (#663). Same source the kanban widget uses (SessionInfo.RepoURL
 // is set at spawn from `git config --get remote.origin.url` against the
-// agent's cwd). Returns "" when no live member has a GitHubURL — caller
+// agent's cwd). Returns "" when no live member has a RepoURL — caller
 // renders #N as plain text in that case.
 //
 // Algorithm: scan rt.List() for the first agent on this team with a
-// non-empty GitHubURL. We trim a trailing ".git" so the URL composes with
+// non-empty RepoURL. We trim a trailing ".git" so the URL composes with
 // "/issues/N" cleanly. We don't probe SessionStore (persisted-but-not-live)
 // because the kanban widget uses live data too — staying consistent.
-func (s *Server) teamGitHubURL(team string) string {
+func (s *Server) teamRepoURL(team string) string {
 	if s.rt == nil {
 		return ""
 	}
@@ -276,15 +276,11 @@ func (s *Server) teamGitHubURL(team string) string {
 		if info == nil || !slices.Contains(in, info.Name) {
 			continue
 		}
-		u := strings.TrimSpace(info.GitHubURL)
+		u := strings.TrimSpace(info.RepoURL)
 		if u == "" {
 			continue
 		}
-		// Normalize: trim trailing ".git" (`git@github.com:foo/bar.git` style
-		// won't compose with /issues/N — but we handle the common https case
-		// first; SSH normalization is a follow-up if needed).
-		u = strings.TrimSuffix(u, ".git")
-		return u
+		return strings.TrimSuffix(u, ".git")
 	}
 	return ""
 }
@@ -381,7 +377,7 @@ type postMessageRequest struct {
 //     "alert:accomplishment", "alert:<other>"}
 //   - routed_to_default=true + default_target="@<lead>" when an operator
 //     post had no explicit @-mentions and was auto-routed
-//   - team_github_url is the per-row repo URL the UI uses to compose #N
+//   - team_repo_url is the per-row repo URL the UI uses to compose #N
 //     links (carried per-row so the multi-team merged feed links to each
 //     team's own repo, not just the channel's primary team)
 //   - team is the team the row belongs to (set when row appears in the
@@ -403,7 +399,7 @@ type transcriptRow struct {
 	RoutedToDefault bool      `json:"routed_to_default,omitempty"`
 	DefaultTarget   string    `json:"default_target,omitempty"`
 	Team            string    `json:"team,omitempty"`
-	TeamGitHubURL   string    `json:"team_github_url,omitempty"`
+	TeamRepoURL     string    `json:"team_repo_url,omitempty"`
 	Delivered       []string  `json:"delivered,omitempty"`
 	Undelivered     []string  `json:"undelivered,omitempty"`
 	Failed          []string  `json:"failed,omitempty"`
@@ -482,7 +478,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	if private && !s.isMine(ctx, person, time.Time{}) {
 		return []transcriptRow{}
 	}
-	teamURL := s.teamGitHubURL(team)
+	teamURL := s.teamRepoURL(team)
 	lead := s.resolveTeamLead(team)
 	rows := make([]transcriptRow, 0, 64)
 
@@ -500,24 +496,24 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	for _, m := range msgs {
 		if m.AuthorID != "" {
 			row := answerRow(m.ID, names[m.AuthorID], m.Body, m.CreatedAt)
-			row.Team, row.TeamGitHubURL, row.person, row.private = team, teamURL, m.Person, m.Private
+			row.Team, row.TeamRepoURL, row.person, row.private = team, teamURL, m.Person, m.Private
 			s.withoutWords(ctx, &row)
 			rows = append(rows, row)
 			continue
 		}
 		row := transcriptRow{
-			ID:            m.ID,
-			Author:        m.Author,
-			By:            s.notMeThen(ctx, m.Person, m.CreatedAt),
-			Body:          m.Body,
-			Mentions:      m.Mentions,
-			Recipients:    m.Mentions, // for v1, recipients == resolved mentions; #661 will refine
-			CreatedAt:     m.CreatedAt,
-			Kind:          "message",
-			Team:          team,
-			TeamGitHubURL: teamURL,
-			person:        m.Person,
-			private:       m.Private,
+			ID:          m.ID,
+			Author:      m.Author,
+			By:          s.notMeThen(ctx, m.Person, m.CreatedAt),
+			Body:        m.Body,
+			Mentions:    m.Mentions,
+			Recipients:  m.Mentions, // for v1, recipients == resolved mentions; #661 will refine
+			CreatedAt:   m.CreatedAt,
+			Kind:        "message",
+			Team:        team,
+			TeamRepoURL: teamURL,
+			person:      m.Person,
+			private:     m.Private,
 		}
 		s.withoutWords(ctx, &row)
 		if m.Private == aComment {
@@ -548,7 +544,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 	//    agenity.send_to_session / A2A message/send).
 	for _, m := range tasks.own {
 		if m.in(ch, team) && (team != "" && len(m.channels) > 0 || s.seesAll(ctx, append([]string{m.row.Author}, m.row.Recipients...), m.row.person, m.row.CreatedAt)) {
-			m.row.Team, m.row.TeamGitHubURL = team, teamURL
+			m.row.Team, m.row.TeamRepoURL = team, teamURL
 			s.withoutWords(ctx, &m.row)
 			rows = append(rows, m.row)
 		}
@@ -566,7 +562,7 @@ func (s *Server) collectTranscriptRows(ctx context.Context, ch *persistence.Chan
 				continue
 			}
 			row := answerRow(e.ID, e.From, e.Body, e.At)
-			row.Team, row.TeamGitHubURL, row.person, row.private = team, teamURL, e.Person, e.Private
+			row.Team, row.TeamRepoURL, row.person, row.private = team, teamURL, e.Person, e.Private
 			s.withoutWords(ctx, &row)
 			rows = append(rows, row)
 		}
@@ -603,7 +599,7 @@ func (s *Server) onlyMine(ctx context.Context, person string, msgs []*persistenc
 
 func (s *Server) teamTranscriptGet(w http.ResponseWriter, r *http.Request, ch *persistence.Channel, team string) {
 	rows := s.collectTranscriptRows(r.Context(), ch, team, s.readSent(r.Context()))
-	teamURL := s.teamGitHubURL(team)
+	teamURL := s.teamRepoURL(team)
 	lead := s.resolveTeamLead(team)
 
 	// also list current members so the UI can show the team roster
@@ -621,11 +617,11 @@ func (s *Server) teamTranscriptGet(w http.ResponseWriter, r *http.Request, ch *p
 		"channel": map[string]any{
 			"id": id, "name": "#" + team, "members": memberNames,
 		},
-		"messages":        rows,
-		"team":            team,
-		"team_github_url": teamURL,
-		"default_target":  lead,
-		"default_role":    s.resolveTeamLeadRole(team, lead),
+		"messages":       rows,
+		"team":           team,
+		"team_repo_url":  teamURL,
+		"default_target": lead,
+		"default_role":   s.resolveTeamLeadRole(team, lead),
 	})
 }
 

@@ -1,6 +1,6 @@
 # 0038: The phone shows the same Agenity, and does what only a phone can
 
-- Status: accepted, 31 December 2026. It goes on from [0020](0020-a-phone-comes-in-through-a-room.md) (how a phone comes in) and [0034](0034-one-look-and-one-frame.md) (the look)
+- Status: accepted, 31 December 2026. Its point 8, the five places, is replaced by [0089](0089-the-phone-has-the-places-of-the-page.md). It goes on from [0020](0020-a-phone-comes-in-through-a-room.md) (how a phone comes in) and [0034](0034-one-look-and-one-frame.md) (the look)
 - Patterns: one source for the look and for what is worked out alike; parts with the names and the behaviour of the page's parts; an anti-corruption layer
   before Apple's and Google's recognizers; retry with backoff for what passes by itself, a way out for what does not; stale-while-revalidate with its age
   shown (the start); one note for what comes close together, and an answer that names its question, so that saying it twice does no harm

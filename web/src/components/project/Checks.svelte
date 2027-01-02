@@ -8,28 +8,20 @@
 -->
 <script>
   import Button from '../../parts/Button.svelte';
+  import { held, muteOf, roundsOf, waited, weaker } from '../../lib/checks.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
   let { checks, alone = false, onchange = () => {} } = $props();
   const t = w.checks;
 
-  const rows = $derived.by(() => {
-    const seen = new Set(), all = (checks?.rounds || []).filter((r) => r.state !== 'ended');
-    return all.filter((r) => ['waits', 'runs'].includes(r.state) || (!seen.has(r.branch) && seen.add(r.branch))).slice(0, 8);
-  });
-  const mute = $derived(Object.values(checks?.mute || {})[0] || '');
+  const rows = $derived(roundsOf(checks)), mute = $derived(muteOf(checks));
   const box = $derived(checks?.where?.place === 'box');
 
   let logs = $state({});
   async function log(id) {
     try { logs[id] = (await ask(`/rounds/${id}/log`)).log; } catch (e) { logs[id] = e.message; }
   }
-  /** It had its turn and still waits: a cluster has no computer for its box. */
-  const held = (r) => r.state === 'runs' && r.waiting?.why;
-  /** All that is red about it is what it changes about the checks (docs/adr/0049). */
-  const weaker = (r) => r.step === 'tests' && !!r.changes?.length;
-  const waited = (r) => (Date.now() - new Date(r.asked).getTime()) / 1000;
 
   let at = $state(''); // the round that is asked for again now
   let trouble = $state({});

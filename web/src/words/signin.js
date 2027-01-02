@@ -60,10 +60,10 @@ export default {
 
   who: 'Who may come in',
   anybody: 'Everybody there', known: 'Only whom I add',
-  whoWhy: { true: 'Whoever can sign in there comes in. They see nothing of a project before somebody lets them in.', false: 'Somebody comes in when you have made them a user before, with the address that the service has checked.' },
-  worldWhy: 'Anybody in the world can have an account there, so anybody in the world comes in. They see nothing of a project before somebody lets them in.',
-  /** While agents have no place of their own. */
-  beside: 'Agents run on this computer. So whoever comes in begins and changes nothing here before somebody gives them a role. Give one only to whom you trust with that.',
+  whoWhy: { true: 'Whoever can sign in there comes in. They begin nothing and see nothing of a project until they have a role. You give one under Users, to one of them or to a whole group of theirs.', false: 'Somebody comes in when you have made them a user before, with the address that the service has checked.' },
+  worldWhy: 'Anybody in the world can have an account there, so anybody in the world comes in. They begin nothing and see nothing of a project until they have a role. You give one under Users, to one of them or to a whole group of theirs.',
+  /** Comes after one of the two above, where agents have no place of their own. */
+  beside: 'Agents run on this computer, so give one only to whom you trust with all that is on it.',
   whoFirst: 'Choose first who may come in.',
   comes: 'How users come here',
   atFirst: 'Each one appears when they first sign in.',

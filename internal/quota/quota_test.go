@@ -74,7 +74,7 @@ func TestTheKeyStaysWithTheMaker(t *testing.T) {
 	answer = func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":{"limits":[{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":95}]}}`))
 	}
-	if all, err := Ask(t.Context(), Percents, maker.URL, key); err != nil || len(all) != 1 || all[0].Used != 95 || sent != key {
+	if all, err := Ask(t.Context(), nil, Percents, maker.URL, key); err != nil || len(all) != 1 || all[0].Used != 95 || sent != key {
 		t.Errorf("%v %v, sent the right key: %v", all, err, sent == key)
 	}
 	for name, does := range map[string]http.HandlerFunc{
@@ -84,7 +84,7 @@ func TestTheKeyStaysWithTheMaker(t *testing.T) {
 		"it says no numbers": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) },
 	} {
 		answer = does
-		all, err := Ask(t.Context(), Counts, maker.URL, key)
+		all, err := Ask(t.Context(), nil, Counts, maker.URL, key)
 		if err == nil || strings.Contains(err.Error(), key) || len(all) > 0 || sent != "Bearer "+key {
 			t.Errorf("%s: %v %v", name, all, err)
 		}
@@ -101,11 +101,11 @@ func TestTheKeyStaysWithTheMaker(t *testing.T) {
 			t.Errorf("the form %q is %q, want %q", was, FormOf(was), is)
 		}
 	}
-	if _, err := Ask(t.Context(), "no such form", maker.URL, key); err == nil {
+	if _, err := Ask(t.Context(), nil, "no such form", maker.URL, key); err == nil {
 		t.Error("a form that nobody knows")
 	}
 	maker.Close()
-	if _, err := Ask(t.Context(), Percents, maker.URL+"/a/path", key); err == nil || strings.Contains(err.Error(), "/a/path") {
+	if _, err := Ask(t.Context(), nil, Percents, maker.URL+"/a/path", key); err == nil || strings.Contains(err.Error(), "/a/path") {
 		t.Errorf("nobody there: %v", err)
 	}
 }

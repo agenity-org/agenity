@@ -29,6 +29,17 @@ func phonesOf(t *testing.T, hub string) *phones.Phones {
 	return p
 }
 
+// onPhone asks as the phone of this person does, and gives what it hears.
+func (h *twoPeople) onPhone(person, path string, code int) string {
+	h.t.Helper()
+	w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/api/v1"+path, nil)
+	h.person.whatAPhoneAsks().ServeHTTP(w, r.WithContext(h.person.inNameOf(r.Context(), person)))
+	if w.Code != code {
+		h.t.Errorf("%s: %d %.200s, and not %d", path, w.Code, w.Body, code)
+	}
+	return w.Body.String()
+}
+
 // Whoever finds a phone finds no key, no terminal and no setting with it.
 func TestAPhoneHasNoWayToWhatIsSecret(t *testing.T) {
 	s := &Server{Phones: phonesOf(t, "")}
@@ -40,7 +51,8 @@ func TestAPhoneHasNoWayToWhatIsSecret(t *testing.T) {
 		"POST /api/v1/teams", "DELETE /api/v1/teams/a", "POST /api/v1/teams/a/messages", "GET /api/v1/teams/a/canon", "GET /api-v08/v1/vault", "GET /", "GET /app/",
 		"GET /api/v1/kanban?repo=https://git.example.org/ada/app", "GET /api/v1/kanban/ticket?repo=https://git.example.org/ada/app&number=1", "POST /api/v1/kanban/move", "POST /api/v1/kanban/size", "POST /api/v1/kanban/epic", "POST /api/v1/kanban/epics", "POST /api/v1/kanban/tickets", "POST /api/v1/teams/shop/flow", "POST /api/v1/teams/shop/pause",
 		"POST /api/v1/teams/a/tickets/1", "PUT /api/v1/teams/a/tickets/1", "DELETE /api/v1/teams/a/tickets/1", "POST /api/v1/teams/a/tickets/1/pictures/x",
-		"GET /api/v1/mine/along", "DELETE /api/v1/mine", "DELETE /api/v1/mine?sure=all",
+		"GET /api/v1/history/a/raw", "GET /api/v1/steps/stream", "GET /api/v1/records", "GET /api/v1/mine/along", "DELETE /api/v1/mine", "DELETE /api/v1/mine?sure=all",
+		"POST /api/v1/teams/a/memory/lesson", "PUT /api/v1/sources/registration", "POST /api/v1/sources/sign-in", "POST /api/v1/sources/code", "GET /api/v1/sources/a/folders", "POST /api/v1/sources/a/places", "POST /api/v1/sources/a/read", "DELETE /api/v1/sources/a",
 	} {
 		method, path, _ := strings.Cut(one, " ")
 		w := httptest.NewRecorder()
@@ -96,5 +108,24 @@ func TestThePageAsksForACode(t *testing.T) {
 	defer away.Close()
 	if code, said := ask(&Server{Phones: phonesOf(t, away.URL)}, "POST", "/api/v1/phones"); code != http.StatusBadGateway || !strings.HasPrefix(said["error"].(string), "There is no code now") {
 		t.Error("the hub cannot do it", code, said)
+	}
+}
+
+// What the app does not have opens as the page, in the browser of the phone. So it hears where that is, but never an address that is the
+// phone itself there, and never one that whoever asks has written into the request.
+func TestAPhoneHearsWhereThePageIs(t *testing.T) {
+	for at, said := range map[string]any{
+		"https://agenity.example": "https://agenity.example", "http://192.168.1.20:8080": "http://192.168.1.20:8080",
+		"": nil, "http://localhost:8080": nil, "http://127.0.0.1:8080": nil, "http://[::1]:8080": nil, "http://0.0.0.0:8080": nil,
+	} {
+		s := &Server{Phones: phonesOf(t, ""), PublicURL: at}
+		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/api/v1/phone", nil)
+		r.Host = "elsewhere.example"
+		r.Header.Set("X-Forwarded-Host", "elsewhere.example")
+		s.whatAPhoneAsks().ServeHTTP(w, r)
+		var is map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &is); err != nil || w.Code != http.StatusOK || is["address"] != said || is["version"] != Version {
+			t.Errorf("%q: %d %s %v, and not %v", at, w.Code, w.Body, err, said)
+		}
 	}
 }

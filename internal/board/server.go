@@ -15,18 +15,14 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
 // Refusal is a sentence for a person about what the board could not do. Its status is
 // never 401: at that the page asks a person to sign in to Agenity again.
-type Refusal struct {
-	Status int
-	Words  string
-}
-
-func (e Refusal) Error() string { return e.Words }
+type Refusal = forge.Refusal
 
 // key is an account that may see a repository.
 type key struct {
@@ -39,11 +35,15 @@ type key struct {
 // server is where the API of a repository answers, and the accounts to ask with, that of
 // the project first.
 type server struct {
-	kind discovery.Kind
-	name string // as Board.Server
-	root string // https://api.github.com
-	api  string // of the repository: https://api.github.com/repos/owner/name
-	keys []key
+	kind    forge.Kind
+	service forge.Service
+	facts   forge.Facts
+	name    string // as Board.Server
+	home    string // the address of the server itself
+	root    string // where it answers
+	path    string // of the repository there: owner/name
+	api     string // where that one answers
+	keys    []key
 	// writes are the accounts for all but reading, nil where they are the same (runtime.GitAccountsToWrite).
 	writes []key
 	// judge is the one of Agenity itself at the built-in Git server, see judge.go.
@@ -58,25 +58,15 @@ type server struct {
 
 const whereAccounts = "under Connectors"
 
-// reviews says how a server of this form is asked for what persons have said about a pull request: size is how many it gives at once, 0 where that
-// can be fewer than it was asked for, and counts whether the word of its author counts there. counts is nil where a server does not say for which
-// commit somebody has agreed. https://docs.github.com/en/rest/pulls/reviews, https://gitea.com/swagger.v1.json, PullReview
-func (s server) reviews() (size int, many string, counts func(hubReview) bool) {
-	switch s.kind {
-	case discovery.KindGitHub:
-		return 100, "per_page=100", func(v hubReview) bool { return slices.Contains([]string{"OWNER", "MEMBER", "COLLABORATOR"}, v.Place) }
-	case discovery.KindGitea:
-		return 0, "limit=50", func(v hubReview) bool { return v.Official }
-	}
-	return 0, "", nil
+// there is what the service of this server hears of it.
+func (s *server) there() forge.Server {
+	nobody := *s
+	nobody.keys, nobody.writes, nobody.lacks = nil, nil, ""
+	return forge.Server{Asker: s, Anybody: &nobody, Kind: s.kind, Name: s.name, Home: s.home, API: s.root, Path: s.path, Repo: s.api}
 }
 
-// known are the servers whose kind their address tells. A repository there can be public,
-// so it may be seen without an account.
-var known = map[string]discovery.Kind{
-	"github.com": discovery.KindGitHub, "gitlab.com": discovery.KindGitLab, "bitbucket.org": discovery.KindBitbucket,
-	"codeberg.org": discovery.KindGitea, "gitea.com": discovery.KindGitea,
-}
+// dated says whether the server remembers when a ticket got a label.
+func (s *server) dated() bool { return !s.facts.Undated }
 
 // Open is the board of the repository with this address. It asks its Git server with the
 // accounts that a person has connected there, and an account is used for no other server. The
@@ -106,14 +96,16 @@ func Open(stateDir, address string) (*Board, error) {
 // notRead is for a person. What is wrong with the list goes to the log.
 func notRead(err error) error {
 	fmt.Fprintf(os.Stderr, "board: the connected accounts: %v\n", err)
-	return Refusal{http.StatusInternalServerError, "The connected accounts could not be read. " + trouble.Later}
+	return Refusal{Status: http.StatusInternalServerError, Words: "The connected accounts could not be read. " + trouble.Later}
 }
 
 func keyOf(a *runtime.GitProvider) key {
 	k := key{a.Token, cmp.Or(a.CommitName, a.DisplayName), a.User, a.Short != nil, a.Login}
-	if a.User != "" && discovery.Kind(a.Kind) == discovery.KindGitea {
+	its, _ := forge.Of(a.Kind)
+	if a.User != "" && its.Pair {
 		k.token = a.User + ":" + a.Token
 	}
+	k.token = its.Given(k.token, a.For)
 	return k
 }
 
@@ -122,10 +114,10 @@ func keyOf(a *runtime.GitProvider) key {
 func OpenForAgent(stateDir, address string) (*Board, error) {
 	u, err := url.Parse(runtime.RepoAddress(address))
 	if err != nil || u.Host == "" {
-		return nil, Refusal{http.StatusBadRequest, "The Board shows the issues of a repository on a git server. This is not the address of one."}
+		return nil, Refusal{Status: http.StatusBadRequest, Words: "The Board shows the issues of a repository on a git server. This is not the address of one."}
 	}
 	u.Host = strings.ToLower(u.Host)
-	kind := known[strings.TrimPrefix(u.Host, "www.")]
+	kind := forge.At(u.Host) // a repository there can be public, so it may be seen without an account
 	if kind != "" {
 		u.Scheme, u.Host = "https", strings.TrimPrefix(u.Host, "www.")
 	}
@@ -137,18 +129,18 @@ func OpenForAgent(stateDir, address string) (*Board, error) {
 	lacks := ""
 	var refusal *runtime.GitRefusal
 	if errors.As(err, &refusal) { // the server gives no login for this project now
-		kind, lacks = cmp.Or(kind, discovery.Kind(refusal.At), discovery.KindGitea), refusal.Words
+		kind, lacks = cmp.Or(kind, refusal.At, runtime.BuiltInKind), refusal.Words
 	} else if err != nil {
 		return nil, notRead(err)
 	}
 	for _, a := range accounts {
-		at := discovery.Home(discovery.Kind(a.Kind), a.RepoURL)
+		at := discovery.Home(a.Kind, a.RepoURL)
 		// A server can live in a folder of its address, and what comes after that is the repository.
 		inside, there := strings.CutPrefix(whole, at+"/")
-		if at == "" || !there || kind != "" && kind != discovery.Kind(a.Kind) || len(keys) > 0 && at != home {
+		if at == "" || !there || kind != "" && kind != a.Kind || len(keys) > 0 && at != home {
 			continue
 		}
-		kind, home, path = discovery.Kind(a.Kind), at, inside
+		kind, home, path = a.Kind, at, inside
 		if err := a.Fresh(stateDir); err != nil {
 			lacks = cmp.Or(lacks, err.Error())
 			continue
@@ -157,49 +149,47 @@ func OpenForAgent(stateDir, address string) (*Board, error) {
 	}
 	// A project with a login of its own goes with no token that sees others.
 	short := refusal != nil || slices.ContainsFunc(accounts, func(a *runtime.GitProvider) bool { return a.Short != nil })
-	if token := os.Getenv("GITHUB_TOKEN"); u.Host == "github.com" && token != "" && !short {
-		keys = append(keys, key{token: token})
+	its, _ := forge.Of(kind)
+	if its.Public != "" && u.Host == its.Hosts[0] && !short {
+		if token := os.Getenv(its.Public); token != "" {
+			keys = append(keys, key{token: token})
+		}
 	}
 
-	s := &server{kind: kind, name: discovery.Name(kind), root: discovery.API(kind, home), keys: keys, lacks: lacks}
+	s := &server{kind: kind, service: its.Service, facts: its.Facts, name: discovery.Name(kind), home: home, root: its.API(home), path: path, keys: keys, lacks: lacks}
 	s.trouble = func() string {
 		return cmp.Or(runtime.BuiltInGitTrouble(stateDir, home), runtime.BuiltInGitSilent(home))
 	}
-	if known[u.Host] != kind || u.Host == "codeberg.org" {
+	if len(its.Hosts) == 0 || u.Host != its.Hosts[0] {
 		s.name += " at " + u.Host
 	}
 	parts := strings.Split(path, "/")
 	switch {
 	case kind == "":
-		return nil, Refusal{http.StatusUnprocessableEntity, "To see the issues of this repository, connect your account at " + u.Host + " " + whereAccounts + "."}
-	case kind == discovery.KindBitbucket:
-		return nil, Refusal{http.StatusUnprocessableEntity, "The Board cannot show the issues of Bitbucket. It works with repositories on GitHub, GitLab and Gitea."}
-	case slices.ContainsFunc(parts, func(p string) bool { return p == "" || p == "." || p == ".." }), len(parts) < 2, len(parts) > 2 && kind != discovery.KindGitLab, s.root == "":
-		return nil, Refusal{http.StatusBadRequest, "This is not the address of a repository on " + s.name + "."}
+		return nil, Refusal{Status: http.StatusUnprocessableEntity, Words: "To see the issues of this repository, connect your account at " + u.Host + " " + whereAccounts + "."}
+	case its.Service == nil:
+		return nil, Refusal{Status: http.StatusUnprocessableEntity, Words: "Nothing here can speak with the git server at " + u.Host + " any more. Add the connector for it " + whereAccounts + "."}
+	case its.NoTickets != "":
+		return nil, Refusal{Status: http.StatusUnprocessableEntity, Words: its.NoTickets + " It works with repositories on " + forge.WithTickets() + "."}
+	case slices.ContainsFunc(parts, func(p string) bool { return p == "" || p == "." || p == ".." }), len(parts) < 2, len(parts) > 2 && !its.Nested, s.root == "":
+		return nil, Refusal{Status: http.StatusBadRequest, Words: "This is not the address of a repository on " + s.name + "."}
 	}
-	b := &Board{Server: s.name, at: s}
-	switch kind {
-	case discovery.KindGitLab: // a project can lie in groups of groups
-		s.api = s.root + "/projects/" + url.PathEscape(path)
-		b.issues = gitlab{s}
-	case discovery.KindGitea:
-		s.api = s.root + "/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1])
-		b.issues = gitea{github{s}}
-	default:
-		s.api = s.root + "/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1])
-		b.issues = github{s}
-	}
-	return b, nil
+	s.api = its.Service.In(s.root, path)
+	return s.board(), nil
 }
 
-// ask sends a request about the repository, see askAt.
+func (s *server) board() *Board {
+	return &Board{Server: s.name, at: s, git: s.service.Repository(s.there())}
+}
+
+// ask sends a request about the repository, see AskAt.
 func (s *server) ask(ctx context.Context, method, path string, body, out any) error {
-	return s.askAt(ctx, method, s.api+path, body, out)
+	return s.AskAt(ctx, method, s.api+path, body, out)
 }
 
-// askAt sends a request with one account after the other until the server accepts it. A
+// AskAt sends a request with one account after the other until the server accepts it. A
 // public repository can be read without one.
-func (s *server) askAt(ctx context.Context, method, address string, body, out any) error {
+func (s *server) AskAt(ctx context.Context, method, address string, body, out any) error {
 	keys := s.keys
 	if method == http.MethodGet {
 		keys = append(slices.Clone(keys), key{})
@@ -207,7 +197,7 @@ func (s *server) askAt(ctx context.Context, method, address string, body, out an
 		keys = s.keys
 	}
 	if len(keys) == 0 && s.lacks != "" {
-		return Refusal{http.StatusUnprocessableEntity, s.lacks}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: s.lacks}
 	} else if len(keys) == 0 {
 		return &discovery.HTTPError{Kind: s.kind, Status: http.StatusUnauthorized, Path: address, Said: "no account"}
 	}
@@ -230,37 +220,19 @@ func (s *server) askAt(ctx context.Context, method, address string, body, out an
 	return refused
 }
 
-// status is that of a refusal of the server, 0 for another error.
-func status(err error) int {
-	var said *discovery.HTTPError
-	if errors.As(err, &said) {
-		return said.Status
+// Account says why there is none to work with, nil when there is.
+func (s *server) Account() error {
+	if len(s.keys) == 0 {
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: cmp.Or(s.lacks, "To work on a ticket of this project, connect your account at "+s.name+" "+whereAccounts+".")}
 	}
-	return 0
+	return nil
 }
 
-// unlessGone is nil when there was nothing to take away.
-func unlessGone(err error) error {
-	if status(err) == http.StatusNotFound {
-		return nil
-	}
-	return err
-}
+// status is that of a refusal of the server, 0 for another error.
+func status(err error) int { return forge.Status(err) }
 
 // short says whether the project has a login of its own, which an App gives.
 func (s *server) short() bool { return len(s.keys) > 0 && s.keys[0].short }
-
-// mayNot is for what a server left out in silence.
-func (s *server) mayNot() error {
-	return &discovery.HTTPError{Kind: s.kind, Status: http.StatusForbidden, Path: s.api, Said: "left out in silence"}
-}
-
-func (s *server) nobody(name string) error {
-	if name == "" {
-		return s.mayNot()
-	}
-	return Refusal{http.StatusUnprocessableEntity, fmt.Sprintf("An issue here cannot be given to “%s”. It has to be the name of somebody at %s who works in this repository.", name, s.name)}
-}
 
 // explain says for a person why the Git server did not do it, and what helps. Its own
 // answer goes to the log. number is the issue that it is about, 0 for none.
@@ -272,20 +244,14 @@ func (b *Board) explain(ctx context.Context, err error, number int, change bool)
 	fmt.Fprintf(os.Stderr, "board: %s: %v\n", b.at.api, err)
 	said := status(err)
 	if said == http.StatusForbidden || said == http.StatusNotFound || said == http.StatusInternalServerError {
-		// The answer is the same for many reasons, and an older Gitea says 500 when there is
+		// The answer is the same for many reasons, and an older server can say 500 when there is
 		// no such issue. The repository itself tells more.
-		var repo struct {
-			HasIssues     *bool  `json:"has_issues"`          // GitHub, Gitea
-			IssuesEnabled *bool  `json:"issues_enabled"`      // GitLab
-			Access        string `json:"issues_access_level"` // GitLab
-		}
-		if b.at.ask(ctx, http.MethodGet, "", nil, &repo) == nil {
-			off := repo.HasIssues != nil && !*repo.HasIssues || repo.IssuesEnabled != nil && !*repo.IssuesEnabled || repo.Access == "disabled"
+		if off, no := b.git.TicketsOff(ctx); no == nil {
 			if off {
 				said = http.StatusGone
 			} else if number != 0 && said != http.StatusForbidden {
 				if _, err := b.read(ctx, number); status(err) == http.StatusNotFound {
-					return Refusal{http.StatusNotFound, fmt.Sprintf("There is no issue #%d in this repository.", number)}
+					return Refusal{Status: http.StatusNotFound, Words: fmt.Sprintf("There is no issue #%d in this repository.", number)}
 				}
 			}
 		}
@@ -296,30 +262,25 @@ func (b *Board) explain(ctx context.Context, err error, number int, change bool)
 func (s *server) words(err error, said int, change bool) Refusal {
 	var refused *discovery.HTTPError
 	limit := errors.As(err, &refused) && strings.Contains(strings.ToLower(refused.Said), "rate limit")
-	need := map[discovery.Kind]string{
-		discovery.KindGitHub: "“repo”, or “Issues: read and write”",
-		discovery.KindGitLab: "“api”",
-		discovery.KindGitea:  "“issue: read and write”",
-	}[s.kind]
 	switch {
 	case said == 0:
-		return Refusal{http.StatusBadGateway, cmp.Or(s.trouble(), s.name+" does not answer. Try again in a few minutes.")}
+		return Refusal{Status: http.StatusBadGateway, Words: cmp.Or(s.trouble(), s.name+" does not answer. Try again in a few minutes.")}
 	case said == http.StatusGone:
-		return Refusal{http.StatusUnprocessableEntity, "The issues of this repository are switched off on " + s.name + ". Switch them on there, in the settings of the repository."}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: "The issues of this repository are switched off on " + s.name + ". Switch them on there, in the settings of the repository."}
 	case said >= 500:
-		return Refusal{http.StatusBadGateway, s.name + " has a problem at the moment. Try again in a few minutes."}
+		return Refusal{Status: http.StatusBadGateway, Words: s.name + " has a problem at the moment. Try again in a few minutes."}
 	case said == http.StatusTooManyRequests || limit:
-		return Refusal{http.StatusUnprocessableEntity, s.name + " answers no more questions for the moment. Try again in an hour."}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: s.name + " answers no more questions for the moment. Try again in an hour."}
 	case said == http.StatusBadRequest || said == http.StatusConflict || said == http.StatusUnprocessableEntity:
-		return Refusal{http.StatusUnprocessableEntity, s.name + " did not accept what was sent. " + trouble.InTheLog}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: s.name + " did not accept what was sent. " + trouble.InTheLog}
 	case s.short():
-		return Refusal{http.StatusUnprocessableEntity, s.name + " does not let Agenity do this in this repository. What it waits for stands " + whereAccounts + "."}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: s.name + " does not let Agenity do this in this repository. What it waits for stands " + whereAccounts + "."}
 	case len(s.keys) == 0 && s.lacks != "":
-		return Refusal{http.StatusUnprocessableEntity, s.lacks}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: s.lacks}
 	case len(s.keys) == 0 && change:
-		return Refusal{http.StatusUnprocessableEntity, "To change an issue, connect your account at " + s.name + " " + whereAccounts + "."}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: "To change an issue, connect your account at " + s.name + " " + whereAccounts + "."}
 	case len(s.keys) == 0:
-		return Refusal{http.StatusUnprocessableEntity, "To see the issues of this repository, connect your account at " + s.name + " " + whereAccounts + "."}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: "To see the issues of this repository, connect your account at " + s.name + " " + whereAccounts + "."}
 	}
 	account := "The connected account at " + s.name
 	if name := s.keys[0].account; name != "" {
@@ -330,7 +291,7 @@ func (s *server) words(err error, said int, change bool) Refusal {
 		do = "change"
 	}
 	if said == http.StatusUnauthorized {
-		return Refusal{http.StatusUnprocessableEntity, s.name + " does not accept the stored token any more. Connect your account there again " + whereAccounts + "."}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: s.name + " does not accept the stored token any more. Connect your account there again " + whereAccounts + "."}
 	}
-	return Refusal{http.StatusUnprocessableEntity, fmt.Sprintf("%s may not %s the issues of this repository. Connect one that may, with a token for %s, %s.", account, do, need, whereAccounts)}
+	return Refusal{Status: http.StatusUnprocessableEntity, Words: fmt.Sprintf("%s may not %s the issues of this repository. Connect one that may, with a token for %s, %s.", account, do, s.facts.Rights, whereAccounts)}
 }

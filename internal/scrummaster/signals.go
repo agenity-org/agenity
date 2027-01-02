@@ -20,7 +20,7 @@ type Session struct {
 	CWD       string
 	UUID      string
 	JSONLPath string
-	GHRepo    string // "" if not GitHub
+	GHRepo    string // "" if the program gh does not know it
 }
 
 // Signals is the bundle the judge sees. Field names + JSON shape match

@@ -39,7 +39,7 @@ Where the agents run:
 {{- if .Values.elsewhere.kubernetes.enabled }}
   Each in a Pod of its own, in the namespace "{{ default .Release.Namespace .Values.elsewhere.kubernetes.namespace }}". A small
   second program creates them. Agenity itself has no right in the cluster.
-  Choose "Kubernetes" in the setup of the page.
+  Nothing has to be chosen for it.
 
     kubectl --namespace {{ default .Release.Namespace .Values.elsewhere.kubernetes.namespace }} get pods -l agenity.org/pods-of={{ include "chepherd.fullname" . }}
 
@@ -51,21 +51,20 @@ Where the agents run:
 {{- end }}
 
   The network rules around them count only when the network of the cluster
-  keeps to NetworkPolicies. They hold no Claude sign-in: a person signs in for
-  each agent, in a window of the page.
+  keeps to NetworkPolicies.
+{{- if include "chepherd.accountClaims" . }} A person signs in to Claude once for each account,
+  in the window of its first agent.
+{{- else if not .Values.elsewhere.kubernetes.signIns.enabled }} They hold no Claude sign-in: a person
+  signs in for each agent, in a window of the page.
+{{- end }}
+{{- else if .Values.elsewhere.beside }}
+  In the Pod of Agenity, beside it. They are not separated from it and share its
+  memory. The image has to hold their programs too (image.repository).
 {{- else }}
-  Nowhere yet: this image holds no program of an agent. Give each agent a Pod
-  of its own with
+  Nowhere: each agent needs a Pod of its own, and this installation may make none.
 
     --set elsewhere.kubernetes.enabled=true
 {{- end }}
-
-  The other way is one Pod, with the agents beside the daemon. They are not
-  separated from it and share its resources. That needs an image that also
-  holds the agents' programs (image.repository), and one setting:
-
-  kubectl --namespace {{ .Release.Namespace }} set env statefulset/{{ include "chepherd.fullname" . }} \
-    CHEPHERD_MCP_URL=ws://127.0.0.1:{{ .Values.chepherd.mcpListenPort }}/mcp/ws
 
 Configure further via `helm upgrade --set ...` or a values.yaml override.
 {{- end }}

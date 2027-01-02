@@ -210,9 +210,9 @@ func TestATryOfAnAdapter(t *testing.T) {
 	s.Boxes(b)
 	files := withAdapter(`[ "$AGENITY_ACCOUNT" = typed ] && printf 'Content-Type: application/json\n\n{"programs":[]}' || printf 'Status: 401\n\n{"error":"no_account","message":"Hills does not know this key."}'`)
 	for typed, want := range map[string]Found{
-		"":      {Place, "hills", "Hills", Untried, "Hills account: Key is missing.", ""},
-		"wrong": {Place, "hills", "Hills", Fails, "Hills does not know this key.", ""},
-		"typed": {Place, "hills", "Hills", Works, "It takes orders. 0 programs run there now.", ""},
+		"":      {Place, "hills", "Hills", Untried, "Hills account: Key is missing.", "", nil},
+		"wrong": {Place, "hills", "Hills", Fails, "Hills does not know this key.", "", nil},
+		"typed": {Place, "hills", "Hills", Works, "It takes orders. 0 programs run there now.", "", nil},
 	} {
 		it, err := s.Read(files, nil, map[string]string{"account": typed})
 		if err != nil {

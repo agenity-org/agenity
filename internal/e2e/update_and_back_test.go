@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/githubapp/githubapptest"
+	"github.com/agenity-org/agenity/internal/forge/gitapp/gitapptest"
 )
 
 // The rehearsal of an update and of the way back, for the login of a project at GitHub: the program of the version before,
@@ -25,7 +25,7 @@ func TestAProjectAtGitHubGoesThroughAnUpdateAndBack(t *testing.T) {
 	if before == "" {
 		t.Skip("AGENITY_VERSION_BEFORE names no program")
 	}
-	hub := githubapptest.New(t)
+	hub := gitapptest.New(t)
 	hub.Git = t.TempDir()
 	hub.Make("acme/shop")
 	hub.Classic("ghp_leakme", "ada")

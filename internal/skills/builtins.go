@@ -133,35 +133,26 @@ Make a test of each fault and of the usual way. It finds things by what a user r
 			`Start it as a new user finds it. Go the usual way. Then nothing typed, far too much typed, back, a reload in the middle, a phone, no connection.`),
 		house(mk("token-economy", "Token economy", "Coins",
 			"Reach the goal with little money and with what the subscriptions still have: which model for which piece, when to change the subscription, what costs too much.",
-			"Look with `agenity.economy` before pieces are given out, after each finished piece, and when it says that something is nearly used up. It says for each subscription how full its limits are, when they are fresh again and for how long they last at the speed of now; and for each agent, what it has used: `usd_used` is money, `worth_usd` is what its work on a subscription would cost by use, so that both can be compared.\n\n"+
-				`**Which model.** For each kind of work the cheapest one that did well at it. A strong one for what is hard to take back, and for what a cheaper one has failed at. A piece that comes back twice has cost more than the stronger model.
+			"Look with `agenity.economy` before pieces are given out and after each finished one: how full each subscription is, when it is fresh again, and what each agent has used (`usd_used` is money, `worth_usd` is what its work on a subscription would cost by use).\n\n"+
+				`**Which model.** For each kind of work the cheapest one that did well at it. A strong one for what is hard to take back, and for what a cheaper one has failed at: a piece that comes back twice has cost more.
 
 **Which subscription.**
-- What is left at a reset is lost. Use first what is fresh again soonest and has room; what has a whole week to go can wait.
-- Keep enough of the week for the lead and for the checks, about a fifth.
+- What is left at a reset is lost: use first what is fresh again soonest and has room.
+- Keep about a fifth of the week for the lead and for the checks.
 - First what is paid already, then what is paid by use.
-- At a limit nobody has to do anything: from 90 per cent on Agenity lets another agent on a subscription with room go on, the helpers first and the lead last. So do not begin a long piece on a subscription above 80 per cent, and see to it that each agent keeps its ticket and its commits up to date: only that reaches the next one.
+- From 90 per cent on Agenity lets another agent on a subscription with room go on by itself, the helpers first and the lead last. So do not begin a long piece above 80 per cent, and see to it that each agent keeps its ticket and its commits up to date: only that reaches the next one.
 - When all of them are nearly full, say to the lead which pieces wait and until when.
 
 **What costs most.**
 - Long conversations: every answer reads all of it again. A new piece gets a new helper, and a helper whose piece is done is stopped.
 - Many small steps: say in one message what is wanted, with the check. Ask for a result in a file and a few lines about it, not for the whole text.
 - Work done twice: one piece, one agent.
-- Tools and files that nobody needs in a conversation.
 
-**What you never do.** You leave out no check and make none smaller, and you do not take a second look away from something that cannot be undone. The goal and its quality are fixed; only the way there can be cheaper.
-
-After each part of the work say in two lines what it cost, what a point cost, and the one thing that would have been cheaper.`,
+Never take a check or a second look away from something to save. After each part of the work say in two lines what it cost, what a point cost, and the one thing that would have been cheaper.`,
 			"agenity", "process", "cost")),
 		everybody(house(mk("for-people", "What you make for a person", "Shapes",
-			"When you have made something that a person looks at or keeps, such as a page, a picture, a document, a table or a drawing: where it goes, so that it is not lost and has its versions.",
-			`Make it a file in your folder, and put it into the Library with `+"`agenity.artifact`"+`. What stays in your terminal or only in a folder, nobody finds again.
-
-- One thing is one call: a page together with its pictures and styles. Give it the title that a person would give it.
-- Better files for the same thing are its next version: say what it `+"`replaces`"+`. Do not make a second thing beside the first one.
-- Say `+"`asked`"+` when the person has asked for exactly this. Then they see it and say where it stays, and you do not send it to them once more.
-- Agenity shows a page without running anything in it. So what it has to say stands there without a script, and its styles and pictures lie in it or beside it and not on another server.
-- Not there: the source code of the project, its own documentation, what a test or a build has written, and anything with a password or a key in it.`,
+			"When you have made something that a person looks at or keeps, such as a page, a picture, a document or a table: where it goes, so that it is not lost and has its versions.",
+			`Make it a file in your folder, and put it into the Library with `+"`agenity.artifact`"+`: a page together with its pictures and styles in one call, and better files for the same thing as its next version. The tool says what it takes, and what does not belong there. What stays in your terminal or only in a folder, nobody finds again.`,
 			"agenity", "process"))),
 	}
 }

@@ -488,7 +488,7 @@ test('a ticket has an address: it opens there, and the way back leads to where o
 
 test('an agent without a project has a board and sheets too, those of its own repository', async ({ page }) => {
   bakery();
-  api.sessions = [agent('ada', { repo_url: 'https://github.com/example/other' }), agent('solo', { repo_url: REPO, github_url: REPO })];
+  api.sessions = [agent('ada', { repo_url: 'https://github.com/example/other' }), agent('solo', { repo_url: REPO })];
   await open(page);
   await expect(board(page)).toBeVisible();
   await card(page, 11).click();

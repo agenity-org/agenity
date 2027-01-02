@@ -13,14 +13,13 @@ import (
 
 	"github.com/agenity-org/agenity/internal/asks"
 	"github.com/agenity-org/agenity/internal/board"
-	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // Projects ask each other (docs/adr/0054). internal/asks says what happens next about an ask. Here it happens: the leads hear of
-// it at the end of a turn, what is over ends, and at last the person is asked. It is one more duty of KeepsForYou.
+// it at the end of a turn, what is over ends, and at last whoever asked goes on without it. It is one more duty of KeepsForYou.
 
 // asksSettle is how long after the end of a turn somebody looks: a program can go on by itself then, and Agenity itself can
 // have something to say about the step (docs/adr/0026).
@@ -28,12 +27,6 @@ const asksSettle = 3 * time.Second
 
 // asksStay is how long an ask outlives the last agent of a project: somebody can begin there anew with another lead.
 const asksStay = 15 * time.Minute
-
-// What the person can say about an ask of which nothing comes.
-const (
-	askOnce   = "Ask them once more"
-	goWithout = "Go on without it"
-)
 
 // aWord is something that a lead hears about an ask, and what is written down before that.
 type aWord struct {
@@ -77,18 +70,25 @@ func (s *Server) bringsAsks(ctx context.Context, now time.Time) {
 			continue
 		}
 		lead := leadOf(a.To)
-		if first, _ := list.One(a.With); a.Silent.IsZero() && !first.Silent.IsZero() && leadOf(a.From).Hears() { // both wait for the same
-			words[a.From] = append(words[a.From], aWord{a.ID, a.SaysSilent(lead.Why, now), func(a *asks.Ask) { a.Silent = now }})
+		first, _ := list.One(a.With)
+		step := a.Next(lead, s.began, now, s.rt.Limit)
+		switch { // both wait for the same
+		case a.Without.IsZero() && !first.Without.IsZero():
+			step = asks.GoesWithout
+		case a.Silent.IsZero() && !first.Silent.IsZero():
+			step = asks.SaysSilent
 		}
-		switch step := a.Next(lead, s.began, now, s.rt.Limit); step {
+		switch step {
 		case asks.TellsLead, asks.TellsAgain, asks.TellsLate:
 			words[a.To] = append(words[a.To], aWord{a.ID, a.ForLead(step, circleOf(open, a, lead), now), func(a *asks.Ask) { a.Told = append(slices.Clip(a.Told), asks.Told{By: lead.ID, At: now}) }})
 		case asks.SaysSilent:
 			if leadOf(a.From).Hears() {
 				words[a.From] = append(words[a.From], aWord{a.ID, a.SaysSilent(lead.Why, now), func(a *asks.Ask) { a.Silent = now }})
 			}
-		case asks.AsksPerson:
-			s.asksAboutAsk(a, lead, now)
+		case asks.GoesWithout:
+			if leadOf(a.From).Hears() {
+				words[a.From] = append(words[a.From], aWord{a.ID, a.GoesWithout(now), func(a *asks.Ask) { a.Without = now }})
+			}
 		}
 	}
 	for project, all := range words {
@@ -102,7 +102,7 @@ func (s *Server) bringsAsks(ctx context.Context, now time.Time) {
 			for _, one := range all {
 				i := slices.IndexFunc(open, func(a asks.Ask) bool { return a.ID == one.ask })
 				list.Change(one.ask, func(a *asks.Ask) {
-					a.Told, a.Silent, a.Heard, a.Off = open[i].Told, open[i].Silent, open[i].Heard, open[i].Off
+					a.Told, a.Silent, a.Without, a.Heard, a.Off = open[i].Told, open[i].Silent, open[i].Without, open[i].Heard, open[i].Off
 				})
 			}
 		}
@@ -153,65 +153,6 @@ func (s *Server) endsAsks(ctx context.Context, now time.Time) {
 			list.Ends(asks.TakenBack, fmt.Sprintf("ticket #%d, which waited for it, does not need it any more.", a.Ticket), "", now, only)
 		}
 	}
-	s.rt.AskMoved(func(id string) string {
-		a, _ := list.One(id)
-		switch {
-		case !a.Open():
-			return "Nobody waits for it any more."
-		case a.State == asks.Taken && a.Took.After(a.Person):
-			return a.To + " does it now."
-		}
-		return ""
-	})
-}
-
-// asksAboutAsk asks the person, in the name of the lead that waits. One question to somebody about a project is enough.
-func (s *Server) asksAboutAsk(a asks.Ask, lead asks.Lead, now time.Time) {
-	waits := s.rt.SpeaksFor(a.From)
-	if waits.ID == "" {
-		return
-	}
-	s.rt.Asks().Change(a.ID, func(a *asks.Ask) { a.Person = now })
-	person := s.rt.OrderOf(runtime.Caller{ID: waits.ID, Name: waits.Name}).Person
-	for _, q := range s.rt.ForYou().Waiting(foryou.Question) {
-		if q.Ask == "" || q.Person != person {
-			continue
-		}
-		if other, _ := s.rt.Asks().One(q.Ask); other.To == a.To {
-			return
-		}
-	}
-	why := "Its lead has heard it twice."
-	if lead.ID == "" {
-		why = "Nobody leads that project now."
-	} else if lead.Why != "" {
-		why = strings.ToUpper(lead.Why[:1]) + lead.Why[1:] + "."
-	}
-	meanwhile := "Everything else goes on."
-	if a.Ticket > 0 {
-		meanwhile = fmt.Sprintf("Ticket #%d waits, and everything else goes on.", a.Ticket)
-	}
-	s.rt.AsksInPlaceOf(waits.Name, []foryou.Item{{
-		Text: fmt.Sprintf("The project %s has not reacted for %s to what %s asked of it: “%s”. What now?", a.To, asks.Span(now.Sub(a.At)), a.From, asks.Short(a.What, 300)),
-		Why:  why, Choices: []string{askOnce, goWithout}, Meanwhile: meanwhile, Ticket: a.Ticket, Repo: a.Repo, Ask: a.ID,
-	}})
-}
-
-// saysToAsk does what the person has answered to a question about an ask. Other words only its lead reads.
-func (s *Server) saysToAsk(q foryou.Item, words string) {
-	if q.Ask == "" {
-		return
-	}
-	switch strings.TrimSpace(words) {
-	case askOnce:
-		s.rt.Asks().Change(q.Ask, func(a *asks.Ask) { a.Told, a.Silent = nil, time.Time{} })
-	case goWithout:
-		s.rt.Asks().Ends(asks.TakenBack, "the person says to go on without it.", "", time.Now(), func(a asks.Ask) bool { return a.ID == q.Ask })
-		s.rt.Asks().Change(q.Ask, func(a *asks.Ask) { a.Heard = time.Now() }) // their answer goes to that lead
-	default:
-		return
-	}
-	s.rt.AsksMoved()
 }
 
 // ─── the page ────────────────────────────────────────────────────

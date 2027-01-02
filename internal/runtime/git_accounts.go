@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // A person can have two accounts at one git server, one for work and a private one. So
@@ -24,7 +25,7 @@ import (
 // daemon keeps that in a file of its own: what stands in the settings of a clone an
 // agent can write, and it would get the login of the other account with one line.
 
-// Name is what a person reads for an account: ada at github.com.
+// Name is what a person reads for an account: ada at forge.example.
 func (p *GitProvider) Name() string {
 	if p.DisplayName != "" && !strings.Contains(p.DisplayName, "://") { // until 0.18.0 it was the address
 		return p.DisplayName
@@ -39,8 +40,14 @@ func (p *GitProvider) Name() string {
 
 // ConnectGitProvider asks the git server whose account it is, and stores it. The same
 // login again gets the new token and stays the account that its projects know; another
-// login is one more account.
+// login is one more account. One that its person gives for another program than the one that is there now, or for other hosts,
+// goes nowhere.
 func ConnectGitProvider(ctx context.Context, stateDir string, p *GitProvider) error {
+	service, _ := forge.Of(p.Kind)
+	if p.For != "" && p.For != service.Mark {
+		return forge.Refusal{Status: http.StatusConflict, Words: cmp.Or(service.Name, "The connector") + " has changed since this page was opened. Look at it once more, then connect the account."}
+	}
+	p.For = service.Mark
 	if err := p.Look(ctx); err != nil {
 		return err
 	}
@@ -105,6 +112,46 @@ func ConnectGitProvider(ctx context.Context, stateDir string, p *GitProvider) er
 	return nil
 }
 
+// EndGitServices takes out the accounts of everybody at these kinds of server, because nothing speaks with them any more. Else
+// the next one of this name would get them.
+func EndGitServices(stateDir string, kinds ...GitProviderKind) error {
+	return changeGitAccounts(stateDir, kinds, func(p *GitProvider) (stays bool, err error) { return false, rememberLogin(stateDir, p) })
+}
+
+// GitServicesGoOn lets the accounts of a person go to the programs that speak with these kinds of server now. The person has
+// read where that is. Those of others wait for their own yes.
+func GitServicesGoOn(stateDir, person string, kinds ...GitProviderKind) error {
+	return changeGitAccounts(stateDir, kinds, func(p *GitProvider) (stays bool, err error) {
+		if p.Person == person {
+			service, _ := forge.Of(p.Kind)
+			p.For = service.Mark
+		}
+		return true, nil
+	})
+}
+
+func changeGitAccounts(stateDir string, kinds []GitProviderKind, change func(*GitProvider) (stays bool, err error)) error {
+	gitProvidersMu.Lock()
+	defer gitProvidersMu.Unlock()
+	stored, err := LoadGitProviders(stateDir)
+	if err != nil || !slices.ContainsFunc(stored, func(p *GitProvider) bool { return slices.Contains(kinds, p.Kind) }) {
+		return err
+	}
+	stay := stored[:0]
+	for _, p := range stored {
+		stays := true
+		if slices.Contains(kinds, p.Kind) {
+			if stays, err = change(p); err != nil {
+				return err
+			}
+		}
+		if stays {
+			stay = append(stay, p)
+		}
+	}
+	return SaveGitProviders(stateDir, stay)
+}
+
 // project is what the daemon knows about a clone.
 type project struct {
 	Address  string         `json:"address,omitempty"`
@@ -113,7 +160,7 @@ type project struct {
 
 	// Before is the account with a token that it had until an App took its place, see MovesToShort.
 	Before *boundAccount `json:"before,omitempty"`
-	// Number is that of its repository at GitHub, as an App knew it that is gone, see gitApp.Meant.
+	// Number is that of its repository at the service, as an App knew it that is gone, see gitApp.Meant.
 	Number int64 `json:"number,omitzero"`
 }
 
@@ -341,7 +388,7 @@ func GitAccounts(stateDir, address string) ([]*GitProvider, error) {
 	if err := l.fresh(stateDir, address); err != nil {
 		return nil, err
 	}
-	return []*GitProvider{{Kind: GitProviderGitea, RepoURL: l.address, User: l.user, Token: l.password}}, nil
+	return []*GitProvider{{Kind: BuiltInKind, RepoURL: l.address, User: l.user, Token: l.password}}, nil
 }
 
 // GitAccountsToWrite is the account with which Agenity itself writes in a project at the built-in Git
@@ -363,7 +410,7 @@ func GitAccountsToWrite(stateDir, address string) ([]*GitProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []*GitProvider{{Kind: GitProviderGitea, RepoURL: l.address, User: user, Token: token}}, nil
+	return []*GitProvider{{Kind: BuiltInKind, RepoURL: l.address, User: user, Token: token}}, nil
 }
 
 func connectedAccounts(stateDir, address string) ([]*GitProvider, error) {

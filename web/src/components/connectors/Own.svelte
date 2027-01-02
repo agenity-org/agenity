@@ -22,12 +22,15 @@
   import { draft } from '../../lib/written.svelte.js';
   import { w } from '../../words/index.js';
   import Sign from './Sign.svelte';
+  import SignInThere from './SignInThere.svelte';
   let { proposal = '', asking = '{what}', onread = () => {}, onadded, onrefused = () => {} } = $props();
   const t = w.connectors, o = t.own, toItself = draft(`to ${ITSELF}`);
   let way = $state('service'), gives = $state(BY_ADDRESS[0]), name = $state(''), at = $state(''), address = $state(''), files = $state.raw(null), words = $state(''), busy = $state(''), no = $state('');
-  let it = $state.raw(null), typed = $state({}), missing = $state(''), found = $state.raw(null), head = $state(null);
+  let it = $state.raw(null), typed = $state({}), missing = $state(''), found = $state.raw(null), withKey = $state(false), head = $state(null);
   const c = $derived(it?.connector), asks = $derived(c?.asks ?? []), called = (kind) => t.kindOf(kind);
   const picture = $derived(it?.picture ? `data:${it.picture.type};base64,${it.picture.data}` : ''), fails = $derived(!!found?.some((one) => one.came === 'fails'));
+  const door = $derived(found?.find((one) => one.there)?.there); // where the try has found that one signs in
+  const noKey = (a) => a.id === door?.ask && a.with === 'fields' && !withKey; // and then nobody has to type one
 
   async function does(what, run) {
     if (busy) return;
@@ -43,7 +46,7 @@
   async function shows(what) {
     const got = await call('/connectors/read', 'POST', what);
     typed = Object.fromEntries((got.connector.asks ?? []).map((a) => [a.id, Object.fromEntries((a.fields ?? []).map((f) => [f.id, '']))]));
-    found = null; missing = '';
+    found = null; missing = ''; added = ''; withKey = false;
     it = got;
     await tick();
     head?.focus();
@@ -53,8 +56,10 @@
   const empty = () => asks.filter((a) => !a.signs_in).flatMap((a) => (a.fields ?? []).filter((f) => !f.optional && !typed[a.id][f.id].trim()).map((f) => `${a.id}/${f.id}`))[0] ?? '';
   // A new version goes on with the accounts that are there, so nothing has to be typed for it.
   const asked = () => { missing = it.before ? '' : empty(); return { sum: it.sum, accounts: typed }; };
-  const tries = () => { const all = asked(); if (!missing) does('try', async () => { found = null; const got = await call('/connectors/trial', 'POST', all); found = got.found; it = { ...it, connector: got.connector }; }); };
-  const adds = () => { const all = asked(); if (!missing) does('add', async () => { const { id } = await call('/connectors', 'POST', all); const name = c.name; await onread(); setupChanged(); onadded(id, o.added(name)); }); };
+  const tries = () => { const all = asked(); if (!missing) does('try', async () => { found = null; const got = await call('/connectors/trial', 'POST', all); withKey = Object.values(typed).some((fields) => Object.values(fields).some((one) => one.trim())); found = got.found; it = { ...it, connector: got.connector }; }); };
+  let added = ''; // the yes counts once, also when the sign-in after it did not begin
+  async function addsOnce() { if (!added) { added = (await call('/connectors', 'POST', asked())).id; await onread(); setupChanged(); } return added; }
+  const adds = () => { asked(); if (!missing) does('add', async () => { const name = c.name; onadded(await addsOnce(), o.added(name)); }); };
   const refuses = () => does('refuse', async () => { await call(`/connectors/${proposal}`, 'DELETE'); await onread(); onrefused(o.refused(c.name)); });
   const full = $derived(way === 'service' ? !!name.trim() && !!at.trim() : way === 'address' ? !!address.trim() : way === 'folder' ? !!files?.length : !!words.trim());
 </script>
@@ -89,19 +94,20 @@
   {#if c.does?.length}<h3>{o.does}</h3><ul data-testid="own-does">{#each c.does as one (one)}<li>{one}</li>{/each}</ul>{/if}
   <h3>{o.asksFor}</h3>
   {#each asks as a (a.id)}
-    <p class="soft">{a.name}</p>
-    {#if a.with === 'fields' && !a.signs_in}
+    {#if !a.implied}<p class="soft">{a.name}</p>{/if}
+    {#if a.with === 'fields' && !a.signs_in && !noKey(a)}
       {#each a.fields ?? [] as f (f.id)}
         <Field label={f.optional ? t.account.optional(f.name) : f.name} why={f.hint} trouble={missing === `${a.id}/${f.id}` ? t.account.missing(f.name) : ''} code>
           <input type={f.secret ? 'password' : 'text'} bind:value={typed[a.id][f.id]} autocomplete="off" autocapitalize="off" spellcheck="false" />
         </Field>
       {/each}
-    {:else}<p>{o.asksLater}</p>{/if}
+    {:else if !door}<p>{a.implied ? w.there.later : o.asksLater}</p>{/if}
     {#if a.get_key}<p class="key"><Button quiet sign="out" href={a.get_key} target="_blank" rel="noopener">{t.account.getKey(hostOf(a.get_key))}</Button></p>{/if}
   {:else}<p>{o.asksNothing}</p>{/each}
+  {#each door ? [door] : [] as d (d.door)}<div class="there"><SignInThere {c} ask={d.ask} door={d} before={addsOnce} onkey={asks.some(noKey) ? () => { withKey = true; } : null} /></div>{/each}
   <div class="does">
     <Button full={!found} busy={busy === 'try'} onclick={tries}>{busy === 'try' ? t.tries : t.try}</Button>
-    {#if found}<Button full busy={busy === 'add'} onclick={adds}>{fails ? o.anyway : it.before ? o.update : o.add}</Button>{/if}
+    {#if found}<Button full={!door} quiet={!!door} busy={busy === 'add'} onclick={adds}>{door && !withKey ? o.alone : fails ? o.anyway : it.before ? o.update : o.add}</Button>{/if}
     {#if proposal}<Button quiet danger busy={busy === 'refuse'} onclick={refuses}>{o.refuse}</Button>{:else}<Button quiet onclick={() => { it = found = null; no = ''; }}>{o.another}</Button>{/if}
   </div>
 {/if}
@@ -124,6 +130,7 @@
   .fails > :global(svg) { color: var(--red); }
   .strong { font-weight: var(--w-strong); }
   .soft { margin-top: var(--s2); color: var(--soft); font-size: var(--small); }
+  .there { margin-top: var(--s4); }
   .key { margin-top: var(--s3); }
   .code { font-family: var(--code); font-size: var(--small); overflow-wrap: anywhere; }
   .bad { margin-top: var(--s3); color: var(--red); font-weight: var(--w-strong); }

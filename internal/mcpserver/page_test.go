@@ -35,19 +35,20 @@ func TestThePageOfATicket(t *testing.T) {
 
 	p.is(hinge) // the log has read it
 	words := fmt.Sprintf("Needs: #%d, #%d, shop/other#9\n\nA company gets one invoice for a month. Its number comes from billing/invoice.go, and `no/such.go` is not there.", door, hinge)
-	ticket := func(text string) runtime.Ticket {
-		return runtime.Ticket{Repo: p.h.Repo(), Number: p.made(map[string]any{"title": "Invoices for companies", "text": text, "proven_when": "the book-keeper finds one invoice for May"})}
+	ticket := func(title, text string) runtime.Ticket {
+		return runtime.Ticket{Repo: p.h.Repo(), Number: p.made(map[string]any{"title": title, "text": text, "proven_when": "the book-keeper finds one invoice for May"})}
 	}
-	short, long := ticket(words), ticket(words+"\n\n"+strings.Repeat("And this has to be thought of as well. ", 700))
+	short, long := ticket("Invoices for companies", words), ticket("Invoices for companies abroad", words+"\n\n"+strings.Repeat("And this has to be thought of as well. ", 700))
 	for _, c := range []struct {
-		name string
-		of   runtime.Ticket
-		back string
-	}{{"short", short, ""}, {"long", long, ""}, {"back", long, "- The sum is wrong.\n- " + strings.Repeat("Still wrong. ", 150)}} {
+		name  string
+		of    runtime.Ticket
+		title string
+		back  string
+	}{{"short", short, "Invoices for companies", ""}, {"long", long, "Invoices for companies abroad", ""}, {"back", long, "Invoices for companies abroad", "- The sum is wrong.\n- " + strings.Repeat("Still wrong. ", 150)}} {
 		t.Run(c.name, func(t *testing.T) {
 			page := p.server.Page(t.Context(), "hand", c.of, c.back)
 			for _, want := range []string{
-				fmt.Sprintf("Your ticket is #%d “Invoices for companies”", c.of.Number), "**Proven when:** the book-keeper finds one invoice for May\n", fmt.Sprintf("`agenity.write_ticket` with number %d and column uat", c.of.Number), "> A company gets one invoice for a month.", fromOthers,
+				fmt.Sprintf("Your ticket is #%d “%s”", c.of.Number, c.title), "**Proven when:** the book-keeper finds one invoice for May\n", fmt.Sprintf("`agenity.write_ticket` with number %d and column uat", c.of.Number), "> A company gets one invoice for a month.", fromOthers,
 				fmt.Sprintf("- #%d “The door opens”: it is in, and somebody has seen it work (hand)\n- #%d “Oil for the hinge”: nobody has begun with it\n\n", door, hinge),
 				"names\n- billing/invoice.go\n\n", "They stand in AGENTS.md. ", "\n- Invoice numbers must have no gaps (", "docs/lessons/invoice-numbers-must-have-no-gaps.md",
 			} {
@@ -113,7 +114,7 @@ func TestWhatBecomesOfATicketThatIsGiven(t *testing.T) {
 		mu.Lock()
 		got := strings.Join(pages, "\n")
 		mu.Unlock()
-		if strings.HasPrefix(got, fmt.Sprintf("maker: Your ticket is #%d “The door opens”", two)) {
+		if strings.HasPrefix(got, fmt.Sprintf("maker: Your ticket is #%d “Door 2 opens”", two)) {
 			break
 		}
 		if time.Now().After(until) {

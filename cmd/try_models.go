@@ -29,6 +29,10 @@ brings, and in it one agent after the other, one for each model. It prints the
 first answer of each, and never a key. The Agenity that runs already is not
 touched, and all that this one made is gone at the end.
 
+The agents run as all others do, each in a container of its own from podman or
+Docker. Where neither is there, as in a container that is made for this alone and
+holds the programs of the agents, AGENITY_AGENTS_BESIDE=1 lets them run there.
+
 It ends with an error when a model does not answer.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, models []string) error {

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/persistence"
@@ -66,20 +67,21 @@ type kept struct {
 
 	adds sync.Mutex // held by whoever looks what the log has and then adds to it
 
-	book    sync.Mutex
-	events  []ledger.Event // the log
-	has     map[string]bool
-	newest  time.Time                   // learned
-	alone   []ledger.Event              // those of them that the next reading of the project writes down, see readsOne
-	pulled  time.Time                   // when the newest pull request was changed that was read with the project
-	tickets map[int]Issue               // as the server showed them last, without their text
-	looked  map[int]time.Time           // when one of them was read alone, see Look
-	epics   map[int]Epic                // as the server showed them last, by their numbers
-	asOf    time.Time                   // when that was
-	logged  bool                        // all that had happened was read once, and is in the log
-	said    string                      // what went wrong the last time
-	counted map[string]*ledger.Counting // by where a day ends; see Known
-	stood   *standing                   // see Table
+	book     sync.Mutex
+	events   []ledger.Event // the log
+	has      map[string]bool
+	newest   time.Time         // learned
+	alone    []ledger.Event    // those of them that the next reading of the project writes down, see readsOne
+	pulled   time.Time         // when the newest pull request was changed that was read with the project
+	tickets  map[int]Issue     // as the server showed them last, without their text
+	looked   map[int]time.Time // when one of them was read alone, see Look
+	epics    map[int]Epic      // as the server showed them last, by their numbers
+	epicPage epicPage
+	asOf     time.Time                   // when that was
+	logged   bool                        // all that had happened was read once, and is in the log
+	said     string                      // what went wrong the last time
+	counted  map[string]*ledger.Counting // by where a day ends; see Known
+	stood    *standing                   // see Table
 
 	foretells sync.Mutex
 	end       *ledger.When // see End
@@ -115,7 +117,6 @@ const (
 	settles    = 2 * time.Minute  // until then the history of a server can miss what its list shows
 	sameTime   = 2 * time.Minute  // what was done here and what the server tells are one thing
 	mostGone   = 20               // tickets that are looked for one by one
-	sideBySide = 4                // histories of tickets that are asked for
 	longest    = 3 * time.Minute  // for one repository
 )
 
@@ -363,10 +364,14 @@ func (k *kept) shows(issues []Issue, all bool, asked time.Time) (news bool) {
 	return news || all && len(k.tickets) != had
 }
 
-// asWritten is a list with the tickets as they are that were changed here a moment ago: the list of
-// GitHub shows for a while what was before.
+// asWritten is a list with the tickets as they are that were changed here a moment ago, where the list of
+// the server shows for a while what was before.
 func (b *Board) asWritten(ctx context.Context, issues []Issue) []Issue {
-	for _, number := range justWritten(b.at.api) {
+	late, is := b.git.(forge.Late)
+	if !is {
+		return issues
+	}
+	for _, number := range late.Written() {
 		is, err := b.read(ctx, number)
 		if err != nil {
 			continue // the list has what there is to say about it

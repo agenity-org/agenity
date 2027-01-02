@@ -50,8 +50,8 @@ container costs money, so there a person or the lead decides as before.
 
 ## What follows
 
-- A program that needs its key beside it runs in this installation only. Elsewhere run OpenCode, whose model Agenity reaches for it, and
-  Claude Code.
+- A program that needs its key beside it runs in this installation only. Elsewhere run OpenCode, whose model Agenity reaches for it, and the programs
+  that sign in to a subscription themselves: Claude Code, and since January 2027 Codex ([0092](0092-an-agent-reaches-the-maker-of-its-model.md)).
 - A sign-in goes away with its container. We decided against a volume for it: it would be a sign-in of a person that lies in the cluster
   while no agent uses it.
 - What Agenity reads from the files of Claude Code (its limits, the conversation) it does not know of an agent elsewhere. The terminal

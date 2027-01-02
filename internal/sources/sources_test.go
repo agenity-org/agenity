@@ -22,8 +22,7 @@ import (
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/sources"
-	"github.com/agenity-org/agenity/internal/sources/microsoft"
-	"github.com/agenity-org/agenity/internal/sources/microsoft/standin"
+	"github.com/agenity-org/agenity/internal/sources/sourcestest"
 	"github.com/agenity-org/agenity/internal/vault"
 )
 
@@ -32,22 +31,24 @@ const (
 	back = "http://localhost:9090/api/v1/sources/callback"
 )
 
-// house is an Agenity with a stand-in of Microsoft beside it.
+// house is an Agenity with a made-up place of documents beside it.
 type house struct {
 	*testing.T
 	*sources.Keeper
-	at     *standin.Service
-	memory *memory.Keeper
-	vault  *vault.Vault
-	store  *asked
-	dir    string
-	now    time.Time
-	out    map[string]bool // persons who were taken out
-	owns   map[string]string
-	rests  bool
-	front  func(sources.Kind) sources.Kind // what stands between Agenity and the stand-in, nil for nothing
-	items  func()                          // hears that somebody looks up what lies in a folder
-	noted  []string
+	at      *sourcestest.Service
+	memory  *memory.Keeper
+	vault   *vault.Vault
+	store   *asked
+	dir     string
+	now     time.Time
+	out     map[string]bool // persons who were taken out
+	owns    map[string]string
+	rests   bool
+	without bool                            // the program does not know the place any more
+	off     map[bool]bool                   // what is switched off: what is theirs (false), or what is of sites (true)
+	front   func(sources.Kind) sources.Kind // what stands between Agenity and the place, nil for nothing
+	items   func()                          // hears that somebody looks up what lies in a folder
+	noted   []string
 
 	services sources.Services
 }
@@ -92,12 +93,12 @@ func (o owners) Whose(id string) (string, bool) {
 
 func newHouse(t *testing.T) *house {
 	t.Helper()
-	h := &house{T: t, at: standin.New("program"), dir: t.TempDir(), now: time.Now(), out: map[string]bool{}, owns: map[string]string{}}
-	t.Cleanup(h.at.Close)
+	h := &house{T: t, at: sourcestest.New("program"), dir: t.TempDir(), now: time.Now(), out: map[string]bool{}, owns: map[string]string{}}
 	h.at.Back = back
-	h.at.Page = 4
+	h.at.Size = 4
+	h.at.Carries.Client = "program"
 	h.starts()
-	h.at.Drive("d", "OneDrive", "mira", "")
+	h.at.Drive("d", "Cabinet", "mira", "")
 	h.at.Put("d", "work", "", "Work/", "")
 	h.at.Put("d", "private", "", "Private/", "")
 	h.at.Put("d", "diary", "private", "diary.md", "# Diary\n\nThe heliotrope is mine.")
@@ -118,20 +119,25 @@ func (h *house) starts() {
 	if h.vault, err = vault.Open(filepath.Join(h.dir, "vault.json")); err != nil {
 		h.Fatal(err)
 	}
-	m, err := microsoft.New(h.at.Login(), h.at.Graph(), "test")
-	if err != nil {
-		h.Fatal(err)
-	}
-	var kind sources.Kind = m
+	var kind sources.Kind = h.at
 	if h.front != nil {
-		kind = h.front(m)
+		kind = h.front(h.at)
+	}
+	kinds := map[string]sources.Kind{sourcestest.Name: kind, "folder": onDisk{}}
+	if h.without {
+		delete(kinds, sourcestest.Name)
 	}
 	h.memory = memory.New(memory.Options{Store: store.Memory(), Mirror: func(context.Context, string) (string, string, error) { return "", "", errors.New("no Git server") }})
 	h.store = &asked{SourceRepository: listens{store.Sources(), h}}
-	h.Keeper = sources.New(sources.Options{Store: h.store, Vault: h.vault, Memory: h.memory, Kinds: map[string]sources.Kind{microsoft.Name: kind, "folder": onDisk{}}, Services: h.services,
-		Carried: map[string]sources.Registration{microsoft.Name: {Client: "program"}}, Now: func() time.Time { return h.now },
+	h.Keeper = sources.New(sources.Options{Store: h.store, Vault: h.vault, Memory: h.memory, Kinds: kinds, Services: h.services, Here: h.here,
+		Now:    func() time.Time { return h.now },
 		Owners: owners{h}, Rests: func() bool { return h.rests }, Noted: func(what, person string) { h.noted = append(h.noted, what+" "+person) }})
 	h.memory.Behind(h.Keeper)
+}
+
+// here is the connector of the place, as a person switches it on and off.
+func (h *house) here(kind string, sites bool) (name string, on bool) {
+	return map[string]string{sourcestest.Name: "Cabinet"}[kind], !h.off[sites]
 }
 
 func (h *house) must(err error) {
@@ -143,19 +149,18 @@ func (h *house) must(err error) {
 
 func (h *house) connects(person string, w sources.Want) (how string) {
 	h.Helper()
-	w.Kind = microsoft.Name
+	w.Kind = sourcestest.Name
 	address, key, err := h.Browser(h.Context(), person, w, back)
 	h.must(err)
 	at, err := h.at.Signs(address, person)
 	h.must(err)
 	u, _ := url.Parse(at)
-	q := u.Query()
-	var said error
-	if q.Has("error") {
-		said = microsoft.Said(q.Get("error"), q.Get("error_description"))
-	}
-	how, _ = h.Back(h.Context(), key, q.Get("state"), q.Get("code"), said)
+	how, _ = h.Back(h.Context(), key, came(u.Query()))
 	return how
+}
+
+func came(q url.Values) sources.Came {
+	return sources.Came{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error"), Description: q.Get("error_description")}
 }
 
 func (h *house) view(person string) sources.View {
@@ -202,7 +207,7 @@ func TestAPersonConnectsAndChooses(t *testing.T) {
 		t.Error("it asks for what lies there before a folder was chosen")
 	}
 	if err := h.Choose(t.Context(), "mira", v.ID, sources.Place{Project: shop, Drive: "d", Title: "all"}); !errors.Is(err, sources.ErrWhole) {
-		t.Errorf("all of OneDrive: %v", err)
+		t.Errorf("all of hers: %v", err)
 	}
 	h.chooses("mira", "d", "work")
 	if !h.finds("mira", "flour") || !h.finds("mira", "oleander") || h.finds("mira", "heliotrope") {
@@ -233,21 +238,21 @@ func TestAPersonConnectsAndChooses(t *testing.T) {
 
 func TestOneWhoSlipsInASignIn(t *testing.T) {
 	h := newHouse(t)
-	address, key, err := h.Browser(t.Context(), "mira", sources.Want{Kind: microsoft.Name}, back)
+	address, key, err := h.Browser(t.Context(), "mira", sources.Want{Kind: sourcestest.Name}, back)
 	h.must(err)
 	at, err := h.at.Signs(address, "mira")
 	h.must(err)
 	u, _ := url.Parse(at)
 	state, code := u.Query().Get("state"), u.Query().Get("code")
 	for name, c := range map[string][3]string{"another browser": {"other", state, code}, "no cookie": {"", state, code}, "another state": {key, "other", code}} {
-		if how, _ := h.Back(t.Context(), c[0], c[1], c[2], nil); how != sources.Late {
+		if how, _ := h.Back(t.Context(), c[0], sources.Came{State: c[1], Code: c[2]}); how != sources.Late {
 			t.Errorf("%s: %s", name, how)
 		}
 	}
-	if how, err := h.Back(t.Context(), key, state, code, nil); how != sources.Connected {
+	if how, err := h.Back(t.Context(), key, sources.Came{State: state, Code: code}); how != sources.Connected {
 		t.Errorf("the right one: %s, %v", how, err)
 	}
-	if how, _ := h.Back(t.Context(), key, state, code, nil); how != sources.Late {
+	if how, _ := h.Back(t.Context(), key, sources.Came{State: state, Code: code}); how != sources.Late {
 		t.Errorf("a second time: %s", how)
 	}
 	h.now = h.now.Add(time.Hour)
@@ -261,7 +266,7 @@ func TestOneWhoSlipsInASignIn(t *testing.T) {
 
 func TestSignInWithACode(t *testing.T) {
 	h := newHouse(t)
-	e, err := h.WithCode(t.Context(), "mira", sources.Want{Kind: microsoft.Name})
+	e, err := h.WithCode(t.Context(), "mira", sources.Want{Kind: sourcestest.Name})
 	h.must(err)
 	if _, err := h.Entered("omar", e.ID); !errors.Is(err, sources.ErrNotTheirs) {
 		t.Errorf("omar sees the code: %v", err)
@@ -309,7 +314,7 @@ func TestWhatChangesThereChangesHere(t *testing.T) {
 	}
 }
 
-// Microsoft says of a folder that was moved only that itself has moved.
+// A service can say of a folder that was moved only that itself has moved.
 func TestAFolderThatIsMoved(t *testing.T) {
 	h := newHouse(t)
 	h.at.Put("d", "far", "private", "Far/", "")
@@ -379,7 +384,7 @@ func TestOnceADayAllOfIt(t *testing.T) {
 		t.Fatalf("the feed says nothing of it: %+v", p)
 	}
 	if h.finds("mira", "flour") {
-		t.Error("it is closed at Microsoft, and it is found here")
+		t.Error("it is closed there, and it is found here")
 	}
 	h.now = h.now.Add(25 * time.Hour)
 	h.round("mira")
@@ -476,7 +481,7 @@ func TestWhoMayNotOpenItThere(t *testing.T) {
 		h.chooses(person, "s", "")
 	}
 	if err := h.Choose(t.Context(), "mira", h.view("mira").ID, sources.Place{Project: shop, Drive: "d", Title: "all"}); !errors.Is(err, sources.ErrWhole) {
-		t.Errorf("all of her own OneDrive, with a sign-in for sites: %v", err)
+		t.Errorf("all of her own, with a sign-in for sites: %v", err)
 	}
 	h.round("mira") // it reads again what omar has too
 	for _, c := range []struct {
@@ -608,11 +613,11 @@ func TestTheKeyIsRenewed(t *testing.T) {
 	if how := h.connects("omar", sources.Want{Again: ""}); how != sources.Connected {
 		t.Fatal(how)
 	}
-	address, key, err := h.Browser(t.Context(), "mira", sources.Want{Kind: microsoft.Name, Again: h.view("mira").ID}, back)
+	address, key, err := h.Browser(t.Context(), "mira", sources.Want{Kind: sourcestest.Name, Again: h.view("mira").ID}, back)
 	h.must(err)
 	at, _ := h.at.Signs(address, "omar")
 	u, _ := url.Parse(at)
-	if how, _ := h.Back(t.Context(), key, u.Query().Get("state"), u.Query().Get("code"), nil); how != sources.Other {
+	if how, _ := h.Back(t.Context(), key, came(u.Query())); how != sources.Other {
 		t.Errorf("again with the account of omar: %s", how)
 	}
 	if how := h.connects("mira", sources.Want{Again: h.view("mira").ID}); how != sources.Connected {
@@ -624,7 +629,7 @@ func TestTheKeyIsRenewed(t *testing.T) {
 	}
 }
 
-// between stands between Agenity and the stand-in: a renewal takes as long as the test wants, and some files do not open.
+// between stands between Agenity and the place: a renewal takes as long as the test wants, and some files do not open.
 type between struct {
 	sources.Kind
 	begun, on chan struct{} // of the next renewal, nil for none
@@ -636,7 +641,7 @@ type between struct {
 
 func (b *between) Renew(ctx context.Context, a sources.Ask, renewal string) (*sources.Grant, error) {
 	g, err := b.Kind.Renew(ctx, a, renewal)
-	if b.on != nil { // Microsoft has answered, and the answer is on its way
+	if b.on != nil { // the place has answered, and the answer is on its way
 		close(b.begun)
 		<-b.on
 	}
@@ -850,20 +855,20 @@ func TestItRests(t *testing.T) {
 	h.connects("mira", sources.Want{})
 	h.chooses("mira", "d", "work")
 	id := h.view("mira").ID
-	address, key, err := h.Browser(t.Context(), "mira", sources.Want{Kind: microsoft.Name}, back)
+	address, key, err := h.Browser(t.Context(), "mira", sources.Want{Kind: sourcestest.Name}, back)
 	h.must(err)
-	code, err := h.WithCode(t.Context(), "omar", sources.Want{Kind: microsoft.Name})
+	code, err := h.WithCode(t.Context(), "omar", sources.Want{Kind: sourcestest.Name})
 	h.must(err)
 
 	h.rests = true
 	token := h.at.Count("token")
-	if _, _, err := h.Browser(t.Context(), "mira", sources.Want{Kind: microsoft.Name}, back); sources.StateOf(err) != sources.Resting {
+	if _, _, err := h.Browser(t.Context(), "mira", sources.Want{Kind: sourcestest.Name}, back); sources.StateOf(err) != sources.Resting {
 		t.Errorf("a sign-in begins: %v", err)
 	}
 	at, err := h.at.Signs(address, "mira")
 	h.must(err)
 	u, _ := url.Parse(at)
-	if how, _ := h.Back(t.Context(), key, u.Query().Get("state"), u.Query().Get("code"), nil); how != sources.Resting {
+	if how, _ := h.Back(t.Context(), key, came(u.Query())); how != sources.Resting {
 		t.Errorf("one that was begun before ends with %q", how)
 	}
 	h.at.Entered(code.Code, "omar")
@@ -889,7 +894,7 @@ func TestItRests(t *testing.T) {
 		t.Errorf("a question gets %+v, %v", a.Results, a.Silent)
 	}
 	if h.at.Count("delta") != before || h.at.Count("token") > token+2 { // the two sign-ins that were on their way
-		t.Error("Microsoft is asked")
+		t.Error("the place is asked")
 	}
 	if v := h.view("mira"); v.State != sources.Resting || v.Places[0].Files != 2 {
 		t.Errorf("the page says %+v", v)
@@ -970,7 +975,7 @@ func TestAFileOfTwoGigabytes(t *testing.T) {
 	if n := h.at.Count("content"); n != 2 {
 		t.Errorf("%d files were fetched", n)
 	}
-	o, err := h.memory.Open(t.Context(), memory.Reader{Project: shop, Person: "mira"}, memory.DocumentAddress(sources.Name(microsoft.Name, "d", "big")))
+	o, err := h.memory.Open(t.Context(), memory.Reader{Project: shop, Person: "mira"}, memory.DocumentAddress(sources.Name(sourcestest.Name, "d", "big")))
 	if err != nil || o.Unread != "large" || o.Link == "" {
 		t.Errorf("it is known by its name: %+v, %v", o, err)
 	}
@@ -982,8 +987,9 @@ type onDisk struct{ sources.Kind }
 
 type folder struct{}
 
-func (onDisk) At() string                   { return "https://folder.dale.example" }
-func (onDisk) Abilities() sources.Abilities { return sources.Abilities{} }
+func (onDisk) At() string                    { return "https://folder.dale.example" }
+func (onDisk) Carried() sources.Registration { return sources.Registration{} }
+func (onDisk) Abilities() sources.Abilities  { return sources.Abilities{} }
 func (onDisk) As(func(ctx context.Context, refused bool) (string, error)) sources.Source {
 	return folder{}
 }
@@ -1023,7 +1029,7 @@ func (folder) MayRead(_ context.Context, items []sources.Ref) ([]bool, error) {
 func (folder) Drives(context.Context, string) ([]sources.Drive, error)           { return nil, nil }
 func (folder) Folders(context.Context, string, string) ([]sources.Folder, error) { return nil, nil }
 
-func TestTheSocketIsNotMadeForMicrosoft(t *testing.T) {
+func TestThePortIsNotMadeForOneService(t *testing.T) {
 	h := newHouse(t)
 	at := t.TempDir()
 	h.must(os.MkdirAll(filepath.Join(at, "work", "deep"), 0o755))
@@ -1031,7 +1037,7 @@ func TestTheSocketIsNotMadeForMicrosoft(t *testing.T) {
 	h.must(os.WriteFile(filepath.Join(at, "beside.md"), []byte("# Beside\n\nThe hyacinth."), 0o644))
 	state, key, err := h.Browser(t.Context(), "mira", sources.Want{Kind: "folder"}, back)
 	h.must(err)
-	if how, err := h.Back(t.Context(), key, state, "mira", nil); how != sources.Connected {
+	if how, err := h.Back(t.Context(), key, sources.Came{State: state, Code: "mira"}); how != sources.Connected {
 		t.Fatal(how, err)
 	}
 	h.chooses("mira", at, "/work")

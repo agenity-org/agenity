@@ -10,10 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 func TestTheAddressOfARepository(t *testing.T) {
+	forgetest.Needs(t, "github", "gitlab", "bitbucket")
 	for typed, want := range map[string]string{
 		"https://github.com/ada/app":                             "https://github.com/ada/app.git",
 		" https://github.com/ada/app.git\n":                      "https://github.com/ada/app.git",
@@ -121,8 +123,8 @@ func TestWhichAccountOpensARepository(t *testing.T) {
 		t.Errorf("without an account: %v", err)
 	}
 	accounts := []*runtime.GitProvider{
-		{ID: "other", Kind: runtime.GitProviderGitea, RepoURL: "https://git.example.org", User: "ada", Token: leak},
-		{ID: "old", Kind: runtime.GitProviderGitea, RepoURL: h.url, User: "ada", Token: "ended"},
+		{ID: "other", Kind: "gitea", RepoURL: "https://git.example.org", User: "ada", Token: leak},
+		{ID: "old", Kind: "gitea", RepoURL: h.url, User: "ada", Token: "ended"},
 	}
 	if err := runtime.SaveGitProviders(state, accounts); err != nil {
 		t.Fatal(err)
@@ -130,7 +132,7 @@ func TestWhichAccountOpensARepository(t *testing.T) {
 	if _, err = s.rt.RepositoryAccess(h.url+"/ada/demo.git", ""); err == nil || !strings.Contains(err.Error(), "does not accept the token of your account any more") {
 		t.Errorf("with an old token: %v", err)
 	}
-	accounts = append(accounts, &runtime.GitProvider{ID: "good", Kind: runtime.GitProviderGitea, RepoURL: h.url + "/", User: "ada", Token: leak})
+	accounts = append(accounts, &runtime.GitProvider{ID: "good", Kind: "gitea", RepoURL: h.url + "/", User: "ada", Token: leak})
 	if err := runtime.SaveGitProviders(state, accounts); err != nil {
 		t.Fatal(err)
 	}

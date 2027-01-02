@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agenity-org/agenity/internal/githubapp/githubapptest"
+	"github.com/agenity-org/agenity/internal/forge/gitapp/gitapptest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -22,7 +22,7 @@ func appsNow(t *testing.T, state string) []*runtime.GitProvider {
 
 // makes is a person who presses "Go to GitHub" and "Create" there. It returns where GitHub sends the browser. token is
 // their sign-in, "" where there is none.
-func (b browser) makes(t *testing.T, s *Server, h *githubapptest.Host, token, organization string) (back string) {
+func (b browser) makes(t *testing.T, s *Server, h *gitapptest.Host, token, organization string) (back string) {
 	t.Helper()
 	more := []string{"Origin", onLocalhost, "Sec-Fetch-Site", "same-origin"}
 	if token != "" {
@@ -44,7 +44,7 @@ func (b browser) makes(t *testing.T, s *Server, h *githubapptest.Host, token, or
 func TestSomebodyWhoWasTakenOutConnectsNothing(t *testing.T) {
 	s, state := setupServer(t, "")
 	comesIn := onAPC(t, s)
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	bobs, id := comesIn("Bob")
 	carols, _ := comesIn("Carol")
 	bob, carol := browser{}, browser{}
@@ -80,7 +80,7 @@ func TestSomebodyWhoWasTakenOutSignsInNowhere(t *testing.T) {
 func TestSomebodyElseIsSignedInWhenGitHubSendsBack(t *testing.T) {
 	s, state := setupServer(t, "")
 	comesIn := onAPC(t, s)
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	bobs, _ := comesIn("Bob")
 	carols, _ := comesIn("Carol")
 	pc := browser{}
@@ -98,7 +98,7 @@ func TestSomebodyElseIsSignedInWhenGitHubSendsBack(t *testing.T) {
 // Each window has its own App at GitHub, so each of them has to arrive, in whatever order they come back.
 func TestTwoWindowsAreTwoBeginnings(t *testing.T) {
 	s, state := setupServer(t, "")
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Make("acme/shop")
 	h.Make("beta/shop")
 	ada := browser{}
@@ -110,7 +110,7 @@ func TestTwoWindowsAreTwoBeginnings(t *testing.T) {
 	if again := ada.comesBack(t, s, one); again != first {
 		t.Errorf("the first one loaded again goes on to %s", again)
 	}
-	if known := (browser{"agenity-github": {Name: "agenity-github", Value: "from-somewhere"}}); known.makes(t, s, h, "", "acme") == "" || known["agenity-github"].Value == "from-somewhere" {
+	if known := (browser{"agenity-git-app": {Name: "agenity-git-app", Value: "from-somewhere"}}); known.makes(t, s, h, "", "acme") == "" || known["agenity-git-app"].Value == "from-somewhere" {
 		t.Error("a cookie that Agenity did not give is taken over")
 	}
 }
@@ -118,11 +118,11 @@ func TestTwoWindowsAreTwoBeginnings(t *testing.T) {
 // Agenity starts again while the person is at GitHub, and once more while GitHub does not answer.
 func TestAgenityStartsAgainWhileThePersonIsAtGitHub(t *testing.T) {
 	s, state := setupServer(t, "")
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Make("acme/shop")
 	ada := browser{}
 	back := ada.makes(t, s, h, "", "acme")
-	cookie, code, word := ada["agenity-github"].Value, inAddress(t, back, "code"), inAddress(t, back, "state")
+	cookie, code, word := ada["agenity-git-app"].Value, inAddress(t, back, "code"), inAddress(t, back, "state")
 
 	h.Silent(true)
 	if to := ada.comesBack(t, New(s.rt), back); !strings.HasSuffix(to, "&git=silent") {
@@ -148,7 +148,7 @@ func TestAgenityStartsAgainWhileThePersonIsAtGitHub(t *testing.T) {
 func TestAnAppHasAnOwner(t *testing.T) {
 	s, state := setupServer(t, "")
 	comesIn := onAPC(t, s)
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Make("acme/shop")
 	bobs, _ := comesIn("Bob")
 	carols, _ := comesIn("Carol")
@@ -201,7 +201,7 @@ func TestWhatSomebodyConnectedWhenTheyAreTakenOut(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, state := setupServer(t, "")
 			comesIn := onAPC(t, s)
-			h := githubapptest.New(t)
+			h := gitapptest.New(t)
 			h.Make("acme/shop")
 			h.Make("ada/notes")
 			bobs, id := comesIn("Bob")

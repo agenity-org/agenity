@@ -17,6 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/mcpserver"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/mobile/core"
@@ -31,8 +32,11 @@ func aTeam(t *testing.T) *talkers {
 	return h
 }
 
+// gives lets the agents have the tools, in a project whose person wants to be asked. What goes on where nobody is asked: may_ask_test.go.
 func (h *talkers) gives() {
 	h.t.Helper()
+	limitIs(h.t, h.rt, limits.AgentsAsk, 1)
+	limitIs(h.t, h.rt, limits.ProofAsk, 1)
 	tools := mcpserver.NewWithDeliverer(h.rt, h.deliverer)
 	tools.Scribe, tools.Memory = h.person.Scribe, h.person.Memory
 	tools.Readers, tools.Opens = ReadersOf(h.rt, h.person.People), OpensFor(h.rt, h.person.People)
@@ -199,11 +203,23 @@ func TestAnHourOfATeam(t *testing.T) {
 	if more := b.rest(); len(more) > 0 {
 		t.Errorf("the phone shows more than the three questions and the answer:\n  %s", strings.Join(more, "\n  "))
 	}
-	b.until(t, "the number at the icon is that of the open questions", func() bool { return b.count == 3 })
+	open := func() int {
+		var got struct{ Inbox struct{ Open int } }
+		h.says(http.MethodGet, "", nil, 200, &got)
+		return got.Inbox.Open
+	}
+	all := open() // the three questions, and what else the person has to see
+	if all < 3 {
+		t.Fatalf("%d things are open in the Inbox", all)
+	}
+	b.until(t, "the number at the icon is that of the Inbox", func() bool { return b.count == all })
 	if err := w.Answer(last.Chat, last.Question, "You decide"); err != nil { // a tap on the button of the note
 		t.Fatal(err)
 	}
-	b.until(t, "the number at the icon after the answer", func() bool { return b.count == 2 })
+	b.until(t, "the number at the icon after the answer", func() bool { return b.count == all-1 })
+	if now := open(); now != all-1 {
+		t.Errorf("after the answer %d of %d are open in the Inbox", now, all)
+	}
 	h.waits("after an answer from the note", "2 1")
 	if chat := h.chat("ann"); chat[len(chat)-1] != "I: You decide" {
 		t.Errorf("the lead reads %q", chat[len(chat)-1])
@@ -228,6 +244,9 @@ func TestAnAnswerCallsWhoIsAway(t *testing.T) {
 	call := func() string {
 		_, by := h.list()
 		if c := by["ann"].Calls; c != nil {
+			if stands, known := h.rt.ForYou().One(c.ID); !known || stands.Text != c.Text {
+				t.Errorf("%q does not lead to it, but to %q", c.ID, stands.Text)
+			}
 			return fmt.Sprint(c.Text, " ", c.Question)
 		}
 		return ""

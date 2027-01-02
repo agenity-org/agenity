@@ -216,7 +216,7 @@ type TaskStatus struct {
 //     "Ask the user to run /mcp and select \"<server>\" to authenticate."
 //
 //   - AuthURL (OPTIONAL): direct OAuth start URL when the MCP server
-//     emits one (Sentry-style, GitHub-OAuth-style). EMPTY for
+//     emits one (as OAuth does it). EMPTY for
 //     connectors of the maker that route through claude.ai's
 //     own /mcp UI — that's a structural ceiling, not a code gap.
 type TaskStatusDetails struct {
@@ -233,7 +233,7 @@ const (
 	TaskStateWorking       TaskState = "TASK_STATE_WORKING"
 	TaskStateInputRequired TaskState = "TASK_STATE_INPUT_REQUIRED"
 	// #484 Wave A5 — agent emitted an OAuth challenge URL (e.g. a
-	// tool needs GitHub API access and returned 401 with oauth_url).
+	// tool needs access to an API and returned 401 with oauth_url).
 	// Caller resolves the challenge via the §15.3 chain and resubmits
 	// to transition the task back to WORKING.
 	TaskStateAuthRequired TaskState = "TASK_STATE_AUTH_REQUIRED"

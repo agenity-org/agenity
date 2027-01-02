@@ -43,10 +43,10 @@ func (o agentsOfOthers) Begin(ctx context.Context, j automations.Job) (automatio
 }
 
 // find looks for it with the key that the owner of the automation gave, else with the account of the connector whose agent
-// it is.
+// it is. One of a connector that is switched off gets no work with either.
 func (o agentsOfOthers) find(ctx context.Context, a automations.Automation) (*colleague.Agent, error) {
 	card, key := a.On.Agent.Card, o.key(a.ID)
-	if key == "" {
+	if key == "" || connectors.Here.AgentOff(card) {
 		if agent, is, err := connectors.Here.Agent(ctx, card); is {
 			return agent, err
 		}

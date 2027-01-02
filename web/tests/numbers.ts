@@ -1,6 +1,6 @@
 // Four projects with their numbers (GET /api/v1/progress, docs/adr/0066), as the pages of Home get them: a large one with 300 tickets in 30 days,
 // with a first plan and a new one, one where more comes in than is done, one that is as planned, and one in which nobody has sized a ticket.
-import { small } from './courses';
+import { small } from './small';
 import { numbersFrom } from './stand-in/plan';
 
 const HOUR = 36e5, DAY = 24 * HOUR;
@@ -24,7 +24,7 @@ const scores = (...all: (number | undefined)[]) => ['plan', 'code', 'security', 
 /** What the tokens of its last stretches went into (docs/adr/0081), each [first, checks, again] of 100 thousand and how many tickets were finished, the one that runs now last. */
 export const once = (hours: number, last: [number, number, number, number][], more: object = {}) => {
   const of = ([first, checks, again, tickets]: number[]) => ({ first: first * 1e5, checks: checks * 1e5, again: again * 1e5, repairs: Math.round(again / 4) * 1e5, tickets, read: 0, reread: 0 });
-  const begins = NOW - 2.2 * HOUR, sum = last.reduce((a, b) => a.map((n, i) => n + b[i]), [0, 0, 0, 0]);
+  const begins = NOW - 2.2 * HOUR, sum = last.reduce<number[]>((a, b) => a.map((n, i) => n + b[i]), [0, 0, 0, 0]);
   return { ...of(sum), few: 5, tell: 20, stop: 35, last: last.map((s, i) => { const from = begins - (last.length - 1 - i) * hours * HOUR, over = i < last.length - 1; return { from: iso(from), until: iso(from + hours * HOUR), over: over || undefined, ...of(s) }; }), ...more };
 };
 const line = (from: number, left: (part: number) => number) => ({ from: iso(from), to: iso(NOW), left: Array.from({ length: 48 }, (_, i) => Math.round(left(i / 47))) });

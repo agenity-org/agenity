@@ -376,6 +376,7 @@ func TestNobodyTakesTheVoiceOfSomebodyElse(t *testing.T) {
 	h.works("the vault", err)
 	h.person.Vault = v
 	h.rt.SetVault(keysOf{v})
+	changesAll(t, h.person, h.graceID)
 	own := func(address, ear, key string) string {
 		b, _ := json.Marshal(map[string]any{"listen": map[string]string{"voice": "own", "place": "service"}, "speak": map[string]string{"voice": "browser", "place": "browser"},
 			"own": map[string]string{"address": address, "listen": ear, "key": key}})

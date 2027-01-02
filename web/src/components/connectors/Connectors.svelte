@@ -13,12 +13,13 @@
   import Side from '../../parts/Side.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { AT } from '../../lib/connectors.js';
+  import { AT, cameBack } from '../../lib/connectors.js';
   import { EMBEDDED } from '../../lib/git.js';
   import { go, to } from '../../lib/here.svelte.js';
   import { jobsHere } from '../../lib/jobs.svelte.js';
   import { keep, known } from '../../lib/kept.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
+  import { cameBack as fromDocuments } from '../../lib/sources.js';
   import { isPast } from '../../lib/moment.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
@@ -30,6 +31,10 @@
   let { tab = '', id = '' } = $props();
   let all = $state.raw(known(AT)?.value ?? null), trouble = $state(''), said = $state('');
   const t = w.connectors, jobs = jobsHere(() => all);
+  // From a service at which somebody has signed in the browser comes back to the connector from which it went.
+  let back = $state(cameBack()), documents = $state(fromDocuments());
+  const backTo = untrack(() => tab);
+  $effect(() => { if (tab !== backTo) back = documents = ''; });
   let turn = 0;
   async function read() {
     const mine = ++turn, asked = Date.now();
@@ -62,6 +67,7 @@
 
 <Page title={t.title} {actions} data-testid="connectors">
   {#if isPast()}<p class="soft">{t.now}</p>{/if}
+  {#if (back || documents) && !backTo}<p class="bad" role="alert">{w.there.came.again}</p>{/if}
   {#if all && jobs.settled}
     {#each all.problems ?? [] as problem (problem)}<p class="bad" role="alert">{problem}</p>{/each}
     {#each all.proposed ?? [] as p (p.sum)}
@@ -90,13 +96,14 @@
     {:else if tab === 'add'}<AddConnector {all} kind={id} />
     {:else if tab === 'own'}{#key id}<Own proposal={id} asking={all?.asks} onread={again} onadded={(which, words) => { go(to('connectors', which), { replace: true }); tells(words); }} onrefused={(words) => { shut(); tells(words); }} />{/key}
     {:else if tab === EMBEDDED}<SetupGit only={{ kinds: [EMBEDDED], others: [] }} onchange={() => jobs.read('setup')} />
-    {:else if one}{#key one.id}<Connector c={one} others={all.connectors.filter((c) => c.id !== one.id).flatMap((c) => c.accounts.filter((a) => a.kept === 'git').map((a) => a.id))} may={change} keeps={all.may_account && !isPast()} onread={again} onsaid={tells} ongone={async (words) => { await again(); shut(); tells(words); }} />{/key}{/if}
+    {:else if one}{#key one.id}<Connector c={one} others={all.connectors.filter((c) => c.id !== one.id).flatMap((c) => c.accounts.filter((a) => a.kept === 'git').map((a) => a.id))} may={change} keeps={all.may_account && !isPast()} came={back} {documents} onread={again} onsaid={tells} ongone={async (words) => { await again(); shut(); tells(words); }} />{/key}{/if}
   </Side>
 </Page>
 
 <style>
   ul { container: jobs / inline-size; margin: 0; padding: 0; list-style: none; }
-  li { position: relative; display: grid; grid-template-columns: 20px 9.5rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); min-height: 44px; padding-inline: var(--s2); box-shadow: inset 0 -1px 0 var(--line); }
+  li { position: relative; display: grid; grid-template-columns: 20px 9.5rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); min-height: max(38px, var(--size-hand)); padding-inline: var(--s2); box-shadow: inset 0 -1px 0 var(--line); }
+  li > :global(a) { margin-block: -3px; } /* it stays as high as a finger needs, and the line need not be */
   li.fix { min-height: 38px; } /* nothing to tap */
   li > :global(svg) { color: var(--sea); }
   h2 { font-size: 1rem; font-weight: var(--w-strong); }

@@ -87,8 +87,8 @@
         <Field label={w.account}><select bind:value={choice.account}>{#each git.accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></Field>
       {/if}
       {#if madeThere}
-        <p>{words.git.app.makeWhy}</p>
-        <Button href="{madeThere.address}/new?name={encodeURIComponent(choice.name || suggested)}" target="_blank" rel="noopener noreferrer">{words.git.app.make(hostOf(madeThere.address))}</Button>
+        <p>{words.git.app.makeWhy(git.services.find((s) => s.kind === madeThere.kind)?.name ?? hostOf(madeThere.address))}</p>
+        {#if madeThere.new}<Button href="{madeThere.new}{madeThere.new.includes('?') ? '&' : '?'}name={encodeURIComponent(choice.name || suggested)}" target="_blank" rel="noopener noreferrer">{words.git.app.make(hostOf(madeThere.address))}</Button>{/if}
         <Button quiet onclick={lookThere}>{words.git.app.look}</Button>
       {:else if choice.account !== EMBEDDED}
         <label class="tick"><input type="checkbox" bind:checked={choice.private} /> {w.private}</label>

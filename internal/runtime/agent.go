@@ -18,9 +18,7 @@ type Agent struct {
 	CreatedAt time.Time `json:"created_at"`
 	PID       int       `json:"pid,omitempty"`
 
-	// Git context (extracted at spawn from cwd's git config; branch refreshed each List)
-	GitHubURL string `json:"github_url,omitempty"`
-	Branch    string `json:"branch,omitempty"`
+	Branch string `json:"branch,omitempty"` // of the folder; refreshed each List
 
 	// Lifecycle
 	Paused   bool `json:"paused"`

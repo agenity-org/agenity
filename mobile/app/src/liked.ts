@@ -3,9 +3,9 @@
 import { useSyncExternalStore } from 'react';
 import { safe } from './safe';
 
-/** voice is the one of this phone, natural that of Agenity: "" for the usual one. */
-export type Liked = { language: string; voice: string; natural: string; rate: number; lock: boolean; tells?: boolean };
-const KEY = 'liked', USUAL: Liked = { language: '', voice: '', natural: '', rate: 1, lock: false };
+/** voice is the one of this phone, natural that of Agenity: "" for the usual one. look: light, dark, or "" as the phone. */
+export type Liked = { language: string; voice: string; natural: string; rate: number; lock: boolean; look: '' | 'light' | 'dark'; tells?: boolean };
+const KEY = 'liked', USUAL: Liked = { language: '', voice: '', natural: '', rate: 1, lock: false, look: '' };
 let now: Liked | null = null;
 const ears = new Set<() => void>();
 export const liked = {

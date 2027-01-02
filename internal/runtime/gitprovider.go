@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -16,18 +17,15 @@ import (
 	"time"
 
 	"golang.org/x/crypto/hkdf"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // GitProviderKind identifies the type of git hosting service.
-type GitProviderKind string
+type GitProviderKind = forge.Kind
 
-const (
-	GitProviderGitHub    GitProviderKind = "github"
-	GitProviderGitLab    GitProviderKind = "gitlab"
-	GitProviderGitea     GitProviderKind = "gitea"
-	GitProviderBitbucket GitProviderKind = "bitbucket"
-	GitProviderEmbedded  GitProviderKind = "embedded" // internal Gitea pod
-)
+// GitProviderEmbedded is the built-in Git server, which answers as a server of the kind BuiltInKind.
+const GitProviderEmbedded GitProviderKind = "embedded"
 
 // GitProvider is a registered git repository + token, persisted in state.
 //
@@ -60,8 +58,45 @@ type GitProvider struct {
 	// short one then, and Fresh renews it.
 	SignIn GitSignIn `json:"sign_in,omitzero"`
 
+	// For is the program of somebody else for which its person gave it, "" where Agenity itself speaks with the server. See
+	// forge.Entry.Mark.
+	For string `json:"for,omitempty"`
+
 	// Short is there when the account has no token and gets a login for one repository each time.
 	Short ShortLogins `json:"-"`
+
+	// rests is the token of an account that Rests. Only what stores the list knows it.
+	rests string
+}
+
+// Rests says whether the account goes nowhere now: its service is switched off or not here any more, or another program
+// speaks for it than the one for which its person gave it. Here alone this is decided. LoadGitProviders, by which everybody
+// comes to an account, gives one that rests without its token, and its projects keep it. It is back with its service, or
+// when its person says yes to the program that is there now.
+func (p *GitProvider) Rests() bool {
+	if p.Kind == "" || p.Kind == GitProviderEmbedded { // typed for this one time, or the built-in server
+		return false
+	}
+	its, there := forge.Of(p.Kind)
+	return !there || its.Mark != p.For
+}
+
+// WhyRests is what a person reads about an account that Rests, "" when it does not.
+func (p *GitProvider) WhyRests() string {
+	if !p.Rests() {
+		return ""
+	} else if _, there := forge.Of(p.Kind); !there {
+		return "The connector of " + p.Name() + " is switched off, or it is not there any more."
+	}
+	return "The connector of " + p.Name() + " is another one than when this account was connected, or it goes elsewhere. Connect the account again under Connectors."
+}
+
+// resting is what whoever needs the login of an account that Rests gets, nil when it does not.
+func (p *GitProvider) resting() error {
+	if words := p.WhyRests(); words != "" {
+		return &GitRefusal{Private: true, Words: words}
+	}
+	return nil
 }
 
 // gitProvidersMu guards a change of the list, from its reading to its writing.
@@ -84,7 +119,7 @@ func gitProvidersPath(stateDir string) string {
 func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 	b, err := os.ReadFile(gitProvidersPath(stateDir))
 	if os.IsNotExist(err) {
-		return withGitApps(stateDir, withInstallation(nil))
+		return everyGitAccount(stateDir, nil)
 	}
 	if err != nil {
 		return nil, err
@@ -158,7 +193,18 @@ func LoadGitProviders(stateDir string) ([]*GitProvider, error) {
 	if migrationNeeded && stableErr == nil {
 		_ = SaveGitProviders(stateDir, providers)
 	}
-	return withGitApps(stateDir, withInstallation(providers))
+	return everyGitAccount(stateDir, providers)
+}
+
+// everyGitAccount adds those that are stored elsewhere. Of one that rests nobody gets the token.
+func everyGitAccount(stateDir string, stored []*GitProvider) ([]*GitProvider, error) {
+	all, err := withGitApps(stateDir, withInstallation(stored))
+	for _, p := range all {
+		if p.Rests() {
+			p.rests, p.Token = p.Token, ""
+		}
+	}
+	return all, err
 }
 
 // SaveGitProviders writes the full provider list to state. Encrypts each
@@ -184,11 +230,12 @@ func SaveGitProviders(stateDir string, providers []*GitProvider) error {
 	}
 	// Walk providers and refresh ciphertext from the live Token field.
 	for _, p := range providers {
-		if p.Token == "" || p.OfInstallation() { // that one has its token in a file of its own
+		token := cmp.Or(p.Token, p.rests)
+		if token == "" || p.OfInstallation() { // that one has its token in a file of its own
 			p.TokenCipher = ""
 			continue
 		}
-		c, err := aesEncrypt(key, p.Token)
+		c, err := aesEncrypt(key, token)
 		if err != nil {
 			return err
 		}

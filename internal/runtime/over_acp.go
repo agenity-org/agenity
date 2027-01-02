@@ -76,6 +76,7 @@ type spoke struct {
 	reads   Lets // the word of a person for this start, which counts too when it goes on in its terminal
 	conv    drive.Conversation
 	dir     string // in which it works
+	apart   bool   // in a container of its own
 	session string
 	sess    *session.Session
 	view    *view
@@ -128,13 +129,13 @@ func (r *Runtime) overACP(d *desired, spec SpawnSpec, program register.Program, 
 	if goes {
 		program = r.knowsTalk(program, conv)
 	}
-	return conv, goes, carrierOf(agenity, dir, program, argv, r.bringsTalk(d, cmp.Or(program.ACP.Binary, argv[0]), spec.Cwd, r.atTools(TalkPath))), nil
+	return conv, goes, carrierOf(agenity, dir, r.hasItsOwn(spec), program, argv, r.bringsTalk(d, cmp.Or(program.ACP.Binary, argv[0]), spec.Cwd, r.atTools(TalkPath))), nil
 }
 
 // carrierOf puts agenity in front of a program that is spoken with.
-func carrierOf(agenity, dir string, program register.Program, argv []string, brings *drive.Brings) []string {
+func carrierOf(agenity, dir string, apart bool, program register.Program, argv []string, brings *drive.Brings) []string {
 	return []string{agenity, SpeakACPCommand, drive.Order{
-		Dir: dir, Terminal: argv, Env: maps.Clone(program.ACP.Env), Alone: aloneAfter, Brings: brings,
+		Dir: dir, Terminal: argv, Env: maps.Clone(program.ACP.Env), Alone: aloneAfter, Apart: apart, Brings: brings,
 		Program: append([]string{cmp.Or(program.ACP.Binary, argv[0])}, program.ACP.Args...),
 	}.String()}
 }
@@ -163,13 +164,13 @@ func (r *Runtime) overThere(d *desired, spec SpawnSpec, program register.Program
 		program = r.knowsTalk(program, run.Talk)
 		brings = r.bringsTalk(d, cmp.Or(program.ACP.Binary, argv[first]), farFolder, farAddress+TalkPath)
 	}
-	return append(slices.Clone(argv[:first]), carrierOf(farProgram, ".agenity/spoken/"+string(run.Talk), program, argv[first:], brings)...), nil
+	return append(slices.Clone(argv[:first]), carrierOf(farProgram, ".agenity/spoken/"+string(run.Talk), true, program, argv[first:], brings)...), nil
 }
 
 // talksWith opens the conversation of an agent whose carrier has just begun in the terminal t.
 // begins is closed when the carrier begins there, nil when it has.
 func (r *Runtime) talksWith(id string, d *desired, spec SpawnSpec, program register.Program, conv drive.Conversation, dir string, t session.Program, begins <-chan struct{}) (*session.Session, error) {
-	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, reads: spec.Lets, conv: conv, dir: dir, session: id, ready: make(chan struct{}), followed: make(chan struct{})}
+	o := &spoke{r: r, by: Caller{Name: spec.Name, ID: d.id}, program: program.ID, reads: spec.Lets, conv: conv, dir: dir, apart: r.hasItsOwn(spec), session: id, ready: make(chan struct{}), followed: make(chan struct{})}
 	o.view = newView(t, o.typed, func() { _ = r.spoken.acp.Cancel(context.Background(), conv) })
 	o.view.private = func(person string) bool { return r.whoReads(d.id, person) == a2a.AnAnswer }
 	o.view.name = r.NameOfPerson

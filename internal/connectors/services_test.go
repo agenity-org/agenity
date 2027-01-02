@@ -12,10 +12,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // valley is a made-up provider that speaks the open form of each kind, with one account.
 func valley(t *testing.T) *httptest.Server {
+	forgetest.Needs(t, "gitlab") // the made-up server speaks as one
 	t.Helper()
 	mux := http.NewServeMux()
 	says := func(way, answer string) {
@@ -32,6 +35,7 @@ func valley(t *testing.T) *httptest.Server {
 	says("POST /v1/audio/speech", "RIFF-a-word")
 	says("POST /v1/audio/transcriptions", `{"text":"yes"}`)
 	says("GET /programs", `{"programs":[{"id":"p1","phase":"running"}]}`)
+	says("POST /map/draw", `{"nodes":["one"]}`)
 	says("GET /api/v4/user", `{"username":"anna"}`)
 	says("GET /Users", `{"totalResults":2,"Resources":[{"id":"1","userName":"anna","emails":[{"value":"anna@example.com"}],"groups":[{"display":"makers"}]},{"id":"2","userName":"gone","active":false}]}`)
 	mux.HandleFunc("PROPFIND /files/", func(w http.ResponseWriter, r *http.Request) {
@@ -89,6 +93,7 @@ gives:
   - {kind: tools, address: AT/mcp}
   - {kind: sign-in, address: AT, people: {form: scim, address: AT}}
   - {kind: events, address: AT/events}
+  - {kind: map, address: AT/map}
 asks: [{id: account, name: Valley account}]
 faults:
   - {status: 401, says: Valley does not know this key., link: "https://valley.example.com/keys"}
@@ -116,6 +121,7 @@ func TestATryOfEachKind(t *testing.T) {
 		Tools:     "It has 2 tools: search, draw.",
 		SignIn:    "People can sign in there. It knows 1 person.",
 		Events:    "It took a call that was signed.",
+		Map:       "It draws a map.",
 	}
 	for _, f := range s.Try(t.Context(), it, nil) {
 		if f.Came != Works || !strings.HasPrefix(f.Says, want[f.Kind]) {
@@ -127,15 +133,23 @@ func TestATryOfEachKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range s.Try(t.Context(), it, nil) {
-		if slices.Contains([]string{Models, Voice, Place, Code}, f.Kind) && (f.Came != Fails || f.Says != "Valley does not know this key." || f.Link != "https://valley.example.com/keys") {
+		if slices.Contains([]string{Models, Voice, Place, Code, Map}, f.Kind) && (f.Came != Fails || f.Says != "Valley does not know this key." || f.Link != "https://valley.example.com/keys") {
 			t.Errorf("%s with a wrong key, in the words of the provider: %+v", f.Kind, f)
 		}
 	}
 	at.Close()
+	(&http.Client{Transport: s.For(it.ID)}).CloseIdleConnections() // or a call may still find one that has just ended
 	for _, f := range s.Try(t.Context(), it, nil) {
-		if f.Came != Fails || !strings.Contains(f.Says, "Valley does not answer") {
+		if f.Came != Fails || f.Says != strings.TrimPrefix(at.URL, "http://")+" does not answer." {
 			t.Errorf("%s while nobody answers: %+v", f.Kind, f)
 		}
+	}
+}
+
+// A model of one's own is loaded with the first question, and that takes a while. A try waits as long as the call that it makes.
+func TestATryWaitsForAServiceThatIsSlowAtFirst(t *testing.T) {
+	if one := calls(nil).Timeout; tryTime < one {
+		t.Errorf("a call may take %s, and a try of it gives up after %s", one, tryTime)
 	}
 }
 

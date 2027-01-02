@@ -39,6 +39,7 @@ func TestCreate(t *testing.T) {
 			400, `{"error":{"message":"Repository with this Slug and Owner already exists."}}`},
 	} {
 		t.Run(string(c.kind), func(t *testing.T) {
+			service := needs(t, c.kind)
 			status, answer := http.StatusCreated, c.answer
 			var asks map[string]any
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,20 +59,20 @@ func TestCreate(t *testing.T) {
 				_, _ = w.Write([]byte(answer))
 			}))
 			t.Cleanup(srv.Close)
-			got, err := create(t.Context(), c.kind, srv.URL, c.token, "shop", true)
+			got, err := create(t.Context(), service, serverAt(c.kind, srv.URL, c.token), "shop", true)
 			if err != nil || !reflect.DeepEqual(got, c.want) || !reflect.DeepEqual(asks, c.asks) {
 				t.Errorf("made %+v, %v, asked for %v", got, err, asks)
 			}
 			status, answer = c.taken, c.says
-			if _, err := create(t.Context(), c.kind, srv.URL, c.token, "shop", true); !errors.Is(err, ErrNameTaken) {
+			if _, err := create(t.Context(), service, serverAt(c.kind, srv.URL, c.token), "shop", true); !errors.Is(err, ErrNameTaken) {
 				t.Errorf("a name that is taken: %v", err)
 			}
 			status, answer = http.StatusBadRequest, `{"message":"something else"}`
-			if _, err := create(t.Context(), c.kind, srv.URL, c.token, "shop", true); err == nil || errors.Is(err, ErrNameTaken) {
+			if _, err := create(t.Context(), service, serverAt(c.kind, srv.URL, c.token), "shop", true); err == nil || errors.Is(err, ErrNameTaken) {
 				t.Errorf("another refusal: %v", err)
 			}
 			status, answer = http.StatusCreated, `{}`
-			if _, err := create(t.Context(), c.kind, srv.URL, c.token, "shop", true); !errors.Is(err, ErrNoAnswer) {
+			if _, err := create(t.Context(), service, serverAt(c.kind, srv.URL, c.token), "shop", true); !errors.Is(err, ErrNoAnswer) {
 				t.Errorf("an answer without an address: %v", err)
 			}
 		})

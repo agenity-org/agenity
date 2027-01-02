@@ -25,17 +25,17 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// The Claude accounts in the cluster of this installation, where each has a disk of its own that
-// Agenity does not see (FarPlace.Apart). A person signs in there once for each account.
+// The accounts to which a program signs in itself (signers.go), in the cluster of this installation, where each
+// has a disk of its own that Agenity does not see (FarPlace.Apart). A person signs in there once for each account.
 //
-// No agent waits for that. While nobody has signed in there, an agent on the account starts and
-// stays in this installation, and the page asks the person once for each account. Whoever answers
+// While nobody has signed in there, an agent on the account starts there all the same and asks in
+// its terminal, and the page asks the person once for each account. Only where agents may run beside
+// Agenity (apart.go) it starts and stays here until then, and waits for nothing. Whoever answers
 // gets the program's own sign-in in a small container with the disk of the account, as in the
 // window for an account here (claude_login.go). Then its agents may go there (moves.go).
 //
 // Agenity keeps a note of which accounts are signed in there, and nothing else about them: it knows
-// it from what Claude Code itself says in a container (claude auth status). No sign-in is opened,
-// copied or read.
+// it from what the program itself says in a container. No sign-in is opened, copied or read.
 
 // thereBook is that note. The zero value is ready to use.
 type thereBook struct {
@@ -59,14 +59,14 @@ func (r *Runtime) thereLocked() map[string]time.Time {
 	return r.there.since
 }
 
-// signedInThere says whether Claude Code found a sign-in of an account in the cluster last time.
+// signedInThere says whether its program found a sign-in of an account in the cluster last time.
 func (r *Runtime) signedInThere(account string) bool {
 	r.there.mu.Lock()
 	defer r.there.mu.Unlock()
 	return !r.thereLocked()[account].IsZero()
 }
 
-// noteThere keeps what Claude Code said there about an account.
+// noteThere keeps what its program said there about an account.
 func (r *Runtime) noteThere(account string, is bool) {
 	r.there.mu.Lock()
 	all := r.thereLocked()
@@ -115,14 +115,14 @@ func (r *Runtime) clusterApart() (id string, place FarPlace, is bool) {
 	return id, place, one.Ready && r.Setup().MayRunIn(one)
 }
 
-// StartsIn is where an agent starts for which place was chosen: there, or in this installation while
-// nobody has signed in to its Claude account there. Only an agent that cannot run here goes there all
-// the same, and asks in its terminal. The account of spec stays the one that this looked at.
+// StartsIn is where an agent starts for which place was chosen: there, also while nobody has signed in to
+// its account there, and then it asks in its terminal. Where agents may run beside Agenity, one that can
+// run here starts here until somebody has signed in. The account of spec stays the one that this looked at.
 func (r *Runtime) StartsIn(where string, spec *SpawnSpec) string {
 	r.mu.Lock()
 	place, is := r.far.places[where]
 	r.mu.Unlock()
-	if !is || !place.SignIns || !place.Apart || place.Stranger || !register.IsClaude(spec.AgentSlug) || r.OnlyElsewhere(spec.AgentSlug) {
+	if !is || !place.SignIns || !place.Apart || place.Stranger || signerFor(spec.AgentSlug) == nil || r.OnlyElsewhere(spec.AgentSlug) {
 		return where
 	}
 	one := *spec
@@ -136,6 +136,7 @@ func (r *Runtime) StartsIn(where string, spec *SpawnSpec) string {
 // SignInThere is a question to the person: this account needs a sign-in in the cluster too.
 type SignInThere struct {
 	Account string   `json:"account"`
+	Kind    string   `json:"kind"`             // of it, as the register calls that
 	Label   string   `json:"label"`            // as the page calls the account
 	Place   string   `json:"place"`            // the cluster, by its ID in the register
 	Agents  []string `json:"agents,omitempty"` // who gets a container of its own after it
@@ -145,14 +146,14 @@ type SignInThere struct {
 // WhoseThere is whose an account in the cluster is: only they are asked to sign in to it there, and only
 // they see that window. here is false when they were taken out.
 func (r *Runtime) WhoseThere(account string) (person string, here bool) {
-	if who, is := strings.CutPrefix(account, firstAccount+"-"); is && !r.hasAccount(account) {
+	if who, is := strings.CutPrefix(account, signerOf(account).prefix); is && !r.hasAccount(account) {
 		return who, true // firstAccountOf them
 	}
 	return r.ownerOf(account)
 }
 
-// SignInsThere are the questions that are open for one person: one for each Claude account of theirs that is
-// connected here, and for one that agents in the cluster wait for.
+// SignInsThere are the questions that are open for one person: one for each account of theirs that is connected here and to
+// which a program signs in itself, and for one that agents in the cluster wait for.
 func (r *Runtime) SignInsThere(person string) []SignInThere {
 	where, _, is := r.clusterApart()
 	if !is {
@@ -163,16 +164,16 @@ func (r *Runtime) SignInsThere(person string) []SignInThere {
 		return here && who == person
 	}
 	var all []SignInThere
-	for _, a := range r.ClaudeAccounts() {
+	for _, a := range append(r.ClaudeAccounts(), r.chatGPTAccounts()...) {
 		if a.ID != hostAccount && theirs(a.ID) && places.IsSignIn(a.ID) && !a.Ended && !r.signedInThere(a.ID) {
-			all = append(all, SignInThere{Account: a.ID, Label: a.Label, Place: where})
+			all = append(all, SignInThere{Account: a.ID, Kind: signerOf(a.ID).kind, Label: a.Label, Place: where})
 		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, d := range r.desired {
 		waits := d.far != nil && d.far.Asks && d.far.SignIn != ""
-		if d.spec.itself || d.led != "" || d.stopped || !register.IsClaude(d.spec.AgentSlug) || d.spec.Where != "" && !(waits && d.spec.Where == where) {
+		if d.spec.itself || d.led != "" || d.stopped || signerFor(d.spec.AgentSlug) == nil || d.spec.Where != "" && !(waits && d.spec.Where == where) {
 			continue
 		}
 		on := d.spec.ClaudeAccount
@@ -181,7 +182,7 @@ func (r *Runtime) SignInsThere(person string) []SignInThere {
 		}
 		i := slices.IndexFunc(all, func(s SignInThere) bool { return s.Account == on })
 		if i < 0 && waits && theirs(on) {
-			i, all = len(all), append(all, SignInThere{Account: on, Label: "Claude", Place: where})
+			i, all = len(all), append(all, SignInThere{Account: on, Kind: signerOf(on).kind, Label: signerOf(on).maker, Place: where})
 		}
 		if i >= 0 {
 			all[i].Agents = append(all[i].Agents, d.spec.Name)
@@ -203,27 +204,27 @@ func (r *Runtime) SignInsThere(person string) []SignInThere {
 // what is left of one when Agenity ends, the next one takes away (sweep).
 type signRun struct {
 	id, at, account string
-	done            bool // Claude Code said there that somebody is signed in
+	done            bool // its program said there that somebody is signed in
 }
 
-// farSignIn is what runs in it.
+// farSignIn is what runs in it, behind the words of the program (signers_there.go).
 const farSignIn = `
 home=$AGENITY_HOME
 cd || exit 1
-mkdir -p .claude .local/bin
-ln -sf "$(command -v claude)" .local/bin/claude
-tell() { claude auth status 2>/dev/null | curl -sS -X POST --data-binary @- "$home/signed-in"; }
-if claude auth status >/dev/null 2>&1 && [ "$(tell)" = yes ]; then
+ready
+` + farWay + `
+tell() { who | curl -sS -X POST --data-binary @- "$home/signed-in"; }
+if status >/dev/null 2>&1 && [ "$(tell)" = yes ]; then
   echo "Somebody has signed in to $AGENITY_ACCOUNT in the cluster already."
   exit 0
 fi
-echo "Sign in to Claude here once, for all agents of $AGENITY_ACCOUNT in the cluster. The sign-in stays on a disk of the cluster that only they have."
+echo "Sign in to $maker here once, for all agents of $AGENITY_ACCOUNT in the cluster. The sign-in stays on a disk of the cluster that only they have."
 echo
-claude auth login || exit 1
+(login) || exit 1
 said=$(tell)
 [ "$said" = yes ] && exit 0
 [ -n "$said" ] || exit 1 # Agenity has ended and said nothing against it
-claude auth logout >/dev/null 2>&1
+logout
 echo
 echo "$said"
 exit 1
@@ -238,7 +239,7 @@ func (r *Runtime) StartLoginThere(person, account string) (*ClaudeLogin, error) 
 	if !is {
 		return nil, errNoClusterApart
 	}
-	if account == hostAccount || !places.IsSignIn(account) || account != firstAccountOf(person) && !(r.hasAccount(account) && signerOf(account) == claudeSigns) {
+	if account == hostAccount || !places.IsSignIn(account) || account != firstAccountOf(signerOf(account), person) && !r.hasAccount(account) {
 		return nil, ErrNoSuchAccount
 	}
 	defer r.claude.window(account)()
@@ -266,8 +267,8 @@ func (r *Runtime) StartLoginThere(person, account string) (*ClaudeLogin, error) 
 		return nil, err
 	}
 	terminal := r.far.host.Terminal(sign.id, "sign-in", &line.Command{
-		Argv: []string{"/bin/bash", "-c", farSignIn}, Dir: farHome, Rows: 32, Cols: 120,
-		Env: []string{agentTerm, agentColorTerm, "HOME=" + farHome, "DISABLE_AUTOUPDATER=1", "AGENITY_HOME=" + farAddress, "AGENITY_ACCOUNT=" + r.accountName(account), signInFolderEnv + "=" + farClaude},
+		Argv: []string{"/bin/bash", "-c", signerOf(account).there + farSignIn}, Dir: farHome, Rows: 32, Cols: 120,
+		Env: []string{agentTerm, agentColorTerm, "HOME=" + farHome, "DISABLE_AUTOUPDATER=1", "AGENITY_HOME=" + farAddress, "AGENITY_MAKER=" + theirHosts(signerOf(account)), "AGENITY_ACCOUNT=" + r.accountName(account), "AGENITY_ACCOUNT_AT=" + farClaude},
 	})
 	terminal.Say("The window opens in a small container of the cluster.")
 	l := &ClaudeLogin{Session: session.Of(newSessionID("claude-login"), terminal, session.Spec{}), Account: account, There: true, stop: make(chan struct{}), over: make(chan struct{})}
@@ -278,6 +279,10 @@ func (r *Runtime) StartLoginThere(person, account string) (*ClaudeLogin, error) 
 	r.claude.logins[l.Session.ID] = l
 	r.claude.mu.Unlock()
 	go r.finishLoginThere(l, place, sign, terminal, now)
+	if !r.isHere(person) { // they were taken out while the cluster made the container
+		l.End()
+		return nil, ErrNoSuchAccount
+	}
 	return l, nil
 }
 
@@ -384,21 +389,26 @@ func (r *Runtime) signedInAsAnother(account, email string) string {
 	return fmt.Sprintf("You signed in as %s, but this is %s, and its agents work as %s. Try again and sign in as that one. This sign-in is taken away again.", email, r.accountName(account), note.Email)
 }
 
-// signHome answers such a container. It gets nothing, and says one thing: what Claude Code says
+// signHome answers such a container. It gets a connection to the maker of its program, and says one thing: what that program says
 // about its sign-in. It hears "yes", or in a sentence for the person why that does not count.
 func (r *Runtime) signHome(w http.ResponseWriter, req *http.Request, sign *signRun) {
+	if req.Method == http.MethodConnect {
+		r.signToMaker(w, req, sign)
+		return
+	}
 	if path.Clean(req.URL.Path) != "/signed-in" || req.Method != http.MethodPost {
 		http.NotFound(w, req)
 		return
 	}
 	said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
-	is, understood := answerIn(string(said))
+	of := signerOf(sign.account)
+	is, understood := of.reads(string(said))
 	another := r.signedInAsAnother(sign.account, is.email)
 	switch {
 	case !understood:
-		_, _ = io.WriteString(w, "Claude Code did not say who has signed in, so this sign-in does not count and is taken away again. Try it once more.")
+		_, _ = io.WriteString(w, of.name()+" did not say who has signed in, so this sign-in does not count and is taken away again. Try it once more.")
 	case !is.signedIn:
-		_, _ = io.WriteString(w, "Nobody is signed in to Claude here.")
+		_, _ = io.WriteString(w, "Nobody is signed in to "+of.maker+" here.")
 	case another != "":
 		_, _ = io.WriteString(w, another)
 	default:

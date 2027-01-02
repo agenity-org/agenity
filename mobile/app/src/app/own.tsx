@@ -42,7 +42,7 @@ export default function Own() {
     setBusy('');
   }
   const leaves = (to: () => void) => () => { router.back(); to(); };
-  const close = () => (router.canGoBack() ? router.back() : router.replace('/library?whose=mine'));
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/library?part=memory'));
 
   if (!is && !has) return <Sheet title={t.one}>{trouble ? <Trouble title={t.failed} why={trouble} onagain={loadMine} /> : <Waiting what={t.looking} />}</Sheet>;
   if (!is) return <Sheet title={t.notThere} actions={<Button full onPress={close}>{t.good}</Button>}><Empty title={t.notThere}>{t.notThereWhy}</Empty></Sheet>;

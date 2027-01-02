@@ -22,6 +22,7 @@ var (
 	manySpaces = regexp.MustCompile(`\s+`)
 	needsLine  = regexp.MustCompile(`(?im)^[ \t]*(?:[>*+-][ \t]+)?(?:#{1,6}[ \t]*)?[*_]{0,3}needs[*_ \t]*:[*_ \t]*[^\s*_]`)
 
+	lineEnds    = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 	ticketNamed = regexp.MustCompile(`(?:^|[\s,;(*_])#(\d{1,9})\b`) // and none of another repository: "shop/web#3"
 )
 
@@ -82,7 +83,7 @@ const typeColor = "0e8a86"
 // Type writes at an issue what type of ticket it is. "" takes that away.
 func (b *Board) Type(ctx context.Context, number int, name string) error {
 	if name != "" && ledger.Colour(name) == "" {
-		return Refusal{http.StatusBadRequest, "The type of a ticket is one of " + strings.Join(ledger.Types, ", ") + "."}
+		return Refusal{Status: http.StatusBadRequest, Words: "The type of a ticket is one of " + strings.Join(ledger.Types, ", ") + "."}
 	}
 	if name != "" {
 		name = typeLabel + name

@@ -100,7 +100,7 @@
       <Button onclick={() => onbelongs(thing(has.id))}>{t.belongs}</Button>
       {#if message && has.chat}<Button onclick={() => onmessage(has.chat, message.replace(/^message:/, ''))}>{t.toMessage}</Button>{/if}
       {#if has.kind === 'ticket'}<Button {...ticketLink({ number: +thing(has.id).split(':')[1], title: has.title }, team)}>{t.toTicket}</Button>{/if}
-      {#if canOpen(has.url)}<Button href={has.url} target="_blank" rel="noopener noreferrer">{t.open(elsewhere ? 'Microsoft' : server(has.url))}</Button>{/if}
+      {#if canOpen(has.url)}<Button href={has.url} target="_blank" rel="noopener noreferrer">{t.open(server(has.url))}</Button>{/if}
     {/if}
   {/snippet}
 </Sheet>

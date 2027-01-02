@@ -137,7 +137,8 @@ func (b *Book) EndTool(ctx context.Context, project, server, tool string) error 
 	return b.write(ctx, InTools, project, nil, []string{aTool(server, tool)})
 }
 
-// ConnectorGone ends all that stands here about a connector: one that somebody adds later under the same name begins anew.
+// ConnectorGone ends all that stands here about a connector: one that somebody adds later under the same name begins anew. A job that it
+// did is done by nobody until somebody chooses again.
 func (b *Book) ConnectorGone(ctx context.Context, connector string) error {
 	if b == nil {
 		return nil
@@ -152,7 +153,7 @@ func (b *Book) ConnectorGone(ctx context.Context, connector string) error {
 	for _, project := range in {
 		no = errors.Join(no, b.write(ctx, InUsed, project, nil, []string{connector}))
 	}
-	return errors.Join(no, b.endTools(ctx, func(y ToolYes) bool { return ofConnector(y.Server, connector) }))
+	return errors.Join(no, b.jobsWithout(ctx, connector), b.endTools(ctx, func(y ToolYes) bool { return ofConnector(y.Server, connector) }))
 }
 
 // endTools takes back what was allowed. The caller holds turn.

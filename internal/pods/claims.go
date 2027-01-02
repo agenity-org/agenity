@@ -12,7 +12,7 @@ import (
 )
 
 // A disk of a cloud is on one node at a time (ReadWriteOnce), and several Pods of that node can use
-// it together. So each Claude account has a claim of its own, and its Pods find each other by their
+// it together. So each account has a claim of its own, and its Pods find each other by their
 // labels (form). A person signs in in the first one, and nothing of the sign-in is ever copied.
 //
 // Two installations can be in one namespace, and both can have an account of the same ID. So the

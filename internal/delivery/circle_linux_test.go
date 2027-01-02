@@ -265,6 +265,74 @@ func TestAnAgentThatLeadsItself(t *testing.T) {
 	}
 }
 
+// Where the person is not asked, a ticket that goes round in circles waits for nobody: the lead decides each time, and not for the same once more.
+// Without a lead it is put aside, and they read both.
+func TestNobodyWaitsForATicketThatGoesRoundInCircles(t *testing.T) {
+	bench := func(lead string) (*bench, *shelf) {
+		b, log := circles(t), &shelf{}
+		b.unasked, b.agents.lead, b.rounds.Work = true, lead, log
+		return b, log
+	}
+	b, log := bench("lead")
+	b.reds(3)
+	has(t, b.last("lead"), "Let ben go on", "or not at all")
+	if said := b.word("lead", false, "the library is another one now", ""); said != "" || len(b.desk.open) != 0 {
+		t.Fatalf("%q, %+v", said, b.desk.open)
+	}
+	b.reds(2)
+	has(t, b.last("ben"), "Your lead, lead, decides")
+	has(t, b.last("lead"), "5 rounds in a row were red", "Cut it smaller", "another agent", "column parked")
+	if is := b.desk.open["7"]; !is.Unasked || is.Lead != "lead" || is.Aside || b.rounds.Stands(b.repo)[7] != (board.Held{Reds: 5, By: "lead"}) {
+		t.Errorf("the second time: %+v, %+v", is, b.rounds.Stands(b.repo))
+	}
+	has(t, b.word("lead", false, "once more", ""), "only with an agent that has not tried it yet")
+	has(t, b.word("lead", false, "once more", "ben"), "only with an agent that has not tried it yet")
+	if said := b.word("lead", false, "", "mia"); said != "" || len(log.aside) != 0 {
+		t.Errorf("another agent: %q, aside %v", said, log.aside)
+	}
+
+	b, log = bench("none")
+	b.reds(3)
+	has(t, b.last("ben"), "it is put aside", "You can cut it smaller")
+	if is := b.desk.open["7"]; len(log.aside) != 1 || log.aside[0] != 7 || !is.Aside || b.rounds.Stands(b.repo)[7].Reds != 3 {
+		t.Errorf("without a lead: aside %v, %+v", log.aside, is)
+	}
+	if said := b.word("Rana", true, "I have moved it on the Board.", ""); said != "" {
+		t.Error(said)
+	}
+
+	b, log = bench("ben") // it leads what it has built
+	b.reds(3)
+	has(t, b.last("ben"), "you decide", "Cut it smaller", "column parked")
+	has(t, b.word("ben", false, "I can", ""), "You have pushed what was red")
+	if said := b.word("ben", false, "", "mia"); said != "" || len(log.aside) != 0 {
+		t.Errorf("a lead that built it: %q, aside %v", said, log.aside)
+	}
+
+	b, log = bench("lead") // it lies before them, and then they switch it off
+	b.unasked = false
+	b.reds(3)
+	b.word("lead", false, "x", "")
+	b.reds(2)
+	if len(b.desk.open) != 1 {
+		t.Fatal("they are not asked")
+	}
+	b.unasked = true
+	b.rounds.asksPerson()
+	if is := b.desk.open["7"]; !is.Unasked || b.rounds.Stands(b.repo)[7].By != "lead" {
+		t.Errorf("it still waits for them: %+v", is)
+	}
+	has(t, b.last("lead"), "5 rounds in a row were red", "column parked")
+	b.agents.deaf = true
+	if b.word("lead", false, "", "mia"); len(log.aside) != 0 {
+		t.Error("it was put aside although a lead decides")
+	}
+	b.reds(2)
+	if len(log.aside) != 1 {
+		t.Error("nobody hears it, and it was not put aside")
+	}
+}
+
 func TestTheLeadIsGone(t *testing.T) {
 	b := circles(t)
 	b.reds(2)

@@ -72,6 +72,7 @@ type moved struct {
 	Orders   string   `json:"orders,omitempty"` // the last ones, for one that does not know them
 	Back     bool     `json:"back,omitempty"`   // it did not work there, and this is the one before
 	Shared   bool     `json:"shared,omitempty"` // others work in that folder too
+	NoGit    bool     `json:"no_git,omitempty"` // only its files came along, without what git kept there
 }
 
 const (
@@ -138,7 +139,7 @@ func (r *Runtime) placesFor(name string) []PlaceOption {
 		at = d.spec.Where
 	}
 	r.mu.Unlock()
-	if d == nil || at != "" && at != cluster {
+	if d == nil || at != "" && at != cluster || at == "" && r.apart() { // the last goes by itself
 		return nil
 	}
 	home := PlaceOption{ID: here, Name: "In this installation, with the others", Now: at == "", Stays: staysThere}
@@ -206,7 +207,6 @@ func (r *Runtime) cannotMove(name string) (cluster, why string) {
 		return cluster, ""
 	}
 	program, _ := register.Current().Program(spec.AgentSlug)
-	_, signIns, _ := r.ownCluster(cluster)
 	switch {
 	case !runsElsewhere(program):
 		return cluster, cmp.Or(program.Name, spec.AgentSlug) + " runs in this installation only."
@@ -214,7 +214,7 @@ func (r *Runtime) cannotMove(name string) (cluster, why string) {
 		return cluster, "It was started with arguments of its own, and they do not go along."
 	case register.IsClaude(spec.AgentSlug) && spec.ClaudeAccount == hostAccount:
 		return cluster, "It works with the sign-in of this computer, and that one goes nowhere else."
-	case register.IsClaude(spec.AgentSlug) && !signIns:
+	case signerFor(spec.AgentSlug) != nil && !r.keepsSignIn(cluster, spec.AgentSlug):
 		return cluster, "The cluster has no place for the sign-in of its account."
 	case r.StartsIn(cluster, &spec) != cluster:
 		return cluster, "Nobody has signed in to its account there yet. Connectors, \"Agents run on\", asks for it."
@@ -277,7 +277,9 @@ func (r *Runtime) loginFor(spec SpawnSpec) (gitLogin, bool) {
 func (r *Runtime) MoveTo(name, place string, said ...Lets) error {
 	all := r.placesFor(name)
 	i := slices.IndexFunc(all, func(o PlaceOption) bool { return o.ID == place })
-	if i < 0 {
+	if i < 0 && place == here && r.apart() {
+		return SetupRefusal(r.besideNobody("") + ".")
+	} else if i < 0 {
 		return SetupRefusal("This agent cannot run there.")
 	} else if !all[i].Now && all[i].Why != "" {
 		return SetupRefusal("It cannot move now. " + all[i].Why)
@@ -343,7 +345,7 @@ type MovesNow struct {
 // MovesNow is nil where agents have no containers of their own to go to, or have one each already.
 func (r *Runtime) MovesNow() *MovesNow {
 	cluster, _ := r.clusterPlace()
-	if cluster == "" {
+	if cluster == "" || r.apart() {
 		return nil
 	}
 	r.mu.Lock()
@@ -377,6 +379,10 @@ func (r *Runtime) MoveByThemselves(on bool) error {
 // movesByItself chooses the next one, when nobody is on the way: a helper that has nothing to do. A
 // lead goes when none of its agents is left here that could go.
 func (r *Runtime) movesByItself(now time.Time) {
+	if r.apart() {
+		r.movesOut(now)
+		return
+	}
 	r.mu.Lock()
 	cluster := false
 	for _, p := range r.far.places {
@@ -670,7 +676,7 @@ func (r *Runtime) readyToMove(d *desired, now time.Time) bool {
 }
 
 // computerFor orders the computer for an agent that moves, and says whether it is there: it has called
-// home, and Claude Code finds a sign-in in it. The agent goes on meanwhile.
+// home, and its program finds a sign-in in it. The agent goes on meanwhile.
 func (r *Runtime) computerFor(d *desired, sh *shift, now time.Time) (ready bool, err error) {
 	r.mu.Lock()
 	run := sh.Run
@@ -710,21 +716,24 @@ func (r *Runtime) computerFor(d *desired, sh *shift, now time.Time) (ready bool,
 	if run.SignIn == "" || run.signed {
 		return true, nil
 	}
-	said := &firstBytes{most: 1 << 16}
-	err = r.far.host.Run(ctx, run.ID, line.Command{Argv: []string{"claude", "auth", "status"}, Dir: farHome, Env: []string{"HOME=" + farHome, "DISABLE_AUTOUPDATER=1", signInFolderEnv + "=" + farClaude}}, nil, said)
-	is, understood := answerIn(string(said.kept))
+	said, of := &firstBytes{most: 1 << 16}, signerOf(run.SignIn)
+	err = r.far.host.Run(ctx, run.ID, asksWho(run.SignIn), nil, said)
+	is, understood := of.reads(string(said.kept))
 	if failed := (*line.Failed)(nil); err != nil && !errors.As(err, &failed) {
 		return false, nil // the line went away, and comes back
 	}
 	if !understood { // it was ended, or did not start, and has not said that nobody is signed in: it is asked again
 		if now.Sub(run.since) > r.far.pace.patience {
-			return false, errors.New("Claude Code in its container does not say whether somebody is signed in")
+			return false, errors.New(of.name() + " in its container does not say whether somebody is signed in")
 		}
 		return false, nil
 	}
 	if !is.signedIn {
 		if run.place.Apart {
 			r.noteThere(run.SignIn, false) // and the page asks once more
+		}
+		if r.apart() { // it runs nowhere meanwhile, and asks in its terminal there
+			return true, nil
 		}
 		return false, notNowError{errors.New("nobody is signed in to its account in the cluster")}
 	}
@@ -874,6 +883,7 @@ func (r *Runtime) doesNotMove(d *desired, err error, now time.Time) {
 	if told {
 		r.saysItStays(d, false)
 	}
+	fmt.Fprintf(os.Stderr, "[agenity-moves] %s does not move now: %s\n", name, visible(why))
 	r.RecordEvent(Event{Kind: "shift", Actor: "runtime", Body: fmt.Sprintf("%s does not move now: %s", name, why), Meta: map[string]any{"name": name}})
 	if says != "" {
 		r.tellPerson(d, says)
@@ -884,6 +894,9 @@ func (r *Runtime) doesNotMove(d *desired, err error, now time.Time) {
 // countsLocked notes that a move by itself came to nothing. It returns what the person reads when it
 // is not tried again.
 func (r *Runtime) countsLocked(d *desired, where string, err error, now time.Time) string {
+	if where != here && r.apart() {
+		return r.staysOutLocked(d, err, now)
+	}
 	d.moves.Later = now.Add(triedAgain)
 	if where == here { // see handsOverLocked
 		if r.shifts.later == nil {
@@ -1020,17 +1033,21 @@ func (r *Runtime) carries(d *desired, now time.Time) (c *carried, err error) {
 		if c.kept = p.kept; err != nil {
 			return c, err
 		}
-		if p.unfinished && !alone && c.to.ByItself { // since the look before the computer was ordered
+		if p.unfinished && !alone && c.to.ByItself && !c.to.Stood { // since the look before the computer was ordered
 			look, err := r.packs(info, packOrder{look: true, most: mostLuggage})
 			return c, cmp.Or(err, unfinishedOfAll(was.Cwd, append(others, name), look.files), error(errHasGoneOn))
 		}
-		saved, err := r.saves(info, saveOrder{Address: dotGit(repo), User: user, Password: password, Own: alone, Taken: slices.Sorted(maps.Keys(taken)), Branches: branches("agenity/"+farWord(word), before, taken)})
+		to := branches("agenity/"+farWord(word), before, taken)
+		saved := savedWork{branch: to[0]}
+		if !p.filesOnly {
+			saved, err = r.saves(info, saveOrder{Address: dotGit(repo), User: user, Password: password, Own: alone, Taken: slices.Sorted(maps.Keys(taken)), Branches: to})
+		}
 		if err != nil {
 			return c, err
 		} else if saved.head != p.head {
 			return c, errHasGoneOn
 		}
-		c.sent, c.mv.Left, c.mv.Made = saved.branch, p.left, p.made
+		c.sent, c.mv.Left, c.mv.Made, c.mv.NoGit = saved.branch, p.left, p.made, p.filesOnly
 		if path, knows := r.recordOf(d); knows {
 			r.mu.Lock()
 			from.Talk = d.conversation
@@ -1128,6 +1145,9 @@ func (c *carried) stillLocked(r *Runtime, d *desired) bool {
 		return true
 	}
 	runs := r.info[r.byName[d.spec.Name]] != nil
+	if !runs && c.to.ByItself && d.stands() {
+		return true // nobody works on it until it has its container, and what it had in work goes along
+	}
 	if !d.work.Turn.IsZero() || len(d.work.Unread) > 0 || runs && r.quietLocked(d, time.Now()) < time.Since(c.began) {
 		return false
 	}
@@ -1341,6 +1361,9 @@ func (n *desired) movesLocked(d *desired, c *carried) {
 	if d.took != nil {
 		n.took.Had, n.took.Stays = maps.Clone(d.took.Had), maps.Clone(d.took.Stays)
 	}
+	if c.to.ByItself && d.stands() { // it is still to hear what the end of Agenity cut off
+		n.work = d.work
+	}
 	n.took.Back.Moved = true
 	n.took.Back.placeOf(d)
 	mv := c.mv
@@ -1396,6 +1419,9 @@ func (n *desired) moveText() string {
 	}
 	if m.Shared {
 		b.WriteString("Others work in the folder where you were. What was in no commit there came along as it lay, so some of it can be theirs: commit only what you have changed yourself. The branches and stashes of that folder stayed there.\n\n")
+	}
+	if m.NoGit {
+		b.WriteString("No git could run in your old folder. So its files came along as they lay, over the newest state of the branch, and your commits that were sent nowhere did not. Look with `git status` and `git diff` what differs, and commit only what you have changed yourself.\n\n")
 	}
 	if len(m.Left) > 0 {
 		b.WriteString("These files of the folder did not come along either, because git leaves them out, they look like a key, or they are too big. Make them again when you need them, and ask the person for a key:\n\n")
@@ -1458,6 +1484,11 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 		return
 	}
 	info, why := r.info[r.byName[d.spec.Name]], r.whyItDoesNot(d, h)
+	if r.apart() && d.spec.Where != "" && cmp.Or(d.took.Back.Where, here) == here {
+		// It has no place to go back to: nobody runs there any more. And that its account or its money is at its end is no fault of its
+		// container. It stays there, the page says what it waits for, and it goes on when that is over.
+		why = d.whyNoStart()
+	}
 	begun := d.spec.Where == "" || d.far != nil && d.far.Begun
 	began := time.Time{} // to fetch a large repository takes minutes, and in those its program has not run
 	if info != nil {
@@ -1471,6 +1502,7 @@ func (r *Runtime) movedOrGoesBack(d *desired, now time.Time, h *Halt) {
 	case info.Exited && info.onceMore:
 	case info.Exited: // markExited notes how a moment after the end, and then the next look sees it
 		why = strings.TrimSuffix(d.ended, ".")
+	case d.far != nil && d.far.Asks && r.apart(): // that is its place, and somebody signs in there
 	case d.far != nil && d.far.Asks:
 		why = "nobody is signed in to its account in the cluster"
 	case !begun && now.Sub(info.CreatedAt) > r.far.pace.patience:
@@ -1506,6 +1538,7 @@ func (r *Runtime) movesBackLocked(d *desired, was desired, b *ranOn, why string,
 		return nil
 	}
 	mv, name := *was.took.Moved, d.spec.Name
+	fmt.Fprintf(os.Stderr, "[agenity-moves] %s goes on where it was: %s\n", name, visible(why))
 	d.placeBack(b)
 	d.took.Says = fmt.Sprintf("%s could not move: %s. It goes on where it was.", name, why)
 	if mv.ByItself {

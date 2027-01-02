@@ -41,7 +41,7 @@ named() { printf %s "$1/work" | sed 's/[^a-zA-Z0-9]/-/g'; }
 
 // theMover is Claude Code there. Files beside it say how it fails.
 const theMover = `#!/bin/sh
-if [ -f BIN/ended ] && [ "$1 $2" = "auth status" ] && [ -n "$AGENITY_HOME" ]; then # the system ends it when the start of the agent asks it
+if [ -f BIN/ended ] && [ "$1 $2" = "auth status" ] && [ -n "$AGENITY_WORK" ]; then # the system ends it when the start of the agent asks it
 	mv BIN/ended BIN/asked
 	until [ -f BIN/next ]; do sleep 0.02; done
 	kill -9 $$

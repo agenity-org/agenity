@@ -120,7 +120,7 @@ func (g *EmbeddedGiteaInfo) ask(ctx context.Context, method, path string, body, 
 		}
 		send = bytes.NewReader(b)
 	}
-	return discovery.Ask(ctx, discovery.KindGitea, method, g.CloneURLBase+"/api/v1"+path, g.AdminUser+":"+g.AdminPass, send, out)
+	return discovery.Ask(ctx, BuiltInKind, method, g.CloneURLBase+"/api/v1"+path, g.AdminUser+":"+g.AdminPass, send, out)
 }
 
 // giteaAdmin is Agenity as the administrator. It reads the login for each request, because a start
@@ -217,6 +217,9 @@ func giteaLoginOf(stateDir, address string, which func(giteaProject) (user, toke
 	path := giteaPath(stateDir, address)
 	if path == "" {
 		return "", "", &GitRefusal{Words: "There is no project of the built-in Git server at " + WithoutUser(address) + "."}
+	}
+	if aside := liesAside(stateDir, path); aside != "" {
+		return "", "", &GitRefusal{Words: aside}
 	}
 	all, err := readGiteaProjects(stateDir)
 	if err != nil {

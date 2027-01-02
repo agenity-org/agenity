@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // With which login a project works is a property of the project as it is now (docs/adr/0053): of the account
@@ -129,28 +131,31 @@ func (r *Runtime) WorksWith(person, address string, picked *GitProvider) (*GitPr
 
 // tokenNow says whose token an agent gets into its environment, "" when it gets none, and of which kinds of Git
 // servers no other token may be there: a key that somebody keeps here for all agents is not the login of a project.
-// A folder that is no clone of ours is no project, so there it is what the person picked. short says that its project
-// has a login of its own at GitHub, or may have one: then nothing else that signs in there goes to it. The token of
+// A folder that is no clone of ours is no project, so there it is what the person picked. short are the services where its
+// project has a login of its own, or may have one: then nothing else that signs in there goes to it. The token of
 // somebody who orders no work in the project is not for it, see stillHas.
-func (r *Runtime) tokenNow(spec SpawnSpec) (account string, noOther []GitProviderKind, short bool) {
+func (r *Runtime) tokenNow(spec SpawnSpec) (account string, noOther, short []GitProviderKind) {
 	clone, is := r.cloneOf(spec.folder.real)
 	if !is {
-		return r.stillHas(spec, spec.GitProvider), nil, false
+		return r.stillHas(spec, spec.GitProvider), nil, nil
 	}
-	every := []GitProviderKind{GitProviderGitHub, GitProviderGitLab, GitProviderGitea}
+	var every []GitProviderKind
+	for _, its := range forge.All() {
+		every = append(every, its.Kind)
+	}
 	projects, err := readProjects(r.stateDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %s gets no token for git, because the list of projects cannot be read: %v\n", spec.Name, err)
-		return "", every, true
+		return "", every, every
 	}
 	accounts, err := LoadGitProviders(r.stateDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %s gets no token for git, because the list of accounts cannot be read: %v\n", spec.Name, err)
-		return "", every, true
+		return "", every, every
 	}
 	its := projects[filepath.Base(clone)]
 	if its == nil {
-		return r.stillHas(spec, spec.GitProvider), nil, false
+		return r.stillHas(spec, spec.GitProvider), nil, nil
 	}
 	bound := its.Accounts // of a clone of which nobody noted the repository, those at each server that it names
 	if its.Address != "" {
@@ -160,15 +165,16 @@ func (r *Runtime) tokenNow(spec SpawnSpec) (account string, noOther []GitProvide
 		} else if l, has := its.loginOf(gitLogins(r.stateDir), its.Address, "", begunBy(r.stateDir, cloneKey(clone))); has { // this start binds it, see prepareClone
 			bound = []boundAccount{l.bound()}
 		} else {
-			return "", nil, false
+			return "", nil, nil
 		}
 	}
 	for _, b := range bound {
 		kind, _, _ := strings.Cut(b.ID, ":")
 		if isApp(b.ID) {
-			kind, short = string(GitProviderGitHub), true
+			kind = string(kindOfApp(r.stateDir, b.ID))
+			short = append(short, GitProviderKind(kind))
 		} else if b.ID == string(GitProviderEmbedded) {
-			kind = string(GitProviderGitea)
+			kind = string(BuiltInKind)
 		}
 		id := ""
 		for _, p := range accounts {
@@ -210,7 +216,7 @@ func hasTokensOf(stateDir string, env []string) (accounts []string) {
 		return nil
 	}
 	for _, p := range all {
-		if p.Token != "" && !p.AsksEachTime() && slices.ContainsFunc(env, func(kv string) bool {
+		if p.Token != "" && !p.SignedIn() && slices.ContainsFunc(env, func(kv string) bool {
 			_, value, _ := strings.Cut(kv, "=")
 			return value == p.Token || strings.HasSuffix(value, ":"+p.Token) // see gitLogin.env
 		}) {
@@ -220,22 +226,34 @@ func hasTokensOf(stateDir string, env []string) (accounts []string) {
 	return accounts
 }
 
-// Of a variable that signs in at GitHub its name tells, or how its value begins. An old token of a GitHub server of a
-// company under a name of its own tells neither.
-var (
-	nameOfGitHub  = regexp.MustCompile(`(?i)(^|_)(GITHUB|GH)_(.*_)?(TOKEN|PAT|KEY|SECRET|PASSWORD)$`)
-	tokenOfGitHub = regexp.MustCompile(`(^|:)(gh[opusr]|github_pat)_`)
-)
+// signsInAt says whether a variable signs in at a service: its name tells it, or how its value begins. An old token of a
+// company's own server under a name of its own tells neither.
+func signsInAt(its forge.Entry) func(name, value string) bool {
+	var words []string
+	for _, token := range its.Tokens {
+		words = append(words, regexp.QuoteMeta(strings.TrimSuffix(token, "_TOKEN")))
+	}
+	named := regexp.MustCompile(`(?i)(^|_)(` + strings.Join(words, "|") + `)_(.*_)?(TOKEN|PAT|KEY|SECRET|PASSWORD)$`)
+	return func(name, value string) bool {
+		_, secret, _ := strings.Cut(value, ":") // behind the name of an account
+		return len(words) > 0 && named.MatchString(name) || its.Looks != nil && (its.Looks.MatchString(value) || its.Looks.MatchString(secret))
+	}
+}
 
-// withoutGitHub is an environment without what signs in at GitHub, for an agent whose project has a login of its own
-// there. What was set for this agent stays, for example the key of its model.
-func withoutGitHub(agent string, env []string, set map[string]string) []string {
-	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
-		name, value, _ := strings.Cut(kv, "=")
-		if _, ours := set[name]; ours || value == "" || !nameOfGitHub.MatchString(name) && !tokenOfGitHub.MatchString(value) {
-			return false
-		}
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-env] %s: it does not get %s, because its project has a login of its own at GitHub\n", agent, name)
-		return true
-	})
+// withoutSignIns is an environment without what signs in at these services, for an agent whose project has a login of its
+// own there. What was set for this agent stays, for example the key of its model.
+func withoutSignIns(agent string, env []string, set map[string]string, at []GitProviderKind) []string {
+	for _, kind := range at {
+		its, _ := forge.Of(kind)
+		signs := signsInAt(its)
+		env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+			name, value, _ := strings.Cut(kv, "=")
+			if _, ours := set[name]; ours || value == "" || !signs(name, value) {
+				return false
+			}
+			fmt.Fprintf(os.Stderr, "[chepherd-spawn-env] %s: it does not get %s, because its project has a login of its own at %s\n", agent, name, its.Name)
+			return true
+		})
+	}
+	return env
 }

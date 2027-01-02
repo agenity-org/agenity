@@ -103,6 +103,7 @@ func (r *Runtime) hasLeft(person, id string) {
 		}
 		return mine
 	}) {
+		r.AsksNoMore()
 		for team := range teams {
 			r.wakeForPerson(team)
 		}
@@ -149,6 +150,7 @@ func (r *Runtime) lays(m told, e HumanInboxEntry, with string, h foryou.Happens,
 	h.Here = here(with)
 	at, kind := foryou.Goes(h)
 	switch {
+	case kind == foryou.Question && h.Kind == "" && at == foryou.InInbox && !r.AgentAsks(e.From, kind): // see asksNobody
 	case kind == foryou.Question && h.Kind == "":
 		r.forYou.Ask(foryou.Item{ID: id, Kind: kind, Person: with, Team: team, By: e.By, From: e.From, Text: m.body, At: e.At, Over: foryou.ByAgent, Private: private,
 			Talking: at == foryou.InChat, InChat: at == foryou.InChat})

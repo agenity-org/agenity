@@ -6,14 +6,16 @@ import (
 	"io"
 	"net/http"
 	"sync"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
-// GitHub counts the questions of an hour, and not those to which it answers "nothing has changed" (304) when they come with
-// a login (https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). Agenity asks the same
-// things again and again, so it keeps the last answers in its memory, each for the login that it was given to.
+// A service can count the questions of an hour, and not those to which it answers "nothing has changed" (304) when they come
+// with a login (forge.Facts.Unchanged). Agenity asks the same things again and again, so it keeps the last answers in its
+// memory, each for the login that it was given to.
 type seen struct {
 	key  [sha256.Size]byte
-	tag  string // of GitHub, for this answer
+	tag  string // of the server, for this answer
 	body []byte
 }
 
@@ -25,9 +27,9 @@ var answers = struct {
 	size int
 }{of: map[[sha256.Size]byte]seen{}}
 
-// before is what GitHub has answered to this question, and it asks only for what is different from that.
+// before is what the server has answered to this question, and it asks only for what is different from that.
 func before(kind Kind, req *http.Request, token string) (was seen) {
-	if kind != KindGitHub || req.Method != http.MethodGet || token == "" {
+	if e, _ := forge.Of(kind); !e.Unchanged || req.Method != http.MethodGet || token == "" {
 		return was
 	}
 	key := sha256.Sum256([]byte(token + "\n" + req.URL.String()))

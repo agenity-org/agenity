@@ -154,6 +154,9 @@ func TestAPersonAddsAProviderOfTheirOwn(t *testing.T) {
 
 	var all asConnectors
 	call("GET", "", "", 200, &all)
+	if b := call("GET", "/dale/uses", "", 200, nil).Body.String(); strings.TrimSpace(b) != `{"uses":[]}` {
+		t.Errorf("nobody uses it yet, and the page gets %s", b)
+	}
 	is := all.one(t, "dale")
 	if is.Origin != connectors.Own || is.By != "Ada" || len(is.Accounts) != 1 || !is.Accounts[0].Mine || is.From != "a folder" {
 		t.Errorf("it is there as %+v", is)
@@ -211,9 +214,10 @@ func TestWhoMayChangeAConnector(t *testing.T) {
 	} {
 		answer(t, h.person, h.grace(), one[0], "/api/v1/connectors"+one[1], one[2], 403, nil)
 	}
-	var all asConnectors
+	var all, adas asConnectors
+	answer(t, h.person, h.ada(), "GET", "/api/v1/connectors", "", 200, &adas)
 	answer(t, h.person, h.grace(), "GET", "/api/v1/connectors", "", 200, &all)
-	if all.May_change || len(all.Connectors) < 10 {
+	if all.May_change || len(all.Connectors) == 0 || len(all.Connectors) != len(adas.Connectors) {
 		t.Errorf("she sees %d connectors and may change them: %v", len(all.Connectors), all.May_change)
 	}
 	ask := all.one(t, "deepseek").Asks[0]
@@ -238,11 +242,13 @@ kind: connector
 id: dale
 name: Dale
 about: A made-up provider.
-gives: [{kind: agents, form: a2a, address: "{address}"}]
+gives: [{kind: voice, address: "{address}", listens: {model: ear}, account: dale}, {kind: agents, form: a2a, address: "{address}", account: crew}]
 asks:
   - id: dale
     name: Dale account
     fields: [{id: address, name: Address}, {id: key, name: Key, secret: true}]
+  - id: crew
+    name: Dale crew
 `)
 	connects := func(who, values string, code int) {
 		t.Helper()
@@ -287,7 +293,7 @@ asks:
 func TestAConnectorOfAnAgentWaitsForAPerson(t *testing.T) {
 	h, _ := connecting(t)
 	connectorstest.Brings(t)
-	files, err := connectors.Template()
+	files, err := connectors.Template(connectors.Voice)
 	h.works("the example", err)
 	p, err := connectors.Here.Propose(files, "ann")
 	h.works("to hand it in", err)

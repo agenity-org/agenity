@@ -129,6 +129,32 @@ func (a roundReaders) EndsRead(name, repo string, ticket int, started bool) {
 	a.rt.EndsRead(name, runtime.Ticket{Repo: repo, Number: ticket}, started)
 }
 
+func (a roundReaders) Starts(repo, agent string, ticket int, how string) (string, error) {
+	t := runtime.Ticket{}
+	if ticket > 0 {
+		t = runtime.Ticket{Repo: repo, Number: ticket}
+	}
+	name, err := a.rt.HelperFor(agent, rules.ReadAgain, t)
+	if err == nil {
+		if err = a.tell(name, how); err != nil {
+			a.rt.EndsRead(name, t, true)
+		}
+	}
+	return name, err
+}
+
+func (a roundReaders) NobodyReads(repo string, is delivery.Reading, why string) {
+	of := "The work on " + is.Branch
+	if is.Ticket > 0 {
+		of = fmt.Sprintf("Ticket #%d", is.Ticket)
+	}
+	a.rt.Puts(foryou.Item{
+		Kind: foryou.News, Team: planDesk{a.rt}.projectAt(repo), Repo: repo, Ticket: is.Ticket, Key: "nobody-" + readingKey(repo, is.Branch) + "/" + is.Commit,
+		Title: of + " waits until an agent can read it a second time",
+		Text:  fmt.Sprintf("%s is read a second time before it is merged, because %s. No agent is there for that, and none could be started: %s. Agenity tries it again, and you need to do nothing.", of, is.Why, strings.TrimSuffix(why, ".")),
+	})
+}
+
 func (a roundReaders) AsksPerson(repo string, is delivery.Reading) {
 	exactly, err := json.Marshal(aReading{repo, is.Branch, is.Commit, is.Ticket})
 	if err != nil {

@@ -59,12 +59,16 @@ func TestAnAgentHasTheSkillsThatWereChosenForIt(t *testing.T) {
 					all += at + "\n" + text
 				}
 			}
-			for _, want := range []string{"name: tdd\n", "smallest test that shows", "name: debugging\n"} {
+			head := "### skill: " // within a longer text, and at the top of a file of its own
+			if program == "claude-code" {
+				head = "name: "
+			}
+			for _, want := range []string{head + "tdd\n", "smallest test that shows", head + "debugging\n"} {
 				if n := strings.Count(all, want); n != 1 {
 					t.Errorf("%s, short %v: %q stands %d times in its briefing", program, short, want, n)
 				}
 			}
-			if strings.Contains(all, "name: api-design\n") {
+			if strings.Contains(all, head+"api-design\n") {
 				t.Errorf("%s: it has a skill that nobody chose", program)
 			}
 		}

@@ -37,8 +37,10 @@ type work struct {
 	Told   []time.Time `json:"told,omitempty"`   // when it was told to go on, as often as that counts in an hour, see patience
 	Lost   []time.Time `json:"lost,omitempty"`   // the same, but only because its own container had ended
 	Again  string      `json:"again,omitempty"`  // the order that it was told once more. That one alone is no reason to tell it again
-	Word   time.Time   `json:"word,omitzero"`    // then the person did something for it last, after it was told to go on
-	Stands bool        `json:"stands,omitempty"` // it is told no more, see stands_still.go
+	Word   time.Time   `json:"word,omitzero"`    // then the person did something for it last, or a pause was over, after it was told to go on
+	Stands bool        `json:"stands,omitempty"` // it is not told for a while, see stands_still.go
+	Stood  time.Time   `json:"stood,omitzero"`   // since then, or then last
+	Times  int         `json:"times,omitempty"`  // so often, one after another
 	Said   bool        `json:"said,omitempty"`   // the person has read that
 }
 
@@ -367,6 +369,7 @@ func (r *Runtime) goesOn(ctx context.Context) {
 		now := time.Now()
 		r.isAlive(now)
 		r.tellsWhoWaits(now)
+		r.triesAgain(now)
 		if d, info := r.nextToGoOn(now); d != nil {
 			r.goOn(ctx, d, info)
 		} else {
@@ -441,9 +444,9 @@ func (r *Runtime) quietLockedWhy(d *desired) string {
 	}
 	switch {
 	case d.work.Stands && d.work.Cut != nil && d.work.Cut.Own:
-		return "it ended again and again in the middle of its work. It goes on when the person writes. " + d.work.Cut.Why
+		return "it ended again and again in the middle of its work. It is tried again at " + clock(d.work.Stood.Add(d.work.pause())) + ", and at once when the person writes. " + d.work.Cut.Why
 	case d.work.Stands:
-		return "Agenity ended again and again within an hour in the middle of its work. It goes on when the person writes"
+		return "Agenity ended again and again within an hour in the middle of its work. It is tried again at " + clock(d.work.Stood.Add(d.work.pause())) + ", and at once when the person writes"
 	case d.paused:
 		return "it is paused"
 	case r.itsPauseLocked(d) != nil:
@@ -576,7 +579,7 @@ func (r *Runtime) goOn(ctx context.Context, d *desired, info *SessionInfo) {
 	anew := d.work.Cut.Empty || d.work.Cut.Why != "" && !brought
 	o := open{cut: *d.work.Cut, whole: d.far != nil && d.far.Whole, again: r.loaded, knows: info.Resumed && !anew, tickets: slices.Clone(d.tickets)}
 	is, _ := r.standingLocked(info.Name)
-	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.limits().Is(d.spec.Team, limits.AskFirst)
+	o.leads, o.plan, o.asks = is.Leads(), d.plan, r.MayAsk(d.spec.Team, limits.AskFirst)
 	o.folderIs, o.cwd = d.folderIs(), info.Cwd
 	before := d.wasOn
 	r.mu.Unlock()
@@ -871,7 +874,8 @@ func (r *Runtime) tellsToGoOn(d *desired, info *SessionInfo, o open, hooks WorkH
 	names := theirNames(lost)
 	d.folderIsTold()
 	keeps := r.patience(d).hour
-	d.work = work{Turn: now, Unread: before.Unread, Waits: before.Waits, Told: newest(append(slices.Clone(before.Told), now), keeps), Lost: before.Lost, Again: before.Again, Word: before.Word}
+	d.work = work{Turn: now, Unread: before.Unread, Waits: before.Waits, Told: newest(append(slices.Clone(before.Told), now), keeps), Lost: before.Lost, Again: before.Again, Word: before.Word,
+		Stood: before.Stood, Times: before.Times, Said: before.Said && before.Times > 0} // it stood still, and is tried again
 	if o.cut.ofItsContainer() {
 		d.work.Lost = newest(append(slices.Clone(before.Lost), now), keeps)
 	}

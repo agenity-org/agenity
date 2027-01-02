@@ -29,6 +29,8 @@ type Work interface {
 	Traced(ctx context.Context, repo string, ticket, causedBy int, commit string) error
 	// Repeats is what was done again there, see shut.go.
 	Repeats(ctx context.Context, repo string, now time.Time) (board.Repeats, error)
+	// SetsAside puts a ticket aside at which nobody decides how it goes on, see circle.go.
+	SetsAside(ctx context.Context, repo string, ticket int) error
 }
 
 const (

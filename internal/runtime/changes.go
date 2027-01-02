@@ -230,7 +230,7 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 		return ErrSlowLook
 	}
 
-	run := []string{"/bin/sh", "-c", changesScript, "sh", what, r.ownPlace(info)}
+	run := []string{"/bin/sh", "-c", changesScriptHere(), "sh", what, r.ownPlace(info)}
 	if far != nil {
 		return r.inFarPlace(ctx, far, append(run, farHome), file, length, out)
 	}
@@ -255,6 +255,14 @@ func (r *Runtime) inItsPlace(ctx context.Context, info *SessionInfo, what, file 
 			name, _, _ := strings.Cut(kv, "=")
 			return !inherits(name, nil, false)
 		})
+		if r.anew() {
+			if err := r.gitOfAnAgent(info.Cwd); what == "pack" && errors.As(err, &noGitThere{}) {
+				cmd.Env = append(cmd.Env, "AGENITY_NO_GIT=1") // its files go along all the same
+			} else if err != nil {
+				return err
+			}
+			cmd.Env = append(cmd.Env, "AGENITY_BESIDE=1") // for changes.sh
+		}
 		// git is a child of the script, and both have to end.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }

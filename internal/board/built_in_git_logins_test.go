@@ -46,7 +46,7 @@ func TestTheBuiltInGitIsReadAsTheProject(t *testing.T) {
 	}))
 	defer srv.Close()
 	h.URL = srv.URL
-	state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: srv.URL, User: "ann", Token: "made-up"}) // of a person, who may be in several projects
+	state := connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: srv.URL, User: "ann", Token: "made-up"}) // of a person, who may be in several projects
 	writeFile(t, filepath.Join(state, "embedded-gitea", "credentials.json"), fmt.Sprintf(`{"clone_url_base":%q,"admin_user":"ada","admin_pass":"made-up"}`, srv.URL), 0o600)
 	who := func(want ...string) {
 		t.Helper()

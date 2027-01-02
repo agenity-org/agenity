@@ -18,6 +18,7 @@ import (
 	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -249,6 +250,16 @@ func TestTheOnlyTicketOfALeadThatNobodyIsAskedAbout(t *testing.T) {
 	}
 }
 
+// insists: a lead says that its work is finished while nobody has seen this ticket work. It hears that first (docs/adr/0093, 8), and then says it all the same.
+func (h *talkers) insists(agent string, ticket int, body string) {
+	h.t.Helper()
+	said, refused := h.call(agent, "send_to_session", map[string]any{"name": "operator", "kind": "finished", "body": body})
+	if !refused || !strings.Contains(said, "Nothing was sent") || !strings.Contains(said, fmt.Sprintf("ticket #%d ", ticket)) {
+		h.t.Errorf("%s hears nothing of ticket #%d first: %s", agent, ticket, said)
+	}
+	h.tells(agent, "finished", body)
+}
+
 // A question whether a change of the checks may stay is about the same ticket (docs/adr/0049), and the files that it names are nothing to look at.
 func TestWhatTheChecksAskNamesNothingToOpen(t *testing.T) {
 	h := waitsForProof(t)
@@ -256,7 +267,7 @@ func TestWhatTheChecksAskNamesNothingToOpen(t *testing.T) {
 		h.write(filepath.Join(h.repos, "a", name), "<h1>Good Morning</h1>")
 	}
 	n := h.built("ann", "The page", "the page says good morning")
-	h.tells("ann", "finished", fmt.Sprintf("#%d is in: [the page](index.html)", n))
+	h.insists("ann", n, fmt.Sprintf("#%d is in: [the page](index.html)", n))
 	h.rt.AsksPerson("ann", foryou.Item{Text: "May ann change how its work is checked?\n\n- `door.html decides what is checked, and it is different`", Choices: []string{checks.MayStay, checks.MayNotStay},
 		Ticket: n, Repo: h.git.Repo(), Checks: "r1"})
 	h.round(11 * time.Minute)
@@ -459,6 +470,7 @@ func TestAQuestionInPlaceOfTheLeadComesOnce(t *testing.T) {
 	h.letsItPassToo(second)
 
 	h.comeBack()
+	limitIs(t, h.rt, limits.ProofAsk, 1)
 	h.keeps()
 	h.reads()
 	h.wants("after a restart", fmt.Sprint("#", first))
@@ -598,11 +610,11 @@ func TestWhatThereIsToOpen(t *testing.T) {
 		}
 	}
 	first := h.built("ann", "The menu", "a guest reads it")
-	h.tells("ann", "finished", fmt.Sprintf("Ticket #%d is done: shop/menu.html.", first))
+	h.insists("ann", first, fmt.Sprintf("Ticket #%d is done: shop/menu.html.", first))
 	second := h.built("ann", "The prices", "they are right")
 	h.write(filepath.Join(in, "a.md"), "x")
 	third := h.built("ann", "The rest", "ok") // little is known, and still they are asked
-	h.tells("ann", "finished", fmt.Sprintf("Ticket #%d is done: a.md.", third))
+	h.insists("ann", third, fmt.Sprintf("Ticket #%d is done: a.md.", third))
 	h.round(11 * time.Minute)
 	why := map[int]string{}
 	for _, q := range h.questions() {

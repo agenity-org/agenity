@@ -102,9 +102,11 @@ for (const width of [1440, 390]) test(`what is done with an account stands in it
   api.of.connectors.all.push(brings('dale', 'Dale', 'tools'));
   api.vault.push({ id: 'k1', label: 'Dale account', provider: 'dale.account' });
   await open(page, '#/connectors/dale', { width });
-  // Both are measured in one look: on a phone the sheet still comes up.
-  const one = side(page, 'Dale'), middle = (at: DOMRect) => at.y + at.height / 2;
-  const apart = async (these: Locator, that: Locator) => { const other = await that.elementHandle(); return these.evaluate((el, o) => [el.getBoundingClientRect().toJSON(), (o as Element).getBoundingClientRect().toJSON()], other).then(([x, y]) => Math.abs(middle(x) - middle(y))); };
+  // Both are read at one moment: on a phone the panel may still be on its way up.
+  const one = side(page, 'Dale'), apart = async (a: Locator, b: Locator) => a.evaluate((it, other) => {
+    const middle = (el: Element) => { const at = el.getBoundingClientRect(); return at.y + at.height / 2; };
+    return Math.abs(middle(it) - middle(other!));
+  }, await b.elementHandle());
   const removes = one.getByRole('button', { name: 'Remove Dale account' }), adds = one.getByRole('button', { name: 'Another account' });
   await expect(removes).toBeVisible();
   expect(await apart(removes, one.getByText('Dale account', { exact: true }))).toBeLessThan(4);
@@ -127,6 +129,55 @@ test('one that is connected with a yes in the browser says where, and is there a
   delete api.of.connectors.all.at(-1).asks[0].waiting;
   api.vault.push({ id: 'k1', label: 'Ada at Dale', provider: 'dale.account' });
   await expect(one.getByRole('listitem').filter({ hasText: 'Ada at Dale' })).toBeVisible();
+});
+
+// A sign-in at a service with tools is for everybody (docs/adr/0090), one for documents is each person's own.
+const signsIn = (kind: string, for_all: boolean) => brings('lake', 'Lake', kind, { asks: [{ id: 'lake.account', name: 'Lake', with: 'sign-in-there', for_all }] });
+const bobs = { id: 'k-bob', label: 'Lake', provider: 'lake.account', there: 'login.lake.example.com', for_all: true };
+
+for (const [width, height, theme] of [[1440, 900, 'light'], [1440, 900, 'dark'], [390, 844, 'light'], [390, 844, 'dark']] as const) {
+  test(`who may not change this Agenity reads whose sign-in the agents use, and who can sign in there, ${width} ${theme}`, async ({ page }, info) => {
+    api.of.connectors.all.push(signsIn('tools', true));
+    api.of.connectors.change = false;
+    api.vault = [bobs, { ...bobs, id: 'k-ada', label: 'Lake 2', for_all: false, ended: true }];
+    api.owners['k-bob'] = 'Bob';
+    await open(page, '#/connectors/lake', { width, height, theme });
+    const one = side(page, 'Lake');
+    await expect(one.getByRole('listitem').filter({ hasText: 'Bob' })).toContainText('agents use it');
+    await expect(one.getByText('agents use it'), 'one of them is used').toHaveCount(1);
+    await expect(one.getByTestId('who-signs-in')).toHaveText('Only who may change this Agenity can connect an account here, one for everybody.');
+    await expect(one.getByRole('button', { name: /sign in/i }), 'also not at her own, which has ended').toHaveCount(0);
+    await expect(one.getByTestId('signs-in-there')).toHaveCount(0);
+    await one.getByTestId('who-signs-in').scrollIntoViewIfNeeded();
+    expect(await paleTexts(page, width < 720 ? '[role=dialog], dialog' : '#content')).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`there-who-${width}-${theme}.png`) });
+  });
+}
+
+test('who may change this Agenity signs in there and reads that the agents use it in their name', async ({ page }, info) => {
+  api.of.connectors.all.push(signsIn('tools', true));
+  await open(page, '#/connectors/lake');
+  const one = side(page, 'Lake');
+  await one.getByRole('button', { name: 'Connect an account' }).click();
+  await expect(one.getByTestId('signs-in-there')).toContainText('Agents use it in your name then, in each project where it is used, whoever gives them work.');
+  await expect(one.getByRole('button', { name: 'Sign in at login.lake.example.com' })).toBeVisible();
+  await expect(one.getByTestId('who-signs-in')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('there-may.png') });
+  api.vault = [bobs];
+  await page.reload();
+  await expect(one.getByRole('listitem').filter({ hasText: 'signed in at login.lake.example.com' })).toContainText('agents use it in your name');
+});
+
+test('everybody signs in for documents, which each person reads with an account of their own', async ({ page }) => {
+  api.of.connectors.all.push(signsIn('documents', false));
+  api.of.connectors.change = false;
+  await open(page, '#/connectors/lake');
+  const one = side(page, 'Lake');
+  await one.getByRole('button', { name: 'Connect an account' }).click();
+  await expect(one.getByTestId('signs-in-there')).toContainText('It is used in your name then.');
+  await expect(one.getByRole('button', { name: 'Sign in at login.lake.example.com' })).toBeVisible();
+  await expect(one.getByTestId('who-signs-in')).toHaveCount(0);
 });
 
 test('a connector with more than one kind of account has one list of them, and asks which one comes next', async ({ page }) => {
@@ -315,6 +366,80 @@ test('what works without an account says so, and takes one all the same', async 
   await tile(page, 'tools', 'Fell').click();
   await expect(side(page, 'Fell').getByTestId('connector-state')).toHaveText('not connected');
   await expect(side(page, 'Fell').getByRole('heading', { name: '0 accounts' })).toBeVisible();
+});
+
+// A Git service that Agenity has never heard of (docs/adr/0087): what its folder says is all that the page knows of it. That a project there goes the whole
+// way is proven with the daemon in cmd/git_service_linux_test.go.
+test('a person brings a Git service of their own, and it is connected as any other', async ({ page }) => {
+  const at = 'https://git.dale.example.com';
+  api.of.connectors.folders.dale = brings('dale', 'Dale', 'code', {
+    gives: [{ kind: 'code', id: 'dale', name: 'Dale', about: '', form: 'dale', ask: 'dale.account', on: true }], does: ['Whoever connects an account of Dale reads: Choose “all” there.'],
+    service: { kind: 'dale', name: 'Dale', address: at, page: '/keys/new', help: 'Choose “all” there.', program: 'A program of its own speaks for it.', goes: ['collects.example.com', 'git.dale.example.com'], stands: 'the first' },
+  });
+  await open(page);
+  await page.getByRole('link', { name: 'Add a connector' }).click();
+  await side(page, 'Add a connector').getByRole('link', { name: /^Your own/ }).click();
+  const own = side(page, 'Your own connector');
+  await own.getByRole('radio', { name: 'Folder', exact: true }).click();
+  await own.getByLabel('Folder on this computer').setInputFiles(onTheComputer('dale'));
+  await own.getByRole('button', { name: 'Read it' }).click();
+  await expect(own.getByTestId('own-gives')).toContainText('Code');
+  await own.getByLabel('Key').fill('good');
+  await own.getByRole('button', { name: 'Try it' }).click();
+  await own.getByRole('button', { name: 'Add it', exact: true }).click();
+  const one = side(page, 'Dale'), form = one.locator('.git-account');
+  await expect(one.getByTestId('connector-state')).toHaveText('connected');
+  await expect(one.getByRole('listitem').filter({ hasText: 'ada at git.dale.example.com' }).first()).toBeVisible();
+
+  // Another account there: where its token is made and what to choose says the service, and there is no other server to type.
+  await one.getByRole('button', { name: 'Another account' }).click();
+  await expect(form.getByRole('heading')).toHaveText('Connect Dale');
+  await expect(form.getByRole('link', { name: 'Make a token on git.dale.example.com' })).toHaveAttribute('href', `${at}/keys/new`);
+  await expect(form).toContainText('and paste it here. Choose “all” there.');
+  await expect(form.getByRole('textbox')).toHaveCount(1);
+  await expect(form.getByRole('button', { name: 'With a few clicks' })).toHaveCount(0);
+
+  // They read where the token goes, and their yes is for that: when the program is another one by now, it goes nowhere.
+  await expect(form.getByTestId('account-goes')).toHaveText('A program of its own speaks for it. It is used at collects.example.com and git.dale.example.com, and nowhere else.');
+  api.services.find((s) => s.kind === 'dale').stands = 'the second';
+  api.services.find((s) => s.kind === 'dale').goes = ['git.dale.example.com', 'new.example.com'];
+  await form.getByLabel('Token').fill('good of bob');
+  await form.getByRole('button', { name: 'Save + Connect' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Dale has changed since this page was opened. Look at it once more, then connect the account.');
+  await expect(form.getByTestId('account-goes')).toContainText('It is used at git.dale.example.com and new.example.com, and nowhere else.');
+  await form.getByRole('button', { name: 'Save + Connect' }).click();
+  await expect(one.getByRole('listitem').filter({ hasText: 'bob at git.dale.example.com' }).first()).toBeVisible();
+  expect(api.providers.at(-1)).toMatchObject({ kind: 'dale', repo_url: at, login: 'bob' });
+
+  // One that nobody gets now says so, and why.
+  const why = 'The connector of bob at git.dale.example.com is another one than when this account was connected, or it goes elsewhere. Connect the account again under Connectors.';
+  api.providers.at(-1).rests = why;
+  await page.reload();
+  const rests = one.getByRole('listitem').filter({ hasText: 'bob at git.dale.example.com' }).first();
+  await expect(rests).toContainText('Not used now');
+  await expect(rests).toContainText(why);
+  await expect(rests.getByRole('button', { name: 'New token for bob at git.dale.example.com' })).toBeVisible();
+  delete api.providers.at(-1).rests;
+
+  // A project begins there, chosen from its repositories as from any other.
+  api.sessions = [];
+  api.repos = { 'dale-ada': ['ada/bakery'] };
+  await page.goto(`${api.url}/app/`);
+  const start = page.getByTestId('ws-start');
+  await start.getByRole('textbox').first().fill('Repair the menu');
+  await start.getByRole('button', { name: 'Change the project' }).click();
+  await page.getByTestId('project-picker').getByRole('radio', { name: 'ada/bakery' }).check();
+  await start.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => api.launched.length).toBe(1);
+  expect(api.launched[0]).toMatchObject({ provider_id: 'dale-ada', clone_url: `${at}/ada/bakery.git`, team: 'bakery' });
+
+  // And it stands beside the others where any Git account is connected.
+  api.isNew = true;
+  api.builtin = false;
+  api.providers = [];
+  await page.goto(`${api.url}/app/?setup=git`);
+  await page.getByTestId('setup-git').getByRole('button', { name: 'Dale git.dale.example.com' }).click();
+  await expect(page.getByTestId('setup-git').getByRole('heading', { name: 'Connect Dale' })).toBeVisible();
 });
 
 test('a folder that is none says so, and an address is read as well', async ({ page }) => {

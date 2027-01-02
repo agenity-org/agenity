@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // gitServer is a stand-in for the tickets and statuses of a Git server.
@@ -64,6 +65,7 @@ func (g *gitServer) Guard(_ context.Context, _, main string, green bool) error {
 }
 
 func TestTheFirstTicket(t *testing.T) {
+	forgetest.Needs(t, "gitlab")
 	for server, want := range map[string]string{"GitHub": "`\nagenity commands web", "GitLab at git.example.org": "agenity commands --gitlab web"} {
 		g := &gitServer{name: server}
 		number, err := firstTicket(t.Context(), g, "https://git.example.org/ada/shop")

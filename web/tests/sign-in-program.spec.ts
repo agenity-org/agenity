@@ -78,7 +78,7 @@ test('a service is connected on the page, lets people in with the role of their 
     await signs(page).getByRole('radio', { name: 'Everybody there' }).check();
     await signs(page).getByRole('button', { name: 'Use it' }).click();
     await expect(signs(page)).toContainText('People sign in here with Our company.', soon);
-    await expect(signs(page), 'what "Everybody there" means where agents run beside Agenity').toContainText('So whoever comes in begins and changes nothing here before somebody gives them a role.');
+    await expect(signs(page), 'what "Everybody there" means').toContainText('They begin nothing and see nothing of a project until they have a role.');
     await shot(page, 'walk-2-used');
   });
 
@@ -127,9 +127,9 @@ test('a service is connected on the page, lets people in with the role of their 
     cem = await another(browser, 'Cem Example');
     await expect(bar(cem)).toBeVisible(soon);
     cemToken = await tokenOf(cem);
-    // Agents run beside Agenity here. So he begins nothing before somebody gives him a role, and reads that before he sets anything up.
+    // He begins nothing before somebody gives him a role, and reads that before he sets anything up.
     await expect(cem.getByRole('heading', { name: 'You cannot begin yet' })).toBeVisible(soon);
-    await expect(cem.locator('#content')).toContainText('as soon as somebody here has given you a role. Ask the person whose Agenity this is.');
+    await expect(cem.locator('#content')).toContainText('Nobody here has given you a role yet, so you only read. You can begin or change something as soon as you have one. Ask the person whose Agenity this is.');
     await shot(cem, 'walk-7-not-yet');
     expect((await ask('/teams', { method: 'POST', body: JSON.stringify({ name: 'his' }) }, cemToken)).status).toBe(403);
     const { people } = await (await ask('/people')).json(), his = people.find((p: any) => p.name === 'Cem Example').id;

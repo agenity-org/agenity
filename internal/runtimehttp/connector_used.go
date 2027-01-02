@@ -76,7 +76,7 @@ func (s *Server) usedOf(ctx context.Context, it connectors.Item) *shownUsed {
 		}
 	}
 	for _, y := range book.ToolYeses(it.ID) {
-		if s.sees(ctx, y.Project) && s.rt.Limit(y.Project, limits.ToolsAsk) != 0 { // else nobody is asked there anyway
+		if s.sees(ctx, y.Project) && s.rt.MayAsk(y.Project, limits.ToolsAsk) { // else nobody is asked there anyway
 			is.Yeses = append(is.Yeses, shownYes{y.Project, y.Server, y.Tool, s.notMe(ctx, y.By), y.At, s.mayEndYes(ctx, y.Project)})
 		}
 	}
@@ -98,7 +98,7 @@ func (s *Server) asksAt(ctx context.Context, is *shownUsed) string {
 	}
 	asks := 0
 	for _, project := range at {
-		if s.rt.Limit(project, limits.ToolsAsk) != 0 {
+		if s.rt.MayAsk(project, limits.ToolsAsk) {
 			asks++
 		}
 	}

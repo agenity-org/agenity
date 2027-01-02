@@ -100,8 +100,15 @@ func (spec SpawnSpec) howToLead() string {
 func (spec SpawnSpec) howTogether() string {
 	is := map[string]string{
 		"merging":   "`agenity.merge` brings a branch whose check is green into the main branch, where the project is at the Git server that Agenity runs itself. There nobody else merges.",
-		"releasing": "`agenity.step` is how you do what needs a key: publish a release, put a version onto a server. You ask for it by its name, a person says yes, and you get what it printed. You never need the key, so do not look for one.",
+		"releasing": "What needs a key, such as a release or a new version on a server, you ask for with `agenity.step`. You never need the key, so do not look for one.",
 		"asking":    "",
+		"deciding":  "Nothing waits for the person here. Also their taste and what cannot be undone you decide: take your own best answer, go on, and tell it with the kind `decision`, and what it would take to turn it back. Only what needs their own hands is a `task`: a sign-in, a payment.",
+	}
+	if spec.asksSteps {
+		is["releasing"] = strings.Replace(is["releasing"], "`. You", "`, and a person says yes. You", 1)
+	}
+	if spec.asksOwn {
+		is["deciding"] = "Only a `question` calls the person. Ask one when nobody else can answer it: a sign-in, a payment, their taste, something that cannot be undone. Say why, give them choices, and go on with the rest. When the answer is not needed any more, `agenity.close_question` takes it back."
 	}
 	if spec.merges != "" {
 		is["merging"] = "Into the main branch " + spec.merges + " brings your work, and you do not: say there when your branch is pushed and its check is green."
@@ -110,7 +117,7 @@ func (spec SpawnSpec) howTogether() string {
 		is["releasing"] = "What needs a key, such as a release or a new version on a server, is for " + spec.live + " here: say there what has to go out. You never need the key, so do not look for one."
 	}
 	if Leads(spec.Role) {
-		is["asking"] = "`agenity.ask` is for what you need of another project here, an answer or work, and for what they ask of yours. The answer comes by itself at the end of a turn: go on with another ticket until then."
+		is["asking"] = "`agenity.ask` is for what you need of another project here, and for what they ask of yours. The answer comes by itself at the end of a turn: go on with another ticket until then."
 	}
 	return spec.says.Of(spec.Team, texts.Everybody, is) + "\n\n"
 }

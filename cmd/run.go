@@ -42,10 +42,10 @@ import (
 	"github.com/agenity-org/agenity/internal/auth"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/buildings"
+	"github.com/agenity-org/agenity/internal/codemap"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/federation"
-	"github.com/agenity-org/agenity/internal/graphify"
 	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/ledger"
@@ -71,6 +71,7 @@ import (
 	"github.com/agenity-org/agenity/internal/telling"
 	"github.com/agenity-org/agenity/internal/toolcalls"
 	"github.com/agenity-org/agenity/internal/vault"
+	"github.com/agenity-org/agenity/internal/wayout"
 	"github.com/agenity-org/agenity/web"
 )
 
@@ -263,6 +264,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	if err := unreadable(); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: other programs of this user can read the memory of Agenity: %v\n", err)
 	}
+	if why := wayout.Unused(); why != "" {
+		fmt.Fprintln(os.Stderr, "warning: "+why)
+	}
 	persistDB := filepath.Join(stateDir, "chepherd.db")
 	store, err := sqlite.NewStore(context.Background(), persistDB)
 	if err != nil {
@@ -301,7 +305,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	book.Limits = rt.Limit
 	book.KnowsPeople(known.IsHere)
 	book.Awaits(known.Awaits)
-	book.Strangers(known.ByOpenDoor, rt.AgentsBeside)
+	book.Strangers(known.ByOpenDoor)
 	rt.KnowRights(book)
 	ruled, err := keepsRules(rt, store.Rules(), stateDir)
 	if err != nil {
@@ -386,50 +390,51 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	// can confirm two chepherd binaries have distinct fingerprints +
 	// won't cross-kill each other's agents at startup.
 	fmt.Printf("  instance:  %s (#270 — derived from state-dir abs path)\n\n", rt.InstanceUUID())
-	// #725 — Graphify plugin: build each new session's code knowledge graph
-	// (daemon-side, against the session's workspace) so the daemon can later
-	// serve graph queries to that agent over MCP. Best-effort + async: the
-	// hook never blocks or breaks spawn, and is a no-op when graphify isn't
-	// installed (dev/test) or the session works in no repository. The
-	// agent-facing query surface is wired separately via the daemon's MCP
-	// server (graphify is unreachable as a loopback server from inside the
-	// agent's own container).
-	gfx := graphify.New(rt.StateDir())
-	gfx.Room = rt.MemoryLeft
-	gfx.Tell = func(says string) {
+	// #725: a map of the code is drawn for each new agent, here and not in its container, and the agent asks it over MCP. Nobody waits for it.
+	// Which tool draws it is chosen for the project (docs/adr/0096).
+	maps := &codemap.Maps{StateDir: rt.StateDir(), Room: rt.MemoryLeft, Tell: func(says string) {
 		rt.RecordEvent(runtime.Event{Kind: "code_map_missing", Actor: "runtime", Body: says})
+	}}
+	before := "" // an earlier version drew with the tool that is part of the image
+	if here := codemap.Built.IDs(); len(here) > 0 {
+		before = here[0]
 	}
-	if err := gfx.CleanUp(); err != nil {
-		fmt.Fprintf(os.Stderr, "[graphify] what earlier builds left: %v\n", err)
+	if err := maps.CleanUp(before, func(tool string) bool { _, is := connectors.Here.Get(tool); return is }); err != nil {
+		fmt.Fprintf(os.Stderr, "[code map] what earlier builds left: %v\n", err)
 	}
 	builds, endBuilds := context.WithCancel(context.Background())
-	defer gfx.Wait()
+	defer maps.Wait()
 	defer endBuilds()
+	// drawMap does nothing where nobody draws a map. why is for the log, and the agent hears it when it asks.
 	drawMap := func(name, cwd string) {
+		_, info := rt.Get(name)
+		if info == nil {
+			return
+		}
+		tool, err := rt.MapTool(info.Team)
+		if err != nil {
+			return
+		}
+		if _, err := tool.Tool.Version(); err != nil {
+			return
+		}
+		of := maps.By(tool)
 		f, err := rt.OpenGraphFolder(cwd)
 		if err == nil {
 			defer f.Files.Close()
-			err = gfx.BuildCodeOnly(builds, f)
+			err = of.Draw(builds, f)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "[graphify] %s: code graph build skipped: %v\n", name, err)
+			fmt.Fprintf(os.Stderr, "[code map] %s: none was drawn: %v\n", name, err)
 			return
 		}
-		fmt.Fprintf(os.Stderr, "[graphify] %s: code graph at %s\n", name, gfx.GraphPath(f.Path))
+		fmt.Fprintf(os.Stderr, "[code map] %s: it lies at %s\n", name, of.GraphPath(f.Path))
 	}
-	if gfx.Available() {
-		rt.AddSpawnHook(func(_ *session.Session, name string) {
-			_, info := rt.Get(name)
-			if info == nil || info.Cwd == "" {
-				return
-			}
-			if info.GraphifyDisabled {
-				return // operator opted out at provisioning (#725 Plugins step)
-			}
+	rt.AddSpawnHook(func(_ *session.Session, name string) {
+		if _, info := rt.Get(name); info != nil && info.Cwd != "" && !info.NoMap {
 			go drawMap(name, info.Cwd)
-		})
-		fmt.Println("  graphify:  code-graph-on-spawn enabled (#725)")
-	}
+		}
+	})
 	// #273 — verify the chepherd-agent:latest image's entrypoint script
 	// matches what this binary expects. Loud warning + rebuild
 	// instructions on mismatch. Best-effort — boot does NOT block on
@@ -535,7 +540,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	})
 	mcpSrv = mcpserver.NewWithDeliverer(rt, daemonDeliverer)
 	mcpSrv.SetTaskStore(store.Tasks())
-	mcpSrv.Graphs, mcpSrv.DrawMap = gfx, drawMap
+	mcpSrv.Maps, mcpSrv.DrawMap = maps, drawMap
 	callers, endCallers := context.WithCancel(context.Background())
 	defer endCallers()
 	clusters, err := openBuildings(callers, stateDir, runFlagDirectAddress, publicURL, runFlagHubURL, runFlagOrgID, runFlagImages)
@@ -883,6 +888,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Auth = authProvider
 		rs.AuthToken = authToken
 		defer openSignIn(rs, known, rs.Vault, stateDir, homeOf(publicURL, runFlagListen))()
+		defer openThere(rs, rs.Vault, homeOf(publicURL, runFlagListen))()
 		hs, err := rs.ServeOn(runFlagListen)
 		if err != nil {
 			return fmt.Errorf("http server: %w", err)
@@ -988,6 +994,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		go above.KeepItself(shepCtx)
 	}
 	rt.KeepProofs(scribe.Unproven)
+	rt.KeepDone(scribe.NotDone)
 	automationsOver := make(chan struct{})
 	go func() {
 		defer close(automationsOver)
@@ -1219,7 +1226,7 @@ type runtimeVaultAdapter struct{ v *vault.Vault }
 func newRuntimeVaultAdapter(v *vault.Vault) *runtimeVaultAdapter { return &runtimeVaultAdapter{v: v} }
 
 func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCredMeta {
-	if provider == vault.StepKey || provider == vault.SignInKey { // no agent gets one, whoever asks for it here
+	if provider == vault.StepKey || vault.OfSignIn(provider) { // no agent gets one, whoever asks for it here
 		return nil
 	}
 	src := a.v.ForUse(provider)

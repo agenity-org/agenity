@@ -33,7 +33,7 @@
 
   let { project = '', tab = 'backlog', id = '', onwork = () => {} } = $props();
   const f = words.frame, w = words.board, TABS = { backlog: Backlog, sprint: SprintTab, pipeline: Pipeline, estimate: Estimate };
-  const at = $derived(now.first), repo = $derived(at?.repo_url || at?.github_url || '');
+  const at = $derived(now.first), repo = $derived(at?.repo_url || '');
   // Agents without a project have each a repository of their own.
   const of = $derived(project && project !== 'default' ? { project } : { project: 'default', agent: at?.name });
 

@@ -41,7 +41,7 @@ const now = (page: Page) => page.getByTestId('jobs').locator('li').evaluateAll((
 const side = (page: Page, name: string) => page.getByRole('complementary', { name }).or(page.getByRole('dialog', { name }));
 const notYet = (page: Page) => page.getByTestId('not-yet').getByRole('link');
 const sideways = (page: Page) => page.evaluate(() => { const p = document.querySelector('.page')!; return Math.max(p.scrollWidth - p.clientWidth, document.documentElement.scrollWidth - innerWidth); });
-const BUILT_IN = { map: 'Graphify', scans: 'PP-OCRv6', meaning: 'Words alone: no store for the meaning is connected', safety: 'osv-scanner, betterleaks, opengrep', browser: 'Chromium' };
+const BUILT_IN = { scans: 'PP-OCRv6', meaning: 'Words alone: no store for the meaning is connected', safety: 'osv-scanner, betterleaks, opengrep', browser: 'Chromium' };
 /** A service that a person has brought, with an account. */
 function has(id: string, name: string, kind: string, extra: any = {}) {
   api.of.connectors.all.push(brings(id, name, kind, extra));
@@ -55,7 +55,7 @@ for (const width of [1440, 390]) {
       await open(page, '#/connectors', { theme, width });
       await expect.poll(() => now(page)).toMatchObject({
         models: 'Anthropic', place: 'This installation, Our cluster', checks: 'The cluster in the hall', tests: 'The cluster in the hall', release: 'Each project has its own',
-        voice: "Your browser's voice", documents: 'Files of a project', ...BUILT_IN,
+        voice: "Your browser's voice", documents: 'Files of a project', map: 'Graphify', ...BUILT_IN,
       });
       await expect(job(page, 'code')).toContainText('Our Git, The Git of the press');
       await expect(job(page, 'models')).toContainText('2 accounts');
@@ -82,6 +82,82 @@ for (const width of [1440, 390]) {
     });
   }
 }
+
+// A job that one tool at a time does (docs/adr/0096). Of a made-up tool nobody knows more than its file says.
+for (const width of [1440, 390]) {
+  for (const theme of ['light', 'dark']) {
+    test(`who draws the code map is chosen like a voice, and nobody may do it (${width}, ${theme})`, async ({ page }, info) => {
+      company();
+      has('dale', 'Dale', 'map', { asks: [] });
+      await open(page, '#/connectors', { theme, width });
+      await expect.poll(() => now(page)).toMatchObject({ map: 'Graphify' });
+      await opensJob(page, 'map');
+      const sheet = side(page, 'Code map'), who = sheet.getByRole('group', { name: 'Who does it', exact: true });
+      await expect(who.getByRole('radio')).toHaveCount(3);
+      await expect(who.getByRole('radio', { name: 'Graphify' })).toBeChecked();
+      await expect(sheet.getByRole('link', { name: 'Connect another' })).toHaveAttribute('href', /#\/connectors\/add\/map$/);
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: info.outputPath(`map-${width}-${theme}.png`), animations: 'disabled' });
+      expect(await paleTexts(page, '[data-testid=connectors]')).toEqual([]);
+      expect(await tooSmall(page.getByTestId('connectors'))).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      // With the keyboard alone.
+      await who.getByRole('radio', { name: 'Graphify' }).focus();
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => now(page)).toMatchObject({ map: 'Dale' });
+      await expect(who.getByRole('radio', { name: 'Dale' })).toBeChecked();
+      await who.getByRole('radio', { name: 'Nobody' }).check();
+      await expect.poll(() => now(page)).toMatchObject({ map: 'Switched off' });
+      expect(api.of.connectors.told).toEqual([{ job: 'map', by: 'dale', project: '' }, { job: 'map', by: 'nobody', project: '' }]);
+    });
+  }
+}
+
+test('a project has another tool for a job than all others, and goes with them again', async ({ page }, info) => {
+  company();
+  has('dale', 'Dale', 'map', { asks: [] });
+  await open(page, '#/connectors/job/map', { asks: '?project=bakery' });
+  const who = side(page, 'Code map').getByRole('group', { name: 'Who does it in bakery', exact: true });
+  await expect(who.getByRole('radio', { name: 'As in all projects Graphify' })).toBeChecked();
+  await expect(job(page, 'map')).toContainText('for all projects');
+  await who.getByRole('radio', { name: 'Nobody' }).check();
+  await expect.poll(() => now(page)).toMatchObject({ map: 'Switched off' });
+  await expect(job(page, 'map')).not.toContainText('for all projects');
+  await who.getByRole('radio', { name: 'Dale' }).check();
+  await expect.poll(() => now(page)).toMatchObject({ map: 'Dale' });
+  await page.screenshot({ path: info.outputPath('map-of-a-project.png') });
+  await open(page, '#/connectors/job/map');
+  await expect.poll(() => now(page)).toMatchObject({ map: 'Graphify' });
+  await expect(side(page, 'Code map')).toContainText('Chosen apart for bakery.');
+  await open(page, '#/connectors/job/map', { asks: '?project=bakery' });
+  await who.getByRole('radio', { name: 'As in all projects' }).check();
+  await expect.poll(() => now(page)).toMatchObject({ map: 'Graphify' });
+  expect(api.of.connectors.told.map((one: any) => [one.by, one.project])).toEqual([['nobody', 'bakery'], ['dale', 'bakery'], ['', 'bakery']]);
+});
+
+test('a job says when its tool is switched off, taken away, or was never there', async ({ page }) => {
+  company();
+  const is = api.of.connectors;
+  is.does.map = { '': 'gone' };
+  await open(page, '#/connectors/job/map');
+  await expect.poll(() => now(page)).toMatchObject({ map: 'Nobody' });
+  await expect(side(page, 'Code map')).toContainText('What was chosen for it is not there any more.');
+  await expect(side(page, 'Code map').getByRole('radio', { checked: true })).toHaveCount(0);
+
+  is.does.map = {};
+  const of = is.all.find((c: any) => c.gives.some((g: any) => g.kind === 'map'));
+  of.gives[0].on = false;
+  await page.reload();
+  await expect.poll(() => now(page)).toMatchObject({ map: 'Switched off' });
+  await expect(side(page, 'Code map').getByRole('radio', { name: of.name })).toBeDisabled();
+
+  is.all = is.all.filter((c: any) => c !== of);
+  is.does.map = { '': '' };
+  await page.reload();
+  await expect(notYet(page).filter({ hasText: 'Code map' })).toHaveCount(1);
+  await expect(side(page, 'Code map').getByRole('link', { name: 'Connect one' })).toBeVisible();
+  await expect(side(page, 'Code map').getByRole('radio')).toHaveCount(0);
+});
 
 test('everything stands on one screen, also with eight connected services', async ({ page }, info) => {
   company();
@@ -117,6 +193,18 @@ test('a line counts the accounts of what does it now, not those that are only co
   await page.reload();
   await expect(job(page, 'voice').locator('p')).toHaveText(/^Dale *1 account$/);
   await expect(job(page, 'place').locator('p')).toHaveText(/^This installation, Fell *1 account$/);
+});
+
+test('a project at the built-in Git server says its name, and no address of this computer', async ({ page }) => {
+  company();
+  api.git = 'http://127.0.0.1:23480';
+  api.builtin = true;
+  api.sessions = [agent('lead', { team: 'bakery', repo_url: 'http://127.0.0.1:23480/agenity/bakery' }), agent('zoe', { team: 'zither', repo_url: REPO })];
+  api.board = { server: 'Gitea at 127.0.0.1:23480', cards: [ticket(9, 'Choose a time to collect', 'work')] };
+  await open(page, '#/connectors', { asks: '?project=bakery' });
+  await expect(job(page, 'code').locator('p b')).toHaveText('The built-in Git server');
+  await opensJob(page, 'code');
+  await expect(side(page, 'Code')).toContainText('bakery is on the built-in Git server and stays there.');
 });
 
 test('what nobody has set up is named in one line, and each name leads to it', async ({ page }) => {
@@ -198,9 +286,9 @@ test('each address of Places leads to the line that took its place', async ({ pa
   }
   await page.evaluate(() => { location.hash = '#/places/about'; });
   await expect(page.locator('#content').getByRole('heading', { level: 1 })).toHaveText('About Agenity');
-  await page.evaluate(() => { location.hash = '#/connectors/job/map'; }); // what is built in has nothing to open
-  await expect(job(page, 'map')).toBeVisible();
-  await expect(side(page, 'Code map')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/connectors/job/scans'; }); // what is built in has nothing to open
+  await expect(job(page, 'scans')).toBeVisible();
+  await expect(side(page, 'Scanned documents')).toHaveCount(0);
 });
 
 test('the keyboard alone opens a job, sets it and goes back to its line', async ({ page }) => {

@@ -4,6 +4,8 @@
 import { ask } from './setup.js';
 import { followed, newsForAll } from './followed.svelte.js';
 
+export { finalCards, waitsForMe } from './backlog.js';
+
 const boards = followed(), sheets = followed();
 export const boardAt = (repo, every = false) => (repo ? `/api/v1/kanban?repo=${encodeURIComponent(repo)}${every ? '&all=1' : ''}` : '');
 export const boardOf = boards.of, followBoard = boards.follow, askBoard = boards.again;
@@ -11,9 +13,6 @@ export const boardOf = boards.of, followBoard = boards.follow, askBoard = boards
 /** The address of a sheet. `agent` says of whom, where agents without a project have several repositories. */
 export const sheetAt = ({ project, number, agent = '' }) => `/api/v1/teams/${encodeURIComponent(project)}/tickets/${number}${agent ? `?agent=${encodeURIComponent(agent)}` : ''}`;
 export const sheetOf = sheets.of, followSheet = sheets.follow, askSheet = sheets.again;
-
-/** Whether whoever reads it is to look at it. With several people it can wait for one of the others, see internal/runtimehttp/board.go. */
-export const waitsForMe = (card) => card?.asked === 'person' && !card.waits_for;
 
 let moving = $state.raw({}); // by repository and number: the { column } or the { epic } in which the person has just put a card
 const key = (repo, number) => `${repo} ${number}`;
@@ -70,8 +69,6 @@ async function says(path, body) {
   await Promise.all([boards.again(boardAt(body.repo)), boards.again(boardAt(body.repo, true))]);
   return answer;
 }
-/** The cards of agents that count: after a talk those that they chose then. */
-export const finalCards = (poker) => { const all = poker?.cards ?? [], round = Math.max(1, ...all.map((c) => c.round)); return all.filter((c) => round === 1 || c.round > 1); };
 /** The size that the person says for a ticket. It counts, whatever others have said. */
 export const size = (repo, number, points) => says('/kanban/size', { repo, number, points });
 /** Makes an epic: { name, text }, or changes the one with this number: { number, name, text, closed }. Gives { epic }. */

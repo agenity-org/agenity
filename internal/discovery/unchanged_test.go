@@ -11,6 +11,7 @@ import (
 // What GitHub has answered to one login is not given to another one, also when a server on the way says to
 // everybody that nothing has changed. And half an answer is not kept.
 func TestALastAnswerIsForItsLoginAlone(t *testing.T) {
+	needs(t, KindGitHub)
 	half := false
 	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

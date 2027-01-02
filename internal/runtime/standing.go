@@ -70,6 +70,9 @@ type Standing struct {
 	task          *OneTask // of one that sits, see one_task.go
 }
 
+// ID is the same as long as the agent is there, whatever its name is then. What it did is kept under it (docs/adr/0069).
+func (s Standing) ID() string { return s.id }
+
 // Sits says that it is a seat, see seat.go. Only the caller itself can be one: nobody else hears of it.
 func (s Standing) Sits() bool { return s.sits }
 
@@ -272,7 +275,8 @@ func (r *Runtime) asItIs(spec SpawnSpec) SpawnSpec {
 		r.mu.Unlock()
 	}
 	spec.brought = r.broughtFor(spec)
-	spec.roles, spec.asksFirst, spec.says = r.rolesOf(spec), r.limits().Is(spec.Team, limits.AskFirst), r.TextFor
+	spec.roles, spec.asksFirst, spec.says = r.rolesOf(spec), r.MayAsk(spec.Team, limits.AskFirst), r.TextFor
+	spec.asksOwn, spec.asksSteps = r.MayAsk(spec.Team, limits.AgentsAsk) || spec.asksFirst && Leads(spec.Role), r.MayAsk(spec.Team, limits.StepsAsk)
 	spec.forAll = r.Rules().Text(spec.Team, texts.Everybody) != texts.Everybody.Shipped()
 	spec.does, spec.merges, spec.live = r.whoDoesWhat(spec)
 	spec.skills, spec.asks = r.skillsOf(spec)

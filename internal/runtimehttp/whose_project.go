@@ -197,8 +197,7 @@ var namesNone = map[string]string{
 	"POST /api/v1/speech/say":             "a voice reads a text that is sent",
 	"POST /api/v1/speech/begin":           "it is made ready",
 	"GET /api/v1/speech/files/{sum}":      "a voice, by its sum",
-	"GET /api/v1/voice":                   "the voice that who asks has chosen",
-	"PUT /api/v1/voice":                   "the voice for everybody here: whoever is let in chooses it (docs/adr/0029, 6)",
+	"GET /api/v1/voice":                   "the voice with which everybody here speaks",
 	"POST /api/v1/voice/connect":          "who asks speaks with Agenity, see seesAgent for what that tells them",
 	"/api/v1/vault":                       "the keys of who asks",
 	"/api/v1/vault/":                      "a key of who asks",
@@ -240,6 +239,8 @@ var namesNone = map[string]string{
 	"GET /api/v1/connectors/{id}/picture":     "a picture of a service",
 	"GET /api/v1/connectors/{id}/uses":        "what works with a service: names only of what who asks sees, see usesOf",
 	"POST /api/v1/connectors/{id}/account":    "an account of who asks; an address for everybody is asked for there",
+	"POST /api/v1/connectors/{id}/there":      "where who asks would sign in for an account of theirs. One that is used for everybody is only for who may change this Agenity, which is asked there",
+	"POST /api/v1/connectors/{id}/sign-in":    "an account of who asks, as with a key, and for everybody as .../there. The host where they sign in is reached for that account alone, see connectors.Item.Calls and Hosts",
 	"POST /api/v1/connectors/{id}/ask-again":  "a yes of a project that ends: who may is asked there, and who does not see it hears the same as for none",
 	"POST /api/v1/connectors/{id}/tell-again": "what a service did not take, of each project that uses it: only for who may change this Agenity, which is asked there",
 
@@ -280,6 +281,7 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		"/api/v1/teams":                             newProjectOr,
 		"/api/v1/teams/":                            ofTeam,
 		"GET /api/v1/teams/{name}/tickets/{number}": inPath(rights.SeeProject),
+		"GET /api/v1/teams/{name}/board":            inPath(rights.SeeProject),
 		"POST /api/v1/teams/{name}/pause":           inPath(rights.OrderWork),
 		"GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}": inPath(rights.SeeProject),
 		"GET /api/v1/teams/{name}/people":                            inPath(rights.SeeProject),
@@ -320,6 +322,7 @@ func init() { // the readers ask the server, which asks the table: as a variable
 			return changes(c)
 		},
 		"PUT /api/v1/setup": always(inAll(rights.ChangeInstallation, forAll)),
+		"PUT /api/v1/voice": always(inAll(rights.ChangeInstallation, "Everybody here speaks with this voice, and you may not change it. Ask the person whose Agenity this is.")),
 
 		"GET " + accessAt:                     each, // accessOf leaves out what somebody may not know
 		"POST " + accessAt + "/roles":         keepsUsers,
@@ -569,7 +572,7 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		inWhich["GET /api/v1/teams/{name}/"+part] = ofTeam
 	}
 	// A connector is for everybody here.
-	for _, route := range []string{"PUT /api/v1/connectors/{id}", "DELETE /api/v1/connectors/{id}", "POST /api/v1/connectors/{id}/try",
+	for _, route := range []string{"PUT /api/v1/connectors/{id}", "PUT /api/v1/connectors/jobs/{job}", "DELETE /api/v1/connectors/{id}", "POST /api/v1/connectors/{id}/try",
 		"POST /api/v1/connectors/read", "POST /api/v1/connectors/trial", "POST /api/v1/connectors"} {
 		inWhich[route] = always(inAll(rights.ChangeInstallation, forAll))
 	}
@@ -1138,7 +1141,7 @@ func noSuch(name string) *no {
 	return &no{http.StatusNotFound, map[string]any{"error": fmt.Sprintf("There is nothing with the name %q in a project that you are in.", name)}}
 }
 
-// strangersMay are the calls with which a stranger writes something all the same while they only read here (internal/rights/let_in.go): what
+// strangersMay are the calls with which a stranger writes something all the same though they only read here (internal/rights/let_in.go): what
 // they have read, where they are, their own way to sign in. No other sees any of it, and no agent. Every other call that changes something is
 // refused in front of its route, whatever the route asks for itself, so a new one is closed to them until it stands here. What takes something
 // away is asked as it is for everybody: their own things they can always take with them.

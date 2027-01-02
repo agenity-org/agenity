@@ -140,10 +140,7 @@ type boxUse struct {
 
 // ticketNow is the ticket at which an agent works. The caller holds Runtime.mu and books.mu.
 func (b *books) ticketNow(d *desired) int {
-	at, known := b.at[d.id]
-	if !known && len(d.tickets) > 0 {
-		return d.tickets[len(d.tickets)-1].Number
-	}
+	at, _ := b.atLocked(d)
 	return at.ticket
 }
 

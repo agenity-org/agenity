@@ -4,16 +4,9 @@ import { untrack } from 'svelte';
 import { watchHome } from './home.svelte.js';
 import { known } from './kept.svelte.js';
 import { seen } from './moment.svelte.js';
+import { numbersAt } from './numbers.js';
 
-/** Since when a person can look: their last visit, today, the last seven days. */
-export const SPANS = ['visit', 'today', 'week'];
-const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-/** The address of the numbers of a project, null for all of them. `at`: of an earlier moment. */
-export const numbersAt = (project, at = 0) => `/progress?${new URLSearchParams({ zone, ...(project === null ? {} : { project }), ...(at ? { at: new Date(at).toISOString() } : {}) })}`;
-
-/** How the end of a project is meant: good, late (after its plan, by more than is usual) or bad (there is none at this pace). */
-export const toneOf = (end) => (end.is === 'grows' ? 'bad' : end.is === 'done' ? 'good' : end.is !== 'date' || !end.plan ? '' : end.days <= 0 ? 'good' : end.leaves ? 'late' : '');
+export { SPANS, numbersAt, toneOf } from './numbers.js';
 
 /**
  * Follows the numbers while the component is there. `project` is a function, null for all of them. `is` is the last answer, and `waits` says that it is

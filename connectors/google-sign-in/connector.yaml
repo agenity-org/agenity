@@ -12,6 +12,7 @@ gives:
     client_id: "{client}"
     with: {access_type: offline, prompt: consent} # else it does not say later whether somebody is still there
     world: true
+reaches: [oauth2.googleapis.com, www.googleapis.com] # where its tokens and its keys are
 asks:
   - id: google-sign-in
     name: Your OAuth client

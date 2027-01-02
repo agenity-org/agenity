@@ -120,6 +120,13 @@ func (s Server) asks(ctx context.Context, method, p string, header http.Header, 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		var why interface { // the way there can know better why, see internal/places
+			error
+			ForPerson() string
+		}
+		if errors.As(err, &why) {
+			return nil, why
+		}
 		return nil, errors.New("it does not answer")
 	}
 	return a, nil

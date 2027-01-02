@@ -15,6 +15,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // gitLogin is an account at a git server. The settings of a clone name the
@@ -31,7 +34,7 @@ type gitLogin struct {
 	variable       string
 	id, login      string // of the account, see boundAccount
 	person         string // who has connected it
-	// signedIn is the account when a person signed in to it, else nil.
+	// signedIn is the account when a person signed in to it, or when it is for the program of somebody else, else nil.
 	signedIn *GitProvider
 	// builtIn is the built-in Git server. Each project has a login of its own there, so there is
 	// no password here before fresh says of which one, and that of the administrator is in none.
@@ -94,7 +97,7 @@ func (l gitLogin) helper() string {
 func (p *GitProvider) login() gitLogin {
 	sum := sha256.Sum256([]byte(p.ID))
 	l := gitLogin{address: p.RepoURL, user: p.User, password: p.Token, variable: fmt.Sprintf("AGENITY_GIT_%X", sum[:6]), id: p.ID, login: p.Login, person: p.Person}
-	if p.SignedIn() {
+	if p.SignedIn() || p.For != "" {
 		l.variable, l.signedIn = fmt.Sprintf("AGENITY_GIT_ASK_%X", sum[:6]), p
 	} else if p.Short != nil {
 		l.variable, l.short, l.password = fmt.Sprintf("%s%X", AppVariable, sum[:6]), p, ""
@@ -120,7 +123,7 @@ func giteaLogin(stateDir string) gitLogin {
 // and its agents reach it.
 func (r *Runtime) BuiltInGit() string { return giteaLogin(r.stateDir).address }
 
-// gitLogins are the logins that projects can have: those at the embedded Gitea, and
+// gitLogins are the logins that projects can have: those at the built-in Git server, and
 // those of the stored git servers.
 func gitLogins(stateDir string) []gitLogin {
 	logins := []gitLogin{giteaLogin(stateDir)}
@@ -129,7 +132,9 @@ func gitLogins(stateDir string) []gitLogin {
 		fmt.Fprintf(os.Stderr, "runtime: the list of git servers cannot be read: %v\n", err)
 	}
 	for _, p := range providers {
-		logins = append(logins, p.login())
+		if !p.Rests() {
+			logins = append(logins, p.login())
+		}
 	}
 	// For a project that has no account of its own yet, the one that the person chose counts.
 	if s, err := readSetup(stateDir); err == nil && s.GitAccount != "" {
@@ -176,7 +181,7 @@ const mostPasswords = 20
 func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, error) {
 	server := GitServer(address)
 	if g, err := loadGiteaCredsFromState(stateDir); err == nil && g.AdminPass != "" && (server == GitServer(g.CloneURLBase) || user == g.AdminUser && password == g.AdminPass) {
-		return giteaLogin(stateDir), nil // of the embedded Gitea, maybe at a former address; what stood there is not needed
+		return giteaLogin(stateDir), nil // of the built-in Git server, maybe at a former address; what stood there is not needed
 	}
 	if server == "" {
 		return gitLogin{}, errors.New("it is not the address of a git server for http")
@@ -187,6 +192,12 @@ func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, e
 	if err != nil {
 		return gitLogin{}, err
 	}
+	login := func(p *GitProvider) gitLogin {
+		if p.Rests() {
+			return gitLogin{} // it is kept, and goes nowhere
+		}
+		return p.login()
+	}
 	var p *GitProvider
 	accounts := 0
 	for _, q := range providers {
@@ -194,10 +205,11 @@ func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, e
 			continue
 		}
 		accounts++
-		if q.Token == password && (user == "" || q.User == user || q.SignedIn()) {
-			return q.login(), nil
+		its := cmp.Or(q.Token, q.rests)
+		if its == password && (user == "" || q.User == user || q.SignedIn()) {
+			return login(q), nil
 		}
-		if q.Token == password && q.User == "" || q.Token == "" && p == nil {
+		if its == password && q.User == "" || its == "" && p == nil {
 			p = q
 		}
 	}
@@ -205,12 +217,7 @@ func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, e
 		return gitLogin{}, fmt.Errorf("the list has %d accounts for %s; remove those that you do not know", accounts, server)
 	}
 	if p == nil {
-		kind := GitProviderGitea
-		for _, k := range []GitProviderKind{GitProviderGitHub, GitProviderGitLab, GitProviderBitbucket} {
-			if strings.Contains(server, string(k)) {
-				kind = k
-			}
-		}
+		kind := kindOf(server)
 		id := string(kind) + ":" + server
 		p = &GitProvider{ID: id, Kind: kind, RepoURL: server, DisplayName: address, RegisteredAt: time.Now().UTC(), Person: person}
 		for n := 2; slices.ContainsFunc(providers, func(q *GitProvider) bool { return q.ID == p.ID }); n++ {
@@ -218,11 +225,11 @@ func keepGitLogin(stateDir, address, user, password, person string) (gitLogin, e
 		}
 		providers = append(providers, p)
 	}
-	if p.Token != password {
+	if cmp.Or(p.Token, p.rests) != password {
 		p.Login, p.CommitName, p.CommitEmail = "", "", "" // maybe another person
 	}
 	p.User, p.Token = cmp.Or(user, p.User), password
-	return p.login(), SaveGitProviders(stateDir, providers)
+	return login(p), SaveGitProviders(stateDir, providers)
 }
 
 // CloneRepository clones a repository into dir, unless one is there. With `keep`
@@ -343,8 +350,14 @@ func readCloneServers(stateDir string) (all map[string][]string, err error) {
 	return all, json.Unmarshal(b, &all)
 }
 
-// notToCommit are the files that Agenity puts into the folder of an agent.
-var notToCommit = []string{".mcp.json", "graphify-out/", ".agenity/"}
+// notToCommit are the files that Agenity puts into the folder of an agent, and what the tools of connectors leave there.
+func notToCommit() []string {
+	all := []string{".mcp.json"}
+	for _, folder := range connectors.Here.Leaves() {
+		all = append(all, folder+"/")
+	}
+	return append(all, ".agenity/")
+}
 
 var (
 	urlLine  = regexp.MustCompile(`(?mi)^[ \t]*(?:push)?url[ \t]*=.*$`)
@@ -501,7 +514,7 @@ func prepareClone(stateDir, dir string, given ...gitLogin) (used []gitLogin, err
 	}
 	after := strings.Split(strings.TrimSuffix(exclude, "\n"), "\n")
 	n := len(after)
-	for _, name := range notToCommit {
+	for _, name := range notToCommit() {
 		if !slices.Contains(after, name) {
 			after = append(after, name)
 		}
@@ -661,3 +674,7 @@ func (r *Runtime) cloneOf(real string) (dir string, ok bool) {
 func noRepository(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
+
+// kindOf is the kind of a server of which only the address is known. Many have it in their name. Of another one it is that
+// of the built-in Git server, as most have that run their own.
+func kindOf(server string) GitProviderKind { return cmp.Or(forge.Tells(server), BuiltInKind) }

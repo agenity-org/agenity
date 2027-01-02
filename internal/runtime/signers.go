@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -22,20 +23,23 @@ type signer struct {
 	file    string // the one with the sign-in in it
 	login   []string
 	logout  []string
+	there   string // the same and more in a container of its own, see signers_there.go
+	// reads is who is signed in, in what its program said there.
+	reads func(said string) (is signInState, understood bool)
 }
 
 var (
 	claudeSigns = &signer{claudeAccountKind, register.ClaudeCode, "Claude", "claude-", ".claude", signInFileName,
-		[]string{"auth", "login"}, []string{"auth", "logout"}}
+		[]string{"auth", "login"}, []string{"auth", "logout"}, claudeThere, answerIn}
 	// With a code, because the browser of the person is seldom on the machine of Agenity.
 	codexSigns = &signer{"chatgpt", register.Codex, "ChatGPT", "chatgpt-", ".codex", "auth.json",
-		[]string{"login", "--device-auth"}, []string{"logout"}}
+		[]string{"login", "--device-auth"}, []string{"logout"}, codexThere, codexSaysWho}
 	signers = []*signer{claudeSigns, codexSigns}
 )
 
 // signerOf is the one of an account. Those of Claude from before 0.18 have any ID.
 func signerOf(account string) *signer {
-	if strings.HasPrefix(account, codexSigns.prefix) {
+	if strings.HasPrefix(account+"-", codexSigns.prefix) { // also firstAccountOf
 		return codexSigns
 	}
 	return claudeSigns
@@ -59,6 +63,23 @@ func signerFor(slug string) *signer {
 		}
 	}
 	return nil
+}
+
+// name is that of its program, for a person.
+func (s *signer) name() string {
+	p, _ := register.Current().Program(s.program)
+	return cmp.Or(p.Name, s.program)
+}
+
+// makersBut are those of the signers in a sentence, without that of one.
+func makersBut(but *signer, and string) string {
+	var all []string
+	for _, s := range signers {
+		if s != but {
+			all = append(all, s.maker)
+		}
+	}
+	return strings.Join(all, and)
 }
 
 // SignsIn says whether a program signs in to such an account, so that the vault takes no key

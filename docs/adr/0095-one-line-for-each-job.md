@@ -1,7 +1,7 @@
 # 0095: Connectors is one line for each job
 
 - Status: accepted, 2 January 2027. It takes the place of point 7 of [0082](0082-the-whole-way-of-a-ticket.md) (the table of the page Places) and of the order of the page Connectors in
-  [0077](0077-every-service-is-a-connector.md); what a connector is stays as it was
+  [0077](0077-every-service-is-a-connector.md); what a connector is stays as it was. A job that is `fixed` in point 2 becomes a choice, one after the other: [0096](0096-what-agenity-brings-along-is-a-connector-too.md)
 - Patterns: one reason for one page; progressive disclosure (a line, the job beside it, one service beside it); dependency inversion (which jobs there are, and who does those that are built
   in, says the daemon); a view that is put together at the page from several answers, where one that is missing harms only its own line (graceful degradation); addresses that are moved and
   never broken

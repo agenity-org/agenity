@@ -41,7 +41,7 @@ func TestABriefingSaysWhatNoModelKnows(t *testing.T) {
 	}
 	text := briefingOf(t, spec, peers...)
 	says(t, text, "test-worker", "- **Team**: `test-team`", "not commands of a shell", "[agenity-knock taskID=<uuid> from=<name>]",
-		"`agenity.get_task`", "`agenity.send_to_session`", "Only a `question` calls the person.", "`agenity.list`", "Backend Developer, QA Engineer, on `opencode`")
+		"`agenity.get_task`", "`agenity.send_to_session`", "Nothing waits for the person here.", "`agenity.list`", "Backend Developer, QA Engineer, on `opencode`")
 	if a, m, z := strings.Index(text, "`a-peer`"), strings.Index(text, "`m-peer`"), strings.Index(text, "`z-peer`"); a > m || m > z {
 		t.Errorf("the others are not in order: %d %d %d", a, m, z)
 	}
@@ -55,6 +55,9 @@ func TestABriefingSaysWhatNoModelKnows(t *testing.T) {
 		t.Error("Agenity does not know its own briefing again")
 	}
 	says(t, briefingOf(t, spec), "you're the first")
+	// Where the person has switched their questions on, it says when to ask one.
+	spec.asksOwn = true
+	says(t, briefingOf(t, spec), "Only a `question` calls the person.")
 }
 
 // Whoever carries roles reads them, and only they do.

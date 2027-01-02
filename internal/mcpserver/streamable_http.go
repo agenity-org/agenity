@@ -52,7 +52,7 @@ const mcpSessionIDHeader = "Mcp-Session-Id"
 // block until the request context cancelled — emitting ZERO bytes for
 // the rest of the connection's life. An idle SSE stream that never
 // receives data is torn down by the client transport's idle timeout.
-// GitHub Copilot CLI (a Node/Ink app on the MCP TypeScript SDK's
+// Copilot's CLI (a Node/Ink app on the MCP TypeScript SDK's
 // StreamableHTTPClientTransport over undici `fetch`) tore the stream
 // down + logged `SSE stream disconnected: TypeError: fetch failed` on a
 // suspiciously regular ~11-minute cadence, reconnecting each time; the

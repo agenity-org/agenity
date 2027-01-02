@@ -200,6 +200,15 @@ func (r *Runtime) StepEnds(ctx context.Context, by Caller) string {
 	if d == nil {
 		return ""
 	}
+	r.mu.Lock()
+	first := d.first
+	if d.first = ""; first != "" { // before all else: the person waits for its words
+		r.turnGoesOnLocked(d)
+	}
+	r.mu.Unlock()
+	if first != "" {
+		return first
+	}
 	waits := r.somebodyWorksBeside(d)
 	r.mu.Lock()
 	d.unlooked = waits
@@ -210,11 +219,16 @@ func (r *Runtime) StepEnds(ctx context.Context, by Caller) string {
 	missing := r.endOf(ctx, d, func() bool { return true })
 	if missing != "" {
 		r.mu.Lock()
-		d.promise.Over = time.Time{} // it goes on with that, in the same turn
-		r.turnLocked(d, true)
+		r.turnGoesOnLocked(d)
 		r.mu.Unlock()
 	}
 	return missing
+}
+
+// turnGoesOnLocked: it goes on with what it is told, in the same turn. The caller holds mu.
+func (r *Runtime) turnGoesOnLocked(d *desired) {
+	d.promise.Over = time.Time{}
+	r.turnLocked(d, true)
 }
 
 // looksAtSteps looks for the programs that do not say when a step ends, and after each step that had to wait

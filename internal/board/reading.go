@@ -145,13 +145,13 @@ func (r *reading) happened(events []ledger.Event) {
 
 func (r *reading) offered(works []work) {
 	for _, w := range works {
-		for _, n := range w.tickets() {
+		for _, n := range ticketsOf(w) {
 			if !r.isTicket(n) {
 				continue
 			}
-			r.add(ledger.Event{Ticket: n, At: w.opened, Kind: ledger.WorkSubmitted, Data: ledger.Data{Pull: w.number}}, ledger.ServerID(r.project, "pull", w.number, "opened", n))
-			if w.merged != nil {
-				r.add(ledger.Event{Ticket: n, At: *w.merged, Kind: ledger.WorkBuilt, Data: ledger.Data{Pull: w.number}}, ledger.ServerID(r.project, "pull", w.number, "merged", n))
+			r.add(ledger.Event{Ticket: n, At: w.Opened, Kind: ledger.WorkSubmitted, Data: ledger.Data{Pull: w.Number}}, ledger.ServerID(r.project, "pull", w.Number, "opened", n))
+			if w.Merged != nil {
+				r.add(ledger.Event{Ticket: n, At: *w.Merged, Kind: ledger.WorkBuilt, Data: ledger.Data{Pull: w.Number}}, ledger.ServerID(r.project, "pull", w.Number, "merged", n))
 			}
 		}
 	}
@@ -231,13 +231,13 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 	if err != nil {
 		return false, err
 	}
-	b, at := r.b, r.b.issues.(history)
+	b := r.b
 	asks, whole := r.since, r.now.Sub(k.whole) > wholeAgain
 	if whole {
 		asks = time.Time{}
 	}
 	epics := b.epicsMeanwhile(ctx)
-	issues, err := at.changed(ctx, asks)
+	issues, err := b.changed(ctx, asks)
 	if err != nil {
 		return false, b.explain(ctx, err, 0, false)
 	}
@@ -251,13 +251,13 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 	r.shown(issues)
 
 	to, marks := k.unread(issues, r.since, whole)
-	happened, err := at.happened(ctx, to, r.since)
+	happened, err := b.happened(ctx, to, r.since)
 	if err != nil {
 		return shown, b.explain(ctx, err, 0, false)
 	}
 	r.happened(happened)
 	// Who may not see the pull requests still gets the log of the tickets.
-	works, err := at.works(ctx, r.since)
+	works, err := b.git.Works(ctx, r.since)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ledger: the pull requests of %s could not be read: %v\n", project, err)
 	} else {
@@ -291,7 +291,7 @@ func (s *Scribe) read(ctx context.Context, project string, k *kept) (bool, error
 	k.book.Lock()
 	k.logged = true
 	for _, w := range works {
-		k.pulled = later(k.pulled, w.updated)
+		k.pulled = later(k.pulled, w.Updated)
 	}
 	k.book.Unlock()
 	if epics, err := s.epicsDone(ctx, project, k, r.now); err != nil {
@@ -402,15 +402,14 @@ func (s *Scribe) readsOne(ctx context.Context, project string, number int) (*Boa
 		pulled = r.since // nothing is known of them since Agenity began
 	}
 
-	at := r.b.issues.(history)
 	var (
 		tells          func(Issue) []ledger.Event
 		works          []work
 		unread, hidden error
 		both           sync.WaitGroup
 	)
-	both.Go(func() { tells, unread = at.about(ctx, number, r.since) })
-	both.Go(func() { works, hidden = at.works(ctx, pulled) })
+	both.Go(func() { tells, unread = r.b.about(ctx, number, r.since) })
+	both.Go(func() { works, hidden = r.b.git.Works(ctx, pulled) })
 	both.Wait()
 	var issue Issue
 	if err = r.b.explain(ctx, unread, number, false); err == nil {

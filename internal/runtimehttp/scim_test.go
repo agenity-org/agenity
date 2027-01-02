@@ -307,8 +307,8 @@ func TestWhoeverIsNotActiveThereIsOutHere(t *testing.T) {
 	_, token, _ := n.b.browser().signsIn("u-eve")
 	book := n.person.rt.Rights()
 	n.works("her project", book.Let("oven", rights.Who{Person: eve, May: rights.Owns, By: rights.Nobody}))
-	n.starts(eve, "oven", "dan", map[string]any{"roles": []string{"tech-lead"}, "goal": "Bake rolls", "cwd": t.TempDir()})
 	n.give(n.ada(), inShop(eve, "looks"), 200)
+	n.starts(eve, "oven", "dan", map[string]any{"roles": []string{"tech-lead"}, "goal": "Bake rolls", "cwd": t.TempDir()})
 	stream := n.streams(token)
 
 	n.says("PATCH", "/Users/"+eve, patch(`{"op":"Replace","path":"active","value":"False"}`), 200)

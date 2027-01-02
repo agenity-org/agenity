@@ -76,7 +76,7 @@ type entry struct {
 	over   time.Time // when it was seen to be over
 	goes   bool      // it has to go, and somebody looks whether it does
 
-	account  string // the Claude account whose sign-in it works with
+	account  string // the account whose sign-in it works with
 	unplaced string // why the scheduler finds no computer for it, in its own words
 	silent   bool   // its computer did not say in time that it has ended
 }

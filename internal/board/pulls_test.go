@@ -17,7 +17,7 @@ import (
 
 func openAs(t *testing.T, h *boardtest.Host, token, name string) *Board {
 	t.Helper()
-	b, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: token, CommitName: name}), h.Repo())
+	b, err := Open(connected(t, runtime.GitProvider{Kind: h.Is(), RepoURL: h.URL, Token: token, CommitName: name}), h.Repo())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,22 +156,13 @@ func TestAPullRequestNeedsAnAccount(t *testing.T) {
 	refused(t, err, http.StatusUnprocessableEntity, "(Ada) may not make a copy")
 }
 
-func TestHowARepositoryWantsToBeMerged(t *testing.T) {
-	yes, no := true, false
-	for want, r := range map[string]hubRepo{"merge": {}, "squash": {Merge: &no, Squash: &yes}, "rebase": {Merges: &no, Squash: &no}} {
-		if got := r.way(); got != want {
-			t.Errorf("%s, want %s", got, want)
-		}
-	}
-}
-
 func TestTheWorkOfAGuestAtARealGitea(t *testing.T) {
 	at, token, guest := os.Getenv("AGENITY_TEST_GITEA"), os.Getenv("AGENITY_TEST_GITEA_TOKEN"), os.Getenv("AGENITY_TEST_GITEA_GUEST")
 	if at == "" {
 		t.Skip("no AGENITY_TEST_GITEA; scripts/board-real-gitea.sh starts one")
 	}
 	as := func(token, name string) *Board {
-		b, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: at, Token: token, CommitName: name}), at+"/ada/shared")
+		b, err := Open(connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: at, Token: token, CommitName: name}), at+"/ada/shared")
 		if err != nil {
 			t.Fatal(err)
 		}

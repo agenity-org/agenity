@@ -340,7 +340,7 @@ func (r *Runtime) tryOnce(m usedModel, e fit.Exercise, level fit.Level, dir stri
 	name := "check-" + e.Skill + "-" + string(level)
 	info, _, err := r.Spawn(SpawnSpec{
 		Name: name, AgentSlug: m.program, Team: trialTeam, Role: RoleWorker, Cwd: dir, Skills: []string{e.Skill}, trial: level,
-		For: m.by.Person, ClaudeTokenID: m.account, StatSheet: AgentStatSheet{ModelTier: m.model, TokenBudgetUSD: trialUSD}, DisableGraphify: true,
+		For: m.by.Person, ClaudeTokenID: m.account, StatSheet: AgentStatSheet{ModelTier: m.model, TokenBudgetUSD: trialUSD}, NoMap: true,
 	})
 	if err != nil {
 		return c, err

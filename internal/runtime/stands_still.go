@@ -14,9 +14,11 @@ import (
 // An agent that goes on after a restart can be the reason for the next one: it begins the same
 // large build, the memory is used up, the system ends all of them, and so on through the night.
 // Each round costs a turn of each agent, and nobody sees it. So an agent that was told to go on
-// so many times in vain within an hour (limits.InVain) is told no more: it stands still. The person reads that once,
-// with what is known of the last end. The work goes on as soon as they do something for it: they
-// write to one of the team, type into its terminal, start it or change its model.
+// so many times in vain within an hour (limits.InVain) stands still. The person reads that once,
+// with what is known of the last end. Nobody has to come for it (docs/adr/0098): after a pause it is
+// told once more, and when that is in vain too, the next pause is twice as long. The work goes on at
+// once when they do something for it: they write to one of the team, type into its terminal, start it
+// or change its model.
 //
 // A telling after which work went forward was not in vain. That is a commit of the agent or its
 // ticket closed, for a lead also a commit of one of its agents or any ticket of its project closed.
@@ -35,10 +37,53 @@ import (
 //
 // A program that ends by itself soon after each start needs none of this: it is not started any
 // more after some tries (limits.Starts).
-const aNight = 12 * time.Hour
+const (
+	aNight     = 12 * time.Hour // also the longest pause
+	firstPause = time.Hour
+)
+
+// pause is how long it stands still, by how often it has.
+func (w *work) pause() time.Duration {
+	long := firstPause
+	for n := 1; n < w.Times && long < aNight; n++ {
+		long *= 2
+	}
+	return min(long, aNight)
+}
+
+// stood is how often it stood still, and was told again in vain. What came after a night of good work is another matter.
+func (w *work) stood(now time.Time) int {
+	if now.Sub(w.Stood) > w.pause()+aNight {
+		return 0
+	}
+	return w.Times
+}
+
+func (w *work) standsStill(now time.Time) {
+	if w.Times = w.stood(now); w.Times == 0 {
+		w.Said = false
+	}
+	w.Stands, w.Stood, w.Times = true, now, w.Times+1
+}
+
+// triesAgain lets those go on whose pause is over.
+func (r *Runtime) triesAgain(now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var c changed
+	for _, d := range r.desired {
+		if d.work.Stands && !r.stopping && now.Sub(d.work.Stood) >= d.work.pause() {
+			d.work.Word, d.work.Stands = now, false
+			c.agents = append(c.agents, d)
+		}
+	}
+	if c.agents != nil {
+		_ = r.changeLocked(c)
+	}
+}
 
 // told is when an agent was told to go on within the last hour, since the person did something
-// for it last.
+// for it last, or its pause was over.
 func (w *work) told(now time.Time) []time.Time { return w.since(w.Told, now.Add(-time.Hour)) }
 
 func (w *work) since(all []time.Time, begin time.Time) []time.Time {
@@ -64,11 +109,11 @@ func (r *Runtime) goesOnForPersonLocked(d *desired) {
 	me, _ := r.standingLocked(d.spec.Name)
 	var c changed
 	for _, o := range r.desired {
-		if len(o.work.Told) == 0 && !o.work.Stands {
+		if len(o.work.Told) == 0 && !o.work.Stands && o.work.Times == 0 {
 			continue
 		}
 		if is, _ := r.standingLocked(o.spec.Name); o == d || me.Team != "" && is.Team == me.Team || slices.Contains(o.above(), d.id) {
-			o.work.Word, o.work.Stands, o.work.Said = time.Now(), false, false
+			o.work.Word, o.work.Stands, o.work.Said, o.work.Times = time.Now(), false, false, 0
 			c.agents = append(c.agents, o)
 		}
 	}
@@ -92,16 +137,18 @@ func (r *Runtime) leadsNowhere(ctx context.Context, d *desired, info *SessionInf
 	now = time.Now()
 	stands := r.desired[d.id] == d && !r.stopping && d.work.Cut != nil && (len(d.work.told(now)) >= most.vain || d.work.allNight(now, most)) // else the person has just written
 	within, own := d.work.within(now, most), stands && d.work.Cut.ofItsContainer()
+	pause := time.Duration(0)
 	if stands {
-		d.work.Stands = true
+		d.work.standsStill(now)
+		own, pause = own && d.work.Times == 1, d.work.pause()
 		_ = r.saveLocked(d)
 	}
 	r.mu.Unlock()
 	if stands {
-		r.RecordEvent(Event{Kind: "work_stands_still", Actor: "runtime", Body: fmt.Sprintf("agent %q was told again and again within %s to go on, and is told no more", info.Name, within), Meta: map[string]any{"name": info.Name}})
+		r.RecordEvent(Event{Kind: "work_stands_still", Actor: "runtime", Body: fmt.Sprintf("agent %q was told again and again within %s to go on, and is told again in %s", info.Name, within, pause), Meta: map[string]any{"name": info.Name}})
 	}
 	if name, lead := r.nameAndLead(d); own && lead != "" { // who else waits for it
-		r.typeTo(lead, fmt.Sprintf("[agenity] %q stands still now: its container has ended again and again within %s, each time in the middle of its work. %s Agenity does not tell it to go on any more, and the person has read that. You can give it a smaller or another piece with agenity.send_to_session: it runs in a new container and knows nothing of before. Or take it away with agenity.stop_session.", name, within, o.cut.Why))
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q stands still now: its container has ended again and again within %s, each time in the middle of its work. %s Agenity tells it to go on again in an hour, and then after longer pauses. The person has read that. You can give it a smaller or another piece with agenity.send_to_session: it runs in a new container and knows nothing of before. Or take it away with agenity.stop_session.", name, within, o.cut.Why))
 	}
 	return true
 }
@@ -147,7 +194,7 @@ func (r *Runtime) saysWhoStands(now time.Time) {
 	others := false // somebody of the team goes on
 	why := r.lastEnd
 	own := "" // what has ended, when it was not Agenity but what one agent has of its own
-	within, does := "an hour", "Write here, and it goes on."
+	within, does := "an hour", "It is tried again in an hour, and then after longer pauses. Write here, and it goes on at once."
 	for _, d := range r.desired {
 		if speaker != nil || !d.work.Stands || d.work.Said {
 			continue

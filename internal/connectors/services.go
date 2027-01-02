@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/colleague"
+	"github.com/agenity-org/agenity/internal/connectors/there"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/speech"
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // called is how Agenity calls a service: at its address, or through the adapter.
@@ -32,7 +34,38 @@ func (s *Shelf) called(it Item, g Gift) (service, error) {
 	if g.Models != nil && at == "" {
 		at = g.Models.Offers[g.Form]
 	}
-	return service{g.Name, at, g.Form, s.accountFor(it, g, At(at)), calls(nil)}, nil
+	return service{g.Name, at, g.Form, s.accountFor(it, g, At(at)), calls(s.guest(it, wayout.For(it.ID, it.names())))}, nil
+}
+
+// names says whether this connector names a host: whether it is one of those that the page shows, or of typed, which are
+// addresses that somebody has given beside the file.
+func (it Item) names(typed ...string) func(host string) bool {
+	all := it.Calls()
+	for _, at := range typed {
+		all = append(all, HostOf(at))
+	}
+	return func(host string) bool { return slices.Contains(all, host) }
+}
+
+// For is the transport for what somebody has connected with the connector id, as it is at the moment of a call. typed are
+// addresses that they gave with it.
+func (s *Shelf) For(id string, typed ...string) http.RoundTripper {
+	return wayout.For(cmp.Or(id, "typed"), func(host string) bool {
+		it, _ := s.Get(id)
+		return it.names(typed...)(host)
+	})
+}
+
+// byHost goes to a host for the connector that names it, and is switched on.
+type byHost struct{ s *Shelf }
+
+func (n byHost) RoundTrip(r *http.Request) (*http.Response, error) {
+	for _, it := range n.s.All() {
+		if slices.ContainsFunc(it.Gives, it.Is) && it.names()(strings.ToLower(r.URL.Hostname())) {
+			return wayout.For(it.ID, nil).RoundTrip(r)
+		}
+	}
+	return wayout.For("", func(string) bool { return false }).RoundTrip(r)
 }
 
 // calls makes a client that follows nobody to another address: a call holds an account.
@@ -81,8 +114,9 @@ func (s *Shelf) agentOf(ctx context.Context, it Item, g Gift) (*colleague.Agent,
 		return nil, err
 	}
 	client := at.client
-	if client.Transport == nil {
-		client = colleague.Client()
+	if g.By != ByAdapter {
+		client = colleague.Client(it.ID, it.names())
+		client.Transport = s.guest(it, client.Transport)
 	}
 	return colleague.Find(ctx, client, at.address, at.key)
 }
@@ -146,7 +180,11 @@ func (s *Shelf) placeOf(it Item, g Gift, address string, held bool) (*Computers,
 	}
 	w.follows = !held
 	c := &Computers{Name: it.Name, address: w.address, account: w.hasFor, allowed: func(host string) bool { return it.reaches(host, it.Values) }}
-	at, client, key := w.address, calls(nil), w.has
+	typed := ""
+	if it.Origin != Own { // the installation has named it, see way.hosts
+		typed = address
+	}
+	at, client, key := w.address, calls(s.guest(it, wayout.For(it.ID, it.names(typed)))), w.has
 	if g.By == ByAdapter {
 		at, client, key = AdapterAddress(it.ID, g), calls(w), nil
 	}
@@ -213,10 +251,26 @@ func (s *Shelf) Agent(ctx context.Context, card string) (*colleague.Agent, bool,
 			}
 		}
 	}
-	if _, is := toAdapter(card); is {
+	if s.AgentOff(card) {
 		return nil, true, errors.New("the connector of this agent is switched off, or it is not there any more")
 	}
 	return nil, false, nil
+}
+
+// AgentOff says whether a card is that of an agent of a connector, and no connector that is switched on gives it.
+func (s *Shelf) AgentOff(card string) bool {
+	_, off := toAdapter(card)
+	for _, it := range s.All() {
+		for _, g := range it.Gives {
+			if IsCard(it.CardOf(g), card) {
+				if it.Is(g) {
+					return false
+				}
+				off = true
+			}
+		}
+	}
+	return off
 }
 
 // Found is what came of a try of one service.
@@ -224,24 +278,28 @@ type Found struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Came is Works, Fails or Untried.
+	// Came is Works, Fails, Untried or WantsSignIn.
 	Came string `json:"came"`
 	Says string `json:"says"` // in plain words
 	Link string `json:"link,omitempty"`
+	// Door is where a person signs in, with WantsSignIn.
+	Door *there.Door `json:"-"`
 }
 
 const (
 	Works   = "works"
 	Fails   = "fails"
 	Untried = "untried" // it was not called, and Says has the reason
+	// WantsSignIn: a person signs in there, and then it works.
+	WantsSignIn = "sign-in"
 )
 
-const tryTime = 90 * time.Second // for one service, with the start of a container
+const tryTime = 90 * time.Second // for one service, with the start of a container, or of a model that is loaded first
 
 // Try calls each service of a connector once. mine gives the accounts of whoever tries one that is on the shelf: nobody tries
 // with those of somebody else. For one that was only read it is nil, and counts what was typed.
 func (s *Shelf) Try(ctx context.Context, it Item, mine func(kind string, to To) string) []Found {
-	if it.mine = mine; mine == nil {
+	if it.mine, it.tried = mine, true; mine == nil {
 		it.mine = func(string, To) string { return "" }
 	}
 	all := make([]Found, len(it.Gives))
@@ -251,9 +309,18 @@ func (s *Shelf) Try(ctx context.Context, it Item, mine func(kind string, to To) 
 			ctx, cancel := context.WithTimeout(ctx, tryTime)
 			defer cancel()
 			f := Found{Kind: g.Kind, ID: g.ID, Name: g.Name, Came: Works}
+			it := it
+			it.heard = &heard{}
 			says, err := s.try(ctx, it, g)
+			wants := "It wants you to sign in."
+			if was := (*NotIn)(nil); errors.As(err, &was) {
+				wants = was.Says
+			}
+			f.Door, err = s.wantsSignIn(ctx, it, g, err)
 			var not untried
 			switch {
+			case f.Door != nil:
+				f.Came, says = WantsSignIn, wants
 			case errors.As(err, &not):
 				f.Came, says = Untried, string(not)
 			case err != nil:
@@ -281,6 +348,8 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 	switch {
 	case g.Form == FormProgram:
 		return "", untried("Its program signs in itself, when you connect an account.")
+	case g.ByPerson():
+		return "", untried("Everybody signs in there for themselves.")
 	case g.Voice != nil && g.Voice.Runs != nil:
 		return "", untried("It runs on a computer that you rent, so nothing was ordered to try it.")
 	}
@@ -341,7 +410,7 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		all, err := c.List(ctx)
 		return fmt.Sprintf("It takes orders. %s there now.", count(len(all), "program runs", "programs run")), err
 	case Code:
-		who, err := code{at}.Whose(ctx)
+		who, err := s.codeOf(it, g, at).Whose(ctx)
 		return "It knows you as " + who + ".", err
 	case Agents:
 		a, err := s.agentOf(ctx, it, g)
@@ -381,6 +450,16 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 			says += fmt.Sprintf(" It knows %s.", count(len(all), "person", "people"))
 		}
 		return says, nil
+	case Map:
+		tool, err := s.mapOf(it, g)
+		if err != nil {
+			return "", err
+		}
+		if away, is := tool.(mapService); is {
+			return "It draws a map.", away.Works(ctx)
+		}
+		_, err = tool.Version()
+		return "It is part of Agenity, and ready.", err
 	case Events:
 		return "It took a call that was signed.", events{at}.Hear(ctx, Event{ID: "try", Kind: "connector_tried", At: time.Now(), Says: "Agenity tries whether this address hears it."})
 	}
@@ -438,9 +517,15 @@ func (c *Connector) words(err error) (says, link string) {
 		voice  *speech.Error
 		place  *places.Refusal
 		nobody *net.OpError
+		silent *wayout.Silent
+		not    *NotIn
 		f      *Fault
 	)
 	switch {
+	case errors.As(err, &silent):
+		return silent.ForPerson(), ""
+	case errors.As(err, &not):
+		return not.Says, ""
 	case errors.As(err, &nobody):
 		return c.Name + " does not answer.", ""
 	case errors.As(err, &status):

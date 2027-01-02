@@ -12,7 +12,7 @@ func TestAProposalIsNothingUntilAYes(t *testing.T) {
 	if err := s.Open(dir); err != nil {
 		t.Fatal(err)
 	}
-	files, err := Template()
+	files, err := Template(Voice)
 	if err != nil {
 		t.Fatal(err)
 	}

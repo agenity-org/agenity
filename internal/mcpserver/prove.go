@@ -12,6 +12,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/steps"
@@ -177,6 +178,13 @@ func (s *Server) tells(w who, to, text string) *rpcErr {
 }
 
 func (s *Server) asksForProof(ctx context.Context, w who, me runtime.Standing, repo string, number int, by, why string, holder ledger.By, sign func(string) string) (any, *rpcErr) {
+	if w.agent && runtime.IsPerson(by) && !s.rt.MayAsk(me.Team, limits.ProofAsk) { // docs/adr/0098
+		name, err := s.rt.SomebodyLooks(w.Name, repo, s.Scribe.Builders(repo, number, holder))
+		if err != nil {
+			return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("Here the person is not asked whether a ticket works. No agent can look at ticket #%d now, and none can be started: %s. Agenity tries it again by itself. Go on, also with what builds on it.", number, strings.TrimSuffix(err.Error(), "."))}
+		}
+		by = name
+	}
 	to := ledger.By{Person: runtime.IsPerson(by)}
 	if to.Person && !w.agent {
 		return nil, &rpcErr{Code: -32602, Message: "You are the person: say whether it works with passed. Nobody was asked."}
@@ -221,7 +229,7 @@ func (s *Server) whoCan(err error, me runtime.Standing, repo string) *rpcErr {
 		case len(others) > 0:
 			words += fmt.Sprintf(" These did not build it: %s. Ask one with agenity.prove (number and by).", strings.Join(others[:min(len(others), 5)], ", "))
 		default:
-			words += " Nobody else is there: start a helper for that with agenity.spawn, or ask the person with agenity.prove (by: \"operator\" and why)."
+			words += " Nobody else is there: call agenity.prove with by: \"operator\" and why, and somebody looks."
 		}
 	}
 	return &rpcErr{Code: -32000, Message: words}

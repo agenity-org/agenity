@@ -9,6 +9,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -108,7 +109,14 @@ func TestWhoWroteItCannotAllowIt(t *testing.T) {
 	if got := p.rt.ForYou().Waiting(foryou.Question); len(got) != 0 {
 		t.Errorf("the person is asked without need: %+v", got)
 	}
+	// Where the person is not asked, somebody is started who has not written it. Else it is them.
 	is.pushed = append(is.pushed, delivery.Pushed{Agent: "third", ID: p.rt.By("third").ID})
+	ok(t, p.lead, "change_checks", map[string]any{"why": "x", "by": "operator"}, &did)
+	if waits := p.rt.ForYou().Waiting(foryou.Question); did.Asked != "code-reviewer" || is.Ask.Of != "code-reviewer" || len(waits) != 0 {
+		t.Errorf("nobody is there, and the person is not asked: %+v %+v %+v", did, is.Ask, waits)
+	}
+	is.pushed = append(is.pushed, delivery.Pushed{Agent: "code-reviewer", ID: p.rt.By("code-reviewer").ID})
+	isAsked(t, p.rt, limits.ReadersAsk, 1)
 	ok(t, p.lead, "change_checks", map[string]any{"why": "The door is gone."}, &did)
 	got := p.rt.ForYou().Waiting(foryou.Question)
 	if did.Asked != "the person" || is.Ask.Of != "" || len(got) != 1 || got[0].Checks != "r1" || got[0].From != "lead" || got[0].Ticket != n || !slices.Equal(got[0].Choices, []string{delivery.MayStay, delivery.MayNotStay}) || got[0].Why != "lead says why: The door is gone." {
@@ -119,6 +127,7 @@ func TestWhoWroteItCannotAllowIt(t *testing.T) {
 // A helper that wants the person to say it does not have to ask its lead first: the question comes from the lead.
 func TestAHelperAsksThePersonAboutTheChecks(t *testing.T) {
 	p := proving(t, "gitea")
+	isAsked(t, p.rt, limits.ReadersAsk, 1)
 	is := &waiting{Round: delivery.Round{ID: "r1", Repo: runtime.RepoAddress(p.h.Repo()), Branch: "work", Agent: "hand", State: delivery.Red, Changes: []delivery.Change{{Kind: delivery.Decides, File: "mise.toml"}}}}
 	p.server.Rounds = is
 	ok(t, p.hand, "change_checks", map[string]any{"why": "We test with another tool now.", "by": "operator"}, nil)

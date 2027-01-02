@@ -79,6 +79,7 @@ type packed struct {
 	head       string
 	unfinished bool     // something is in no commit
 	refs       bool     // branches, tags or stashes go along
+	filesOnly  bool     // no git runs in its folder, so all goes along as files and no commit does
 	files      []string // in no commit
 	left       []string // files that stay
 	made       []string // that programs make again
@@ -137,6 +138,8 @@ func (r *Runtime) packs(info *SessionInfo, o packOrder) (p packed, err error) {
 			p.unfinished = true
 		case "refs":
 			p.refs = true
+		case "files-only":
+			p.filesOnly = true
 		}
 	}
 	p.left, p.made, p.files = namesIn(answer["left"]), namesIn(answer["made"]), namesIn(answer["files"])

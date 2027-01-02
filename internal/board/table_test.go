@@ -290,7 +290,7 @@ func TestTheTableIsFast(t *testing.T) {
 	}
 	times, clocks := map[string][]time.Duration{}, map[string][]time.Duration{}
 	for range 3 {
-		s := NewScribe(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitHub, RepoURL: h.URL, Token: h.Token}), log, func(string) map[int]ledger.By { return nil })
+		s := NewScribe(connected(t, runtime.GitProvider{Kind: "github", RepoURL: h.URL, Token: h.Token}), log, func(string) map[int]ledger.By { return nil })
 		if err := s.Read(context.Background(), h.Repo()); err != nil {
 			t.Fatal(err)
 		}

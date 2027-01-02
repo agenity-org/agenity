@@ -143,9 +143,9 @@ func TestADocumentThatTakesTooLong(t *testing.T) {
 	t.Cleanup(func() { mostTaken = long })
 	content := pdftest.Endless()
 	ctx, stop := context.WithCancel(t.Context())
-	time.AfterFunc(5*time.Second, stop) // PDFium is ready then
+	time.AfterFunc(2*time.Second, stop) // a fast computer comes to the end of this one in four
 	from := time.Now()
-	if _, err := apart(ctx, "a.pdf", content, nil); !errors.Is(err, context.Canceled) || time.Since(from) > 6*time.Second {
+	if _, err := apart(ctx, "a.pdf", content, nil); !errors.Is(err, context.Canceled) || time.Since(from) > 3*time.Second {
 		t.Errorf("nobody waits, and it ends with %v after %s", err, time.Since(from))
 	}
 	mostTaken = 5 * time.Second

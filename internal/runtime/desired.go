@@ -54,7 +54,7 @@ type desired struct {
 	far                  *farRun  // on another computer, see elsewhere.go
 	loaded               []string // the skills that it got at its last start, nil before
 	saidNoModel          string   // the session of which whoever started it knows that its model is not there
-	leadGone             string   // the name of the lead that was above it, see withoutLeadLocked
+	leadGone             string   // the name of the lead that was above it, when the person had said no to its plan, see withoutLeadLocked
 	paused               bool
 	lets                 Lets   // for its next start alone, and not saved: see no_agent_reads.go
 	home                 string // the name whose home it has: a rename does not move the home
@@ -103,6 +103,7 @@ type desired struct {
 	chosen    *chosen    // a person chose on what it runs, see continue_with.go
 	volume    string     // the one that it works in, "" for its own
 	moves     moves      // from one place to another, see moves.go
+	behind    string     // why it has no container of its own yet where each has one, see apart.go. Not saved
 
 	others  []string // these people have written to it, and it does not work for them, see sharedLocked
 	through []string // these people wrote to it last through Agenity itself, so that one hears the answers too
@@ -111,13 +112,17 @@ type desired struct {
 	// reads is how far the conversation of a Claude Code was read for its answers, see claude_reads.go.
 	reads *claudeReads
 
-	method   *method   // what is known of its work, see method.go. Not saved are the next six
+	method   *method   // what is known of its work, see method.go. Not saved are the next nine
 	worked   time.Time // it used a tool then, as its program has said
 	over     time.Time // its program said then that its turn is over
 	asked    time.Time // it has asked the person something then, and they have not answered
+	ownWay   string    // the message of the person after which it was told to take its own best answer, see asksNobody
 	seen     int64     // so much had its screen printed when the end of its last step was looked at
 	looked   bool      // that is being done
 	unlooked bool      // another one worked in its folder when its last step ended, so nobody has looked at that yet
+	left     []int     // these tickets are not proven, and it has heard that before its words went to the person, see all_done.go
+	kept     string    // those words, until it has said others
+	first    string    // and what it hears in their place
 
 	// What it does, for the next Agenity, see goes_on.go. Only work is saved.
 	work     work
@@ -179,7 +184,7 @@ type savedSpec struct {
 	GitProvider   string          `json:"git_provider,omitempty"`
 	Args          []string        `json:"args,omitempty"`
 	ArgsLost      bool            `json:"args_lost,omitempty"`
-	NoGraphify    bool            `json:"no_graphify,omitempty"`
+	NoMap         bool            `json:"no_map,omitempty"`
 	For           string          `json:"for,omitempty"`   // see SpawnSpec.For, "" in a row of a version before
 	Words         string          `json:"words,omitempty"` // see SpawnSpec.words
 	Others        []string        `json:"others,omitempty"`
@@ -197,9 +202,9 @@ type savedSpec struct {
 	StartedBy     string          `json:"started_by,omitempty"` // the ID of an agent
 	Further       []string        `json:"further,omitempty"`    // those above that one
 	Plan          *Plan           `json:"plan,omitempty"`
-	LeadGone      string          `json:"lead_gone,omitempty"`
-	Through       bool            `json:"through,omitempty"`    // the first person
-	ThroughOf     []string        `json:"through_of,omitempty"` // the others
+	LeadGone      string          `json:"lead_refused,omitempty"` // lead_gone, before 0098, was written after every lead
+	Through       bool            `json:"through,omitempty"`      // the first person
+	ThroughOf     []string        `json:"through_of,omitempty"`   // the others
 	Missing       time.Time       `json:"missing,omitzero"`
 	Spent         *Spent          `json:"spent,omitempty"`
 	Below         *Spent          `json:"below,omitempty"`
@@ -228,6 +233,7 @@ type savedSpec struct {
 	Work          *work           `json:"work,omitempty"` // nil in a row of a version that did not note it
 	About         *about          `json:"about,omitempty"`
 	Promise       promise         `json:"promise,omitzero"`
+	olderSwitches
 }
 
 // savedMember is a membership in a team that is not the agent's own.
@@ -282,7 +288,7 @@ func (r *Runtime) rowLocked(d *desired) (*persistence.DesiredAgent, error) {
 		Cwd: d.spec.Cwd, FolderAt: d.spec.folder.at, FolderReal: d.spec.folder.real,
 		SystemPrompt: d.spec.SystemPrompt, Skills: d.spec.Skills, Carries: d.spec.Carries, Because: d.spec.because, StatSheet: d.spec.StatSheet,
 		RepoURL: withoutPassword(d.spec.RepoURL), GitAccess: d.spec.GitAccess, GitProvider: withoutPassword(d.spec.GitProvider),
-		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoGraphify: d.spec.DisableGraphify,
+		Args: d.spec.AgentArgs, ArgsLost: d.argsLost, NoMap: d.spec.NoMap,
 		Named: d.named, Moved: d.moved,
 		For: d.spec.For, Words: d.spec.words, Others: d.others, Knows: d.knows, Only: d.only, ClaudeTokenID: d.spec.ClaudeTokenID, ClaudeAccount: d.spec.ClaudeAccount,
 		Icon: d.icon, Paused: d.paused, Stopped: d.stopped, Rounds: d.rounds, Stops: d.stops, Start: d.start, TookFrom: d.tookFrom, StartedBy: d.spec.startedBy, Further: d.spec.further, Plan: d.plan, LeadGone: d.leadGone, Missing: d.missing, Home: d.home, FolderChange: d.folderChange, ClaudeHome: d.claudeHome,
@@ -392,7 +398,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 			Cwd: s.Cwd, folder: folder{at: s.FolderAt, real: s.FolderReal},
 			SystemPrompt: s.SystemPrompt, Skills: s.Skills, Carries: s.Carries, because: s.Because, StatSheet: s.StatSheet,
 			RepoURL: s.RepoURL, GitAccess: s.GitAccess, GitProvider: s.GitProvider,
-			AgentArgs: s.Args, DisableGraphify: s.NoGraphify,
+			AgentArgs: s.Args, NoMap: s.NoMap || s.NoGraphify,
 			For: s.For, words: s.Words, ClaudeTokenID: s.ClaudeTokenID, ClaudeAccount: s.ClaudeAccount,
 			startedBy: s.StartedBy, further: s.Further, Where: s.Where,
 		},
@@ -408,7 +414,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 }
 
 // withoutPassword is the address of a repository without what signs somebody in. The
-// ID of a git server, such as "github:https://…", holds one too.
+// ID of a git server, such as "forge:https://…", holds one too.
 func withoutPassword(address string) string {
 	address = WithoutUser(address)
 	if i := strings.IndexAny(address, "?#"); i >= 0 && strings.Contains(address, "://") {

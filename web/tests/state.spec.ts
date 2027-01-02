@@ -150,7 +150,7 @@ test('a number in Talk leads to the repository of the team, and only an address 
   const web = 'https://github.com/example/one', at = '2026-06-01T07:00:00Z';
   api.sessions = [agent('one')];
   const says = (id: string, repo?: string) =>
-    ({ id, author: 'one', body: `${id} sees #12`, kind: 'post', mentions: [], recipients: [], team: 'default', created_at: at, team_github_url: repo });
+    ({ id, author: 'one', body: `${id} sees #12`, kind: 'post', mentions: [], recipients: [], team: 'default', created_at: at, team_repo_url: repo });
   api.messages = [says('good', web), says('none'), says('quote', web + '" onmouseover="window.hit=1" x="'), says('tag', web + '"><img src=x onerror="window.hit=1">'), says('script', 'javascript:window.hit=1//')];
   await open(page);
   await show(page, 'Team room');

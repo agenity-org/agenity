@@ -70,7 +70,7 @@ test('an answer is the places that say it, each with its source, and a tap opens
   await expect(sheet(page)).toBeVisible();
   await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText(called(first));
   await expect(sheet(page).locator('.place')).toBeInViewport();
-  await expect(sheet(page).getByRole('link', { name: 'Open at GitHub' })).toHaveAttribute('href', BAKERY.open[first.id].url);
+  await expect(sheet(page).getByRole('link', { name: 'Open at github.com' })).toHaveAttribute('href', BAKERY.open[first.id].url);
   await page.keyboard.press('Escape');
   await expect(sheet(page)).toBeHidden();
   await expect(answer(page)).toBeVisible(); // the answer is still there
@@ -342,7 +342,7 @@ test('what Agenity cannot read is known by its name, and says why', async ({ pag
   await find(page, ASK.lease);
   await answer(page).locator('.name', { hasText: 'lease of the oven room.pdf' }).click();
   await expect(sheet(page)).toContainText('The pages of this file are pictures, and none of them is read yet. Until then Agenity knows only its name.');
-  await expect(sheet(page).getByRole('link', { name: 'Open at GitHub' })).toHaveAttribute('href', /lease%20of%20the%20oven%20room\.pdf$/);
+  await expect(sheet(page).getByRole('link', { name: 'Open at github.com' })).toHaveAttribute('href', /lease%20of%20the%20oven%20room\.pdf$/);
 });
 
 // A contract that was printed as PDF. Two of its pages are said to come from a scanner here, and one is only a picture.
@@ -1012,7 +1012,7 @@ test('what leads there over several steps: each step is a sentence with its sour
 });
 
 test('a database that does not answer: the own one goes on, and one sentence says so', async ({ page }) => {
-  const why = 'OneDrive does not answer, so nothing of it is shown.', its = BAKERY.ways[`${FLOUR}|text|`];
+  const why = 'Cabinet does not answer, so nothing of it is shown.', its = BAKERY.ways[`${FLOUR}|text|`];
   api.library.shop.ways[`${FLOUR}|text|`] = { ...its, silent: [{ source: 'documents', why }] };
   const said = "PostgreSQL with pgvector does not answer. Agenity's own database is used instead.";
   api.library.shop.search[ASK.nothing].not_asked = [{ source: 'meaning', why: said }];
@@ -1263,7 +1263,7 @@ test('what the page makes of the answers', () => {
   expect(around({ text: 'a\nb', from: 1, place: 'L9' })).toEqual(['a\nb', '', '']);
   expect(around({ text: 'a\nb', from: 1 })).toEqual(['a\nb', '', '']);
   expect([said('comment-20261230T141502'), said('text')]).toEqual(['2026-12-30T14:15:02Z', null]);
-  expect([server('https://github.com/a/b'), server('https://git.example.org/a'), server('')]).toEqual(['GitHub', 'git.example.org', '']);
+  expect([server('https://github.com/a/b'), server('https://git.example.org/a'), server('')]).toEqual(['github.com', 'git.example.org', '']);
   const now = +new Date('2027-01-06T09:00:00Z');
   expect([when('2027-01-06T08:48:00Z', now, 'en'), when('2027-01-06T04:00:00Z', now, 'en'), when('2027-01-02T04:00:00Z', now, 'en-GB'), when('2026-12-02T04:00:00Z', now, 'en-GB'), when(undefined, now, 'en')])
     .toEqual(['12 minutes ago', '5 hours ago', '2 Jan', '2 Dec 2026', '']);

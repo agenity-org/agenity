@@ -8,12 +8,13 @@
 <script>
   import Bar from '../../parts/Bar.svelte';
   import Button from '../../parts/Button.svelte';
+  import { mega as megaOf, scansWait } from '../../lib/elsewhere.js';
   import { say, w } from '../../words/index.js';
   let { scans, file = false, onfetch = async () => {} } = $props();
   const t = w.library.scans;
   const read = $derived(scans.pages - scans.waiting);
-  const mega = (bytes) => say(Math.round(bytes / 1e6));
-  const why = $derived(!scans.here && !scans.size ? t.never : !scans.here ? t.needs(mega(scans.size)) : scans.tight ? t.tight : t.reads);
+  const mega = (bytes) => megaOf(bytes, say);
+  const why = $derived(scansWait(scans, { say }));
   let asks = $state(false), trouble = $state('');
   async function fetches() {
     asks = true; trouble = '';

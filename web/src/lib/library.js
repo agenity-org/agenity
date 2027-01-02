@@ -33,6 +33,16 @@ const signs = (s) => s
   .replace(/^[ \t]{0,3}(#{1,6}[ \t]+|>[ \t]?)/gm, '')
   .replace(/^[ \t]*\|[ \t]*|[ \t]*\|[ \t]*$/gm, '').replace(/[ \t]\|[ \t]/g, ' · ');
 
+/** What a source holds and is read, by its kinds in their order, and what it holds that nobody can read here, the most first. count: as the daemon says it. */
+export const countsOf = (count) => ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'].filter((k) => count[k]);
+export const unreadOf = (count) => Object.keys(count).filter((k) => k.startsWith('unread:') && count[k]).sort((a, b) => count[b] - count[a]);
+/** A database that only helps: one that does not answer leaves nothing out of an answer. */
+export const helps = (s) => s.source === 'meaning' || s.source === 'relations';
+/** The sign of a file in a list, by its kind. */
+export const signOf = (kind) => ({ decision: 'approve', lesson: 'info', rule: 'role' })[kind] || 'text';
+/** Where a file lies in the repository, '' for what is none. */
+export const pathOf = (id) => /^file:([^@#]+)/.exec(id)?.[1] ?? '';
+
 /** The pieces of a passage as one reads them, with those that were asked for marked. Its headings stand above it already. */
 export function pieces(hit) {
   const [begins, ends] = ['\uE000', '\uE001']; // no text has these: the signs are found across the pieces
@@ -111,9 +121,7 @@ export function said(place) {
   return m && `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`;
 }
 
-/** The name of the server behind a link: the maker's where everybody knows it, or its address. */
+/** The server behind a link, '' where there is none. */
 export function server(url) {
-  let host = '';
-  try { host = new URL(url).hostname; } catch {}
-  return { 'github.com': 'GitHub', 'gitlab.com': 'GitLab' }[host] || host;
+  try { return new URL(url).hostname; } catch { return ''; }
 }

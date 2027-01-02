@@ -286,6 +286,12 @@ while read -r line; do
 done
 `
 
+// theNetwork is that of the containers: closed for the makers of models until somebody opens it. No test calls one.
+const theNetwork = `#!/bin/sh
+case "$*" in "-sI -o /dev/null"*) for at; do :; done; echo "$at" >> BIN/tried; [ -e BIN/open ]; exit ;; esac
+exec CURL "$@"
+`
+
 func newAfar(t *testing.T) *afar {
 	t.Helper()
 	p := newPlace(t)
@@ -294,12 +300,18 @@ func newAfar(t *testing.T) *afar {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.NewReplacer("/usr/bin/claude", filepath.Join(p.bin, "claude"), "/usr/local/bin/opencode", filepath.Join(p.bin, "opencode")).Replace(string(b))
+	text := strings.NewReplacer("/usr/bin/claude", filepath.Join(p.bin, "claude"), "/usr/local/bin/opencode", filepath.Join(p.bin, "opencode"), "/usr/local/bin/codex", filepath.Join(p.bin, "codex")).Replace(string(b))
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "programs.yaml"), text)
 	write(t, filepath.Join(os.Getenv("CHEPHERD_REGISTER_DIR"), "places.yaml"), "version: agenity.org/v1\nkind: place\nid: iogrid\nname: ioGrid\ntrust: stranger\naccount: iogrid-api\nready: true\n")
 	for _, name := range []string{"claude", "opencode"} {
 		p.program(name, strings.ReplaceAll(theProgram, "BIN", p.bin))
 	}
+	p.program("codex", asCodexThere)
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.program("curl", strings.NewReplacer("BIN", p.bin, "CURL", curl).Replace(theNetwork))
 	register.Changed() // an Agenity of the test before may have looked before the files were there
 	if c, _ := register.Current().Program("claude-code"); c.Command.Binary != filepath.Join(p.bin, "claude") {
 		t.Fatalf("the program is %s", c.Command.Binary)

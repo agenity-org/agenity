@@ -26,6 +26,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
+	"github.com/agenity-org/agenity/internal/wayout/wayouttest"
 )
 
 // In these tests a stand-in takes the place of podman (internal/places/podmantest): the order, the
@@ -1064,6 +1065,38 @@ func TestTheGate(t *testing.T) {
 	}
 	if refused, _, _ := g.seen(); len(refused) != 0 {
 		t.Error("it says the same twice")
+	}
+}
+
+// Only the box of an adapter takes the way out, and only to the hosts of its connector: a person has said yes to these. What
+// an agent wrote runs in the other boxes.
+func TestWhichBoxTakesTheWayOut(t *testing.T) {
+	there := someServer(t)
+	var directly []string
+	g := &gate{own: []string{"voice.example.com", "box.example.com:8443"}, only: true, dialer: func(control) dial {
+		return func(ctx context.Context, network, host string) (net.Conn, error) {
+			directly = append(directly, host)
+			return (&net.Dialer{}).DialContext(ctx, network, there)
+		}
+	}, proxy: func(*http.Request) (*url.URL, error) { return nil, nil }}
+	proxy := serves(t, g)
+	asked := wayouttest.Opens(t, there)
+	hosts := map[string]int{"voice.example.com:443": 200, "box.example.com:8443": 200, "other.example.com:443": 403, "github.com:443": 403}
+	tries := func() {
+		for host, want := range hosts {
+			if _, _, code := connect(t, proxy, host); code != want {
+				t.Errorf("%s: %d, not %d", host, code, want)
+			}
+		}
+	}
+	tries()
+	if slices.Sort(directly); len(asked()) != 0 || !slices.Equal(directly, []string{"box.example.com:8443", "voice.example.com:443"}) {
+		t.Errorf("a box that is for no connector: %q over the way out, %q directly", asked(), directly)
+	}
+	g.who, directly = "hills", nil
+	tries()
+	if !slices.Equal(asked(), []string{"hills voice.example.com:443"}) || !slices.Equal(directly, []string{"box.example.com:8443"}) {
+		t.Errorf("the box of an adapter: %q over the way out, %q directly", asked(), directly)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/rights"
 )
 
@@ -234,6 +235,7 @@ func TestTheRepositoryOfAnAgentIsNotWhatItWrites(t *testing.T) {
 
 // A server takes many ways to write the address of one repository. They are one for whoever asks whose it is.
 func TestOneRepositoryHasOneKey(t *testing.T) {
+	forgetest.Needs(t, "github", "gitlab")
 	const want = "repository:git.example.org/ann/socks"
 	for _, address := range []string{
 		"https://git.example.org/ann/socks", "https://git.example.org/ann/socks.git", "http://git.example.org/ann/socks/", "https://GIT.example.org/Ann/Socks.git/",

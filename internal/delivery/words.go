@@ -250,7 +250,7 @@ func (r *Rounds) say(ctx context.Context, job Round, state, words string) {
 		fmt.Fprintf(os.Stderr, "delivery: no status at %s: %v\n", short(job.Commit), err)
 	}
 	if state == "pending" && err != nil {
-		return // a GitLab refuses a second one, and the result comes anyway
+		return // some servers refuse a second one, and the result comes anyway
 	}
 	mute := ""
 	if err != nil {

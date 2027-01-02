@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	mutual "github.com/agenity-org/agenity/internal/asks"
-	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
 )
 
@@ -106,34 +105,23 @@ func (r *Runtime) LogsAsks() {
 	if !r.keepsLog() {
 		return
 	}
-	for _, a := range r.asks.All(func(a mutual.Ask) bool { return a.Ticket > 0 && (a.Logged == 0 || a.Logged == 1 && !a.Open()) }) {
+	for _, a := range r.asks.All(func(a mutual.Ask) bool { return a.Ticket > 0 && (a.Logged == 0 || a.Logged == 1 && !a.Waits()) }) {
 		repo := RepoAddress(a.Repo)
 		says := func(back bool) ledger.Event {
 			at := a.At
 			if back {
-				at = a.Ended
+				if at = a.Without; at.IsZero() {
+					at = a.Ended
+				}
 			}
 			return ledger.Event{ID: ledger.ServerID(repo, "ask", a.ID, a.At.UnixNano(), back), Project: repo, Ticket: a.Ticket, Kind: ledger.TicketWaits, By: ledger.By{Agent: Itself}, At: at, Data: ledger.Data{Project: a.To, Back: back}}
 		}
 		events, logged := []ledger.Event{says(false)}, 1
-		if !a.Open() {
+		if !a.Waits() {
 			events, logged = append(events, says(true)), 2
 		}
 		if r.logs(events...) == nil {
 			r.asks.Change(a.ID, func(a *mutual.Ask) { a.Logged = logged })
-		}
-	}
-}
-
-// AskMoved ends the questions to the person about asks of which something came after all.
-func (r *Runtime) AskMoved(moved func(ask string) (why string)) {
-	why := ""
-	for _, q := range r.forYou.Waiting(foryou.Question) {
-		if q.Ask == "" {
-			continue
-		}
-		if why = moved(q.Ask); why != "" {
-			r.endsAll(foryou.Found, why, func(i foryou.Item) bool { return i.ID == q.ID })
 		}
 	}
 }

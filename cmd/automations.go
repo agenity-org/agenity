@@ -35,7 +35,7 @@ func openAutomations(store persistence.AutomationRepository, rt *runtime.Runtime
 			return may.Has(rights.OrderWork) || !sure || rt.Rights() == nil
 		},
 		Paused: func(person, project string) bool { return rt.PauseOf(rt.ProjectOf(project, person)) != nil },
-		Others: agentsOfOthers{colleague.Client(), func(id string) string { key, _ := keychain.Get(runtimehttp.AgentKey(id)); return key }, time.Second, intoTheLibrary(rt)},
+		Others: agentsOfOthers{colleague.Client("automation", nil), func(id string) string { key, _ := keychain.Get(runtimehttp.AgentKey(id)); return key }, time.Second, intoTheLibrary(rt)},
 		Tell:   func(a automations.Automation, line string) { rt.ItselfTells(a.Owner, line) }})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: no automation runs: %v\n", err)

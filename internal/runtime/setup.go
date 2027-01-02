@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -36,6 +37,8 @@ type Setup struct {
 	ItselfOf map[string]Choice `json:"itself_of,omitempty"`
 	// StarsOf are the projects that each person wants at the top of the page, see stars.go.
 	StarsOf map[string][]string `json:"stars_of,omitempty"`
+
+	apart bool // no agent runs in this installation itself, whatever was chosen, see apart.go
 }
 
 // SetupRefusal is a choice that cannot be. Its text is for a person.
@@ -93,6 +96,9 @@ func (r *Runtime) setupWith(s *Setup, places *[]string, gitAccount *string, fini
 	if places != nil {
 		s.Places = []string{}
 		for _, id := range *places {
+			if id == here && r.apart() {
+				return SetupRefusal(r.besideNobody("") + ".")
+			}
 			i := slices.IndexFunc(register.Current().Places, func(p register.Place) bool { return p.ID == id })
 			if i < 0 {
 				return SetupRefusal(fmt.Sprintf("There is no place %q for agents.", id))
@@ -147,12 +153,21 @@ func (r *Runtime) Setup() Setup {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: what was chosen in the setup cannot be read: %v\n", err)
 	}
+	s.apart = r.apart()
 	return s
 }
 
 // MayRunIn says whether agents may run in a place. Until a person chose, they may in this
 // installation, and in those that it brings and trusts as itself.
 func (s Setup) MayRunIn(p register.Place) bool {
+	if s.apart {
+		if p.ID == here {
+			return false
+		}
+		if slices.Equal(s.Places, []string{here}) { // who wanted them nowhere else has chosen nothing that there is
+			s.Places = nil
+		}
+	}
 	if len(s.Places) > 0 {
 		return slices.Contains(s.Places, p.ID)
 	}
@@ -190,6 +205,8 @@ func withInstallation(stored []*GitProvider) []*GitProvider {
 			stored = append(stored, p)
 		}
 		p.Kind, p.RepoURL, p.Token, p.DisplayName = GitProviderKind(g.Server), g.Address, token, g.Name
+		its, _ := forge.Of(p.Kind)
+		p.For = its.Mark // both are the installation's to say
 		if p.RegisteredAt.IsZero() {
 			p.RegisteredAt = time.Unix(0, 0).UTC() // the account of a person is newer
 		}

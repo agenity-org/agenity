@@ -8,14 +8,14 @@
 //   actions   what else helps
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import { SPACE, styles } from '../theme';
+import { ROUND, SPACE, styles } from '../theme';
 import { w } from '../words';
 import { Button } from './Button';
 import { useTold } from './LineNote';
 import { Text } from './Text';
 
 const useStyles = styles((c) => ({
-  all: { gap: SPACE[2], paddingVertical: SPACE[3], paddingHorizontal: SPACE[4], borderStartWidth: 6, borderStartColor: c.red, backgroundColor: c.tint },
+  all: { gap: SPACE[2], paddingVertical: SPACE[3], paddingHorizontal: SPACE[4], borderStartWidth: 6, borderStartColor: c.red, borderRadius: ROUND['round-s'], backgroundColor: c.tint },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE[2], marginTop: SPACE[1] },
 }));
 export function Trouble({ title, actions, ...more }: { title: string; why?: string; onagain?(): unknown; actions?: ReactNode }) {

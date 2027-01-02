@@ -205,7 +205,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 		info = copyOf(at)
 	}
 	r.mu.Unlock()
-	_, signIns, apart := r.ownCluster(where) // there is a place for the sign-in of each account
+	_, _, apart := r.ownCluster(where)
 	is.Model = cmp.Or(is.Model, runsOn)
 	if info != nil && register.IsClaude(is.Program) { // a person can change it in its terminal, and of the usual one nobody else knows the name
 		if real := r.claudeRuntimeExtras(info).Model; real != "" {
@@ -248,9 +248,11 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 				switch {
 				case !p.Installed:
 					o.Why = o.Runs + " is not installed here."
-				case far && !p.AnySource && !(signIns && register.IsClaude(p.ID)): // it has a sign-in of its own there, and the next one gets another computer
+				case p.Waits != "":
+					o.Why = p.Waits
+				case far && !p.AnySource && !r.keepsSignIn(where, p.ID): // it has a sign-in of its own there, and the next one gets another computer
 					o.Why = "On another computer it needs a sign-in of its own. Add an agent for that."
-				case apart && register.IsClaude(p.ID) && o.Why == "" && !r.signedInThere(o.Account):
+				case apart && signerFor(p.ID) != nil && o.Why == "" && !r.signedInThere(o.Account):
 					o.Why = "Nobody has signed in to it in the cluster yet. Connectors, \"Agents run on\", asks for it."
 				}
 				for _, m := range s.Models {
@@ -592,13 +594,6 @@ func (r *Runtime) chosenNextLocked(d *desired) bool {
 // whyItDoesNot is why an agent that a person has just chosen does not work, "" as long as it may.
 // The caller holds mu.
 func (r *Runtime) whyItDoesNot(d *desired, h *Halt) string {
-	said := func() string {
-		why := d.lastError
-		if d.output != "" {
-			why += ": " + d.output
-		}
-		return strings.TrimSuffix(cmp.Or(why, "nobody knows why"), ".")
-	}
 	if h == nil {
 		h = d.halt
 	}
@@ -615,8 +610,19 @@ func (r *Runtime) whyItDoesNot(d *desired, h *Halt) string {
 		return "its maker does not let agents use this subscription"
 	case d.refused != "" && !d.answered:
 		return d.refused
+	}
+	return d.whyNoStart()
+}
+
+// whyNoStart is why its program does not run, "" when nothing says so. The caller holds mu.
+func (d *desired) whyNoStart() string {
+	switch {
 	case d.state == stateFailed, d.state == stateOff && d.lastError != "", d.state == stateWaiting && d.tries > 0:
-		return said()
+		why := d.lastError
+		if d.output != "" {
+			why += ": " + d.output
+		}
+		return strings.TrimSuffix(cmp.Or(why, "nobody knows why"), ".")
 	case d.state == stateStopped && d.ended != "": // its program ended by itself, and no person stopped it
 		return strings.TrimSuffix(d.ended, ".")
 	}

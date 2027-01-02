@@ -1,14 +1,17 @@
-// Home (docs/adr/0031): how the project stands, what waits for the person before everything else, who is at work, and what is
-// new since they were here. With several projects there is one such page above them. An Agenity from before that shows the
-// projects as it knows them.
-import { useRouter } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+// Home (docs/adr/0031, 0066, 0089): how the work stands, of all projects or of the one that the filter has: its progress with the
+// burn-down, its quality, its speed and cost. Then who is at work, and what is new since they were here. What waits for the person
+// stands in the Inbox, and one strip here leads there. An Agenity that does not count the numbers yet gives the Home from before them,
+// and one from before Home the projects as it knows them.
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { restsTogether, whyTheyRest } from '../../../../../web/src/lib/agentHalt.js';
+import { SPANS } from '../../../../../web/src/lib/numbers.js';
 import frame from '../../../../../web/src/words/frame.js';
+import words from '../../../../../web/src/words/home.js';
+import { long } from '../../../../../web/src/words/state.js';
+import waits from '../../../../../web/src/words/waits.js';
 import t from '../../words/home.js';
-import { Approval } from '../../parts/Approval';
 import { AsOf } from '../../parts/AsOf';
 import { Badge } from '../../parts/Badge';
 import { Bar } from '../../parts/Bar';
@@ -16,137 +19,161 @@ import { Button } from '../../parts/Button';
 import { Empty } from '../../parts/Empty';
 import { Face } from '../../parts/Face';
 import { Hero } from '../../parts/Hero';
-import { LineNote, Under } from '../../parts/LineNote';
-import { Look } from '../../parts/Look';
 import { Offer } from '../../parts/Offer';
-import { PastBar } from '../../parts/PastBar';
+import { Part } from '../../parts/Part';
+import { Place } from '../../parts/Place';
+import { Band, OneProject, Portfolio } from '../../parts/Progress';
 import { Projects } from '../../parts/Projects';
+import { Scores, Shapes } from '../../parts/Quality';
 import { Question } from '../../parts/Question';
+import { Questions } from '../../parts/Questions';
 import { Row, Rows } from '../../parts/Row';
 import { Small } from '../../parts/Small';
+import { Speed } from '../../parts/Speed';
+import { Tabs } from '../../parts/Tabs';
 import { TakeBack } from '../../parts/TakeBack';
 import { Text } from '../../parts/Text';
 import { Trouble } from '../../parts/Trouble';
+import { WaitStrip } from '../../parts/WaitStrip';
 import { Waiting } from '../../parts/Waiting';
 import { useCourse } from '../../course';
-import { useFocused } from '../../focus';
-import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item, type Waits } from '../../home';
+import { choose, loadHome, useHome, useHomeWatched, type Home as Is, type Item } from '../../home';
 import { useMoment } from '../../moment';
+import { useNumbers, type Span } from '../../numbers';
+import { useProject } from '../../project';
 import { inOneLine, whenWas } from '../../said';
 import { itself, useApp } from '../../store';
 import { On, SIZE, SPACE, styles } from '../../theme';
 import { w } from '../../words';
 
 const useStyles = styles((c) => ({
-  paper: { flex: 1, backgroundColor: c.ground }, all: { paddingBottom: SPACE[6] },
-  head: { backgroundColor: c.ground, paddingHorizontal: SIZE.side, paddingBottom: SPACE[3] }, top: { flexDirection: 'row', alignItems: 'center', minHeight: SIZE.tap }, name: { flex: 1 }, says: { marginTop: SPACE[1] }, far: { marginTop: SPACE[3] },
-  tail: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] }, old: { marginHorizontal: SIZE.side, marginTop: SPACE[3] }, part: { marginTop: SPACE[5], marginHorizontal: SIZE.side, gap: SPACE[3] }, title: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] },
+  in: { flex: 1 }, all: { paddingBottom: SPACE[5] }, head: { backgroundColor: c.ground, paddingHorizontal: SIZE.side, paddingVertical: SPACE[3] }, far: { marginTop: SPACE[3] }, says: { marginHorizontal: SIZE.side },
+  tail: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] }, old: { marginHorizontal: SIZE.side }, strip: { marginHorizontal: SIZE.side, marginTop: SPACE[3], gap: SPACE[3] }, part: { marginTop: SPACE[5], marginHorizontal: SIZE.side, gap: SPACE[3] }, comes: { opacity: 0.5 },
 }));
 const pointsOf = (n: number) => String(n);
+const n = words.numbers, TABS = ['progress', 'quality', 'cost'] as const;
+type Tab = (typeof TABS)[number];
 
 export default function Home() {
-  const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets();
+  const { project } = useProject(), numbers = useNumbers(project);
   useHomeWatched(true);
+  return numbers.old ? <Before /> : <Numbered one={project} numbers={numbers} />;
+}
+
+/** What is new and who is at work stands below the numbers; both are asked for apart, so one of them stands there without the other. */
+function Numbered({ one, numbers }: { one: string; numbers: ReturnType<typeof useNumbers> }) {
+  const s = useStyles(), router = useRouter(), { names } = useProject(), { home, at, then, trouble, kept } = useHome(), now = !useMoment(), fits = then === useMoment(), above = useApp((a) => itself(a.chats));
+  const { part } = useLocalSearchParams<{ part?: Tab }>(), tab = part && TABS.includes(part) ? part : 'progress', [asked, setSpan] = useState<Span | ''>(''), [pulls, pull] = useState(false), gone = useApp((a) => a.line.state === 'away' || a.line.state === 'out');
+  const got = numbers.is, p = one ? got?.projects.find((x) => x.name === one) ?? null : null, sum = p ?? got?.together ?? (got?.projects.length === 1 ? got.projects[0] : null), adds = sum && !sum.trouble ? sum : null;
+  const bare = !!p && !got!.past && (!!p.trouble || !p.tickets?.[1]), spans = (got?.past ? SPANS.slice(1) : SPANS) as Span[], span = asked && spans.includes(asked) ? asked : spans[0]; // bare: nothing to count, so nothing to choose either
+  const shows = !!got && (one ? !!p : got.projects.length > 0), chat = (name: string) => router.push({ pathname: '/chat/[name]', params: { name } }), onticket = (number: number) => router.push({ pathname: '/ticket', params: { team: one, number } });
+  const again = async () => { await Promise.all([loadHome(), numbers.again()]); }, news = !!home && fits && !!home.all === !one; // news: it is of the same projects
+  const failed = numbers.trouble && !gone ? <View style={s.part}><Trouble title={n.failed} why={numbers.trouble} onagain={again} /></View> : null;
+  return (
+    <Place title={one ? t.called(one) : n.title} says={adds && !bare && !numbers.waits ? n.left(adds.left, adds.of, adds.unit) : ''} place="home" still field
+      tabs={<Tabs<Tab> label={frame.home} options={TABS.map((id) => ({ id, label: words.page.tabs[id] }))} value={tab} onchange={(id) => router.setParams({ part: id })} />}>
+      <ScrollView style={s.in} contentInsetAdjustmentBehavior="never" contentContainerStyle={s.all} refreshControl={<RefreshControl refreshing={pulls} tintColor={s.c.ink} onRefresh={async () => { pull(true); await again(); pull(false); }} />}>
+        {home && (trouble ? gone : kept) ? <AsOf at={at} /> : null}
+        {news && now ? <WaitStrip project={one} count={home.questions.length + (home.approvals?.length ?? 0) + home.look.length} items={waitsOf(home)} /> : null}
+        {failed ?? (!got ? <View style={s.part}>{gone ? <Trouble title={n.failed} why="" onagain={again} /> : <Waiting what={n.what} rows={5} />}</View> : null)}
+        {got && !shows ? <View style={s.part}><Empty title={t.none} action={above && !got.past ? <Button full onPress={() => chat(above.name)}>{t.begin}</Button> : undefined}>{t.noneWhy}</Empty></View> : null}
+        {got && shows ? (
+          <View style={numbers.waits && s.comes} aria-busy={numbers.waits} testID="numbers">
+            {tab === 'progress' ? (
+              <>
+                {bare ? null : <Band got={got} sum={adds} span={span} spans={spans} onspan={setSpan} />}
+                {news ? <Halts home={home} /> : null}
+                {p ? <OneProject key={one} got={got} p={p} span={span} bare={bare} waits={numbers.waits} onticket={onticket} /> : <Portfolio got={got} span={span} />}
+                {got.waits ? <Part title={waits.title}><Rows><Row title={waits.home(got.waits)} more={got.waits.since ? waits.longest(long(Math.max(0, Date.parse(got.now) - Date.parse(got.waits.since))), t.called(got.waits.for)) : ''} testID="home-waits" /></Rows></Part> : null}
+              </>
+            ) : tab === 'cost' ? <Speed got={got} p={p} onticket={onticket} /> : p ? <><Scores team={one} /><Questions team={one} part="quality" /></> : <Shapes projects={got.projects} />}
+          </View>
+        ) : null}
+        {tab === 'progress' && news ? <Rest home={home} onchat={chat} within /> : null}
+        {p && names.includes(one) && tab !== 'quality' ? <Part><Rows><Row testID="more-of-it" title={tab === 'cost' ? n.allCost : n.all} more={tab === 'cost' ? n.allCostSays : n.allSays} onPress={() => router.push({ pathname: '/state', params: { part: tab } })} /></Rows></Part> : null}
+      </ScrollView>
+    </Place>
+  );
+}
+
+/** Home of an Agenity that does not count the numbers yet. */
+function Before() {
+  const s = useStyles(), router = useRouter();
   const { home, at, then, trouble, old, kept } = useHome(), fits = then === useMoment(), // another moment is on its way
     line = useApp((a) => a.line), above = useApp((a) => itself(a.chats));
   const [pulls, pull] = useState(false);
   const chat = (name: string) => router.push({ pathname: '/chat/[name]', params: { name } });
-  const away = line.state === 'away' || line.state === 'out';
-  if (old) return <View style={s.paper}><On surface="sun"><Above edge={edge.top} home={null} /></On><Text of="small" soft style={s.old}>{w.places.old}</Text><Projects /></View>;
+  const away = line.state === 'away' || line.state === 'out', past = !!home?.past;
+  if (old) return <Place title={t.title} place="home" still field><Text of="small" soft style={s.old}>{w.places.old}</Text><Projects /></Place>;
   return (
-    <View style={s.paper}>
-      <PastBar over={s.c.sun} />
-      <On surface="sun"><Above home={home} /></On>
-      <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={[s.all, { paddingBottom: edge.bottom + SPACE[6] }]} refreshControl={<RefreshControl refreshing={pulls} tintColor={s.c.ink} onRefresh={async () => { pull(true); await loadHome(); pull(false); }} />}>
+    <Place title={!home || home.all ? t.title : t.called(home.name)} place="home" still field>
+      <ScrollView style={s.in} contentInsetAdjustmentBehavior="never" contentContainerStyle={s.all} refreshControl={<RefreshControl refreshing={pulls} tintColor={s.c.ink} onRefresh={async () => { pull(true); await loadHome(); pull(false); }} />}>
+        {home?.all && home.projects.length ? <Text of="name" style={s.says} testID="home-says">{home.says}</Text> : null}
+        {home && fits && !past ? <WaitStrip project={home.all ? '' : home.name} count={home.questions.length + (home.approvals?.length ?? 0) + home.look.length} items={waitsOf(home)} /> : null}
         {home && !home.all ? <Project home={home} onopen={() => router.push('/state')} onticket={(number) => router.push({ pathname: '/ticket', params: { team: home.name, number } })} /> : null}
-        <LineNote />
         {home && (trouble ? away : kept) ? <AsOf at={at} /> : null}
-        <Under>{home && fits ? <>{trouble && !away ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
-          : <View style={s.part}>{trouble || away ? <Trouble title={t.notShown} why={trouble} onagain={loadHome} /> : <Waiting what={t.the} rows={5} />}</View>}</Under>
+        {home && fits ? <>{trouble && !away ? <View style={s.part}><Trouble title={t.notNew(whenWas(new Date(at).toISOString()))} why={trouble} onagain={loadHome} /></View> : null}<Rest home={home} onchat={chat} /></>
+          : <View style={s.part}>{trouble || away ? <Trouble title={t.notShown} why={trouble} onagain={loadHome} /> : <Waiting what={t.the} rows={5} />}</View>}
         {home?.all && !home.projects.length && above ? <View style={s.part}><Button full onPress={() => chat(above.name)}>{t.begin}</Button></View> : null}
       </ScrollView>
-    </View>
+    </Place>
   );
 }
+/** What waits for them, as Home knows it: an Agenity without an Inbox says it with this. */
+const waitsOf = (home: Is) => [...(home.approvals ?? []).map((a) => ({ id: a.id, kind: 'approval', title: inOneLine(a.title, 120) })), ...home.questions.map((q) => ({ id: q.id, kind: 'question', title: inOneLine(q.text, 120) })), ...home.look.map((l) => ({ id: l.id, kind: 'look', title: inOneLine(l.text, 120) }))];
 
-/** The head on the sun: which project, and the way to all that has no place of its own. */
-function Above({ edge = 0, home }: { edge?: number; home: Is | null }) {
-  const s = useStyles();
-  return (
-    <View style={[s.head, { paddingTop: edge }]}>
-      <Top title={!home || (home.all && !home.projects.length) ? t.title : home.all ? t.all : t.called(home.name)} back={!!home && !home.all && home.names.length > 1} />
-      {home?.all && home.projects.length ? <Text of="title" style={s.says} testID="home-says">{home.says}</Text> : null}
-    </View>
-  );
-}
-function Top({ title, back }: { title: string; back?: boolean }) {
-  const s = useStyles(), router = useRouter();
-  return (
-    <View style={s.top}>
-      {back ? <Button sign="back" label={t.all} onPress={() => { choose(null); }} /> : null}
-      <Text of="name" role="heading" numberOfLines={1} style={s.name}>{title}</Text>
-      <Button sign="menu" label={w.places.menu} onPress={() => router.push('/menu')} />
-    </View>
-  );
-}
 /** How far this project is: with its burn-down, or in one sentence where there is no course of it. */
 function Project({ home, onticket, onopen }: { home: Is; onticket(n: number): void; onopen(): void }) {
-  const s = useStyles('sun'), known = useCourse(home.name);
+  const s = useStyles(), known = useCourse(home.name);
   if (known?.course?.many) return <Hero team={home.name} onticket={onticket} onopen={onopen} />;
   return (
     <On surface="sun">
-      <View style={s.head}>
+      <Sunny>
         {home.past ? <Text>{t.wasSo(whenWas(home.now))}</Text> : null}
         <Text of="title" testID="home-says">{home.says}</Text>
         {home.of > 0 ? <View style={s.far}><Bar label={home.unit === 'tickets' ? t.tickets : t.points} part={home.proven / home.of} says={t.pointsOf(pointsOf(home.proven), pointsOf(home.of))} more={home.guessed ? t.guessed(home.guessed) : ''} /></View> : null}
         {home.tickets === 'old' ? <Text>{home.tickets_read ? t.oldTickets(whenWas(home.tickets_read)) : t.noServer}</Text> : null}
         <View style={s.far}><Button onPress={onopen}>{frame.toState}</Button></View>
-      </View>
+      </Sunny>
     </On>
   );
 }
+function Sunny({ children }: { children: ReactNode }) { const s = useStyles(); return <View style={s.head}>{children}</View>; }
 
-function Part({ title, count, badge, children }: { title?: string; count?: number; badge?: number; children: ReactNode }) {
-  const s = useStyles();
-  return <View style={s.part}>{title ? <View style={s.title}><Text of="title" role="heading">{title}</Text>{count ? <Text of="name" soft>{count}</Text> : null}<Badge count={badge} /></View> : null}{children}</View>;
-}
-
-function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
-  const s = useStyles(), router = useRouter(), past = !!home.past, now = past ? Date.parse(home.now) : undefined;
+function useNames(home: Is) {
   const leads = new Set([home.lead, ...home.projects.map((p) => p.lead)].filter(Boolean));
-  const whoIs = (name: string, team: string) => { const is = t.agent(name, leads.has(name)); return home.all && team ? t.of(is, team) : is; };
+  return (name: string, team: string) => { const is = t.agent(name, leads.has(name)); return home.all && team ? t.of(is, team) : is; };
+}
+/** Who cannot go on, and why; and what Agenity offers to do about the whole. */
+function Halts({ home }: { home: Is }) {
+  const s = useStyles(), whoIs = useNames(home), rest = home.past ? [] : restsTogether(home.rest ?? []);
+  return (
+    <>
+      {rest.length ? <View style={s.strip}>{rest.map((all) => <Text key={all[0].who} testID="rests">{whyTheyRest(all, whoIs)}</Text>)}</View> : null}
+      {home.past ? null : <View style={s.strip}><Offer /></View>}
+    </>
+  );
+}
+/** within: the numbers stand above it, with the projects. */
+function Rest({ home, onchat, within }: { home: Is; onchat(name: string): void; within?: boolean }) {
+  const s = useStyles(), router = useRouter(), past = !!home.past, now = past ? Date.parse(home.now) : undefined, whoIs = useNames(home);
   const when = (at: string) => whenWas(at, now), line = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
   const older = home.decided.filter((d) => !home.news.some((n) => n.id === d.id));
   const [all, showAll] = useState(false);
-  // What they have just kept stays here until they go, so that they can read what became of it.
-  const [kept, setKept] = useState<Item[]>([]), here = useFocused();
-  useEffect(() => { if (!here) setKept([]); }, [here]);
-  // An approval that they have answered here stays too, with what they said, until they go.
-  const [gave, setGave] = useState<Waits[]>([]), waits = past ? [] : home.approvals ?? [], open = home.questions.length + waits.length;
-  useEffect(() => { if (!here) setGave([]); }, [here]);
-  const asks = [...waits, ...gave.filter((g) => !past && !waits.some((a) => a.id === g.id) && (home.all || g.team === home.name))].sort((a, b) => (a.at < b.at ? -1 : 1));
-  const look = [...home.look, ...(past ? [] : kept.filter((k) => !home.look.some((l) => l.id === k.id) && (home.all || k.team === home.name)))].sort((a, b) => (a.at < b.at ? -1 : 1));
-  if (home.all && !home.projects.length) return <View style={{ margin: SIZE.side }}><Empty title={t.none}>{t.noneWhy}</Empty></View>;
+  if (home.all && !home.projects.length) return within ? null : <View style={{ margin: SIZE.side }}><Empty title={t.none}>{t.noneWhy}</Empty></View>;
   return (
     <>
-      <Part title={past ? t.forYouThen : t.forYou} badge={past ? 0 : open} count={past ? open : 0}>
-        {open ? <Text of="small" soft>{t.only}</Text> : past || t.quiet(home) ? <Text of="small" soft>{past ? t.nothingThen : t.quiet(home)}</Text> : null}
-        {past ? null : restsTogether(home.rest ?? []).map((all) => <Text key={all[0].who} testID="rests">{whyTheyRest(all, whoIs)}</Text>)}
-        {asks.map((a) => <Approval key={a.id} id={a.id} who={whoIs(a.from, a.team)} when={when(a.at)} onsaid={() => setGave((was) => [...was, a])} />)}
-        {home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past={past} />)}
-        {past ? null : <Offer />}
-      </Part>
-      {look.length ? <Part title={t.look} count={home.look.length}>{look.map((l) => <Look key={l.id} l={l} who={whoIs(l.from, l.team)} when={when(l.at)} past={past} onkept={(k) => setKept((was) => [...was, k])} />)}</Part> : null}
-      {home.kept && !past ? <Part><Button onPress={() => router.navigate({ pathname: '/library', params: { whose: 'mine' } })}>{t.mineCount(home.kept)}</Button></Part> : null}
-      {home.all ? (
-        <Part title={t.projects}><Rows>
+      {within ? null : <Halts home={home} />}
+      {past && home.questions.length ? <Part title={t.forYouThen} count={home.questions.length}>{home.questions.map((q) => <Question key={q.id} q={q} who={whoIs(q.from, q.team)} when={when(q.at)} past />)}</Part> : null}
+      {home.all && !within ? (
+        <Part title={t.projects} count={home.projects.length}><Rows>
           {home.projects.map((p) => <Row key={p.name} testID="project-row" title={t.called(p.name)} more={p.says} tail={<View style={s.tail}>{p.left ? <Small left={p.left} /> : null}<Badge count={past ? 0 : p.for_you} /></View>} onPress={() => { choose(p.name); }} />)}
         </Rows></Part>
       ) : null}
       <Part title={past ? t.workThen : t.work} count={home.work.length}>
         {home.work.length ? <Rows>
           {home.work.map((one) => (
-            <Row key={one.name} testID="home-works" title={whoIs(one.name, one.team)} lead={<Face of={{ name: one.name, team: one.team, lead: one.lead }} />} onPress={() => onchat(one.name)}
+            <Row key={one.name} testID="home-works" title={whoIs(one.name, one.team)} lead={<Face of={one} />} onPress={() => onchat(one.name)}
               more={[one.ticket && `${t.ticket(one.ticket.number)} ${one.ticket.title}`.trim(), past ? one.since && t.since(when(one.since)) : one.step && line(inOneLine(one.step, 160), one.at && when(one.at)), one.model].filter(Boolean).join('\n')} />
           ))}
         </Rows> : <Text of="small" soft>{past ? t.nothingThen : t.nobody}</Text>}
@@ -164,6 +191,7 @@ function Rest({ home, onchat }: { home: Is; onchat(name: string): void }) {
         {older.length ? <Button aria-expanded={all} onPress={() => showAll(!all)}>{t.decided(older.length)}</Button> : null}
         {all ? <Rows>{older.map((d: Item) => <Row key={d.id} title={inOneLine(d.text)} more={line(whoIs(d.from, d.team), when(d.at))} onPress={() => onchat(d.from)}><TakeBack id={d.id} /></Row>)}</Rows> : null}
       </Part>
+      {home.kept && !past ? <Part><Button onPress={() => router.navigate({ pathname: '/library', params: { part: 'memory' } })}>{t.mineCount(home.kept)}</Button></Part> : null}
     </>
   );
 }

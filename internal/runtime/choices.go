@@ -31,6 +31,8 @@ type ProgramChoice struct {
 	register.Program
 	Installed bool              `json:"installed"`
 	Providers map[string]string `json:"providers"`
+	// Waits is a sentence for people about why no agent can choose it here, although it is here.
+	Waits string `json:"waits,omitempty"`
 
 	held bool // beside Claude Code: Agenity itself can run on it, see itself_programs.go
 }
@@ -79,7 +81,11 @@ func (r *Runtime) Choices(by Order) Choices {
 	defer cancel()
 	for _, p := range set.Places {
 		one := PlaceChoice{Place: p, Accounts: r.accountsOf(p.Account)}
-		if p.ID != "here" {
+		if p.ID == here && setup.apart {
+			one.Ready, one.Missing = false, r.besideNobody("")+"."
+		} else if p.ID == here && r.sharedHome() {
+			one.ByItself = besideMeans + " Whoever runs the installation has set that with AGENITY_AGENTS_BESIDE."
+		} else if p.ID != here {
 			one.Missing, one.Code = r.farOffer(ctx, p.ID, one.Accounts)
 			one.Ready = p.Ready && one.Missing == ""
 			var brought bool
@@ -102,6 +108,9 @@ func (r *Runtime) modelsFor(by Order) Choices {
 	c := Choices{Programs: []ProgramChoice{}, Providers: []ProviderChoice{}, Places: []PlaceChoice{}}
 	for _, p := range set.Programs {
 		one := ProgramChoice{Program: p, Installed: r.installed(p), Providers: map[string]string{}, held: r.canBeHeld(p)}
+		if r.apart() && !runsElsewhere(p) {
+			one.Waits = r.besideNobody(p.ID) + "."
+		}
 		for _, s := range set.Providers {
 			if via := register.Fits(p, s); via != "" {
 				one.Providers[s.ID] = via
@@ -116,7 +125,7 @@ func (r *Runtime) modelsFor(by Order) Choices {
 }
 
 // ownCluster is whether a place is the cluster of this installation, where each agent has a
-// container of its own, and whether an agent on Claude finds a sign-in there. apart: one that is
+// container of its own, and whether an agent on Claude finds a sign-in there. apart: each account has one that is
 // for the cluster only.
 func (r *Runtime) ownCluster(place string) (is, signIns, apart bool) {
 	r.mu.Lock()
@@ -125,20 +134,35 @@ func (r *Runtime) ownCluster(place string) (is, signIns, apart bool) {
 	return p.Brought && !p.Stranger, p.SignIns && (p.Apart || r.claudeApart()), p.SignIns && p.Apart
 }
 
+// keepsSignIn says whether that cluster has a place for the sign-in of a program that signs in itself. Where all
+// accounts share one, it is there for Claude only.
+func (r *Runtime) keepsSignIn(place, slug string) bool {
+	_, signIns, apart := r.ownCluster(place)
+	of := signerFor(slug)
+	return of != nil && signIns && (apart || of == claudeSigns)
+}
+
 // whoGoesTo says it for people, "" of a place where nobody goes by itself.
 func (r *Runtime) whoGoesTo(place string) string {
-	const rest = " When its computer breaks, what an agent there has not sent to the Git server is lost, so without a repository it stays in this installation."
+	const lost = " When its computer breaks, what an agent there has not sent to the Git server is lost"
+	const rest = lost + ", so without a repository it stays in this installation."
+	const yourself = "the cluster has no storage from which several containers can read one sign-in of theirs. If you choose this place for one all the same, you sign in in its terminal."
 	switch is, signIns, apart := r.ownCluster(place); {
 	case !is:
 		return ""
+	case r.apart(): // see apart.go
+		says := "Every agent works there, in a container of its own. One on " + makersBut(nil, " or ") + " asks for a sign-in in its terminal until somebody has signed in to its account there."
+		if apart {
+			says += " All agents of one account run on one computer of the cluster."
+		}
+		return says + lost + ": all of its work when it has no repository."
 	case apart:
-		return "New agents go there by themselves, so none takes the memory of another. One on Claude goes there when you have signed in to its account there, once for each account. Until then it works in this installation. " +
-			"All agents of one account run on one computer of the cluster. Codex stays in this installation." + rest
+		return "New agents go there by themselves, so none takes the memory of another. One on " + makersBut(nil, " or ") + " goes there when you have signed in to its account there, once for each account. Until then it works in this installation. " +
+			"All agents of one account run on one computer of the cluster." + rest
 	case signIns:
-		return "New agents go there by themselves, so none takes the memory of another. Codex stays in this installation." + rest
+		return "New agents go there by themselves, so none takes the memory of another. Agents on " + makersBut(claudeSigns, " and ") + " stay in this installation: " + yourself + rest
 	}
-	return "New agents on OpenCode go there by themselves, so none takes the memory of another. Agents on Claude stay in this installation: " +
-		"the cluster has no storage from which several containers can read one sign-in. If you choose this place for one all the same, you sign in in its terminal. Codex stays here too." + rest
+	return "New agents on OpenCode go there by themselves, so none takes the memory of another. Agents on " + makersBut(nil, " and ") + " stay in this installation: " + yourself + rest
 }
 
 // PlaceFor is where an agent starts when nobody names a place: in the cluster of this installation
@@ -151,7 +175,7 @@ func (r *Runtime) PlaceFor(slug string) string {
 		return ""
 	}
 	for _, p := range all {
-		if is, signIns, _ := r.ownCluster(p.ID); is && (signIns || !register.IsClaude(program.ID)) {
+		if is, _, _ := r.ownCluster(p.ID); is && (program.AnySource || r.keepsSignIn(p.ID, program.ID)) {
 			return p.ID
 		}
 	}
@@ -242,7 +266,7 @@ func (c Choices) ForAgents() Choices {
 				fits[id] = via
 			}
 		}
-		if p.Installed && !p.Hidden && len(fits) > 0 {
+		if p.Installed && !p.Hidden && p.Waits == "" && len(fits) > 0 {
 			p.Providers = fits
 			out.Programs = append(out.Programs, p)
 		}
@@ -302,7 +326,7 @@ func (c Choices) best(rank func(ProgramChoice, register.Model) (bool, []float64)
 // interface the program gets it.
 func (c Choices) each(do func(p ProgramChoice, via string, m register.Model, is Choice)) {
 	for _, p := range c.Programs {
-		if !p.Installed || p.Hidden {
+		if !p.Installed || p.Hidden || p.Waits != "" {
 			continue
 		}
 		for _, s := range c.Providers {

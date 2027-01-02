@@ -1,6 +1,6 @@
 # 0066: The first plan stays as it was, what comes in later is counted, and every number stands beside its whole
 
-- Status: accepted, 1 January 2027. It adds to [0032](0032-one-log-and-the-rules-of-counting.md) (an event of used tokens names the subscription) and to
+- Status: accepted, 1 January 2027. The question of point 5 is news with a button since [0098](0098-nobody-waits-for-a-yes-by-default.md). It adds to [0032](0032-one-log-and-the-rules-of-counting.md) (an event of used tokens names the subscription) and to
   [0037](0037-every-moment-of-a-project.md) (a backlog that grows has no date)
 - Patterns: the numbers are a projection of the log (event-sourced read model); the plans are a small table of their own (CRUD, one writer); a question to
   a person with an idempotent answer; hysteresis, so that a question does not come and go; one source of truth for each number

@@ -474,6 +474,48 @@ func TestWhatIsMadeStaysInItsProject(t *testing.T) {
 	same(t, "after Grace has gone", h.library(h.ada(), "team=hats").titles(), "Moon in November", "Sales in November")
 }
 
+// The phone shows what was made in the projects of its person, with what lies in it, and for all else what it says of something
+// that never was. Whether somebody has connected documents to a project is heard by nobody outside of it (docs/adr/0089).
+func TestWhatIsMadeOnAPhone(t *testing.T) {
+	h := ownProjects(t, "link")
+	gitIn(t, filepath.Join(h.repos, "a"), "init", "-q")
+	h.looksInto(filepath.Join(h.repos, "a"))
+	id := h.makes("ann", runtime.Made{Files: []string{"counter.png", "flour.csv"}, Ticket: 2}, map[string]string{"counter.png": aPainting(t, 600), "flour.csv": "Mill,Price\nHill mill,24\n"}).ID
+	sees := func(person string) {
+		t.Helper()
+		for _, query := range []string{"", "?team=shop", "?level=project&team=shop&kind=picture"} {
+			if got := h.onPhone(person, "/artifacts"+query, 200); !strings.Contains(got, `"id":"`+id+`"`) {
+				t.Errorf("%q gives %.300s", query, got)
+			}
+		}
+		for part, has := range map[string]string{"": `"flour.csv"`, "/versions/1/picture": "PNG", "/versions/1/files/0": "PNG", "/versions/1/files/1": "Hill mill,24"} {
+			if got := h.onPhone(person, "/artifacts/"+id+part, 200); !strings.Contains(got, has) {
+				t.Errorf("%q gives %.200q", part, got)
+			}
+		}
+	}
+	sees("")
+
+	// Grace is not in the shop.
+	const never = "art-0193f5e2-0000-7000-8000-000000000000"
+	for _, part := range []string{"", "/versions/1/picture", "/versions/1/files/0", "/versions/1/files/1"} {
+		if of := h.onPhone(h.graceID, "/artifacts/"+id+part, 404); of != h.onPhone(h.graceID, "/artifacts/"+never+part, 404) {
+			t.Errorf("%q is told apart from what never was: %s", part, of)
+		}
+	}
+	for _, query := range []string{"", "?level=project", "?level=org", "?level=me", "?q=counter", "?ticket=2"} {
+		if got := h.onPhone(h.graceID, "/artifacts"+query, 200); !strings.Contains(got, `"total":0`) || strings.Contains(got, id) || strings.Contains(got, "picture") {
+			t.Errorf("%q tells her %s", query, got)
+		}
+	}
+	h.onPhone(h.graceID, "/artifacts?team=shop", 404)
+	h.onPhone(h.graceID, "/sources?team=shop", 404)
+	h.onPhone(h.graceID, "/sources?team=bakery", 503) // nothing can be connected here
+
+	h.lets("shop", h.graceID, rights.Looks)
+	sees(h.graceID)
+}
+
 func (h *twoPeople) asksTeam(token, team string) string {
 	h.t.Helper()
 	is := answer(h.t, h.person, token, "GET", "/api/v1/artifacts?team="+team, "", 0, nil)

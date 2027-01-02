@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/apart"
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/limits"
@@ -274,6 +275,8 @@ type Options struct {
 	Log    Log
 	// Limits are those of the work (docs/adr/0080), by the repository. What holds for all projects is asked without one.
 	Limits limits.Reads
+	// MayAsk says whether something waits for the person there (docs/adr/0098). Nil: nothing does.
+	MayAsk func(repo string, when limits.ID) bool
 	// Texts are what agents read, by the repository too.
 	Texts texts.Says
 	// Ports are those of Agenity on this computer. The code of a round does not reach them.
@@ -389,6 +392,9 @@ func New(o Options) (*Rounds, error) {
 	}
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return nil, err
+	}
+	if err := apart.Copies(r.Dir, "*/mirror.git"); err != nil {
+		return nil, fmt.Errorf("the copies of the repositories from before: %w", err)
 	}
 	text, err := os.ReadFile(r.file())
 	switch {
@@ -1149,16 +1155,23 @@ func (r *Rounds) now(ctx context.Context) Where {
 // it by the code that it pushes. One that runs as the person themself has all that a round has, so
 // there a round goes on with fewer walls, and the page says so. A box has walls of its own.
 func (r *Rounds) off(w Where) string {
+	if w.Place == Beside && apart.Only() {
+		says := "No check runs: " + ErrNotBeside.Error() + ", and it gets none, because " + w.why + "."
+		if r.Site.Kind == OnComputer {
+			says += " The checks need podman and the image of the agents, also where Docker runs your agents. When both are there, they begin by themselves."
+		}
+		return says
+	}
 	if w.Place == Beside && r.wayOut() {
 		return capital(ErrNoWalls.Error()) + ". Your agents have containers of their own, so no round runs here."
 	}
 	return ""
 }
 
-// wayOut: beside Agenity a round would be a way out of the container of the agent that pushed.
+// wayOut: beside Agenity a round would be a way out of the container of the agent that pushed, or nobody runs there at all.
 func (r *Rounds) wayOut() bool {
 	walls := r.walls()
-	return r.Agents.Contained() && !(walls.Files && walls.Sockets)
+	return apart.Only() || r.Agents.Contained() && !(walls.Files && walls.Sockets)
 }
 
 // boxed remembers that a box has worked here, also for the next start of Agenity. What rounds beside
@@ -1564,6 +1577,8 @@ func (r *Rounds) MayClose(ctx context.Context, repo string, ticket int) string {
 		switch is, stands := r.haltedLocked(repo, one.of()); {
 		case stands && is.Person:
 			return fmt.Sprintf("Ticket #%d is not done: %d rounds in a row were red, and the person decides how it goes on. End your turn and do not wait.", ticket, is.Reds)
+		case stands && is.Aside:
+			return fmt.Sprintf("Ticket #%d is not done: %d rounds in a row were red, so it was put aside. Cut it smaller, or go on with other work.", ticket, is.Reds)
 		case stands:
 			return fmt.Sprintf("Ticket #%d is not done: %d rounds in a row were red, and the lead of %s decides how it goes on: agenity.write_ticket with go_on, or with another agent, or cut smaller.", ticket, is.Reds, is.Agent)
 		case (one.State == Waits || r.heldLocked(one)) && one.Lacks != nil:

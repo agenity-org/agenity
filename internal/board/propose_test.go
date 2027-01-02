@@ -3,8 +3,6 @@ package board
 import (
 	"crypto/sha1"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -125,13 +123,4 @@ func TestWhoCanReadTheRepository(t *testing.T) {
 			t.Errorf("nobody may see it, and open is %v without a word", is)
 		}
 	})
-	for says, want := range map[string]bool{
-		`{"private":true}`: false, `{"private":true,"visibility":"private"}`: false, `{"private":true,"visibility":"internal"}`: true, `{"private":true,"internal":true}`: true, `{}`: true,
-	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(says)) }))
-		if is, err := (github{&server{kind: "github", api: srv.URL, keys: []key{{token: "x"}}}}).open(t.Context()); err != nil || is != want {
-			t.Errorf("%s is open: %v, %v", says, is, err)
-		}
-		srv.Close()
-	}
 }

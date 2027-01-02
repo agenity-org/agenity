@@ -2,7 +2,10 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/agenity-org/agenity/internal/apart"
 )
 
 // AgentSpawner brings up an agent on this machine: beside the daemon, or in a container of
@@ -29,6 +32,9 @@ type SpawnRequest struct {
 	Mounts       []Mount  // the folder that Cwd is or lies in, and what covers a part of it
 	Argv         []string // resolved CLI argv (claude --dangerously-skip-permissions ...)
 	Env          []string // KEY=VALUE pairs
+	// Own: it is a program of Agenity itself: what it thinks with, a seat, or the window for a sign-in. Who forgets to say so starts none
+	// where only those run beside Agenity (apart.go).
+	Own bool
 }
 
 // SpawnArtifact is how the daemon starts the process of the agent.
@@ -60,6 +66,9 @@ type LocalRuntimeSpawner struct {
 func (s *LocalRuntimeSpawner) Mode() string { return "podman-sidecar" }
 
 func (s *LocalRuntimeSpawner) Spawn(_ context.Context, req SpawnRequest) (*SpawnArtifact, error) {
+	if !req.Own && apart.Only() && s.cr.Name() == "bare" {
+		return nil, errors.New(besideNone)
+	}
 	if podman, ok := s.cr.(*PodmanRuntime); ok {
 		if err := podman.copyImage(); err != nil {
 			return nil, err

@@ -13,8 +13,9 @@ import { inFront, type Where } from './where';
 import { w } from './words';
 
 export type Chat = {
+  id?: string; // under which what it did is kept; an Agenity from before says none
   name: string; team: string; lead?: boolean; itself?: boolean; unread: number;
-  state?: 'starts' | 'works' | 'off' | 'stopped' | 'ended'; why?: string; program?: string; model?: string; // these two of Agenity itself
+  state?: 'starts' | 'works' | 'off' | 'stopped' | 'ended'; why?: string; program?: string; model?: string; account?: string; // these three of Agenity itself
   needs?: 'sign_in' | 'plan'; // it stands still until the person signs in again or pays, as Agenity says it
   last?: { by_person?: boolean; text: string; at: string };
   calls?: { at: string }; // the last time that it called the person
@@ -28,6 +29,7 @@ export type Message = {
   at_once?: { text: string; by?: string; at: string }; // the first word, because the agent was at work
   noted?: Noted[];
   not_noted?: boolean; // something of it looks like a password or a key, and nobody notes one
+  apart?: boolean; // it stands in the Inbox alone
   waits?: boolean; unsent?: string; before?: Set<string>; // written here, and not known at Agenity yet
   says?: boolean; // the person is still saying it
   place?: Where; // where they were when they began to say it: a message can wait for the line longer than they stay there
@@ -46,13 +48,14 @@ type Now = {
   progress: Record<string, Progress>;
   raci: Record<string, Raci>;
   rooms: Record<string, Said[]>; // what the agents of a project write each other, the newest first
-  forYou: number; // answers that the person owes, as Agenity counts them
+  forYou: number; // what waits for the person in the Inbox, as Agenity counts it
+  inbox: boolean; // this Agenity has one
   talks: number; // when the person began the last conversation aloud, on whatever device: a number of Agenity
   off: boolean; // the person speaks off the record, to every agent; each of their conversations says it
   trouble: string;
 };
 
-const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, forYou: 0, talks: 0, off: false, trouble: '' };
+const NOTHING: Now = { phase: 'new', line: { state: 'calling', why: '' }, chats: null, said: {}, mine: {}, progress: {}, raci: {}, rooms: {}, forYou: 0, inbox: false, talks: 0, off: false, trouble: '' };
 let now: Now = NOTHING;
 const ears = new Set<() => void>();
 function change(part: Partial<Now>) {
@@ -198,8 +201,8 @@ function paced(what: () => Promise<void>) {
 }
 export const loadChats = paced(async () => {
   try {
-    const text = await askText('GET', '/chats'), got = (parsed(text) ?? {}) as { chats?: Chat[]; for_you?: number; approvals?: unknown[]; talks?: number }, forYou = (got.for_you ?? 0) + (got.approvals?.length ?? 0);
-    change({ chats: got.chats ?? [], forYou, talks: got.talks ?? 0, trouble: '' });
+    const text = await askText('GET', '/chats'), got = (parsed(text) ?? {}) as { chats?: Chat[]; for_you?: number; approvals?: unknown[]; talks?: number; inbox?: { open: number } }, forYou = got.inbox?.open ?? (got.for_you ?? 0) + (got.approvals?.length ?? 0);
+    change({ chats: got.chats ?? [], forYou, inbox: !!got.inbox, talks: got.talks ?? 0, trouble: '' });
     closed.count(forYou);
     if (partner) closed.hears(text, partner);
     keep();

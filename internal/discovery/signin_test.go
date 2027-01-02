@@ -15,6 +15,7 @@ import (
 // GitLab as its documentation says it: other addresses and scopes than Gitea, and the way back
 // is asked for at a renewal too. The whole way with Gitea is in internal/runtimehttp and cmd.
 func TestSigningInAtAGitLab(t *testing.T) {
+	needs(t, KindGitLab)
 	const back = "https://agents.example.com/api/v1/git-accounts/callback"
 	var challenge string
 	answer := func(w http.ResponseWriter, status int, text string) {

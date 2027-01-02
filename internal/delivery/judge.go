@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
@@ -57,12 +58,13 @@ const (
 // scripts are those that the check may call.
 var scripts = regexp.MustCompile(`\.(sh|bash|zsh|py|[cm]?[jt]s|rb|pl|go)$|(^|/)[^./]+$`)
 
+// pipeline is what runs at the Git server. A new workflow judges nothing that one of these judges already.
+var pipeline = decides{nil, nil, never}
+
 var decide = []decides{
 	// The commands, and what mise reads beside them.
 	{regexp.MustCompile(`^mise\.toml$`), miseParts, always},
 	{regexp.MustCompile(`(^|/)(\.?mise(\.[\w-]+)*\.toml|\.?mise/.+|\.config/mise(\.toml|/.+)|mise-tasks/.+|\.mise-tasks/.+|\.tool-versions)$`), nil, always},
-	// What runs at the Git server. A new workflow judges nothing that one of these judges already.
-	{regexp.MustCompile(`^(\.github|\.gitea|\.forgejo)/workflows/.+\.ya?ml$|^\.gitlab-ci\.yml$|^\.github/actions/.+`), nil, never},
 	// Web: the runners of tests, the lint, the types.
 	{regexp.MustCompile(`(^|/)package\.json$`), packageParts, never},
 	{regexp.MustCompile(`(^|/)((vitest|jest|playwright|cypress|karma|eslint|prettier|\.prettierrc|stylelint)\.config\.\w+|vitest\.workspace\.\w+|\.(eslintrc|prettierrc|mocharc|stylelintrc)(\.\w+)*|\.(eslint|prettier)ignore|biome\.jsonc?|tsconfig[\w.-]*\.json|\.npmrc)$`), nil, inPlace},
@@ -96,6 +98,11 @@ type work struct {
 func ruleOf(name string) *decides {
 	if strange.MatchString(name) {
 		return nil
+	}
+	for _, its := range forge.All() {
+		if its.Workflow != nil && its.Workflow.Reads != nil && its.Workflow.Reads.MatchString(name) {
+			return &pipeline
+		}
 	}
 	for i := range decide {
 		if decide[i].files.MatchString(name) {

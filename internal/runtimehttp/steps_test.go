@@ -15,6 +15,7 @@ import (
 	"github.com/agenity-org/agenity/internal/buildings"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -52,7 +53,9 @@ func (w aStepWorld) Waits(q string) bool {
 	is, there := w.h.rt.ForYou().One(q)
 	return there && is.Open()
 }
-func (aStepWorld) Hears(steps.Run) {}
+func (aStepWorld) Hears(steps.Run)             {}
+func (w aStepWorld) Offers(step steps.Step)    { w.asks.Offers(step) }
+func (w aStepWorld) Settled(repo, name string) { w.asks.Settled(repo, name) }
 
 type stepTwo struct {
 	*twoPeople
@@ -99,7 +102,7 @@ func (h *stepTwo) opens(dir string, known *people.People, v *vault.Vault) *steps
 		whose.Rt = h.rt
 	}
 	var all *steps.Steps
-	all, err := steps.Open(steps.Options{Dir: dir, Boxes: aStepBox{h.ran}, World: aStepWorld{h, asks, &all}, People: whose, Off: func() string { return "" },
+	all, err := steps.Open(steps.Options{MayAsk: func(string, limits.ID) bool { return true }, Dir: dir, Boxes: aStepBox{h.ran}, World: aStepWorld{h, asks, &all}, People: whose, Off: func() string { return "" },
 		Key: func(_ context.Context, _ string, from steps.Source) ([]byte, error) {
 			is, err := v.GetValue(from.ID, connectors.InHand())
 			return []byte(is), err

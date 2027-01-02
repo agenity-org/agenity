@@ -148,7 +148,7 @@ func (r *Runtime) marks(msg *a2a.Message) error {
 		return nil
 	}
 	if msg.ContextID == Itself {
-		return fmt.Errorf("you have read documents that only %s may open, so nothing that you write goes to another project, also not through Agenity. Tell them with agenity.alert_human, and they decide what goes there", r.namesOf(persons))
+		return fmt.Errorf("you have read documents that only %s may open, so nothing that you write goes to another project, also not through Agenity. Tell them with agenity.send_to_session to operator, and they decide what goes there", r.namesOf(persons))
 	}
 	msg.Private = a2a.OnlyFor(persons)
 	r.mu.Lock()

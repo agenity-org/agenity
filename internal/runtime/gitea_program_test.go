@@ -331,7 +331,7 @@ func TestTheAccountForNewProjects(t *testing.T) {
 		}
 	}
 	is("embedded")
-	old := &GitProvider{ID: "old", Kind: GitProviderGitHub, RepoURL: "https://github.com", Token: "made-up", Login: "ada", RegisteredAt: time.Unix(1, 0)}
+	old := &GitProvider{ID: "old", Kind: GitProviderGitea, RepoURL: "https://git.example.org", Token: "made-up", Login: "ada", RegisteredAt: time.Unix(1, 0)}
 	if err := UpsertGitProvider(r.stateDir, old); err != nil {
 		t.Fatal(err)
 	}

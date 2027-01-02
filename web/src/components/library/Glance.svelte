@@ -8,12 +8,10 @@
 <script>
   import Icon from '../Icon.svelte';
   import WsPreview from '../ws/WsPreview.svelte';
-  import { fetched, fileAt, near, pictureAt } from '../../lib/artifacts.svelte.js';
+  import { fetched, fileAt, near, pictureAt, signOf, unmarked } from '../../lib/artifacts.svelte.js';
   let { a } = $props();
-  const SIGN = { page: 'view', picture: 'look', document: 'text', table: 'costs', drawing: 'look' };
   const look = $derived(a.look || {}), is = $derived(look.is || '');
-  /** How a text begins, without the signs of Markdown. */
-  const words = $derived((look.words || '').replace(/^#{1,6} +/gm, '').replace(/^(\s*)[-*+] +/gm, '$1• ').replace(/\*\*|__|`/g, ''));
+  const words = $derived(unmarked(look.words || ''));
   let comes = $state(false), picture = $state('');
   // Read once: the list is asked again whenever something is new, and the page would be loaded again.
   const file = $derived({ id: '0', path: is === 'page' ? 'index.html' : 'index.svg' }), n = $derived(a.version), id = $derived(a.id), has = $derived(!!look.picture);
@@ -31,7 +29,7 @@
   {:else if look.rows?.length}
     <span class="table" style:--cells={Math.max(...look.rows.map((r) => r.length))}>{#each look.rows as row, i}{#each row as cell}<span class:first={!i}>{cell}</span>{/each}{#each { length: Math.max(0, Math.max(...look.rows.map((r) => r.length)) - row.length) }}<span></span>{/each}{/each}</span>
   {:else if words}<span class="text">{words}</span>
-  {:else}<span class="sign"><Icon name={SIGN[a.kind] || 'text'} size={34} /></span>{/if}
+  {:else}<span class="sign"><Icon name={signOf(a.kind)} size={34} /></span>{/if}
 </span>
 
 <style>

@@ -4,7 +4,15 @@ import type { Call, Says } from './call';
 
 type Limit = { id: string; area: string; name: string; unit: string; shipped: number; least: number; most: number; looser: 'up' | 'down' | ''; means: string; all?: boolean; choices?: { value: number; name: string }[] };
 const limit = (area: string, id: string, name: string, shipped: number, unit: string, most: number, looser: Limit['looser'], means: string, more: Partial<Limit> = {}): Limit => ({ id, area, name, unit, shipped, least: 1, most, looser, means, ...more });
+const noOrYes = { least: 0, choices: [{ value: 0, name: 'no' }, { value: 1, name: 'yes' }] };
 const LIMITS = [
+  limit('You are asked', 'ask-first', 'You are asked before bigger work begins', 0, '', 1, 'down', 'Bigger work begins, and you read the plan meanwhile.', noOrYes),
+  limit('You are asked', 'agents-ask', 'You are asked when an agent wants a yes or has a question', 0, '', 1, 'down', 'Agents reach people outside, spend money and delete on their own best answer, and you read it as a decision.', noOrYes),
+  limit('You are asked', 'tools-ask', 'You are asked before a connected tool changes something', 0, '', 1, 'down', 'Agents use every connected tool on their own, also one that changes or deletes something.', noOrYes),
+  limit('You are asked', 'steps-ask', 'You are asked before each run of a step with a key', 0, '', 1, 'down', 'A step that you have accepted runs without you, within its limits.', noOrYes),
+  limit('You are asked', 'circles-ask', 'You are asked when the checks of a ticket fail again and again', 0, '', 1, 'down', 'The lead cuts such a ticket smaller, gives it to another agent or puts it aside, and you read that.', noOrYes),
+  limit('You are asked', 'readers-ask', 'You are asked when nobody else can read or judge a change', 0, '', 1, 'down', 'Agenity starts a helper that reads, and without one the ticket waits.', noOrYes),
+  limit('You are asked', 'proof-ask', 'You are asked when nobody else can look whether a ticket works', 0, '', 1, 'down', 'A helper looks, and work goes on upon a ticket at which nobody has looked.', noOrYes),
   limit('Quality', 'red-checks', 'Red checks in a row, then a ticket stands still', 3, 'times', 10, 'up', 'An agent tries longer before somebody looks at it, and that uses more tokens.'),
   limit('Quality', 'test-first', 'A builder waits for the test at most', 20, 'minutes', 240, '', ''),
   limit('Quality', 'test-changes', 'Who may allow that a test is changed', 0, '', 1, 'down', 'An agent can then allow it, and you do not see it before.', { least: 0, choices: [{ value: 0, name: 'Somebody who did not write it' }, { value: 1, name: 'Only you' }] }),
@@ -33,7 +41,7 @@ export function limitsSays(s: any, { method, path, query, body }: Call): Says {
   const mine = (is.set[project] ??= {}), says = (l: Limit, n: number) => l.choices?.find((c) => c.value === n)?.name ?? `${n} ${l.unit}`;
   const loosens = (l: Limit, to: number) => (l.looser === 'up' && to > holds(l)) || (l.looser === 'down' && to < holds(l));
   const answer = (): Says => [{
-    project, areas: ['Quality', 'Tokens', 'Work', 'Time'], technical: TECHNICAL.length, changed: Object.keys(mine).length, may: is.may,
+    project, areas: ['You are asked', 'Quality', 'Tokens', 'Work', 'Time'], technical: TECHNICAL.length, changed: Object.keys(mine).length, may: is.may,
     ...(project && { file: { path: '.agenity/rules/limits.md', waits: !!Object.keys(mine).length } }),
     limits: LIMITS.map((l) => {
       const set = mine[l.id], above = project && is.set['']?.[l.id];

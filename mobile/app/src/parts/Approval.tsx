@@ -14,7 +14,7 @@ import parts from '../../../../web/src/words/parts.js';
 import steps from '../../../../web/src/words/steps.js';
 import { loadHome } from '../home';
 import { ask, loadChats } from '../store';
-import { MONO, On, SPACE, styles } from '../theme';
+import { MONO, SPACE, styles } from '../theme';
 import { Button } from './Button';
 import { Card } from './Card';
 import { SayBox } from './SayBox';
@@ -31,7 +31,7 @@ const useStyles = styles((c) => ({
 }));
 
 export function Approval({ id, who, when, onsaid }: { id: string; who: string; when: string; onsaid(): void }) {
-  const s = useStyles('ink'), at = `/inbox/${encodeURIComponent(id)}`;
+  const s = useStyles(), at = `/inbox/${encodeURIComponent(id)}`;
   const [is, setIs] = useState<Is | null>(null), [runs, setRuns] = useState<Step | null>(null), [wrong, setWrong] = useState(''), [busy, setBusy] = useState(''), [opens, setOpens] = useState(''), [why, setWhy] = useState(''), [said, setSaid] = useState('');
   const read = useCallback(async () => {
     try {
@@ -66,11 +66,11 @@ export function Approval({ id, who, when, onsaid }: { id: string; who: string; w
         {said ? <Text of="strong" role="status">{t.youSaid(said)}</Text> : !is.acts ? <Text of="strong" role="status">{t.over['']}</Text> : stale ? <Text of="strong" role="status" style={s.red}>{steps.changed}</Text> : (
           <>
             <View style={s.answers}>
-              {yes ? <Button full sun busy={busy === yes} onPress={() => says(yes)}>{yes}</Button> : null}
+              {yes ? <Button full busy={busy === yes} onPress={() => says(yes)}>{yes}</Button> : null}
               {[no, ...more].filter(Boolean).map((c) => <Button key={c} busy={busy === c} onPress={() => says(c)}>{c}</Button>)}
               {no ? <Button aria-expanded={opens === 'no'} onPress={() => setOpens(opens === 'no' ? '' : 'no')}>{steps.no}</Button> : null}
             </View>
-            {opens === 'no' ? <On surface="ground"><SayBox value={why} onwrite={setWhy} label={steps.whyNot} placeholder={steps.whyNot} onsend={(text) => says(no, text.trim())} /></On> : null}
+            {opens === 'no' ? <SayBox value={why} onwrite={setWhy} label={steps.whyNot} placeholder={steps.whyNot} onsend={(text) => says(no, text.trim())} /> : null}
             <Text of="small" soft>{t.counts}</Text>
           </>
         )}

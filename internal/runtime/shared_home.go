@@ -395,6 +395,6 @@ func forLog(argv []string) []string {
 	return out
 }
 
-// AgentsBeside says whether the agents run beside the daemon as its own user, so that they can read its files. It takes no lock: the book of
-// rights asks it.
-func (r *Runtime) AgentsBeside() bool { return r.sharedHome() }
+// AgentsBeside says whether agents run beside the daemon as its own user, so that they can read its files: only where the installation allows
+// that (apart.Only). It takes no lock: the book of rights asks it.
+func (r *Runtime) AgentsBeside() bool { return r.sharedHome() && !r.apart() }

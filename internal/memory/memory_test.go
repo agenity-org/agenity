@@ -17,6 +17,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/agenity-org/agenity/internal/credential"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/postgres"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
@@ -173,6 +174,7 @@ var decided = map[string]string{
 }
 
 func TestReadsARepositoryAndAnswers(t *testing.T) {
+	forgetest.Needs(t, "github") // the links are its
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
 		r.commit("feat: begin\n\nCo-Authored-By: Somebody <somebody@example.org>", decided)

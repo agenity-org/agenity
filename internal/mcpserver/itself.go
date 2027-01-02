@@ -69,7 +69,7 @@ func itsTools() []map[string]any {
 			"goal":       "what the person wants, as they said it",
 			"quote":      itsQuote,
 			"repository": "only when the person named one that exists: owner/name",
-			"git":        "only when the person named the Git server on which the code has to lie, such as github.com. For Agenity's own one: agenity",
+			"git":        "only when the person named the Git server on which the code has to lie, by its host, such as git.example.com. For Agenity's own one: agenity",
 		}, "name", "goal", "quote"))},
 		{"name": "agenity.connect", "description": "Open the person's own chat with an agent on their page. Only when they want to speak with it themselves.", "inputSchema": words(map[string]string{"agent": "the name of the agent"}, "agent")},
 	}

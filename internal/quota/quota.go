@@ -82,13 +82,11 @@ func OfCodex(answer []byte) ([]Limit, error) {
 // ErrRefused says that the maker does not accept the key.
 var ErrRefused = errors.New("the maker of the plan does not accept its key")
 
-var client = &http.Client{
-	Timeout:       15 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+// patience is for the whole question.
+const patience = 15 * time.Second
 
-// Ask reads the limits of the plan that key belongs to.
-func Ask(ctx context.Context, form, address, key string) ([]Limit, error) {
+// Ask reads the limits of the plan that key belongs to. way leads to its maker, nil for the usual one.
+func Ask(ctx context.Context, way http.RoundTripper, form, address, key string) ([]Limit, error) {
 	named := form
 	if form = FormOf(named); form == "" {
 		return nil, fmt.Errorf("nobody knows the form %q of an answer about limits", named)
@@ -100,6 +98,11 @@ func Ask(ctx context.Context, form, address, key string) ([]Limit, error) {
 	q.Header.Set("Accept", "application/json")
 	if q.Header.Set("Authorization", "Bearer "+key); form == Percents {
 		q.Header.Set("Authorization", key)
+	}
+	client := &http.Client{
+		Transport:     way,
+		Timeout:       patience,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	res, err := client.Do(q)
 	if err != nil {

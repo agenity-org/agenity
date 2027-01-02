@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/a2a"
@@ -68,6 +69,22 @@ func (a StepAsks) key(person, id string) string {
 	}
 	return ""
 }
+
+// Offers tells whoever can give the project a key that an agent has written a step for it. That takes their hands, and no work waits for it.
+func (a StepAsks) Offers(step steps.Step) {
+	by := step.Proposed.Agent
+	at, _ := a.Rt.Standing(by)
+	a.Rt.Puts(foryou.Item{Kind: foryou.Task, Team: at.Team, From: by, Repo: step.Repo, Key: offered(step.Repo, step.Name),
+		Title: "Read the step " + step.Name + " and give it its key",
+		Text:  by + " has written a step that needs a key: " + strings.TrimSuffix(step.Does, ".") + ". Read its program under Rules, Keys, say where the key comes from, and accept it. Until then it does not run."})
+}
+
+// Settled is for when they have accepted it, or do not want it.
+func (a StepAsks) Settled(repo, name string) {
+	a.Rt.TakesBack(offered(repo, name), "You have looked at it.")
+}
+
+func offered(repo, name string) string { return "step-offered/" + repo + "/" + name }
 
 // ClusterCalled is what a person calls the cluster in which a step runs, "" for the place that is Agenity's own.
 func ClusterCalled(all *buildings.Buildings, id string) string {

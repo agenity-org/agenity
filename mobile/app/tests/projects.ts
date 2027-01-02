@@ -142,6 +142,15 @@ export async function toState(page: Page, name = 'bookshop') {
   await page.getByRole('button', { name: 'How far it is' }).click();
   await expect(page.getByRole('heading', { name: 'State', exact: true })).toBeVisible();
 }
+/** What stands in the place in front: the places behind it are still in the page. */
+export const front = (page: Page, id: string) => page.locator(`[data-testid="${id}"]:not([inert] *)`).filter({ visible: true });
+/** Takes one thing of one kind in the filter, which stands on top of each place. */
+export async function choose(page: Page, kind: string, is: string) {
+  // A place that is being left is in front for a moment longer, so each try looks for the filter again.
+  await expect(() => front(page, 'filter').click({ timeout: 1000 })).toPass();
+  await page.getByTestId('filter-list').getByRole('button', { name: new RegExp(`^${kind}`) }).click();
+  await page.getByTestId('filter-row').filter({ hasText: is }).click();
+}
 export const toBar = async (page: Page) => { await page.getByRole('button', { name: 'Back', exact: true }).click(); await expect(page.getByRole('heading', { name: 'State', exact: true })).toHaveCount(0); };
 /** What a person has said and kept (docs/adr/0042), and the chat with the messages in which they said it. */
 export function ownOf() {

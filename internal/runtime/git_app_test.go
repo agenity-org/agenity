@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/githubapp"
-	"github.com/agenity-org/agenity/internal/githubapp/githubapptest"
+	"github.com/agenity-org/agenity/internal/forge/gitapp"
+	"github.com/agenity-org/agenity/internal/forge/gitapp/gitapptest"
 )
 
 // aGitHub has these repositories with one commit each, and git over http.
-func aGitHub(t *testing.T, paths ...string) *githubapptest.Host {
+func aGitHub(t *testing.T, paths ...string) *gitapptest.Host {
 	t.Helper()
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Git = t.TempDir()
 	first := t.TempDir()
 	put(t, filepath.Join(first, "README.md"), "demo\n")
@@ -38,14 +38,14 @@ func aGitHub(t *testing.T, paths ...string) *githubapptest.Host {
 }
 
 // connects makes an App as a person does, for the organization, "" for ada herself.
-func connects(t *testing.T, state string, h *githubapptest.Host, organization string) (id, slug string) {
+func connects(t *testing.T, state string, h *gitapptest.Host, organization string) (id, slug string) {
 	t.Helper()
 	return connectsFor(t, state, h, "", organization)
 }
 
-func connectsFor(t *testing.T, state string, h *githubapptest.Host, person, organization string) (id, slug string) {
+func connectsFor(t *testing.T, state string, h *gitapptest.Host, person, organization string) (id, slug string) {
 	t.Helper()
-	action, manifest, err := githubapp.Form(h.URL, organization, "http://localhost/back", "http://localhost/seen")
+	action, manifest, err := gitapp.Of("github").Form(h.URL, organization, "http://localhost/back", "http://localhost/seen")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func connectsFor(t *testing.T, state string, h *githubapptest.Host, person, orga
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err = ConnectGitApp(t.Context(), state, person, h.URL, u.Query().Get("code"), nil); err != nil {
+	if id, err = ConnectGitApp(t.Context(), state, person, "github", h.URL, u.Query().Get("code"), nil); err != nil {
 		t.Fatal(err)
 	}
 	_, slug, _ = strings.Cut(id, "#")
@@ -84,7 +84,7 @@ func theApp(t *testing.T, state, id string) *GitProvider {
 }
 
 // opens is a person who opens a repository with an account, and an agent there.
-func opens(t *testing.T, r *Runtime, h *githubapptest.Host, name, path string, account *GitProvider) (Caller, string) {
+func opens(t *testing.T, r *Runtime, h *gitapptest.Host, name, path string, account *GitProvider) (Caller, string) {
 	t.Helper()
 	address := h.Address(path)
 	dir := r.ProjectDir(must1(r.RepositoryDir(WorkspaceDir(r.stateDir, address), address))(t), account)
@@ -599,7 +599,7 @@ func TestOneLoginForAllWhoAskTogether(t *testing.T) {
 func TestQuestionsWithTwentyProjects(t *testing.T) {
 	noPerson(t)
 	_, state := bareRuntime(t)
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	for i := range 20 {
 		h.Make(fmt.Sprintf("acme/p%d", i))
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // asksOfAll lets an agent ask the person one thing of each kind, and the person ask the agent something, which it reads. It returns
@@ -109,6 +110,7 @@ func TestWhatWasAskedGoesOnInTheNextPlace(t *testing.T) {
 // The same when others on the next subscription go on, for a helper and for the one who leads. That one has its name to the end.
 func TestWhatWasAskedGoesOnWithTheNextOne(t *testing.T) {
 	h := newShiftHouse(t)
+	limitIs(t, h.r, "", limits.AgentsAsk, 1)
 	before := map[string]string{"helper": h.one("helper").id, "lead": h.one("lead").id}
 	helper := asksOfAll(t, h.r, "helper")
 	lead, _ := h.r.AsksPerson("lead", foryou.Item{Kind: foryou.Question, Text: "Shall the old addresses stay?"})

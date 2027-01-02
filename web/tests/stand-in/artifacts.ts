@@ -53,7 +53,7 @@ export const artifacts = () => ({
   streams: [] as Call['res'][],
 });
 
-const said = (a: Made) => {
+const said = (a: Made): Record<string, any> => {
   const v = a.versions.find((x) => x.n === a.current) ?? a.versions.at(-1), { versions, used, may, current, ...rest } = a;
   return { ...rest, by: v.by, from: v.from, program: v.program, program_name: PROGRAMS[v.program] ?? v.program, how: v.how, version: v.n, versions: versions.length, last: versions.at(-1).n, made: versions[0].at, changed: versions.at(-1).at, look: v.look };
 };

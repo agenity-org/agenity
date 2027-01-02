@@ -15,6 +15,8 @@ import (
 
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/forge/gitapp"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -68,7 +70,38 @@ type setupGit struct {
 	SignIn  bool   `json:"sign_in,omitempty"` // a person can sign in at this server, or did
 	Ended   bool   `json:"ended,omitempty"`   // the account needs a new sign-in
 	Trouble string `json:"trouble,omitempty"` // why the server does not run, which only the built-in one says
-	App     bool   `json:"app,omitempty"`     // it is a GitHub App: GET /api/v1/git-apps says more
+	App     bool   `json:"app,omitempty"`     // it is an App: GET /api/v1/git-apps says more
+	New     string `json:"new,omitempty"`     // the page on which the person makes a repository, where Agenity makes none
+	Rests   string `json:"rests,omitempty"`   // why nobody gets it now, see runtime.GitProvider.Rests
+}
+
+// setupService is a Git service at which a person can have an account, with what its form on the page needs to know.
+type setupService struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Address string `json:"address,omitempty"` // of the server that it is when a person types none
+	Others  bool   `json:"others,omitempty"`  // they can type another one
+	Page    string `json:"page,omitempty"`    // behind the address: where they make a token
+	Help    string `json:"help,omitempty"`    // what they choose there
+	App     bool   `json:"app,omitempty"`     // it is connected with a few clicks and without a token, see internal/forge/gitapp
+	// Where a token goes, for a service for which the program of a connector speaks: what a person reads of that program, and
+	// the hosts. Stands comes back with the token, so that their yes is for this and for nothing that came later.
+	Program string   `json:"program,omitempty"`
+	Goes    []string `json:"goes,omitempty"`
+	Stands  string   `json:"stands,omitempty"`
+}
+
+func setupServices() []setupService {
+	all := []setupService{}
+	for _, its := range forge.All() {
+		one := setupService{Kind: string(its.Kind), Name: its.Name, Address: its.Address, Others: its.Others(), Page: its.NewToken.Page, Help: its.NewToken.Help, Goes: its.Goes, Stands: its.Mark}
+		if its.Mark != "" {
+			one.Program = connectors.SpeaksForIt
+		}
+		_, one.App = gitapp.At(its.Kind)
+		all = append(all, one)
+	}
+	return all
 }
 
 type setupPlace struct {
@@ -94,10 +127,11 @@ type setupView struct {
 		Accounts []setupModels `json:"accounts"`
 	} `json:"subscriptions"`
 	Git struct {
-		Done     bool       `json:"done"`
-		Accounts []setupGit `json:"accounts"`
-		Servers  []setupGit `json:"servers"` // of the installation, without an account yet
-		Default  string     `json:"default"`
+		Done     bool           `json:"done"`
+		Accounts []setupGit     `json:"accounts"`
+		Servers  []setupGit     `json:"servers"` // of the installation, without an account yet
+		Services []setupService `json:"services"`
+		Default  string         `json:"default"`
 		// Beside: agents have no container of their own, so they can read the files of Agenity, the keys too.
 		Beside bool `json:"beside,omitempty"`
 	} `json:"git"`
@@ -148,7 +182,11 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 	if err != nil {
 		return v, err
 	}
-	v.Git.Accounts, v.Git.Servers = []setupGit{}, []setupGit{}
+	apps, err := runtime.GitApps(s.rt.StateDir(), who)
+	if err != nil {
+		return v, err
+	}
+	v.Git.Accounts, v.Git.Servers, v.Git.Services = []setupGit{}, []setupGit{}, setupServices()
 	builtin := reachesEmbeddedGiteaFn(s.rt)
 	if builtin {
 		v.Git.Accounts = append(v.Git.Accounts, setupGit{brought: brought{true}, ID: string(runtime.GitProviderEmbedded), Kind: string(runtime.GitProviderEmbedded),
@@ -156,12 +194,16 @@ func (s *Server) setupNow(who string) (v setupView, err error) {
 	}
 	for _, p := range accounts {
 		if p.Connected() && p.Kind != runtime.GitProviderEmbedded {
-			v.Git.Accounts = append(v.Git.Accounts, setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended, "", p.Short != nil})
+			one := setupGit{brought{p.OfInstallation()}, p.ID, string(p.Kind), p.Name(), p.Login, p.RepoURL, p.SignedIn(), p.SignIn.Ended, "", p.Short != nil, "", p.WhyRests()}
+			if i := slices.IndexFunc(apps, func(a runtime.AppSeen) bool { return a.ID == p.ID }); i >= 0 {
+				one.New = apps[i].Create
+			}
+			v.Git.Accounts = append(v.Git.Accounts, one)
 		}
 	}
 	for _, g := range register.Current().Git {
 		if g.KeyFile == "" {
-			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false, "", false})
+			v.Git.Servers = append(v.Git.Servers, setupGit{brought{true}, g.ID, g.Server, cmp.Or(g.Name, g.Address), "", g.Address, s.canSignIn(g), false, "", false, "", ""})
 		}
 	}
 	v.Git.Done, v.Git.Default = len(v.Git.Accounts) > 0, s.rt.DefaultGitAccount(builtin, who)
@@ -279,13 +321,13 @@ func (s *Server) makeRepository(ctx context.Context, account, name string, priva
 	}
 	p := accounts[i]
 	if p.Short != nil { // it may make none: see docs/adr/0053
-		return nil, http.StatusUnprocessableEntity, errors.New("A new project at " + p.Name() + " is made there: " + discovery.Home(discovery.KindGitHub, p.RepoURL) + "/new?name=" + url.QueryEscape(name) +
+		return nil, http.StatusUnprocessableEntity, errors.New("A new project at " + p.Name() + " is made there: " + discovery.Home(p.Kind, p.RepoURL) + "/new?name=" + url.QueryEscape(name) +
 			". Then Agenity is let in there, under Connectors, and the project is chosen in the list.")
 	}
 	if err := p.Fresh(s.rt.StateDir()); err != nil {
 		return nil, http.StatusUnprocessableEntity, err
 	}
-	repo, err := discovery.Create(ctx, discovery.Kind(p.Kind), p.RepoURL, p.APIToken(), name, private)
+	repo, err := discovery.Create(ctx, p.Kind, p.RepoURL, p.APIToken(), name, private)
 	var refused *discovery.HTTPError
 	switch {
 	case err == nil:

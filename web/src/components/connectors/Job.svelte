@@ -21,7 +21,7 @@
   import { accountsFor, isConnected, isOff, needsNone, oneAt } from '../../lib/connectors.js';
   import { EMBEDDED } from '../../lib/git.js';
   import { to } from '../../lib/here.svelte.js';
-  import { usedIn } from '../../lib/jobs.svelte.js';
+  import { NOBODY, usedIn } from '../../lib/jobs.svelte.js';
   import { projectName } from '../../lib/project.svelte.js';
   import { ask, setupChanged } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
@@ -64,6 +64,10 @@
     picked = '';
   }
   const inProject = (box, c) => does(c.id, async () => { const on = box.checked; try { await ask(oneAt(c.id), 'PUT', { project: jobs.project, on }); } catch (e) { box.checked = !on; throw e; } await onread(); });
+  // A job that one tool at a time does: who does it in the project of the filter, '' for the one of all projects; or who does it in all of them.
+  const doer = $derived(job.does?.[jobs.project] ?? ''), apart = $derived(jobs.project ? [] : Object.keys(job.does ?? {}).filter(Boolean)), called = (by) => all.connectors.find((c) => c.id === by)?.name ?? t.nobody;
+  let given = $state(null);
+  async function gives(by) { given = by; await does('does', async () => { await ask(`/connectors/jobs/${id}`, 'PUT', { by, project: jobs.project }); await onread(); }); given = null; }
   const goes = (node) => { node?.scrollIntoView({ block: 'start' }); node?.focus({ preventScroll: true }); };
 </script>
 
@@ -94,6 +98,14 @@
     <fieldset><legend>{j.inProject(projectName(jobs.project))}</legend>
       {#each its as c (c.id)}<label class="tick"><input type="checkbox" checked={usedIn(c, jobs.project)} disabled={!change || c.used?.every} onchange={(e) => inProject(e.currentTarget, c)} /> <span>{c.name}{#if c.used?.every}<small>{j.everywhere}</small>{/if}</span></label>{/each}
     </fieldset>
+  {:else if job.does && its.length}
+    {#snippet can(by, name, more = '', off = false)}<label class="tick"><input type="radio" name="job-does" checked={(given ?? doer) === by} disabled={!change || off} onchange={() => gives(by)} /> <span>{name}{#if more}<small>{more}</small>{/if}</span></label>{/snippet}
+    <fieldset><legend>{jobs.project ? j.doesIn(projectName(jobs.project)) : j.does}</legend>
+      {#if jobs.project}{@render can('', j.likeAll, called(job.does['']))}{/if}
+      {#each its as c (c.id)}{@render can(c.id, c.name, isOff(c, id) ? t.off : '', isOff(c, id))}{/each}
+      {@render can(NOBODY, t.nobody)}
+    </fieldset>
+    {#if apart.length}<p class="soft">{j.apart(apart.map(projectName).join(', '))}</p>{/if}
   {/if}
 </Set>
 

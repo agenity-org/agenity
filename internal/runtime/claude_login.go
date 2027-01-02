@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -189,19 +191,33 @@ func (r *Runtime) ClaudeLogin(id string) *ClaudeLogin {
 
 // endLoginsOf ends the open windows of an account, all of them for "".
 func (r *Runtime) endLoginsOf(account string) {
-	r.claude.mu.Lock()
-	var open []*ClaudeLogin
-	for _, l := range r.claude.logins {
-		if account == "" || l.Account == account {
-			open = append(open, l)
+	r.endLogins(func(l *ClaudeLogin) bool { return account == "" || l.Account == account })()
+}
+
+// endLoginsBy ends those of a person who is not here any more, and wait is as with endLogins.
+func (r *Runtime) endLoginsBy(person string) (wait func()) {
+	return r.endLogins(func(l *ClaudeLogin) bool {
+		whose := r.ownerOf
+		if l.There {
+			whose = r.WhoseThere
 		}
-	}
+		who, _ := whose(l.Account)
+		return who == person
+	})
+}
+
+// endLogins ends some of the open windows. wait returns when nothing of them is left.
+func (r *Runtime) endLogins(which func(*ClaudeLogin) bool) (wait func()) {
+	r.claude.mu.Lock()
+	open := slices.Collect(maps.Values(r.claude.logins))
 	r.claude.mu.Unlock()
 	var all sync.WaitGroup
 	for _, l := range open {
-		all.Go(l.End)
+		if which(l) {
+			all.Go(l.End)
+		}
 	}
-	all.Wait()
+	return all.Wait
 }
 
 // EndClaudeLogins ends the open windows and returns when they are gone. The daemon calls it

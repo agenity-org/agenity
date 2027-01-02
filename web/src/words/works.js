@@ -192,9 +192,9 @@ export default {
     refused: 'You did not agree there, so nothing is connected.',
     again: 'This sign-in was too old, or it did not begin in this browser. Nothing is connected. Try it once more.',
     failed: 'The sign-in did not work, and nothing is connected. Try it once more. If it stays so, connect with a token.',
-    github: '', // SetupGit says what GitHub has answered
-    other: 'Somebody else is signed in here than the person who began, so nothing is connected. What they made at GitHub is not lost: they sign in here and try again within an hour.',
-    silent: 'GitHub did not answer when you came back. What you made there is not lost: try again within an hour.',
+    app: '', // SetupGit says what the service has answered
+    other: 'Somebody else is signed in here than the person who began, so nothing is connected. What they made there is not lost: they sign in here and try again within an hour.',
+    silent: 'The Git service did not answer when you came back. What you made there is not lost: try again within an hour.',
   },
 
   // This page

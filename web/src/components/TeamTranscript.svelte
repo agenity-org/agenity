@@ -216,7 +216,7 @@
   // #12 is a link where the daemon says in which repository the team works. That address is written into the page as HTML below, so what is
   // no address of the web is none, and #12 stays text.
   function repoForMsg(m) {
-    const url = (m?.team_github_url || '').replace(/\/+$/, '');
+    const url = (m?.team_repo_url || '').replace(/\/+$/, '');
     return /^https?:\/\/[^\s"'<>`\\]+$/.test(url) ? url : '';
   }
 

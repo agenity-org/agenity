@@ -95,6 +95,20 @@ export function fnv1a(str) {
   return h >>> 0;
 }
 
+/**
+ * The colours of projects, each as its place in IDENTITY_PALETTE. It comes from the name, so it is the same everywhere. Two that
+ * would have the same one: the later name in the alphabet takes the next that is free.
+ */
+export function coloursOf(names) {
+  const n = IDENTITY_PALETTE.length, taken = new Map();
+  for (const name of names.filter((p) => p && p !== 'default').sort()) {
+    let i = fnv1a(name) % n;
+    if (taken.size < n) while ([...taken.values()].includes(i)) i = (i + 1) % n;
+    taken.set(name, i);
+  }
+  return taken;
+}
+
 export function agentColor(name) {
   const assigned = rosterColor.get(name);
   if (assigned) return assigned;

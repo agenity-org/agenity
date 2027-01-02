@@ -3,7 +3,7 @@ version: agenity.org/v1
 kind: place
 id: here
 name: This installation
-about: Beside Agenity, or in a container on the same machine.
+about: In containers on the same machine as Agenity.
 trust: own
 ready: true
 ---

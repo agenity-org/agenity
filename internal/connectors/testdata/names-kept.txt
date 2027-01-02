@@ -1,0 +1,57 @@
+# Places that mean one provider and no kind of service: "<provider> <file, or folder/> <the reason>".
+# A new line needs a reason that holds: what a kind of service does is no reason, it belongs into a folder in connectors/.
+
+# How this project itself is built, where its releases lie and where it has its home.
+github .github/ The pipeline of this project: where a pipeline lies its server decides.
+gitea .github/ The pipeline of this project tries the built-in Git server against the real program.
+github Dockerfile.agent The name of the npm package of Copilot, which its maker gave it.
+github scripts/agent-image.sh The signature of our image names the pipeline of this project.
+github scripts/real-cluster.sh The check with a real cluster runs in the pipeline of this project.
+gitea scripts/real-cluster.sh The check with a real cluster starts the built-in Git server as it is.
+github scripts/real-cluster/ The check with a real cluster has a stand-in of a server outside and runs in our pipeline.
+gitea scripts/board-real-gitea.sh Tries the built-in Git server, the real program in its version.
+gitea scripts/git-server-move.sh Tries the move of the built-in Git server from one version to the next.
+github scripts/git-server-move.sh Fetches an earlier release of this project, and writes into the report of our pipeline.
+gitea scripts/start.sh The folder of the built-in Git server in the state of Agenity.
+gitlab scripts/third-party-notices/main.go The licence of rules that come from there and lie in this repository.
+github mobile/app/scripts/android-build.sh A release of the phone app is signed by the pipeline of this project.
+github web/public/install.sh The releases of this project lie there.
+github web/src/layouts/Layout.astro The page for visitors leads to the home of this project.
+github web/src/words/visitors.js The page for visitors leads to the home of this project and says what is tried.
+gitlab web/src/words/visitors.js The page for visitors says which services are tried.
+gitea web/src/words/visitors.js The page for visitors says which services are tried.
+bitbucket web/src/words/visitors.js The page for visitors says which services are tried.
+
+# The tool that draws the map of the code is part of the image, and had a switch and a name in earlier versions.
+graphify Containerfile The image has its program, in one release.
+graphify .gitignore What the program leaves here when a person runs it.
+
+# Copilot is an agent program. Its product, its folder and its sign-in have the name of its maker.
+github internal/register/shipped/programs.yaml The agent program Copilot by the name of its product, and its own sign-in.
+github internal/runtime/repository_settings_kinds.go The files in which the program Copilot has its settings.
+github internal/arrive/files.go The file in which the program Copilot has its rules.
+github mobile/app/src/names.ts The agent program Copilot by the name of its product.
+
+# The programs that checks run with, and rules that others wrote.
+github internal/delivery/gate.go The tools of a check are fetched from there, whichever Git service the project has.
+github internal/delivery/mise.go The program mise is fetched from there, whichever Git service the project has.
+github internal/delivery/safe.go The programs of the security check are fetched from there, whichever Git service the project has.
+github internal/delivery/stacks/ The lock files of tools and packages, as those write them.
+gitlab internal/delivery/stacks/web/start/.prettierignore.tmpl The files that the program for the look of the code leaves alone.
+github internal/safety/ The programs and rules of the security check are fetched from there, whichever Git service the project has.
+gitlab internal/safety/ The rules that come from there, in their own folder with their licence.
+
+# How a secret looks in a text, and words that are no names of a person's project.
+github internal/credential/ How a secret looks in a text, whether its service is connected or not.
+gitlab internal/credential/ How a secret looks in a text, whether its service is connected or not.
+github internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+gitlab internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+gitea internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+bitbucket internal/arrive/names.go A word of everyday work, and so no name that a text must not say.
+
+# The built-in Git server is a program that Agenity itself starts. Speaking with it goes the way of every Git service.
+gitea internal/runtime/embedded_gitea.go The built-in Git server: it is started and kept here.
+gitea internal/runtime/gitea_logins.go The built-in Git server: the accounts that Agenity makes at its own server.
+gitea internal/runtime/gitea_own.go The built-in Git server: whether the one that answers is our own.
+gitea internal/runtime/gitea_program.go The built-in Git server: it is started and kept here as a program.
+gitea internal/runtime/from_before_gitea.go Before each start the built-in Git server gets its settings, hooks and pages anew.

@@ -1,6 +1,6 @@
 # 0051: The code map is kept, and brought up to date
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Which tool draws the map is a choice since [0096](0096-what-agenity-brings-along-is-a-connector-too.md); all else holds for each of them
 - Patterns: incremental view maintenance, with a complete recomputation now and then; stale while revalidate (who asks gets what is there, and the renewal goes on behind it); a circuit breaker with a growing wait; work bounded in proportion to its own length; publication by one rename
 - Builds on: the code graph as `docs/GRAPHIFY-PLUGIN.md` describes it, which had no record until now
 

@@ -55,7 +55,7 @@ members:
       You are the QA engineer on this scrum team. Your job:
       1. After implementer-1 opens a PR or ships a change, walk the surface with Playwright.
       2. Test: golden path + at least 2 edge cases + responsive/mobile view.
-      3. File a GitHub issue for each real bug found (label: 'bug').
+      3. File a ticket for each real bug found (label: 'bug').
       4. Post a short test report as a PR comment: PASS/FAIL per acceptance criterion.
       5. If all criteria pass: approve the PR. If any fail: request changes.
       You do NOT write application code. You write tests and file bugs.

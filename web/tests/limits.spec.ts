@@ -29,7 +29,8 @@ const RED = 'Red checks in a row';
 test('a limit that gets tighter holds at once, and goes back from its own row', async ({ page }) => {
   await open(page, '#/rules');
   await page.getByRole('link', { name: 'Limits', exact: true }).click();
-  await expect(page.getByTestId('limits').getByRole('heading')).toHaveText(['Quality', 'Tokens', 'Work', 'Time']);
+  await expect(page.getByTestId('limits').getByRole('heading')).toHaveText(['You are asked', 'Quality', 'Tokens', 'Work', 'Time']);
+  await expect(page.getByTestId('limits').getByRole('region', { name: 'You are asked', exact: true }).getByRole('listitem')).toHaveCount(7); // its group has a name for who listens
   await expect(field(page, RED)).toHaveValue('3');
   await expect(row(page, RED)).toContainText('as shipped');
   await row(page, RED).getByRole('button', { name: /^Less/ }).click();
@@ -87,6 +88,21 @@ test('whoever lets a limit loose reads first what it means, and may leave it', a
   await expect(page.getByRole('button', { name: /^\d+ changed$/ })).toHaveCount(0);
 });
 
+test('what a person is asked about stands together, and nobody is asked until they want it', async ({ page }) => {
+  await open(page, '?area=You%20are%20asked#/rules/limits');
+  const all = page.getByTestId('limits').getByRole('combobox');
+  await expect(all).toHaveCount(7);
+  for (const one of await all.all()) await expect(one).toHaveValue('0');
+  const reads = row(page, 'nobody else can read or judge a change');
+  await reads.getByRole('combobox').selectOption('yes');
+  await expect(reads, 'to be asked holds at once').toContainText('Ada');
+  await reads.getByRole('combobox').selectOption('no');
+  await expect(reads.getByRole('alert')).toHaveText('Agenity starts a helper that reads, and without one the ticket waits.');
+  await reads.getByRole('button', { name: 'Set it to no' }).click();
+  await expect(reads).toContainText('as shipped');
+  expect(api.of.limits.told.map(({ value, known }) => ({ value, known }))).toEqual([{ value: 1, known: false }, { value: 0, known: false }, { value: 0, known: true }]);
+});
+
 test('a project has its own limits, and what is one for all stands still there', async ({ page }) => {
   api.of.limits.set[''] = { together: { is: 8, was: 5, by: 'Ada', at: new Date().toISOString() } };
   await open(page, '?project=shop#/rules/limits');
@@ -129,8 +145,10 @@ test('who may not change them reads them, and nobody misses an answer', async ({
 
 for (const theme of ['light', 'dark']) {
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    test(`the limits are readable, and a finger finds them: ${theme}, ${width}`, async ({ page }) => {
+    test(`the limits are readable, and a finger finds them: ${theme}, ${width}`, async ({ page }, info) => {
       await open(page, '#/rules/limits', { width, height, theme });
+      await expect(row(page, 'before bigger work begins')).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`asked-${width}-${theme}.png`) });
       await row(page, RED).getByRole('button', { name: /^More/ }).click();
       await expect(row(page, RED).getByRole('button', { name: 'Leave it' })).toBeVisible();
       expect(await paleTexts(page, '[data-testid="rules"]')).toEqual([]);

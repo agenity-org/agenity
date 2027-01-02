@@ -6,7 +6,24 @@ about: Repositories and pull requests. It has no tickets any more, so those stay
 page: https://bitbucket.org
 picture: sign.svg
 gives:
-  - {kind: code, form: bitbucket, address: "https://bitbucket.org"}
+  - kind: code
+    form: bitbucket
+    address: https://bitbucket.org
+    service:
+      tokens: [BITBUCKET_TOKEN]
+      looks: '^(ATBB|ATCTT)'
+      ssh: altssh.bitbucket.org
+      files: [bitbucket-pipelines.yml]
+      links: {change: "/pull-requests/{number}", commit: "/commits/{commit}", file: "/src/{commit}/{path}", lines: "lines-{from}:{to}"}
+      apart: true
+      hosts: [bitbucket.org]
+      whole_host: true
+      pair: true
+      named: true
+      no_tickets: The Board cannot show the issues of Bitbucket.
+      new_token:
+        page: /account/settings/app-passwords/
+        help: 'Tick there: Account read, Workspace read, Repositories read, write and admin, Pull requests read and write. Then paste your user name, a colon and the password here.'
 asks:
   - id: bitbucket-token
     name: A token of Bitbucket

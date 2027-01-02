@@ -73,7 +73,7 @@
           </tr>
         {/each}
         {#each all.steps as one (keyOf(one))}
-          {@const key = keyOf(one)}{@const can = one.may && !past}{@const who = whoStarts(one)}{@const stands = one.standing?.length}
+          {@const key = keyOf(one)}{@const can = one.may && !past}{@const who = whoStarts(one)}{@const stands = one.standing?.length || !one.each}
           <tr class:current={one === open} class:asked={asks?.key === key} data-testid="key">
             <th scope="row"><a href={toStep(one)} aria-current={one === open ? 'true' : undefined}>{one.name}</a>{#if !project}<small>{one.project || one.repo}</small>{/if}</th>
             <td class="key">{#each one.keys ?? [] as name (name)}<span><Icon name="lock" size={16} />{name}</span>{/each}</td>

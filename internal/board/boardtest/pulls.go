@@ -157,7 +157,7 @@ func (h *Host) Drops(branch string) {
 func (h *Host) Stranger(owner, branch string) (number int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.opened(owner, branch, "main", "Something", "", "0123").Number
+	return h.opened(owner, branch, "main", "Something", "", strings.Repeat("0123", 10)).Number
 }
 
 // Pulls are all of them, the oldest first.
@@ -290,7 +290,7 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 				all = append(all, h.repoOf(owner, owner == who))
 			}
 		}
-		a.say(200, page(r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
+		a.say(200, page(a.w, r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
 		return true
 	case (rest == "/forks" && h.Kind != "gitlab" || rest == "/fork" && h.Kind == "gitlab") && post:
 		if h.forks[who] != nil && h.Kind != "github" { // GitHub gives the one that is there
@@ -327,7 +327,7 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 					all = append(all, is)
 				}
 			}
-			a.say(200, page(r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
+			a.say(200, page(a.w, r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
 			return true
 		}
 		if h.Kind == "gitlab" { // one is opened at the fork
@@ -356,7 +356,7 @@ func (h *Host) answerPull(a answer, r *http.Request, who, rest string, writes bo
 		for _, one := range p.Reviews {
 			all = append(all, one.json())
 		}
-		a.say(200, page(r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
+		a.say(200, page(a.w, r, map[string]string{"gitea": "limit"}[h.Kind], h.Largest, all))
 	case m[2] == "/notes" && post:
 		p.Comments = append(p.Comments, text("body"))
 		a.say(201, map[string]any{"id": 1})

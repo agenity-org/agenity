@@ -52,6 +52,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if r.URL.Path == "/keys" && r.Method == http.MethodGet { // they are public
+		keys, err := h.Pods.cluster.Keys(r.Context())
+		if err != nil {
+			h.Pods.Say("The public keys of the cluster cannot be read: %v", err)
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/jwk-set+json")
+		_, _ = w.Write(keys)
+		return
+	}
 	switch ok, err := h.allowed(r); {
 	case err != nil:
 		h.Pods.Say("Nobody can be let in: %v", err)

@@ -16,6 +16,12 @@ type Template struct {
 	Key string `json:"key"`
 }
 
+var offered []func(repository string) []Template
+
+// Offer adds templates that belong to a provider. They lie in its folder in connectors/, and come first. It is called before
+// the program begins. repository is owner/name.
+func Offer(templates func(repository string) []Template) { offered = append(offered, templates) }
+
 // Templates are the first ones, for a project. {NAME} in Does, Place and Hosts is the setting of that name.
 func Templates(repo string) []Template {
 	text := func(name string) Program {
@@ -27,21 +33,16 @@ func Templates(repo string) []Template {
 	image := strings.ToLower(path)
 	version := Value{Name: "APP_VERSION", About: "The version", Kind: Version}
 	commit := Value{Name: "APP_COMMIT", About: "The newest commit of the main branch whose checks are green", Kind: Commit}
-	github := []Key{{Name: "GITHUB_TOKEN", About: "Writes releases of this repository", From: Source{Kind: FromGit}}}
 	registry := []Setting{{Name: "REGISTRY", About: "The registry", Text: "ghcr.io"}, {Name: "IMAGE", About: "The name of the image there", Text: image},
 		{Name: "REGISTRY_USER", About: "The account of the password"}, {Name: "IMAGE_FILE", About: "The file with the image that the command makes", Text: "dist/image.tar"}}
 	cluster := []Setting{{Name: "CLUSTER", About: "Its address, with the port, as it stands in the kubeconfig without https://"}, {Name: "NAMESPACE", About: "The namespace"}, {Name: "RELEASE", About: "The name of the release in Helm"}}
 	kubeconfig := []Key{{Name: "KUBECONFIG", About: "The kubeconfig of an account for this namespace alone", File: true}}
-	return []Template{
-		{Title: "Publish a release at GitHub", Key: "The sign-in that Agenity has at GitHub is enough. A key of its own can do less: at GitHub under Settings, Developer settings, Fine-grained tokens, for this repository alone, with the permission “Contents: Read and write” and an end in 30 days.",
-			Step: Step{Name: "publish-release", Does: "Publishes the newest commit of the main branch as a release of {REPOSITORY} at GitHub.", Program: text("publish-release"),
-				Values: []Value{version, commit}, Settings: []Setting{{Name: "REPOSITORY", About: "Its name at GitHub", Text: path}}, Keys: github, Hosts: []string{"api.github.com"},
-				Place: "the releases of {REPOSITORY}", Minutes: 5}},
-		{Title: "Take a release at GitHub back", Key: "The same as for publishing it.",
-			Step: Step{Name: "take-back-release", Does: "Makes a release of {REPOSITORY} at GitHub a draft again, so nobody outside sees it.", Program: text("take-back-release"),
-				Values: []Value{version}, Settings: []Setting{{Name: "REPOSITORY", About: "Its name at GitHub", Text: path}}, Keys: github, Hosts: []string{"api.github.com"},
-				Place: "the releases of {REPOSITORY}", Minutes: 5, Undoes: "publish-release", Back: "Publish the draft at GitHub."}},
-		{Title: "Push an image into a registry", Key: "At GitHub a token (classic) with nothing but “write:packages”: ghcr.io takes no other kind. At another registry an account that can only push this image.",
+	first := []Template{}
+	for _, offers := range offered {
+		first = append(first, offers(path)...)
+	}
+	return append(first, []Template{
+		{Title: "Push an image into a registry", Key: "An account that can only push this image. ghcr.io takes a token (classic) with nothing but “write:packages”, and no other kind.",
 			Step: Step{Name: "push-image", Does: "Pushes the image of the project as {REGISTRY}/{IMAGE}.", Program: text("push-image"),
 				Values: []Value{version, commit}, Settings: registry, Keys: []Key{{Name: "REGISTRY_PASSWORD", About: "Pushes this image"}}, Tools: []string{"crane"}, Hosts: []string{"{REGISTRY}"},
 				Work: &Work{Make: "image", Files: []string{"dist/image.tar"}}, Place: "{REGISTRY}/{IMAGE}", Minutes: 15, Back: "Nothing runs it yet. Whoever has pulled it keeps it, so push the next version."}},
@@ -59,7 +60,7 @@ func Templates(repo string) []Template {
 				Settings: []Setting{{Name: "SERVER", About: "The name of the server"}, {Name: "SERVER_PORT", About: "Its port for ssh", Text: "22"}, {Name: "SERVER_USER", About: "The account there"},
 					{Name: "SERVER_KEY", About: "The key by which the server is known: a line of `ssh-keyscan <server>` without the name in front, compared with what stands on the server itself"}},
 				Keys: []Key{{Name: "SSH_KEY", About: "The private key of that account", File: true}}, Hosts: []string{"{SERVER}:{SERVER_PORT}"}, Place: "{SERVER}", Minutes: 5}},
-	}
+	}...)
 }
 
 // filled puts the settings where {NAME} stands for one.

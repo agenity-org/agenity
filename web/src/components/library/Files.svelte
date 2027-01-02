@@ -15,12 +15,12 @@
   import Waiting from '../../parts/Waiting.svelte';
   import { offers } from '../../lib/filter.svelte.js';
   import { here, sift } from '../../lib/here.svelte.js';
-  import { about, called, when } from '../../lib/library.js';
+  import { about, called, pathOf, signOf, when } from '../../lib/library.js';
   import { known } from '../../lib/kept.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { lang, w } from '../../words/index.js';
   let { team, stands = '', onopen = () => {} } = $props();
-  const t = w.artifacts, ONE = 30, SIGN = { decision: 'approve', lesson: 'info', rule: 'role', text: 'text' };
+  const t = w.artifacts, ONE = 30;
 
   const q = $derived(here.asks.q), kind = $derived(here.asks.kind);
   let most = $state(ONE);
@@ -39,7 +39,6 @@
     ...(has && (has.kinds.length > 1 || kind) ? [{ id: 'kind', label: t.kindLabel, every: t.everyKind, options: has.kinds.map((k) => ({ id: k, label: k === 'unread' ? t.unread : w.library.kind(k) })), onchange: (k) => choose({ kind: k }) }] : []),
     { id: 'q', label: t.filesFind, word: true, onchange: (text) => choose({ q: text }) },
   ]);
-  const lies = (f) => (/^file:([^@#]+)/.exec(f.id)?.[1] ?? '');
 </script>
 
 <section data-testid="library-files" aria-busy={gets && !!has}>
@@ -48,7 +47,7 @@
   {:else if !has}<Waiting what={t.filesLooking} rows={4} />
   {:else}
     <Rows label={t.filesTitle}>
-      {#each has.files as f (f.id)}<Row title={called(f)} more={[w.library.kind(f.kind), lies(f), when(f.when, Date.now(), lang)].filter(Boolean).join(' · ')} onclick={() => onopen(f.id)}>{#snippet lead()}<Icon name={SIGN[f.kind] || 'text'} size={20} />{/snippet}</Row>{/each}
+      {#each has.files as f (f.id)}<Row title={called(f)} more={[w.library.kind(f.kind), pathOf(f.id), when(f.when, Date.now(), lang)].filter(Boolean).join(' · ')} onclick={() => onopen(f.id)}>{#snippet lead()}<Icon name={signOf(f.kind)} size={20} />{/snippet}</Row>{/each}
     </Rows>
     {#if !has.files.length}<p class="soft">{q || kind ? t.filesNone : t.filesEmpty}</p>{/if}
     {#if trouble}<p class="soft" role="alert">{trouble}</p>{/if}

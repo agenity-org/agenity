@@ -1,0 +1,34 @@
+# A Git service that Agenity does not know. docs/PLUGINS.md says in one table what its adapter is asked.
+#   agenity connector try <this folder>
+version: agenity.org/v1
+kind: connector
+id: example-git
+name: Example Git
+about: Repositories, tickets and pull requests of Example Git.
+page: https://example.com
+picture: sign.svg
+release: 0.1.0
+
+gives:
+  - kind: code
+    by: adapter
+    # git itself clones from and pushes to <address>/owner/name, with the account from Agenity's own store.
+    address: "{address}"
+    # What is so at this service. Leave out what is not.
+    service:
+      rights: read and write for repositories, tickets and pull requests
+      new_token: {page: /settings/tokens, help: "Choose “Read and write” for all of it."}
+      undated: true  # it does not say when a ticket got a label
+      links: {change: "/pulls/{number}", commit: "/commit/{commit}", file: "/src/commit/{commit}/{path}", newest: "/src/{path}", lines: "L{from}-L{to}"}
+
+asks:
+  - id: example-git
+    name: A token of Example Git
+    get_key: https://example.com/tokens
+    fields:
+      - {id: address, name: Address of the server, hint: "https://git.example.com"}
+      - {id: key, name: Token, secret: true}
+
+# The adapter reaches this host and no other. A service at one address has its name here, such as git.example.com.
+adapter: adapter.py
+reaches: ["{address}"]

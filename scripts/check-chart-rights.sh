@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Helm chart gives the daemon's Pod no rights in the cluster: agents that run beside the
-# daemon in that Pod could use them. With agents in Pods of their own, a second account may
-# create Pods, and it may do nothing else.
+# daemon in that Pod could use them. Agents have Pods of their own by default: a second account may
+# create Pods and the disks for sign-ins, and it may do nothing else.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,14 +9,25 @@ roles() {
 	helm template chepherd deploy/chart "$@" | { grep -E '^kind: (Cluster)?Role(Binding)?$' || true; }
 }
 
-by_default=$(roles)
-if [ -n "$by_default" ]; then
-	printf 'FAIL: the chart gives rights in the cluster by default:\n%s\n' "$by_default"
+without=$(roles --set elsewhere.kubernetes.enabled=false)
+if [ -n "$without" ]; then
+	printf 'FAIL: the chart gives rights in the cluster that nothing of it uses:\n%s\n' "$without"
+	exit 1
+fi
+
+# Whoever sets nothing gets a Pod for each agent, with a disk for each account, and none beside Agenity.
+same() { helm template chepherd deploy/chart "$@"; }
+if [ "$(same)" != "$(same --set elsewhere.kubernetes.enabled=true,elsewhere.kubernetes.signIns.enabled=true,elsewhere.beside=false)" ]; then
+	echo "FAIL: with its own settings the chart does not give each agent a Pod of its own"
+	exit 1
+fi
+if same | grep -q AGENITY_AGENTS_BESIDE || [ "$(same --set elsewhere.beside=true | grep -A1 'name: AGENITY_AGENTS_BESIDE$' | grep -c 'value: "1"$')" != 1 ]; then
+	echo "FAIL: agents run beside Agenity where nobody allows it, or not where somebody does"
 	exit 1
 fi
 
 # The rights with agents in Pods of their own, and who gets them.
-asked=$(helm template chepherd deploy/chart --set elsewhere.kubernetes.enabled=true |
+asked=$(helm template chepherd deploy/chart --set elsewhere.kubernetes.enabled=true,elsewhere.kubernetes.signIns.enabled=false |
 	{ grep -E -A1 '^    resources: |^  - kind: ServiceAccount$' || true; } | grep -E 'resources:|verbs:|name:' | sed 's/^ *//')
 want='resources: ["pods"]
 verbs: ["create", "get", "list", "watch", "delete"]
@@ -28,7 +39,7 @@ fi
 
 # The right to create Pods never comes without the policy that holds it to one form, and no
 # image without a fixed tag.
-on() { helm template chepherd deploy/chart --set elsewhere.kubernetes.enabled=true "$@" 2>&1; }
+on() { helm template chepherd deploy/chart --set elsewhere.kubernetes.enabled=true,elsewhere.kubernetes.signIns.enabled=false "$@" 2>&1; }
 if [ "$(on | grep -cE '^kind: ValidatingAdmissionPolicy(Binding)?$')" != 2 ]; then
 	echo "FAIL: elsewhere.kubernetes.enabled=true comes without the policy for the form of the Pods"
 	exit 1
@@ -49,11 +60,11 @@ for wrong in elsewhere.kubernetes.image.tag=latest 'elsewhere.kubernetes.images=
 	fi
 done
 
-# The volume with the sign-ins comes only when somebody asks for it. It is no right in the
+# Whoever takes the sign-ins out gets no volume for them. One for all accounts is no right in the
 # cluster, Agenity and the Pods see the same one, and where one node only can have it the Pods go there.
 shared() { on --set elsewhere.kubernetes.signIns.enabled=true --set elsewhere.kubernetes.signIns.volume=shared "$@"; }
 if on | grep -qE 'sign-ins|SIGN_INS|account-claims|persistentvolumeclaims'; then
-	echo "FAIL: the sign-ins lie on a volume of their own, and nobody asked for it"
+	echo "FAIL: the sign-ins lie on a volume of their own, although they are switched off"
 	exit 1
 fi
 if [ "$(shared | grep -cE '^kind: PersistentVolumeClaim$|^    - ReadWriteMany$|mountPath: /home/chepherd/.local/state/chepherd-v05/claude-accounts$|claimName: chepherd-sign-ins$|- --sign-ins=chepherd-sign-ins$|name: AGENITY_PODS_SIGN_INS$')" != 6 ]; then
@@ -151,7 +162,7 @@ if ! helm template chepherd deploy/chart --set chepherd.publicURL=https://a.exam
 fi
 
 # The small voice has no rights either, and only Agenity gets to it.
-voice() { helm template chepherd deploy/chart --set voice.small.enabled=true; }
+voice() { helm template chepherd deploy/chart --set voice.small.enabled=true,elsewhere.kubernetes.enabled=false; }
 if voice | grep -E '^kind: (Cluster)?Role(Binding)?$'; then
 	echo "FAIL: the voice comes with rights in the cluster"
 	exit 1

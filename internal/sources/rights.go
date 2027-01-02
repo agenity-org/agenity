@@ -27,28 +27,22 @@ func (Closed) May(_ context.Context, _ string, _, names []string) ([]bool, strin
 // unknown is said when nobody can tell where a document lies.
 const unknown = "The documents that lie elsewhere were not looked at: Agenity cannot read now who may open them."
 
-// says are the sentences for a person, or for an agent that tells them. None says what there is.
+// says are the sentences for a person, or for an agent that tells them, with the name of the service in front. None says what there is.
 var says = map[string]string{
-	Silent:    "OneDrive or SharePoint did not answer, so the documents that lie there were not looked at.",
-	Busy:      "Microsoft asks to wait, so the documents that lie there were not looked at. It goes on by itself.",
-	Resting:   "What lies in OneDrive or SharePoint rests, so it was not looked at. The Library says why, and how it goes on.",
-	SignedOut: "The sign-in at Microsoft does not count any more, so the documents that lie there were not looked at. Their person signs in again in the Library.",
-}
-
-// ofService are the same for a connected service, with its name in front.
-var ofService = map[string]string{
 	Silent:    " did not answer, so the documents that lie there were not looked at.",
 	Busy:      " asks to wait, so the documents that lie there were not looked at. It goes on by itself.",
 	Resting:   " rests, so the documents that lie there were not looked at. The Library says why, and how it goes on.",
+	SignedOut: " does not take the sign-in any more, so the documents that lie there were not looked at. Their person signs in again under Connectors.",
 	NoAccount: " opens with no account now, so the documents that lie there were not looked at. Their person gives a new one under Connectors.",
 	Off:       " is switched off, so the documents that lie there were not looked at.",
 }
 
-func silence(c *Connection, state string) string {
-	if c.Kind == Given {
-		return c.Account.Name + cmp.Or(ofService[state], ofService[Silent])
+func (k *Keeper) silence(c *Connection, state string) string {
+	name := c.Account.Name
+	if c.Kind != Given {
+		name, _ = k.here(c.Kind, c.Ask.Sites)
 	}
-	return cmp.Or(says[state], says[Silent])
+	return name + cmp.Or(says[state], says[Silent])
 }
 
 // locates fills in where files lie, for a source that knows them by nothing else. What is not in the table of this person has no place, and they
@@ -119,7 +113,7 @@ func (k *Keeper) May(ctx context.Context, project string, persons, names []strin
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {
-					silent = silence(c, StateOf(err))
+					silent = k.silence(c, StateOf(err))
 					return
 				}
 				for j, i := range of {

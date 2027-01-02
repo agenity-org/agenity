@@ -18,7 +18,7 @@ import (
 func stepTool() map[string]any {
 	text := map[string]any{"type": "string"}
 	names := map[string]any{"type": "array", "items": text}
-	return map[string]any{"name": "agenity.step", "description": "Do what needs a key (publish a release, put a version onto a server) without having the key. Call it with nothing: you get the steps of your project and the values to choose from. Then name and values (and ticket, why) asks for one: a person says yes, it runs where you are not, and you get a message with what it printed, so end your turn and do not wait. run (such as s-12) shows how one stands. If no step fits, propose one: name, does, file (its bash program on the main branch, which gets values and keys as variables), keys and hosts (names only). A person completes and accepts it. Never ask anybody for a key itself.", "inputSchema": map[string]any{
+	return map[string]any{"name": "agenity.step", "description": "Do what needs a key (publish a release, put a version onto a server) without having the key. Call it with nothing: you get the steps of your project and the values to choose from. Then name and values (and ticket, why) asks for one: it runs where you are not, and you get a message with what it printed, so end your turn and do not wait. run (such as s-12) shows how one stands. If no step fits, propose one: name, does, file (its bash program on the main branch, which gets values and keys as variables), keys and hosts (names only). A person completes and accepts it. Never ask anybody for a key itself.", "inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"name": text, "values": map[string]any{"type": "object", "additionalProperties": text}, "ticket": map[string]any{"type": "integer"}, "why": text,
@@ -155,5 +155,5 @@ func (s *Server) proposesStep(ctx context.Context, repo string, step steps.Step,
 	if err := s.Steps.Propose(step, w.Name, why); err != nil {
 		return fail(err)
 	}
-	return map[string]any{"did": "It stands on the Board of the project, under Pipeline, Steps with a key. The person reads the program, says where the keys come from, and accepts it. Until then nobody can ask for it. If your work waits for it, ask them with agenity.send_to_session (operator, question)."}, nil
+	return map[string]any{"did": "It stands in the Inbox of the person as a task: they read the program, say where the keys come from, and accept it. Until then nobody can ask for it, so go on with the rest."}, nil
 }

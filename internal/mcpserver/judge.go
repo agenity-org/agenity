@@ -154,6 +154,9 @@ func (s *Server) asksAboutChecks(w who, me runtime.Standing, repo string, one de
 	}
 	others = s.rt.DoersFirst(me.Team, rules.ReadAgain, others)
 	to := by
+	if runtime.IsPerson(by) && !s.onlyThePerson(me) && !s.rt.MayAsk(me.Team, limits.ReadersAsk) { // docs/adr/0098
+		by, to = "", ""
+	}
 	switch {
 	case by != "" && !runtime.IsPerson(by) && !slices.Contains(others, by):
 		words := fmt.Sprintf("%q cannot say yes to this: it has written it, or it is no agent at work in %s. Leave by out, and Agenity asks somebody.", by, repo)
@@ -164,8 +167,17 @@ func (s *Server) asksAboutChecks(w who, me runtime.Standing, repo string, one de
 	case by != "":
 	case len(others) > 0:
 		to = others[0]
-	default:
+	case s.rt.MayAsk(me.Team, limits.ReadersAsk):
 		to = "operator"
+	default:
+		name, err := s.rt.HelperFor(w.Name, rules.ReadAgain, runtime.Ticket{})
+		if err != nil {
+			s.rt.Puts(foryou.Item{Kind: foryou.News, Team: me.Team, Repo: runtime.RepoAddress(repo), Ticket: one.Ticket(), Key: "nobody-judges/" + one.ID,
+				Title: fmt.Sprintf("The work on %s waits until an agent can look at its tests", one.Branch),
+				Text:  fmt.Sprintf("%s has changed what says whether the work is good, and somebody who has not written it has to allow that. No agent is there for it, and none could be started: %s. You need to do nothing.", w.Name, strings.TrimSuffix(err.Error(), "."))})
+			return nil, &rpcErr{Code: -32000, Message: fmt.Sprintf("Nobody is there who could say yes to that, and nobody can be started now: %s. Here the person is not asked. Go on with what does not change the checks, or end your turn and ask again when you are told to go on.", strings.TrimSuffix(err.Error(), "."))}
+		}
+		to = name
 	}
 	ask := delivery.Ask{By: w.Name, ID: s.by(w).ID, Of: to, Why: why}
 	if runtime.IsPerson(to) {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/texts"
 )
@@ -674,8 +675,6 @@ func (r *Rounds) Test(repo string, ticket int) (Test, bool) {
 	return is.shown(), true
 }
 
-var plainName = regexp.MustCompile(`^[\w./@+=-]+$`)
-
 // take is how somebody gets the test into the own folder. Where its branch has nothing else the work goes on there.
 func (t Test) take() string {
 	if !t.Beside {
@@ -683,9 +682,7 @@ func (t Test) take() string {
 	}
 	files := slices.Clone(t.Files)
 	for i, name := range files {
-		if !plainName.MatchString(name) {
-			files[i] = "'" + strings.ReplaceAll(name, "'", `'\''`) + "'"
-		}
+		files[i] = forge.InShell(name)
 	}
 	return fmt.Sprintf("git fetch origin %s && git checkout %s -- %s", t.Branch, t.Commit[:min(len(t.Commit), 12)], strings.Join(files, " "))
 }

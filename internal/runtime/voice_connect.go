@@ -63,7 +63,7 @@ func (r *Runtime) connectable(v register.Voice, at register.VoicePlace, o *Voice
 		return
 	}
 	a := r.askedOnce(at.Connect+"\n", func(ctx context.Context) (a voiceAnswer) {
-		if err := deviceflow.Offered(ctx, at.Connect); err != nil {
+		if err := deviceflow.Offered(ctx, connectors.Here.Through(nil), at.Connect); err != nil {
 			a.why = connectWords(serviceName(v, at), err)
 		}
 		return a
@@ -98,7 +98,7 @@ func (r *Runtime) ConnectVoice(ctx context.Context, pick VoicePick, by string, k
 // ConnectAccount does the same for any account whose sign-in begins at an address (RFC 8628). name is who has it.
 func (r *Runtime) ConnectAccount(ctx context.Context, name, address, scope, kind, by string, keep Keep) (VoiceConnect, error) {
 	hosts := connectors.Here.GoesTo(kind)
-	g, err := deviceflow.Ask(ctx, address, scope)
+	g, err := deviceflow.Ask(ctx, connectors.Here.Through(nil), address, scope)
 	if err != nil {
 		return VoiceConnect{}, errors.New(connectWords(name, err))
 	}

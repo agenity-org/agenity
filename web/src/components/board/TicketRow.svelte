@@ -9,20 +9,18 @@
     sprint    a sprint runs
     onopen
 -->
-<script module>
-  import { waitsForMe } from '../../lib/board.svelte.js';
-  import w from '../../words/board.js';
-  import { whoHas } from './TicketCard.svelte';
-  const PLAIN = ['wishes', 'ready'];
-</script>
-
 <script>
   import KindSign from '../../parts/KindSign.svelte';
+  import { waitsForMe } from '../../lib/backlog.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
   import { plain } from '../../lib/here.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
+  import { whereIs } from '../../lib/whoHas.js';
+  import w from '../../words/board.js';
   let { card, href, epic = undefined, when = false, sprint = false, onopen = () => {}, ...rest } = $props();
   const mine = $derived(waitsForMe(card) && !card.moves);
   const comes = $derived(when ? (sprint ? w.comes : w.comesAlone)[card.when] ?? '' : '');
-  const is = $derived(mine ? w.waitsForYou : whoHas(card) || (PLAIN.includes(card.column) ? comes : w.column(card.column)));
+  const is = $derived(whereIs(card, calledOf, projectName, comes));
 </script>
 
 <li>

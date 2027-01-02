@@ -19,6 +19,7 @@ import (
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/signedin"
 	"github.com/agenity-org/agenity/internal/signin"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
@@ -49,7 +50,7 @@ var whoMay = map[string]access{
 	a2a.AgentCardAliasPath: anybody,
 	a2a.JWKSPath:           anybody, // public keys
 	"GET " + gitSignInBack: anybody, // the Git server sends the browser, which shows the cookie of the one that began
-	"GET " + gitAppMade:    anybody, // so does GitHub
+	"GET " + gitAppMade:    anybody, // so does the Git service
 	"GET " + gitAppSeen:    anybody, // it only leads to the page
 	"POST " + comeInAt:     anybody, // asks for the code of a link
 	"GET " + signInAt:      anybody, // the name on a button
@@ -152,6 +153,7 @@ var whoMay = map[string]access{
 	"/api/v1/teams/":                                             aPerson,
 	"/api/v1/teams/saved":                                        aPerson,
 	"GET /api/v1/teams/{name}/tickets/{number}":                  aPerson,
+	"GET /api/v1/teams/{name}/board":                             aPerson,
 	"POST /api/v1/teams/{name}/pause":                            aPerson,
 	"GET /api/v1/teams/{name}/people":                            aPerson,
 	"POST /api/v1/teams/{name}/people":                           aPerson,
@@ -232,12 +234,17 @@ var whoMay = map[string]access{
 	"POST /api/v1/connectors/{id}/try":                           aPerson,
 	"POST /api/v1/connectors/{id}/account":                       aPerson,
 	"PUT /api/v1/connectors/{id}":                                aPerson,
+	"PUT /api/v1/connectors/jobs/{job}":                          aPerson,
 	"DELETE /api/v1/connectors/{id}":                             aPerson,
 	"POST /api/v1/connectors/{id}/ask-again":                     aPerson,
 	"POST /api/v1/connectors/{id}/tell-again":                    aPerson,
 	"POST /api/v1/connectors/read":                               aPerson,
 	"POST /api/v1/connectors/trial":                              aPerson,
 	"POST /api/v1/connectors":                                    aPerson,
+	"POST /api/v1/connectors/{id}/there":                         aPerson, // docs/adr/0090
+	"POST /api/v1/connectors/{id}/sign-in":                       aPerson,
+	"GET " + signedin.Back:                                       anybody, // the cookie says who began it, and the state that it is the same sign-in
+	"GET " + signedin.Document:                                   anybody, // what Agenity is, without anything of anybody
 	"PUT " + costlyAt:                                            aPerson,
 	"POST " + needsAt:                                            aPerson,
 	"POST " + hasReadAt:                                          aPerson,

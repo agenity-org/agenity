@@ -11,28 +11,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
 // An epic is what several tickets are together, and it is a milestone of the Git server (docs/adr/0067): the one thing of
-// that kind that GitHub, every GitLab and Gitea have. So whoever looks there sees it with its progress, also without
+// that kind that the Git services have in common. So whoever looks there sees it with its progress, also without
 // Agenity, and nobody has to bring two lists together. A ticket is in one of them or in none, and an epic is in no other.
 
-// Epic is one.
-type Epic struct {
-	Number int    `json:"number"` // by which the server puts a ticket into it
-	Name   string `json:"name"`
-	Text   string `json:"text,omitempty"`
-	URL    string `json:"url,omitempty"`
-	Closed bool   `json:"closed,omitempty"` // at the server. That it is done says ledger.Whole
-}
-
-// EpicChange is what is to be different at one. What is nil stays.
-type EpicChange struct {
-	Name, Text *string
-	Closed     *bool
-}
+type (
+	Epic       = forge.Epic
+	EpicChange = forge.EpicChange
+)
 
 const (
 	mostName     = 120 // characters
@@ -46,120 +37,19 @@ func (i Issue) epic() int {
 	return i.Epic.Number
 }
 
-// ─── at the servers ──────────────────────────────────────────────
-
-// hubMilestone is as GitHub and Gitea write it. https://docs.github.com/en/rest/issues/milestones,
-// https://gitea.com/swagger.v1.json. A Gitea has no number and no address in it.
-type hubMilestone struct {
-	ID          int    `json:"id"`
-	Number      int    `json:"number"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	State       string `json:"state"`
-	HTMLURL     string `json:"html_url"`
+// epicOf is one as the page may have it.
+func epicOf(said forge.Epic) Epic {
+	said.URL = link(said.URL)
+	return said
 }
 
-func (m hubMilestone) epic(issue string) Epic {
-	e := Epic{Number: cmp.Or(m.Number, m.ID), Name: m.Title, Text: m.Description, Closed: m.State == "closed", URL: link(m.HTMLURL)}
-	if e.URL == "" {
-		e.URL = giteaPage(issue, e.Number)
-	}
-	return e
-}
-
-// giteaPage is that of an epic in the repository in which an issue has this address.
-func giteaPage(issue string, epic int) string {
-	if repo, _, is := strings.Cut(link(issue), "/issues/"); is {
-		return fmt.Sprintf("%s/milestone/%d", repo, epic)
-	}
-	return ""
-}
-
-// epicChange is what GitHub and Gitea are sent.
-func (to EpicChange) hub() map[string]any {
-	send := map[string]any{}
-	if to.Name != nil {
-		send["title"] = *to.Name
-	}
-	if to.Text != nil {
-		send["description"] = *to.Text
-	}
-	if to.Closed != nil {
-		send["state"] = "open"
-		if *to.Closed {
-			send["state"] = "closed"
-		}
-	}
-	return send
-}
-
-func (g github) epics(ctx context.Context) ([]Epic, error) {
-	return g.hubEpics(ctx, 100, "/milestones?state=all&per_page=100&page=%d")
-}
-
-func (g gitea) epics(ctx context.Context) ([]Epic, error) {
-	return g.hubEpics(ctx, 0, "/milestones?state=all&limit=50&page=%d")
-}
-
-func (s *server) hubEpics(ctx context.Context, size int, path string) (all []Epic, err error) {
-	said, err := every(size, func(page int) (some []hubMilestone, err error) {
-		return some, s.ask(ctx, http.MethodGet, fmt.Sprintf(path, page), nil, &some)
-	}, nil)
-	for _, m := range said {
-		all = append(all, m.epic(""))
+func (b *Board) epics(ctx context.Context) ([]Epic, error) {
+	said, err := b.git.Epics(ctx)
+	var all []Epic
+	for _, e := range said {
+		all = append(all, epicOf(e))
 	}
 	return all, err
-}
-
-func (g github) epic(ctx context.Context, number int, to EpicChange) (Epic, error) {
-	var said hubMilestone
-	how, path := http.MethodPost, "/milestones"
-	if number != 0 {
-		how, path = http.MethodPatch, fmt.Sprintf("/milestones/%d", number)
-	}
-	err := g.ask(ctx, how, path, to.hub(), &said)
-	return said.epic(""), err
-}
-
-// labMilestone is one of a GitLab. The number of an issue is that of the project, but a milestone is given by the one that
-// it has at the server. https://docs.gitlab.com/api/milestones/
-type labMilestone struct {
-	ID          int    `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	State       string `json:"state"`
-	WebURL      string `json:"web_url"`
-}
-
-func (m labMilestone) epic() Epic {
-	return Epic{Number: m.ID, Name: m.Title, Text: m.Description, Closed: m.State == "closed", URL: link(m.WebURL)}
-}
-
-func (g gitlab) epics(ctx context.Context) (all []Epic, err error) {
-	said, err := every(100, func(page int) (some []labMilestone, err error) {
-		return some, g.ask(ctx, http.MethodGet, fmt.Sprintf("/milestones?per_page=100&page=%d", page), nil, &some)
-	}, nil)
-	for _, m := range said {
-		all = append(all, m.epic())
-	}
-	return all, err
-}
-
-func (g gitlab) epic(ctx context.Context, number int, to EpicChange) (Epic, error) {
-	send := to.hub()
-	if delete(send, "state"); to.Closed != nil {
-		send["state_event"] = "activate"
-		if *to.Closed {
-			send["state_event"] = "close"
-		}
-	}
-	var said labMilestone
-	how, path := http.MethodPost, "/milestones"
-	if number != 0 {
-		how, path = http.MethodPut, fmt.Sprintf("/milestones/%d", number)
-	}
-	err := g.ask(ctx, how, path, send, &said)
-	return said.epic(), err
 }
 
 // ─── for whoever writes ──────────────────────────────────────────
@@ -203,30 +93,38 @@ func (b *Board) WriteEpic(ctx context.Context, number int, to EpicChange) (Epic,
 		return Epic{}, err
 	}
 	if number != 0 && !slices.ContainsFunc(all, func(e Epic) bool { return e.Number == number }) {
-		return Epic{}, Refusal{http.StatusNotFound, "This epic is not there any more."}
+		return Epic{}, Refusal{Status: http.StatusNotFound, Words: "This epic is not there any more."}
 	}
 	if to.Name != nil {
 		if e, is := EpicOf(all, *to.Name); is && e.Number != number {
 			return Epic{}, conflict("There is an epic “%s” already.", e.Name)
 		}
 	}
-	e, err := b.epic(ctx, number, to)
-	return e, b.explain(ctx, err, 0, true)
+	e, err := b.git.WriteEpic(ctx, number, to)
+	return epicOf(e), b.explain(ctx, err, 0, true)
 }
 
 // ─── what is known of them ───────────────────────────────────────
 
 type epicsRead struct {
-	all []Epic
-	err error
+	all  []Epic
+	page epicPage
+	err  error
 }
+
+// epicPage makes the address of an epic out of that of a ticket, nil where the server says it itself.
+type epicPage func(ticket string, epic int) string
 
 // epicsMeanwhile asks for them while the tickets are asked for.
 func (b *Board) epicsMeanwhile(ctx context.Context) <-chan epicsRead {
 	read := make(chan epicsRead, 1)
 	go func() {
 		all, err := b.epics(ctx)
-		read <- epicsRead{all, err}
+		var page epicPage
+		if p, is := b.git.(forge.EpicPages); is {
+			page = p.EpicPage
+		}
+		read <- epicsRead{all, page, err}
 	}()
 	return read
 }
@@ -239,6 +137,7 @@ func (k *kept) showsEpics(read epicsRead) (news bool) {
 	}
 	k.book.Lock()
 	defer k.book.Unlock()
+	k.epicPage = read.page
 	now := make(map[int]Epic, len(read.all))
 	for _, e := range read.all {
 		now[e.Number] = e
@@ -251,7 +150,7 @@ func (k *kept) showsEpics(read epicsRead) (news bool) {
 }
 
 // itsEpics are all that are known, by their numbers: those of the list, and what a ticket shows that the list does not
-// have, as that of a group at a GitLab. Whoever calls it holds book.
+// have, as that of a group. Whoever calls it holds book.
 func (k *kept) itsEpics() map[int]Epic {
 	all, page := make(map[int]Epic, len(k.epics)), ""
 	maps.Copy(all, k.epics)
@@ -268,8 +167,8 @@ func (k *kept) itsEpics() map[int]Epic {
 		}
 	}
 	for n, e := range all {
-		if e.URL == "" { // nobody is in it yet, and only a Gitea does not say it
-			e.URL = giteaPage(page, n)
+		if e.URL == "" && k.epicPage != nil { // nobody is in it yet
+			e.URL = link(k.epicPage(page, n))
 			all[n] = e
 		}
 	}
@@ -350,7 +249,7 @@ func (s *Scribe) IntoEpic(ctx context.Context, repo string, number, epic int) er
 			return err
 		}
 		if !slices.ContainsFunc(all, func(e Epic) bool { return e.Number == epic }) {
-			return Refusal{http.StatusNotFound, "This epic is not there any more."}
+			return Refusal{Status: http.StatusNotFound, Words: "This epic is not there any more."}
 		}
 	}
 	if err := b.Change(ctx, number, Change{Epic: &epic}); err != nil {
@@ -438,7 +337,7 @@ func (s *Scribe) Wants(ctx context.Context, repo string, w Wish) (int, error) {
 	s.Look(ctx, repo, n)
 	s.Soon(repo)
 	if refusal := (Refusal{}); errors.As(err, &refusal) {
-		return n, Refusal{refusal.Status, fmt.Sprintf("Ticket #%d is there, but not all of it: %s", n, refusal.Words)}
+		return n, Refusal{Status: refusal.Status, Words: fmt.Sprintf("Ticket #%d is there, but not all of it: %s", n, refusal.Words)}
 	}
 	return n, err
 }

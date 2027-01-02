@@ -125,11 +125,12 @@ export default {
     paste: 'Paste the code',
     // For an account that nobody has signed in to in the cluster; its name stands between the two. Nobody has to: it only makes something better,
     // so only the settings say it.
-    share: ['Agents on', 'share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.'],
+    share: 'Agents on',
+    shareWhat: (maker) => `share one container and its memory. Give each its own: that needs one more sign-in with ${maker}, once.`,
     /** Here somebody has to, and Home says it too: these do nothing before it. It stands behind the name of the account. */
-    waits: (names) => `: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} wait` : `${names[0]} waits`} until you sign in with Claude in your cluster, once.`,
-    here: 'Sign in with Claude',
-    hereFor: (who) => `Sign in with Claude for ${who}`,
+    waits: (names, maker) => `: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} wait` : `${names[0]} waits`} until you sign in with ${maker} in your cluster, once.`,
+    here: (maker) => `Sign in with ${maker}`,
+    hereFor: (who, maker) => `Sign in with ${maker} for ${who}`,
   },
 
   // Instead of them, before what the daemon says of it

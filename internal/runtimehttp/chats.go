@@ -36,6 +36,7 @@ import (
 const allTeams = "/"
 
 type chat struct {
+	ID     string    `json:"id,omitempty"` // under which what it did is kept, see history.go. Agenity itself has none here
 	Name   string    `json:"name"`
 	Team   string    `json:"team"`
 	Lead   bool      `json:"lead,omitempty"`
@@ -144,7 +145,7 @@ func (s *Server) chatList(ctx context.Context) []chat {
 			rows = s.collectTranscriptRows(ctx, s.channelOf(ctx, is.Team), is.Team, tasks)
 			teams[is.Team] = rows
 		}
-		c := chat{Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name, who), Open: asks[name]}
+		c := chat{ID: is.ID(), Name: name, Team: is.Team, Lead: is.Team != "" && s.resolveTeamLead(is.Team) == name, Itself: name == runtime.Itself, Through: s.rt.ToldThroughItself(name, who), Open: asks[name]}
 		if c.Itself {
 			c.Team, c.Lead = name, false
 			c.Program, c.Model, c.Account = s.rt.ItselfOn(who)
@@ -388,7 +389,7 @@ func chatWith(rows []transcriptRow, name string, lead bool) []chatRow {
 			continue
 		}
 		seen[row.ID] = true
-		m := chatRow{ID: row.ID, Body: row.Body, At: row.CreatedAt, Repo: row.TeamGitHubURL}
+		m := chatRow{ID: row.ID, Body: row.Body, At: row.CreatedAt, Repo: row.TeamRepoURL}
 		switch {
 		case row.Author == "operator" || row.Author == "":
 			m.ByPerson, m.By = true, row.By

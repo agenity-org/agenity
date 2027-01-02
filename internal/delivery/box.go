@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/apart"
 )
 
 // What a round runs is code that an agent wrote, and it runs as the user of the daemon. So it runs
@@ -118,10 +120,16 @@ const errNoBox = 125
 // ErrNoWalls says that a program did not run because nothing would keep it from the rest.
 var ErrNoWalls = errors.New("this computer cannot keep the code of a round apart from your files. It needs Linux 5.13 or newer, with Landlock")
 
+// ErrNotBeside says that a program did not run because it gets a container of its own, or nothing. See apart.Only.
+var ErrNotBeside = errors.New("the code of a project runs only in a container of its own")
+
 // runBox runs a program in a box and writes what it says to out. self is how this program is called.
 // When ctx ends, all that the program has started ends, and the error is the cause of ctx.
 func runBox(ctx context.Context, self []string, spec Spec, out io.Writer) (ending, error) {
 	none := ending{Code: errNoBox}
+	if apart.Only() { // whoever asks, this is where a program of a project begins beside Agenity
+		return none, ErrNotBeside
+	}
 	if walls := WallsHere(); spec.Must && !(walls.Files && walls.Sockets) {
 		return none, ErrNoWalls
 	}

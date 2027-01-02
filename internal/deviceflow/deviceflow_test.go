@@ -52,10 +52,10 @@ const good = `{"device_code":"d","user_code":"ABCD-EFGH","verification_uri":"htt
 
 func TestAPersonSaysYes(t *testing.T) {
 	base, asked := service(t, good, "authorization_pending", "broken", "slow_down", "authorization_pending", "token")
-	if err := Offered(t.Context(), base); err != nil {
+	if err := Offered(t.Context(), nil, base); err != nil {
 		t.Fatal(err)
 	}
-	g, err := Ask(t.Context(), base, "ai")
+	g, err := Ask(t.Context(), nil, base, "ai")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestAPersonSaysYes(t *testing.T) {
 func TestNobodySaysYes(t *testing.T) {
 	for answer, want := range map[string]error{"access_denied": ErrNo, "expired_token": ErrLate} {
 		base, _ := service(t, good, answer)
-		g, err := Ask(t.Context(), base, "ai")
+		g, err := Ask(t.Context(), nil, base, "ai")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +88,7 @@ func TestNobodySaysYes(t *testing.T) {
 		}
 	}
 	base, _ := service(t, `{"device_code":"d","verification_uri":"https://grid.example/yes","expires_in":30,"interval":1}`, "authorization_pending")
-	g, err := Ask(t.Context(), base, "ai")
+	g, err := Ask(t.Context(), nil, base, "ai")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,13 +106,13 @@ func TestNobodySaysYes(t *testing.T) {
 func TestAServiceThatDoesNotOfferIt(t *testing.T) {
 	none := httptest.NewServer(http.NotFoundHandler())
 	defer none.Close()
-	if err := Offered(t.Context(), none.URL+"/device"); !errors.Is(err, ErrNotOffered) {
+	if err := Offered(t.Context(), nil, none.URL+"/device"); !errors.Is(err, ErrNotOffered) {
 		t.Error(err)
 	}
-	if _, err := Ask(t.Context(), none.URL+"/device", "ai"); !errors.Is(err, ErrNotOffered) {
+	if _, err := Ask(t.Context(), nil, none.URL+"/device", "ai"); !errors.Is(err, ErrNotOffered) {
 		t.Error(err)
 	}
-	if err := Offered(t.Context(), "http://127.0.0.1:1/device"); !errors.Is(err, ErrSilent) {
+	if err := Offered(t.Context(), nil, "http://127.0.0.1:1/device"); !errors.Is(err, ErrSilent) {
 		t.Error(err)
 	}
 }
@@ -121,7 +121,7 @@ func TestAServiceThatDoesNotOfferIt(t *testing.T) {
 func TestThePageIsAWebPage(t *testing.T) {
 	for _, page := range []string{"javascript:alert(1)", "http://grid.example/yes", "https://me@grid.example/yes", "file:///etc/passwd", "/yes", ""} {
 		base, _ := service(t, `{"device_code":"d","verification_uri":"`+page+`"}`, "token")
-		if g, err := Ask(t.Context(), base, "ai"); err == nil {
+		if g, err := Ask(t.Context(), nil, base, "ai"); err == nil {
 			t.Errorf("it opens %q", g.Page)
 		}
 	}

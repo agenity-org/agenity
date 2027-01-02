@@ -10,11 +10,11 @@
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
   import WsPreview from '../ws/WsPreview.svelte';
-  import { canLook, fetched, fileAt, isTable, lying, rowsOf } from '../../lib/artifacts.svelte.js';
+  import { canLook, fetched, fileAt, isTable, lying, MOST, rowsOf } from '../../lib/artifacts.svelte.js';
   import { looksLike } from '../../lib/preview.js';
   import { w } from '../../words/index.js';
   let { id, v } = $props();
-  const t = w.artifacts, MOST = 10 << 20;
+  const t = w.artifacts;
 
   // Read once: the artifact is asked again whenever something is new, and the page would be loaded again.
   const n = $derived(v.n), names = $derived(JSON.stringify(v.files || [])), files = $derived(lying(JSON.parse(names))), shown = $derived(files.filter((f) => canLook(f.path)));

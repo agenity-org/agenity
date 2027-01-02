@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -18,19 +17,20 @@ import (
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/sources"
-	"github.com/agenity-org/agenity/internal/sources/microsoft"
+	"github.com/agenity-org/agenity/internal/sources/port"
 	"github.com/agenity-org/agenity/internal/trouble"
 	"github.com/agenity-org/agenity/internal/vault"
 )
 
-// The documents of a person that lie elsewhere (docs/adr/0050), for the page Library. Each route is for the connections of whoever
-// asks: that somebody else has one is said nowhere, not even by another status.
+// The documents of a person that lie elsewhere (docs/adr/0050, 0097), for the pages Library and Connectors. Each route is for the connections
+// of whoever asks: that somebody else has one is said nowhere, not even by another status.
 
-// sourcesBack is where Microsoft sends the browser of a person who has signed in. A registration names exactly this address.
+// sourcesBack is where a service sends the browser of a person who has signed in. A registration names exactly this address, and it is the
+// same for every service: which one it was stands with the sign-in that the person has begun.
 const sourcesBack = "/api/v1/sources/callback"
 
 func (s *Server) sourceRoutes(mux router) {
-	few := fewFromPrograms(s.AuthToken == "") // for what asks Microsoft with the key of a person
+	few := fewFromPrograms(s.AuthToken == "") // for what asks a service with the key of a person
 	mux.HandleFunc("GET /api/v1/sources", s.withSources(s.theirSources))
 	mux.HandleFunc("PUT /api/v1/sources/registration", s.withSources(s.registerSource))
 	mux.HandleFunc("POST /api/v1/sources/sign-in", s.withSources(s.beginSourceSignIn))
@@ -138,9 +138,11 @@ func (s *Server) sourceTrouble(w http.ResponseWriter, err error) {
 	case errors.Is(err, sources.ErrNotTheirs):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "You have no such connection."})
 	case errors.Is(err, sources.ErrNotRegistered):
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "Nobody has said as whom Agenity comes to Microsoft.", "state": sources.Registered})
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Nobody has said as whom Agenity comes to this service.", "state": sources.Registered})
 	case errors.Is(err, sources.ErrWhole):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "Choose a folder, and not all that is yours."})
+	case sources.StateOf(err) == sources.Off:
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Its connector is switched off, or not there any more.", "state": sources.Off})
 	case sources.StateOf(err) == sources.Resting:
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "Agents of several people run beside Agenity here and could read this sign-in. Each agent needs a container of its own first.", "state": sources.Resting})
 	case errors.As(err, &t):
@@ -152,8 +154,8 @@ func (s *Server) sourceTrouble(w http.ResponseWriter, err error) {
 	}
 }
 
-// comesBack is the address to which the browser can come back, "" when it cannot. On a computer of one's own that is localhost, which
-// Microsoft takes with every port.
+// comesBack is the address to which the browser can come back, "" when it cannot. On a computer of one's own that is localhost, which a
+// service takes with every port.
 func (s *Server) comesBack(r *http.Request) string {
 	if s.PublicURL != "" {
 		return s.PublicURL + sourcesBack
@@ -182,11 +184,6 @@ func (s *Server) projectOf(w http.ResponseWriter, team string) (project string, 
 
 func (s *Server) theirSources(w http.ResponseWriter, r *http.Request) {
 	who := s.sourcePerson(r.Context())
-	is, carried, err := s.Sources.Registration(r.Context(), microsoft.Name)
-	if err != nil {
-		s.sourceTrouble(w, err)
-		return
-	}
 	project, ok := s.projectOf(w, r.URL.Query().Get("team"))
 	if !ok {
 		return
@@ -196,38 +193,87 @@ func (s *Server) theirSources(w http.ResponseWriter, r *http.Request) {
 		s.sourceTrouble(w, err)
 		return
 	}
-	back := s.comesBack(r)
-	at, _ := url.Parse(back)
-	writeJSON(w, http.StatusOK, map[string]any{"project": project, "connections": all, "services": s.Sources.Services(who), "rests": s.Sources.Rests(), "contained": s.rt.AgentsAreContained(), "registration": map[string]any{
-		"client": is.Client, "tenant": is.Tenant, "all": is.All, "carried": carried, "back": back,
-		// A release cannot name the address of every Agenity, only the computer of whoever sits at it.
-		"browser": back != "" && (!carried || at.Hostname() == "localhost"),
-		"may":     s.People == nil || askedBy(r.Context()).first, // write it down
-	}})
+	signs, err := s.signsInForDocuments(r)
+	if err != nil {
+		s.sourceTrouble(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"project": project, "connections": all, "services": s.Sources.Services(who), "rests": s.Sources.Rests(), "contained": s.rt.AgentsAreContained(), "signs": signs})
 }
 
-// What Microsoft gives a program and a house as their numbers, and the name of a domain that it takes for the latter.
-var (
-	guid   = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
-	tenant = regexp.MustCompile(`^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$|^(common|organizations|consumers)$`)
-)
+// signsIn is a connector at which each person signs in for their documents, as the page shows it.
+type signsIn struct {
+	Kind         string          `json:"kind"`
+	Name         string          `json:"name"`
+	Gives        []signsInFor    `json:"gives"`
+	Registers    bool            `json:"registers"` // it lets only registered programs in
+	Registration shownRegistered `json:"registration"`
+	Page         port.Page       `json:"page"`
+}
+
+type signsInFor struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Sites bool   `json:"sites"`
+	On    bool   `json:"on"`
+}
+
+type shownRegistered struct {
+	sources.Registration
+	Carried bool   `json:"carried"`
+	Back    string `json:"back"`
+	Browser bool   `json:"browser"` // a browser can come back
+	May     bool   `json:"may"`     // who asks can write it down
+}
+
+func (s *Server) signsInForDocuments(r *http.Request) ([]signsIn, error) {
+	all := []signsIn{}
+	back := s.comesBack(r)
+	at, _ := url.Parse(back)
+	for _, e := range port.All() {
+		kind := s.Sources.Kind(e.Kind)
+		if kind == nil {
+			continue
+		}
+		is, carried, err := s.Sources.Registration(r.Context(), e.Kind)
+		if err != nil {
+			return nil, err
+		}
+		one := signsIn{Kind: e.Kind, Name: e.Name, Gives: []signsInFor{}, Registers: kind.Abilities().Registers, Page: kind.Page(back), Registration: shownRegistered{
+			Registration: is, Carried: carried, Back: back,
+			// A release cannot name the address of every Agenity, only the computer of whoever sits at it.
+			Browser: back != "" && (!carried || at.Hostname() == "localhost"),
+			May:     s.People == nil || askedBy(r.Context()).first,
+		}}
+		for _, g := range e.Gives {
+			_, on := connectors.Here.PeopleSignIn(e.Kind, g.Sites)
+			one.Gives = append(one.Gives, signsInFor{ID: g.ID, Name: g.Name, Sites: g.Sites, On: on})
+		}
+		all = append(all, one)
+	}
+	return all, nil
+}
 
 func (s *Server) registerSource(w http.ResponseWriter, r *http.Request) {
-	var is sources.Registration
+	var is struct {
+		Kind string
+		sources.Registration
+	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&is); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 	is.Client, is.Tenant = strings.TrimSpace(is.Client), strings.TrimSpace(is.Tenant)
-	switch { // it becomes a part of an address
-	case is.Client != "" && !guid.MatchString(is.Client):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "The ID of the application has 32 letters and digits with four dashes between them.", "field": "client"})
-		return
-	case is.Tenant != "" && !guid.MatchString(is.Tenant) && !tenant.MatchString(is.Tenant):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "The ID of the directory looks like the one of the application, or it is the name of your domain.", "field": "tenant"})
+	kind := s.Sources.Kind(is.Kind)
+	if kind == nil {
+		s.sourceTrouble(w, &sources.Trouble{State: sources.Off})
 		return
 	}
-	if err := s.Sources.Register(r.Context(), microsoft.Name, is); err != nil {
+	if field, why := kind.Checks(is.Registration); why != "" { // it becomes a part of an address
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": why, "field": field})
+		return
+	}
+	if err := s.Sources.Register(r.Context(), is.Kind, is.Registration); err != nil {
 		s.sourceTrouble(w, err)
 		return
 	}
@@ -236,6 +282,7 @@ func (s *Server) registerSource(w http.ResponseWriter, r *http.Request) {
 
 // sourceWant is what the page asks for when somebody connects something.
 type sourceWant struct {
+	Kind  string `json:"kind"` // the connector
 	Sites bool   `json:"sites"`
 	Again string `json:"again"` // the connection that gets a new sign-in
 	From  string `json:"from"`  // what stood behind /app/, so that they come back to where they were
@@ -264,34 +311,31 @@ func (s *Server) beginSourceSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	back := s.comesBack(r)
 	if at := r.Header.Get("Origin"); back == "" || at != "" && at+sourcesBack != back {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "Microsoft cannot send your browser back to this address. Sign in with a code."})
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "Your browser cannot be sent back to this address. Sign in with a code."})
 		return
 	}
-	address, key, err := s.Sources.Browser(r.Context(), s.sourcePerson(r.Context()), sources.Want{Kind: microsoft.Name, Sites: want.Sites, Again: want.Again}, back)
+	address, key, err := s.Sources.Browser(r.Context(), s.sourcePerson(r.Context()), sources.Want{Kind: want.Kind, Sites: want.Sites, Again: want.Again}, back)
 	if err != nil {
 		s.sourceTrouble(w, err)
 		return
 	}
 	from, _ := url.ParseQuery(strings.TrimPrefix(want.From, "?"))
-	http.SetCookie(w, s.sourceCookie(key+"."+url.QueryEscape(from.Encode()), int(sources.SignInLasts.Seconds()), back))
+	http.SetCookie(w, s.sourceCookie(key+"."+want.Kind+"."+url.QueryEscape(from.Encode()), int(sources.SignInLasts.Seconds()), back))
 	writeJSON(w, http.StatusOK, map[string]any{"address": address})
 }
 
-// endSourceSignIn is where Microsoft sends the browser. Whatever comes, it goes on to the page, at an address that says in one word how
-// it was and has no code in it.
+// endSourceSignIn is where a service sends the browser. Whatever comes, it goes on to the page of its connector, at an address that says in one
+// word how it was and has no code in it.
 func (s *Server) endSourceSignIn(w http.ResponseWriter, r *http.Request) {
 	q, back := r.URL.Query(), s.comesBack(r)
-	key, from := "", ""
+	key, kind, from := "", "", ""
 	if c, err := r.Cookie(s.sourceCookie("", 0, back).Name); err == nil {
 		key, from, _ = strings.Cut(c.Value, ".")
+		kind, from, _ = strings.Cut(from, ".")
 	}
-	var said error
-	if q.Has("error") {
-		said = microsoft.Said(q.Get("error"), q.Get("error_description"))
-	}
-	how, err := s.Sources.Back(r.Context(), key, q.Get("state"), q.Get("code"), said)
+	how, err := s.Sources.Back(r.Context(), key, sources.Came{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error"), Description: q.Get("error_description")})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "runtimehttp: the sign-in at Microsoft: %v\n", err)
+		fmt.Fprintf(os.Stderr, "runtimehttp: the sign-in at a place of documents: %v\n", err)
 	}
 	if key != "" && how != sources.Late { // it can be that of another tab, whose sign-in still runs
 		http.SetCookie(w, s.sourceCookie("", -1, back))
@@ -299,7 +343,11 @@ func (s *Server) endSourceSignIn(w http.ResponseWriter, r *http.Request) {
 	from, _ = url.QueryUnescape(from)
 	to, _ := url.ParseQuery(from)
 	to.Set("source", how)
-	http.Redirect(w, r, "/app/?"+to.Encode()+"#/library/sources", http.StatusSeeOther)
+	page := "#/connectors"
+	if _, there := port.Of(kind); there { // what stands in a cookie is not taken into an address as it is
+		page += "/" + kind
+	}
+	http.Redirect(w, r, "/app/?"+to.Encode()+page, http.StatusSeeOther)
 }
 
 func (s *Server) beginSourceCode(w http.ResponseWriter, r *http.Request) {
@@ -307,7 +355,7 @@ func (s *Server) beginSourceCode(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	is, err := s.Sources.WithCode(r.Context(), s.sourcePerson(r.Context()), sources.Want{Kind: microsoft.Name, Sites: want.Sites, Again: want.Again})
+	is, err := s.Sources.WithCode(r.Context(), s.sourcePerson(r.Context()), sources.Want{Kind: want.Kind, Sites: want.Sites, Again: want.Again})
 	s.sourceAnswer(w, is, err)
 }
 

@@ -51,6 +51,8 @@ type ComingBack struct {
 	Reason   string     `json:"reason,omitempty"`
 	NextTry  *time.Time `json:"next_try,omitempty"`
 	Attempts int        `json:"attempts,omitempty"`
+	// Without is what does not go along when a person lets it begin anew, see apart.go.
+	Without string `json:"without,omitempty"`
 }
 
 // pace is how long the daemon waits where it brings agents back.
@@ -203,7 +205,9 @@ func (r *Runtime) Waiting() []*SessionInfo {
 func (r *Runtime) waitingLocked() (all []*SessionInfo) {
 	for _, d := range r.desired {
 		if d.state != stateRuns && !d.spec.itself {
-			all = append(all, r.shownLocked(d.infoLocked()))
+			info := d.infoLocked()
+			info.ComingBack.Without = r.beginsWithoutLocked(d)
+			all = append(all, r.shownLocked(info))
 		}
 	}
 	return append(all, r.betweenLocked()...)
@@ -283,7 +287,9 @@ func (r *Runtime) nextBack() (*desired, time.Duration) {
 	due = slices.DeleteFunc(due, func(d *desired) bool {
 		why := r.notLetInLocked(d.spec) // wherever it would run
 		if why == nil && d.spec.needsRoom() {
-			if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, Lets: d.lets}); no != nil {
+			if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, Lets: d.lets}); no != nil && no.Apart != "" {
+				why = errors.New(cmp.Or(d.behind, outSoon))
+			} else if no != nil {
 				why = no
 			} else if no := r.noMemoryLocked(m, d.spec.AgentSlug, 1, d); no != nil {
 				why = no
@@ -340,6 +346,13 @@ func (r *Runtime) StartNow(by Doer, name string, goesOn, anyway bool, said ...Le
 	if err := r.notLetInLocked(d.spec); err != nil {
 		r.mu.Unlock()
 		return nil, err
+	}
+	if r.notBesideLocked(d.spec) != nil { // it ran there before none may, see apart.go
+		r.mu.Unlock()
+		if info, err := r.startsOut(d, goesOn); info != nil || err != nil {
+			return info, err
+		}
+		r.mu.Lock()
 	}
 	if no := r.couldReadLocked(SpawnSpec{Where: d.spec.Where, itself: d.spec.itself, Lets: lets(said)}); no != nil {
 		r.mu.Unlock()

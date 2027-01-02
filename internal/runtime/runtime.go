@@ -29,6 +29,7 @@ import (
 	"time"
 
 	agententity "github.com/agenity-org/agenity/internal/agent"
+	"github.com/agenity-org/agenity/internal/apart"
 	"github.com/agenity-org/agenity/internal/artifacts"
 	mutual "github.com/agenity-org/agenity/internal/asks"
 	"github.com/agenity-org/agenity/internal/connectors"
@@ -47,6 +48,7 @@ import (
 	"github.com/agenity-org/agenity/internal/scrummaster"
 	"github.com/agenity-org/agenity/internal/skills"
 	"github.com/agenity-org/agenity/internal/texts"
+	"github.com/agenity-org/agenity/internal/wayout"
 	"github.com/google/uuid"
 )
 
@@ -83,10 +85,9 @@ type SessionInfo struct {
 	stopped bool     // somebody stopped it; not set for one that ended by itself
 	// OwnFolder: nobody named a folder for it, and Cwd is one that Agenity made. See own_folder.go.
 	OwnFolder bool `json:"own_folder,omitempty"`
-	// GraphifyDisabled opts the session out of the #725 code-graph plugin
-	// (carried from SpawnSpec.DisableGraphify so the spawn hook can check it).
-	GraphifyDisabled bool      `json:"graphify_disabled,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	// NoMap: it was started without a map of the code, see SpawnSpec.NoMap.
+	NoMap     bool      `json:"no_map,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 	// AgentCreatedAt is when the agent was started for the first time. CreatedAt is its
 	// last start. Lists sort by it, so that an agent keeps its place.
 	AgentCreatedAt time.Time `json:"agent_created_at,omitzero"`
@@ -110,12 +111,9 @@ type SessionInfo struct {
 	// qwen-code, etc). Surfaces in the dashboard right pane "Process" card.
 	PID int `json:"pid,omitempty"`
 
-	// Git context — populated at spawn from `git config --get remote.origin.url`
-	// and `git branch --show-current` when cwd is a git repo. Static for
-	// the GitHubURL (origin doesn't change mid-session); Branch is refreshed
+	// Branch is that of the folder, when it is a git repo. It is refreshed
 	// on every List() call.
-	GitHubURL string `json:"github_url,omitempty"`
-	Branch    string `json:"branch,omitempty"`
+	Branch string `json:"branch,omitempty"`
 
 	// RepoURL is the LOSSLESS canonical repo URL the session is bound to,
 	// carried from the spawn's clone_url (Stage 2 selection). Stored at
@@ -358,6 +356,7 @@ type Runtime struct {
 	stopping      bool           // the daemon ends
 	trials        trials         // how much of a skill a model needs, see skill_fit.go
 	far           elsewhere      // agents on other computers
+	Makers        wayout.Makers  // where their programs get a connection to the maker of their model; ready as it is
 	spoken        spokenWith     // agents that Agenity talks with over ACP
 	there         thereBook      // which accounts are signed in in the cluster, see signs_in_there.go
 	starts        sync.WaitGroup // the ones under way, and what waits for the end of one; none is added once stopping is set
@@ -494,6 +493,7 @@ type Runtime struct {
 	unproven    func(repo string) []int // see KeepProofs
 	unsized     func(repo string) []int // see KeepSizes
 	toReview    Reviews                 // see KeepReviews
+	notDone     NotDone                 // see KeepDone
 
 	// for waking up subscribers when state changes (used by TUI ticker, etc.)
 	cond *sync.Cond
@@ -941,9 +941,15 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if err := os.MkdirAll(filepath.Join(stateDir, "workspaces"), 0o700); err != nil {
 		return nil, err
 	}
+	if err := apart.Copies(filepath.Join(stateDir, "memory"), "*.git"); err != nil {
+		return nil, fmt.Errorf("the copies of the repositories from before: %w", err)
+	}
 	cr := DetectRuntime()
 	if p, ok := cr.(*PodmanRuntime); ok {
 		p.stateDir = stateDir
+	}
+	if says := besideSays(cr); says != "" {
+		fmt.Fprintln(os.Stderr, "[agenity] "+says)
 	}
 	// #270 — derive a stable 8-char UUID from the absolute state-dir
 	// path so two chepherd binaries with distinct state-dirs spawn
@@ -1180,6 +1186,8 @@ type SpawnSpec struct {
 	// allows. See plan.go.
 	Goal      string
 	asksFirst bool       // it waits for a yes before bigger work, see limits.AskFirst
+	asksOwn   bool       // and for an answer to its own questions, see limits.AgentsAsk
+	asksSteps bool       // and before each run of a step with a key, see limits.StepsAsk
 	says      texts.Says // what it reads, see texts.go
 	forAll    bool       // a person has changed the text for everybody
 
@@ -1209,10 +1217,8 @@ type SpawnSpec struct {
 	cameBack bool     // then: nobody asked for it
 	asked    bool     // then: a person asked for this start, and not the daemon by itself
 
-	// DisableGraphify opts this session out of the Graphify code-graph
-	// plugin (#725). Default false → graphify builds on spawn (default-on);
-	// the provisioning Plugins step sets this true when the operator opts out.
-	DisableGraphify bool
+	// NoMap: no map of the code is drawn for it (#725).
+	NoMap bool
 }
 
 // spawnPendingSentinel stands in byName for the ID of an agent that is still being
@@ -1260,11 +1266,17 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		spec.named = spec.StatSheet.TokenBudgetUSD
 		spec.StatSheet.TokenBudgetUSD = cmp.Or(spec.named, r.sums(spec.Team).first)
 	}
+	if spec.Where == "" && spec.desired == nil && !spec.itself && r.apart() && len(spec.AgentArgs) == 0 && (spec.Cwd == "" || spec.RepoURL != "") {
+		spec.Where = r.PlaceFor(spec.AgentSlug) // nobody named a place, and nothing of here belongs to it
+	}
 	if spec.Where == "here" {
 		spec.Where = "" // one word for it from here on, also in what is saved
 	}
 	if spec.Where != "" {
 		return r.spawnFar(spec)
+	}
+	if no := r.notBeside(spec); no != nil { // before a folder is made for it
+		return nil, nil, fmt.Errorf("runtime.Spawn: %w", no)
 	}
 	err := r.settleFolder(&spec)
 	if err == nil {
@@ -1351,6 +1363,11 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 			return nil, nil, fmt.Errorf("runtime.Spawn: the folder of its ChatGPT account: %w", err)
 		}
 	}
+	alone, err := r.itselfAlone(d, &spec)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runtime.Spawn: its folder: %w", err)
+	}
+	claudeEnv = append(claudeEnv, alone...)
 	tokenOf, noOther, short := r.tokenNow(spec)
 	talk, err := r.conversation(d, cmp.Or(spec.claudeHome, agentHomeDir), spec.goesOn)
 	if err == nil {
@@ -1370,10 +1387,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 	r.mu.Unlock()
 	if spec.GitAccess && gitAccess != nil {
 		gets := gitAccess(tokenOf, noOther)
-		if short {
-			gets = withoutGitHub(spec.Name, gets, nil)
-		}
-		spec.Env = append(slices.Clone(spec.Env), gets...)
+		spec.Env = append(slices.Clone(spec.Env), withoutSignIns(spec.Name, gets, nil, short)...)
 	}
 
 	program, _ := register.Current().Program(spec.AgentSlug)
@@ -1461,9 +1475,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		argv = slices.DeleteFunc(argv, func(a string) bool { return a == mayAll || a == mayAllOfCodex })
 	}
 	env = r.inherited(env, set)
-	if short {
-		env = withoutGitHub(spec.Name, env, set)
-	}
+	env = withoutSignIns(spec.Name, env, set, short)
 	if spec.itself {
 		env = onlyOurs(env, set)
 	}
@@ -1552,6 +1564,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Mounts:       mounts,
 		Argv:         argv,
 		Env:          env,
+		Own:          spec.itself,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[chepherd-spawn-pipeline] %s: spawner.Spawn FAILED: %v\n", spec.Name, err)
@@ -1643,7 +1656,7 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		Role:             spec.Role,
 		Cwd:              spec.Cwd,
 		folder:           spec.folder,
-		GraphifyDisabled: spec.DisableGraphify,
+		NoMap:            spec.NoMap,
 		CreatedAt:        time.Now().UTC(),
 		PID:              s.PID(),
 		SystemPrompt:     spec.SystemPrompt,
@@ -1660,14 +1673,12 @@ func (r *Runtime) Spawn(spec SpawnSpec) (*SessionInfo, *session.Session, error) 
 		container:        spec.place,
 		goesOn:           spec.goesOn,
 	}
-	// Extract GitHub URL once at spawn — cheap (single git config read),
-	// makes the right-pane "GitHub" link populate immediately. Branch is
-	// refreshed in List() since it can change mid-session.
-	info.GitHubURL, info.Branch = githubFromGitURL(r.GitRemote(spec.Cwd)), r.GitBranch(spec.Cwd)
+	// It is refreshed in List() since it can change mid-session.
+	info.Branch = r.GitBranch(spec.Cwd)
 	// Store the LOSSLESS repo URL from the spawn's clone_url (#651 Stage 2
 	// selection) BEFORE it's lost to cwd-encoding. Normalize ssh→https +
 	// strip .git/trailing-slash via normalizeRepoURL so the dashboard link
-	// is canonical for ANY host (github, gitea, gitlab). When no clone_url
+	// is canonical for ANY host. When no clone_url
 	// was passed, read the cloned repo's actual remote.origin.url from disk
 	// (#1) — the lossless source of truth, never the ambiguous cwd encoding.
 	if spec.RepoURL != "" {
@@ -2316,6 +2327,7 @@ func (r *Runtime) inbox(m told) {
 	if !m.quiet {
 		r.lays(m, e, with, foryou.Happens{Kind: kind, Asks: isQuestion(m.body), Owed: owed}, of)
 	}
+	r.asksNobody(m, of)
 	if told != nil {
 		told(e.Team)
 	}
@@ -2456,7 +2468,9 @@ func (r *Runtime) Agents() (runs, waits []*SessionInfo) {
 			c.Halt = h
 		}
 		if signerFor(c.AgentSlug) == codexSigns && !c.Exited {
-			c.Halt = r.codexHalt(c.ClaudeAccount)
+			if h := r.codexHalt(c.ClaudeAccount); h == nil || h.Kind != HaltSignIn || c.Far == nil { // a sign-in of here says nothing about there
+				c.Halt = h
+			}
 		}
 		if p.act != nil && p.act.over != nil && !c.Exited {
 			c.Halt = r.stillHalted(&c, p.act.over.halt.Load())
@@ -3910,8 +3924,8 @@ func mergeExtraMCPServers(cfg map[string]any, blob string) {
 //     see the model-merge note + the agent-entrypoint.sh coordination
 //     callout in the PR.
 //   - copilot    → ~/.copilot/mcp-config.json — mcpServers.chepherd with
-//     "type":"http", "url", "headers", "tools":["*"] (GitHub Copilot
-//     CLI docs + github/github-mcp-server install-copilot-cli.md).
+//     "type":"http", "url", "headers", "tools":["*"] (the docs of its
+//     CLI).
 //
 // claude-code is handled by writeMCPConfig (.mcp.json) and is NOT
 // touched here. This write requires the HTTP transport URL
@@ -4108,7 +4122,6 @@ func (r *Runtime) writeFlavorMCPConfig(spec SpawnSpec, agentHomeDir string) {
 var opencodeMeshTools = []string{
 	"agenity_agenity_get_task",
 	"agenity_agenity_send_to_session",
-	"agenity_agenity_alert_human",
 	"agenity_agenity_list",
 }
 
@@ -4117,7 +4130,7 @@ var opencodeMeshTools = []string{
 //
 // For a source with a low limit in a minute (measured 21 June 2026 with two: 30,000
 // tokens, and 12,000): OpenCode's own request for a short answer has 11,034 tokens. So
-// such an agent gets 4 tools instead of 37, an instruction of its own of 1,257 characters
+// such an agent gets 3 tools instead of 37, an instruction of its own of 1,257 characters
 // instead of 21,850, no rules from files, and answers of at most 1,024 tokens. Then the same
 // request has 730, and to fetch, do and answer a message fits into a minute of both.
 func openCodeSettings(name, model string, s modelSource, gate string, ours map[string]any) map[string]any {
@@ -4176,7 +4189,7 @@ func opencodeToolSlim() map[string]any {
 
 // opencodeMeshPrompt is the focused build-agent system prompt that
 // replaces opencode's ~10.5 kB builtin prompt. It carries the agent's
-// identity, the four MCP tool names, and the knock protocol so the model
+// identity, the three MCP tool names, and the knock protocol so the model
 // can drive a full round-trip without the verbose AGENTS.md (system
 // prompt drops 21,850→1,257 chars; tool-calling verified intact live).
 func opencodeMeshPrompt(name string) string {
@@ -4186,8 +4199,7 @@ func opencodeMeshPrompt(name string) string {
 
 Available chepherd tools:
 - agenity_agenity_get_task(taskID): fetch an inbound task envelope
-- agenity_agenity_send_to_session(name, body): reply to or message a peer
-- agenity_agenity_alert_human(kind, body, why): tell the operator something; kind "question" only for what nobody else can answer
+- agenity_agenity_send_to_session(name, body): reply to or message a peer. With the name operator and a kind it tells the operator something; kind "question", with why, only for what nobody else can answer
 - agenity_agenity_list: list peers
 
 KNOCK PROTOCOL: when your input contains a line like [agenity-knock taskID=<uuid> from=<name>], `+
@@ -4430,9 +4442,7 @@ func (r *Runtime) deriveRepoURL(cwd string) string {
 
 // normalizeRepoURL canonicalizes ANY git remote URL (ssh or https, any
 // host) to a browseable https URL: ssh→https for arbitrary hosts, strip
-// trailing slash, strip .git suffix. Unlike githubFromGitURL it does not
-// drop non-github remotes — gitea/gitlab/etc all normalize to their https
-// form. Used by serve-time RepoURL derivation (#1) where we want the EXACT
+// trailing slash, strip .git suffix. Used by serve-time RepoURL derivation (#1) where we want the EXACT
 // repo regardless of host. Returns "" for empty/unparseable input.
 func normalizeRepoURL(url string) string { return webLink(rawRepoURL(url)) }
 
@@ -4468,35 +4478,6 @@ func rawRepoURL(url string) string {
 	}
 	// Bare host/owner/repo or anything else — best-effort https prefix.
 	return url
-}
-
-// githubFromGitURL normalizes a git remote URL (ssh or https) to the
-// canonical https://github.com/org/repo form. Returns "" for non-github
-// remotes (gitea, gitlab) — those still work in the dashboard via the
-// raw URL but no special-casing. What is no address of the web gives "".
-func githubFromGitURL(url string) string { return webLink(rawGitHubURL(url)) }
-
-func rawGitHubURL(url string) string {
-	url = strings.TrimSpace(url)
-	url = strings.TrimSuffix(url, ".git")
-	// git@github.com:org/repo
-	if strings.HasPrefix(url, "git@github.com:") {
-		return "https://github.com/" + strings.TrimPrefix(url, "git@github.com:")
-	}
-	// ssh://git@github.com/org/repo
-	if strings.HasPrefix(url, "ssh://git@github.com/") {
-		return "https://github.com/" + strings.TrimPrefix(url, "ssh://git@github.com/")
-	}
-	// https://github.com/org/repo — return as is (already canonical).
-	if strings.HasPrefix(url, "https://github.com/") {
-		return url
-	}
-	// Non-github remote (gitea, etc) — return raw URL so the dashboard
-	// link still works.
-	if url != "" {
-		return url
-	}
-	return ""
 }
 
 // stripEnv returns env with the named keys removed. Used to scrub

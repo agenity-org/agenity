@@ -145,7 +145,7 @@ func (r *Runtime) ProposePlan(by Caller, says Plan) (Plan, error) {
 	}
 	p.Goal = cmp.Or(strings.TrimSpace(p.Goal), d.plan.Goal)
 	p.At, p.Term, p.Named = time.Now().UTC(), d.plan.Term, d.plan.Named
-	if r.limits().Is(d.spec.Team, limits.AskFirst) {
+	if r.MayAsk(d.spec.Team, limits.AskFirst) {
 		p.State, p.Before, p.AfterNo = PlanWaits, d.plan.holds(), d.plan.State == PlanStopped || d.plan.AfterNo
 		return p, r.planLocked(d, &p)
 	}
@@ -234,7 +234,7 @@ func (r *Runtime) unaskedLocked(a *desired) float64 {
 		p.Agents = holds.Agents
 	}
 	unseen := a.unseen(p, r.sums(a.spec.Team))
-	if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && unseen > most && !r.limits().Is(a.spec.Team, limits.AskFirst) {
+	if most := a.spec.StatSheet.TokenBudgetUSD; most > 0 && a.used() >= most && unseen > most && !r.MayAsk(a.spec.Team, limits.AskFirst) {
 		return unseen
 	}
 	return 0
@@ -671,22 +671,29 @@ func (r *Runtime) planLocked(d *desired, p *Plan) error {
 }
 
 // withoutLeadLocked is what stays of the limits of an agent when it is gone, for those below
-// it: they start nobody any more, and wait for a person before they use more money. It says
-// which agents that changes. As long as somebody is above the agent, those limits hold.
+// it: they share what is left of its money, and when the person had said no to its plan, they start
+// nobody. Else the limits of the project hold for them (docs/adr/0098). It says which agents that
+// changes. As long as somebody is above the agent, its limits hold.
 func (r *Runtime) withoutLeadLocked(gone *desired) (changes []*desired) {
 	most := gone.spec.StatSheet.TokenBudgetUSD
 	if gone.spec.startedBy != "" || gone.plan == nil && most <= 0 {
 		return nil
 	}
+	said, below := gone.plan != nil && (gone.plan.State == PlanStopped || gone.plan.AfterNo), 0
+	for _, d := range r.desired {
+		if slices.Contains(d.above(), gone.id) {
+			below++
+		}
+	}
 	for _, d := range r.desired {
 		if !slices.Contains(d.above(), gone.id) {
 			continue
 		}
-		if gone.plan != nil {
+		if said {
 			d.leadGone = gone.spec.Name
 		}
 		if most > 0 {
-			used := max(d.spent.USD+d.below.USD, 0.01)
+			used := max(d.spent.USD+d.below.USD+max(most-gone.spent.USD-gone.below.USD, 0)/float64(below), 0.01)
 			if own := d.spec.StatSheet.TokenBudgetUSD; own > 0 {
 				used = min(used, own)
 			}
@@ -708,12 +715,17 @@ func (r *Runtime) planAllowsLocked(spec SpawnSpec) error {
 		return nil
 	}
 	if by := r.desired[spec.startedBy]; by != nil && by.leadGone != "" {
-		return fmt.Errorf("%w: %q led this work and is gone. Only a person starts another agent now", ErrPlan, by.leadGone)
+		return fmt.Errorf("%w: the person said no to the plan of %q, who led this work and is gone. Only a person starts another agent now", ErrPlan, by.leadGone)
 	} else if by != nil && (by.led != "" || by.took != nil && by.took.From != "") {
 		return fmt.Errorf("%w: only the lead starts others, and you are not it", ErrPlan) // see shifts.go
 	}
 	for _, id := range append([]string{spec.startedBy}, spec.further...) {
 		lead := r.desired[id]
+		if by := r.desired[spec.startedBy]; lead == nil && by != nil { // it is gone: what the project allows holds
+			if set, runs := r.Limit(by.spec.Team, limits.Together), len(r.helpersLocked(id)); runs >= set {
+				return fmt.Errorf("%w: %d helpers are there, and the person has set at most %d at the same time, under Rules, Limits. Stop one whose work is done", ErrPlan, runs, set)
+			}
+		}
 		if lead == nil || lead.plan == nil {
 			continue
 		}

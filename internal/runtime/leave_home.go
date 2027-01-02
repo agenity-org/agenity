@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // An agent without a repository worked in the home until 0.36. In a container that home is new
@@ -21,9 +23,9 @@ import (
 // computer it stays where it is. See docs/adr/0040.
 
 // ofAProject are the entries that begin with a dot and belong to the work in a folder. All others
-// in a home are the settings, sign-ins and caches of programs.
+// in a home are the settings, sign-ins and caches of programs. What a Git service has there it says itself (forge.Facts).
 var ofAProject = []string{
-	".agenity", ".git", ".gitignore", ".gitattributes", ".gitmodules", ".github", ".gitea", ".gitlab", ".gitlab-ci.yml",
+	".agenity", ".git", ".gitignore", ".gitattributes", ".gitmodules",
 	".env", ".env.*", ".envrc", ".editorconfig", ".dockerignore", ".helmignore", ".nvmrc", ".node-version", ".python-version", ".ruby-version", ".tool-versions",
 	".prettierrc*", ".prettierignore", ".eslintrc*", ".eslintignore", ".stylelintrc*", ".babelrc*", ".browserslistrc", ".golangci.y*ml", ".pre-commit-config.yaml",
 	".htaccess", ".nojekyll", ".well-known",
@@ -34,7 +36,7 @@ func isWork(name string) bool {
 	return !strings.HasPrefix(name, ".") || slices.ContainsFunc(ofAProject, func(like string) bool {
 		is, _ := path.Match(like, name)
 		return is
-	})
+	}) || slices.ContainsFunc(forge.All(), func(its forge.Entry) bool { return slices.Contains(its.Files, name) })
 }
 
 // mountedAt is a place where this machine shows a file system, and which kind it is.

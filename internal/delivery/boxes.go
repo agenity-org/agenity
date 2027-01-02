@@ -195,6 +195,7 @@ type Where struct {
 	waits waitsFor      // why no round can begin now
 	open  []string      // what the code of a round reaches here, for a person
 	wall  string        // Site.Wall, where the place says it
+	why   string        // after "because", why there are no boxes
 	// whole: a box with less disk than the settings say was not enough for this round, so it waits for
 	// one that has all of it. wanted is what the settings say, where a box has got less.
 	whole  bool
@@ -204,6 +205,7 @@ type Where struct {
 	called string
 	only   bool
 	abroad []string // those of its hosts that are never in the network here
+	who    string   // the connector for which it calls them, "" for a box that is for none
 }
 
 // within is what a round had of each limit: MB of memory and of disk, and seconds.
@@ -304,7 +306,7 @@ func (r *Rounds) where(ctx context.Context) Where {
 		}
 	}
 	w.Words = "The checks run beside Agenity, one after the other, because " + why + "."
-	w.Ran = "It ran beside Agenity, because " + why + "."
+	w.Ran, w.why = "It ran beside Agenity, because "+why+".", why
 	return w
 }
 
@@ -545,7 +547,7 @@ var asksPlace = 30 * time.Second
 // waits for.
 func (b *boxes) open(ctx context.Context, at Site, job string, w Where, hosts []string, log io.Writer, says func(waitsFor)) (*container, error) {
 	id := job + "-" + strings.ToLower(rand.Text()[:8]) // the same job can come again
-	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, abroad: w.abroad, only: w.only, dialer: b.dial}, over: make(chan struct{})}
+	c := &container{of: b, at: at, id: id, where: w, log: log, wall: cmp.Or(at.Wall, w.wall), gate: &gate{own: hosts, abroad: w.abroad, who: w.who, only: w.only, dialer: b.dial}, over: make(chan struct{})}
 	b.mu.Lock()
 	b.gates[id] = c.gate
 	b.mu.Unlock()
@@ -605,6 +607,14 @@ func onceItSpeaks(conn net.Conn) net.Conn {
 	_, _ = from.Peek(1) // what went wrong the next one who reads finds too
 	return begun{conn, from}
 }
+
+// begun is a connection of which something may have been read already.
+type begun struct {
+	net.Conn
+	from *bufio.Reader
+}
+
+func (b begun) Read(p []byte) (int, error) { return b.from.Read(p) }
 
 // calls waits for the call of a box whose line the place has handed over. over is the end of that line.
 func (b *boxes) calls(ctx context.Context, at Site, id string, over <-chan struct{}) error {

@@ -1,6 +1,7 @@
-# Graphify code-graph plugin (#725)
+# The map of the code, and Graphify, which draws it (#725)
 
-Agenity ships **Graphify** as a default-on plugin: when an agent is spawned
+Agenity ships **Graphify** as the connector that draws the map of the code where nobody has chosen another one
+([ADR 0096](adr/0096-what-agenity-brings-along-is-a-connector-too.md)): when an agent is spawned
 into a git repo, the daemon builds a **code knowledge graph** of the agent's folder
 and exposes it to the agent over MCP. The agent can ask "what calls this?",
 "how do these two symbols connect?" — grounded structural answers about the
@@ -33,11 +34,11 @@ codebase without burning context re-reading files.
   texts and data (Markdown, YAML and others), binary files, links, files above 2 MiB, and other repositories in
   a folder of this one unless `.gitmodules` names them. `-linguist-vendored` or `-linguist-generated` in
   `.gitattributes` brings a file back, and a `.graphifyignore` leaves more out. Above 20,000 files of
-  code or 512 MiB there is no graph. The list: `internal/graphify/files.go`.
+  code or 512 MiB there is no graph. The list: `internal/codemap/files.go`.
 - **How.** The daemon runs `graphify update <copy> --no-cluster` (code-only: tree-sitter parse, **no
   LLM**) on a copy of these files that it removes again. The graph lies in the daemon's state folder,
   in `graphs/`, about 60 KB for each file with what graphify keeps. The graph of a folder that is gone is
-  removed at the next start. Wrapper: `internal/graphify` (`Client.BuildCodeOnly`). Hook: `cmd/run.go`
+  removed at the next start. The tool: `connectors/graphify/service.go`. What decides when it runs: `internal/codemap` (`Drawn.Draw`). Hook: `cmd/run.go`
   registers a spawn hook that fires per session in a goroutine; it never blocks the spawn.
   When the daemon ends, the build ends with it, and the next one goes on from what it had read.
 - **When it does not work.** A build ends after 30 minutes. After a failure the next try comes after an
@@ -45,7 +46,7 @@ codebase without burning context re-reading files.
   the reason once, under "Events" (`code_map_missing`), until a graph was made again.
 - **Per-agent scoping.** The query tools resolve the graph from the caller's own
   `cwd`, so an agent only ever reads the graph for the
-  repo it was assigned (`graphPathForCaller` in `internal/mcpserver`).
+  repo it was assigned (`mapForCaller` in `internal/mcpserver`).
 - **Code-only, no database.** Graphify uses NetworkX + a `graph.json` file (no
   Neo4j/service). Nothing is written into the agent's repository. A `graphify-out/`
   there is of an earlier version and can be deleted.
@@ -65,35 +66,28 @@ An answer says in `graph` from which time the graph is, and why it could not be 
 that is so. A name that several things have, or none, is an answer too: graphify lists what is
 like it. One question is answered after the other, because each reads the whole graph.
 
-An agent without a graph is told why: its folder is no git repository, the plugin
-was turned off for it, graphify is not installed, there is no code, the folder is too large, the
+An agent without a graph is told why: its folder is no git repository, the map
+was turned off for it or for its project, the program is not installed, there is no code, the folder is too large, the
 build failed or took too long, or the graph is being made, with how many files are read.
 Nobody waits for it.
 
-## Opting out
+## Another one, or none
 
-Default is **on**. Operators opt out **per launch** via the spawn wizard's
-**Plugins** toggle ("Graphify code-graph plugin"). The flag threads end-to-end:
-
-```
-wizard checkbox (graphifyEnabled)
-  → POST /api/v1/sessions { disable_graphify: !graphifyEnabled }
-  → SpawnSpec.DisableGraphify
-  → SessionInfo.GraphifyDisabled
-  → spawn-hook gate (skips the build when set)
-```
-
-Backend: PR #727. Whoever starts an agent over the API leaves it out with `disable_graphify: true`.
+Connectors, "Code map", "Change": another tool, or nobody, for all projects or for the one in the filter. How to add a tool of
+your own: [PLUGINS.md](PLUGINS.md#a-tool-of-your-own-for-a-job). Whoever starts an agent over the API leaves the map out for that
+one with `no_map: true`. `disable_graphify`, the name of before, still does the same, also in an agent that an earlier version has saved.
 
 ## Implementation map
 
 | Concern | Location |
 |---|---|
-| CLI wrapper (which files / build / explain / path) | `internal/graphify/{files,graphify,query,serve}.go` |
+| The tool: how the program is called | `connectors/graphify/service.go` |
+| Which files, when, how long, with how much memory | `internal/codemap/{port,files,codemap,questions}.go` |
+| Who draws it in a project | `internal/runtime/doers.go` (`MapTool`) |
 | Build-on-spawn hook | `cmd/run.go` (spawn hook, `#725` block) |
-| MCP tools + per-caller scoping | `internal/mcpserver/server.go` (`graph_explain`, `graph_path`, `graphPathForCaller`) |
+| MCP tools + per-caller scoping | `internal/mcpserver/server.go` (`graph_explain`, `graph_path`, `mapForCaller`) |
 | Opt-out flag plumbing | `internal/runtime/runtime.go`, `internal/runtimehttp/server.go` |
-| Opt-out | `disable_graphify` in `POST /api/v1/sessions` |
+| Opt-out | `no_map` in `POST /api/v1/sessions` |
 | Image dependency | `Containerfile` (`python3` + `graphifyy[sql,terraform]==0.9.139`, Apache-2.0) |
 
 ## Notes

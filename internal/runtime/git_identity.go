@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // Git makes no commit without a name and an address. An agent in a container knows
@@ -74,10 +73,11 @@ func (id gitIdentity) text() string {
 
 // APIToken is what the interface of the git server takes for the account.
 func (p *GitProvider) APIToken() string {
-	if p.Kind == GitProviderBitbucket && p.User != "" && !strings.Contains(p.Token, ":") {
-		return p.User + ":" + p.Token
+	its, _ := forge.Of(p.Kind)
+	if its.Named && p.User != "" && p.Token != "" && !strings.Contains(p.Token, ":") {
+		return its.Given(p.User+":"+p.Token, p.For)
 	}
-	return p.Token
+	return its.Given(p.Token, p.For)
 }
 
 // Look asks the git server who the account is. It is the check of a token too: an
@@ -85,65 +85,23 @@ func (p *GitProvider) APIToken() string {
 // address for the commits is the one that the server gives to people who do not want
 // to publish theirs, or one that the person has published there.
 func (p *GitProvider) Look(ctx context.Context) error {
-	kind := discovery.Kind(p.Kind)
-	api := discovery.API(kind, p.RepoURL)
-	if api == "" {
-		return fmt.Errorf("%w: %s at %s", discovery.ErrUnknownProvider, p.Kind, p.RepoURL)
-	}
-	var who struct {
-		ID          any    `json:"id"`
-		Login       string `json:"login"`    // GitHub, Gitea
-		Username    string `json:"username"` // GitLab, Bitbucket
-		Name        string `json:"name"`
-		FullName    string `json:"full_name"`
-		DisplayName string `json:"display_name"`
-		Email       string `json:"email"`
-		PublicEmail string `json:"public_email"`
-		CommitEmail string `json:"commit_email"`
-	}
-	if err := discovery.Ask(ctx, kind, http.MethodGet, api+"/user", p.APIToken(), nil, &who); err != nil {
-		return err
-	}
-	login := plainName(cmp.Or(who.Login, who.Username))
-	if login == "" && who.DisplayName == "" {
-		return fmt.Errorf("%w: it names no user", discovery.ErrNoAnswer)
-	}
-	name := cmp.Or(plainName(cmp.Or(who.Name, who.FullName, who.DisplayName)), login)
-	u, err := url.Parse(api)
+	service, at, err := discovery.At(p.Kind, p.RepoURL, p.APIToken())
 	if err != nil {
 		return err
 	}
-	host, id, email := u.Hostname(), "", ""
-	if n, ok := who.ID.(float64); ok {
-		id = fmt.Sprintf("%.0f", n)
+	who, err := service.Whose(ctx, at)
+	if err != nil {
+		return err
 	}
-	private := func(address string) bool { return strings.Contains(strings.ToLower(address), "noreply") }
-	switch kind {
-	case discovery.KindGitHub:
-		host = strings.TrimPrefix(host, "api.")
-		email = id + "+" + login + "@users.noreply." + host
-	case discovery.KindGitLab:
-		email = id + "-" + login + "@users.noreply." + host
-		// Without a choice of the person it is their private address.
-		if e := who.CommitEmail; e != "" && (private(e) || e == who.PublicEmail || who.Email != "" && e != who.Email) {
-			email = e
-		}
-	case discovery.KindGitea:
-		// Asked by the person, it tells their private address; asked by anybody, the
-		// one that others may see.
-		var seen struct{ Email string }
-		_ = discovery.Ask(ctx, kind, http.MethodGet, api+"/users/"+url.PathEscape(login), "", nil, &seen)
-		email = login + "@noreply." + host
-		if private(seen.Email) {
-			email = seen.Email
-		}
-	default: // Bitbucket names no such address
+	login := plainName(who.Login)
+	if login == "" && who.Name == "" {
+		return forge.ErrNoUser
+	}
+	name, email := cmp.Or(plainName(who.Name), login), who.Address
+	if email == "" || plainName(email) != email || strings.ContainsAny(email, " \t") {
 		email = nobody.email
 	}
-	if (kind == discovery.KindGitHub || kind == discovery.KindGitLab) && id == "" || plainName(email) != email || strings.ContainsAny(email, " \t") {
-		email = nobody.email
-	}
-	p.Login = cmp.Or(login, plainName(who.DisplayName))
+	p.Login = cmp.Or(login, plainName(who.Name))
 	p.CommitName, p.CommitEmail = cmp.Or(name, nobody.name), email
 	return nil
 }

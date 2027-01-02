@@ -42,7 +42,7 @@ type Want struct {
 func (k *Keeper) begins(ctx context.Context, person string, w Want) (*signIn, error) {
 	kind := k.o.Kinds[w.Kind]
 	if kind == nil {
-		return nil, ErrNotRegistered
+		return nil, errOff
 	}
 	if k.o.Rests() {
 		return nil, &Trouble{State: Resting}
@@ -61,7 +61,13 @@ func (k *Keeper) begins(ctx context.Context, person string, w Want) (*signIn, er
 		if err != nil {
 			return nil, err
 		}
+		if c.Kind != w.Kind {
+			return nil, ErrNotTheirs
+		}
 		s.ask.Sites = c.Ask.Sites
+	}
+	if _, on := k.here(w.Kind, s.ask.Sites); !on {
+		return nil, errOff
 	}
 	return s, nil
 }
@@ -85,11 +91,14 @@ func (k *Keeper) Browser(ctx context.Context, person string, w Want, back string
 	return k.o.Kinds[w.Kind].Browser(s.ask, back, s.state, s.verifier), key, nil
 }
 
-// Back is the browser that comes back with these words of the source. It is good once. how is one word for the page, and the error is for the log.
-func (k *Keeper) Back(ctx context.Context, key, state, code string, said error) (how string, err error) {
+// Came is what the browser brings back from a source: a code, or an error in the words of the source.
+type Came struct{ State, Code, Error, Description string }
+
+// Back is the browser that comes back. It is good once. how is one word for the page, and the error is for the log.
+func (k *Keeper) Back(ctx context.Context, key string, came Came) (how string, err error) {
 	k.mu.Lock()
 	s := k.signs[key]
-	its := key != "" && s != nil && s.state != "" && subtle.ConstantTimeCompare([]byte(s.state), []byte(state)) == 1
+	its := key != "" && s != nil && s.state != "" && subtle.ConstantTimeCompare([]byte(s.state), []byte(came.State)) == 1
 	if its {
 		delete(k.signs, key)
 	}
@@ -97,12 +106,13 @@ func (k *Keeper) Back(ctx context.Context, key, state, code string, said error) 
 	switch {
 	case !its || k.o.Now().After(s.ends):
 		return Late, nil
-	case said != nil:
+	case came.Error != "":
+		said := k.o.Kinds[s.kind].Said(came.Error, came.Description)
 		return StateOf(said), said
-	case code == "":
+	case came.Code == "":
 		return Silent, nil
 	}
-	g, err := k.o.Kinds[s.kind].Redeem(ctx, s.ask, s.back, code, s.verifier)
+	g, err := k.o.Kinds[s.kind].Redeem(ctx, s.ask, s.back, came.Code, s.verifier)
 	if err != nil {
 		return StateOf(err), err
 	}
@@ -114,8 +124,8 @@ func (k *Keeper) ended(ctx context.Context, s *signIn, g *Grant) (how string, er
 	switch err = k.connects(context.WithoutCancel(ctx), s, g); {
 	case errors.Is(err, ErrOther):
 		return Other, nil
-	case StateOf(err) == Resting:
-		return Resting, nil
+	case StateOf(err) == Resting, StateOf(err) == Off:
+		return StateOf(err), nil
 	case err != nil:
 		return Silent, err
 	}

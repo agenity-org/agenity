@@ -137,7 +137,7 @@ type Flavor interface {
 	IsInputRequired(bytes []byte) DetectionResult
 
 	// IsAuthRequired reports whether the agent emitted an OAuth
-	// challenge URL (e.g., a tool needs GitHub API access and
+	// challenge URL (e.g., a tool needs access to an API and
 	// returned 401 with oauth_url). The A2A state machine maps
 	// this to TASK_STATE_AUTH_REQUIRED. See §15.3.
 	IsAuthRequired(bytes []byte) DetectionResult

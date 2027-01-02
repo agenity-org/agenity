@@ -2,7 +2,7 @@
 // here. What is chosen is in the address and nowhere else, so a page goes on reading here.asks, and a link shows the same.
 import { untrack } from 'svelte';
 import { comesBack, here, sift } from './here.svelte.js';
-import { w } from '../words/index.js';
+import { inOrder, stays, whole } from './filter.js';
 
 let given = $state.raw([]), single = $state.raw([]); // given: for each page that is open, all of its kinds
 
@@ -42,16 +42,7 @@ export function aboutOne(is) {
   });
 }
 
-function whole(kind) {
-  const usual = kind.usual ?? '', value = kind.value ?? (here.asks[kind.id] || usual);
-  const options = kind.every ? [{ id: usual, label: kind.every }, ...kind.options] : kind.options ?? [];
-  return {
-    ...kind, usual, value, options, chosen: value !== usual,
-    says: kind.word ? value && w.filter.says(value) : options.find((o) => o.id === value)?.label ?? value,
-    take: (id) => (kind.onchange ? kind.onchange(id) : sift({ [kind.id]: id === usual ? '' : id })),
-  };
-}
-const all = $derived(given.flat().map(whole).sort((a, b) => !!b.first - !!a.first));
+const all = $derived(inOrder(given.flat().map((kind) => whole(kind, here.asks, sift))));
 
 export const filter = {
   /** The kinds of the page that is open. */
@@ -59,5 +50,5 @@ export const filter = {
   /** The open page is about one project. */
   get one() { return single.length > 0; },
   /** What of it stays when one looks at the same page of another project. */
-  get stays() { return Object.fromEntries(all.filter((kind) => !kind.ofProject).map((kind) => [kind.id, here.asks[kind.id]])); },
+  get stays() { return stays(all, here.asks); },
 };

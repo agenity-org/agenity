@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/connectors"
 )
 
 // git runs the real one, as an agent would, and returns what it said.
@@ -183,7 +185,12 @@ func everything(t *testing.T, dir string) (all []string) {
 func TestChangesAreNotAgenitysOwnFiles(t *testing.T) {
 	r, dir := aRepository(t)
 	sub := filepath.Join(dir, "a [b]")
-	write(t, filepath.Join(sub, "graphify-out", "x"), "")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, left := range connectors.Here.Leaves() {
+		write(t, filepath.Join(sub, left, "x"), "")
+	}
 	write(t, filepath.Join(dir, "other", ".mcp.json"), "{}") // a person wrote it
 	for _, at := range []string{dir, sub} {
 		if err := os.Symlink("/somewhere/.mcp.json", filepath.Join(at, ".mcp.json")); err != nil {

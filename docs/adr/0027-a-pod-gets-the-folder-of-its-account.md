@@ -93,4 +93,5 @@ lock. Before several Pods share an account in earnest, that is to be tried on th
 - Whoever turns this on later signs in once more for each account: the volume begins empty, and Agenity moves no sign-in.
 - The sign-ins lie in the cluster also while no agent runs. 0007 decided against a volume for that reason. But Agenity's own volume has had them all along, so this adds no
   place where there was none.
-- Codex and the others still run beside Agenity only: they do not run elsewhere at all yet.
+- Since January 2027 Codex runs there too ([0092](0092-an-agent-reaches-the-maker-of-its-model.md)). Each account of ChatGPT has a claim of its own as those of Claude have, with the same
+  folder in it, and the same window. That is so with a claim for each account only. On the shared volume Agenity would see those sign-ins, and there an agent on Codex is asked in its own terminal.

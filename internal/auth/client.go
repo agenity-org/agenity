@@ -42,6 +42,7 @@ type Registration struct {
 	Back   string
 	Scopes []string          // beside openid, profile and email
 	With   map[string]string // what this service wants to hear besides, when somebody is sent there
+	Way    http.RoundTripper // to the service, nil for the usual one
 }
 
 // Client signs people in at one service.
@@ -91,6 +92,7 @@ func NewClient(as Registration) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	check.client.Transport = as.Way
 	check.says, check.elsewhere = "The address of the sign-in", !onThisComputer(as.Issuer)
 	return &Client{as: as, check: check}, nil
 }

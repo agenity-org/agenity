@@ -85,7 +85,7 @@
     <section data-testid="tiles">
       <h2>Tile</h2>
       <Tiles label="Made up">
-        <Tile title="GitHub" more="github.com" state="Connected" tone="good" href="#git" />
+        <Tile title="A forge" more="forge.example.com" state="Connected" tone="good" href="#git" />
         <Tile title="A long name" more={LONG} state="Rests until noon" tone="warn" onclick={() => (picked = 'tile')} />
         <Tile title="A search" more="Nobody has set it up" state="Not reached" tone="bad" />
       </Tiles>

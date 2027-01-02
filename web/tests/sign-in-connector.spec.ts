@@ -65,7 +65,7 @@ for (const [word, says] of [
 for (const [width, height, theme] of [[1440, 900, 'light'], [390, 844, 'dark']] as const) test(`whom nobody has let in yet reads why they cannot begin, and the first steps come when they can, ${width}`, async ({ page }, info) => {
   api.sessions = [];
   api.isNew = true;
-  api.waits = 'Agents run on the computer of Agenity itself here. So you can begin or change something as soon as somebody here has given you a role. Ask the person whose Agenity this is.';
+  api.waits = 'Nobody here has given you a role yet, so you only read. You can begin or change something as soon as you have one. Ask the person whose Agenity this is.';
   await open(page, { width, height, theme, at: '' });
   await page.goto(`${api.url}/app/`);
   await expect(page.getByRole('heading', { name: 'You cannot begin yet' })).toBeVisible();
@@ -220,16 +220,19 @@ test('the service gets a key to send its users: it is read once, and a new one a
   expect(is().told).toEqual(['POST push', 'POST push', 'DELETE push']);
 });
 
-test('where agents have no place of their own, "Everybody there" says what that means', async ({ page }) => {
+test('"Everybody there" says that whoever comes in needs a role, and where to give one, wherever agents run', async ({ page }) => {
   is().about.trial = { id: 't', connector: 'google-sign-in', service: 'Google', ...cameWith() };
   is().about.beside = true;
   await open(page, { at: 'google-sign-in' });
-  const risk = 'Agents run on this computer. So whoever comes in begins and changes nothing here before somebody gives them a role. Give one only to whom you trust with that.';
-  await expect(signs(page).getByRole('radio', { name: 'Everybody there' })).toHaveAccessibleDescription(new RegExp(`anybody in the world comes in.*${risk}`));
-  await expect(signs(page).getByRole('radio', { name: 'Only whom I add' })).not.toHaveAccessibleDescription(/this computer/);
+  const role = 'They begin nothing and see nothing of a project until they have a role. You give one under Users, to one of them or to a whole group of theirs.';
+  const risk = 'Agents run on this computer, so give one only to whom you trust with all that is on it.';
+  const everybody = signs(page).getByRole('radio', { name: 'Everybody there' });
+  await expect(everybody).toHaveAccessibleDescription(new RegExp(`anybody in the world comes in. ${role} ${risk}$`));
+  await expect(signs(page).getByRole('radio', { name: 'Only whom I add' })).not.toHaveAccessibleDescription(/this computer|a role/);
   is().about.beside = false;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(signs(page).getByRole('radiogroup')).not.toContainText('Agents run on this computer');
+  await expect(everybody).toHaveAccessibleDescription(new RegExp(`${role}$`));
 });
 
 test('a service that cannot send its users gets no key', async ({ page }) => {

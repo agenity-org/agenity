@@ -32,7 +32,7 @@ export function lifecycle(s) {
 export function question(kind, s, name = s?.name) {
   const goesOn = !s?.agent || s.agent === 'claude-code'; // the others cannot go on with a conversation
   // One in a container of its own gets a new container, and its folder goes along (internal/runtime/keeps_work.go).
-  const files = s?.where ? w.files.goAlong : w.files.stay;
+  const files = s?.coming_back?.without || (s?.where ? w.files.goAlong : w.files.stay);
   switch (kind) {
     case 'fresh': return w.asks.fresh(name, files);
     case 'delete': return { ...w.asks.delete(name, kept(s), isStopped(s) || s?.exited), danger: true };

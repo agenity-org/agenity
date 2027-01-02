@@ -19,7 +19,7 @@ import (
 // those in AGENITY_AGENT_ENV. Without containers the agent is the same user as the
 // daemon and works as the person does; there only the daemon's own secrets and the
 // person's terminal are taken out. An agent whose project has a login of its own at
-// GitHub gets nothing else that signs in there, in neither case (withoutGitHub).
+// a Git service gets nothing else that signs in there, in neither case (withoutSignIns).
 
 // daemonSecrets go to no agent, whatever AGENITY_AGENT_ENV says. The settings of
 // Agenity are there under both of its names, see internal/envalias.
@@ -27,6 +27,7 @@ var daemonSecrets = []string{
 	"CHEPHERD_TOKEN", "AGENITY_TOKEN", // the person's, for `agenity mcp` and `agenity doctor`
 	"CHEPHERD_HUB_TURN_SECRET", "AGENITY_HUB_TURN_SECRET",
 	"CHEPHERD_TURN_SERVERS", "AGENITY_TURN_SERVERS", // with the password of the relay
+	"CHEPHERD_WAY_OUT", "AGENITY_WAY_OUT", "CHEPHERD_WAY_OUT_TOKEN_FILE", "AGENITY_WAY_OUT_TOKEN_FILE", // no agent takes it
 }
 
 // secret says that a variable goes to no agent. The connectors name those of their services.
@@ -262,6 +263,6 @@ func missed(name string) bool {
 			return !slices.Contains(personsTerminal, name)
 		}
 	}
-	others := []string{"API_TIMEOUT_MS", "CLOUD_ML_REGION", "GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "GITEA_TOKEN", "BITBUCKET_TOKEN"}
-	return strings.HasSuffix(name, "_API_KEY") || strings.HasSuffix(name, "_MODEL") || slices.Contains(others, name)
+	others := []string{"API_TIMEOUT_MS", "CLOUD_ML_REGION"}
+	return strings.HasSuffix(name, "_API_KEY") || strings.HasSuffix(name, "_MODEL") || slices.Contains(others, name) || ofGit(name)
 }

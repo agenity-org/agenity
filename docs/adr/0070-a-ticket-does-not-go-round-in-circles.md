@@ -1,6 +1,6 @@
 # 0070: A ticket does not go round in circles, and one that uses far more than usual is seen
 
-- Status: accepted, 1 January 2027. It adds to [0030](0030-each-push-is-checked-in-a-round.md) (what follows a red round) and to
+- Status: accepted, 1 January 2027. The second word of point 3 is the person's only where they want that ([0098](0098-nobody-waits-for-a-yes-by-default.md)). It adds to [0030](0030-each-push-is-checked-in-a-round.md) (what follows a red round) and to
   [0032](0032-one-log-and-the-rules-of-counting.md) (one more kind of event)
 - Patterns: a circuit breaker for each ticket (it opens after three red rounds, a word half closes it for two more, a green round closes it); a message to
   an agent at most once (noted, then told); a question to a person at least once, with a key that makes it one question; numbers derived from the one log

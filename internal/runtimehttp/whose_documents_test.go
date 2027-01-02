@@ -17,7 +17,7 @@ import (
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/sources"
-	"github.com/agenity-org/agenity/internal/sources/microsoft"
+	"github.com/agenity-org/agenity/internal/sources/sourcestest"
 )
 
 // What an agent says that has read a document is read by those alone who may open it (docs/adr/0029, 6d).
@@ -28,16 +28,16 @@ const inTheLetter = "7,341"
 // Whoever is in a project reads along there, so an agent gets only what all of them may open: Ada comes in later, see adaComes.
 func herLetters(t *testing.T) *connected {
 	h := newConnected(t)
-	h.at.Drive("g", "OneDrive", "grace", "")
+	h.at.Drive("g", "Cabinet", "grace", "")
 	h.at.Put("g", "gwork", "", "Letters/", "")
 	h.at.Put("g", "2", "gwork", "letter.md", "# Letter\n\nThe tuberose costs 7,341 dirhams each month.")
-	h.works("the registration", h.person.Sources.Register(t.Context(), microsoft.Name, sources.Registration{Client: theProgram}))
+	h.works("the registration", h.person.Sources.Register(t.Context(), sourcestest.Name, sources.Registration{Client: theProgram}))
 	h.works("the shop is Grace's too", h.rt.Rights().Let("shop", rights.Who{Person: h.graceID, May: rights.Owns})) // it works in the same folder
 	h.apart = true
 	h.starts(h.graceID, "letters", "gina", map[string]any{"goal": "read my letters"})
 	h.employs(h.graceID, "gus", "letters", "qa-engineer")
 	h.apart = false
-	h.signsIn(h.grace(), "grace", `{}`)
+	h.signsIn(h.grace(), "grace", `{"kind":"cabinet"}`)
 	h.chooses(h.grace(), `{"team":"letters","drive":"g","folder":"gwork","title":"Letters"}`)
 	return h
 }
@@ -272,7 +272,7 @@ func TestWhoMayOpenItReadsIt(t *testing.T) {
 	h.at.Put("s", "5", "", "awning.md", "# The awning\n\nThe wisteria awning costs 7,341 dirhams.")
 	h.at.Allow("/sites/legal")
 	for token, as := range map[string]string{h.ada(): "ada", h.grace(): "grace"} {
-		h.signsIn(token, as, `{"sites":true}`)
+		h.signsIn(token, as, `{"kind":"cabinet","sites":true}`)
 		all := h.has(token).Connections
 		if w := h.does(token, "POST", "/api/v1/sources/"+all[len(all)-1].ID+"/places", `{"team":"letters","drive":"s","title":"Contracts"}`, nil); w.Code != 200 {
 			t.Fatal(w.Code, w.Body)

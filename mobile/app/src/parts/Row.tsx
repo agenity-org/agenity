@@ -8,6 +8,7 @@
 //   danger    it cannot be taken back
 //   lead      what stands before it: a face
 //   tail      what stands behind it: words, a number, a switch. Where there is no room it goes below
+//   beside    it is a number and stays behind the name, however long that is
 import { Children, createContext, useContext, type ReactNode } from 'react';
 import { Pressable, View, type PressableProps } from 'react-native';
 import { SPACE, styles } from '../theme';
@@ -18,6 +19,7 @@ const useStyles = styles((c) => ({
   row: { paddingVertical: SPACE[1] }, line: { borderTopWidth: 1, borderTopColor: c.line }, pressed: { backgroundColor: c.tint },
   body: { flexGrow: 1, minHeight: 52, paddingVertical: SPACE[2], flexDirection: 'row', alignItems: 'center', gap: SPACE[3] },
   words: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: SPACE[3], rowGap: 2 },
+  beside: { flexWrap: 'nowrap' },
   name: { flexShrink: 1, minWidth: 0, maxWidth: '100%', gap: 2 }, tail: { flexShrink: 1, minWidth: 0, maxWidth: '100%' }, under: { paddingBottom: SPACE[2] },
 }));
 
@@ -27,13 +29,13 @@ export function Rows({ label, children }: { label?: string; children: ReactNode 
   return <View role="list" aria-label={label}>{Children.toArray(children).map((one, i) => <First.Provider key={i} value={!i}>{one}</First.Provider>)}</View>;
 }
 
-type Props = { title: string; more?: string; clip?: boolean; danger?: boolean; lead?: ReactNode; tail?: ReactNode; children?: ReactNode } & Omit<PressableProps, 'style' | 'children'>;
-export function Row({ title, more, clip, danger, lead, tail, children, onPress, ...rest }: Props) {
+type Props = { title: string; more?: string; clip?: boolean; danger?: boolean; lead?: ReactNode; tail?: ReactNode; beside?: boolean; children?: ReactNode } & Omit<PressableProps, 'style' | 'children'>;
+export function Row({ title, more, clip, danger, lead, tail, beside, children, onPress, ...rest }: Props) {
   const s = useStyles(), first = useContext(First);
   const inside = (
     <>
       {lead}
-      <View style={s.words}>
+      <View style={[s.words, beside && s.beside]}>
         <View style={s.name}><Text of="strong" style={danger && { color: s.c.red }}>{title}</Text>{more ? <Text of="small" soft numberOfLines={clip ? 1 : undefined}>{more}</Text> : null}</View>
         {typeof tail === 'string' ? <Text soft style={s.tail}>{tail}</Text> : tail}
       </View>

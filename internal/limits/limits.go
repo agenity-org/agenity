@@ -21,6 +21,7 @@ type Area string
 
 // The areas, in their order.
 const (
+	Asked   Area = "You are asked" // what waits for a person, and "no" is shipped (docs/adr/0098)
 	Quality Area = "Quality"
 	Tokens  Area = "Tokens"
 	Work    Area = "Work"
@@ -28,7 +29,7 @@ const (
 )
 
 // Areas are all of them.
-var Areas = []Area{Quality, Tokens, Work, Time}
+var Areas = []Area{Asked, Quality, Tokens, Work, Time}
 
 // Way is in which direction a limit gets loose.
 type Way int

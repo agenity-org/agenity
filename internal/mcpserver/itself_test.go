@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -126,7 +127,7 @@ func TestWhatAgenityItselfMayDo(t *testing.T) {
 	if got := lists(asItself); !slices.Equal(got, []string{"projects", "pass_on", "new_project", "connect"}) {
 		t.Errorf("Agenity itself sees the tools %v", got)
 	}
-	if got := lists(asBob); len(got) < 20 || slices.ContainsFunc(got, onlyItself) {
+	if got := lists(asBob); !slices.Contains(got, "ticket") || !slices.Contains(got, history.Door) || slices.ContainsFunc(got, onlyItself) {
 		t.Errorf("another agent sees the tools %v", got)
 	}
 

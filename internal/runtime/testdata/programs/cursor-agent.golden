@@ -5,7 +5,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (4281 bytes, df5c705a852c2f21a043376c0b5)
+text state/agents/a1/home/.claude/CLAUDE.md (3360 bytes, 5bdfdc43491553aabfd5f8c5aa4)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -35,7 +35,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (4281 bytes, df5c705a852c2f21a043376c0b5)
+text state/agents/a1/home/.claude/CLAUDE.md (3360 bytes, 5bdfdc43491553aabfd5f8c5aa4)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -60,6 +60,7 @@ also state/whose-files.json
 
 ##### in the person's home, no account, no model
 arg /usr/local/bin/cursor-agent
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
@@ -94,6 +95,7 @@ also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
 arg /usr/local/bin/cursor-agent
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1

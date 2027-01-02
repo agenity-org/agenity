@@ -317,16 +317,22 @@ type claudeFolders struct {
 	whole  bool    // its settings are in signIn too, see claudeApart
 }
 
+// errOldClaude is a Claude Code whose settings and sign-in lie in one folder, where no agent runs beside Agenity.
+var errOldClaude = errors.New("this Claude Code cannot keep its sign-in apart from its settings. Update it")
+
 // foldersFor makes the folders for a command on an account, and returns what removes them. The
 // settings are empty: they say what Claude Code runs, and agents can write in the folder of the
 // sign-in.
 func (r *Runtime) foldersFor(id string) (in claudeFolders, done func(), err error) {
 	done = func() {}
-	if id == hostAccount {
+	if id == hostAccount && !r.anew() {
 		return in, done, nil
 	}
 	if err := r.signInIsHere(id); err != nil {
 		return in, done, err
+	}
+	if r.anew() && signerOf(id) == claudeSigns && !r.claudeApart() {
+		return in, done, errOldClaude
 	}
 	in.of, in.signIn = signerOf(id), r.signInFolder(id)
 	if in.seen = in.signIn; !r.sharedHome() {
@@ -382,6 +388,9 @@ func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.S
 			gets = append(gets, configFolderEnv, signInFolderEnv)
 		}
 	}
+	if r.anew() { // an agent of before could write in the home
+		gets = slices.DeleteFunc(gets, func(name string) bool { return name == "HOME" || name == "TMPDIR" })
+	}
 	var env []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
@@ -391,6 +400,9 @@ func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.S
 		}
 	}
 	env = append(env, "DISABLE_AUTOUPDATER=1")
+	if r.anew() { // and no browser is on the machine of Agenity: the window shows the address
+		env = append(env, "HOME="+in.home, "TMPDIR="+in.home, "BROWSER=true")
+	}
 	switch {
 	case of == codexSigns:
 		env = append(env, codexHomeEnv+"="+settings)
@@ -403,7 +415,7 @@ func (r *Runtime) startClaude(in claudeFolders, command ...string) (s *session.S
 
 	// The dot keeps the name of its container apart from those of agents, see CheckName.
 	name := fmt.Sprintf(".claude-%d", time.Now().UnixNano())
-	art, err := r.spawner.Spawn(context.Background(), SpawnRequest{Name: name, AgentHomeDir: in.home, Cwd: "/home/agent", Mounts: r.withName(mounts), Argv: argv, Env: env})
+	art, err := r.spawner.Spawn(context.Background(), SpawnRequest{Name: name, AgentHomeDir: in.home, Cwd: "/home/agent", Mounts: r.withName(mounts), Argv: argv, Env: env, Own: true})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -809,6 +821,9 @@ func (r *Runtime) settleClaude(d *desired, spec *SpawnSpec, home string) (env []
 		if err := os.MkdirAll(config, 0o700); err != nil {
 			return nil, nil, err
 		}
+	}
+	if err := r.ownOnly(*spec); err != nil {
+		return nil, nil, err
 	}
 	moved := at != "" // from the .claude of its home, as the agent sees it
 	if !r.sharedHome() {

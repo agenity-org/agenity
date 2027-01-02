@@ -12,9 +12,9 @@
 <script>
   import { tick, untrack } from 'svelte';
   import Button from '../../parts/Button.svelte';
-  import { standsAt } from '../../lib/backlog.js';
   import { calledOf } from '../../lib/chats.svelte.js';
   import { to } from '../../lib/here.svelte.js';
+  import { factOf, stepsOf } from '../../lib/way.js';
   import w from '../../words/board.js';
   import { w as words } from '../../words/index.js';
   import Checks from '../project/Checks.svelte';
@@ -23,15 +23,13 @@
   import StepSign from './StepSign.svelte';
 
   let { sheet, step = '', tries = [], by = () => '', may = false, onchange = () => {} } = $props();
-  const MARKS = { work: ['work', 'review', 'returned'], checked: ['checked', 'checks_failed'], safe: ['safe', 'unsafe', 'unseen'], read: ['read'], merged: ['merged'], tried: ['tried', 'try_failed'], proven: ['built', 'proven'], rolled_out: ['rolled_out', 'taken_back'] };
-  const ENDS = { work: 'review' }; // what says that a step is done, where that is not its own name
   const scores = words.scores, at = (iso) => iso && w.when(new Date(iso));
-  const way = $derived(standsAt(sheet.card, sheet.steps).map((s) => ({ ...s, marks: sheet.way.filter((m) => MARKS[s.step].includes(m.step)) })));
-  const looked = $derived(sheet.looked ?? []), found = $derived(looked.every((m) => m.state === 'measured') ? looked.reduce((n, m) => n + m.value, 0) : undefined);
+  const way = $derived(stepsOf(sheet));
+  const looked = $derived(sheet.looked ?? []);
   /** A round that security has stopped has its words there, and not at the checks, which did not begin. */
   const roundAt = $derived(sheet.round && (sheet.round.step === 'safe' && sheet.round.state !== 'green' ? 'safe' : 'checked'));
   const second = $derived(sheet.second_reader), reading = $derived(second?.now);
-  const fact = ({ step, is, marks }) => (is === 'lacks' ? w.noStep[step] : step === 'read' && reading && is === 'runs' ? w.second.by(calledOf(reading.by)) : step === 'read' && is === 'failed' ? w.second.givenBack : step === 'safe' && ['passed', 'failed'].includes(is) && looked.length && found !== undefined ? w.foundIn(found) : (is === 'passed' && at(marks.findLast((m) => m.step === (ENDS[step] ?? step))?.at)) || w.stepIs[is]);
+  const fact = (s) => factOf(s, sheet, calledOf);
 
   let opened = $state({}), rows = $state({});
   const open = ({ step: its, is }) => opened[its] ?? (its === step || ['failed', 'asks'].includes(is) || (its === 'tried' && tries.length > 0) || (its === 'safe' && looked.length > 0 && sheet.card.column !== 'proven'));

@@ -92,6 +92,11 @@ func TestAFileThatIsNotRight(t *testing.T) {
 		"each has a status, a code or words":              {hillsVoice, "faults: [{says: No.}]"},
 		"each has a status, a code or words, says":        {hillsVoice, "faults: [{status: 402, words: no money, says: No.}]"},
 		"want limit or sign-in":                           {hillsVoice, "faults: [{status: 402, means: tired, says: No.}]"},
+		`hosts: "*.a.example.com" is no name`:             {"{kind: models, form: program, hosts: [\"*.a.example.com\"]}", hillsKey},
+		`hosts: "a.example.com:8443" is no name`:          {"{kind: models, form: program, hosts: [\"a.example.com:8443\"]}", hillsKey},
+		`hosts: "93.184.215.14" is no name`:               {"{kind: models, form: program, hosts: [a.example.com, 93.184.215.14]}", hillsKey},
+		`hosts: "model.agenity.svc" is no name`:           {"{kind: models, form: program, hosts: [model.agenity.svc]}", hillsKey},
+		"hosts: for a program that signs in itself":       {"{kind: models, address: \"https://a.example.com\", hosts: [a.example.com]}", hillsKey},
 		"the host of https://b.example.com is":            {"{kind: voice, by: adapter, address: \"https://b.example.com\", speaks: {model: m}}", "adapter: run\nreaches: [a.example.com]"},
 	} {
 		if _, err := Parse(hills(c.gives, c.more)[FileName]); err == nil || !strings.Contains(err.Error(), wrong) {
@@ -310,6 +315,44 @@ func TestWhatTheInstallationBrings(t *testing.T) {
 	}
 	if err := s.Remove("hills"); err == nil {
 		t.Error("a person took away what the installation brings")
+	}
+}
+
+// The program of a maker talks with the hosts that its file names. The installation can bring such a maker, in the place of one
+// that is there or as another one, and the page names them. A person cannot.
+func TestTheHostsOfAMaker(t *testing.T) {
+	alone(t)
+	own, _ := (&Shelf{}).Entries()
+	signs := own.Providers[slices.IndexFunc(own.Providers, func(p register.Provider) bool { return len(p.Hosts) > 0 })]
+	const maker = "version: agenity.org/v1\nkind: connector\nid: %s\nname: %[1]s maker\nabout: It makes models.\ngives:\n  - {kind: models, form: program, account: %s, %smodels: [{id: peak-1}]}\nasks: [{id: %[2]s, name: Its account, with: program}]\n"
+	const hosts = "hosts: [api.peak.example, login.peak.example], "
+	dir := os.Getenv("CHEPHERD_CONNECTORS_DIR")
+	for name, text := range map[string]string{
+		"peak.yaml":    fmt.Sprintf(maker, "peak", "peak-login", hosts),
+		"another.yaml": fmt.Sprintf(maker, signs.ID, signs.Account, ""),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := &Shelf{}
+	if len(s.Problems()) > 0 {
+		t.Fatal(s.Problems())
+	}
+	if it, _ := s.Get("peak"); !slices.Equal(it.Calls(), []string{"api.peak.example", "login.peak.example"}) {
+		t.Errorf("the page says that it talks with %q", it.Calls())
+	}
+	all, _ := s.Entries()
+	hostsOf := map[string][][]string{}
+	for _, p := range all.Providers {
+		hostsOf[p.ID] = append(hostsOf[p.ID], p.Hosts)
+	}
+	// The register puts the second of a name in the place of the first, and keeps the hosts that it says nothing of.
+	if got := fmt.Sprint(hostsOf["peak"], hostsOf[signs.ID]); got != fmt.Sprint([][]string{{"api.peak.example", "login.peak.example"}}, [][]string{signs.Hosts, nil}) {
+		t.Errorf("the register gets %s", got)
+	}
+	if _, err := s.Read(Files{FileName: []byte(fmt.Sprintf(maker, "hill", "hill-login", hosts))}, nil, nil); err == nil || !strings.Contains(err.Error(), "gives.models.hosts is for the connectors that an installation brings") {
+		t.Errorf("a person names hosts for a program: %v", err)
 	}
 }
 

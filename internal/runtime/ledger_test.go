@@ -169,7 +169,12 @@ func TestWhatATicketUses(t *testing.T) {
 	}
 	r.mu.Lock()
 	ada.spec.ClaudeAccount = ""
+	ada.about = about{Ticket: Ticket{thePageOfAnn, 5}, Reads: true}
 	r.mu.Unlock()
+	r.HandedIn("ada", 9, true) // what it has built itself is proven while it reads the work of somebody else
+	calls(ada.id)
+	r.BookUse()
+	expect(t, "its own is closed while it reads another", log.has(), "#5 tokens by ada on big: review 1 100 40 5")
 
 	// The next Agenity knows at what they worked.
 	log.events = []ledger.Event{

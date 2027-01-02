@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/quota"
 	"gopkg.in/yaml.v3"
 )
@@ -137,7 +138,10 @@ type Provider struct {
 	KnownBy map[string]string `yaml:"-" json:"-"`
 	GetKey  string            `yaml:"get_key" json:"get_key,omitempty"`
 	Login   string            `yaml:"login" json:"login,omitempty"` // the command that signs in on the machine itself
-	Models  []Model           `yaml:"models" json:"models"`
+	// Hosts are those that a program of this maker talks with, where it signs in itself. An agent in a container of its own
+	// gets to these through Agenity and to no other (docs/adr/0092).
+	Hosts  []string `yaml:"hosts" json:"-"`
+	Models []Model  `yaml:"models" json:"models"`
 	// KeyFile has the key of the installation. It counts for everybody who stored none under
 	// Accounts, so the first person who opens Agenity has nothing to connect.
 	KeyFile string `yaml:"key_file" json:"-"`
@@ -296,16 +300,18 @@ type Place struct {
 type Git struct {
 	ID      string `yaml:"id"`
 	Name    string `yaml:"name"`
-	Server  string `yaml:"server"` // github, gitlab, gitea or bitbucket
+	Server  string `yaml:"server"` // the kind, see internal/forge
 	Address string `yaml:"address"`
 	KeyFile string `yaml:"key_file"` // a file with a token
-	// ClientID is Agenity's registration at this server (gitea and gitlab), for a sign-in instead of
+	// ClientID is Agenity's registration at this server, for a sign-in instead of
 	// a token: OAuth 2, authorization code with PKCE. The way back is <--public-url>/api/v1/git-accounts/callback.
 	// ClientIDFile is a file with it instead, for a server that makes the ID up (see Client).
 	// ClientSecretFile is a file with the secret of the client; without one it has to be a public client there.
 	ClientID         string `yaml:"client_id"`
 	ClientIDFile     string `yaml:"client_id_file"`
 	ClientSecretFile string `yaml:"client_secret_file"`
+	// Adapted says that the adapter of a connector speaks for it, so Server is a kind of its own.
+	Adapted bool `yaml:"-"`
 }
 
 // Set is one state of all registers. Nobody changes it.
@@ -458,6 +464,10 @@ func Current() *Set {
 	}
 	return current
 }
+
+// Programs are those that come with Agenity, whatever an installation adds to them. Nobody else is asked for it, so a
+// connector can look at them while it is read.
+var Programs = sync.OnceValue(func() []Program { return build(Entries{}, nil, nil, "").Programs })
 
 // Shows are the addresses at which the files of Agenity and of its installation, and the models that people have added, show an
 // account of this kind. What connectors give is not among them: for that see internal/connectors.
@@ -626,7 +636,7 @@ func build(plugs Entries, added, files []string, why string) *Set {
 }
 
 // inThePlaceOf is a maker of a file that replaces another one of the same account. What the file says nothing of stays as it
-// was: the programs that read its key, and the models with which an agent begins.
+// was: the programs that read its key, the hosts that its own program talks with, and the models with which an agent begins.
 func (p Provider) inThePlaceOf(was Provider) Provider {
 	if p.Account != was.Account {
 		return p
@@ -634,6 +644,9 @@ func (p Provider) inThePlaceOf(was Provider) Provider {
 	p.KnownBy = was.KnownBy
 	if p.Programs == nil {
 		p.Programs = was.Programs
+	}
+	if p.Hosts == nil {
+		p.Hosts = was.Hosts
 	}
 	if slices.ContainsFunc(p.Models, func(m Model) bool { return m.Starts != 0 }) {
 		return p
@@ -1000,8 +1013,8 @@ func (g Git) check() error {
 	switch {
 	case !isID.MatchString(g.ID):
 		return fmt.Errorf("id %q: small letters, digits and hyphens", g.ID)
-	case !slices.Contains([]string{"github", "gitlab", "gitea", "bitbucket"}, g.Server):
-		return fmt.Errorf("%s: server is %q, want github, gitlab, gitea or bitbucket", g.ID, g.Server)
+	case !g.Adapted && !slices.ContainsFunc(forge.All(), func(its forge.Entry) bool { return string(its.Kind) == g.Server }):
+		return fmt.Errorf("%s: server is %q, want %s", g.ID, g.Server, forge.Kinds(" or "))
 	case !isAddress(g.Address):
 		return fmt.Errorf("%s: %q is no address", g.ID, g.Address)
 	case g.KeyFile != "" && !filepath.IsAbs(g.KeyFile):

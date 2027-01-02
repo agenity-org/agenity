@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 func folder(t *testing.T, files map[string]string) string {
@@ -203,17 +205,18 @@ func TestWhatStandsInMiseTomlStays(t *testing.T) {
 }
 
 func TestOneWorkflowForEachServer(t *testing.T) {
+	forgetest.Needs(t, "gitlab")
 	hub, lab := folder(t, nil), folder(t, nil)
 	if _, err := WriteLine(hub, Wanted{Stack: Go}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WriteLine(lab, Wanted{Stack: Go, GitLab: true}); err != nil {
+	if _, err := WriteLine(lab, Wanted{Stack: Go, Server: "gitlab"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(lab, ".github")); err == nil {
 		t.Error("a GitLab got the file for GitHub")
 	}
-	for _, text := range []string{read(t, hub, hubWorkflow), read(t, lab, labWorkflow)} {
+	for _, text := range []string{read(t, hub, ".github/workflows/agenity.yml"), read(t, lab, ".gitlab-ci.yml")} {
 		for _, want := range []string{"mise run setup", "mise run check", "mise run walk || test $? -eq 78", "AGENITY_RUNNER", miseVersion, miseForPipelines["x64"], miseForPipelines["arm64"], "sha256sum -c"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%q is not in\n%s", want, text)
@@ -224,7 +227,7 @@ func TestOneWorkflowForEachServer(t *testing.T) {
 		}
 	}
 	// Without the variable the job must not wait for a machine that nobody has, nor take one of GitHub's.
-	if text := read(t, hub, hubWorkflow); !strings.Contains(text, "if: vars.AGENITY_RUNNER != ''") || strings.Contains(text, "runs-on: ubuntu") {
+	if text := read(t, hub, ".github/workflows/agenity.yml"); !strings.Contains(text, "if: vars.AGENITY_RUNNER != ''") || strings.Contains(text, "runs-on: ubuntu") {
 		t.Error("it runs without a runner of the person")
 	}
 }

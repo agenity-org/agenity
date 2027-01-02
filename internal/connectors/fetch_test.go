@@ -1,6 +1,8 @@
 package connectors
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,6 +86,15 @@ func TestAFolderOutOfARepository(t *testing.T) {
 		if _, err := Fetch(t.Context(), at); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", at, err)
 		}
+	}
+}
+
+// Whoever fetches one for somebody who waits says what stands there when the time is over.
+func TestARepositoryThatDoesNotCome(t *testing.T) {
+	ctx, cancel := context.WithTimeoutCause(t.Context(), 0, errors.New("it has not come"))
+	defer cancel()
+	if _, err := Fetch(ctx, "https://git.example.com/anna/voices"); err == nil || err.Error() != "https://git.example.com/anna/voices cannot be fetched: it has not come" {
+		t.Error(err)
 	}
 }
 

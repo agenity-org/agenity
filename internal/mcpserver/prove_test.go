@@ -21,6 +21,7 @@ import (
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/ledger"
+	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -59,6 +60,7 @@ type proofs struct {
 	base, dir        string
 	server           *Server
 	lead, hand, eyes agent
+	many             int // tickets that made has made
 }
 
 func proving(t *testing.T, kind string) *proofs {
@@ -109,7 +111,11 @@ func (p *proofs) stands(when string, number int, place string) {
 
 func (p *proofs) made(more map[string]any) int {
 	p.t.Helper()
-	args := map[string]any{"title": "The door opens", "text": "Now it does not.", "proven_when": "a person walks through", "points": 3, "agent": "hand"}
+	title := "The door opens"
+	if p.many++; p.many > 1 {
+		title = fmt.Sprintf("Door %d opens", p.many)
+	}
+	args := map[string]any{"title": title, "text": "Now it does not.", "proven_when": "a person walks through", "points": 3, "agent": "hand"}
 	for k, v := range more {
 		args[k] = v
 	}
@@ -436,6 +442,7 @@ func TestSomebodyIsAskedToLook(t *testing.T) {
 	}
 	fails(t, p.eyes, "prove", map[string]any{"number": n, "passed": true, "seen": saw, "output": "open"}, "Name the check that holds it")
 
+	isAsked(t, p.rt, limits.ProofAsk, 1) // shipped is "no", see docs/adr/0098
 	fails(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "please check"}, "what only the person can see")
 	ok(t, p.lead, "prove", map[string]any{"number": n, "by": "operator", "why": "whether the red of the door is the red of your shop, on the first page"}, nil)
 	waits := p.rt.ForYou().Waiting(foryou.Question)

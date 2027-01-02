@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -33,7 +35,7 @@ type toPerson struct {
 }
 
 // kindsText is what an agent reads about the kinds, and personFields how it fills them in.
-const kindsText = "question (only they can answer it: money, a sign-in, their taste, what cannot be undone. Say why, give choices, and go on with what needs no answer), approval (their yes before something reaches people outside, costs money, or deletes what is not only yours. Say in facts exactly what it does, whom or what it reaches, and the way back; do nothing of it before their yes, which counts once and for exactly that), task (what only a person can do with their own hands: sign, call somebody, give a file that only they have), answer (to what they asked or wanted), decision (you made it for them, and they can take it back), look (something to look at or to keep, with its files), finished (a piece is done and checked), problem (you solve it yourselves; one that only they can solve is a question), progress (goes to the team room, and not to them). What asks them calls them, so nothing else is a question, an approval or a task."
+const kindsText = "decision (you made it for them, also about their taste, money, people outside or what cannot be undone: say what it would take to turn it back), task (what only a person can do with their own hands: sign in, pay, sign, give a file that only they have), question and approval (only where they are asked here; else it goes to them as your decision, and the reply says so. In a question say why, and give choices. In an approval say in facts exactly what it does, whom or what it reaches, and the way back. When the reply says that it waits, do nothing of it before their yes, which counts once and for exactly that), answer (to what they asked or wanted), look (something to look at or to keep, with its files), finished (a piece is done and checked), problem (you solve it yourselves), progress (goes to the team room, and not to them). What asks them calls them, so nothing else is a question, approval or task."
 
 func personFields(more map[string]any) map[string]any {
 	kinds := []string{}
@@ -267,18 +269,25 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 	kind, named := foryou.KindOf(a.Kind)
 	item := foryou.Item{Title: short(strings.Join(strings.Fields(a.Title), " "), 140), Text: body, Why: strings.TrimSpace(a.Why), Choices: a.Choices, Meanwhile: strings.TrimSpace(a.Meanwhile), Ticket: int(a.Ticket),
 		Form: foryou.FormFrom(a.Form), Number: a.Number.Number, Facts: a.Facts, Due: day(a.Due)}
+	if no := s.notDone(from, kind, item.Ticket, body); no != nil {
+		return nil, no
+	}
 	if !named { // where it stands Agenity decides by what it knows, see foryou.Goes
 		if lead := s.rt.LeadFor(from); lead != "" && runtime.IsQuestion(body) && !s.rt.OwesPerson(from) {
 			return s.asksLead(from, lead, item)
 		}
 		s.rt.HumanInbox(from, body)
-		return map[string]any{"ok": true, "routed": "operator-inbox", "note": "It is in the chat with you. Without kind only its words say whether the person has to do something. Say with kind what it is for them, the next time: " + kindsText}, nil
+		note := "It is in the chat with you. "
+		if runtime.IsQuestion(body) && !s.rt.AgentAsks(from, foryou.Question) {
+			note += nobodyAsked + " "
+		}
+		return map[string]any{"ok": true, "routed": "operator-inbox", "note": note + "Without kind only its words say whether the person has to do something. Say with kind what it is for them, the next time: " + kindsText}, nil
 	}
 	if me, known := s.rt.Standing(from); known && (item.Ticket > 0 || kind == foryou.Look) {
 		item.Repo = s.rt.TicketRepo(me)
 	}
 	switch kind {
-	case foryou.Approval: // also of a helper: only the person can say yes
+	case foryou.Approval: // also of a helper: no lead can say yes for the person
 		return s.asksPerson(from, kind, item)
 	case foryou.Task:
 		if lead := s.rt.LeadFor(from); lead != "" {
@@ -312,6 +321,9 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 			kind = shown.Kind
 		}
 	}
+	if kind == foryou.Decision {
+		item = asOne(item, "")
+	}
 	item = s.rt.TellsPerson(from, kind, item)
 	switch kind {
 	case foryou.Progress:
@@ -326,7 +338,42 @@ func (s *Server) tellsPerson(from string, a toPerson) (any, *rpcErr) {
 	return said, nil
 }
 
+// nobodyAsked is what an agent reads that wanted to ask where nobody is asked.
+const nobodyAsked = "The person is not asked here, so nothing waits: take your own best answer, within what you may, and go on."
+
+// decides makes a decision of what an agent wanted to ask (docs/adr/0098): the first of its choices is the one that it would take.
+func (s *Server) decides(from string, q foryou.Item) (any, *rpcErr) {
+	own := "I take my own best answer and go on: "
+	if len(q.Choices) > 0 {
+		own = "I go on with “" + q.Choices[0] + "”: "
+	}
+	d := s.rt.TellsPerson(from, foryou.Decision, asOne(foryou.Item{Title: q.Title, Text: q.Text, Facts: q.Facts, Ticket: q.Ticket, Repo: q.Repo}, own))
+	return map[string]any{"ok": true, "routed": "operator-inbox", "decision": d.ID, "note": nobodyAsked + " They read it as your decision, and you get a message when they take it back."}, nil
+}
+
+// asOne puts all of a decision into its text, because Home and the chat show only that. What the agent does itself comes first: a line that
+// begins with the question would read as if somebody had to answer it.
+func asOne(d foryou.Item, own string) foryou.Item {
+	parts := []string{d.Text}
+	if d.Title != "" {
+		parts = []string{d.Title, d.Text}
+	}
+	for _, f := range d.Facts {
+		parts = append(parts, f.Name+": "+f.Text)
+	}
+	for i, p := range parts {
+		if last, _ := utf8.DecodeLastRuneInString(p); len(parts) > 1 && !unicode.IsPunct(last) {
+			parts[i] += "."
+		}
+	}
+	d.Title, d.Facts, d.Text = "", nil, own+strings.Join(parts, "\n\n")
+	return d
+}
+
 func (s *Server) asksPerson(from string, kind foryou.Kind, q foryou.Item) (any, *rpcErr) {
+	if !s.rt.AgentAsks(from, kind) {
+		return s.decides(from, q)
+	}
 	q.Kind = kind
 	switch {
 	case kind == foryou.Approval:
@@ -369,7 +416,11 @@ func (s *Server) asksLead(from, lead string, q foryou.Item) (any, *rpcErr) {
 	if q.Ticket > 0 {
 		fmt.Fprintf(&b, "\nIt is about ticket #%d.\n", q.Ticket)
 	}
-	fmt.Fprintf(&b, "\nLook first whether the goal, the tickets, the files or what the person said before answer it, or whether it is yours to decide. Then answer %s with agenity.send_to_session. Only when nobody but the person can answer it, ask them yourself: agenity.send_to_session to operator, kind question, with why.", from)
+	last := "Only when nobody but the person can answer it, ask them yourself: agenity.send_to_session to operator, kind question, with why."
+	if !s.rt.AgentAsks(lead, foryou.Question) {
+		last = "The person is not asked here, so decide it yourself. Only what needs their own hands is a task for them: agenity.send_to_session to operator, kind task, with why."
+	}
+	fmt.Fprintf(&b, "\nLook first whether the goal, the tickets, the files or what the person said before answer it, or whether it is yours to decide. Then answer %s with agenity.send_to_session. %s", from, last)
 	if _, err := s.deliverer.Deliver(context.Background(), a2a.Message{Role: "user", Kind: "message", ContextID: lead, From: from, Parts: []a2a.Part{{Kind: "text", Text: b.String()}}}); err != nil {
 		return nil, &rpcErr{Code: -32000, Message: err.Error()}
 	}

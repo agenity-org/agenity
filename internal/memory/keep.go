@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
@@ -34,7 +35,7 @@ type Options struct {
 	// Mirror brings the copy of a repository up to date that only the daemon writes to, and says which
 	// commit is the newest of the main branch.
 	Mirror func(ctx context.Context, project string) (dir, commit string, err error)
-	// Server is the kind of Git server of a project ("github", "gitea", "gitlab"), for the links.
+	// Server is the kind of Git server of a project (forge.Kind), for the links.
 	Server func(project string) string
 	// Starts says whether the Git server of a project starts at this moment. It is not asked then, and
 	// whoever knows that it stands calls Soon.
@@ -183,9 +184,18 @@ func New(o Options) *Keeper {
 	return k
 }
 
+// git are the facts of the Git server of a project.
+func (k *Keeper) git(project string) forge.Facts {
+	if k.o.Server == nil {
+		return forge.Facts{}
+	}
+	its, _ := forge.Of(forge.Kind(k.o.Server(project)))
+	return its.Facts
+}
+
 func (k *Keeper) project(address string, files []string) Project {
 	p := NewProject(address, files)
-	p.apart = k.o.Server != nil && k.o.Server(address) == "gitlab"
+	p.apart = k.git(address).Apart
 	return p
 }
 

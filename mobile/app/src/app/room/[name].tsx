@@ -48,7 +48,7 @@ const One = memo(function One({ m, team }: { m: Said & { day: string }; team: st
   const s = useStyles(), router = useRouter();
   const chat = useApp((a) => chatOf(a.chats, m.author)), called = useCalled();
   const you = m.author === 'operator', to = (m.recipients ?? []).filter((r) => r !== m.author).map((r) => (r === 'operator' ? w.room.toYou : called(r)));
-  const top = <><Face of={{ name: you ? w.room.you : m.author, team, lead: chat?.lead, state: chat?.state }} size={FACE} /><Text of="small" style={!you && { color: nameColor(m.author, s.c.names) }}><B>{you ? w.room.you : called(m.author)}</B></Text><Text of="small" soft style={s.to} numberOfLines={1}>{to.length ? w.room.to(to) : ''}</Text><Text of="tiny" soft>{clock(m.created_at)}</Text></>;
+  const top = <><Face of={{ name: you ? w.room.you : m.author, person: you }} size={FACE} /><Text of="small" style={!you && { color: nameColor(m.author, s.c.names) }}><B>{you ? w.room.you : called(m.author)}</B></Text><Text of="small" soft style={s.to} numberOfLines={1}>{to.length ? w.room.to(to) : ''}</Text><Text of="tiny" soft>{clock(m.created_at)}</Text></>;
   return (
     <View>
       {m.day ? <Text of="tiny" soft style={s.day}><B>{m.day}</B></Text> : null}

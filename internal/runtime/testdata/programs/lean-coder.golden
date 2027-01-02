@@ -5,7 +5,7 @@ env CHEPHERD_MCP_CONFIG=ROOT/state/sessions/a1/.mcp.json
 env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
-text state/agents/a1/home/.claude/CLAUDE.md (4279 bytes, 4d06a0d290666d5cf2b86c0d7c8)
+text state/agents/a1/home/.claude/CLAUDE.md (3358 bytes, ed6682f05bc0a2fcce524fd783b)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -39,7 +39,7 @@ env CHEPHERD_MCP_URL=ws://127.0.0.1:1/mcp
 env CHEPHERD_PVC_HANDLE=chepherd-agent-UUID
 env CHEPHERD_TOKEN=SECRET
 env GROQ_API_KEY=value-of-groq-api
-text state/agents/a1/home/.claude/CLAUDE.md (4279 bytes, 4d06a0d290666d5cf2b86c0d7c8)
+text state/agents/a1/home/.claude/CLAUDE.md (3358 bytes, ed6682f05bc0a2fcce524fd783b)
 also state/agents-folders.json
 also state/agents-passwd
 also state/agents-registry/UUID.json
@@ -64,6 +64,7 @@ also state/whose-files.json
 
 ##### in the person's home, no account, no model
 arg /usr/local/bin/lean-coder
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1
@@ -101,6 +102,7 @@ arg /usr/local/bin/lean-coder
 arg --model
 arg source/model-1
 env CEREBRAS_API_KEY=value-of-cerebras-api
+env CHEPHERD_AGENTS_BESIDE=1
 env CHEPHERD_AGENT_NAME=a1
 env CHEPHERD_BROWSERS=ROOT/state/browsers
 env CHEPHERD_FORCE_BAREEXEC=1

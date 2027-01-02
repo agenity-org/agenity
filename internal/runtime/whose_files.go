@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/rights"
 )
 
@@ -237,9 +238,6 @@ func folderKey(real string) string { return "folder:" + real }
 // aServer is the user, if there is one, the name and the port of a server, as the address of a repository begins with them.
 var aServer = regexp.MustCompile(`^(?:[^/@\s]*@)?(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(?::([0-9]*))?$`)
 
-// sshElsewhere are the servers that answer ssh under a second name, and the first one.
-var sshElsewhere = map[string]string{"ssh.github.com": "github.com", "altssh.gitlab.com": "gitlab.com", "altssh.bitbucket.org": "bitbucket.org"}
-
 // repoKey is a repository, whatever way its address is written: a server takes many for the same one. It is "" for what is no
 // address of a server.
 func repoKey(address string) string {
@@ -263,10 +261,7 @@ func repoKey(address string) string {
 	if at == nil {
 		return ""
 	}
-	host = strings.TrimPrefix(strings.TrimRight(strings.ToLower(at[1]), "."), "www.")
-	if is, second := sshElsewhere[host]; second {
-		host = is
-	}
+	host = forge.WithoutSSH(strings.TrimPrefix(strings.TrimRight(strings.ToLower(at[1]), "."), "www."))
 	if host == "" {
 		return ""
 	}

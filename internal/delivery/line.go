@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // Names are the seven commands, in the order in which a change meets them.
@@ -40,19 +42,15 @@ var Stacks = []string{Web, Go, Python}
 // CommandsFile is where the commands stand.
 const CommandsFile = "mise.toml"
 
-const (
-	lockFile    = "mise.lock"
-	hubWorkflow = ".github/workflows/agenity.yml" // GitHub, Gitea and Forgejo read it there
-	labWorkflow = ".gitlab-ci.yml"
-)
+const lockFile = "mise.lock"
 
 //go:embed all:stacks
 var stacks embed.FS
 
 // Wanted is what `agenity commands` is asked for.
 type Wanted struct {
-	Stack  string // "" for what the files say
-	GitLab bool   // the repository lies at a GitLab
+	Stack  string     // "" for what the files say
+	Server forge.Kind // of the repository, "" when nobody knows it
 
 	// NoWorkflow leaves the workflow file out: the Git server lets no agent push one.
 	NoWorkflow bool
@@ -91,15 +89,17 @@ func WriteLine(dir string, want Wanted) (w Written, err error) {
 	if err := w.commands(p, stack, commands, tools); err != nil {
 		return w, err
 	}
-	name, text := hubWorkflow, hubText()
-	if want.GitLab {
-		name, text = labWorkflow, labText()
+	its := workflowOf(want.Server)
+	if its == nil {
+		w.Notes = append(w.Notes, "There is no file for the pipeline of the Git server: nothing that Agenity writes runs there. Nothing is missing for the checks: Agenity runs them itself after each push.")
+		return w, nil
 	}
+	name := its.At
 	if there := p.read(name); there == "" && want.NoWorkflow {
-		w.Notes = append(w.Notes, "Left out: "+name+". GitHub takes no push of an agent with a change of a workflow until the person allows it, under Connectors. "+
+		w.Notes = append(w.Notes, "Left out: "+name+". The Git server takes no push of an agent with a change of a workflow until the person allows it, under Connectors. "+
 			"Nothing is missing for the checks: Agenity runs them itself after each push. When it is allowed: agenity commands --workflow")
 	} else if there == "" {
-		err = w.put(p, name, text)
+		err = w.put(p, name, textOf(its))
 	} else if !strings.Contains(there, "mise run check") {
 		w.Notes = append(w.Notes, name+" was there already and stays as it is. It does not call the commands: let it run `mise run setup` and `mise run check`.")
 	}
@@ -573,59 +573,26 @@ func fetchMise(indent, to string) string {
 	return indent + strings.Join(lines, "\n"+indent) + "\n"
 }
 
-func hubText() string {
-	return `# Written by Agenity, for GitHub, Gitea and Forgejo. The work itself stands in mise.toml.
-name: agenity
-on:
-  push: { branches: [main, 'agenity-land/**'] }
-  pull_request:
-  merge_group:
-permissions: { contents: read }
-concurrency: # a newer push ends the older round of the same pull request
-  group: agenity-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-jobs:
-  round:
-    # Where it runs says the variable AGENITY_RUNNER of the repository, for example ubuntu-latest.
-    # Without it nothing runs here: Agenity runs the same commands by itself after each push.
-    if: vars.AGENITY_RUNNER != ''
-    runs-on: ${{ vars.AGENITY_RUNNER || 'agenity' }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, the only foreign action
-        with: { fetch-depth: 0, persist-credentials: false }
-      - name: mise ` + miseVersion + `, by its checksum
-        run: |
-` + fetchMise("          ", "$RUNNER_TEMP") + `          echo "$RUNNER_TEMP/mise/bin" >>"$GITHUB_PATH"
-          echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE" >>"$GITHUB_ENV"
-      - run: mise run setup
-      - run: mise run check
-      - run: mise run walk || test $? -eq ` + strconv.Itoa(None) + ` # that is: the project has no walk yet, and says so
-`
+// workflowOf is the file with which a server runs something by itself, nil when there is none for it. Where nobody knows the
+// server, it is the one that most of them read.
+func workflowOf(server forge.Kind) *forge.Workflow {
+	if its, known := forge.Of(server); known {
+		return its.Workflow
+	}
+	for _, its := range forge.All() {
+		if its.Workflow != nil {
+			return its.Workflow
+		}
+	}
+	return nil
 }
 
-func labText() string {
-	return `# Written by Agenity, for GitLab. The work itself stands in mise.toml.
-# Where it runs says the variable AGENITY_RUNNER of the project: the tag of a runner. Without it
-# nothing runs here: Agenity runs the same commands by itself after each push.
-workflow:
-  auto_cancel: { on_new_commit: interruptible }
-  rules:
-    - if: $AGENITY_RUNNER && $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $AGENITY_RUNNER && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $AGENITY_RUNNER && $CI_COMMIT_BRANCH =~ /^agenity-land\//
-round:
-  tags: [$AGENITY_RUNNER]
-  image: buildpack-deps:trixie-scm
-  interruptible: true
-  timeout: 15 minutes
-  variables: { GIT_DEPTH: '0', MISE_TRUSTED_CONFIG_PATHS: $CI_PROJECT_DIR }
-  before_script:
-    - |
-` + fetchMise("      ", "/tmp") + `      export PATH="/tmp/mise/bin:$PATH"
-  script:
-    - mise run setup
-    - mise run check
-    - mise run walk || test $? -eq ` + strconv.Itoa(None) + ` # that is: the project has no walk yet, and says so
-`
+var fetches = regexp.MustCompile(`(?m)^( *)\{fetch_mise (\S+)\}\n`)
+
+func textOf(its *forge.Workflow) string {
+	text := fetches.ReplaceAllStringFunc(its.Text, func(line string) string {
+		at := fetches.FindStringSubmatch(line)
+		return fetchMise(at[1], at[2])
+	})
+	return strings.NewReplacer("{mise}", miseVersion, "{none}", strconv.Itoa(None)).Replace(text)
 }

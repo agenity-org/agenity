@@ -101,7 +101,7 @@ func (r *Runtime) MayRunOn(account string, by Order) bool {
 	if !r.onTheirs(by) {
 		return false
 	}
-	if by.Person != "" && account == firstAccountOf(by.Person) {
+	if by.Person != "" && account == firstAccountOf(signerOf(account), by.Person) {
 		return true
 	}
 	owner, here := r.ownerOf(account)

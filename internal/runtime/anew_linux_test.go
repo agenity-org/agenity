@@ -734,6 +734,91 @@ func TestTheTokensOfTwoConversations(t *testing.T) {
 	expect(t, "in the new one", used(), "#12 tokens by bob on big: build 2 1100 0 2", "#12 work.anew by bob", "#7 tokens by bob on big: rework 2 700 0 2")
 }
 
+// Many tickets are given at once, and one is built after the other. Whatever happens first between two of them, each call of the model stands at the
+// one that the agent has then, and never at none: also when it goes right on with the next one in the conversation that it has.
+func TestEachCallStandsAtATicket(t *testing.T) {
+	h := newAnewHouse(t)
+	name := h.one("bob on OpenCode")
+	id := h.info(name).AgentID
+	stands := func() string {
+		h.r.CountModel(ModelCall{Model: register.Model{ID: "big"}, agent: id}, Spent{In: 1})
+		h.r.BookUse()
+		return strings.Join(slices.DeleteFunc(h.log.has(), func(line string) bool { return !strings.Contains(line, "tokens by bob") }), ", ")
+	}
+	orders := []string{ // what happens, and where a call after that stands
+		"in here, anew next, proven next, work next",
+		"in here, anew next, proven next, takes next",
+		"in here, anew next, work next, proven next",
+		"in here, anew next, takes next, proven next",
+		"in here, proven next, anew next, work next",
+		"in here, proven next, work next, anew next",
+		"in here, work next, proven next, anew next",
+		"work here, in here, anew next, proven next",
+		"proven next, anew next",
+		"in here, proven next, work next", // and no new conversation: it hands the next one in where it is
+		"in here, work next, proven next",
+		"work here, in here, proven next",
+		"in here, proven next, takes next",
+		"in here, takes next, proven next",
+		"takes next, in next, proven next",
+		"in here",
+		"in here, stays next, proven next",
+		"in here, proven next, stays next",
+		"in here, closed here, work next",
+		"in here, anew next, closed next",
+	}
+	for n := range len(orders) + 1 {
+		h.gives(name, 2+n)
+	}
+	h.works("lead", name, "Take #2.\nsay 1")
+	for i, order := range orders {
+		n, in := 2+i, false
+		for _, one := range strings.Split(order, ", ") {
+			what, where, _ := strings.Cut(one, " ")
+			switch what {
+			case "in":
+				in = true
+				h.r.HandedIn(name, n, false)
+			case "anew":
+				h.begins(name, n+1)
+				h.settles(name)
+			case "proven":
+				h.r.HandedIn(name, n, true)
+				h.r.TicketClosed(thePage, n)
+			case "closed": // a person closes it on the page, and the agent does not hear of it
+				h.r.TicketClosed(thePage, n)
+			case "takes": // the agent itself begins with it
+				h.r.TakesUp(name, n+1)
+				h.r.WorksAt(name, n+1, false)
+			case "work": // the lead says that it is in work
+				h.r.WorksAt(name, n+1, false)
+			case "stays": // it cannot begin anew, and gets its page where it is
+				h.r.mu.Lock()
+				d := h.r.wantedLocked(name)
+				b := d.about.Next[0]
+				h.r.mu.Unlock()
+				h.r.staysFor(d, b, "Your ticket is the next one.\nsay 1", "its work could not be saved")
+				h.over(name, h.reads(name))
+				h.settles(name)
+			}
+			at, does := n+1, ledger.Build
+			if where == "here" {
+				at, does = n, map[bool]string{true: ledger.Rework, false: ledger.Build}[in]
+			}
+			want := fmt.Sprintf("#%d tokens by bob on big: %s 1 1 0 0", at, does)
+			if got, now := stands(), h.r.TicketNow(name); got != want || now != at {
+				t.Errorf("%s: after %q of #%d the log says %q, and not %q, and it works at #%d", order, what, n, got, want, now)
+			}
+		}
+	}
+	last := 2 + len(orders)
+	h.r.HandedIn(name, last, false)
+	h.r.HandedIn(name, last, true)
+	if got := stands(); got != "#0 tokens by bob on big: planning 1 1 0 0" {
+		t.Errorf("it has no ticket any more, and the log says %q", got)
+	}
+}
+
 // Claude Code writes down itself what it uses, in a file for each conversation.
 func TestTheTokensOfTwoConversationsOfClaudeCode(t *testing.T) {
 	h := newAnewHouse(t)

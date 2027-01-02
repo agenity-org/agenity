@@ -51,7 +51,7 @@ func (s *Server) peers(w who) (all []map[string]any) {
 // sendToProject writes to somebody in a project. is says whether there is one with this name.
 func (s *Server) sendToProject(w who, to, text string) (result map[string]any, is bool, no *rpcErr) {
 	if _, only := s.rt.OnlyFor(w.Name); only && strings.Contains(to, "@") {
-		return nil, true, &rpcErr{Code: -32000, Message: "you have read documents that not everybody may open, so nothing that you write goes to another Agenity. Tell your person with agenity.alert_human what it needs to know, and they decide"}
+		return nil, true, &rpcErr{Code: -32000, Message: "you have read documents that not everybody may open, so nothing that you write goes to another Agenity. Tell your person with agenity.send_to_session to operator what it needs to know, and they decide"}
 	}
 	if s.projects == nil {
 		return nil, false, nil

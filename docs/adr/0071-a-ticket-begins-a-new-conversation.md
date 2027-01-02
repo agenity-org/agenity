@@ -41,7 +41,8 @@ in its row, in its order, and goes out after the page. Only what a person writes
 
 **6. It is the same agent.** Its ID, name, tile, history, container, files and place in the log stay. The tile says "Began anew for ticket 12.", and the log has
 `work.anew` with the ticket, both conversations and the tokens of the one before. What it used until its program ended is counted for the ticket before, all after that
-for the next one, and nothing twice.
+for the next one, and nothing twice. When it goes right on with the next ticket before its new conversation begins, that counts for the next one from the moment that the ticket
+before is proven, or that the next one is moved to work.
 
 **7. When it cannot begin anew, it goes on as it was.** Its program does not start, it takes no message within ten minutes, its work cannot be kept: the agent goes back to the
 conversation before, gets the page there, and the person and the log are told. So there is never an agent without its ticket. A new conversation works when its

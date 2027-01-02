@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
@@ -165,12 +166,27 @@ func TestATicketThatUsesFarMoreThanUsual(t *testing.T) {
 	if len(b.told) != 1 {
 		t.Errorf("the lead hears it twice: %q", b.told)
 	}
-	b.in(b.open()[0].Title+b.open()[0].Text, "Ticket #9 uses far more than usual", "5 million tokens, 5 times", "It goes on while you decide")
-	b.err = delivery.ErrGoes // nothing was stopped
-	b.says(goOnWithIt, "")
-	if len(b.went) != 1 || len(b.told) != 1 {
-		t.Errorf("%q, %q", b.went, b.told)
+	b.in(b.open()[0].Title+b.open()[0].Text, "Ticket #9 uses far more than usual", "5 million tokens, 5 times", "It goes on.")
+	if b.open()[0].Kind != foryou.News {
+		t.Errorf("somebody has to answer it: %+v", b.open()[0])
 	}
+}
+
+// Where the person is not asked they read what becomes of a ticket that goes round in circles, once.
+func TestATicketThatGoesRoundInCirclesIsNews(t *testing.T) {
+	b := newBrakeBench(t)
+	is := halted(5)
+	is.Unasked, is.Lead, is.Since = true, "lead", time.Now()
+	b.desk.Stops(is)
+	b.desk.Stops(is)
+	is.Lead, is.Aside, is.Since = "", true, is.Since.Add(time.Hour)
+	b.desk.Stops(is)
+	all := b.open()
+	if len(all) != 2 || all[0].Kind != foryou.News || all[1].Kind != foryou.News || all[0].Ticket != 7 {
+		t.Fatalf("%+v", all)
+	}
+	b.in(all[0].Text, "lead decides: cut it smaller")
+	b.in(all[1].Text, "Nobody leads ben, so it was put aside", "Move it on the Board")
 }
 
 func TestAnAnswerThatCannotBeDone(t *testing.T) {

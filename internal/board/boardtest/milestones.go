@@ -109,7 +109,7 @@ func (h *Host) answerMilestone(a answer, r *http.Request, rest string, sent map[
 				all = append(all, h.stone(i+1))
 			}
 		}
-		a.say(200, page(r, map[string]string{"github": "per_page", "gitlab": "per_page", "gitea": "limit"}[h.Kind], 100, all))
+		a.say(200, page(a.w, r, map[string]string{"github": "per_page", "gitlab": "per_page", "gitea": "limit"}[h.Kind], 100, all))
 	case number == 0 && r.Method == http.MethodPost:
 		title, _ := sent["title"].(string)
 		if title == "" || h.Kind != "gitea" && slices.ContainsFunc(h.stones, func(m *Milestone) bool { return m.Title == title }) {

@@ -25,7 +25,7 @@ export default function Sentence() {
   useMineWatched();
   const [text, write] = useState(was), [team, holds] = useState(''), [busy, setBusy] = useState(false), [wrong, setWrong] = useState('');
   useEffect(() => { if (was) write((now) => now || was); }, [was]); // it came after the page
-  const back = () => (router.canGoBack() ? router.back() : router.replace('/library?whose=mine'));
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/library?part=memory'));
   async function save() {
     const words = text.trim();
     if (!words || busy) return;

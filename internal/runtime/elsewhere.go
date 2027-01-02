@@ -83,8 +83,9 @@ type FarPlace struct {
 	Stranger bool
 	// Brought: the installation set this place up. See Setup.MayRunIn.
 	Brought bool
-	// SignIns: it is the cluster of this installation, and has the folders of the Claude accounts
-	// as this installation has them. See signInThere.
+	// SignIns: it is the cluster of this installation, and has the folders of the accounts to which a
+	// program signs in itself. Without Apart they are those of Claude, as this installation has them.
+	// See signInThere.
 	SignIns bool
 	// Apart, with SignIns: it has folders of its own for them, which Agenity does not see. Somebody
 	// signs in once for each account, in the terminal of the first agent. See accountThere.
@@ -121,13 +122,13 @@ type farRun struct {
 	App       boundAccount `json:"app,omitzero"`
 	NoAccount bool         `json:"no_account,omitempty"`
 	Paid      time.Time    `json:"paid,omitzero"` // until when its computer is counted
-	// SignIn is the Claude account whose folder it has, "" when somebody signs in in its terminal.
+	// SignIn is the account whose folder it has, "" when somebody signs in in its terminal.
 	SignIn string `json:"sign_in,omitempty"`
 	Keeps  string `json:"keeps,omitempty"` // see places.Status
 	// Talk is its conversation when Agenity speaks with its program, "" when that is in its terminal.
 	Talk  drive.Conversation `json:"talk,omitempty"`
 	Moves bool               `json:"moves,omitempty"` // it was ordered for an agent that ran elsewhere until then
-	// Asks: it waits until somebody signs in. Claude Code has said there that nobody is.
+	// Asks: it waits until somebody signs in. Its program has said there that nobody is.
 	Asks bool `json:"asks,omitempty"`
 	// Worked: its program had something to do. Whole: it began with all that the container before it had.
 	Worked bool `json:"worked,omitempty"`
@@ -392,9 +393,9 @@ func farOrder(level places.Level) places.Order {
 }
 
 // runsElsewhere says whether a program works on another computer: one whose model comes
-// through Agenity, and Claude Code, where a person signs in inside the container. All others
-// need a key of the person beside them.
-func runsElsewhere(p register.Program) bool { return p.AnySource || register.IsClaude(p.ID) }
+// through Agenity, and one that signs in itself, which a person does inside the container. All
+// others need a key of the person beside them.
+func runsElsewhere(p register.Program) bool { return p.AnySource || signerFor(p.ID) != nil }
 
 // checkFar says why this agent cannot start in its place, before anything is ordered.
 func (r *Runtime) checkFar(ctx context.Context, spec *SpawnSpec) (FarPlace, places.Order, error) {
@@ -407,7 +408,7 @@ func (r *Runtime) checkFar(ctx context.Context, spec *SpawnSpec) (FarPlace, plac
 	}
 	program, _ := register.Current().Program(spec.AgentSlug)
 	if !runsElsewhere(program) {
-		return place, order, fmt.Errorf("%s needs its key beside it, and no key of a person goes to another computer. It runs in this installation only. Elsewhere run OpenCode and Claude Code", cmp.Or(program.Name, spec.AgentSlug))
+		return place, order, fmt.Errorf("%s needs its key beside it, and no key of a person goes to another computer. It runs in this installation only. Elsewhere run the programs that sign in themselves and those that take a model of any maker", cmp.Or(program.Name, spec.AgentSlug))
 	}
 	if program.AnySource {
 		runs := cmp.Or(r.modelOf(program, *spec), r.firstModel(program, spec.order()))
@@ -610,7 +611,7 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	} else {
 		s = session.Of(id, run.terminal, session.Spec{RingBytes: spec.RingBytes})
 		source, _ := sourceOf(program, spec.runsOn)
-		answering.Store(s, &underWay{words: readyWords(program, source), begins: run.begins})
+		answering.Store(s, &underWay{words: readyWords(program, source), asks: program.Asks, begins: run.begins})
 		s.Starting(true)
 		go AnswerFirstQuestions(s)
 	}
@@ -620,13 +621,13 @@ func (r *Runtime) startFar(d *desired, spec SpawnSpec, id string, place FarPlace
 	statSheet.TokenBudgetUSD = cmp.Or(spec.StatSheet.TokenBudgetUSD, statSheet.TokenBudgetUSD)
 	info := &SessionInfo{
 		ID: id, Name: spec.Name, AgentSlug: spec.AgentSlug, Team: spec.Team, Role: spec.Role,
-		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, GraphifyDisabled: true,
-		RepoURL: run.Repo, GitHubURL: githubFromGitURL(run.Repo), Branch: run.Branch,
+		CreatedAt: time.Now().UTC(), SystemPrompt: spec.SystemPrompt, StatSheet: statSheet, NoMap: true,
+		RepoURL: run.Repo, Branch: run.Branch,
 		Where: spec.Where, Far: &FarState{Place: r.placeName(spec.Where), State: string(places.Waiting), Says: cmp.Or(run.now.Reason, "It is ordered."), Keeps: run.Keeps},
 		CameBack: spec.cameBack, Resumed: !begins || brings != "", container: spec.place, goesOn: spec.goesOn, run: run,
 	}
 	info.ClaudeAccount = run.SignIn
-	if !register.IsClaude(spec.AgentSlug) {
+	if signerFor(spec.AgentSlug) == nil {
 		info.ClaudeTokenID = spec.ClaudeTokenID // the key that somebody picked for its model
 	}
 	if !begins {
@@ -652,19 +653,20 @@ func (r *Runtime) orders(run *farRun, order places.Order, word string) (err erro
 	return err
 }
 
-// signInThere chooses the Claude account of an agent whose place has the folders of the accounts,
-// as for an agent here. Its Claude Code reads and renews the sign-in in that folder itself:
-// Agenity names the folder, and neither opens the file nor sends anything of it. Without such
+// signInThere chooses the account of an agent whose program signs in itself, where the place has the
+// folders of the accounts, as for an agent here. The program reads and renews the sign-in in that folder
+// itself: Agenity names the folder, and neither opens the file nor sends anything of it. Without such
 // folders, and with an account that no order can name, somebody signs in in the terminal.
 func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
 	if by := spec.order(); !r.mayOrder(by) {
 		return r.noneFor(by, errNoClaudeAccount)
 	}
-	if !place.SignIns || place.Stranger || !register.IsClaude(spec.AgentSlug) {
+	of := signerFor(spec.AgentSlug)
+	if !place.SignIns || place.Stranger || of == nil {
 		return nil
 	} else if place.Apart {
 		return r.accountThere(spec)
-	} else if !r.claudeApart() {
+	} else if of != claudeSigns || !r.claudeApart() {
 		return nil
 	}
 	if err := r.chooseAccount(spec); err != nil {
@@ -677,15 +679,10 @@ func (r *Runtime) signInThere(spec *SpawnSpec, place FarPlace) error {
 	return r.signInIsHere(spec.account)
 }
 
-// firstAccount is the account of agents in the cluster where Agenity itself has none.
-const firstAccount = "claude"
-
-// firstAccountOf is that account of one person: a sign-in there is theirs, and no agent of somebody else finds it.
-func firstAccountOf(person string) string {
-	if person == "" {
-		return firstAccount
-	}
-	return firstAccount + "-" + person
+// firstAccountOf is the account of the agents of one person in the cluster where Agenity itself has none: a sign-in there is
+// theirs, and no agent of somebody else finds it.
+func firstAccountOf(of *signer, person string) string {
+	return strings.TrimSuffix(of.prefix+person, "-")
 }
 
 // accountThere chooses the account of an agent whose place has folders of its own for them. It is
@@ -696,12 +693,19 @@ func (r *Runtime) accountThere(spec *SpawnSpec) error {
 	if err := r.onlyTheirs(spec); err != nil {
 		return err
 	}
-	mine := firstAccountOf(spec.For)
-	if want := spec.storedAccount(); spec.account == "" && named(want) && (want == mine || r.hasAccount(want)) {
+	of := signerFor(spec.AgentSlug)
+	mine := firstAccountOf(of, spec.For)
+	if want := spec.storedAccount(); spec.account == "" && named(want) && signerOf(want) == of && (want == mine || r.hasAccount(want)) {
 		spec.account = want
 		return nil
 	}
-	if err := r.chooseAccount(spec); err != nil && !errors.Is(err, errNoClaudeAccount) {
+	err := error(nil)
+	if of == claudeSigns {
+		err = r.chooseAccount(spec)
+	} else if err = r.choosePlan(spec); spec.account == "" {
+		spec.account = spec.plan
+	}
+	if err != nil && !errors.Is(err, errNoClaudeAccount) && !errors.As(err, new(noPlanHere)) {
 		return err
 	}
 	if !named(spec.account) { // nobody is signed in here, or to this computer only
@@ -789,47 +793,49 @@ func (r *Runtime) placeName(id string) string {
 	return id
 }
 
-// farStart is what runs in the container before the agent. The sign-in of Claude comes first
-// and is a process of its own: nothing of the project is there yet that could look at it.
+// farStart is what runs in the container before the agent, behind the words of a program that signs in itself
+// (signers_there.go). The sign-in comes first and is a process of its own: nothing of the project is there yet that could
+// look at it.
 const farStart = `
 home=$AGENITY_HOME work=$AGENITY_WORK
 fail() { echo; echo "$1"; exit 1; }
 # Agenity can end while it answers, as at each update. The next one knows this computer too and answers the same: so it
 # is asked again, and nothing is used before all of it is here.
 asks() { curl -fsS --retry 3 --retry-all-errors "$@"; }
-# Whether somebody is signed in only Claude Code can say. One that was ended, or that did not start, has not said it.
+# Whether somebody is signed in only the program can say. One that was ended, or that did not start, has not said it.
 signed() {
-  said=$(claude auth status 2>&1); code=$?
+  said=$(status 2>&1); code=$?
   [ $code != 0 ] || return 0
-  case ${said//[[:space:]]/} in *'"loggedIn":false'*) return 1 ;; esac
-  fail "Claude Code did not say whether somebody is signed in. It ended with code $code. ${said##*$'\n'}"
+  case ${said//[[:space:]]/} in *"$none"*) return 1 ;; esac
+  fail "$program did not say whether somebody is signed in. It ended with code $code. ${said##*$'\n'}"
 }
 cd || exit 1
 mkdir -p .local/bin
 asks "$home/start" -o .local/start.tar && tar -ixmf .local/start.tar || fail "The briefing of the agent did not arrive."
 rm -f .local/start.tar
 touch .local/came
-if [ "$AGENITY_PROGRAM" = claude ]; then
-  ln -sf "$(command -v claude)" .local/bin/claude
+if [ -n "$program" ]; then
+  ready
+` + farWay + `
   if ! signed; then
-    [ -z "$CLAUDE_SECURESTORAGE_CONFIG_DIR" ] || [ -n "$AGENITY_SIGN_IN" ] || fail "The sign-in of the Claude account of this agent has ended. Sign in again in Agenity, under Accounts, and start this agent again."
+    [ -z "$account" ] || [ -n "$AGENITY_SIGN_IN" ] || fail "The sign-in of the $maker account of this agent has ended. Sign in again in Agenity, under Accounts, and start this agent again."
     asks -X POST "$home/sign-in"
     others=
     if [ -n "$AGENITY_SIGN_IN" ]; then
-      echo "Sign in to Claude here once, for all agents of this account in the cluster. The sign-in stays on a disk of the cluster that only they have."
+      echo "Sign in to $maker here once, for all agents of this account in the cluster. The sign-in stays on a disk of the cluster that only they have."
       # Several can wait at the same time. When somebody signs in in the terminal of another one, this one goes on too:
       # it looks when that file was written, and not into it. This login gets the time to end by itself first.
-      (until [ "$CLAUDE_SECURESTORAGE_CONFIG_DIR/.credentials.json" -nt .local/came ]; do sleep 3; done; sleep 5; kill "$(cat .local/login)") 2>/dev/null &
+      (until [ "$account/$file" -nt .local/came ]; do sleep 3; done; sleep 5; kill "$(cat .local/login)") 2>/dev/null &
       others=$!
     else
-      echo "Sign in to Claude for this agent. The sign-in stays on this computer and goes away with it."
+      echo "Sign in to $maker for this agent. The sign-in stays on this computer and goes away with it."
     fi
     echo
-    (echo $BASHPID > .local/login; exec claude auth login)
+    (echo $BASHPID > .local/login; login)
     [ -z "$others" ] || kill "$others" 2>/dev/null
     signed || fail "Nobody signed in, so the agent does not start."
-    other=$(claude auth status 2>/dev/null | asks -X DELETE --data-binary @- "$home/sign-in")
-    [ -z "$other" ] || { claude auth logout >/dev/null 2>&1; fail "$other"; }
+    other=$(who | asks -X DELETE --data-binary @- "$home/sign-in")
+    [ -z "$other" ] || { logout; fail "$other"; }
   fi
 fi
 if [ -n "$AGENITY_REPOSITORY" ]; then
@@ -848,7 +854,7 @@ fi
 asks "$home/luggage" -o ~/.local/luggage.tar || fail "What the agent had in no commit did not arrive."
 [ ! -s ~/.local/luggage.tar ] || sh ~/.local/lay.sh ~/.local/luggage.tar ~ ~/.claude/projects/"$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')"/memory || fail "What the agent had in no commit is kept in Agenity."
 rm -f ~/.local/luggage.tar
-unset AGENITY_SIGN_IN AGENITY_PROGRAM AGENITY_REPOSITORY AGENITY_BRANCH AGENITY_HOME AGENITY_WORK
+unset AGENITY_SIGN_IN AGENITY_ACCOUNT_AT AGENITY_MAKER AGENITY_REPOSITORY AGENITY_BRANCH AGENITY_HOME AGENITY_WORK
 asks -X POST "$home/begins"
 exec "$@"
 `
@@ -856,14 +862,16 @@ exec "$@"
 // farCommand is what the container starts in the terminal of the agent. Nothing that came with
 // the start or from the daemon's own environment is in it.
 func (r *Runtime) farCommand(agent agentcatalog.Agent, p register.Program, spec SpawnSpec, run *farRun) (argv, env []string) {
-	argv = append([]string{"/bin/bash", "-c", farStart, "agent", agent.Binary}, agent.DefaultArgs...)
+	signs, words := signerFor(spec.AgentSlug), "program=" // the container could have a variable of that name
+	if signs != nil {
+		words = signs.there
+	}
+	argv = append([]string{"/bin/bash", "-c", words + farStart, "agent", agent.Binary}, agent.DefaultArgs...)
 	if spec.SystemPrompt != "" && p.PromptArg != "" {
 		argv = append(argv, p.PromptArg, spec.SystemPrompt)
 	}
 	argv = append(argv, modelArgs(p, spec)...)
-	kind := "other"
-	if register.IsClaude(spec.AgentSlug) {
-		kind = "claude"
+	if signs == claudeSigns {
 		argv = append(argv, "--mcp-config", farHome+"/.agenity/mcp.json")
 	}
 	env = []string{
@@ -871,10 +879,13 @@ func (r *Runtime) farCommand(agent agentcatalog.Agent, p register.Program, spec 
 		"CHEPHERD_TOKEN=over-the-line", // the programs want one; the line says who it is
 		"GIT_TERMINAL_PROMPT=0", "HOME=" + farHome,
 		"DISABLE_AUTOUPDATER=1", "COPILOT_AUTO_UPDATE=false", // the image says which version it is, and nobody may write there
-		"AGENITY_HOME=" + farAddress, "AGENITY_WORK=" + farFolder, "AGENITY_PROGRAM=" + kind, "AGENITY_REPOSITORY=" + dotGit(run.Repo), "AGENITY_BRANCH=" + run.Branch,
+		"AGENITY_HOME=" + farAddress, "AGENITY_WORK=" + farFolder, "AGENITY_REPOSITORY=" + dotGit(run.Repo), "AGENITY_BRANCH=" + run.Branch,
+	}
+	if signs != nil {
+		env = append(env, "AGENITY_MAKER="+theirHosts(signs))
 	}
 	if run.SignIn != "" {
-		env = append(env, signInFolderEnv+"="+farClaude)
+		env = append(env, "AGENITY_ACCOUNT_AT="+farClaude)
 		if run.place.Apart {
 			env = append(env, "AGENITY_SIGN_IN=there")
 		}
@@ -912,6 +923,8 @@ func (r *Runtime) farFiles(p register.Program, spec SpawnSpec, run *farRun) ([]b
 		cfg := openCodeSettings(spec.Name, spec.runsOn, source, farAddress+"/model", tools)
 		withLastWords(cfg, func(where string) string { return farAddress + where }, spec.Name)
 		settings[p.Settings], files[path.Join(path.Dir(p.Settings), openCodePluginAt)] = cfg, openCodePlugin
+	} else if signerFor(spec.AgentSlug) == codexSigns {
+		files[path.Join(codexSigns.folder, "config.toml")] = codexSettings(farFolder, map[string]any{"agenity": map[string]any{"url": farAddress + "/mcp"}})
 	}
 	for name, s := range settings {
 		b, err := json.MarshalIndent(s, "", "  ")
@@ -965,10 +978,13 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		id, _ := line.Caller(req.Context())
 		r.mu.Lock()
-		run, sign, is, ends := r.far.runs[id], r.far.signs[id], r.far.is, r.stopping
+		run, ready, sign, is, ends := r.far.runs[id], r.far.ready[id], r.far.signs[id], r.far.is, r.stopping
 		r.mu.Unlock()
 		if sign != nil {
 			r.signHome(w, req, sign)
+			return
+		} else if run == nil && ready != nil && req.Method == http.MethodConnect {
+			r.readyToMaker(w, req, ready)
 			return
 		} else if run == nil {
 			http.Error(w, "Agenity does not know this computer any more.", http.StatusForbidden)
@@ -992,15 +1008,15 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			r.mu.Unlock()
 			if req.Method == http.MethodDelete {
 				said, _ := io.ReadAll(io.LimitReader(req.Body, 1<<16))
-				is, _ := answerIn(string(said))
+				is, _ := r.signsOn(run).reads(string(said))
 				_, _ = io.WriteString(w, r.signedInAsAnother(run.SignIn, is.email))
 				return
 			}
 			if run.place.Apart {
 				r.noteThere(run.SignIn, false)
 			}
-			r.farSays(run, "sign_in", run.asksSignIn())
-			r.tell(r.farAgent(run), "agent_waits_for_sign_in", fmt.Sprintf("agent %q waits: %s No sign-in is copied to another computer.", r.farAgent(run), run.asksSignIn()))
+			r.farSays(run, "sign_in", r.asksSignIn(run))
+			r.tell(r.farAgent(run), "agent_waits_for_sign_in", fmt.Sprintf("agent %q waits: %s No sign-in is copied to another computer.", r.farAgent(run), r.asksSignIn(run)))
 		case at == "/begins" && req.Method == http.MethodPost:
 			r.mu.Lock()
 			if !run.Begun {
@@ -1018,9 +1034,9 @@ func (r *Runtime) Home(tools http.Handler) http.Handler {
 			r.beganWith(run, said)
 		case strings.HasPrefix(req.URL.Path, farRepository+"/"):
 			r.serveRepository(w, req, run)
-		case at == req.URL.Path && (at == "/mcp" || at == TalkPath || strings.HasPrefix(at, "/model/")):
+		case req.Method == http.MethodConnect, at == req.URL.Path && (at == "/mcp" || at == TalkPath || strings.HasPrefix(at, "/model/")):
 			req = req.Clone(req.Context())
-			for _, name := range []string{"X-Chepherd-Token", "X-Chepherd-Agent", "X-Api-Key", "X-Goog-Api-Key", "Cookie"} {
+			for _, name := range []string{"X-Chepherd-Token", "X-Chepherd-Agent", "X-Api-Key", "X-Goog-Api-Key", "Cookie", "Proxy-Authorization"} {
 				req.Header.Del(name)
 			}
 			q := req.URL.Query()
@@ -1068,12 +1084,20 @@ func (r *Runtime) farSays(run *farRun, state, says string) {
 	r.broadcast()
 }
 
+// signsOn is how the program of a run signs in. Only one that does is asked about it.
+func (r *Runtime) signsOn(run *farRun) *signer {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return cmp.Or(signerFor(run.agent.spec.AgentSlug), claudeSigns)
+}
+
 // asksSignIn says for people where somebody has to sign in, and for whom.
-func (run *farRun) asksSignIn() string {
+func (r *Runtime) asksSignIn(run *farRun) string {
+	once := ""
 	if run.place.Apart && run.SignIn != "" {
-		return "Somebody has to sign in to Claude in its terminal, once for all agents of its account in the cluster."
+		once = ", once for all agents of its account in the cluster"
 	}
-	return "Somebody has to sign in to Claude in its terminal."
+	return "Somebody has to sign in to " + r.signsOn(run).maker + " in its terminal" + once + "."
 }
 
 var farWords = map[places.State]string{
@@ -1114,7 +1138,7 @@ func (r *Runtime) watchFar(run *farRun, s *session.Session) {
 		case up && begun:
 			r.farSays(run, "runs", "")
 		case up && signIn:
-			r.farSays(run, "sign_in", run.asksSignIn())
+			r.farSays(run, "sign_in", r.asksSignIn(run))
 		case up:
 			r.farSays(run, string(places.Starting), "It gets its briefing and its repository.")
 		case !up && came && time.Since(since) > pace.away:
@@ -1292,7 +1316,7 @@ func (r *Runtime) tellGone(d *desired, run *farRun, why string, back bool) {
 	case lead == "":
 	case back && stands && !works: // its lead has heard that it stands still, and each line costs a turn
 	case back && stands:
-		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, but Agenity does not tell it to go on: this has happened again and again. Give it a smaller or another piece with agenity.send_to_session, or take it away with agenity.stop_session.", name, sentence(errors.New(why)), what))
+		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, but Agenity does not tell it to go on for a while: this has happened again and again. Give it a smaller or another piece with agenity.send_to_session, or take it away with agenity.stop_session.", name, sentence(errors.New(why)), what))
 	case back:
 		r.typeTo(lead, fmt.Sprintf("[agenity] %q has lost its container: %s %s It gets a new one by itself, and Agenity tells it to go on, or tells you that it does not. So start no other one, and do not give it the same order again.", name, sentence(errors.New(why)), what))
 	default:

@@ -95,7 +95,7 @@ func (a Ask) ForAsker(now time.Time) string {
 	if a.State == Answered || a.State == Delivered || a.State == Declined {
 		b.WriteString("\n" + foreign)
 	}
-	if a.Ticket > 0 {
+	if a.Ticket > 0 && a.Without.IsZero() {
 		fmt.Fprintf(&b, "\nYour ticket #%d waits for it no more: it can go on.", a.Ticket)
 	}
 	b.WriteString("\nNobody waits for a word about this.")
@@ -110,11 +110,20 @@ func (a Ask) SaysSilent(why string, now time.Time) string {
 	} else if len(a.Told) < 2 {
 		what = "It works at something else and has not come to it."
 	}
-	next := "Agenity goes on with it and asks the person soon. Until then go on without it: take another ticket, or find another way."
+	next := "Go on without it: take another ticket, or find another way."
 	if a.Ticket == 0 {
 		next += " When you need it no more, say so with agenity.ask, do \"take_back\"."
 	}
 	return fmt.Sprintf("Nothing has come yet of %s, which you asked %q %s ago (“%s”). %s %s", a.ID, a.To, Span(now.Sub(a.At)), Short(a.What, 160), what, next)
+}
+
+// GoesWithout is what the one who asked hears when it has waited long enough.
+func (a Ask) GoesWithout(now time.Time) string {
+	ticket := ""
+	if a.Ticket > 0 {
+		ticket = fmt.Sprintf(" Your ticket #%d waits for it no more.", a.Ticket)
+	}
+	return fmt.Sprintf("Nothing came of %s, which you asked %q %s ago (“%s”). Your project goes on without it:%s take your own best way, and tell it with agenity.send_to_session to operator, kind decision. When something comes after all, you hear it.", a.ID, a.To, Span(now.Sub(a.At)), Short(a.What, 160), ticket)
 }
 
 // ForWhoDoesIt is what the lead hears whose project does something that nobody needs any more.

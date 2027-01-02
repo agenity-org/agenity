@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/binary"
@@ -19,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // A server that Agenity runs itself is at an address where others can listen too, the agents among them,
@@ -114,18 +117,22 @@ func Shows(ctx context.Context, address string) error {
 type way struct {
 	other http.RoundTripper // nil for http.DefaultTransport
 	own   *http.Transport
+	out   http.RoundTripper // where there is a way out. A person has typed the address, and no answer leads to another server.
 }
 
 // Way is t for all requests with a login.
 func Way(t *http.Transport) http.RoundTripper {
 	own := t.Clone()
 	own.Proxy, own.DialContext = nil, dialOwn
-	return way{t, own}
+	return way{t, own, wayout.Around(t).For("git", nil)}
 }
 
 func (w way) RoundTrip(r *http.Request) (*http.Response, error) {
 	if ownAt(hostPort(r.URL.Scheme+"://"+r.URL.Host)) != nil {
 		return w.own.RoundTrip(r)
+	}
+	if r.URL.Scheme == "https" && wayout.Goes(net.JoinHostPort(r.URL.Hostname(), cmp.Or(r.URL.Port(), "443"))) {
+		return w.out.RoundTrip(r)
 	}
 	if w.other == nil {
 		return http.DefaultTransport.RoundTrip(r)

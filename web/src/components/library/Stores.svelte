@@ -7,6 +7,7 @@
 <script>
   import Row from '../../parts/Row.svelte';
   import Rows from '../../parts/Rows.svelte';
+  import { store, STORES } from '../../lib/elsewhere.js';
   import { about, when } from '../../lib/library.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
@@ -26,13 +27,7 @@
   const moves = $derived(!!all?.some((s) => s.state !== 'connected' && !s.why));
   $effect(() => { const again = setInterval(() => { if (!document.hidden) read(); }, moves ? 5000 : 60_000); return () => clearInterval(again); });
 
-  function how(s, what) {
-    if (!s) return t.none[what];
-    if (s.why) return t.wrong(s.why);
-    if (s.state === 'filling') return t.fills(s.waits || 0, say(s.waits || 0)) + t.until[what];
-    if (s.state === 'silent') return `${t.silent(s.since ? when(s.since, now, lang) : '')}${t.until[what]} ${t.later}`;
-    return t.connected;
-  }
+  const words = $derived({ say, when: (at) => when(at, now, lang) });
 </script>
 
 {#if all}
@@ -40,9 +35,9 @@
     <h2>{t.title}</h2>
     <p class="how">{t.lede}</p>
     <Rows label={t.title}>
-      {#each ['relations', 'meaning'] as what (what)}
+      {#each STORES as what (what)}
         {@const s = all.find((s) => s.for === what)}
-        <Row title={s?.name || t.name[what]} more={t.does[what]}><p class="state" class:needs={!!s && s.state !== 'connected'}>{how(s, what)}</p></Row>
+        <Row title={s?.name || t.name[what]} more={t.does[what]}><p class="state" class:needs={!!s && s.state !== 'connected'}>{store(s, what, words)}</p></Row>
       {/each}
     </Rows>
   </section>

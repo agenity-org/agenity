@@ -91,6 +91,35 @@ test('an empty log, a search without a find, and an answer that fails each say w
   expect(await page.evaluate(() => (window as any).hurt)).toBeUndefined();
 });
 
+test('what happens while the page is open stands there by itself, and what was read stays', async ({ page }) => {
+  await open(page);
+  await expect(rows(page)).toHaveCount(6);
+  const first = await rows(page).first().elementHandle();
+  api.of.history.records.unshift(act(0, { does: 'has used the tool search_notes' }));
+  api.news();
+  await expect(rows(page).first()).toContainText('has used the tool search_notes');
+  await expect(rows(page)).toHaveCount(7);
+  expect(await first!.evaluate((row) => row.isConnected), 'a row that was there is not drawn anew').toBe(true);
+  api.of.history.no = 'The disk is full.';
+  const asked = page.waitForResponse((r) => r.url().includes('/records') && !r.ok());
+  api.courseNews();
+  await asked;
+  await expect(rows(page), 'an answer that does not come takes nothing away').toHaveCount(7);
+  await expect(content(page).getByRole('alert')).toHaveCount(0);
+
+  api.of.history.no = '';
+  api.of.history.records = Array.from({ length: 230 }, (_, i) => act(i + 1));
+  await page.reload();
+  await page.getByRole('button', { name: 'Show earlier ones' }).click();
+  await expect(rows(page)).toHaveCount(200);
+  api.of.history.records.unshift(act(0, { id: 'new', does: 'has come in between' }));
+  api.news();
+  await expect(rows(page).first()).toContainText('has come in between');
+  await expect(rows(page), 'the earlier ones that were asked for stay').toHaveCount(201);
+  await page.getByRole('button', { name: 'Show earlier ones' }).click();
+  await expect(rows(page), 'none is missing and none stands there twice').toHaveCount(231);
+});
+
 test('a long log comes in pieces, when one asks for more', async ({ page }) => {
   api.of.history.records = Array.from({ length: 230 }, (_, i) => act(i));
   await open(page);

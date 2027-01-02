@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/apart"
 )
 
 // The built-in Git server where Agenity starts no containers, such as in a Pod: the program
@@ -233,10 +235,22 @@ func giteaCommand(program, dir string, args ...string) *exec.Cmd {
 // ensureGiteaProgram is ensureGitea with the program. giteaMu is held.
 func ensureGiteaProgram(stateDir, program string) (*EmbeddedGiteaInfo, error) {
 	dir := giteaDir(stateDir)
-	if err := os.MkdirAll(filepath.Join(dir, "home"), 0o700); err != nil {
+	anew, home := apart.Anew() && !giteaRun.runs(stateDir), filepath.Join(dir, "home")
+	if anew {
+		home = dir // giteaFolderAnew makes the one in it
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
 	}
+	if anew {
+		if err := giteaFolderAnew(dir); err != nil {
+			return nil, err
+		}
+	}
 	base, err := giteaAddress(dir)
+	if err == nil && anew {
+		err = giteaIsAt(stateDir, base)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -246,6 +260,11 @@ func ensureGiteaProgram(stateDir, program string) (*EmbeddedGiteaInfo, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if anew {
+		if err := giteaHooksAnew(program, dir); err != nil {
+			return nil, err
+		}
 	}
 	if !info.answers() {
 		if !giteaRun.starts(stateDir) {

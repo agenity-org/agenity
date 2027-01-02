@@ -21,7 +21,9 @@ import (
 	"gopkg.in/yaml.v3"
 
 	shipped "github.com/agenity-org/agenity/connectors"
+	"github.com/agenity-org/agenity/internal/builtin"
 	"github.com/agenity-org/agenity/internal/colleague"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -47,8 +49,13 @@ type Item struct {
 	mark  string // ProgramMark and the sum of its adapter, "" when it has none
 	// trial are the accounts that a person typed to try it. Nobody has said yes to it yet.
 	trial map[string]string
-	// mine has those of whoever tries it, when it is on the shelf already.
+	// mine has those of the one person for whom it is called, when it is on the shelf already.
 	mine func(kind string, to To) string
+	// tried: somebody tries it, and reads there what comes of it. Every other call ends with its service.
+	tried bool
+	// signsIn are the hosts at which people sign in for it, by their own word. They stand in no file.
+	signsIn []string
+	heard   *heard // for a try, see there.go
 }
 
 // Kept is what Agenity keeps of a connector beside its folder. No secret is among it: those are in the store of accounts.
@@ -102,12 +109,15 @@ type Shelf struct {
 	seen    string // the state that items were made from
 	looked  time.Time
 	trouble map[string]string
-	shipped []Item // those that come with Agenity, nil: not read yet
+	shipped []Item              // those that come with Agenity, nil: not read yet
+	git     map[forge.Kind]bool // the Git services that it has made known, see git.go
 
 	// What adapter.go needs.
 	accounts func(kind string, to To) string
+	guests   Guests // see there.go
 	box      Runner
 	tells    func()
+	calls    map[*underWay]bool
 
 	limits limits.Reads
 }
@@ -147,6 +157,7 @@ func (s *Shelf) ComesWith(folders fs.FS) error {
 		s.shipped = nil
 	}
 	s.changed()
+	s.load()
 	return err
 }
 
@@ -165,6 +176,7 @@ func (s *Shelf) Open(dir string) error {
 	}
 	s.dir, s.kept = dir, kept
 	s.changed()
+	s.load() // a Git service of theirs is known from now on
 	return nil
 }
 
@@ -179,6 +191,7 @@ func (s *Shelf) Tells(f func()) {
 func (s *Shelf) tell() {
 	register.Changed()
 	s.mu.Lock()
+	s.load()
 	f := s.tells
 	s.mu.Unlock()
 	if f != nil {
@@ -221,9 +234,15 @@ func (s *Shelf) keep(id string, k *Kept) error {
 // All are the connectors, in the order of their names.
 func (s *Shelf) All() []Item {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.load()
-	return slices.Clone(s.items)
+	all, keeps := slices.Clone(s.items), s.guests
+	s.mu.Unlock()
+	for i := range all {
+		if keeps != nil {
+			all[i].signsIn = keeps.Hosts(all[i].ID)
+		}
+	}
+	return all
 }
 
 // Get finds a connector.
@@ -452,6 +471,8 @@ func (s *Shelf) load() {
 	slices.SortFunc(s.items, func(a, b Item) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
 	})
+	s.knowGit()
+	s.endsCalls()
 }
 
 // put lays a connector of the installation or of a person on the shelf, unless something speaks against that.
@@ -464,6 +485,11 @@ func (s *Shelf) put(it Item, where string, err error) {
 	}
 	if err == nil && slices.ContainsFunc(s.items, func(o Item) bool { return o.ID == it.ID }) {
 		err = fmt.Errorf("there is a connector %s already", it.ID)
+	}
+	for i := range s.items {
+		if err == nil {
+			err = it.sharesVariable(&s.items[i].Connector)
+		}
 	}
 	if err != nil {
 		s.wrong = append(s.wrong, fmt.Sprintf("%s: %v", where, err))
@@ -479,8 +505,8 @@ func (s *Shelf) put(it Item, where string, err error) {
 // standsAlone says what is wrong with the names in a connector that did not come with Agenity: each one begins with its
 // own, so that none takes the place of something else.
 func (c *Connector) standsAlone() error {
-	// add, own, job and embedded are words in the addresses of the page.
-	for _, taken := range []string{"add", "own", "job", "embedded", register.InBrowser, register.OnDevice, register.Here, register.OnKubernetes, register.AtService} {
+	// add, own, job, jobs and embedded are words in the addresses of the page, and two are chosen where no connector is.
+	for _, taken := range []string{"add", "own", "job", "jobs", "embedded", builtin.Nobody, builtin.Gone, register.InBrowser, register.OnDevice, register.Here, register.OnKubernetes, register.AtService} {
 		if c.ID == taken {
 			return fmt.Errorf("the id %s is a word of Agenity", taken)
 		}
@@ -508,6 +534,12 @@ func (c *Connector) ofPerson() error {
 		}
 		if file != "" {
 			return fmt.Errorf("%s is for the connectors that an installation brings: it is a file beside Agenity", file)
+		}
+		if g.Map != nil && len(g.Map.Leaves) > 0 {
+			return errors.New("leaves is for the connectors that an installation brings: what agents make in such a folder is not handed over")
+		}
+		if g.Form == FormImage {
+			return fmt.Errorf("the form %s is for the tools that are part of Agenity. One of your own has the form %s", FormImage, Forms(g.Kind)[0])
 		}
 		if g.Models != nil && g.Models.Env != "" {
 			return errors.New("env is for the connectors that an installation brings: it names one of its variables. Agents reach the models of this one through Agenity, and need no key")

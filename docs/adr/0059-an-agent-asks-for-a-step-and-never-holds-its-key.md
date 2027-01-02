@@ -1,6 +1,6 @@
 # 0059: An agent asks for a step that needs a key, and never holds the key
 
-- Status: accepted, 31 December 2026
+- Status: accepted, 31 December 2026. Since [0098](0098-nobody-waits-for-a-yes-by-default.md) accepting a step is the yes to its runs, within its limits. Point 5 holds where a person wants to be asked
 - Patterns: a broker between who asks and what holds the secret (the agent never has it); a request with an approval bound to a digest of what was approved; separation of duties (who asks, who says yes, what runs);
   at-most-once with an honest "unknown"; a mutex for each place; two boxes, build without a key and publish without foreign code; an allow-list for values, hosts and tools; compare-and-set for the one answer
 - Builds on: [0031](0031-each-kind-of-message-has-its-own-way.md) (the question), [0032](0032-one-log-and-the-rules-of-counting.md) (the log), [0039](0039-each-round-has-a-box-of-its-own.md) (a box, its line and its gate),

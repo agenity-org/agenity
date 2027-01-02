@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	agents "github.com/agenity-org/agenity/internal/apart"
 )
 
 // repository reads a copy of a repository that only the daemon writes to. It never looks into the work
@@ -19,8 +21,11 @@ import (
 type repository struct{ dir string }
 
 func (r repository) git(ctx context.Context, in io.Reader, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", r.dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", r.dir, "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+	if agents.Only() {
+		cmd.Env = append(cmd.Env, agents.Quiet()...)
+	}
 	cmd.Stdin = in
 	cmd.WaitDelay = 5 * time.Second
 	var said bytes.Buffer

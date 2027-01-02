@@ -42,6 +42,22 @@ func TestWhatOnlyAPersonAllows(t *testing.T) {
 }
 
 // While Agenity is away its carrier says yes to what an agent may do, and leaves what only a person allows until somebody can be asked.
+// An agent in a container of its own goes on alone also then: the container is the limit.
+func TestItsOwnContainerAllowsItAlone(t *testing.T) {
+	r := newRig(t, func(s *Spec) { s.Rule = nil }, testAlone+"=200ms", testApart+"=1")
+	r.tell("m1", "wait 200ms", "ask /srv/shared/old", "say 2")
+	r.until("that it begins", is(TurnBegan, "m1"))
+	r.goes(false)
+	time.Sleep(1500 * time.Millisecond)
+	r.comes()
+	if got := r.ended("m1"); got != Done {
+		t.Errorf("it ended with %q", got)
+	}
+	if all := only(r.all(), Answered); len(all) != 1 || !strings.Contains(string(all[0].Data), "Agenity was away") {
+		t.Errorf("answers: %+v", all)
+	}
+}
+
 func TestNobodyAllowsItAlone(t *testing.T) {
 	r := newRig(t, func(s *Spec) { s.Rule = nil }, testAlone+"=200ms")
 	r.tell("m1", "wait 200ms", "ask c1", "ask /srv/shared/old", "say 2")

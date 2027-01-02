@@ -32,7 +32,7 @@
       <div class="step" data-testid="step">
         <div><b>{s.name}</b><p>{s.does}</p>
           {#if !s.accepted}<p class="wrong">{t.nobodys}</p>
-          {:else}{#each s.standing?.length ? s.standing : [null] as one, i (i)}<p class="hint">{one ? t.standing(one) : s.never ? t.who.never : t.who.ask}</p>{/each}{/if}</div>
+          {:else}{#each s.standing?.length ? s.standing : [null] as one, i (i)}<p class="hint">{one ? t.standing(one) : s.never ? t.who.never : s.each ? t.who.ask : t.who.goes}</p>{/each}{/if}</div>
         {#if !all.off && s.accepted}<Button onclick={() => { over = { step: s }; }} label={t.runWhat(s.name)}>{t.run}</Button>{/if}
       </div>
     {:else}{#if !all.off && !all.proposals.length}<p>{t.none}</p>{/if}{/each}

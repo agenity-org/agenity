@@ -1,24 +1,24 @@
 // Card: one thing by itself. With `onPress` the whole card opens it, and then it holds no buttons. As the page's (web/src/parts).
 //
 //   title     its name
-//   ask       a question to this person: it stands on ink, so that nothing on the screen is louder
+//   ask       a question to this person: it stands on the pale ground of the one colour
 //   needs     it stands still until this person does something: a red border
 //   onPress   opens it
 //   actions   the buttons under it
 import type { ReactNode } from 'react';
 import { Pressable, View, type PressableProps } from 'react-native';
-import { On, SIZE, SPACE, styles } from '../theme';
+import { ROUND, SIZE, SPACE, styles } from '../theme';
 import { Text } from './Text';
 
 const useStyles = styles((c) => ({
-  card: { padding: SPACE[3], gap: SPACE[1], backgroundColor: c.ground, borderWidth: 1, borderColor: c.line },
-  ask: { padding: SPACE[4], borderColor: c.ground }, needs: { borderWidth: SIZE.stroke, borderColor: c.red, padding: SPACE[3] - 1 }, pressed: { borderColor: c.ink },
+  card: { padding: SPACE[3], gap: SPACE[1], backgroundColor: c.ground, borderWidth: 1, borderColor: c.line, borderRadius: ROUND.round },
+  ask: { padding: SPACE[4], borderColor: c.edge, backgroundColor: c.sunWash }, needs: { borderWidth: SIZE.stroke, borderColor: c.red, padding: SPACE[3] - 1 }, pressed: { borderColor: c.ink },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE[2], marginTop: SPACE[2] },
 }));
 
 type Props = { title?: string; ask?: boolean; needs?: boolean; actions?: ReactNode; children?: ReactNode } & Omit<PressableProps, 'style' | 'children'>;
 export function Card({ title, ask, needs, actions, children, onPress, ...rest }: Props) {
-  const s = useStyles(ask ? 'ink' : undefined);
+  const s = useStyles();
   const inside = (
     <>
       {title ? <Text of={ask ? 'name' : 'strong'} role={onPress ? undefined : 'heading'}>{title}</Text> : null}
@@ -26,8 +26,7 @@ export function Card({ title, ask, needs, actions, children, onPress, ...rest }:
       {actions ? <View style={s.actions}>{actions}</View> : null}
     </>
   );
-  const card = onPress
+  return onPress
     ? <Pressable role="button" onPress={onPress} style={({ pressed }) => [s.card, ask && s.ask, needs && s.needs, pressed && s.pressed]} {...rest}>{inside}</Pressable>
     : <View role="article" testID={rest.testID} style={[s.card, ask && s.ask, needs && s.needs]}>{inside}</View>;
-  return ask ? <On surface="ink">{card}</On> : card;
 }

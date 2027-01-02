@@ -39,14 +39,14 @@ func TestGitHubDiscoverEndToEnd(t *testing.T) {
 				{
 					"name": "infra", "full_name": "acmecorp/infra",
 					"default_branch": "main", "private": true,
-					"clone_url": "https://github.com/acmecorp/infra.git",
+					"clone_url":  "https://github.com/acmecorp/infra.git",
 					"updated_at": "2026-01-01T00:00:00Z",
 					"owner":      map[string]any{"login": "acmecorp"},
 				},
 				{
 					"name": "dotfiles", "full_name": "alice/dotfiles",
 					"default_branch": "main", "private": false,
-					"clone_url": "https://github.com/alice/dotfiles.git",
+					"clone_url":  "https://github.com/alice/dotfiles.git",
 					"updated_at": "2026-01-02T00:00:00Z",
 					"owner":      map[string]any{"login": "alice"},
 				},
@@ -57,7 +57,7 @@ func TestGitHubDiscoverEndToEnd(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := &GitHubProvider{BaseURL: srv.URL, Client: srv.Client()}
+	p := lists{needs(t, KindGitHub), serverAt(KindGitHub, srv.URL, "")}
 	res, err := p.Discover(context.Background(), "ghp_test")
 	if err != nil {
 		t.Fatalf("Discover: %v", err)
@@ -100,7 +100,7 @@ func TestServiceCacheHits(t *testing.T) {
 
 	s := NewService()
 	s.TTL = 50 * time.Millisecond
-	s.RegisterProvider(&GitHubProvider{BaseURL: srv.URL, Client: srv.Client()})
+	s.RegisterProvider(lists{needs(t, KindGitHub), serverAt(KindGitHub, srv.URL, "")})
 
 	_, err := s.Discover(context.Background(), KindGitHub, "tok1", "ghp_")
 	if err != nil {
@@ -137,7 +137,7 @@ func TestServiceRefreshBypassesCache(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := NewService()
-	s.RegisterProvider(&GitHubProvider{BaseURL: srv.URL, Client: srv.Client()})
+	s.RegisterProvider(lists{needs(t, KindGitHub), serverAt(KindGitHub, srv.URL, "")})
 	_, _ = s.Discover(context.Background(), KindGitHub, "tok", "ghp_")
 	c1 := calls
 	_, _ = s.Refresh(context.Background(), KindGitHub, "tok", "ghp_")

@@ -83,7 +83,7 @@ func nextTry(err error, before allows) any {
 	one := allows("")
 	if no := (*runtime.NoMemory)(nil); errors.As(err, &no) && no.Anyway || errors.As(err, new(*runtime.NotKept)) {
 		one = yesToCosts
-	} else if no := (*runtime.CouldRead)(nil); errors.As(err, &no) && !no.Now {
+	} else if no := (*runtime.CouldRead)(nil); errors.As(err, &no) && !no.Now && no.Apart == "" {
 		one = yesToReads
 	}
 	switch {

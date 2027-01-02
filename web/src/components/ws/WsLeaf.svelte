@@ -80,7 +80,7 @@
   let cur = $derived(paneMeta(node.widget));
 
   // Pick a repo-bearing agent for a kanban pane when none bound.
-  const hasRepo = (s) => !!(s?.repo_url || s?.github_url);
+  const hasRepo = (s) => !!s?.repo_url;
   let kanbanAgent = $derived(
     (hasRepo(boundSession) ? boundSession : null) ||
     (hasRepo(focusedSession) ? focusedSession : null) ||
@@ -215,7 +215,7 @@
       <div class="full-host"><State /></div>
     {:else if node.widget === 'kanban'}
       {#if hasRepo(kanbanAgent)}
-        {@const repo = kanbanAgent.repo_url || kanbanAgent.github_url}
+        {@const repo = kanbanAgent.repo_url}
         {@const of = { project: kanbanAgent.team || 'default', agent: (kanbanAgent.team || 'default') === 'default' ? kanbanAgent.name : '' }}
         <div class="widget-host"><OneMoment><Board {repo} {...of} title={nameOf(repo, of.project)} onopen={(card) => openTicket({ ...of, number: card.number }, card.title)} /></OneMoment></div>
       {:else}<Empty title={a.noBoard} />{/if}

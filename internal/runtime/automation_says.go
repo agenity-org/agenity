@@ -76,9 +76,11 @@ func (r *Runtime) ReposHere() (here map[string]bool, known bool) {
 	return here, true
 }
 
+const automationAsks = "The automation “" // so its questions begin, in the name of the one who leads
+
 // AutomationAsks puts a question of an automation before its owner. The same one stands there once.
 func (r *Runtime) AutomationAsks(owner, lead, name string, q foryou.Item) {
-	q.Text = fmt.Sprintf("The automation “%s” asks: %s", name, q.Text)
+	q.Text = fmt.Sprintf(automationAsks+"%s” asks: %s", name, q.Text)
 	if lead == "" {
 		r.ItselfTells(owner, inFull(q))
 		return

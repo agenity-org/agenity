@@ -105,7 +105,7 @@ func (r *Runtime) itselfEnv(spec SpawnSpec) []string {
 		if r.sharedHome() { // nothing counts of what a person has set for OpenCode, as with Claude Code
 			env = append(env, "XDG_CONFIG_HOME="+filepath.Join(r.stateDir, "sessions", spec.place, "none"))
 		}
-		return env
+		return append(env, r.openCodeAlone(spec)...)
 	}
 	return nil
 }

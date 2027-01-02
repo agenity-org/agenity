@@ -38,8 +38,9 @@ func TestTheQuestionAboutANewPlan(t *testing.T) {
 		t.Fatalf("%d questions wait and not one", len(all))
 	}
 	one := all[0]
-	if want := "The work left now ends likely on Sun 17 Jan, 6 days after the plan. 227 points came in since the first plan, and 656 are done."; one.Text != want || one.Title != "A new plan for reader" || one.Kind != foryou.Approval {
-		t.Errorf("it asks %q: %q", one.Title, one.Text)
+	const stays = " Nothing waits for you: the plan stays until you draw a new one."
+	if want := "The work left now ends likely on Sun 17 Jan, 6 days after the plan. 227 points came in since the first plan, and 656 are done." + stays; one.Text != want || one.Title != "The end of reader has moved" || one.Kind != foryou.News || one.Acts() {
+		t.Errorf("it says %q: %q", one.Title, one.Text)
 	}
 	if len(one.Facts) != 3 || !strings.Contains(one.Facts[0].Text, "628 points left, to Sun 17 Jan") {
 		t.Errorf("what it does: %+v", one.Facts)
@@ -66,20 +67,25 @@ func TestTheQuestionAboutANewPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	all = open()
-	if want := "The work left now ends likely on Sun 10 Jan, 1 day before the plan. Nothing came in since the first plan, and 1 point is done."; len(all) != 1 || all[0].Text != want {
+	if want := "The work left now ends likely on Sun 10 Jan, 1 day before the plan. Nothing came in since the first plan, and 1 point is done." + stays; len(all) != 1 || all[0].Text != want {
 		t.Fatalf("the next one: %+v", all)
 	}
-	is, _ = rt.ForYou().Says(all[0].ID, foryou.Reply{Chose: []string{keepThePlan}, Text: keepThePlan, Sign: all[0].Sign()}, asked)
-	if err := follows(t.Context(), is); !errors.Is(err, no) || len(said) != 2 || !said[0] || said[1] {
-		t.Errorf("the answers were %v: %v", said, err)
-	}
-
 	q.Ends = q.Was.AddDate(0, 0, 3)
 	if err := desk.AskPlan(q); err != nil {
 		t.Fatal(err)
 	}
+	if now := open(); len(now) != 1 || now[0].ID != all[0].ID || now[0].Text == all[0].Text || len(said) != 1 || !said[0] {
+		t.Errorf("the newest does not stand in its place: %+v, said %v", now, said)
+	}
 	desk.TakeBackPlan(repo, "All of the work is done.")
 	if all := open(); len(all) != 0 {
 		t.Errorf("nobody needs it any more, and it still waits: %+v", all)
+	}
+
+	// What an Agenity before this one has asked becomes the same news, and its yes still counts.
+	rt.Puts(foryou.Item{Kind: foryou.Approval, Team: "reader", Repo: repo, Key: planKey(repo), Does: "plan", Exactly: one.Exactly, Title: "A new plan for reader", Text: "It ends later.", Choices: []string{drawThePlan, "Keep the plan"}})
+	keepsPlans(&board.Scribe{}, nil, rt)
+	if all := open(); len(all) != 1 || all[0].Kind != foryou.News || all[0].Title != "The end of reader has moved" || string(all[0].Exactly) != string(one.Exactly) || all[0].Text != "It ends later."+stays {
+		t.Errorf("what was asked before: %+v", all)
 	}
 }

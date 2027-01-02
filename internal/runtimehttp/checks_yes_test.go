@@ -10,6 +10,7 @@ import (
 
 	checks "github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/limits"
 )
 
 // asksRounds notes each yes and each no to a change of the checks.
@@ -32,6 +33,7 @@ func (r *asksRounds) Says(id, by string, yes bool, words string) error {
 // Whether a change of the checks may stay the person can say on each way, and nothing that they say otherwise allows it.
 func TestThePersonSaysWhetherAChangeOfTheChecksMayStay(t *testing.T) {
 	h := aTeam(t)
+	limitIs(t, h.rt, limits.ReadersAsk, 1)
 	is := &asksRounds{}
 	h.person.Rounds = is
 	made := 0

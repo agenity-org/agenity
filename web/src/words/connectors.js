@@ -25,7 +25,7 @@ export default {
     tools: ['Tools', 'What your agents can use besides.'],
     events: ['Events', 'Who hears what happens here.'],
     agents: ['Agents of others', 'They work with yours.'],
-    map: ['Code map'],
+    map: ['Code map', 'Your agents see in it how the code hangs together.'],
     scans: ['Scanned documents'],
     meaning: ['Search by meaning'],
     safety: ['Security checks'],
@@ -48,6 +48,8 @@ export default {
   wordsAlone: 'Words alone: no store for the meaning is connected',
   notHere: 'Not used in this project',
   allOff: 'Switched off',
+  nobody: 'Nobody',
+  isGone: 'What was chosen for it is not there any more.',
   fails: (name) => `${name} does not work.`,
   waitsFor: (n) => (n === 1 ? 'One account waits for a yes.' : `${n} accounts wait for a yes.`),
   /** What one can do for a job, beside the list. */
@@ -56,9 +58,13 @@ export default {
     another: 'Connect another',
     first: 'Connect one',
     forNew: 'For a new project',
-    keeps: (project, server) => `${project} is on ${server} and stays there. What you choose here holds for new projects.`,
+    keeps: (project, server) => `${project} is on ${server.replace(/^The /, 'the ')} and stays there. What you choose here holds for new projects.`,
     inProject: (project) => `Used in ${project}`,
     everywhere: 'in every project',
+    does: 'Who does it',
+    doesIn: (project) => `Who does it in ${project}`,
+    likeAll: 'As in all projects',
+    apart: (names) => `Chosen apart for ${names}.`,
     roles: 'Who thinks with which model',
     subscriptions: 'My subscriptions',
     voice: 'Voice on this device',
@@ -103,7 +109,7 @@ export default {
   },
 
   // One connector
-  state: { connected: 'connected', off: 'switched off', not: 'not connected', ready: 'connected from the start', wrong: 'does not work', rests: 'waits for a yes' },
+  state: { connected: 'connected', off: 'switched off', not: 'not connected', ready: 'connected from the start', wrong: 'does not work', rests: 'waits for a yes', ended: 'signed out' },
   another: 'Another account',
   connect: 'Connect an account',
   connectTo: (name) => `Connect ${name}`,
@@ -166,7 +172,7 @@ export default {
   try: 'Try it',
   tries: 'Trying …',
   found: 'What the try has shown',
-  came: { works: 'works', fails: 'does not work', untried: 'not tried' },
+  came: { works: 'works', fails: 'does not work', untried: 'not tried', 'sign-in': 'works after a sign-in' },
   solve: 'Solve it',
   takeAway: 'Take the whole connector away',
   sure: {
@@ -184,7 +190,7 @@ export default {
     name: 'name', release: 'version', from: 'from', offers: 'offers', speaks: 'speaks', asks: 'asks', talks: 'talks with', does: 'good to know', set: 'set', page: 'page',
     builtIn: 'Agenity', brought: 'this installation', own: (from, by, when) => [from, by && `added by ${by}`, when].filter(Boolean).join(', '),
     nothing: 'nothing', nobody: 'only what you type',
-    with: { fields: 'a key or an address', browser: 'a sign-in with the browser', program: 'a sign-in in its own program' },
+    with: { fields: 'a key or an address', browser: 'a sign-in with the browser', program: 'a sign-in in its own program', 'sign-in-there': 'a sign-in at the service' },
   },
 
   // An account
@@ -263,6 +269,7 @@ export default {
     add: 'Add it',
     update: 'Take the new version',
     anyway: 'Add it anyway',
+    alone: 'Add it without signing in',
     added: (name) => `${name} is added.`,
     another: 'Choose another one',
     how: 'How a connector is written',

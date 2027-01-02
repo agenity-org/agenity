@@ -14,7 +14,11 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -25,6 +29,8 @@ func connected(t *testing.T, accounts ...runtime.GitProvider) (stateDir string) 
 	stateDir = t.TempDir()
 	var list []*runtime.GitProvider
 	for i, a := range accounts {
+		its, _ := forge.Of(a.Kind)
+		a.For = its.Mark
 		a.ID, a.RegisteredAt = fmt.Sprint(i), time.Unix(int64(i), 0)
 		list = append(list, &a)
 	}
@@ -36,7 +42,7 @@ func connected(t *testing.T, accounts ...runtime.GitProvider) (stateDir string) 
 
 func open(t *testing.T, h *boardtest.Host, token string) *Board {
 	t.Helper()
-	state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: token, CommitName: "Ada"})
+	state := connected(t, runtime.GitProvider{Kind: h.Is(), RepoURL: h.URL, Token: token, CommitName: "Ada"})
 	b, err := Open(state, h.Repo()+".git")
 	if err != nil {
 		t.Fatal(err)
@@ -44,11 +50,45 @@ func open(t *testing.T, h *boardtest.Host, token string) *Board {
 	return b
 }
 
-// each runs a case against all three adapters.
+// each runs a case against three servers, and against one that is known only through the connector of somebody else.
 func each(t *testing.T, run func(t *testing.T, h *boardtest.Host)) {
 	for _, kind := range []string{"github", "gitlab", "gitea"} {
 		t.Run(kind, func(t *testing.T) { run(t, boardtest.New(t, kind)) })
 	}
+	t.Run("through an adapter", func(t *testing.T) { run(t, adapted(t)) })
+}
+
+// adapted is a server whose connector is the example that "agenity connector new" writes.
+func adapted(t *testing.T) *boardtest.Host {
+	t.Helper()
+	h := boardtest.New(t, "gitea")
+	adapt(t, h)
+	return h
+}
+
+// another is a new server of the same sort. Agenity speaks with one server through one connector, so an adapter leaves the first.
+func another(t *testing.T, h *boardtest.Host) *boardtest.Host {
+	t.Helper()
+	fresh := boardtest.New(t, h.Kind)
+	if h.As != "" {
+		adapt(t, fresh)
+	}
+	return fresh
+}
+
+func adapt(t *testing.T, h *boardtest.Host) {
+	t.Helper()
+	files, err := connectors.Template(connectors.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.As = connectorstest.Adds(t, files, map[string]string{"address": h.URL}).Gives[0].ID
+}
+
+// dated says that this server knows when a ticket got a label.
+func dated(h *boardtest.Host) bool {
+	its, _ := forge.Of(h.Is())
+	return !its.Undated
 }
 
 func refused(t *testing.T, err error, status int, words string) {
@@ -171,7 +211,7 @@ func TestATicketGoesTheSameWayAtARealGitea(t *testing.T) {
 		t.Skip("AGENITY_TEST_GITEA names no Gitea")
 	}
 	of := func(user, secret, repo string) *Board {
-		b, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: address, User: user, Token: secret}), address+repo)
+		b, err := Open(connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: address, User: user, Token: secret}), address+repo)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +246,7 @@ func TestATicketGoesTheSameWayAtTheRealGitHub(t *testing.T) {
 	if address == "" {
 		t.Skip("AGENITY_TEST_GITHUB names no repository")
 	}
-	b, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitHub, RepoURL: "https://github.com", Token: os.Getenv("AGENITY_TEST_GITHUB_TOKEN")}), address)
+	b, err := Open(connected(t, runtime.GitProvider{Kind: "github", RepoURL: "https://github.com", Token: os.Getenv("AGENITY_TEST_GITHUB_TOKEN")}), address)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +263,7 @@ func TestATicketGoesTheSameWayAtTheRealGitHub(t *testing.T) {
 	}()
 	walk(t, b, os.Getenv("AGENITY_TEST_GITHUB_USER"))
 
-	// How long its list stays behind; that is why justWritten is there.
+	// How long its list stays behind; that is why its service has forge.Late.
 	ctx := context.Background()
 	made, err := b.Create(ctx, "It opens", "")
 	if err == nil {
@@ -233,9 +273,10 @@ func TestATicketGoesTheSameWayAtTheRealGitHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	for began := time.Now(); ; time.Sleep(500 * time.Millisecond) {
-		said, _, err := b.at.page(ctx, "/issues?state=closed&per_page=100")
-		there := slices.ContainsFunc(said, func(i Issue) bool { return i.Number == made.Number })
-		if took := time.Since(began); there || err != nil || took > listBehind {
+		var said []struct{ Number int }
+		err := b.at.ask(ctx, http.MethodGet, "/issues?state=closed&per_page=100", nil, &said)
+		there := slices.ContainsFunc(said, func(i struct{ Number int }) bool { return i.Number == made.Number })
+		if took := time.Since(began); there || err != nil || took > 30*time.Second {
 			t.Logf("its list shows a closed issue after %s: %v (%v)", took.Round(time.Millisecond), there, err)
 			break
 		}
@@ -375,7 +416,8 @@ func TestARefusalLeavesTheIssueWhereItWas(t *testing.T) {
 		if list, _, err := b.List(context.Background(), ""); err != nil || len(list) != 1 || list[0].Column != "in-progress" {
 			t.Fatalf("%+v %v", list, err)
 		}
-		words := map[string]string{"github": "“repo”, or “Issues: read and write”", "gitlab": "“api”", "gitea": "“issue: read and write”"}[h.Kind]
+		words := map[forge.Kind]string{"github": "“repo”, or “Issues: read and write”", "gitlab": "“api”", "gitea": "“issue: read and write”",
+			"example-git": "read and write for repositories, tickets and pull requests"}[h.Is()]
 		words = fmt.Sprintf("The connected account at %s (Ada) may not change the issues of this repository. Connect one that may, with a token for %s, under Connectors.", b.Server, words)
 		h.Changes()
 		refused(t, b.Move(context.Background(), 1, "status/uat"), http.StatusUnprocessableEntity, words)
@@ -401,14 +443,14 @@ func TestTheBoardSaysWhatHelps(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		b := open(t, h, "an-old-token")
 		at := b.Server
-		if want := map[string]string{"github": "GitHub", "gitlab": "GitLab", "gitea": "Gitea"}[h.Kind] + " at 127.0.0.1:"; !strings.HasPrefix(at, want) {
+		if want := map[forge.Kind]string{"github": "GitHub", "gitlab": "GitLab", "gitea": "Gitea", "example-git": "Example Git"}[h.Is()] + " at 127.0.0.1:"; !strings.HasPrefix(at, want) {
 			t.Errorf("the server is called %q", at)
 		}
 		_, _, err := b.List(ctx, "")
 		refused(t, err, http.StatusUnprocessableEntity, at+" does not accept the stored token any more. Connect your account there again under Connectors.")
 
 		b = open(t, h, h.Token)
-		other, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: h.Token, DisplayName: "Work"}), h.URL+"/ada/other")
+		other, err := Open(connected(t, runtime.GitProvider{Kind: h.Is(), RepoURL: h.URL, Token: h.Token, DisplayName: "Work"}), h.URL+"/ada/other")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -460,7 +502,9 @@ func TestAServerThatDoesNotAnswer(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		gone := httptest.NewServer(http.NotFoundHandler())
 		gone.Close()
-		h.URL = gone.URL
+		if h.URL = gone.URL; h.As != "" {
+			adapt(t, h)
+		}
 		b := open(t, h, h.Token)
 		_, _, err := b.List(context.Background(), "")
 		refused(t, err, http.StatusBadGateway, b.Server+" does not answer. Try again in a few minutes.")
@@ -511,6 +555,7 @@ func TestAPageOfTheWebIsNoAnswer(t *testing.T) {
 // Which server it is, and which accounts it is asked with. The token of one server goes
 // to no other one.
 func TestWhoIsAsked(t *testing.T) {
+	forgetest.Needs(t, "github", "gitlab", "bitbucket")
 	state := connected(t,
 		runtime.GitProvider{Kind: "github", RepoURL: "https://github.com", Token: "of-github"},
 		runtime.GitProvider{Kind: "github", RepoURL: "https://github.example.com", Token: "of-the-company"},
@@ -579,25 +624,10 @@ func TestWhoIsAsked(t *testing.T) {
 }
 
 func TestTheWordsOfARateLimit(t *testing.T) {
-	s := &server{kind: discovery.KindGitHub, name: "GitHub"}
+	s := &server{kind: "github", name: "GitHub"}
 	err := &discovery.HTTPError{Kind: s.kind, Status: http.StatusForbidden, Said: `{"message":"API rate limit exceeded for 192.0.2.1."}`}
 	if no := s.words(err, http.StatusForbidden, false); no.Words != "GitHub answers no more questions for the moment. Try again in an hour." {
 		t.Error(no)
-	}
-}
-
-func TestNoTextIsACommand(t *testing.T) {
-	for text, want := range map[string]string{
-		"/close":                    `\/close`,
-		"a\n/close\n  /move x/y\nb": "a\n\\/close\n  \\/move x/y\nb",
-		"a\r\n/close":               "a\n\\/close",
-		"a\n\r/close":               "a\n\n\\/close",
-		"see a/b and /c":            "see a/b and /c",
-		"```\n/close\n```":          "```\n\\/close\n```",
-	} {
-		if got := noCommand(text); got != want {
-			t.Errorf("%q became %q, want %q", text, got, want)
-		}
 	}
 }
 

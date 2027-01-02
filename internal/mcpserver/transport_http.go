@@ -173,8 +173,18 @@ func (s *Server) buildMux() *http.ServeMux {
 	return mux
 }
 
-// Handler is what the listeners answer with, for calls that come in another way.
-func (s *Server) Handler() http.Handler { return s.buildMux() }
+// Handler is what the listeners answer with, for the calls that come over the lines of containers. Only these may ask for a
+// connection to the maker of their model: an agent beside Agenity has the network of Agenity.
+func (s *Server) Handler() http.Handler {
+	mux := s.buildMux()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect && s.rt != nil {
+			s.handleMaker(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
 
 // stopHTTP closes every HTTP listener bound by StartHTTP +
 // AddHTTPListener. Idempotent.

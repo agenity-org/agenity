@@ -33,8 +33,8 @@ func boardSays(w http.ResponseWriter, err error) {
 	writeJSON(w, refusal.Status, map[string]any{"error": refusal.Words})
 }
 
-// kanbanTable answers GET /api/v1/kanban?repo=<address> with the board of a repository on GitHub,
-// GitLab or Gitea, in one form for all, see board.Table. all=1 is with every proven card. What was
+// kanbanTable answers GET /api/v1/kanban?repo=<address> with the board of a repository, in one
+// form for all Git services, see board.Table. all=1 is with every proven card. What was
 // closed because nobody wants it any more is not on the board.
 func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -46,6 +46,26 @@ func (s *Server) kanbanTable(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo required"})
 		return
 	}
+	s.showsBoard(w, r, address)
+}
+
+// teamBoard answers GET /api/v1/teams/{name}/board with the same table, of the project with this name. A phone asks so
+// (docs/adr/0089): which repository it is Agenity looks up itself, and an address in the question is not read. Of a project
+// without a repository it says just that, and why where nobody can tell it now.
+func (s *Server) teamBoard(w http.ResponseWriter, r *http.Request) {
+	repo, _, unknown := s.repoOf(r.PathValue("name"))
+	if repo != "" {
+		s.showsBoard(w, r, repo)
+		return
+	}
+	answer := map[string]any{"repo": ""}
+	if unknown != nil {
+		answer["error"] = plain(unknown)
+	}
+	writeJSON(w, http.StatusOK, answer)
+}
+
+func (s *Server) showsBoard(w http.ResponseWriter, r *http.Request, address string) {
 	table, err := s.Scribe.Table(r.Context(), address, r.URL.Query().Get("all") != "")
 	if err != nil {
 		boardSays(w, err)

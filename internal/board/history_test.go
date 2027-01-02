@@ -47,7 +47,7 @@ type scribed struct {
 
 func scribe(t *testing.T, h *boardtest.Host, holders map[int]string) scribed {
 	t.Helper()
-	state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: h.Token})
+	state := connected(t, runtime.GitProvider{Kind: h.Is(), RepoURL: h.URL, Token: h.Token})
 	log := newLog(t)
 	return scribed{NewScribe(state, log, func(string) map[int]ledger.By {
 		all := map[int]ledger.By{}
@@ -79,7 +79,7 @@ func (s scribed) read() (news []string) {
 		if e.Kind == ledger.ProofsBegan || e.Kind == ledger.EpicDone || e.Kind == ledger.ScoresRuled { // Agenity says these itself, see TestTheLogSaysOnceFromWhenOnClosingProvesNothing, TestAnEpicIsDone and TestTheScoresAndTheirRules
 			continue
 		}
-		if e.From != s.h.Kind && !e.Data.Estimated { // a time that is ours, see read
+		if e.From != string(s.h.Is()) && !e.Data.Estimated { // a time that is ours, see read
 			s.t.Errorf("the event comes from %q", e.From)
 		}
 		news = append(news, inWords(e))
@@ -141,7 +141,7 @@ func TestTheLogOfAProjectThatWasThereBefore(t *testing.T) {
 		do(b.Estimate(ctx, door.Number, 5))
 		at(12, 9)
 		h.Push("ada", "ticket-1-door")
-		pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: h.Repo(), owner: "ada", id: 1}, "ticket-1-door", "A hinge", "It turns. Closes #1, and #99 is another one.")
+		pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: h.Repo(), Owner: "ada", ID: 1}, "ticket-1-door", "A hinge", "It turns. Closes #1, and #99 is another one.")
 		do(err)
 		at(12, 10)
 		do(b.Move(ctx, door.Number, "status/uat"))
@@ -167,19 +167,20 @@ func TestTheLogOfAProjectThatWasThereBefore(t *testing.T) {
 		}
 		want["gitea"] = slices.Clone(want["github"])
 		want["gitea"][13] = "#2 14 09:00 proof.passed closed" // it knows no reason
-		same(t, "the first time", s.read(), want[h.Kind])
+		want["example-git"] = want["gitlab"]                  // neither of them says when a label came
+		same(t, "the first time", s.read(), want[string(h.Is())])
 		same(t, "a second time", s.read(), nil)
 		again := NewScribe(s.stateDir, s.log, s.holders) // after a restart
 		same(t, "another one", scribed{again, t, s.log, h}.read(), nil)
 
 		at(15, 9)
 		do(b.Change(ctx, door.Number, Change{Closed: ptr(false)}))
-		if h.Kind != "gitlab" { // it shows one thing at a time, and nobody knows the times of two
+		if dated(h) { // the others show one thing at a time, and nobody knows the times of two
 			at(15, 10)
 		}
 		do(b.Estimate(ctx, door.Number, 8))
 		sized := []string{"#1 15 09:00 ticket.reopened", "#1 15 10:00 ticket.sized 8", "#1 15 10:00 ticket.sized was 5"}
-		if h.Kind == "gitlab" {
+		if !dated(h) {
 			sized = []string{"#1 15 09:00 ticket.reopened estimated", "#1 15 09:00 ticket.sized 8 was 5 estimated", "#1 15 09:00 work.submitted uat by ada estimated"}
 		}
 		same(t, "two days later", s.read(), sized)
@@ -286,11 +287,11 @@ func TestAProjectWithoutACommit(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		h.Bare = true
 		b := open(t, h, h.Token)
-		if works, err := b.issues.(history).works(context.Background(), time.Time{}); err != nil || len(works) != 0 {
+		if works, err := b.git.Works(context.Background(), time.Time{}); err != nil || len(works) != 0 {
 			t.Errorf("its pull requests: %+v, %v", works, err)
 		}
 		h.Fail(500)
-		if _, err := b.issues.(history).works(context.Background(), time.Time{}); err == nil {
+		if _, err := b.git.Works(context.Background(), time.Time{}); err == nil {
 			t.Error("trouble at the server is no reason any more")
 		}
 	})
@@ -320,15 +321,15 @@ func TestWhichTicketsAPullRequestIsFor(t *testing.T) {
 		w    work
 		want []int
 	}{
-		{work{title: "The door (#7)", text: "See #8. Closes #9, #10 and #11."}, []int{7, 9, 10, 11}},
-		{work{title: "A hinge", text: "Fixes: #3\nfor #4\nRefs #3"}, []int{3, 4}},
-		{work{title: "A hinge", text: "It weighs 5 kg and is #1 of its kind."}, nil},
-		{work{branch: "ticket-12"}, []int{12}},
-		{work{branch: "ada/issue_13-door"}, []int{13}},
-		{work{branch: "14-the-door-opens"}, []int{14}},
-		{work{branch: "release-2026"}, nil},
+		{work{Title: "The door (#7)", Text: "See #8. Closes #9, #10 and #11."}, []int{7, 9, 10, 11}},
+		{work{Title: "A hinge", Text: "Fixes: #3\nfor #4\nRefs #3"}, []int{3, 4}},
+		{work{Title: "A hinge", Text: "It weighs 5 kg and is #1 of its kind."}, nil},
+		{work{Branch: "ticket-12"}, []int{12}},
+		{work{Branch: "ada/issue_13-door"}, []int{13}},
+		{work{Branch: "14-the-door-opens"}, []int{14}},
+		{work{Branch: "release-2026"}, nil},
 	} {
-		if got := c.w.tickets(); !reflect.DeepEqual(got, c.want) {
+		if got := ticketsOf(c.w); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v is for %v, and not %v", c.w, got, c.want)
 		}
 	}
@@ -415,7 +416,7 @@ func (m meets) Append(ctx context.Context, events ...ledger.Event) error {
 // on: before there is a ticket, when several read at the same moment, and when a reading was cut off.
 func TestTheLogSaysOnceFromWhenOnClosingProvesNothing(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
-		ctx, state := context.Background(), connected(t, runtime.GitProvider{Kind: runtime.GitProviderKind(h.Kind), RepoURL: h.URL, Token: h.Token})
+		ctx, state := context.Background(), connected(t, runtime.GitProvider{Kind: h.Is(), RepoURL: h.URL, Token: h.Token})
 		reader := func(log ledger.Log) *Scribe {
 			return NewScribe(state, log, func(string) map[int]ledger.By { return nil })
 		}
@@ -507,7 +508,7 @@ func TestTheLogAtARealGitea(t *testing.T) {
 		t.Skip("AGENITY_TEST_GITEA names no Gitea")
 	}
 	token := os.Getenv("AGENITY_TEST_GITEA_TOKEN")
-	state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: address, Token: token})
+	state := connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: address, Token: token})
 	aStory(t, state, address+"/ada/app")
 
 	// A project with commits, which is read after each thing that happens there.
@@ -577,7 +578,7 @@ func TestTheLogAtARealGitea(t *testing.T) {
 	then("another size", b.Estimate(ctx, 1, 5), "#1 ticket.sized 5")
 	then("a comment is nothing", alone(b.Comment(ctx, 1, "1")))
 	api(http.MethodPost, "/contents/hinge", `{"new_branch":"ticket-1-door","content":"b2ls","message":"A hinge"}`)
-	pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: repo, owner: "ada", id: 1}, "ticket-1-door", "A hinge", "It turns. Closes #1, and #99 is another one.")
+	pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: repo, Owner: "ada", ID: 1}, "ticket-1-door", "A hinge", "It turns. Closes #1, and #99 is another one.")
 	then("a pull request", err, "#1 work.submitted by a pull request by ada")
 	then("it is merged, which closes the ticket", b.Merge(ctx, pull.Number, pull.Commit), "#1 work.built by a pull request", "#1 proof.passed closed")
 	then("and nothing more", nil)

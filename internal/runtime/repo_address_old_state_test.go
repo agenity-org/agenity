@@ -6,12 +6,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // What an earlier version left in the state folder, with a password in the
 // addresses. All of it is made up.
 
 func TestGitServersFromBeforeLoseThePassword(t *testing.T) {
+	forgetest.Needs(t, "github", "gitlab", "bitbucket")
 	const address = "https://ada:leakme-typed@git.example.org"
 	token := "leakme" + strings.Repeat("0", 40)
 	state := t.TempDir()

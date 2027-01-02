@@ -156,7 +156,7 @@ func (h *household) shown(agent, folder string) string {
 	all := h.ask(h.person.gitInfoHandler, http.MethodGet, "/api/v1/folders/git-info?cwd="+folder, nil).Body.String()
 	for _, info := range h.rt.List() {
 		if info.Name == agent {
-			all += " list: " + info.Branch + " " + info.GitHubURL + " " + info.RepoURL
+			all += " list: " + info.Branch + " " + info.RepoURL
 		}
 	}
 	return all
@@ -174,7 +174,7 @@ func TestTheRepositoryOfAnAgentIsShown(t *testing.T) {
 		h.starts(name, "worker", folder)
 		got := h.shown(name, folder)
 		branch := map[bool]string{true: "two", false: "feature/one"}[folder == b]
-		if strings.Count(got, "example.org/team/project") != 3-map[bool]int{true: 1}[folder == sub] || !strings.Contains(got, "list: "+branch+" ") {
+		if strings.Count(got, "example.org/team/project") != 2-map[bool]int{true: 1}[folder == sub] || !strings.Contains(got, "list: "+branch+" ") {
 			t.Errorf("%s: %s", name, got)
 		}
 		if folder != sub && !strings.Contains(got, `"branch":"`+branch+`"`) {
@@ -240,7 +240,7 @@ func TestNoGitRunsWhereAnAgentWrites(t *testing.T) {
 	h.ask(h.person.gitSetupHandler, http.MethodPost, "/api/v1/folders/git-setup", map[string]any{"cwd": a + "/sub", "mode": "init-new"})
 
 	// The agents of a clone emptied it. The next start clones again.
-	if err := runtime.SaveGitProviders(h.state, []*runtime.GitProvider{{ID: "github:https://example.org", Kind: runtime.GitProviderGitHub, RepoURL: "https://example.org"}}); err != nil {
+	if err := runtime.SaveGitProviders(h.state, []*runtime.GitProvider{{ID: "github:https://example.org", Kind: "github", RepoURL: "https://example.org"}}); err != nil {
 		t.Fatal(err)
 	}
 	start := func(name string) *httptest.ResponseRecorder {
@@ -394,7 +394,7 @@ func TestAnAgentStartsNobodyInACloneThatIsBeingMade(t *testing.T) {
 func TestTheAddressOfARepositoryIsNoOptionOfGit(t *testing.T) {
 	h := newHousehold(t)
 	h.gits()
-	if err := runtime.SaveGitProviders(h.state, []*runtime.GitProvider{{ID: "p", Kind: runtime.GitProviderGitHub, RepoURL: "https://example.org"}}); err != nil {
+	if err := runtime.SaveGitProviders(h.state, []*runtime.GitProvider{{ID: "p", Kind: "github", RepoURL: "https://example.org"}}); err != nil {
 		t.Fatal(err)
 	}
 	rec := h.ask(h.person.sessionsRoot, http.MethodPost, "/api/v1/sessions", map[string]any{"name": "x", "agent": "sovereign-shell", "provider_id": "p", "clone_url": "--help"})

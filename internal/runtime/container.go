@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/apart"
 )
 
 // extractEnv pulls one KEY out of a "KEY=VAL" slice. Returns "" if not
@@ -118,23 +120,21 @@ type ContainerRuntime interface {
 	ProbeContainerRunning(name string) (running bool, ociErr string, err error)
 }
 
+// What a person does where an agent gets no container on this computer. Agenity looks for one at its start.
+const (
+	noPodman  = "this computer has neither podman nor Docker. Install one of them and start Agenity again, which finds it by itself"
+	noImage   = "podman is here, but not the image of the agents. Make it as the README says (make agent-image), and start Agenity again"
+	noDocker  = "Docker does not answer on this computer. Start it, and then Agenity again"
+	noneAsked = "AGENITY_FORCE_BAREEXEC=1 is set, so Agenity looks neither for podman nor for Docker. Take it out and start Agenity again"
+)
+
 // DetectRuntime returns the best available ContainerRuntime.
 // Order: Podman > Docker > BareExec. Caller must call SetInstanceUUID
 // on the result before any SpawnArgs / StopContainer / ListAgentContainers
 // invocation so the #270 instance-scoping holds.
 //
-// #383 P0 diagnostic: silently falling through to BareExec when
-// PodmanRuntime+DockerRuntime are both unavailable was the root
-// cause of operator-perceived "spawn pipeline broken" — agents got
-// fork/exec'd as `/usr/bin/claude` on the chepherd container (which
-// doesn't have it), with no surfacing of the fallback. The healthz
-// also reported `spawner:podman-sidecar` (hardcoded in
-// LocalRuntimeSpawner.Mode regardless of cr) which misled the
-// operator into bisecting unrelated PRs. We now emit a loud stderr
-// line on each fallback so the actual blocker (most often: missing
-// chepherd-agent:latest image — `make agent-image` needed) is
-// visible in chepherd's boot log instead of buried in a misleading
-// "claude not found" downstream error.
+// With BareExec only Agenity itself runs on this computer, and no agent starts here (apart.go). Why there is no container
+// goes along with it, for the log and for the person.
 func DetectRuntime() ContainerRuntime {
 	// #522 — CHEPHERD_FORCE_BAREEXEC=1 forces BareExec immediately,
 	// skipping the Podman/Docker probes. Used by the e2e harness so
@@ -147,24 +147,29 @@ func DetectRuntime() ContainerRuntime {
 	// in via NOT setting this var.
 	if os.Getenv("CHEPHERD_FORCE_BAREEXEC") == "1" {
 		fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] CHEPHERD_FORCE_BAREEXEC=1 — forcing BareExecRuntime (e2e test mode)\n")
-		return &BareExecRuntime{}
+		return &BareExecRuntime{Why: noneAsked}
 	}
 	p := &PodmanRuntime{}
-	if err := p.Available(); err == nil {
+	err := p.Available()
+	if err == nil {
 		return p
-	} else {
-		fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] PodmanRuntime unavailable: %v\n", err)
 	}
+	fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] PodmanRuntime unavailable: %v\n", err)
 	d := &DockerRuntime{}
-	if err := d.Available(); err == nil {
+	if err = d.Available(); err == nil {
 		return d
-	} else {
-		fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] DockerRuntime unavailable: %v\n", err)
 	}
-	fmt.Fprintf(os.Stderr,
-		"[chepherd-runtime-detect] ⚠ FALLBACK to BareExecRuntime — agents will fork/exec on the chepherd host directly.\n"+
-			"[chepherd-runtime-detect]   This is almost certainly NOT what you want. Run `make agent-image` to build chepherd-agent:latest, then bounce chepherd. (#383 P0)\n")
-	return &BareExecRuntime{}
+	fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] DockerRuntime unavailable: %v\n", err)
+	why := noPodman
+	if _, err := exec.LookPath("podman"); err == nil {
+		why = noImage
+	} else if _, err := exec.LookPath("docker"); err == nil {
+		why = noDocker
+	}
+	if os.Getenv("KUBERNETES_SERVICE_HOST") == "" && apart.Only() {
+		fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] no agent starts on this computer: %s\n", why)
+	}
+	return &BareExecRuntime{Why: why}
 }
 
 // ─── Podman ──────────────────────────────────────────────────────────────────
@@ -514,7 +519,7 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// spawn; (3) the canonical update path is bumping the chepherd-agent
 	// image tag, not mutating a running container. Disable the noisy banner.
 	podArgs = append(podArgs, "-e", "DISABLE_AUTOUPDATER=1")
-	// Same trap for the GitHub Copilot CLI: @github/copilot self-updates its
+	// Same trap for Copilot's CLI: it updates its
 	// linux-x64 binary on start and hits EACCES on the root-owned
 	// /usr/lib/node_modules — which DERAILS the agent (operator-observed
 	// 2026-06-20: qa/copilot connected MCP but never called get_task, stuck on
@@ -777,10 +782,12 @@ func (r *DockerRuntime) ProbeContainerRunning(name string) (bool, string, error)
 
 // ─── BareExec ────────────────────────────────────────────────────────────────
 
-// BareExecRuntime runs agents directly on the host — no isolation.
-// Used as a fallback when neither Podman nor Docker is available.
-// Warns in the UI via the session's "container_runtime" field.
-type BareExecRuntime struct{}
+// BareExecRuntime runs a program directly beside Agenity — no isolation.
+// Used where neither Podman nor Docker is available: for Agenity itself, and for
+// agents only where whoever runs the installation has said so (apart.Only).
+type BareExecRuntime struct {
+	Why string // there is no container from this computer, and what to do
+}
 
 func (r *BareExecRuntime) Name() string     { return "bare" }
 func (r *BareExecRuntime) Available() error { return nil }

@@ -302,9 +302,9 @@ test('the state, the costs and the board of a project, on two of them', async ({
   await ofProject(page, 'blog');
   await unfolds(page);
 
-  await expect(content(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
+  await expect(content(page)).toContainText('This project is not on a Git server');
   await page.reload(); // it stays where the person was
-  await expect(content(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
+  await expect(content(page)).toContainText('This project is not on a Git server');
 });
 
 test('without an agent there is no project yet', async ({ page }) => {

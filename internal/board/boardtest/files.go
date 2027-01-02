@@ -143,9 +143,9 @@ func (h *Host) answerTree(a answer, r *http.Request, rest string) bool {
 	}
 	switch h.Kind {
 	case "gitlab":
-		a.say(200, page(r, "per_page", 100, all))
+		a.say(200, page(a.w, r, "per_page", 100, all))
 	case "gitea":
-		some := page(r, "per_page", 50, all) // 1000, and it is set by whoever runs it
+		some := page(a.w, r, "per_page", 50, all) // 1000, and it is set by whoever runs it
 		a.say(200, map[string]any{"tree": some, "truncated": len(some) == 50})
 	default:
 		a.say(200, map[string]any{"tree": all, "truncated": false})

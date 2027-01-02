@@ -13,13 +13,15 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // CutUserPart takes the user part out of the address of a repository:
 // https://user:password@host/path becomes https://host/path. An address for ssh
 // keeps its user, which is no secret there (git@host:path, ssh://git@host/path).
 // A token that stands in the place of the name is the password. The text may hold
-// more than the address, such as "github:https://…".
+// more than the address, such as "forge:https://…".
 func CutUserPart(address string) (clean, user, password string) {
 	before, rest, found := strings.Cut(address, "://")
 	if !found {
@@ -42,8 +44,8 @@ func CutUserPart(address string) (clean, user, password string) {
 		return before + "://" + user + rest[at:], "", ""
 	}
 	if len(user) >= 40 && (password == "" || password == "x-oauth-basic") {
-		// https://TOKEN@host. Those of GitHub and Gitea have 40 characters or more,
-		// a name at GitHub has 39 at most.
+		// https://TOKEN@host. The tokens of Git services have 40 characters or more,
+		// and a name there has 39 at most.
 		user, password = "", user
 	}
 	return before + "://" + rest[at+1:], unescape(user), unescape(password)
@@ -234,8 +236,12 @@ func namedAfterPassword(dir string) (address, end string) {
 		} // else it is only a name, and the folder has it too
 		scheme, rest, _ := strings.Cut(address, "://")
 		name, end := filepath.Base(dir), "-"+SanitizeID(rest)
-		for _, kind := range []GitProviderKind{"", GitProviderGitHub + ":", GitProviderGitLab + ":", GitProviderGitea + ":", GitProviderBitbucket + ":"} {
-			begin := SanitizeID(string(kind) + scheme + "://")
+		kinds := []string{""}
+		for _, its := range forge.All() {
+			kinds = append(kinds, string(its.Kind)+":")
+		}
+		for _, kind := range kinds {
+			begin := SanitizeID(kind + scheme + "://")
 			if len(name) > len(begin)+len(end) && strings.HasPrefix(name, begin) && strings.HasSuffix(name, end) {
 				return address, end
 			}
@@ -279,7 +285,7 @@ func CleanState(stateDir string) error {
 	return errors.Join(errs...)
 }
 
-var addressInRecord = regexp.MustCompile(`"(?:github_url|repo_url)":\s*"(?:[^"\\]|\\.)*"`)
+var addressInRecord = regexp.MustCompile(`"[a-z]+_url":\s*"(?:[^"\\]|\\.)*"`)
 
 // cleanRecord takes the passwords out of a JSON file and leaves the rest as it is.
 func cleanRecord(path string) error {

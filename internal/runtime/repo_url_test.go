@@ -1,6 +1,6 @@
 // internal/runtime/repo_url_test.go — pins the lossless-repo-URL contract.
 //
-// Root cause (operator-reported): sessions returned github_url/repo_url = null,
+// Root cause (operator-reported): sessions returned repo_url = null,
 // so the dashboard decoded the repo from the cwd-encoded path — lossy, because
 // the encoding flattens `/ . :` → `-` and (pre-fix) didn't strip `.git`. The
 // fix stores the spawn's clone_url ON the session (SessionInfo.RepoURL,
@@ -45,30 +45,6 @@ func TestRepoURL_Marshal(t *testing.T) {
 	}
 }
 
-// TestRepoURL_NormalizesCloneURL pins the spawn-time normalization that Spawn
-// applies to SpawnSpec.RepoURL (githubFromGitURL): ssh/https variants collapse
-// to the canonical https form and the trailing .git is stripped. This is the
-// transform that makes the dashboard REPO link exact (not .../git, not x/y).
-func TestRepoURL_NormalizesCloneURL(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		in, want string
-	}{
-		{"https://github.com/ping-cash/ping-cash.git", "https://github.com/ping-cash/ping-cash"},
-		{"https://github.com/ping-cash/ping-cash", "https://github.com/ping-cash/ping-cash"},
-		{"git@github.com:ping-cash/ping-cash.git", "https://github.com/ping-cash/ping-cash"},
-		{"ssh://git@github.com/ping-cash/ping-cash.git", "https://github.com/ping-cash/ping-cash"},
-		// Non-github remote (gitea/gitlab): returned raw (minus .git) so the
-		// dashboard link still works.
-		{"https://gitea.example.com/team/repo.git", "https://gitea.example.com/team/repo"},
-	}
-	for _, c := range cases {
-		if got := githubFromGitURL(c.in); got != c.want {
-			t.Errorf("githubFromGitURL(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 // TestNormalizeRepoURL pins the #1 serve-time normalization: ssh→https for
 // ANY host, strip .git + trailing slash, and — critically — preserve the
 // EXACT owner/repo for dashed names (ping-cash/ping-cash) where cwd-decode
@@ -86,7 +62,7 @@ func TestNormalizeRepoURL(t *testing.T) {
 		// Trailing slash stripped.
 		{"https://github.com/ping-cash/ping-cash/", "https://github.com/ping-cash/ping-cash"},
 		{"https://github.com/ping-cash/ping-cash.git/", "https://github.com/ping-cash/ping-cash"},
-		// Non-github hosts normalize too (not dropped like githubFromGitURL).
+		// Non-github hosts normalize too.
 		{"git@gitea.example.com:team/repo.git", "https://gitea.example.com/team/repo"},
 		{"ssh://git@gitlab.com/group/sub/repo.git", "https://gitlab.com/group/sub/repo"},
 		{"https://gitea.example.com/team/repo.git", "https://gitea.example.com/team/repo"},
@@ -110,17 +86,11 @@ func TestAnAddressOfARepositoryIsALinkOrNothing(t *testing.T) {
 		"git@github.com:a/b\" onclick=\"x", "ssh://git@github.com/a/<b>", "javascript:alert(1)//github.com/a/b", "data:text/html,x",
 		"https://github.com/a b", "https://github.com/a\nb", "https://github.com/a?b=\"", "https://github.com/a#b", "/srv/git/a", "file:///srv/git/a", "https://",
 	} {
-		if got := githubFromGitURL(bad); got != "" {
-			t.Errorf("githubFromGitURL(%q) = %q, want nothing", bad, got)
-		}
 		if got := normalizeRepoURL(bad); got != "" {
 			t.Errorf("normalizeRepoURL(%q) = %q, want nothing", bad, got)
 		}
 	}
 	for _, good := range []string{"http://127.0.0.1:3000/me/one", "http://[::1]:3000/me/one", "https://git.example.org/a/b.c_d-e~f/%C3%A4", "https://git.example.org/grün/größe"} {
-		if got := githubFromGitURL(good); got != good {
-			t.Errorf("githubFromGitURL(%q) = %q", good, got)
-		}
 		if got := normalizeRepoURL(good); got != good {
 			t.Errorf("normalizeRepoURL(%q) = %q", good, got)
 		}

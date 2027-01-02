@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 const (
@@ -41,6 +43,7 @@ func bareRuntime(t *testing.T) (r *Runtime, state string) {
 // out of the settings. One that differs from the stored one replaces nothing,
 // and each clone keeps the account that it had.
 func TestPasswordOfAnOldCloneIsKept(t *testing.T) {
+	forgetest.Needs(t, "github", "gitlab")
 	r, state := bareRuntime(t)
 	if err := SaveGitProviders(state, []*GitProvider{
 		{ID: "gitea:https://git.example.org", Kind: GitProviderGitea, RepoURL: "https://git.example.org"},
@@ -298,6 +301,7 @@ func TestOnlyAnAddressGivesALogin(t *testing.T) {
 // An agent writes into the settings of its clone, and the next one there gets no
 // more than the first: the login of the server that the clone came from.
 func TestAnAgentGetsNoLoginByWritingAnAddress(t *testing.T) {
+	forgetest.Needs(t, "github")
 	const origin = "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n"
 	writes := map[string]string{
 		"an address at another server":     "[remote \"x\"]\n\turl = https://git.example.org/a/b\n",

@@ -316,7 +316,7 @@ func TestAContainerThatEndsAgainAndAgain(t *testing.T) {
 	h.loses(run, 5)
 	until(t, "the person reads it", func() bool { return len(h.stood()) > 0 })
 	time.Sleep(200 * time.Millisecond)
-	const line = "The container of ada has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on. Say how it can do that in smaller steps, or it ends the same way."
+	const line = "The container of ada has ended again and again within an hour, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " It is tried again in an hour, and then after longer pauses. Write here, and it goes on at once. Say how it can do that in smaller steps, or it ends the same way."
 	if got := h.stood(); !slices.Equal(got, []string{line}) || h.told.Load() != 3 {
 		t.Errorf("the person reads %q, and ada was told %d times", got, h.told.Load())
 	}
@@ -354,7 +354,7 @@ func TestAContainerThatEndsAllNight(t *testing.T) {
 	run = h.loses(run, 9)
 	run = h.loses(run, 10)
 	time.Sleep(200 * time.Millisecond)
-	const line = "The container of ada has ended again and again within 12 hours, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " Write here, and it goes on. Say how it can do that in smaller steps, or it ends the same way."
+	const line = "The container of ada has ended again and again within 12 hours, each time in the middle of this work. So that nothing more is used up in vain, ada stands still now. " + usedUp + " It is tried again in an hour, and then after longer pauses. Write here, and it goes on at once. Say how it can do that in smaller steps, or it ends the same way."
 	if got := h.stood(); !slices.Equal(got, []string{line}) || h.told.Load() != 6 {
 		t.Errorf("the person reads %q, and ada was told %d times", got, h.told.Load())
 	}
