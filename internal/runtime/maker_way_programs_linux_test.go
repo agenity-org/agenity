@@ -163,17 +163,10 @@ func TestTheRealProgramsReachTheirMakersThroughAgenity(t *testing.T) {
 				if tries == 20 {
 					t.Fatalf("it says nothing to its model: %s", s.RingSnapshot())
 				}
-				if slug == "codex" { // it works in its terminal: a line says that a message is there, and its tool reads it
-					if err := NewA2ADeliverer(r).injectKnock(s, info.AgentSlug, message, "operator"); err != nil {
-						t.Fatal(err)
-					}
-				} else {
-					for _, keys := range []string{"look around", "\r"} {
-						_, _ = s.Write([]byte(keys))
-						time.Sleep(time.Second)
-					}
+				if err := NewA2ADeliverer(r).injectKnock(s, info.AgentSlug, message, "operator"); err != nil { // it reads that with its tool
+					t.Fatal(err)
 				}
-				time.Sleep(2 * time.Second)
+				time.Sleep(3 * time.Second)
 			}
 			a.shows(s, "heard-42") // it says that to what its command says, and to nothing else
 
