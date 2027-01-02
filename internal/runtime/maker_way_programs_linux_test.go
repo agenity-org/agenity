@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,6 +67,44 @@ func (m *bothMakers) said() string {
 	return m.log.String()
 }
 
+// readsMessage is the tool server with the one tool that reads a message, and there is one. What is no call of a tool goes on to next.
+func readsMessage(next http.HandlerFunc, id, words string) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			next(w, req)
+			return
+		}
+		var call struct {
+			ID     any
+			Method string
+			Params struct {
+				Name      string
+				Arguments struct{ TaskID string }
+			}
+		}
+		if json.NewDecoder(req.Body).Decode(&call) != nil || call.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		is := map[string]any{}
+		switch call.Method {
+		case "initialize":
+			is = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "agenity", "version": "1"}}
+		case "tools/list":
+			is["tools"] = []any{map[string]any{"name": "agenity.get_task", "description": "The whole of a message.",
+				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"taskID": map[string]any{"type": "string"}}, "required": []string{"taskID"}}}}
+		case "tools/call":
+			text := "There is no such message."
+			if call.Params.Name == "agenity.get_task" && call.Params.Arguments.TaskID == id {
+				text = words
+			}
+			is["content"] = []any{map[string]any{"type": "text", "text": text}}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": call.ID, "result": is})
+	}
+}
+
 // The real Codex and the real Claude Code in a container whose network lets them go nowhere: somebody signs in to ChatGPT
 // there, and each answers over Agenity. What they run finds no way, and a host of the other one is refused, with a line.
 // AGENITY_REAL_PROGRAMS is a folder with both, of the versions of Dockerfile.agent. Without it nothing is tried here.
@@ -98,6 +138,8 @@ func TestTheRealProgramsReachTheirMakersThroughAgenity(t *testing.T) {
 				write(t, filepath.Join(disks, c.account, c.file), c.has)
 			}
 			makers := a.reachesMakers(r)
+			const message = "01a2d4bc-d42a-7e82-9eab-1e822e608e6a"
+			a.tools = readsMessage(a.tools, message, "look around")
 			r.Makers.Directly = func(ctx context.Context, network, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, network, m.at)
 			}
@@ -121,9 +163,15 @@ func TestTheRealProgramsReachTheirMakersThroughAgenity(t *testing.T) {
 				if tries == 20 {
 					t.Fatalf("it says nothing to its model: %s", s.RingSnapshot())
 				}
-				for _, keys := range []string{"look around", "\r"} {
-					_, _ = s.Write([]byte(keys))
-					time.Sleep(time.Second)
+				if slug == "codex" { // it works in its terminal: a line says that a message is there, and its tool reads it
+					if err := NewA2ADeliverer(r).injectKnock(s, info.AgentSlug, message, "operator"); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					for _, keys := range []string{"look around", "\r"} {
+						_, _ = s.Write([]byte(keys))
+						time.Sleep(time.Second)
+					}
 				}
 				time.Sleep(2 * time.Second)
 			}

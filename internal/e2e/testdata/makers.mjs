@@ -1,7 +1,7 @@
 // The makers of Codex and of Claude Code, made up, at their own names: for point 17 of scripts/real-cluster.sh, and for
 // TestTheRealProgramsReachTheirMakersThroughAgenity, which shows without a cluster that the real programs take it for them.
 // A sign-in with a code is done at once. To "look around" a model runs one command first, and when it sees what that says
-// it answers. The certificate lies in the folder that this is started with. Its log has each host and path, "asked" and "heard".
+// it answers. Codex works in its terminal: it gets a line that a message is there, and reads that with the tool of Agenity first. The certificate lies in the folder that this is started with. Its log has each host and path, "asked" and "heard".
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { zstdDecompressSync } from 'node:zlib';
@@ -25,10 +25,11 @@ const signIn = {
 };
 
 // What a model of the one and of the other says. runs: it wants to run the command first.
-const codex = (id, runs, answer, body) => {
+const codex = (id, runs, answer, body, reads) => {
   let item = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: answer }] };
   const args = JSON.stringify({ cmd: command });
-  if (runs && body.includes('"name":"exec_command"')) item = { type: 'function_call', name: 'exec_command', arguments: args };
+  if (reads) item = { type: 'custom_tool_call', name: 'exec', input: `text(await tools.${reads})` };
+  else if (runs && body.includes('"name":"exec_command"')) item = { type: 'function_call', name: 'exec_command', arguments: args };
   else if (runs) item = { type: 'custom_tool_call', name: 'exec', input: `text(await tools.exec_command(${args}))` };
   return [
     { type: 'response.created', response: { id } },
@@ -44,6 +45,12 @@ const claude = (id, runs, answer) => [
   { type: 'message_delta', delta: { stop_reason: runs ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 5 } },
   { type: 'message_stop' },
 ];
+
+/** The call that reads the message of which a line speaks, once. */
+const unread = (body) => {
+  const id = body.match(/\[agenity-knock taskID=([\w-]+) from=/)?.[1], tool = body.match(/\bmcp__\w*get_task\b/)?.[0];
+  return id && tool && !body.includes(`${tool}({`) ? `${tool}({ taskID: '${id}' })` : '';
+};
 
 let n = 0;
 const server = createServer({ cert: readFileSync(`${folder}/site.crt`), key: readFileSync(`${folder}/site.key`) }, async (req, res) => {
@@ -65,7 +72,8 @@ const server = createServer({ cert: readFileSync(`${folder}/site.crt`), key: rea
   n += 1;
   const answer = heard ? 'look: heard-42' : 'Yes.';
   // For the title of a conversation they ask without tools.
-  if (at.endsWith('/responses')) return says(codex(`r${n}`, asked && !heard && !body.includes('single-line task title'), answer, body));
+  const title = body.includes('single-line task title');
+  if (at.endsWith('/responses')) return says(codex(`r${n}`, asked && !heard && !title, answer, body, !asked && !title && unread(body)));
   if (at === '/v1/messages') return says(claude(`m${n}`, asked && !heard && body.includes('"name":"Bash"'), answer));
   return json(404, { detail: 'not here' });
 });
