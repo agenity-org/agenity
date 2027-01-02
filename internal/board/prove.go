@@ -81,7 +81,7 @@ func (s *Scribe) sees(ctx context.Context, repo string, number int) (at seen, er
 	}
 	at.is, at.log, err = s.Standing(ctx, repo, at.issue)
 	if err == nil && at.is.Gone {
-		err = Refusal{http.StatusConflict, fmt.Sprintf("Nobody wants ticket #%d any more: it was dropped.", number)}
+		err = Refusal{Status: http.StatusConflict, Words: fmt.Sprintf("Nobody wants ticket #%d any more: it was dropped.", number)}
 	}
 	return at, err
 }
@@ -94,7 +94,7 @@ func (at seen) waitsForAnother() bool {
 }
 
 func conflict(words string, about ...any) error {
-	return Refusal{http.StatusConflict, fmt.Sprintf(words, about...)}
+	return Refusal{Status: http.StatusConflict, Words: fmt.Sprintf(words, about...)}
 }
 
 func notHandedIn(n int) error {
@@ -102,7 +102,7 @@ func notHandedIn(n int) error {
 }
 
 func missing(words string, about ...any) error {
-	return Refusal{http.StatusUnprocessableEntity, fmt.Sprintf(words, about...)}
+	return Refusal{Status: http.StatusUnprocessableEntity, Words: fmt.Sprintf(words, about...)}
 }
 
 // Prove writes down what somebody saw. A ticket that works is proven and closed, and one that does
@@ -239,9 +239,9 @@ func mayProve(issue Issue, is ledger.Ticket, log []ledger.Event, who []ledger.By
 	n := l.Number
 	switch {
 	case ledger.Built(who, l.By):
-		return Builder{Refusal{http.StatusForbidden, fmt.Sprintf("You have built ticket #%d, or a part of it, so you cannot prove it: somebody else has to see it work.", n)}, who}
+		return Builder{Refusal{Status: http.StatusForbidden, Words: fmt.Sprintf("You have built ticket #%d, or a part of it, so you cannot prove it: somebody else has to see it work.", n)}, who}
 	case len(who) == 0:
-		return Refusal{http.StatusForbidden, fmt.Sprintf("Nobody knows who built ticket #%d, so no agent can prove it: it could be the one that built it. Give it to the one that did (agent), or ask the person to look (by: \"operator\").", n)}
+		return Refusal{Status: http.StatusForbidden, Words: fmt.Sprintf("Nobody knows who built ticket #%d, so no agent can prove it: it could be the one that built it. Give it to the one that did (agent), or ask the person to look (by: \"operator\").", n)}
 	case !l.Passed && !is.Built && !is.Handed:
 		return notHandedIn(n)
 	case l.Passed && !is.Built && is.Handed:
@@ -516,7 +516,7 @@ func (s *Scribe) AsksForProof(ctx context.Context, repo string, number int, by, 
 	case !to.Person && issue.Proven == "":
 		return issue, missing("Ticket #%d does not say when it is proven. That comes first: agenity.write_ticket with proven_when.", number)
 	case !to.Person && ledger.Built(who, to):
-		return issue, Builder{Refusal{http.StatusForbidden, fmt.Sprintf("%s has built ticket #%d, or a part of it, and cannot prove it.", to.Agent, number)}, who}
+		return issue, Builder{Refusal{Status: http.StatusForbidden, Words: fmt.Sprintf("%s has built ticket #%d, or a part of it, and cannot prove it.", to.Agent, number)}, who}
 	case to.Person && by.Agent != runtime.Itself && saysNothing(why): // Agenity says what is known, also when that is little
 		return issue, missing("Say in why what only the person can see there, and where they look: they read that and nothing else.")
 	}

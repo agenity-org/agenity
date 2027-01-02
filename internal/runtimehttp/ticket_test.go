@@ -113,6 +113,69 @@ func TestATicketIsReadByTheNameOfItsProject(t *testing.T) {
 	}
 }
 
+// The board of a project goes by its name: the same table as the page has, to those alone who may see the project, and no
+// address in the question leads to another repository (docs/adr/0089).
+func TestTheBoardGoesByTheNameOfItsProject(t *testing.T) {
+	h := theTwo(t, "link")
+	h.apart = true
+	h.can.Store(true)
+	h.person.Scribe = board.NewScribe(h.rt.StateDir(), someLog(t), h.rt.Holding)
+	git, other := boardtest.New(t, "github"), boardtest.New(t, "gitea")
+	in := filepath.Join(h.repos, "a")
+	h.git(in, "init", "-q")
+	h.git(in, "remote", "add", "origin", git.Repo()+".git")
+	if err := runtime.SaveGitProviders(h.rt.StateDir(), []*runtime.GitProvider{{ID: "1", Kind: "github", RepoURL: git.URL, Token: git.Token}, {ID: "2", Kind: "gitea", RepoURL: other.URL, Token: other.Token}}); err != nil {
+		t.Fatal(err)
+	}
+	h.starts("", "shop", "ann", map[string]any{"roles": []string{"tech-lead"}, "goal": "Sell socks"})
+	h.starts(h.graceID, "bakery", "cat", map[string]any{"roles": []string{"tech-lead"}, "goal": "Bake rolls", "cwd": filepath.Join(h.repos, "b")})
+	git.Add(boardtest.Issue{Title: "Socks", Text: "Proven when: somebody wears them", Labels: []string{"points/5"}})
+	other.Add(boardtest.Issue{Title: "The secret of the bank"})
+	phone := func(person, path string, code int) string {
+		t.Helper()
+		w, r := httptest.NewRecorder(), httptest.NewRequest("GET", "/api/v1"+path, nil)
+		h.person.whatAPhoneAsks().ServeHTTP(w, r.WithContext(h.person.inNameOf(r.Context(), person)))
+		if w.Code != code || strings.Contains(w.Body.String(), "bank") {
+			t.Errorf("%s: %d %.300s, and not %d", path, w.Code, w.Body, code)
+		}
+		return w.Body.String()
+	}
+	titles := func(text string) (all []string) {
+		t.Helper()
+		var table board.Table
+		if err := json.Unmarshal([]byte(text), &table); err != nil || table.Repo != git.Repo() || table.Backlog.Tickets != len(table.Cards) {
+			t.Fatalf("%v: %.300s", err, text)
+		}
+		for _, c := range table.Cards {
+			all = append(all, fmt.Sprint(c.Number, c.Title, c.Points, c.Column, c.When))
+		}
+		return all
+	}
+	its := titles(answer(t, h.person, h.ada(), "GET", "/api/v1/kanban?repo="+url.QueryEscape(git.Repo()), "", 200, nil).Body.String())
+	if len(its) != 1 || !strings.Contains(its[0], "Socks") {
+		t.Fatalf("the page has %q", its)
+	}
+	for _, path := range []string{"/teams/shop/board", "/teams/shop/board?all=1", "/teams/shop/board?repo=" + url.QueryEscape(other.Repo())} {
+		if is := titles(phone("", path, 200)); !slices.Equal(is, its) {
+			t.Errorf("%s: a phone has %q, and the page %q", path, is, its)
+		}
+		if is := titles(answer(t, h.person, h.ada(), "GET", "/api/v1"+path, "", 200, nil).Body.String()); !slices.Equal(is, its) {
+			t.Errorf("%s: the page has %q by the name, and %q by the address", path, is, its)
+		}
+	}
+	// Who is not in the project hears what they hear of one that never was, also with its address.
+	never := strings.ReplaceAll(phone(h.graceID, "/teams/never/board", 404), "never", "shop")
+	for _, path := range []string{"/teams/shop/board", "/teams/shop/board?repo=" + url.QueryEscape(git.Repo())} {
+		if is := phone(h.graceID, path, 404); is != never {
+			t.Errorf("%s: Grace hears %s, and of one that never was %s", path, is, never)
+		}
+		answer(t, h.person, h.grace(), "GET", "/api/v1"+path, "", 404, nil)
+	}
+	if is := phone(h.graceID, "/teams/bakery/board", 200); !strings.Contains(is, `"repo":""`) {
+		t.Errorf("a project without a repository: %s", is)
+	}
+}
+
 // The log says of a person only that it was one (docs/adr/0032). With several of them the page may not say "you" to
 // each about what one of them has seen, also not when that one has left.
 func TestATicketSaysThatSeveralPeopleAreHere(t *testing.T) {

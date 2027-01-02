@@ -175,7 +175,7 @@ func later(err error) error {
 }
 
 // opens is a box for a step with nothing in it, that reaches these hosts. nil is what the checks of the project reach.
-func (s StepBoxes) opens(ctx context.Context, job steps.Job, called string, hosts []string, memory int, log io.Writer, abroad ...string) (*container, error) {
+func (s StepBoxes) opens(ctx context.Context, job steps.Job, called string, hosts []string, memory int, log io.Writer, out ...wayOfAdapter) (*container, error) {
 	r := s.Rounds
 	site, away, err := s.site(job.At)
 	if err != nil {
@@ -202,7 +202,10 @@ func (s StepBoxes) opens(ctx context.Context, job steps.Job, called string, host
 		limits = Limits{MemoryMiB: memory, DiskMiB: leastDisk}
 	}
 	w := r.inBox(site, is, limits)
-	w.called, w.only, w.abroad, w.Minutes = called, memory > 0, abroad, int(job.Limit/time.Minute)
+	w.called, w.only, w.Minutes = called, memory > 0, int(job.Limit/time.Minute)
+	for _, o := range out {
+		w.who, w.abroad = o.who, o.abroad
+	}
 	if why := w.room(0); why.words != "" {
 		return nil, why
 	}

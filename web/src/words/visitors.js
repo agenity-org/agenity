@@ -54,7 +54,7 @@ export default {
     chart: { title: 'Install the chart', text: 'The last line of the first command gives each agent a Pod of its own: without root, without rights in the cluster, and with a limit for its memory.' },
     forward: { title: 'Open the page', text: 'As long as this runs, the page is at http://localhost:8080/app/.' },
     token: { title: 'Read your sign-in token', text: 'Then paste it into the page.' },
-    clusterToday: 'Claude Code and OpenCode run in a cluster today, Codex does not.',
+    clusterToday: 'Claude Code, Codex and OpenCode run in a cluster today.',
 
     page: 'Then, in the page',
     pageWhy: 'Four steps, and each one shows what is connected already. You can change all of it later.',

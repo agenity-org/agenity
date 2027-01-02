@@ -181,7 +181,7 @@ func saysOnlyWhatCalls(t *testing.T, h *home) {
 	}
 	h.lists(`{"for_you":1,"chats":[` + chat("ann", `,"open":[{"id":"q1","text":"Which bank account?","choices":["The old one","You decide"],"asked":"`+at(3)+`"}],"calls":{"text":"Which bank account?","at":"`+at(3)+`","question":true}`) + `,` + chat("bob", "") + `]}`)
 	w, b := listens(t, connection, Since("", at(2)))
-	if one := b.next(t); one != "rings n1: ann · shop: Which bank account? [The old one, You decide] -> home" {
+	if one := b.next(t); one != "rings n1: ann · shop: Which bank account? [The old one, You decide] -> inbox" {
 		t.Errorf("it says %q", one)
 	}
 	b.looked(t)
@@ -321,20 +321,20 @@ func TestWhatComesTogetherIsOneNote(t *testing.T) {
 		partner string
 		want    []string
 	}{
-		{"the first one rings at once", 1, list([]question{a}), "", []string{"rings n1: ann · shop: What about a? [Yes, No, You decide] -> home"}},
+		{"the first one rings at once", 1, list([]question{a}), "", []string{"rings n1: ann · shop: What about a? [Yes, No, You decide] -> inbox"}},
 		{"nothing is new", 5, list([]question{a}), "", nil},
-		{"the second one joins it without a sound", 20, list([]question{a, b}), "", []string{"says n1: 2 questions for you: ann · shop: What about a? / bob · shop: What about b? [] -> home"}},
-		{"one is answered on the computer: the other one has its buttons again", 30, list([]question{b}), "", []string{"says n1: bob · shop: What about b? [Yes, No, You decide] -> home"}},
-		{"after a minute the next one rings, in a note of its own", 90, list([]question{b, c}), "", []string{"rings n2: ann · shop: What about c? [Yes, No, You decide] -> home"}},
-		{"an answer that they wait for joins, and it is no question", 100, list([]question{b, c}, question{"dan", "Done.", 99}), "", []string{"says n2: 2 messages for you: ann · shop: What about c? / dan · shop: Done. [] -> home"}},
+		{"the second one joins it without a sound", 20, list([]question{a, b}), "", []string{"says n1: 2 questions for you: ann · shop: What about a? / bob · shop: What about b? [] -> inbox"}},
+		{"one is answered on the computer: the other one has its buttons again", 30, list([]question{b}), "", []string{"says n1: bob · shop: What about b? [Yes, No, You decide] -> inbox"}},
+		{"after a minute the next one rings, in a note of its own", 90, list([]question{b, c}), "", []string{"rings n2: ann · shop: What about c? [Yes, No, You decide] -> inbox"}},
+		{"an answer that they wait for joins, and it is no question", 100, list([]question{b, c}, question{"dan", "Done.", 99}), "", []string{"says n2: 2 messages for you: ann · shop: What about c? / dan · shop: Done. [] -> inbox"}},
 		{"all is answered and read", 110, list(nil), "", []string{"read n1", "read n2"}},
-		{"what is asked once more rings once more", 200, list([]question{again}), "", []string{"rings n3: ann · shop: What about a? [Yes, No, You decide] -> home"}},
+		{"what is asked once more rings once more", 200, list([]question{again}), "", []string{"rings n3: ann · shop: What about a? [Yes, No, You decide] -> inbox"}},
 		{"what the partner of a conversation says is heard", 300, list([]question{again}, question{"Agenity", "Hello", 300}), "Agenity", nil},
 		{"and does not ring when the conversation is over", 310, list([]question{again}, question{"Agenity", "Hello", 300}), "", nil},
-		{"the clock of the phone went back: better a sound too much", 150, list([]question{again, {"bob", "b", 311}}), "", []string{"rings n4: bob · shop: What about b? [Yes, No, You decide] -> home"}},
-		{"all of it is answered, and something else comes within the minute: that rings", 160, list([]question{{"dan", "d", 320}}), "", []string{"read n3", "read n4", "rings n5: dan · shop: What about d? [Yes, No, You decide] -> home"}},
-		{"it is asked once more within the minute: its note stays, without a sound", 170, list([]question{{"dan", "d", 330}}), "", []string{"says n5: dan · shop: What about d? [Yes, No, You decide] -> home"}},
-		{"and later: it rings, and does not lie there twice", 300, list([]question{{"dan", "d", 400}}), "", []string{"read n5", "rings n6: dan · shop: What about d? [Yes, No, You decide] -> home"}},
+		{"the clock of the phone went back: better a sound too much", 150, list([]question{again, {"bob", "b", 311}}), "", []string{"rings n4: bob · shop: What about b? [Yes, No, You decide] -> inbox"}},
+		{"all of it is answered, and something else comes within the minute: that rings", 160, list([]question{{"dan", "d", 320}}), "", []string{"read n3", "read n4", "rings n5: dan · shop: What about d? [Yes, No, You decide] -> inbox"}},
+		{"it is asked once more within the minute: its note stays, without a sound", 170, list([]question{{"dan", "d", 330}}), "", []string{"says n5: dan · shop: What about d? [Yes, No, You decide] -> inbox"}},
+		{"and later: it rings, and does not lie there twice", 300, list([]question{{"dan", "d", 400}}), "", []string{"read n5", "rings n6: dan · shop: What about d? [Yes, No, You decide] -> inbox"}},
 	} {
 		// Each step begins with what the one before has kept, as after a restart of the phone.
 		var is shown
@@ -377,16 +377,43 @@ func TestAnApprovalIsNotAnsweredInANote(t *testing.T) {
 		return `{"for_you":0,"approvals":[{"id":"a1","title":"Run the step publish with 1.4.2?","from":"ann","team":"shop","at":"` + at + `"}],"chats":[{"name":"ann","team":"shop","open":[` + open + `]}]}`
 	}
 	kept := Meet("", list(""), "", b)
-	if said := b.next(t); said != "rings n1: ann · shop: Run the step publish with 1.4.2? [] -> only home" || b.count.Load() != 1 {
+	if said := b.next(t); said != "rings n1: ann · shop: Run the step publish with 1.4.2? [] -> only inbox" || b.count.Load() != 1 {
 		t.Errorf("the note is %q, and the icon says %d", said, b.count.Load())
 	}
 	kept = Meet(kept, list(`{"id":"q2","text":"With tax?","choices":["Yes","No"],"asked":"`+at+`"}`), "", b)
-	if said := b.next(t); said != "says n1: 2 questions for you: ann · shop: Run the step publish with 1.4.2? / ann · shop: With tax? [] -> home" {
+	if said := b.next(t); said != "says n1: 2 questions for you: ann · shop: Run the step publish with 1.4.2? / ann · shop: With tax? [] -> inbox" {
 		t.Errorf("two in one are %q", said)
 	}
 	Meet(kept, list(""), "", b)
-	if said := b.next(t); said != "says n1: ann · shop: Run the step publish with 1.4.2? [] -> only home" {
+	if said := b.next(t); said != "says n1: ann · shop: Run the step publish with 1.4.2? [] -> only inbox" {
 		t.Errorf("the other one is answered: %q", said)
+	}
+}
+
+// A tap leads to where it stands: one thing to its own place in the Inbox, several to the Inbox, and messages of an Agenity from before to
+// the agents. The number at the icon is the one of the Inbox.
+func TestANoteLeadsToWhereItStands(t *testing.T) {
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	const inbox = `"inbox":{"open":4},`
+	ask, done := `"open":[{"id":"q/1","text":"Now?","asked":"`+at+`"}]`, func(id string) string { return `"calls":{` + id + `"text":"Done","at":"` + at + `"}` }
+	for _, is := range []struct {
+		what, list, opens string
+		count             int64
+	}{
+		{"a question", inbox + `"for_you":1,"chats":[{"name":"ann",` + ask + `}]`, "inbox/q%2F1", 4},
+		{"a yes", inbox + `"for_you":0,"approvals":[{"id":"a1","title":"Publish?","from":"ann","at":"` + at + `"}]`, "only inbox/a1", 4},
+		{"an answer", inbox + `"for_you":0,"chats":[{"name":"ann",` + done(`"id":"m1",`) + `}]`, "inbox/m1", 4},
+		{"an answer that does not say where it stands", inbox + `"for_you":0,"chats":[{"name":"ann",` + done("") + `}]`, "inbox", 4},
+		{"two answers", inbox + `"for_you":0,"chats":[{"name":"ann",` + done("") + `},{"name":"bob",` + done("") + `}]`, "inbox", 4},
+		{"a question, and there is no Inbox", `"for_you":1,"chats":[{"name":"ann",` + ask + `}]`, "inbox", 1},
+		{"an answer, and there is no Inbox", `"for_you":0,"chats":[{"name":"ann",` + done("") + `}]`, "chat/ann", 0},
+		{"two answers, and there is no Inbox", `"for_you":0,"chats":[{"name":"ann",` + done("") + `},{"name":"bob",` + done("") + `}]`, "agents", 0},
+	} {
+		b := board{said: make(chan string, 9), kept: make(chan string, 9), count: &atomic.Int64{}}
+		Meet("", "{"+is.list+"}", "", b)
+		if said := b.next(t); !strings.HasSuffix(said, "-> "+is.opens) || b.count.Load() != is.count {
+			t.Errorf("%s: the note is %q, and the icon says %d", is.what, said, b.count.Load())
+		}
 	}
 }
 
@@ -395,7 +422,7 @@ func TestAnAppThatNobodySeesSaysWhatCalls(t *testing.T) {
 	b := board{make(chan string, 9), make(chan string, 9), new(atomic.Int64)}
 	list := `{"for_you":1,"chats":[{"name":"ann","team":"shop","open":[{"id":"q1","text":"Now?","asked":"2026-12-30T09:00:00Z"}]},{"name":"Agenity","itself":true,"calls":{"text":"Hello","at":"2026-12-30T09:00:00Z"}}]}`
 	kept := Meet("", list, "Agenity", b)
-	if one := b.next(t); one != "rings n1: ann · shop: Now? [You decide] -> home" || b.count.Load() != 1 {
+	if one := b.next(t); one != "rings n1: ann · shop: Now? [You decide] -> inbox" || b.count.Load() != 1 {
 		t.Errorf("it says %q, and the icon %d", one, b.count.Load())
 	}
 	if again := Meet(kept, list, "Agenity", b); again != kept {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/githubapp/githubapptest"
+	"github.com/agenity-org/agenity/internal/forge/gitapp/gitapptest"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/vault"
 )
@@ -19,10 +19,10 @@ import (
 // has the token, and once it has started again there is no token of GitHub in its environment, from nowhere.
 func TestAnAgentThatStartsAgainHasNoTokenOfBefore(t *testing.T) {
 	s, state := setupServer(t, "")
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Make("acme/shop")
 	const wide, kept = "ghp_leakme", "ghp_leakkept"
-	token := &runtime.GitProvider{ID: "github:" + h.URL + "#ada", Kind: runtime.GitProviderGitHub, RepoURL: h.URL, Token: wide, Login: "ada", CommitName: "Ada", CommitEmail: "ada@example.org", RegisteredAt: time.Now()}
+	token := &runtime.GitProvider{ID: "github:" + h.URL + "#ada", Kind: "github", RepoURL: h.URL, Token: wide, Login: "ada", CommitName: "Ada", CommitEmail: "ada@example.org", RegisteredAt: time.Now()}
 	if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{token}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestNoOtherTokenOfGitHubReachesAnAgentOfAnApp(t *testing.T) {
 	t.Setenv("CHEPHERD_AGENT_ENV", "GITHUB_TOKEN")
 	t.Setenv("GH_HOST", "keep-ghp_leak")
 	s, state := setupServer(t, "")
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Make("acme/shop")
 	for name, kind := range map[string]string{"GIT_TOKEN": "custom", "HOMEBREW_GITHUB_API_TOKEN": "custom", "GITHUB_PAT": "custom"} {
 		if _, err := s.Vault.Set("", kind, name, name, "ghp_leak"+name); err != nil {

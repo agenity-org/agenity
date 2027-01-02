@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -106,6 +107,7 @@ func TestWhatWaitsBehindSomethingElseIsNotPassedOnTwice(t *testing.T) {
 // cannot clone it. The next Agenity begins the same project in that repository, and makes no second
 // one. Another project gets its own.
 func TestAProjectThatWasBegunHalfGoesOnInItsRepository(t *testing.T) {
+	forgetest.Needs(t, "github")
 	h := newAboveAll(t)
 	h.next()
 	var made []string

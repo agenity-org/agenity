@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -20,6 +19,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // A box has no network. What the programs in it fetch goes through this proxy, which is on the side
@@ -66,6 +67,7 @@ func parsePort(text string) (n int, bad bool) {
 type gate struct {
 	own    []string                              // the hosts that the person has added
 	abroad []string                              // those of them that are never in the network here
+	who    string                                // the connector whose adapter is in it, for the way out
 	only   bool                                  // it reaches no others: not the usual ones either
 	proxy  func(*http.Request) (*url.URL, error) // that Agenity itself uses
 
@@ -219,6 +221,16 @@ func (g *gate) led() (inside []string) {
 
 // reach opens a connection to a host: directly, or through the proxy that Agenity itself has.
 func (g *gate) reach(ctx context.Context, hostport string, own bool) (net.Conn, error) {
+	dialer := g.dialer
+	if dialer == nil {
+		dialer = func(c control) dial { return (&net.Dialer{Timeout: reachTime, Control: c}).DialContext }
+	}
+	// Each address is looked at when it is dialled, and not the name before: between the two a name
+	// can get another address.
+	directly := dialer(func(_, address string, _ syscall.RawConn) error { return mayReach(address, own) })
+	if g.who != "" && wayout.Goes(hostport) {
+		return wayout.Over(g.who, directly)(ctx, "tcp", hostport)
+	}
 	proxy := g.proxy
 	if proxy == nil {
 		proxy = http.ProxyFromEnvironment
@@ -227,16 +239,10 @@ func (g *gate) reach(ctx context.Context, hostport string, own bool) (net.Conn, 
 	if err != nil {
 		return nil, errors.New("the setting of the proxy of Agenity cannot be read") // a password can be in it
 	}
-	dialer := g.dialer
-	if dialer == nil {
-		dialer = func(c control) dial { return (&net.Dialer{Timeout: reachTime, Control: c}).DialContext }
-	}
 	if by != nil {
 		return through(ctx, by, hostport, dialer(nil))
 	}
-	// Each address is looked at when it is dialled, and not the name before: between the two a name
-	// can get another address.
-	return dialer(func(_, address string, _ syscall.RawConn) error { return mayReach(address, own) })(ctx, "tcp", hostport)
+	return directly(ctx, "tcp", hostport)
 }
 
 // mayReach says whether an address may be dialled for a box. own is for a host that the person has
@@ -277,37 +283,17 @@ func through(ctx context.Context, by *url.URL, hostport string, dial dial) (net.
 	if err != nil {
 		return nil, errors.New("the proxy of Agenity does not answer")
 	}
-	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	if by.Scheme == "https" {
 		c = tls.Client(c, &tls.Config{ServerName: by.Hostname()})
 	}
-	ask := &http.Request{Method: http.MethodConnect, URL: &url.URL{Opaque: hostport}, Host: hostport, Header: http.Header{}}
+	shows := http.Header{}
 	if by.User != nil {
 		password, _ := by.User.Password()
-		ask.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(by.User.Username()+":"+password)))
+		shows.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(by.User.Username()+":"+password)))
 	}
-	err = ask.Write(c)
-	answer := bufio.NewReader(c)
-	if err == nil {
-		var res *http.Response
-		if res, err = http.ReadResponse(answer, ask); err == nil && res.StatusCode != http.StatusOK {
-			err = errors.New("the proxy of Agenity said " + res.Status)
-		}
+	there, answer, err := wayout.Ask(ctx, c, hostport, shows)
+	if err == nil && there == nil {
+		err = errors.New("the proxy of Agenity said " + answer.Status)
 	}
-	if !stop() && err == nil {
-		err = ctx.Err()
-	}
-	if err != nil {
-		_ = c.Close()
-		return nil, err
-	}
-	return begun{c, answer}, nil
+	return there, err
 }
-
-// begun is a connection of which something may have been read already.
-type begun struct {
-	net.Conn
-	from *bufio.Reader
-}
-
-func (b begun) Read(p []byte) (int, error) { return b.from.Read(p) }

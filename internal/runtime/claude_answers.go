@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/history"
 )
 
 // This file owns what a Claude Code has said to its end, and to whom. Its hook hands over only the last words of a turn, so all others are
@@ -146,8 +147,9 @@ func (t *claudeTalk) says(l claudeLine) (found []saidThen) {
 
 func (t *claudeTalk) calls(p claudePart, at time.Time) (found []saidThen) {
 	var in struct{ TaskID, Name, Kind string }
-	_ = json.Unmarshal(p.Input, &in)
-	is := func(tool string) bool { return strings.HasSuffix(p.Name, tool) }
+	ours, given := history.Through(history.Named(p.Name), p.Input)
+	_ = json.Unmarshal(given, &in)
+	is := func(tool string) bool { return ours == tool }
 	switch {
 	case is("get_task"):
 		persons, asks := t.fromPerson(in.TaskID)

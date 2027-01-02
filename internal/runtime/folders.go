@@ -146,6 +146,9 @@ func (r *Runtime) SpawnFor(by Caller, spec SpawnSpec) (*SessionInfo, *session.Se
 			}
 		}
 	}
+	if no := r.NotBeside(spec.AgentSlug, spec.Where); no != nil {
+		return nil, nil, r.goOnWithout(no, me.id)
+	}
 	if !slices.ContainsFunc(r.Choices(spec.order()).ForAgents().Places, func(p PlaceChoice) bool { return p.ID == spec.Where }) {
 		return nil, nil, fmt.Errorf("no agent can start in the place %q now. agenity.choices names the places", spec.Where)
 	}

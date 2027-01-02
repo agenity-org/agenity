@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/sources"
 	"github.com/agenity-org/agenity/internal/steps"
 	"github.com/agenity-org/agenity/internal/vault"
 )
@@ -54,6 +56,47 @@ func TestTheEndOfAStepGoesToWhoeverAsked(t *testing.T) {
 	starts("otto", shop) // as after a hand-over: it goes on with that work
 	if is := w.asker(r); is != "otto" {
 		t.Errorf("whoever goes on under its name in the project is %q", is)
+	}
+}
+
+// The sign-ins of people elsewhere are kept from agents as soon as there are two people: where documents lie, and at a service.
+func TestTheSignInsOfPeopleAreKeptFromAgents(t *testing.T) {
+	for kind, then := range map[string]string{sources.TokenKind: "no documents from elsewhere are read", vault.ThereKey: ""} {
+		dir := t.TempDir()
+		v, err := vault.Open(filepath.Join(dir, "vault.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		known, err := people.Open(dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := &stepKeys{stateDir: dir}
+		k.vault.Store(v)
+		has := func(want bool, when string) {
+			t.Helper()
+			if is := k.keptOfPeople(known)(); (is.What != "") != want || want && (is.Then == "") != (then == "") || !strings.Contains(is.Then, then) && want {
+				t.Errorf("%s, %s: %+v", kind, when, is)
+			}
+		}
+		if _, err := v.Set("", kind, "Lake", "", "made-up-0123456789"); err != nil {
+			t.Fatal(err)
+		}
+		has(false, "for one person alone")
+		code, _, err := known.Invite("", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := known.ComeIn(code, "Grace", "a browser"); err != nil {
+			t.Fatal(err)
+		}
+		has(true, "for two")
+		for _, one := range v.ListByProvider(kind) {
+			if err := v.Delete(one.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		has(false, "when it is gone")
 	}
 }
 

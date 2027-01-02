@@ -64,7 +64,7 @@ func TestTheMemoryHearsWhatIsSaidAtTheTickets(t *testing.T) {
 		_, err = b.Comment(ctx, door.Number, "It is the hinge, says the locksmith.")
 		do(err)
 		h.Push("ada", "ticket-1-door")
-		pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: h.Repo(), owner: "ada", id: 1}, "ticket-1-door", "Oil", "A drop of linseed oil. Closes #1")
+		pull, err := b.Offer(ctx, Fork{Own: true, Branch: "main", Repo: h.Repo(), Owner: "ada", ID: 1}, "ticket-1-door", "Oil", "A drop of linseed oil. Closes #1")
 		do(err)
 		read()
 		a := ask("What does the locksmith say?")

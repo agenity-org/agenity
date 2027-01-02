@@ -218,6 +218,12 @@ func TestWhoHasLeftIsToldNothing(t *testing.T) {
 	delete(h.r.desired, was.id)
 	h.r.desired[next.id] = &next
 	h.r.mu.Unlock()
+	defer func() { // the end of the house finds it by its row, and ends its program
+		h.r.mu.Lock()
+		defer h.r.mu.Unlock()
+		delete(h.r.desired, next.id)
+		h.r.desired[was.id] = was
+	}()
 	for _, from := range []string{"", "operator", "ann"} {
 		for _, to := range []string{"bob", o.sess.ID} {
 			one := a2a.Message{Role: "user", Kind: "message", From: from, ContextID: to, Parts: []a2a.Part{{Kind: "text", Text: "say 7"}}}

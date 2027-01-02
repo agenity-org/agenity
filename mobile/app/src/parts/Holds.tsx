@@ -11,7 +11,7 @@ import t from '../../../../web/src/words/mine.js';
 import { useLook } from '../theme';
 import { Icon } from './Icon';
 import { Row, Rows } from './Row';
-import { useProject } from './Which';
+import { useProject } from '../project';
 
 export function Holds({ value, name = '', busy, onchange }: { value: string; name?: string; busy?: boolean; onchange(value: string): void }) {
   const c = useLook(), { names } = useProject(), [open, setOpen] = useState(false), all = ['', ...names, ...(name && !names.includes(name) ? [name] : [])];

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -27,7 +28,7 @@ func TestNoWorkflowWhereAnAgentMayPushNone(t *testing.T) {
 		inGit(t, dir, "init", "-q")
 		inGit(t, dir, "config", "credential.https://github.com.helper", "${"+runtime.AppVariable+"0A:-agenity}")
 		var out strings.Builder
-		if err := writeLine(&out, dir, "go", false, allowed); err != nil {
+		if err := writeLine(&out, dir, "go", "", allowed); err != nil {
 			t.Fatal(err)
 		}
 		_, err := os.Stat(filepath.Join(dir, ".github", "workflows", "agenity.yml"))
@@ -68,6 +69,7 @@ func TestATokenForAnotherTool(t *testing.T) {
 }
 
 func TestLineSeesAGitLab(t *testing.T) {
+	forgetest.Needs(t, "gitlab")
 	for address, file := range map[string]string{
 		"":                               ".github/workflows/agenity.yml",
 		"https://github.com/ada/app.git": ".github/workflows/agenity.yml",
@@ -83,14 +85,14 @@ func TestLineSeesAGitLab(t *testing.T) {
 			}
 		}
 		var out strings.Builder
-		if err := writeLine(&out, dir, "go", false, false); err != nil {
+		if err := writeLine(&out, dir, "go", "", false); err != nil {
 			t.Fatal(err)
 		}
 		if text := out.String(); !strings.Contains(text, file) || !strings.Contains(text, "none yet: walk, deploy, undo") || !strings.Contains(text, "agenity mise run check") {
 			t.Errorf("%q: %s", address, text)
 		}
 	}
-	if err := writeLine(&strings.Builder{}, t.TempDir(), "", false, false); err == nil {
+	if err := writeLine(&strings.Builder{}, t.TempDir(), "", "", false); err == nil {
 		t.Error("an empty folder without a stack got a line")
 	}
 }

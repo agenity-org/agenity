@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
   api.ownPlaces = [{ id: 'cluster', name: 'Our cluster', about: 'Each agent has a container of its own.', trust: 'own', ready: true, by_itself: 'New agents go there by themselves.' }];
   api.chosen.places = ['here', 'cluster'];
   api.sessions = [agent('boss', { role: 'orchestrator', claude_account: 'work' }), agent('ada', { claude_account: 'work' })];
-  api.asksThere = [{ account: 'work', label: 'ann@example.org', place: 'cluster', agents: ['ada', 'boss'] }, { account: 'spare', label: 'Spare', place: 'cluster' }];
+  api.asksThere = [{ account: 'work', label: 'ann@example.org', place: 'cluster', kind: 'claude-oauth', agents: ['ada', 'boss'] }, { account: 'chatgpt-1', label: 'Spare', place: 'cluster', kind: 'chatgpt' }];
 });
 test.afterEach(async () => {
   await api.close();
@@ -32,7 +32,7 @@ async function open(page: Page, theme: 'dark' | 'light', view = '') {
 }
 const asks = (page: Page) => page.getByTestId('sign-in-there');
 const WORK = 'Agents on ann@example.org share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.';
-const SPARE = 'Agents on Spare share one container and its memory. Give each its own: that needs one more sign-in with Claude, once.';
+const SPARE = 'Agents on Spare share one container and its memory. Give each its own: that needs one more sign-in with ChatGPT, once.';
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 390, height: 700 }, 'light']] as const) {
@@ -66,6 +66,13 @@ for (const [size, theme] of [[{ width: 1280, height: 800 }, 'dark'], [{ width: 3
     expect(api.logins.map((l) => [l.account, l.there, l.signed_in])).toEqual([['work', true, false], ['work', true, true]]);
     await expect(settings.getByTestId('sign-in-there')).toHaveCount(1);
     await expect(settings.getByTestId('sign-in-there')).toContainText(SPARE);
+    // That of another maker opens the window of its own program.
+    await settings.getByRole('button', { name: 'Sign in with ChatGPT for Spare' }).click();
+    await expect(signInWindow(page)).toContainText('Sign in to ChatGPT in your cluster');
+    await expect(signInWindow(page)).toContainText('This is Codex itself.');
+    await page.screenshot({ path: info.outputPath(`window-chatgpt-${size.width}-${theme}.png`) });
+    await signInWindow(page).getByRole('button', { name: 'Cancel' }).click();
+    expect(api.logins.at(-1)).toMatchObject({ kind: 'chatgpt', account: 'chatgpt-1', there: true });
     await place(page, 'Home').click();
     await expect(asks(page)).toHaveCount(0);
     expect(api.claude, 'the account here is as it was').toEqual([{ id: 'work', label: 'ann@example.org' }, { id: 'spare', label: 'Spare' }]);

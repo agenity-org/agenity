@@ -1,10 +1,9 @@
 // Package discovery enumerates orgs + repos accessible via a saved
-// VCS token (GitHub PAT / GitLab PAT / Bitbucket App Password / Gitea
-// access token). v0.9 SpawnWizard Stage-2 (#174) calls this instead of
+// VCS token. v0.9 SpawnWizard Stage-2 (#174) calls this instead of
 // asking the operator to type a URL.
 //
 // Architecture:
-//   - One DiscoveryProvider per backend (github | gitlab | bitbucket | gitea)
+//   - One DiscoveryProvider per account, over the service of its kind (internal/forge)
 //   - Single Service fronts all providers + caches per-token results (5min TTL)
 //   - Stale-while-revalidate: cached result served immediately; refresh
 //     happens in the background on the next read after expiry
@@ -18,36 +17,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 )
-
-// Kind identifies a VCS backend.
-type Kind string
-
-const (
-	KindGitHub    Kind = "github"
-	KindGitLab    Kind = "gitlab"
-	KindBitbucket Kind = "bitbucket"
-	KindGitea     Kind = "gitea"
-)
-
-// Name is what a person calls a git server of this kind.
-func Name(kind Kind) string {
-	switch kind {
-	case KindGitHub:
-		return "GitHub"
-	case KindGitLab:
-		return "GitLab"
-	case KindBitbucket:
-		return "Bitbucket"
-	case KindGitea:
-		return "Gitea"
-	}
-	return "The git server"
-}
 
 // DiscoveryResult is the canonical shape returned to the UI.
 type DiscoveryResult struct {
@@ -55,42 +30,9 @@ type DiscoveryResult struct {
 	Identity  Identity  `json:"identity"`
 	Orgs      []Org     `json:"orgs"`
 	FetchedAt time.Time `json:"fetched_at"`
-	// RateLimitResetAt is non-zero when the provider responded with a
-	// rate-limit signal during the fetch — UI surfaces "next refresh
-	// in X min" using this.
-	RateLimitResetAt time.Time `json:"rate_limit_reset_at,omitempty"`
 }
 
-// Identity is the "who am I" record for the discovered token.
-type Identity struct {
-	Login     string `json:"login"`
-	DisplayName string `json:"display_name,omitempty"`
-	Email     string `json:"email,omitempty"`
-	AvatarURL string `json:"avatar_url,omitempty"`
-}
-
-// Org is one organisation / workspace / group depending on provider.
-// For solo users on GitHub/GitLab/Gitea the user's own namespace is
-// represented as an Org with Name == Identity.Login.
-type Org struct {
-	Name      string `json:"name"`
-	AvatarURL string `json:"avatar_url,omitempty"`
-	Repos     []Repo `json:"repos"`
-}
-
-// Repo is the smallest unit the wizard binds against. CloneURL is the
-// HTTPS form (token gets injected at clone time downstream).
-type Repo struct {
-	Name          string    `json:"name"`
-	FullName      string    `json:"full_name"`
-	DefaultBranch string    `json:"default_branch"`
-	Visibility    string    `json:"visibility"` // "public" | "private"
-	CloneURL      string    `json:"clone_url"`
-	UpdatedAt     time.Time `json:"updated_at"`
-}
-
-// DiscoveryProvider is the per-backend contract. Implementations live
-// in github.go, gitlab.go, bitbucket.go, gitea.go.
+// DiscoveryProvider lists what an account may use: see For.
 type DiscoveryProvider interface {
 	Name() Kind
 	Discover(ctx context.Context, token string) (*DiscoveryResult, error)
@@ -100,14 +42,14 @@ type DiscoveryProvider interface {
 type Service struct {
 	providers map[Kind]DiscoveryProvider
 	accounts  map[string]DiscoveryProvider // by tokenID, see RegisterFor
-	cache     map[string]*cacheEntry // key = "kind:tokenID"
+	cache     map[string]*cacheEntry       // key = "kind:tokenID"
 	mu        sync.RWMutex
 	TTL       time.Duration
 }
 
 type cacheEntry struct {
-	result   *DiscoveryResult
-	expires  time.Time
+	result  *DiscoveryResult
+	expires time.Time
 }
 
 // NewService constructs an empty Service with default 5-minute TTL.
@@ -192,9 +134,10 @@ func (s *Service) Refresh(ctx context.Context, kind Kind, tokenID, secret string
 func (s *Service) Forget(tokenID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, kind := range []Kind{KindGitHub, KindGitLab, KindBitbucket, KindGitea} {
-		delete(s.cache, cacheKey(kind, tokenID))
-	}
+	maps.DeleteFunc(s.cache, func(key string, _ *cacheEntry) bool {
+		_, of, _ := strings.Cut(key, ":")
+		return of == tokenID
+	})
 }
 
 // Search returns repos matching q across the cached tree. Falls back

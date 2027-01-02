@@ -30,11 +30,11 @@ export async function signInAt(server) {
   location.assign(address);
 }
 /**
- * Leaves for GitHub, where the person makes an App for Agenity with one click: the browser posts what it shall be. GitHub leads
- * back, and on to the choice of the repositories (internal/runtimehttp/git_apps.go).
+ * Leaves for a Git service, where the person makes an App for Agenity with one click: the browser posts what it shall be. The service
+ * leads back, and on to the choice of the repositories (internal/runtimehttp/git_apps.go).
  */
-export async function appAt(server, organization) {
-  const { action, manifest } = await ask('/git-apps', 'POST', { server, organization, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
+export async function appAt(kind, server, organization) {
+  const { action, manifest } = await ask('/git-apps', 'POST', { kind, server, organization, from: stepOfAddress() === 'git' ? 'setup' : 'settings' });
   const form = Object.assign(document.createElement('form'), { method: 'post', action, hidden: true });
   form.append(Object.assign(document.createElement('input'), { type: 'hidden', name: 'manifest', value: manifest }));
   document.body.append(form);
@@ -42,7 +42,7 @@ export async function appAt(server, organization) {
   form.submit();
   form.remove();
 }
-/** Where "Try again" leads when GitHub did not answer as the person came back: what they made there is not lost. */
+/** Where "Try again" leads when the service did not answer as the person came back: what they made there is not lost. */
 export const APP_AGAIN = '/api/v1/git-apps/made';
 
 const HOW = words.git;
@@ -52,7 +52,7 @@ export function howItWas() {
   if (!Object.hasOwn(HOW, how ?? '')) return null;
   url.searchParams.delete('git');
   history.replaceState(history.state, '', url);
-  return { good: ['connected', 'github'].includes(how), how, words: HOW[how] };
+  return { good: ['connected', 'app'].includes(how), how, words: HOW[how] };
 }
 
 export const EMBEDDED = 'embedded'; // the ID of the built-in Git server as an account
@@ -69,7 +69,7 @@ export function choiceOf(address, recent, accounts) {
   return on ? { account: on.id, on: on.name, full_name, name: full_name.split('/').at(-1), clone_url: address } : null;
 }
 /** Where the code of this agent is, '' for one without a repository. */
-export const codeOf = (s) => s?.repo_url || s?.github_url || '';
+export const codeOf = (s) => s?.repo_url || '';
 /** The agents that work on this repository already, on whatever account they reach it. A repository of the built-in Git server that
     was made for its lead has only a name here. */
 export const agentsOn = (project, sessions) => (!project || project.create ? [] : sessions.filter((s) => {

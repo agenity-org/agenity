@@ -9,12 +9,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
 // fieldsIn are the names of all fields that a file can have, as told has them.
 func fieldsIn(field string, t reflect.Type) (all []string) {
 	switch {
+	case t == pattern:
+		return []string{field}
 	case t.Kind() == reflect.Pointer, t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct:
 		return fieldsIn(field, t.Elem())
 	case t.Kind() != reflect.Struct:
@@ -47,7 +50,7 @@ func TestEachFieldOfAFileIsTold(t *testing.T) {
 
 // What the connectors of an installation say about its variables and files is nothing for those of a person, by the same list.
 func TestAPersonSaysNothingForTheInstallation(t *testing.T) {
-	c := &Connector{Gives: []Gift{{what: what{Kind: Models}, Models: &register.Provider{Models: []register.Model{{}}}}, {what: what{Kind: Code}, Code: &register.Git{}}}}
+	c := &Connector{Gives: []Gift{{what: what{Kind: Models}, Models: &register.Provider{Models: []register.Model{{}}}}, {what: what{Kind: Code}, Code: &register.Git{}, Facts: forge.Facts{Workflow: &forge.Workflow{}}}}}
 	var fill func(field string, v reflect.Value)
 	n := 0
 	fill = func(field string, v reflect.Value) {
@@ -82,6 +85,8 @@ func TestAPersonSaysNothingForTheInstallation(t *testing.T) {
 				v.Set(reflect.MakeSlice(v.Type(), 1, 1))
 			case reflect.Map:
 				v.Set(reflect.MakeMap(v.Type()))
+			case reflect.Pointer:
+				v.Set(reflect.ValueOf(regexp.MustCompile("x")))
 			default:
 				t.Fatalf("%s: %s", field, v.Kind())
 			}
@@ -95,7 +100,7 @@ func TestAPersonSaysNothingForTheInstallation(t *testing.T) {
 		}
 	}
 	fill("", reflect.ValueOf(c))
-	if n != 10 {
+	if n != 30 {
 		t.Errorf("%d fields", n)
 	}
 }
@@ -123,7 +128,7 @@ page: https://www.lake.example/about
 picture: sign.svg
 release: 1.0.0
 adapter: run
-reaches: [api.lake.example, "{server}"]
+reaches: [api.lake.example, forge.lake.example, "{server}"]
 faults:
   - {status: 402, says: There is no credit left., link: "https://pay.lake.example/more"}
   - {code: busy, says: It is busy., again: true}
@@ -168,6 +173,25 @@ gives:
       speaks: {image: "registry.lake.example/mouth:1", args: [a], env: {B: c}, path: /v1, fetches_mib: 1, memory_mib: 1, cores: 1, card_memory_mib: 1, ready: /health}
   - {kind: place, id: lake-place, name: Lake place, by: adapter, account: account, trust: own, for: [agents, programs], usd_per_hour: 0.35, internet: true, levels: [encrypted-memory], image: registry.lake.example/agent, get_key: "https://keys.lake.example/place"}
   - {kind: code, id: lake-code, name: Lake, form: gitea, address: "https://git.lake.example", client_id: made-up-client}
+  - kind: code
+    id: lake-forge
+    name: Lake forge
+    by: adapter
+    address: "https://forge.lake.example"
+    service:
+      rights: to read and write
+      no_tickets: The lake counts nothing.
+      tokens: [LAKE_FORGE_TOKEN]
+      nested: true
+      pair: true
+      named: true
+      undated: true
+      apart: true
+      words: 100
+      files: [.lake]
+      links: {change: "/p/{number}", commit: "/c/{commit}", file: "/f/{commit}/{path}", newest: "/n/{path}", lines: "L{from}"}
+      new_token: {page: /keys/new, help: Choose the lake there.}
+      sign_in: {consent: /in, token: /token, scopes: everything of yours}
   - {kind: sign-in, id: lake-door, name: Lake door, address: "https://door.lake.example", client_id: made-up-door, scopes: [groups], with: {prompt: consent, access_type: offline}, world: true, people: {push: true, form: scim, address: "https://people.lake.example/scim", account: account, adds: true, id: lake_id, page: "https://admin.lake.example/users", hint: Send the lake_id too.}}
   - {kind: events, id: lake-ears, name: Lake ears, address: "https://ears.lake.example/hook", of: [step.over]}
 `
@@ -217,11 +241,14 @@ var numbers = regexp.MustCompile(`\.[0-9]+`)
 
 // These only an installation can say, or a program that is not at a rented computer.
 var fieldsOfInstallation = map[string]bool{
-	"settings.hub": true, "settings.programs_file": true, "settings.hides": true, "gives.models.env": true, "gives.models.models.starts": true, "gives.models.programs": true, "gives.models.key_file": true,
+	"settings.hub": true, "settings.programs_file": true, "settings.hides": true, "gives.models.env": true, "gives.models.hosts": true, "gives.models.models.starts": true, "gives.models.programs": true, "gives.models.key_file": true,
 	"gives.code.key_file": true, "gives.code.client_id_file": true, "gives.code.client_secret_file": true,
 	"gives.voice.runs.listens.key_env": true, "gives.voice.runs.listens.keeps": true, "gives.voice.runs.listens.settings.at": true, "gives.voice.runs.listens.settings.text": true,
 	"gives.voice.runs.speaks.key_env": true, "gives.voice.runs.speaks.keeps": true, "gives.voice.runs.speaks.settings.at": true, "gives.voice.runs.speaks.settings.text": true,
-	"gives.code.server": true, // the form has it
+	"gives.code.server":   true, // the form has it
+	"gives.service.hosts": true, "gives.service.whole_host": true, "gives.service.scheme": true, "gives.service.headers": true, "gives.service.unchanged": true,
+	"gives.service.public": true, "gives.service.looks": true, "gives.service.ssh": true,
+	"gives.service.workflow.at": true, "gives.service.workflow.text": true, "gives.service.workflow.reads": true,
 }
 
 // Each change in a file is in the news of its version, whichever it is.
@@ -248,6 +275,8 @@ func TestEachChangeIsNews(t *testing.T) {
 		{"hint: Yours", "hint: Theirs"}:                     {"Changed for the account Lake account: fields.", ""},
 		{"name: Lake\n", "name: The lake\n"}:                {"Changed for The lake: name.", ""},
 		{"release: 1.0.0", "release: 1.0.1"}:                {"", ""},
+		{"rights: to read and write", "rights: all"}:        {"The account for Lake forge needs these rights: all.", "The account for Lake forge needs these rights: to read and write."},
+		{"words: 100", "words: 90"}:                         {"Changed for Lake forge: words.", ""},
 	} {
 		text := strings.Replace(everything, change[0], change[1], 1)
 		if text == everything {
@@ -282,7 +311,7 @@ func TestEachChangeIsNews(t *testing.T) {
 	if it, err = s.Read(lake(less), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake door works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
+	if news, gone := it.News(before); !slices.Equal(news, []string{"Lake forge works with the account Lake account.", "Lake door works with the account Lake account."}) || !slices.Equal(gone, []string{"It talks with ears.lake.example.", "It is there for events: Lake ears.", "It hears what happens in the projects that use it: step.over.", "It asks for an account: Lake sign-in.", "The sign-in for Lake sign-in asks for these rights: read write.", "The accounts for Lake sign-in are removed."}) {
 		t.Errorf("less: %q %q", news, gone)
 	}
 	_, ears, _ := strings.Cut(everything, "  - {kind: events")

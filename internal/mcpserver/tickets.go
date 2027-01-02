@@ -22,7 +22,7 @@ import (
 )
 
 // The tickets of the repository that an agent works in: the same issues that the Board
-// shows, at GitHub, GitLab or Gitea. The daemon asks with the account that the person has
+// shows, at whichever Git service it lies. The daemon asks with the account that the person has
 // connected, so an agent needs no token for them.
 
 const (
@@ -79,7 +79,7 @@ func inATeam(s *Server, me runtime.Standing, a asked) no {
 
 // mayWrite is for the tool that changes tickets.
 func mayWrite(s *Server, me runtime.Standing, a asked) no {
-	theirs := me.Leads() || me.Answers("scrum-master") || s.rt.Has(me, rules.WriteStories, rules.PutInOrder) // the backlog is their work
+	theirs := whoseBacklog(s, me)
 	if a.Points != nil {
 		if may, who := s.rt.MayDo(me, rules.CountPoints); !may {
 			return no{why: who + " says how many points a ticket has in this project. Leave them out, and say there when the ticket is bigger or smaller than that"}
@@ -628,7 +628,7 @@ func notNow(err error) *rpcErr {
 	var refusal board.Refusal
 	words := err.Error()
 	if errors.As(err, &refusal) && refusal.Status != http.StatusBadGateway {
-		words += " Only the person can change that: say it with agenity.alert_human, and keep the state of the work in the file .agenity/state.md until then."
+		words += " Only the person can change that: say it with agenity.send_to_session to operator, and keep the state of the work in the file .agenity/state.md until then."
 	}
 	return &rpcErr{Code: -32000, Message: words}
 }

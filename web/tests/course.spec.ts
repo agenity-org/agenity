@@ -650,7 +650,7 @@ test('a project without tickets, and one without a repository, say what is missi
   await expect(slider(page)).toHaveCount(0);
   api.course.shop = { cards: [], course: { at: [], lines: {}, ways: [] } };
   await page.reload();
-  await expect(hero(page)).toContainText('This project is not on GitHub, GitLab or another Git server');
+  await expect(hero(page)).toContainText('This project is not on a Git server');
 });
 
 test('an answer that takes long, one that does not come, and one that comes again', async ({ page }) => {

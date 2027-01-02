@@ -125,14 +125,20 @@ func (k *stepKeys) kept() runtime.Kept {
 	return runtime.Kept{What: "the keys of steps", Then: "As long as it is there, no step with a key runs."}
 }
 
-// keptOfPeople is the same for the sign-ins where the documents of people lie (docs/adr/0050), while several people are here:
-// an agent of one could read with the sign-in of another one.
+// keptOfPeople is the same for the sign-ins where the documents of people lie (docs/adr/0050) and for those at services (docs/adr/0090),
+// while several people are here: an agent of one could read with the sign-in of another one.
 func (k *stepKeys) keptOfPeople(known *people.People) func() runtime.Kept {
 	return func() runtime.Kept {
-		if !known.Several() || !k.holds(sources.TokenKind) {
+		is := runtime.Kept{What: "the sign-ins of people elsewhere"}
+		switch {
+		case !known.Several():
+			return runtime.Kept{}
+		case k.holds(sources.TokenKind):
+			is.Then = "As long as it is there, no documents from elsewhere are read."
+		case !k.holds(vault.ThereKey):
 			return runtime.Kept{}
 		}
-		return runtime.Kept{What: "the sign-ins of people elsewhere", Then: "As long as it is there, no documents from elsewhere are read."}
+		return is
 	}
 }
 

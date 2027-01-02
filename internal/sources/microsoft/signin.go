@@ -13,10 +13,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/sources"
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // Name is the kind, as connections have it.
@@ -54,8 +56,25 @@ func New(login, graph, version string) (*Microsoft, error) {
 		*a.to = strings.TrimRight(a.given, "/")
 	}
 	// It follows nobody: a file lies at an address that must not get the token.
-	m.HTTP = &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	m.HTTP = &http.Client{Transport: wayout.For(Name, m.names), Timeout: 2 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return m, nil
+}
+
+// filesLie are the domains at which Microsoft keeps the files of OneDrive and SharePoint, in its public cloud and in those of
+// states (docs/adr/0091). Graph sends whoever asks for the content of a file to a host there.
+var filesLie = []string{
+	"sharepoint.com", "microsoftpersonalcontent.com", "files.1drv.com", "onedrive.live.com", "storage.live.com", "livefilestore.com",
+	"sharepoint.us", "sharepoint-mil.us", "sharepoint.cn",
+}
+
+// names says whether a host is one of the service. Any other that Graph sends to is called directly, as ever.
+func (m *Microsoft) names(host string) bool {
+	for _, at := range []string{m.Login, m.Graph} {
+		if u, err := url.Parse(at); err == nil && strings.EqualFold(u.Hostname(), host) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(filesLie, func(domain string) bool { return host == domain || strings.HasSuffix(host, "."+domain) })
 }
 
 func here(host string) bool { return host == "localhost" || host == "127.0.0.1" || host == "::1" }

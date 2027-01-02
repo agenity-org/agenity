@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/cgi"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,35 +29,7 @@ import (
 // the Git server's tickets and mise: the runtime, the agent's process, git over http, the box.
 func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	h := boardtest.New(t, "gitea")
-	root := t.TempDir()
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=ben", "-c", "user.email=ben@example.org", "-c", "commit.gpgsign=false", "-c", "credential.helper=",
-			"-c", `credential.helper=!f() { echo username=ada; echo "password=` + h.Token + `"; }; f`}, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git(root, "init", "-q", "--bare", "-b", "main", "ada/app.git")
-	git(filepath.Join(root, "ada/app.git"), "config", "http.receivepack", "true")
-	backend := &cgi.Handler{Path: filepath.Join(git(root, "--exec-path"), "git-http-backend"), Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
-	both := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/ada/app.git/") {
-			h.ServeHTTP(w, r)
-			return
-		}
-		if _, password, _ := r.BasicAuth(); password != h.Token {
-			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
-			http.Error(w, "sign in", http.StatusUnauthorized)
-			return
-		}
-		backend.ServeHTTP(w, r)
-	}))
-	defer both.Close()
-	h.URL = both.URL
+	root, git := servesGit(t, h)
 	ticket := h.Add(boardtest.Issue{Title: "A greeting"})
 
 	// The daemon, and an agent in its clone.

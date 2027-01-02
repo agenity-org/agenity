@@ -43,6 +43,8 @@ import (
 //	POST   /api/v1/connectors/read            reads a folder that a person brings: {"address"} or {"files": {path: base64}}
 //	POST   /api/v1/connectors/trial           tries what was read: {"sum", "values", "accounts"}
 //	POST   /api/v1/connectors                 the yes to what was read: the same
+//
+// How a person signs in at a service is in there.go.
 
 func (s *Server) connectorsRoutes(mux router) {
 	mux.HandleFunc("GET /api/v1/connectors", s.connectorsAll)
@@ -57,6 +59,7 @@ func (s *Server) connectorsRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/connectors/read", s.connectorRead)
 	mux.HandleFunc("POST /api/v1/connectors/trial", s.connectorTrial)
 	mux.HandleFunc("POST /api/v1/connectors", s.connectorAdd)
+	s.thereRoutes(mux)
 }
 
 // shownConnector is a connector as the page gets it.
@@ -109,16 +112,19 @@ type shownAsk struct {
 	With    string                `json:"with"`
 	GetKey  string                `json:"get_key,omitempty"`
 	Fields  []connectors.Field    `json:"fields,omitempty"`
-	Waiting *runtime.VoiceConnect `json:"waiting,omitempty"`  // a sign-in that who asks has begun
-	To      []string              `json:"to,omitempty"`       // the hosts for which who connects one gives it
-	SignsIn bool                  `json:"signs_in,omitempty"` // it is typed where the sign-in of people is tried, and nowhere else
+	Waiting *runtime.VoiceConnect `json:"waiting,omitempty"`    // a sign-in that who asks has begun
+	To      []string              `json:"to,omitempty"`         // the hosts for which who connects one gives it
+	SignsIn bool                  `json:"signs_in,omitempty"`   // it is typed where the sign-in of people is tried, and nowhere else
+	Implied bool                  `json:"implied,omitempty"`    // its file says nothing of it, and nobody knows before a try whether it is needed
+	ForAll  bool                  `json:"for_all,omitempty"`    // one account is used for everybody, so only who may change this Agenity signs in there
+	Agents  bool                  `json:"agents_use,omitempty"` // and all agents work with it, so the same holds for a key that somebody types
 }
 
 type shownAccount struct {
 	ID    string   `json:"id"`
 	Ask   string   `json:"ask,omitempty"`
 	Name  string   `json:"name"`
-	Kept  string   `json:"kept"` // key, program or git: how it is changed
+	Kept  string   `json:"kept"` // key, program, git or there: how it is changed
 	Owner string   `json:"owner,omitempty"`
 	Mine  bool     `json:"mine,omitempty"`
 	Left  bool     `json:"left,omitempty"` // who asks may take it away nevertheless
@@ -127,6 +133,10 @@ type shownAccount struct {
 	Works int      `json:"works,omitempty"`
 	Ended bool     `json:"ended,omitempty"`
 	Rests []string `json:"rests,omitempty"` // its connector goes to these hosts now: nothing gets it before its person says yes
+	At    string   `json:"at,omitempty"`    // of a sign-in there: the host, and what it did not allow and the service asked for
+	Wants []string `json:"wants,omitempty"`
+	// ForAll: of those that a service with a sign-in there takes, this is the one that is used for everybody now.
+	ForAll bool `json:"for_all,omitempty"`
 }
 
 // included is a service that is no connector: it is a part of Agenity, or the installation brings it in its register.
@@ -144,7 +154,15 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 	for _, it := range items {
 		c := s.shownItem(r.Context(), it)
 		for _, a := range it.Asks {
-			c.Accounts = append(c.Accounts, accounts[a.ID]...)
+			to, all := it.ForAll(a.ID)
+			now := ""
+			if all && slices.ContainsFunc(accounts[a.ID], func(one shownAccount) bool { return one.Kept == "there" }) {
+				now = s.rt.AccountForAll(a.ID, to)
+			}
+			for _, one := range accounts[a.ID] {
+				one.ForAll = now != "" && one.ID == now
+				c.Accounts = append(c.Accounts, one)
+			}
 		}
 		all = append(all, c)
 	}
@@ -154,7 +172,7 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, g := range git {
 		if i := gitConnector(items, g); i >= 0 {
-			all[i].Accounts = append(all[i].Accounts, shownAccount{ID: g.ID, Name: g.Name(), Kept: "git", Mine: true, More: runtime.GitServer(g.RepoURL), Ended: g.SignIn.Ended})
+			all[i].Accounts = append(all[i].Accounts, shownAccount{ID: g.ID, Name: g.Name(), Kept: "git", Mine: true, More: runtime.GitServer(g.RepoURL), Ended: g.SignIn.Ended, Rests: either(g.Rests(), items[i].Calls(), nil)})
 		}
 	}
 	kinds := []string{}
@@ -188,10 +206,12 @@ func (s *Server) shownItem(ctx context.Context, it connectors.Item) shownConnect
 		c.At, c.By = &at, s.nameOf(it.By)
 	}
 	for _, g := range it.Gives {
-		c.Gives = append(c.Gives, shownGift{Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: g.Form, Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.SignIn || g.Kind == connectors.Code && it.Origin == connectors.BuiltIn, InUse: g.Kind == connectors.SignIn && s.signsInBy(it.ID), Signs: g.LetsIn(), World: g.SignIn != nil && g.SignIn.World})
+		c.Gives = append(c.Gives, shownGift{Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: formOf(g), Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.SignIn || g.Kind == connectors.Code && it.Origin == connectors.BuiltIn, InUse: g.Kind == connectors.SignIn && s.signsInBy(it.ID), Signs: g.LetsIn(), World: g.SignIn != nil && g.SignIn.World})
 	}
 	for _, a := range it.Asks {
-		shown := shownAsk{ID: a.ID, Name: a.Name, With: a.With, GetKey: a.GetKey, Fields: a.Fields, To: connectors.Here.GoesTo(a.ID), SignsIn: it.OnlySignsIn(a.ID)}
+		shown := shownAsk{ID: a.ID, Name: a.Name, With: a.With, GetKey: a.GetKey, Fields: a.Fields, To: connectors.Here.GoesTo(a.ID), SignsIn: it.OnlySignsIn(a.ID), Implied: a.Implied}
+		_, shown.ForAll = it.ForAll(a.ID)
+		shown.Agents = it.AgentsUse(a.ID)
 		if a.With == connectors.WithBrowser {
 			shown.Waiting = s.rt.Connecting(a.Address, a.ID, s.who(ctx))
 		}
@@ -237,10 +257,19 @@ func (s *Server) accountsByAsk(ctx context.Context) map[string][]shownAccount {
 			continue
 		}
 		a := shownAccount{ID: k.ID, Ask: k.Provider, Name: k.Label, Kept: "key", Rests: k.Rests}
+		s.shownThere(k, &a)
 		whose(&a)
 		all[a.Ask] = append(all[a.Ask], a)
 	}
 	return all
+}
+
+// formOf is how a service speaks. A Git service for which an adapter speaks is a kind of its own.
+func formOf(g connectors.Gift) string {
+	if g.Code != nil && g.By == connectors.ByAdapter {
+		return g.ID
+	}
+	return g.Form
 }
 
 // gitConnector is the one of a Git account: first that whose server it is, then that of the same form, such as for a server
@@ -422,7 +451,9 @@ func (s *Server) automationUses(ctx context.Context, it connectors.Item, kind, g
 
 func (s *Server) connectorTry(w http.ResponseWriter, r *http.Request) {
 	if it, ok := connector(w, r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"found": connectors.Here.Try(r.Context(), it, s.accountsOf(r.Context()))})
+		writesWhenThere(w, stillComes, func() any {
+			return map[string]any{"found": s.found(r.Context(), it, connectors.Here.Try(r.Context(), it, s.accountsOf(r.Context())))}
+		})
 	}
 }
 
@@ -543,7 +574,7 @@ func (s *Server) connectorRemove(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but what was read there is still in the Library.", err))
 		return
 	}
-	if err := s.endAccounts(it.ID, nil); err != nil {
+	if err := cmp.Or(s.endAccounts(it.ID, nil), runtime.EndGitServices(s.rt.StateDir(), it.GitKinds()...)); err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but an account of it could not be removed.", err))
 		return
 	}
@@ -586,7 +617,7 @@ func (s *Server) goOnThere(ctx context.Context, asks []connectors.Ask, named fun
 	}
 	for _, a := range asks {
 		for _, k := range s.Vault.ListByProvider(a.ID) {
-			if len(k.Rests) == 0 || !s.mayChange(ctx, k.ID) {
+			if len(k.Rests) == 0 || !s.mayChange(ctx, k.ID) || s.cameOfSignIn(k.ID) { // that one holds for one service
 				continue
 			}
 			if err := s.Vault.GiveFor(k.ID, named(a.ID)); err != nil {
@@ -615,6 +646,10 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ask := it.Asks[i]
+	if it.AgentsUse(ask.ID) && !s.mayConnect(r.Context()) { // as with a sign-in there, see signsInThere
+		refuses(w, http.StatusForbidden, "All agents here use the account of "+it.Name+". Only who may change this Agenity can connect it.")
+		return
+	}
 	if it.OnlySignsIn(ask.ID) { // it is kept with the sign-in and nowhere else, see signInOf
 		refuses(w, http.StatusConflict, "You sign in once through it with Try it. Then it can be used.")
 		return
@@ -636,6 +671,10 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 			notTheirs(w)
 			return
 		}
+		if s.cameOfSignIn(a.Account) {
+			refuses(w, http.StatusConflict, "This sign-in was for the address before. Sign in there again.")
+			return
+		}
 		if err := s.Vault.GiveFor(a.Account, a.To); err != nil {
 			refuses(w, http.StatusInternalServerError, "This could not be stored: "+plain(err))
 			return
@@ -644,6 +683,9 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch ask.With {
+	case connectors.WithThere:
+		refuses(w, http.StatusConflict, "You sign in at "+it.Name+" itself. Press Try it.")
+		return
 	case connectors.WithProgram:
 		refuses(w, http.StatusConflict, "Its program signs in itself. Open a window for it.")
 		return
@@ -794,6 +836,12 @@ func (b *broughtFolders) drop(key string) {
 	delete(b.all, key)
 }
 
+// fetchTime is shorter than what stands in front of Agenity waits for the head of an answer: this one is good or bad, and
+// nobody knows that before the repository is there.
+const fetchTime = 25 * time.Second
+
+var errSlow = errors.New("it has not come within 25 seconds. The network where Agenity runs may be closed for it, or it is too big for that. Upload the folder instead")
+
 func (s *Server) connectorRead(w http.ResponseWriter, r *http.Request) {
 	var a struct {
 		Address  string
@@ -805,8 +853,10 @@ func (s *Server) connectorRead(w http.ResponseWriter, r *http.Request) {
 	}
 	files, from := connectors.Files(a.Files).AtTop(), "a folder"
 	if a.Address = strings.TrimSpace(a.Address); a.Address != "" {
+		ctx, cancel := context.WithTimeoutCause(r.Context(), fetchTime, errSlow)
+		defer cancel()
 		var err error
-		if files, err = connectors.Fetch(r.Context(), a.Address); err != nil {
+		if files, err = connectors.Fetch(ctx, a.Address); err != nil {
 			refuses(w, http.StatusUnprocessableEntity, sentence(err))
 			return
 		}
@@ -910,7 +960,9 @@ func connectorBrought(s *Server, r *http.Request, of func(string) string) string
 
 func (s *Server) connectorTrial(w http.ResponseWriter, r *http.Request) {
 	if it, _, _, _, _, ok := s.theTrial(w, r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"found": connectors.Here.Try(r.Context(), it, nil), "connector": s.shownItem(r.Context(), it)})
+		writesWhenThere(w, stillComes, func() any {
+			return map[string]any{"found": s.found(r.Context(), it, connectors.Here.Try(r.Context(), it, nil)), "connector": s.shownItem(r.Context(), it)}
+		})
 	}
 }
 
@@ -924,10 +976,10 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusServiceUnavailable, "The account cannot be kept: the store for keys is closed.")
 		return
 	}
-	_, newer := connectors.Here.Get(it.ID)
+	was, newer := connectors.Here.Get(it.ID)
 	err := error(nil)
 	if !newer { // what was left of one that had this name is not for this one
-		err = cmp.Or(s.endAccounts(it.ID, nil), s.endFolders(r.Context(), it.ID))
+		err = cmp.Or(s.endAccounts(it.ID, nil), s.endFolders(r.Context(), it.ID), runtime.EndGitServices(s.rt.StateDir(), it.GitKinds()...))
 	}
 	if err == nil {
 		err = connectors.Here.Yes(it, one.from, s.me(r.Context()))
@@ -940,7 +992,9 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is added, but what was read where it does not go any more is still in the Library.", err))
 		return
 	}
-	if err := cmp.Or(s.endAccounts(it.ID, it.Asks), s.goOnThere(r.Context(), it.Asks, named)); err != nil {
+	gone := slices.DeleteFunc(was.GitKinds(), func(k runtime.GitProviderKind) bool { return slices.Contains(it.GitKinds(), k) })
+	if err := cmp.Or(s.endAccounts(it.ID, it.Asks), s.goOnThere(r.Context(), it.Asks, named), runtime.EndGitServices(s.rt.StateDir(), gone...),
+		runtime.GitServicesGoOn(s.rt.StateDir(), s.who(r.Context()), it.GitKinds()...)); err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is added, but its accounts could not be brought in order.", err))
 		return
 	}
@@ -950,6 +1004,16 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, ask := range it.Asks {
 		if v := accounts[strings.TrimPrefix(ask.ID, it.ID+".")]; v != "" {
+			git, others := it.GitServices(ask.ID)
+			for _, g := range git {
+				if status, no := s.gitAccountOf(r.Context(), it, g, v); no != "" {
+					refuses(w, status, "It is added, but the account could not be connected: "+no)
+					return
+				}
+			}
+			if !others {
+				continue
+			}
 			if _, err := s.keepKey(r.Context(), s.theirNewest(r.Context(), ask.ID), ask.ID, ask.Name, v, named(ask.ID)); err != nil {
 				refuses(w, http.StatusInternalServerError, "It is added, but the account could not be stored: "+plain(err))
 				return
@@ -957,4 +1021,18 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": it.ID})
+}
+
+// gitAccountOf connects the account that a person has typed for a Git service of a connector, as one that they connect by itself.
+func (s *Server) gitAccountOf(ctx context.Context, it connectors.Item, g connectors.Gift, token string) (status int, no string) {
+	for _, at := range it.EntriesOf(connectors.Code, g.ID).Git {
+		p := &runtime.GitProvider{Kind: runtime.GitProviderKind(at.Server), RepoURL: at.Address, Token: token, Person: s.who(ctx)}
+		if err := runtime.ConnectGitProvider(ctx, s.rt.StateDir(), p); errors.Is(err, runtime.ErrNotSaved) {
+			return http.StatusInternalServerError, plain(err)
+		} else if err != nil {
+			return gitHostWords(p.Kind, p.RepoURL, err)
+		}
+		s.discovery.Forget(p.ID)
+	}
+	return 0, ""
 }

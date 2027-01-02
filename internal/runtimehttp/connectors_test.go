@@ -238,11 +238,13 @@ kind: connector
 id: dale
 name: Dale
 about: A made-up provider.
-gives: [{kind: agents, form: a2a, address: "{address}"}]
+gives: [{kind: voice, address: "{address}", listens: {model: ear}, account: dale}, {kind: agents, form: a2a, address: "{address}", account: crew}]
 asks:
   - id: dale
     name: Dale account
     fields: [{id: address, name: Address}, {id: key, name: Key, secret: true}]
+  - id: crew
+    name: Dale crew
 `)
 	connects := func(who, values string, code int) {
 		t.Helper()
@@ -287,7 +289,7 @@ asks:
 func TestAConnectorOfAnAgentWaitsForAPerson(t *testing.T) {
 	h, _ := connecting(t)
 	connectorstest.Brings(t)
-	files, err := connectors.Template()
+	files, err := connectors.Template(connectors.Voice)
 	h.works("the example", err)
 	p, err := connectors.Here.Propose(files, "ann")
 	h.works("to hand it in", err)

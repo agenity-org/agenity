@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // Service is one that listens, speaks or both.
@@ -254,7 +256,14 @@ func (s Service) Answers(ctx context.Context, path string) error {
 		return nil
 	}
 	var no *Error
+	var why interface { // the way there can know better why, see internal/places
+		error
+		ForPerson() string
+	}
+	var silent *wayout.Silent // it names the host, and a person knows the service by its name
 	switch {
+	case errors.As(err, &why) && !errors.As(err, &silent):
+		return why
 	case errors.As(err, &no) && no.noModel && len(ask) > 0:
 		return fmt.Errorf("%s does not have this voice", s.Name)
 	case no != nil && no.noModel:

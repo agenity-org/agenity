@@ -118,9 +118,9 @@
   <div class="part" hidden={!looked || (connected && !options)}>
     {#if !connected && !over}<h3>{r.first}</h3>{/if}
     {#if options}
-      <Field label={r.program}>
+      <Field label={r.program} why={offered(register).map((p) => p.waits).filter(Boolean).join(' ')}>
         <select aria-label={r.programOf(who)} value={program} onchange={(e) => { chose = true; program = e.currentTarget.value; model = ''; }}>
-          {#each offered(register) as p (p.id)}<option value={p.id} title={p.about}>{p.name}</option>{/each}
+          {#each offered(register) as p (p.id)}<option value={p.id} title={p.about} disabled={!!p.waits}>{p.name}</option>{/each}
         </select>
       </Field>
       <Field label={r.model}>

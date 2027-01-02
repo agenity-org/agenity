@@ -26,10 +26,10 @@
 
   const g = w.git;
   const may = (kind) => !only || only.kinds.includes(kind);
-  const KINDS = $derived(Object.entries(g.kinds).filter(([kind]) => may(kind)).map(([kind, [name, about]]) => ({ kind, name, about })));
-  const named = (kind) => g.kinds[kind]?.[0] ?? kind;
-
   let git = $state(null);
+  // What each Git service says of itself; one that was taken away says nothing any more.
+  const serviceOf = (kind) => git?.services.find((s) => s.kind === kind);
+  const KINDS = $derived((git?.services ?? []).filter((s) => may(s.kind)));
   const accounts = $derived((git?.accounts ?? []).filter((a) => may(a.kind) && !only?.others.includes(a.id))), servers = $derived((git?.servers ?? []).filter((s) => may(s.kind)));
   let error = $state('');
   const back = howItWas(); // from a sign-in at a Git server
@@ -44,7 +44,7 @@
       if (accounts.some((a) => a.app) && !looking) look(false);
     } catch (e) { error = e?.message || String(e); }
   }
-  // What GitHub says of the Apps: first what is known here, then what it answers.
+  // What the service says of the Apps: first what is known here, then what it answers.
   let apps = $state([]);
   let looking = $state(false);
   const appOf = (a) => apps.find((one) => one.id === a.id);
@@ -52,18 +52,20 @@
     looking = true;
     try {
       if (!apps.length) apps = (await ask('/git-apps')).apps;
-      const now = (await ask('/git-apps/look', 'POST', { wanted: wanted || back?.how === 'github' && !news })).apps;
-      if (back?.how === 'github' && !news) news = g.app.done(now);
+      const now = (await ask('/git-apps/look', 'POST', { wanted: wanted || back?.how === 'app' && !news })).apps;
+      if (back?.how === 'app' && !news) news = g.app.done(now);
       apps = now;
     } catch (e) { error = e?.message || String(e); } finally { looking = false; }
   }
-  // Once, beside a token of GitHub that sees everything: there is something better.
-  const BETTER = 'agenity-github-better';
-  let better = $state((() => { try { return !localStorage.getItem(BETTER); } catch { return false; } })());
-  const old = $derived(better && !open && accounts.some((a) => a.kind === 'github' && !a.app && !a.installation && !git.accounts.some((b) => b.app && hostOf(b.address) === hostOf(a.address))));
+  // Once, beside a token that sees everything at a service which has Apps: there is something better.
+  const better = (kind) => `agenity-${kind}-better`;
+  let saidNo = $state([]);
+  const wants = (kind) => { try { return !saidNo.includes(kind) && !localStorage.getItem(better(kind)); } catch { return false; } };
+  const old = $derived(open ? null : serviceOf(accounts.find((a) => !a.app && !a.installation && serviceOf(a.kind)?.app && wants(a.kind) && !git.accounts.some((b) => b.app && hostOf(b.address) === hostOf(a.address)))?.kind));
   function notNow() {
-    better = false;
-    try { localStorage.setItem(BETTER, 'no'); } catch { /* then it says it again */ }
+    const { kind } = old;
+    saidNo = [...saidNo, kind];
+    try { localStorage.setItem(better(kind), 'no'); } catch { /* then it says it again */ }
     adder?.focus();
   }
   let words = $state(null);
@@ -123,7 +125,7 @@
   {#if accounts.length || within?.rows}
     <ul class="entries" aria-label={within ? undefined : g.list} aria-labelledby={within?.label}>
       {#each accounts as a (a.id)}
-        <Entry name={a.name} about={a.id === EMBEDDED ? '' : [within?.use, a.app ? g.app.is : g.at(named(a.kind), a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))].filter(Boolean).join(', ')} says={a.trouble ? g.down : a.ended ? g.ended : ''} lines={a.trouble ? [a.trouble] : []} wrong={!!a.trouble || a.ended} installation={a.installation} remove={remove(a)}>
+        <Entry name={a.name} about={a.id === EMBEDDED ? '' : [within?.use, a.app ? g.app.is : g.at(serviceOf(a.kind)?.name ?? a.kind, a.name.includes(hostOf(a.address)) ? '' : hostOf(a.address))].filter(Boolean).join(', ')} says={a.trouble ? g.down : a.rests ? g.rests : a.ended ? g.ended : ''} lines={[a.trouble || a.rests].filter(Boolean)} wrong={!!a.trouble || !!a.rests || a.ended} installation={a.installation} remove={remove(a)}>
           {#if git.accounts.length > 1}
             <label class="tick"><input type="radio" name="first-git-account" checked={git.default === a.id} onchange={() => first(a.id)} aria-label={g.forNewOn(a.name)} /> {g.forNew}</label>
           {/if}
@@ -132,11 +134,11 @@
           {/if}
           {#if a.app}
             {#if appOf(a)?.trouble?.some((t) => t.kind === 'gone')}
-              <Button quiet aria-label={g.app.againFor(appOf(a).owner)} onclick={() => { open = true; news = ''; what = { kind: 'github', address: a.address, owner: appOf(a).organization ? appOf(a).owner : '' }; }}>{g.app.again}</Button>
+              <Button quiet aria-label={g.app.againFor(appOf(a).owner)} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address, owner: appOf(a).organization ? appOf(a).owner : '' }; }}>{g.app.again}</Button>
             {/if}
           {:else if door(a)}
             <Button quiet aria-label={g.signInFor(a.name)} onclick={() => again(door(a))}>{g.signIn}</Button>
-          {:else if !a.installation}
+          {:else if !a.installation && serviceOf(a.kind)}
             <Button quiet aria-label={g.newTokenFor(a.name)} onclick={() => { open = true; news = ''; what = { kind: a.kind, address: a.address, token: true }; }}>{g.newToken}</Button>
           {/if}
         </Entry>
@@ -150,8 +152,8 @@
   </div>
   {#if old}
     <div class="better">
-      <p>{g.app.better}</p>
-      <Button onclick={() => { open = true; news = ''; what = { kind: 'github', address: '' }; }}>{g.app.change}</Button>
+      <p>{g.app.better(old.name)}</p>
+      <Button onclick={() => { what = { kind: old.kind, address: '' }; open = true; news = ''; }}>{g.app.change}</Button>
       <Button quiet onclick={notNow}>{g.app.notNow}</Button>
     </div>
   {/if}
@@ -165,12 +167,12 @@
         <button class="choice" type="button" aria-pressed={!!what && what.address === s.address} onclick={() => (what = of(s))}>{s.name} <small>{w.fromInstallation}</small></button>
       {/each}
       {#each KINDS as k (k.kind)}
-        <button class="choice" type="button" aria-pressed={what?.kind === k.kind && !what.address} onclick={() => (what = { kind: k.kind, address: '' })}>{k.name} <small>{k.about}</small></button>
+        <button class="choice" type="button" aria-pressed={what?.kind === k.kind && !what.address} onclick={() => (what = { kind: k.kind, address: '' })}>{k.name} <small>{g.server(hostOf(k.address ?? ''), k.others)}</small></button>
       {/each}
     </div>{/if}
     {#if what}
       {#key what}
-        <GitAccountForm kind={what.kind} beside={git.beside} address={what.address} signIn={what.signIn} owner={what.owner} token={what.token} oncancel={within?.oncancel} onconnected={(a) => (a.left ? load().then(onchange) : changed(w.isConnected(a.name)))} />
+        <GitAccountForm service={serviceOf(what.kind) ?? { kind: what.kind, name: what.kind }} beside={git.beside} address={what.address} signIn={what.signIn} owner={what.owner} token={what.token} oncancel={within?.oncancel} onstale={load} onconnected={(a) => (a.left ? load().then(onchange) : changed(w.isConnected(a.name)))} />
       {/key}
     {:else if within?.oncancel}<p><Button quiet onclick={within.oncancel}>{w.cancel}</Button></p>{/if}
   {/if}

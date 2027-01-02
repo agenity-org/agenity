@@ -510,7 +510,7 @@ func TestAChangeNamesWhoMadeIt(t *testing.T) {
 			t.Errorf("%s: %+v, %v", tool, got, err)
 			continue
 		}
-		for _, word := range append(c.words, "agenity."+tool, "devops-sre", "agenity.alert_human") {
+		for _, word := range append(c.words, "agenity."+tool, "devops-sre", "agenity.send_to_session to operator") {
 			if !strings.Contains(got.Text, word) {
 				t.Errorf("the refusal of %s does not say %q: %s", tool, word, got.Text)
 			}

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/apart"
 )
 
 // A mirror is a copy of the main branch of a repository, with its history, for the memory of a
@@ -55,7 +57,7 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 	}
 	dir, commit = r.mirrorDir(address), head[1]
 	here := func(args ...string) error {
-		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		out, err := gitInCopy(ctx, dir, args...).CombinedOutput()
 		if err != nil {
 			err = fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 		}
@@ -75,7 +77,7 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 			limit = time.Until(end)
 		}
 		// Its own clean-up runs before it ends, so that nothing works on the copy when it is read.
-		err := gitWith(address, user, token, dir, limit, "-C", dir, "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "fetch", "--progress", "--no-tags", "--force", "--no-write-fetch-head", "--", address, "+HEAD:"+mirrorBranch).
+		err := gitWith(address, user, token, dir, limit, "-C", dir, "-c", "core.hooksPath="+os.DevNull, "-c", "core.fsmonitor=false", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false", "fetch", "--progress", "--no-tags", "--force", "--no-write-fetch-head", "--", address, "+HEAD:"+mirrorBranch).
 			withoutTheirs(r.forOthers(address, "")).at(address, token)
 		if err != nil {
 			return "", "", err
@@ -83,13 +85,22 @@ func (r *Runtime) Mirror(ctx context.Context, address string) (dir, commit strin
 	}
 	// Between the two questions somebody can have pushed. What was fetched counts then.
 	if here("cat-file", "-e", commit+"^{commit}") != nil {
-		out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", mirrorBranch).Output()
+		out, err := gitInCopy(ctx, dir, "rev-parse", mirrorBranch).Output()
 		if err != nil {
 			return "", "", mirrorRefusal(address, err)
 		}
 		commit = strings.TrimSpace(string(out))
 	}
 	return dir, commit, nil
+}
+
+// gitInCopy is git in such a copy. Nothing that somebody has laid into it starts there.
+func gitInCopy(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false"}, args...)...)
+	if apart.Only() {
+		cmd.Env = append(os.Environ(), apart.Quiet()...)
+	}
+	return cmd
 }
 
 // mirrorRefusal has plain words for a copy that could not be made here. The log has the rest.

@@ -38,6 +38,7 @@ type signers struct {
 	mu     sync.Mutex
 	issuer string
 	keys   map[string]crypto.PublicKey
+	raw    []byte // as the cluster shows them
 	read   time.Time
 }
 
@@ -74,6 +75,10 @@ func part(text string, into any) error {
 // system:serviceaccount:<namespace>:<name>. It is "" for every other text, also for a token that
 // was made for another audience or has expired. An error says that the keys cannot be read.
 func (c *Cluster) WhoIs(ctx context.Context, token, audience string) (string, error) {
+	return whoIs(token, audience, func(id string) (string, crypto.PublicKey, error) { return c.signer(ctx, id) })
+}
+
+func whoIs(token, audience string, signer func(id string) (issuer string, key crypto.PublicKey, err error)) (string, error) {
 	parts := strings.Split(token, ".")
 	var head struct {
 		Algorithm string          `json:"alg"`
@@ -87,7 +92,7 @@ func (c *Cluster) WhoIs(ctx context.Context, token, audience string) (string, er
 	if err != nil {
 		return "", nil //nolint:nilerr // it is no token
 	}
-	issuer, key, err := c.signer(ctx, head.Key)
+	issuer, key, err := signer(head.Key)
 	if err != nil {
 		return "", err
 	}
@@ -141,6 +146,19 @@ func (c *Cluster) signer(ctx context.Context, id string) (issuer string, key cry
 	return s.issuer, s.keys[id], nil
 }
 
+// Keys are the public keys of the cluster as it shows them to every account, for a program that does not reach it (Proved).
+func (c *Cluster) Keys(ctx context.Context) ([]byte, error) {
+	s := &c.signers
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if time.Since(s.read) > keysPause {
+		if err := c.readSigners(ctx, s); err != nil {
+			return nil, err
+		}
+	}
+	return s.raw, nil
+}
+
 func (c *Cluster) readSigners(ctx context.Context, s *signers) error {
 	var about struct {
 		Issuer string `json:"issuer"`
@@ -153,6 +171,20 @@ func (c *Cluster) readSigners(ctx context.Context, s *signers) error {
 	}
 	// The API server has them itself, also where its description names another address for the
 	// world outside.
+	var raw json.RawMessage
+	if err := c.call(ctx, http.MethodGet, "/openid/v1/jwks", nil, nil, &raw); err != nil {
+		return err
+	}
+	keys, err := keysOf(raw)
+	if err != nil {
+		return err
+	}
+	s.issuer, s.keys, s.raw, s.read = about.Issuer, keys, raw, time.Now()
+	return nil
+}
+
+// keysOf reads the keys that a cluster shows, by their IDs.
+func keysOf(raw []byte) (map[string]crypto.PublicKey, error) {
 	var all struct {
 		Keys []struct {
 			ID     string `json:"kid"`
@@ -165,8 +197,8 @@ func (c *Cluster) readSigners(ctx context.Context, s *signers) error {
 			UsedTo string `json:"use"`
 		} `json:"keys"`
 	}
-	if err := c.call(ctx, http.MethodGet, "/openid/v1/jwks", nil, nil, &all); err != nil {
-		return err
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return nil, err
 	}
 	keys := map[string]crypto.PublicKey{}
 	for _, k := range all.Keys {
@@ -191,10 +223,9 @@ func (c *Cluster) readSigners(ctx context.Context, s *signers) error {
 		}
 	}
 	if len(keys) == 0 {
-		return errors.New("the cluster shows no key that this program can use")
+		return nil, errors.New("the cluster shows no key that this program can use")
 	}
-	s.issuer, s.keys, s.read = about.Issuer, keys, time.Now()
-	return nil
+	return keys, nil
 }
 
 // itself is the account of this program, as the owner of what it makes: when the installation

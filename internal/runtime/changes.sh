@@ -38,9 +38,13 @@ for name in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
 	[ "$1 $name" = "save GIT_SSL_CAINFO" ] || unset "$name"
 done
 unset CDPATH TAR_OPTIONS
+# This one runs beside Agenity, in a folder that an agent has left. The home is not the agent's there, and a link in the folder can lead
+# to what the agent may not read.
+beside=${AGENITY_BESIDE:-}
 # No question, no network: git would fetch a commit that is missing, with a program that the
 # settings name.
 export LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=none GIT_NO_LAZY_FETCH=1
+[ -z "$beside" ] || export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 GIT_PAGER=cat
 
 # A signal to end can come while the script ends by itself. The shell would leave the
@@ -113,8 +117,42 @@ packs_beside() {
 	[ -z "$notes" ] || [ ! -d "$notes" ] || (cd "$notes" && packs -cf "$own/pack/notes.tar" .) || fail
 }
 
+# A folder that stays keeps what looks like a key, and what is large. Of one that goes away all goes along.
+# For "files" the caller has looked into them already.
+sort_out='own=$1 ends=$2 of=$3 to=$4 && shift 4
+	for f do
+		into=$to
+		case $f in
+		*/) into=extra; [ "$ends" = ends ] || into=left ;;
+		*)
+			if [ -f "$f" ] && [ ! -L "$f" ]; then
+				if [ ! -r "$f" ]; then
+					into=closed
+					[ "$ends" = ends ] || into=left
+				elif [ "$ends" = ends ]; then
+					:
+				elif [ "$of" != files ] && [ "$(($(wc -c <"$f")))" -gt 50000000 ]; then
+					into=left
+				elif [ "$of" != changed ]; then
+					case ${f##*/} in
+					.env.example | .env.sample | .env.template | .env.dist) ;;
+					.env | .env.* | *.env | .envrc | .netrc | .npmrc | .pypirc | .git-credentials | .pgpass | .htpasswd | id_rsa | id_dsa | id_ecdsa | id_ed25519 | \
+						*.pem | *.key | *.p8 | *.p12 | *.pfx | *.ppk | *.jks | *.keystore | *.kdbx | *.ovpn | *.tfstate | *.tfstate.* | *.tfvars | *.kubeconfig | kubeconfig | \
+						credentials | credentials.json | .credentials.json | service-account*.json | secrets.y*ml | secrets.json) into=left ;;
+					esac
+					[ "$of" = files ] || ! head -c 200 "$f" | grep -q "PRIVATE KEY-----" || into=left
+				fi
+			fi ;;
+		esac
+		printf "%s\0" "$f" >>"$own/$into"
+		[ "$of $into" != "staged left" ] || printf "%s\0" "$f" >>"$own/unstage"
+	done'
+
 if [ "$1" = put ]; then
 	IFS= read -r name && [ -n "$name" ] || exit 1
+	for at in .agenity .agenity/files; do
+		[ -z "$beside" ] || [ ! -L "$at" ] || { echo "$at in its folder is a link" >"$own/error" && fail; }
+	done
 	mkdir -p .agenity/files 2>"$own/error" || fail
 	at=$name n=1
 	while [ -e ".agenity/files/$at" ] || [ -L ".agenity/files/$at" ]; do n=$((n + 1)) at=$n-$name; done
@@ -193,6 +231,63 @@ done
 top=${top:-/}
 cd "$top" 2>"$own/error" || fail
 
+# In this folder no git of Agenity's runs (from_before_git.go). What lies there goes along as files, without what git keeps.
+if [ -n "${AGENITY_NO_GIT:-}" ]; then
+	[ "$1" = pack ] || exit 1
+	IFS= read -r ends && IFS= read -r alone && IFS= read -r most && IFS= read -r notes || exit 1
+	mkdir "$own/pack"
+	for name in left made extra its keys; do : >"$own/$name"; done
+	printf 'what git keeps there, with each commit that was sent nowhere\0' >"$own/left"
+	[ -r . ] || printf 'all files: nobody may look into the folder\0' >>"$own/left"
+	# What is closed stays, and so does what is no file. What programs make again is not looked into.
+	find . -mindepth 1 \( -name .git -o -name graphify-out -o -type l -name .mcp.json \) -prune \
+		-o -type d \( -name node_modules -o -name bower_components -o -name .venv -o -name venv -o -name __pycache__ -o -name '.*_cache' -o -name .cache -o -name .tox -o -name .gradle \
+		-o -name .next -o -name .nuxt -o -name .svelte-kit -o -name .turbo -o -name .parcel-cache -o -name .terraform \) -prune -fprintf "$own/made" '%P/\0' \
+		-o -type d ! \( -readable -executable \) -prune -fprintf "$own/shut" '%P/\0' \
+		-o -type d \( -name target -o -name dist -o -name build -o -name out -o -name obj -o -name bin -o -name vendor -o -name .build -o -name .output -o -name coverage \
+		-o -name DerivedData -o -name Pods \) -exec sh -c '[ "$(($(du -sk "$1" 2>/dev/null | cut -f 1)))" -ge 20480 ]' sh {} \; -prune -fprintf "$own/made" '%P/\0' \
+		-o -type l -fprintf "$own/extra" '%P\0' \
+		-o -type f -readable -size -50000000c -fprintf "$own/its" '%P\0' \
+		-o ! -type d -fprintf "$own/shut" '%P\0' 2>"$own/error" || [ ! -r . ] || fail
+	cat "$own/shut" >>"$own/left"
+	# A key has its own way: one look for all of them, and then only those are read again.
+	xargs -0 -r grep -laZ "PRIVATE KEY-----" -- <"$own/its" 2>/dev/null | sort -z >"$own/keys"
+	sort -z "$own/its" | comm -z -23 - "$own/keys" >"$own/others"
+	xargs -0 sh -c "$sort_out" sh "$own" stays files extra <"$own/others" 2>"$own/error" || fail
+	xargs -0 sh -c "$sort_out" sh "$own" stays others extra <"$own/keys" 2>"$own/error" || fail
+	# Nobody works there any more who could make room, so the largest ones stay.
+	xargs -0 -r du -0kl -- <"$own/extra" 2>"$own/error" | sort -zn >"$own/sizes" || fail
+	: >"$own/extra"
+	echo 0 >"$own/kb"
+	xargs -0 sh -c 'own=$1 most=$2 && shift 2 && read -r kb <"$own/kb"
+		for f do
+			kb=$((kb + ${f%%	*})) into=extra
+			[ "$kb" -le "$most" ] || into=left
+			printf "%s\0" "${f#*	}" >>"$own/$into"
+		done
+		echo "$kb" >"$own/kb"' sh "$own" "$most" <"$own/sizes" 2>"$own/error" || fail
+	echo over >"$own/pack/what"
+	say "files-only"
+	[ ! -s "$own/extra" ] || say "unfinished"
+	give facts 9000
+	give left 20000
+	give made 20000
+	cp "$own/extra" "$own/files"
+	give files 20000
+	[ "$ends" != look ] || exit 0
+	# The folders above them first: in the newest state of the repository a file can have such a name.
+	xargs -0 -r sh -c 'for f do
+			while [ "${f%/*}" != "$f" ]; do f=${f%/*} && printf "./%s\0" "$f"; done
+		done' sh <"$own/extra" | LC_ALL=C sort -zu >"$own/there"
+	xargs -0 -r printf './%s\0' <"$own/extra" >>"$own/there"
+	packs --no-recursion --null -cf "$own/pack/files.tar" -T "$own/there" || fail
+	home=
+	packs_beside
+	echo "tar 0 0"
+	tar -cf - -C "$own/pack" .
+	exit
+fi
+
 dir='' common='' branch='' head=''
 if [ -z "$plain" ]; then
 	dir=$(theirs rev-parse --absolute-git-dir 2>"$own/error") || fail
@@ -234,36 +329,6 @@ for file in shallow info/exclude info/attributes; do
 done
 hides=$([ -z "$plain" ] && theirs config --type=path --get core.excludesFile 2>/dev/null) || hides=${XDG_CONFIG_HOME:-${HOME-}/.config}/git/ignore
 base=${head:-$(ours hash-object -t tree /dev/null)}
-
-# A folder that stays keeps what looks like a key, and what is large. Of one that goes away all goes along.
-sort_out='own=$1 ends=$2 of=$3 to=$4 && shift 4
-	for f do
-		into=$to
-		case $f in
-		*/) into=extra; [ "$ends" = ends ] || into=left ;;
-		*)
-			if [ -f "$f" ] && [ ! -L "$f" ]; then
-				if [ ! -r "$f" ]; then
-					into=closed
-					[ "$ends" = ends ] || into=left
-				elif [ "$ends" = ends ]; then
-					:
-				elif [ "$(($(wc -c <"$f")))" -gt 50000000 ]; then
-					into=left
-				elif [ "$of" != changed ]; then
-					case ${f##*/} in
-					.env.example | .env.sample | .env.template | .env.dist) ;;
-					.env | .env.* | *.env | .envrc | .netrc | .npmrc | .pypirc | .git-credentials | .pgpass | .htpasswd | id_rsa | id_dsa | id_ecdsa | id_ed25519 | \
-						*.pem | *.key | *.p8 | *.p12 | *.pfx | *.ppk | *.jks | *.keystore | *.kdbx | *.ovpn | *.tfstate | *.tfstate.* | *.tfvars | *.kubeconfig | kubeconfig | \
-						credentials | credentials.json | .credentials.json | service-account*.json | secrets.y*ml | secrets.json) into=left ;;
-					esac
-					! head -c 200 "$f" | grep -q "PRIVATE KEY-----" || into=left
-				fi
-			fi ;;
-		esac
-		printf "%s\0" "$f" >>"$own/$into"
-		[ "$of $into" != "staged left" ] || printf "%s\0" "$f" >>"$own/unstage"
-	done'
 
 # What lies here now goes out as one commit, for a box that runs a command on it.
 if [ "$1" = try ]; then
@@ -541,9 +606,17 @@ if [ "$1" = pushed ]; then
 	exit 0
 fi
 
+# stays says whether no link on the way to a file leads out of the folder.
+stays() {
+	[ -n "$beside" ] || return 0
+	stays=$(cd "$1" 2>/dev/null && cd -- "$(dirname -- "./$2")" 2>/dev/null && pwd -P) || return 1
+	case $stays/ in "$(cd "$1" && pwd -P)"/*) return 0 ;; esac
+	return 1
+}
 # laid runs a command in each folder beside the work in which agents lay what a person shall have.
 laid() {
 	for laid in "${3:-${HOME:-/nowhere}}/artifacts" "${3:-${HOME:-/nowhere}}/outputs" /mnt/user-data/outputs; do
+		[ -z "$beside" ] || [ ! -L "$laid" ] || continue
 		laid=$(cd "$laid" 2>/dev/null && pwd -P) || continue
 		case "$laid/" in "${top%/}"/*) continue ;; esac
 		[ -L "$laid" ] || "$1" "$2"
@@ -577,7 +650,7 @@ if [ "$1" = there ]; then
 	file=$(cat && echo x) file=${file%x}
 	case /$file/ in */../* | */.*/*) file= ;; esac
 	goes() {
-		[ -n "$1" ] && [ -z "${went:-}" ] && [ -f "$laid/$1" ] && [ ! -L "$laid/$1" ] || return 0
+		[ -n "$1" ] && [ -z "${went:-}" ] && [ -f "$laid/$1" ] && [ ! -L "$laid/$1" ] && stays "$laid" "$1" || return 0
 		went=yes && echo "tar 0 0" && COPYFILE_DISABLE=1 tar --no-recursion -cf - -C "$laid" "./$1"
 	}
 	laid goes "$file" "${3:-}"
@@ -600,7 +673,8 @@ if [ "$1" = take ] || [ "$1" = show ]; then
 			*) : >"$own/names" ;;
 		esac
 	elif [ -n "$file" ]; then
-		printf '%s\0' "$file" >"$own/names"
+		: >"$own/names"
+		! stays "$top" "$file" || printf '%s\0' "$file" >"$own/names"
 	else
 		ours ls-files --cached --others --exclude-standard -z >"$own/names" 2>"$own/error" || fail
 	fi

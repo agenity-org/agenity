@@ -20,6 +20,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // Issue is one of the stand-in, in no server's form.
@@ -43,6 +46,7 @@ type Issue struct {
 type Host struct {
 	URL  string
 	Kind string // github, gitlab, gitea
+	As   string // the kind that it is connected as, "" for Kind: with a connector it can be one of its own
 
 	// Set these before the first request.
 	Token   string // that sees the repository
@@ -97,8 +101,10 @@ type Host struct {
 // People are those who work in the repository.
 var People = []string{"ada", "grace"}
 
-// New starts a stand-in. It ends with the test.
+// New starts a stand-in. It ends with the test. Where Agenity does not have such a server, the test is left out.
 func New(t testing.TB, kind string) *Host {
+	t.Helper()
+	forgetest.Needs(t, forge.Kind(kind))
 	h := &Host{Kind: kind, Token: "a-token-that-writes", Reads: "a-token-that-reads", Private: true, Largest: map[string]int{"gitea": 50}[kind]}
 	if h.Largest == 0 {
 		h.Largest = 100
@@ -108,6 +114,9 @@ func New(t testing.TB, kind string) *Host {
 	h.URL = srv.URL
 	return h
 }
+
+// Is is the kind of its accounts.
+func (h *Host) Is() forge.Kind { return forge.Kind(cmp.Or(h.As, h.Kind)) }
 
 // Repo is the address of the repository.
 func (h *Host) Repo() string { return h.URL + "/ada/app" }
@@ -310,6 +319,13 @@ func (h *Host) serves(w http.ResponseWriter, r *http.Request) {
 		name := map[string]string{"ada": "Ada Lovelace"}[who]
 		a.say(200, map[string]any{"id": 7, "login": who, "username": who, "name": name, "full_name": name})
 		return
+	case h.Kind == "gitea" && r.URL.Path == "/api/v1/user/repos": // the one that is here, also as the new one
+		if its := h.repoOf("ada", true); r.Method == http.MethodPost {
+			a.say(201, its)
+		} else {
+			a.say(200, []any{its})
+		}
+		return
 	case h.Kind == "gitlab" && r.URL.Path == "/api/v4/users": // https://docs.gitlab.com/api/users/
 		found := []any{}
 		if i := slices.Index(People, r.URL.Query().Get("username")); i >= 0 {
@@ -370,13 +386,13 @@ func (h *Host) serves(w http.ResponseWriter, r *http.Request) {
 	last, _ := url.PathUnescape(m[3])
 	switch {
 	case h.Kind == "github" && issue == nil && last == "events":
-		a.say(200, page(r, "per_page", 100, h.eventsOfAll()))
+		a.say(200, page(a.w, r, "per_page", 100, h.eventsOfAll()))
 		return
 	case h.Kind == "github" && issue != nil && last == "events":
-		a.say(200, page(r, "per_page", 100, h.eventsOf(issue)))
+		a.say(200, page(a.w, r, "per_page", 100, h.eventsOf(issue)))
 		return
 	case h.Kind == "gitea" && issue != nil && last == "timeline":
-		a.say(200, page(r, "limit", h.Largest, h.timeline(r, issue)))
+		a.say(200, page(a.w, r, "limit", h.Largest, h.timeline(r, issue)))
 		return
 	}
 	switch h.Kind {
@@ -401,13 +417,20 @@ func person(kind, name string) map[string]any {
 }
 
 // page is a part of a list, as the query asks for it.
-func page[T any](r *http.Request, size string, largest int, all []T) []T {
+func page[T any](w http.ResponseWriter, r *http.Request, size string, largest int, all []T) []T {
 	n, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	per, _ := strconv.Atoi(r.URL.Query().Get(size))
 	if per <= 0 || per > largest {
 		per = largest
 	}
 	from := min(max(n-1, 0)*per, len(all))
+	if from+per < len(all) { // RFC 8288, as each of them says it
+		next := *r.URL
+		is := next.Query()
+		is.Set("page", strconv.Itoa(max(n, 1)+1))
+		next.RawQuery = is.Encode()
+		w.Header().Set("Link", "<"+next.String()+`>; rel="next"`)
+	}
 	return all[from:min(from+per, len(all))]
 }
 
@@ -529,7 +552,7 @@ func (h *Host) github(a answer, r *http.Request, i *Issue, part, last string, se
 	switch {
 	case i == nil && part == "" && r.Method == http.MethodGet: // "GitHub's REST API considers every pull request an issue"
 		all := []any{}
-		for _, i := range page(r, "per_page", 100, h.list(r, "open", true)) {
+		for _, i := range page(a.w, r, "per_page", 100, h.list(r, "open", true)) {
 			all = append(all, h.hub(i))
 		}
 		a.say(200, all)
@@ -549,7 +572,7 @@ func (h *Host) github(a answer, r *http.Request, i *Issue, part, last string, se
 		}
 		a.say(200, h.hub(i))
 	case part == "/comments" && r.Method == http.MethodGet: // "ordered by ascending ID"
-		a.say(200, page(r, "per_page", 100, comments("github", i)))
+		a.say(200, page(a.w, r, "per_page", 100, comments("github", i)))
 	case part == "/comments" && r.Method == http.MethodPost:
 		i.Comments = append(i.Comments, fmt.Sprint(sent["body"]))
 		if at := slices.IndexFunc(h.pulls, func(p *Pull) bool { return p.Number == i.Number }); at >= 0 {
@@ -613,7 +636,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 	switch {
 	case i == nil && part == "" && r.Method == http.MethodGet:
 		all := []any{}
-		for _, i := range page(r, "per_page", 100, h.list(r, "opened", false)) {
+		for _, i := range page(a.w, r, "per_page", 100, h.list(r, "opened", false)) {
 			all = append(all, write(i))
 		}
 		a.say(200, all)
@@ -663,7 +686,7 @@ func (h *Host) gitlab(a answer, r *http.Request, i *Issue, part string, sent map
 		if r.URL.Query().Get("sort") == "desc" {
 			slices.Reverse(all)
 		}
-		a.say(200, page(r, "per_page", 100, all))
+		a.say(200, page(a.w, r, "per_page", 100, all))
 	case part == "/notes" && r.Method == http.MethodPost:
 		if text := i.run(fmt.Sprint(sent["body"])); text != "" {
 			i.Comments = append(i.Comments, text)
@@ -686,7 +709,7 @@ func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sen
 		}
 		a.say(200, all)
 	case i == nil && part == "/labels" && r.Method == http.MethodGet:
-		a.say(200, page(r, "limit", h.Largest, h.hubLabels(h.labels)))
+		a.say(200, page(a.w, r, "limit", h.Largest, h.hubLabels(h.labels)))
 	case i == nil && part == "/labels" && r.Method == http.MethodPost: // it makes a second one of the same name
 		name, _ := sent["name"].(string)
 		if color, _ := sent["color"].(string); name == "" || color == "" {
@@ -697,7 +720,7 @@ func (h *Host) gitea(a answer, r *http.Request, i *Issue, part, last string, sen
 		a.say(201, map[string]any{"id": len(h.labels) + 100, "name": name, "color": "00aabb"})
 	case i == nil && part == "" && r.Method == http.MethodGet:
 		all := []any{}
-		for _, i := range page(r, "limit", h.Largest, h.list(r, "open", r.URL.Query().Get("type") != "issues")) {
+		for _, i := range page(a.w, r, "limit", h.Largest, h.list(r, "open", r.URL.Query().Get("type") != "issues")) {
 			all = append(all, h.hub(i))
 		}
 		a.say(200, all)

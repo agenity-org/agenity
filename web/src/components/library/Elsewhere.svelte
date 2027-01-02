@@ -18,7 +18,7 @@
   import { when } from '../../lib/library.js';
   import { onBack } from '../../lib/line.svelte.js';
   import { ask } from '../../lib/setup.js';
-  import { cameBack, clock, isGiven, lies, PERMISSIONS } from '../../lib/sources.js';
+  import { cameBack, clock, connection, isGiven, lies, out, PERMISSIONS, place, rests, shut, stops } from '../../lib/sources.js';
   import { lang, say, w } from '../../words/index.js';
 
   let { team, onnews = () => {} } = $props();
@@ -91,13 +91,8 @@
   });
   const connectorOf = (c) => to('connectors', is.services?.find((s) => s.id === c.service)?.connector ?? '');
 
-  const rests = (c) => c.state === 'resting'; // no sign-in helps
-  const shut = (c) => ['off', 'account'].includes(c.state); // it is put right where the connector stands
-  const out = (c) => ['signed_out', 'admin', 'refused', 'registration'].includes(c.state); // only a sign-in helps
   const count = (c) => folders(c).reduce((n, p) => n + p.files, 0);
-  const connection = (c) => (isGiven(c) && rests(c) ? t.restsGiven : c.state ? (t.state[c.state] || t.state.silent)(clock(c.until), lies(c)) : !c.places.length && !c.beside ? t.fresh : c.reads ? t.reads : c.read ? t.fine(when(c.read, now, lang)) : '');
-  const place = (p) => (p.new && !p.state ? t.first(p.files, say(p.files), say(p.files - p.unread)) : t.holds(p.files, say(p.files), p.unread, say(p.unread)));
-  const stops = (c, p) => (p.state === 'many' ? t.place.many(say(p.goes), say(p.of)) : p.state === 'gone' ? t.place.gone(lies(c)) : t.place[p.state]);
+  const words = $derived({ clock, say, when: (at) => when(at, now, lang) });
 </script>
 
 {#snippet asked(id, sentence, go, name)}
@@ -108,11 +103,11 @@
 {/snippet}
 {#snippet folder(c, p)}
   <li>
-    <div class="folder"><b>{p.title}</b>{#if p.project}<span>{p.project.replace(/^https?:\/\//, '')}</span>{/if}<span>{place(p)}</span></div>
+    <div class="folder"><b>{p.title}</b>{#if p.project}<span>{p.project.replace(/^https?:\/\//, '')}</span>{/if}<span>{place(p, words)}</span></div>
     {#if leaving !== p.id}<div class="acts">{#if p.url}<Button quiet href={p.url} target="_blank" rel="noopener noreferrer" label={t.openIt(p.title)}>{t.openThere}</Button>{/if}<Button quiet onclick={() => { leaving = p.id; wrong = null; }} label={t.leaveIt(p.title)}>{t.leave}</Button></div>{/if}
     {#if p.state}
       <div class="question">
-        <p class="needs">{stops(c, p)}</p>
+        <p class="needs">{stops(c, p, words)}</p>
         {#if p.state === 'gone' || p.state === 'many'}<div class="acts"><Button busy={busy === `${p.id} true`} onclick={() => answer(c, p, true)}>{p.state === 'gone' ? t.isGone : t.areGone}</Button><Button busy={busy === `${p.id} false`} onclick={() => answer(c, p, false)}>{t.again}</Button></div>{/if}
       </div>
     {/if}
@@ -134,7 +129,7 @@
     {#each is.connections as c (c.id)}
       <article aria-label={c.account} data-testid="connection">
         <h3>{c.account}</h3>
-        <p class="how" class:needs={out(c) || rests(c) || shut(c)}>{connection(c)}</p>
+        <p class="how" class:needs={out(c) || rests(c) || shut(c)}>{connection(c, words)}</p>
         {#if out(c)}<div class="acts"><Button full onclick={() => (sheet = { again: c })} label={t.signInOf(c.account)}>{t.signIn}</Button></div>{/if}
         {#if shut(c)}<div class="acts"><Button href={connectorOf(c)}>{c.state === 'account' ? t.accountFor(c.account) : t.toConnectors}</Button></div>{/if}
         {#if c.places.length}

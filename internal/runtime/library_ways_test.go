@@ -32,7 +32,7 @@ func TestEveryAgentKnowsTheLibrary(t *testing.T) {
 		for _, text := range briefingFiles(spec, nil, "", false) {
 			all += text
 		}
-		if !strings.Contains(all, "name: for-people") || !strings.Contains(all, "`agenity.artifact`") {
+		if !strings.Contains(all, "name: for-people") && !strings.Contains(all, "### skill: for-people\n") || !strings.Contains(all, "`agenity.artifact`") {
 			t.Errorf("%s does not read how it puts something into the Library", program)
 		}
 		short := ""

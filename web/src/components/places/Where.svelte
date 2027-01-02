@@ -49,7 +49,7 @@
   });
   const agents = $derived.by(() => {
     const places = is.setup?.places.all;
-    return { now: places && (t.named(places.filter((p) => p.chosen).map((p) => p.name)) || t.none.agents), others: (places ?? []).filter((p) => !p.chosen).map((p) => ({ name: p.name, says: p.ready ? '' : t.notReady })) };
+    return { now: places && (t.named(places.filter((p) => p.chosen).map((p) => p.name)) || t.none.agents), others: (places ?? []).filter((p) => !p.chosen).map((p) => ({ name: p.name, says: p.ready ? '' : p.id === 'here' ? t.notAllowed : t.notReady })) };
   });
   const checks = $derived.by(() => {
     const its = is.rounds;

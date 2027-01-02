@@ -1,7 +1,11 @@
 // What the backlog shows of a board, and under which heads (docs/adr/0067). When a ticket comes, and how many tickets and points there are, the daemon
 // says (internal/ledger/backlog.go). Here is only chosen what of it stands on the page.
 import { PLACES } from './address.js';
-import { waitsForMe } from './board.svelte.js';
+
+/** Whether whoever reads it is to look at it. With several people it can wait for one of the others, see internal/runtimehttp/board.go. */
+export const waitsForMe = (card) => card?.asked === 'person' && !card.waits_for;
+/** The cards of agents that count: after a talk those that they chose then. */
+export const finalCards = (poker) => { const all = poker?.cards ?? [], round = Math.max(1, ...all.map((c) => c.round)); return all.filter((c) => round === 1 || c.round > 1); };
 
 /** When a ticket comes: the parts of the backlog, in their order. */
 export const OPEN = ['now', 'next', 'later', 'unsized'], WHEN = [...OPEN, 'done', 'parked'];

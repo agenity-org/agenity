@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 const demoConfig = "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = https://git.example.org/o/r.git\n"
@@ -241,6 +243,7 @@ func TestNoPrivateAddressIsPublished(t *testing.T) {
 			"ada <ada@noreply.127.0.0.1>"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			forgetest.Needs(t, c.kind)
 			p := &GitProvider{Kind: c.kind, RepoURL: gitAPI(t, c.answers), Token: "leakme"}
 			if err := p.Look(t.Context()); err != nil {
 				t.Fatal(err)

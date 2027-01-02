@@ -50,6 +50,9 @@ const (
 	giteaAdminUser     = "chepherd-admin"
 )
 
+// BuiltInKind is how the built-in Git server answers: like any other of this kind.
+const BuiltInKind GitProviderKind = "gitea"
+
 // EmbeddedGiteaInfo describes the live embedded Gitea instance.
 type EmbeddedGiteaInfo struct {
 	// CloneURLBase is the base URL agents use to clone, without a user or

@@ -78,6 +78,16 @@ func (a *about) waitsFor(t Ticket) bool {
 	return slices.ContainsFunc(a.Next, func(b nextOne) bool { return b.Ticket == t })
 }
 
+// nextOwn is the next ticket that an agent has itself, 0 when there is none.
+func (a *about) nextOwn() int {
+	for _, n := range a.Next {
+		if !n.helps() {
+			return n.Ticket.Number
+		}
+	}
+	return 0
+}
+
 // takes makes a ticket the one that this conversation is about.
 func (a *about) takes(t Ticket) {
 	a.Ticket, a.In, a.Back, a.Said, a.Test, a.Reads = t, false, 0, nil, false, false
@@ -619,11 +629,7 @@ func (r *Runtime) anewLocked(d *desired, b nextOne, old, page string, now time.T
 		d.promise.Gave = ""
 	}
 	d.startsOverLocked()
-	r.books.mu.Lock()
-	if delete(r.books.at, d.id); b.Said != "" {
-		r.books.at[d.id] = worksAt{b.Ticket.Number, true}
-	}
-	r.books.mu.Unlock()
+	r.books.beginsWith(d, b)
 }
 
 // startsOverLocked lets an agent come back as one that nothing has happened to.
@@ -781,6 +787,7 @@ func (r *Runtime) staysAfterAll(d *desired, why string, now time.Time) {
 
 // staysFor is for one that cannot begin anew: it gets the page in the conversation that it has.
 func (r *Runtime) staysFor(d *desired, b nextOne, page, why string) {
+	r.hearsUse(d) // all of that was for the ticket before
 	r.mu.Lock()
 	if len(d.about.Next) == 0 || d.about.Next[0] != b || d.took != nil && !d.took.Worked {
 		r.mu.Unlock()
@@ -804,6 +811,8 @@ func (r *Runtime) staysFor(d *desired, b nextOne, page, why string) {
 	err := r.saveLocked(d)
 	if err != nil {
 		*d = was
+	} else {
+		r.books.beginsWith(d, b)
 	}
 	r.mu.Unlock()
 	if err == nil {

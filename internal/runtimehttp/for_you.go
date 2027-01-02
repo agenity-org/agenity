@@ -423,6 +423,7 @@ func (s *Server) noAnswer(ctx context.Context, ended []foryou.Item, why string) 
 // calling is the newest thing in a chat that calls the person: a question that is open, or an answer
 // that they have not read. Nothing else does.
 type calling struct {
+	ID       string    `json:"id"` // in the Inbox: a tap on the note leads there
 	Text     string    `json:"text"`
 	At       time.Time `json:"at"`
 	Question bool      `json:"question,omitempty"`
@@ -456,7 +457,7 @@ func (s *Server) calls(ctx context.Context) map[string]*calling {
 		if c := all[name]; c != nil && c.At.After(i.Asked) {
 			continue
 		}
-		c := &calling{beginning(i.Text), i.Asked, i.Kind == foryou.Question, i.Choices}
+		c := &calling{i.ID, beginning(i.Text), i.Asked, i.Kind == foryou.Question, i.Choices}
 		if title := i.Title; title != "" {
 			c.Text = beginning(title)
 		}

@@ -238,7 +238,7 @@ func TestTheRentedVoiceToChoose(t *testing.T) {
 	g.set(func() { g.off = true })
 	is("switched off there", "Hills does not rent out computers yet.", "")
 	g.Close()
-	is("not there", "Hills does not answer.", "")
+	is("not there", strings.TrimPrefix(g.URL, "http://")+" does not answer.", "")
 }
 
 // Each half gets a program on a rented computer, with a card and no files. The

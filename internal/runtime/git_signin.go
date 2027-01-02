@@ -28,7 +28,7 @@ import (
 type GitSignIn struct {
 	Refresh       string    `json:"-"`
 	RefreshCipher string    `json:"refresh_cipher,omitempty"`
-	Back          string    `json:"back"`           // the way back that it began with; GitLab wants to hear it again
+	Back          string    `json:"back"`           // the way back that it began with; some services want to hear it again
 	Ends          time.Time `json:"ends,omitzero"`  // of the token; zero is never
 	Ended         bool      `json:"ended,omitzero"` // the server renews it no more
 }
@@ -70,8 +70,11 @@ var renewals singleflight.Group
 
 // Fresh sees to it that the token of the account is one that can be used now. Everything that
 // is about to use a stored token goes through here; for a token that a person gave there is
-// nothing to do. An error is a *GitRefusal.
+// nothing to do, and with one of an account that rests nobody goes on. An error is a *GitRefusal.
 func (p *GitProvider) Fresh(stateDir string) error {
+	if err := p.resting(); err != nil {
+		return err
+	}
 	if !p.SignedIn() || !p.SignIn.Ended && p.SignIn.lasts(renewBefore) {
 		return nil
 	}

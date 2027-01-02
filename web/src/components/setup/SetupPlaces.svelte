@@ -112,7 +112,7 @@
           <div id={`about-${p.id}`}>
             <p>{p.about} {w.places.readers[p.trust] ?? ''} {price(p)}</p>
             {#if p.ready && entry?.by_itself}<p>{entry.by_itself}</p>{/if}
-            {#if !p.ready}<p class="needs">{w.places.notYet} {entry?.missing ?? ''}</p>{/if}
+            {#if !p.ready}<p class="needs">{p.id === 'here' ? '' : w.places.notYet} {entry?.missing ?? ''}</p>{/if}
           </div>
           {#if moves?.place === p.id}
             <div class="moves" data-testid="moves">

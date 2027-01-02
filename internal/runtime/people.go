@@ -289,6 +289,7 @@ func (r *Runtime) PersonLeft(person string) (waits []Unanswered) {
 	if person == "" || person == NoPerson {
 		return nil
 	}
+	defer r.endLoginsBy(person)() // they end now, and the cluster may take its time to take their containers away
 	r.personLeavesItself(person)
 	r.starsEnd(person)
 	r.accountsLeave(person, func(string) bool { return true })
@@ -306,6 +307,7 @@ func (r *Runtime) PersonPauses(person string) (waits []Unanswered) {
 	if person == "" || person == NoPerson {
 		return nil
 	}
+	defer r.endLoginsBy(person)()
 	r.personLeavesItself(person)
 	defer r.wakeShifts()
 	defer r.AsksAboutPlans()

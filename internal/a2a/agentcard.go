@@ -1,6 +1,6 @@
 // Package a2a implements the chepherd v0.9.2 Agent-to-Agent (A2A)
 // protocol scaffold per docs/V0.9.2-ARCHITECTURE.md §S3 and the A2A
-// specification: https://google-a2a.github.io/A2A/
+// specification: https://a2a-protocol.org
 //
 // This sub-branch lands the SCAFFOLD only: Agent Card serving at
 // /.well-known/agent-card.json + all 11 JSON-RPC method routes

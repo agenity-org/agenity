@@ -1,20 +1,19 @@
 // What is the person's own (docs/adr/0042), on the phone: their sentences, where each holds, what they kept, and "Forget it"
 // that means it. The words are the page's.
 import type { Page } from '@playwright/test';
+import library from '../../../web/src/words/artifacts.js';
 import t from '../../../web/src/words/mine.js';
 import { expect, test } from './agenity';
-import { ownOf } from './projects';
+import { choose, ownOf } from './projects';
 
 const row = (page: Page, text: string) => page.getByTestId('mine-row').filter({ hasText: text });
 const sheet = (page: Page) => page.getByRole('dialog');
 
-test('Mine stands beside what the project knows: what they said and where it holds, what they kept, and where it lies', async ({ app, agenity, page }) => {
+test('Mine is one of the three that the filter of the Library has: what they said and where it holds, what they kept, and where it lies', async ({ app, agenity, page }) => {
   agenity.state.mine = ownOf();
   agenity.state.mineIs = { place: 'beside', off: false, shared: ['garden-sensors'], several: true };
   await app('/library');
-  const whose = page.getByRole('radiogroup', { name: t.whose });
-  await expect(whose.getByRole('radio', { name: t.ofProject })).toBeChecked();
-  await whose.getByRole('radio', { name: t.mine }).click();
+  await choose(page, library.levels, library.level.mine);
   await expect(page.getByRole('heading', { name: t.title })).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Project' }), 'it is about no project').toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'In all your projects' })).toBeVisible();
@@ -34,7 +33,7 @@ test('Mine stands beside what the project knows: what they said and where it hol
 });
 
 test('a sentence is written down, gets other words, and holds somewhere else', async ({ app, agenity, page }) => {
-  await app('/library?whose=mine');
+  await app('/library?whose=mine&part=memory');
   await expect(page.getByRole('heading', { name: t.none })).toBeVisible();
   await page.getByRole('button', { name: t.add }).click();
   await expect(page.getByRole('button', { name: t.save })).toBeDisabled();
@@ -71,7 +70,7 @@ test('a sentence is written down, gets other words, and holds somewhere else', a
 
 test('"Forget it" takes a second tap, and then says what went and what Agenity could not reach', async ({ app, agenity, page }) => {
   agenity.state.mine = ownOf();
-  await app('/library?whose=mine');
+  await app('/library?whose=mine&part=memory');
   await row(page, 'Write prices without cents.').click();
   await sheet(page).getByRole('button', { name: t.forget, exact: true }).click();
   await expect(sheet(page).getByRole('heading', { name: t.forgetSure })).toBeVisible();
@@ -102,7 +101,7 @@ test('"Forget it" takes a second tap, and then says what went and what Agenity c
 
 test('from a sentence one gets to the message in which it was said', async ({ app, agenity, page }) => {
   agenity.state.mine = ownOf();
-  await app('/library?whose=mine');
+  await app('/library?whose=mine&part=memory');
   await row(page, 'Write prices without cents.').click();
   await sheet(page).getByRole('button', { name: 'Go to the message' }).click();
   await expect(page).toHaveURL(/\/chat\/ada\?at=m4$/);
@@ -116,8 +115,8 @@ test('with many of them one looks for one in one\'s own words', async ({ app, ag
     prices: { results: [{ id: 'own:own-a@1#0', text: 'Write prices without cents.' }, { id: 'own:own-c@1#p_3', text: 'The total price', parts: [{ text: 'The total ' }, { text: 'price', hit: true }] }] },
     'the weather': { results: [], near: [{ id: 'own:own-b@1#0', text: 'Ask me before' }] },
   };
-  await app('/library?whose=mine');
-  const ask = async (words: string) => { await page.getByRole('textbox', { name: t.ask }).fill(words); await page.getByRole('button', { name: 'Send' }).click(); };
+  await app('/library?whose=mine&part=memory');
+  const ask = async (words: string) => { await page.getByRole('textbox', { name: t.ask }).fill(words); await page.getByRole('button', { name: 'Send' }).first().click(); };
   const found = (label: string) => page.getByRole('list', { name: label }).getByTestId('mine-row');
   await ask('prices');
   await expect(found(t.found)).toHaveCount(2);
@@ -130,7 +129,7 @@ test('with many of them one looks for one in one\'s own words', async ({ app, ag
 });
 
 test('off the record is one tap, and stays to be read', async ({ app, agenity, page }) => {
-  await app('/library?whose=mine');
+  await app('/library?whose=mine&part=memory');
   const off = page.getByRole('button', { name: t.off });
   await expect(page.getByText(t.offHow)).toBeVisible();
   await off.click();
@@ -144,7 +143,7 @@ test('off the record is one tap, and stays to be read', async ({ app, agenity, p
 test('Home says how much they have kept, and leads there', async ({ app, agenity, page }) => {
   agenity.state.mine = ownOf();
   await app('/');
-  await expect(page.getByTestId('question').first()).toBeVisible();
+  await expect(page.getByTestId('waits-for-you')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Kept for you/ }), 'nothing yet').toHaveCount(0);
   for (const home of Object.values(agenity.state.homes)) home.kept = 1;
   agenity.news();
@@ -216,10 +215,11 @@ test('while they speak off the record each conversation says so where they write
   await expect(line).toHaveCount(0);
   expect(agenity.state.mineSent.slice(-2)).toEqual([['PUT', 'off-the-record', { off: true }], ['PUT', 'off-the-record', { off: false }]]);
   // They begin it on this phone: the place where they speak with Agenity itself says it as well.
-  await app('/library?whose=mine');
+  await app('/library?whose=mine&part=memory');
   await page.getByRole('button', { name: t.off, exact: true }).click();
   await expect(page.getByText(t.isOff)).toBeVisible();
-  await page.getByRole('tab', { name: 'Talk' }).click();
+  await page.getByRole('tab', { name: 'Agents' }).click();
+  await page.getByTestId('chat-row').first().click();
   await expect(line).toContainText(t.offHere);
 });
 
@@ -232,7 +232,7 @@ test('a password that they write down, or that stands in what they want to keep,
   await expect(page.getByRole('textbox', { name: t.sentence }), 'they can put it into other words').toHaveValue(SECRET);
   const why = 'This was not kept: something in order.html looks like a password, a key or the number of a card. Ask kim to take it out and to show it again.';
   agenity.state.refuses = why;
-  await app('/');
+  await app('/inbox/l1');
   const look = page.getByTestId('look');
   await look.getByRole('button', { name: 'Keep for the project' }).click();
   await expect(look.getByRole('alert')).toHaveText(why);
@@ -241,10 +241,10 @@ test('a password that they write down, or that stands in what they want to keep,
 
 test('an Agenity from before that, and one that does not answer, say so', async ({ app, agenity, page }) => {
   agenity.state.old = true;
-  await app('/library?whose=mine');
+  await app('/library?whose=mine&part=memory');
   await expect(page.getByText('This Agenity cannot show a phone what you have said and kept.')).toBeVisible();
   agenity.state.old = false; agenity.state.refuses = 'What you have here is all still there, but its key cannot be opened now.';
-  await app('/library?whose=mine');
+  await app('/library?whose=mine&part=memory');
   await expect(page.getByText(t.failed)).toBeVisible();
   await expect(page.getByText(/its key cannot be opened now/)).toBeVisible();
   agenity.state.refuses = ''; agenity.state.mine = ownOf();

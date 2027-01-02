@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
+	"github.com/agenity-org/agenity/internal/signedin"
 	"github.com/agenity-org/agenity/internal/signin"
 	"github.com/agenity-org/agenity/internal/vault"
 )
@@ -28,6 +30,21 @@ func openSignIn(rs *runtimehttp.Server, known *people.People, keys *vault.Vault,
 		return func() {}
 	}
 	rs.SignIn = k
+	return k.Close
+}
+
+// openThere keeps what comes of the sign-ins at services that people connect (docs/adr/0090). close ends what it does by itself.
+func openThere(rs *runtimehttp.Server, keys *vault.Vault, home string) (close func()) {
+	if keys == nil {
+		return func() {}
+	}
+	k, err := signedin.Open(signedin.Options{Vault: keys, Home: home, Open: rs.Company == nil, Item: connectors.Here.Get, Stores: rs.StoresThere, Removes: rs.RemovesThere})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: nobody can sign in at a service: %v\n", err)
+		return func() {}
+	}
+	connectors.Here.Guests(k)
+	rs.There = k
 	return k.Close
 }
 

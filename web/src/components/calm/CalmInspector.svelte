@@ -40,7 +40,7 @@
 
   // Its repository has a name, and a link only where a person can open it: that of the built-in Git server has an address which only
   // Agenity and its agents reach. The daemon reads it from the clone; from the name of the folder nobody could tell it for certain.
-  const repo = $derived((s?.repo_url || s?.github_url || '').replace(/^git@([^:]+):/, 'https://$1/').replace(/\/$|\.git\/?$/, ''));
+  const repo = $derived((s?.repo_url || '').replace(/^git@([^:]+):/, 'https://$1/').replace(/\/$|\.git\/?$/, ''));
   const opens = $derived(canOpen(repo));
   const ticket = $derived(s && crewOf(s.name)?.ticket);
   $effect(followCrew);

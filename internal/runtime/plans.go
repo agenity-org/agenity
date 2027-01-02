@@ -50,7 +50,7 @@ func (b *planBook) begin() {
 func askMaker(p register.Plan, key string) ([]limits.Limit, error) {
 	ctx, end := context.WithTimeout(context.Background(), 20*time.Second)
 	defer end()
-	return limits.Ask(ctx, p.Form, p.Ask, key)
+	return limits.Ask(ctx, connectors.Here.Through(nil), p.Form, p.Ask, key)
 }
 
 // planAccount is an account of a plan, and its source.
@@ -109,6 +109,13 @@ func (r *Runtime) hasSubscription(id string) bool {
 	return is || r.hasAccount(id)
 }
 
+// noPlanHere is the error when nobody has signed in here to a plan of that name.
+type noPlanHere string
+
+func (e noPlanHere) Error() string {
+	return "no " + string(e) + " is signed in. Connect it under your picture, My subscriptions"
+}
+
 // choosePlan gives an agent whose model comes from a plan the account that it works on: the
 // one that it has or that somebody chose, else the first one with room.
 func (r *Runtime) choosePlan(spec *SpawnSpec) error {
@@ -125,7 +132,7 @@ func (r *Runtime) choosePlan(spec *SpawnSpec) error {
 	}
 	all := slices.DeleteFunc(r.forOrder(r.rooms(time.Now()), spec.order()), func(one room) bool { return one.maker != source.ID })
 	if len(all) == 0 && own {
-		return r.noneFor(spec.order(), fmt.Errorf("no %s is signed in. Connect it under your picture, My subscriptions", source.Name))
+		return r.noneFor(spec.order(), noPlanHere(source.Name))
 	} else if len(all) == 0 {
 		return nil // its key comes another way, and nobody can ask how full it is
 	}

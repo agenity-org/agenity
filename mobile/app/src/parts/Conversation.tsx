@@ -1,4 +1,5 @@
-// What the person and one agent wrote each other, and the box to write in.
+// What the person and one agent wrote each other, and the box to write in; and behind it what this agent did, made and used, and
+// what is known of it (One.tsx). What is written in the box goes to the agent from every part. As the page Agents (docs/adr/0078).
 import { setStringAsync } from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,6 +9,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { feel } from '../feel';
 import c from '../../../../web/src/words/chat.js';
 import own from '../../../../web/src/words/mine.js';
+import parts from '../../../../web/src/words/agents.js';
+import { nowOf } from '../agents';
 import { Button } from './Button';
 import { Dots } from './Dots';
 import { Face } from './Face';
@@ -16,20 +19,24 @@ import { Icon } from './Icon';
 import { LineNote } from './LineNote';
 import { keptAs, Look } from './Look';
 import { Noted } from './Noted';
+import { Itself, One as OneAgent, type Part } from './One';
 import { Question } from './Question';
 import { SayBox, type Field } from './SayBox';
+import { Tabs } from './Tabs';
 import { TakeBack } from './TakeBack';
 import { Tap } from './Tap';
 import { B, Text } from './Text';
 import { Waiting } from './Waiting';
 import { Words } from './Words';
 import { offTheRecord, wordsOf } from '../mine';
+import { useDid } from '../past';
 import { inOneLine } from '../said';
 import { chatOf, itself, loadChat, look, send, titleOf, useApp, type Message } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { talkWith } from '../voice/talk';
 import { clock, dayOf } from '../when';
 import { w } from '../words';
+import { useDraft } from '../written';
 
 const useStyles = styles((c) => ({
   sought: { backgroundColor: c.sunWash },
@@ -40,28 +47,32 @@ const useStyles = styles((c) => ({
   under: { flexDirection: 'row', alignItems: 'center', gap: SPACE[1], marginTop: SPACE[1] }, red: { color: c.red }, again: { textDecorationLine: 'underline' },
   quick: { flexDirection: 'row', gap: SPACE[2], marginTop: SPACE[3] },
   empty: { flex: 1, justifyContent: 'center', gap: SPACE[3], paddingHorizontal: SIZE.side }, middle: { alignSelf: 'center' }, center: { textAlign: 'center' },
-  foot: { backgroundColor: c.ground, paddingHorizontal: SPACE[2], paddingTop: SPACE[2] }, note: { paddingHorizontal: SPACE[2], paddingBottom: SPACE[2] },
+  tabs: { paddingVertical: SPACE[2] }, foot: { backgroundColor: c.ground, paddingHorizontal: SPACE[2], paddingTop: SPACE[2] }, note: { paddingHorizontal: SPACE[2], paddingBottom: SPACE[2] },
   newer: { position: 'absolute', bottom: SPACE[3], alignSelf: 'center', backgroundColor: c.ground },
 }));
 
-const drafts = new Map<string, string>();
 const AT_ONCE = 5 * 60 * 1000;
 type Shown = Message & { day: string; first: boolean; last: boolean; about: string; waited: boolean };
-const none: Message[] = [];
+const none: Message[] = [], ITS = ['chat', 'steps', 'results', 'record'] as const, ITSELF = ['chat', 'record'] as const;
+type View4 = (typeof ITS)[number];
 
-/** tab: it is the place Talk, so there is no way back, and the way to the other chats stands in its head. at: the message to begin at. */
-export function Conversation({ name, tab, at = '' }: { name: string; tab?: boolean; at?: string }) {
+/** at: the message to begin at. view: the part that is open, the conversation itself when it is none of them. */
+export function Conversation({ name, at = '', view: asked, onview }: { name: string; at?: string; view?: string; onview(to: View4): void }) {
   const s = useStyles(), router = useRouter(), edge = useSafeAreaInsets();
   const chat = useApp((a) => chatOf(a.chats, name));
-  const said = useApp((a) => a.said[name]), mine = useApp((a) => a.mine[name] ?? none), up = useApp((a) => a.line.state === 'up');
-  const above = useApp((a) => itself(a.chats)?.name), others = useApp((a) => (a.chats ?? []).reduce((n, c) => n + (c.name === name ? 0 : c.unread), 0));
-  const [text, write] = useState(drafts.get(name) ?? '');
+  const id = useRef(''), views = chat?.itself ? ITSELF : ITS; // one that ends while somebody looks at it stays there
+  if (chat?.id) id.current = chat.id;
+  const view: View4 = chat?.itself || id.current ? views.find((one) => one === asked) ?? 'chat' : 'chat', did = useDid(view === 'chat' || chat?.itself ? '' : id.current);
+  const all = useApp((a) => a.said[name]), inbox = useApp((a) => a.inbox), mine = useApp((a) => a.mine[name] ?? none), up = useApp((a) => a.line.state === 'up');
+  const above = useApp((a) => itself(a.chats)?.name);
+  // What came by itself, and what was said to it, stands in the Inbox alone (docs/adr/0065).
+  const said = useMemo(() => (inbox ? all?.filter((m) => !m.apart || m.id === at || m.id === `alert:${at}`) : all), [all, inbox, at]);
+  const [text, write] = useDraft(name);
   const [away, setAway] = useState(false); // the newest message is not in sight
   const list = useRef<FlatList<Shown>>(null), field = useRef<Field>(null), unnoted = useUnnoted(name);
   useEffect(() => look(name), [name]);
-  useEffect(() => { if (text) drafts.set(name, text); else drafts.delete(name); }, [text]);
 
-  const title = titleOf(chat) || name, low = tab && Platform.OS !== 'ios' ? 10 : Math.max(edge.bottom, 10); // over the bar of the places
+  const title = titleOf(chat) || name, low = Math.max(edge.bottom, 10);
   const rows = useMemo(() => {
     const all = [...(said ?? []), ...mine];
     return all.map((m, i): Shown => {
@@ -84,6 +95,7 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
 
   function go(body: string, instead?: Message) {
     feel.tap();
+    if (view !== 'chat') onview('chat');
     send(name, body, instead).catch(() => feel.wrong());
     list.current?.scrollToOffset({ offset: 0, animated: true });
   }
@@ -92,13 +104,14 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
 
   return (
     <View style={s.paper}>
-      <Head title={title} noback={tab} more={chat?.itself ? w.chat.above : chat?.team} face={chat ? <Face of={chat} size={40} /> : null}
+      <Head title={title} more={chat?.itself ? w.chat.above : chat?.team} face={chat ? <Face of={chat} size={40} /> : null}
         onPress={chat && !chat.itself && chat.team ? () => router.push({ pathname: '/project/[name]', params: { name: chat.team } }) : undefined}
-        right={tab ? <Button sign="chat" onPress={() => router.push('/chats')}>{w.chats.others(others)}</Button> : above && above !== name ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(above, true)} /> : null} />
+        right={above && above !== name ? <Button full sign="wave" label={w.head.talk} onPress={() => talk(above, true)} /> : null} />
+      {chat?.itself || id.current ? <View style={s.tabs}><Tabs label={title} options={views.map((one) => ({ id: one, label: parts.tabs[one] }))} value={view} onchange={onview} /></View> : null}
       <LineNote />
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={8 - low} style={{ flex: 1 }}>
         <View style={{ flex: 1 }}>
-          {rows.length ? (
+          {view !== 'chat' ? chat?.itself ? <Itself c={chat} /> : <OneAgent got={did} part={view as Part} now={chat ? nowOf(chat) : undefined} /> : rows.length ? (
             <FlatList ref={list} inverted data={rows} keyExtractor={(m) => m.id} contentContainerStyle={s.list} role="log"
               keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" scrollEventThrottle={100}
               maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
@@ -121,14 +134,14 @@ export function Conversation({ name, tab, at = '' }: { name: string; tab?: boole
               ) : <Text soft style={s.center}>{w.chat.begin(title === w.head.lead ? w.chat.yourLead : title)}</Text>}
             </View>
           )}
-          {away ? <View style={s.newer}><Button sign="down" onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}>{w.chat.newest}</Button></View> : null}
+          {away && view === 'chat' ? <View style={s.newer}><Button sign="down" onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}>{w.chat.newest}</Button></View> : null}
         </View>
         <View style={[s.foot, { paddingBottom: low }]}>
           {at && said && sought < 0 ? <Text of="small" role="alert" style={s.note}>{c.notThere}</Text> : null}
           {note ? <Text of="small" soft role="status" style={s.note}>{note}</Text> : null}
           <Unnoted {...unnoted} />
           <SayBox element={field} value={text} onwrite={write} onsend={go} label={w.chat.to(title)} placeholder={title === w.head.lead ? w.chat.messageLead : w.chat.message(title)}
-            voice={<><Button sign="unseen" label={own.off} on={unnoted.off} busy={unnoted.busy} onPress={() => unnoted.turn(!unnoted.off)} />{name === above ? <Button full sun sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />}</>} />
+            voice={<><Button sign="unseen" label={own.off} on={unnoted.off} busy={unnoted.busy} onPress={() => unnoted.turn(!unnoted.off)} />{name === above ? <Button full sign="wave" label={w.head.talk} onPress={() => talk(name, true)} /> : <Button sign="mic" label={chat?.lead ? w.chat.speakLead : w.chat.speak(title)} onPress={() => talk(name, false)} />}</>} />
         </View>
       </KeyboardAvoidingView>
     </View>

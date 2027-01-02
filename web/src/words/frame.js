@@ -61,7 +61,7 @@ export default {
   notLoadedWhy: 'The connection may be gone, or Agenity has a newer version. Load the page again.',
   loadAgain: 'Load again',
   noAnswer: 'Agenity does not answer. Try again in a moment.',
-  signInThere: 'Sign in to Claude',
+  signInThere: (maker) => `Sign in to ${maker}`,
   welcome: 'Welcome back',
   pasteToken: ['Paste the sign-in token. It is in the file', '; Agenity says at each start where that is. Did somebody let you in? Then ask them for a new link.'],
   token: 'Sign-in token',
@@ -79,7 +79,7 @@ export default {
   noWorkWhy: 'Say what you want to get done, and a lead begins it.',
   points: (n) => (n === 1 ? '1 point' : `${n} points`),
   noBoard: 'This project has no board',
-  noBoardWhy: 'Its tickets would stand at GitHub, GitLab or another Git server, and it is at none of them.',
+  noBoardWhy: 'Its tickets would stand at a Git server, and it is at none.',
 
   // Team
   nobody: 'No agents yet',

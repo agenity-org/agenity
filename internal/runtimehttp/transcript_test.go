@@ -1,5 +1,5 @@
 // internal/runtimehttp/transcript_test.go — pins the v0.9.3+ Team
-// Transcript v2 contracts (#662 default-route, #663 per-team github_url,
+// Transcript v2 contracts (#662 default-route, #663 per-team repo_url,
 // #667 alert-kind stripe, #668 multi-team merged endpoint, #665 BE
 // ticket-mentions). Each test asserts the JSON-wire shape the frontend
 // integrates against.
@@ -240,7 +240,7 @@ func TestDefaultRoute_PostAndGetExposeRoutedFlag(t *testing.T) {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// #663 — per-team github_url derivation from any live member's GitHubURL.
+// #663 — per-team repo_url derivation from any live member's RepoURL.
 // ─────────────────────────────────────────────────────────────────────
 
 func TestTeamGithubURLDerivation(t *testing.T) {
@@ -249,25 +249,25 @@ func TestTeamGithubURLDerivation(t *testing.T) {
 	// Seed two teams on distinct repos.
 	rt.UpsertSessionInfoForTest(&runtime.SessionInfo{
 		ID: "sid-trio-1", Name: "trio-worker", Team: "trio",
-		Role: "worker", GitHubURL: "https://github.com/ping-cash/ping-cash.git",
+		Role: "worker", RepoURL: "https://github.com/ping-cash/ping-cash.git",
 	})
 	rt.UpsertSessionInfoForTest(&runtime.SessionInfo{
 		ID: "sid-scrum-1", Name: "scrum-worker", Team: "scrum",
-		Role: "worker", GitHubURL: "https://github.com/agenity-org/agenity",
+		Role: "worker", RepoURL: "https://github.com/agenity-org/agenity",
 	})
 
-	// Direct unit check on teamGitHubURL.
-	if got := s.teamGitHubURL("trio"); got != "https://github.com/ping-cash/ping-cash" {
-		t.Errorf("teamGitHubURL(trio) = %q, want trimmed ping-cash url", got)
+	// Direct unit check on teamRepoURL.
+	if got := s.teamRepoURL("trio"); got != "https://github.com/ping-cash/ping-cash" {
+		t.Errorf("teamRepoURL(trio) = %q, want trimmed ping-cash url", got)
 	}
-	if got := s.teamGitHubURL("scrum"); got != "https://github.com/agenity-org/agenity" {
-		t.Errorf("teamGitHubURL(scrum) = %q", got)
+	if got := s.teamRepoURL("scrum"); got != "https://github.com/agenity-org/agenity" {
+		t.Errorf("teamRepoURL(scrum) = %q", got)
 	}
-	if got := s.teamGitHubURL("nonexistent"); got != "" {
-		t.Errorf("teamGitHubURL(nonexistent) = %q, want empty", got)
+	if got := s.teamRepoURL("nonexistent"); got != "" {
+		t.Errorf("teamRepoURL(nonexistent) = %q, want empty", got)
 	}
 
-	// GET response must surface team_github_url at the top level (per-team)
+	// GET response must surface team_repo_url at the top level (per-team)
 	// AND on each row (so multi-team merged feed can link correctly).
 	resp, err := http.Post(srv.URL+"/api/v1/teams/trio/messages", "application/json",
 		bytes.NewBufferString(`{"author":"operator","body":"see #42"}`))
@@ -283,16 +283,16 @@ func TestTeamGithubURLDerivation(t *testing.T) {
 	defer gresp.Body.Close()
 	var getResp map[string]any
 	_ = json.NewDecoder(gresp.Body).Decode(&getResp)
-	if tu, _ := getResp["team_github_url"].(string); tu != "https://github.com/ping-cash/ping-cash" {
-		t.Errorf("GET team_github_url = %q", tu)
+	if tu, _ := getResp["team_repo_url"].(string); tu != "https://github.com/ping-cash/ping-cash" {
+		t.Errorf("GET team_repo_url = %q", tu)
 	}
 	msgs, _ := getResp["messages"].([]any)
 	if len(msgs) != 1 {
 		t.Fatalf("messages len = %d, want 1", len(msgs))
 	}
 	row, _ := msgs[0].(map[string]any)
-	if tu, _ := row["team_github_url"].(string); tu != "https://github.com/ping-cash/ping-cash" {
-		t.Errorf("row team_github_url = %q", tu)
+	if tu, _ := row["team_repo_url"].(string); tu != "https://github.com/ping-cash/ping-cash" {
+		t.Errorf("row team_repo_url = %q", tu)
 	}
 }
 

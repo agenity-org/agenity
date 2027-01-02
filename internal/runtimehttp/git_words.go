@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -24,7 +25,10 @@ func gitHostWords(kind runtime.GitProviderKind, address string, err error) (stat
 	name := gitHostName(kind)
 	var refused *discovery.HTTPError
 	var certificate *tls.CertificateVerificationError
+	var says forge.Refusal
 	switch {
+	case errors.As(err, &says):
+		return says.Status, says.Words
 	case errors.Is(err, discovery.ErrUnknownProvider):
 		return http.StatusBadRequest, "This is not the address of a git server. It begins with https://, for example https://git.example.com."
 	case errors.Is(err, discovery.ErrOtherServer):

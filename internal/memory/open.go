@@ -55,43 +55,45 @@ func (k *Keeper) missing(p Project, address string) Thing {
 }
 
 // link is where a person can open something at the Git server.
-func (k *Keeper) link(p Project, s persistence.MemorySource, place string) string {
+func (k *Keeper) link(p Project, s persistence.MemorySource, place string) (its string) {
 	if s.Link != "" || k.o.Server == nil || !strings.HasPrefix(p.Address, "http") {
 		return s.Link
 	}
-	a := addressOf(s)
-	server := k.o.Server(p.Address)
-	at := cmp.Or(a.Version, "HEAD")
-	home := p.Address
-	if server == "gitlab" {
-		home += "/-"
-	}
+	a, where := addressOf(s), k.git(p.Address).Links
 	name := strings.NewReplacer("%", "%25", "#", "%23", "?", "%3F", " ", "%20").Replace(a.Name)
+	link := ""
 	switch a.Kind {
 	case Change:
-		return home + cmp.Or(map[string]string{"gitlab": "/merge_requests/", "gitea": "/pulls/"}[server], "/pull/") + a.Name
+		link = where.Change
 	case Commit:
-		return home + "/commit/" + a.Name
+		link = where.Commit
 	case File:
-		if server == "gitlab" {
-			place = strings.Replace(place, "-L", "-", 1)
+		if link = where.File; a.Version == "" && where.Newest != "" {
+			link = where.Newest
 		}
-		if place != "" {
-			place = "#" + place
-		}
-		if isWebpage(a.Name) || isDocument(a.Name) { // its paragraphs have no name there
-			place = ""
-		}
-		if server == "gitea" {
-			if a.Version == "" {
-				return home + "/src/" + name + place
+		if lines := inLines.FindStringSubmatch(place); lines != nil {
+			if place = where.Lines; lines[2] == "" { // one alone
+				place, _, _ = strings.Cut(place, "{from}")
+				place += lines[1]
 			}
-			return home + "/src/commit/" + at + "/" + name + place
+			place = strings.NewReplacer("{from}", lines[1], "{to}", lines[2]).Replace(place)
 		}
-		return home + "/blob/" + at + "/" + name + place
+		if place != "" && link != "" && !isWebpage(a.Name) && !isDocument(a.Name) { // the paragraphs of those have no name there
+			defer func() { its += "#" + place }()
+		}
 	}
-	return ""
+	if link == "" {
+		return ""
+	}
+	commit := cmp.Or(a.Version, "HEAD")
+	if a.Kind == Commit {
+		commit = name
+	}
+	return p.Address + strings.NewReplacer("{number}", name, "{commit}", commit, "{path}", name).Replace(link)
 }
+
+// inLines is a place in a file that has lines.
+var inLines = regexp.MustCompile(`^L(\d+)(?:-L(\d+))?$`)
 
 // state is what became of a source since its text was written.
 type state struct {

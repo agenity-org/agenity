@@ -11,7 +11,7 @@ import (
 
 // Some Git servers give a login for one repository alone, for the work that somebody has to do there,
 // and it ends by itself (docs/adr/0053). An account of such a server has no token: whoever needs a
-// login says for which repository, and gets one that is good now. The Apps of GitHub are the first
+// login says for which repository, and gets one that is good now. Apps are the first
 // that do it (git_app.go).
 
 // Work is for what a login is.
@@ -47,11 +47,13 @@ func (p *GitProvider) at(stateDir, address string) (err error) {
 	return err
 }
 
-// Connected says whether the account can be used: it has a token, or gets a login when one is needed.
-func (p *GitProvider) Connected() bool { return p.Token != "" || p.Short != nil }
+// Connected says whether it is an account that has a token, or gets a login when one is needed. One that rests is connected
+// too: whoever wants to go on with it hears why not from Fresh, and no other one takes its place.
+func (p *GitProvider) Connected() bool { return p.Token != "" || p.rests != "" || p.Short != nil }
 
-// AsksEachTime says whether git asks the daemon each time that it needs a login of the account.
-func (p *GitProvider) AsksEachTime() bool { return p.SignedIn() || p.Short != nil }
+// AsksEachTime says whether git asks the daemon each time that it needs a login of the account. So it does too where the
+// program of somebody else speaks for the service: that one can be switched off or changed while an agent works.
+func (p *GitProvider) AsksEachTime() bool { return p.SignedIn() || p.For != "" || p.Short != nil }
 
 // shortAccount is the account with a login for the one repository at an address, nil where none gives
 // such a one: that of its project, else one that reaches it, of somebody who has had work begun there.

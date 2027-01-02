@@ -30,9 +30,9 @@ func TestP0_420_StableKey_PersistedSeed_RoundTrips(t *testing.T) {
 	providers := []*GitProvider{
 		{
 			ID:          "p1",
-			Kind:        "github",
-			RepoURL:     "https://github.com",
-			DisplayName: "operator GH",
+			Kind:        GitProviderGitea,
+			RepoURL:     "https://git.example.org",
+			DisplayName: "of the operator",
 			Token:       "ghp_DEADBEEF_test_token_123",
 		},
 	}
@@ -67,15 +67,15 @@ func TestP0_420_StableKey_PersistedSeed_RoundTrips(t *testing.T) {
 func TestP0_420_StableKey_SeedIsStable(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	first := []*GitProvider{{ID: "1", Kind: "github", Token: "first-token"}}
+	first := []*GitProvider{{ID: "1", Kind: GitProviderGitea, Token: "first-token"}}
 	if err := SaveGitProviders(stateDir, first); err != nil {
 		t.Fatalf("Save 1: %v", err)
 	}
 	seed1, _ := os.ReadFile(filepath.Join(stateDir, ".provider-key-seed"))
 
 	second := []*GitProvider{
-		{ID: "1", Kind: "github", Token: "first-token"},
-		{ID: "2", Kind: "gitlab", Token: "second-token"},
+		{ID: "1", Kind: GitProviderGitea, Token: "first-token"},
+		{ID: "2", Kind: GitProviderGitea, Token: "second-token"},
 	}
 	if err := SaveGitProviders(stateDir, second); err != nil {
 		t.Fatalf("Save 2: %v", err)
@@ -124,7 +124,7 @@ func TestP0_420_StableKey_LegacyMigration(t *testing.T) {
 	}
 	legacyProvider := []*GitProvider{{
 		ID:          "legacy-1",
-		Kind:        "github",
+		Kind:        GitProviderGitea,
 		TokenCipher: cipher,
 	}}
 	// Write directly with json.Marshal so we don't trigger

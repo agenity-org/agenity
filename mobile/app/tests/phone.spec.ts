@@ -1,5 +1,7 @@
 // What only a phone does (docs/adr/0038, points 11 to 15): the conversation while nobody sees the app, what calls the person
 // meanwhile, and Home that stands before Agenity has answered. What a note says is tested in mobile/core/waiting_test.go.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './agenity';
 import { long, toBar, toState } from './projects';
@@ -55,8 +57,8 @@ test.describe('behind a dark screen', () => {
     await page.evaluate(() => (globalThis as any).closedTest.ends());
     expect(await hears(page)).toBe(false);
     await expect.poll(() => agenity.state.said.Agenity.at(-1).body, 'what was said is sent').toBe('And tell Ada about it');
-    await page.waitForTimeout(300);
-    const asked = agenity.state.asked.length;
+    let asked = -1; // what it asked for with its last words can still be under way
+    await expect.poll(() => asked === (asked = agenity.state.asked.length), { intervals: [700] }).toBe(true);
     agenity.answers('kim', 'Something new.');
     await page.waitForTimeout(6000);
     expect(agenity.state.asked.slice(asked), 'a phone in the pocket asks for nothing').toEqual([]);
@@ -112,19 +114,30 @@ test.describe('behind a dark screen', () => {
   });
 });
 
-test('the icon has the number of the questions, as the daemon counts them', async ({ app, agenity, page }) => {
+test('the icon has the number of the Inbox, as the daemon counts it', async ({ app, agenity, page }) => {
   await app('/');
+  await expect.poll(async () => (await closed(page)).count).toBe(3);
+  await page.getByTestId('waits-for-you').getByRole('listitem').first().getByRole('button').click();
+  await page.getByTestId('in-item').getByRole('button', { name: 'Before' }).click();
   await expect.poll(async () => (await closed(page)).count).toBe(2);
-  await page.getByTestId('question').first().getByRole('button', { name: 'Before' }).click();
-  await expect.poll(async () => (await closed(page)).count).toBe(1);
   expect(agenity.state.homes.all.questions.length).toBe(1);
+});
+
+test('each page that a note opens is a screen of the app, and an address that is gone leads to the start', async ({ app, page }) => {
+  const at = (file: string) => join(__dirname, '..', file), opens = [...readFileSync(at('../core/waiting.go'), 'utf8').matchAll(/^\topens\w+ += "([^"]+)"/gm)].map(([, is]) => is);
+  expect(opens).toEqual(['agents', 'chat/', 'inbox', 'inbox/']);
+  const screens = readdirSync(at('src/app'), { recursive: true, encoding: 'utf8' }).map((f) => f.replace(/^\(tabs\)\//, '').replace(/\[\w+\]/, '').replace(/\.tsx$/, ''));
+  for (const is of opens) expect(screens, `a note opens ${is}`).toContain(is);
+  await app('/chats');
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId('waits-for-you')).toBeVisible();
 });
 
 test('a phone that cannot ring at once says so before anybody relies on it', async ({ app, page }) => {
   await page.addInitScript(() => { localStorage.setItem('liked', '{}'); let does: any; Object.defineProperty(globalThis, 'closedTest', { get: () => does, set: (is) => { does = is; does.atOnce = false; } }); });
   await app('/');
   await expect(page.getByTestId('offer')).toContainText('an iPhone lets it look only now and then');
-  await app('/settings');
+  await app('/settings/tell');
   await expect(page.getByText('a question can come minutes or hours after it was asked')).toBeVisible();
 });
 
@@ -134,7 +147,7 @@ test('an app that the phone has started for an answer opens no line of its own u
   await page.waitForTimeout(6000);
   expect(agenity.state.asked).toEqual([]);
   await shows(page, 'visible');
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('waits-for-you')).toContainText('3 wait for you');
 });
 
 test('after a cold start Home and State stand at once with their time, and then become the present', async ({ app, agenity, page }) => {
@@ -144,17 +157,17 @@ test('after a cold start Home and State stand at once with their time, and then 
   await app('/');
   await page.getByTestId('project-row').filter({ hasText: 'bookshop' }).click();
   await expect(page.getByTestId('burn')).toBeVisible();
-  await expect(page.getByTestId('question')).toHaveCount(1);
+  await expect(page.getByTestId('waits-for-you')).toContainText('2 wait for you');
   await expect(page.getByTestId('as-of'), 'it is the present').toHaveCount(0);
   await page.waitForTimeout(1300);
   const { one } = await speed.weighs(async () => {}); // before the start: after it there is no time, what is new comes soon
   await page.evaluate(() => { const last = JSON.parse(localStorage.getItem('last home')!); last.at -= 3 * 60_000; localStorage.setItem('last home', JSON.stringify(last)); });
 
   // Agenity takes four seconds, and meanwhile the question has been answered elsewhere.
-  agenity.state.homes.bookshop = { ...agenity.state.homes.bookshop, questions: [] };
+  for (const home of Object.values(agenity.state.homes)) home.questions = [];
   agenity.state.slow = 4000;
   await page.addInitScript(() => {
-    const look = () => { const all = ['burn', 'question', 'as-of'].every((id) => document.querySelector(`[data-testid=${id}]`)); if (all) (globalThis as any).stood = performance.now(); else requestAnimationFrame(look); };
+    const look = () => { const all = ['burn', 'waits-for-you', 'as-of'].every((id) => document.querySelector(`[data-testid=${id}]`)); if (all) (globalThis as any).stood = performance.now(); else requestAnimationFrame(look); };
     requestAnimationFrame(look);
   });
   await page.reload();
@@ -166,17 +179,17 @@ test('after a cold start Home and State stand at once with their time, and then 
   await toState(page);
   await expect(page.getByTestId('as-of').filter({ hasNotText: '3 minutes ago' }), 'State says it itself, with the time of its own').toHaveCount(1);
   await toBar(page);
-  await expect(page.getByTestId('question'), 'then it is the present').toHaveCount(0, { timeout: 12_000 });
+  await expect(page.getByTestId('waits-for-you'), 'then it is the present').toContainText('1 waits for you', { timeout: 12_000 });
   await expect(page.getByTestId('as-of')).toHaveCount(0);
 });
 
 test('without a network what the phone knew stands there, and does not promise anything', async ({ app, agenity, page }) => {
   await app('/');
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('waits-for-you')).toContainText('3 wait for you');
   await page.waitForTimeout(1300);
   agenity.away(true);
   await page.reload();
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('waits-for-you')).toContainText('3 wait for you');
   await expect(page.getByTestId('as-of')).toHaveText(/^This is how it was [^.]+\.$/);
   await expect(page.getByRole('alert'), 'what stands there is no fault').toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1);

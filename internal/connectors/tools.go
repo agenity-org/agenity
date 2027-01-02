@@ -420,9 +420,12 @@ func (c *toolTalk) uses(ctx context.Context, name string, args json.RawMessage) 
 	_, err = c.calls(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, &said, mostAnswer)
 	var no Said
 	var status statusError
+	var not *NotIn
 	switch {
 	case errors.As(err, &no):
 		return ToolAnswer{Text: no.text, Failed: true}, nil
+	case errors.As(err, &not):
+		return a, not
 	case errors.As(err, &status) && status.status/100 == 4: // it did not take the call
 		return a, err
 	case err != nil:
@@ -494,15 +497,27 @@ func oneLine(text string) string {
 	return strings.TrimRight(cutTo(strings.Join(strings.Fields(text), " "), 300), ". ")
 }
 
-func (s service) without(text string) string { return without(s.account(), text) }
+func (s service) without(text string) string {
+	var more []string
+	if g, is := s.client.Transport.(*guest); is { // the key of a sign-in is another one after each renewal
+		more = g.keys()
+	}
+	return without(s.account(), text, more...)
+}
 
-// without is a text without an account, in whatever form a program writes one.
-func without(account, text string) string {
+// without is a text without an account, in whatever form a program writes one. more are others that the service has seen.
+func without(account, text string, more ...string) string {
 	if account == "" {
 		return text
 	}
 	var out strings.Builder
-	w, err := steps.Covers(&out, 2*mostAnswer, []byte(account))
+	all := [][]byte{[]byte(account)}
+	for _, one := range more {
+		if one != account {
+			all = append(all, []byte(one))
+		}
+	}
+	w, err := steps.Covers(&out, 2*mostAnswer, all...)
 	if err != nil { // it is too short, see toolsAt
 		return ""
 	}

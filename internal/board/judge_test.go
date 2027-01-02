@@ -183,7 +183,7 @@ func TestOnlyAgenityItselfSaysWhatIsGood(t *testing.T) {
 	s := atOwnServer(t)
 	s.guard(true)
 	s.Accounts.Join(giteatest.Account{Name: "grace", Password: "word", Admin: true})
-	accounts := []*runtime.GitProvider{{ID: "1", Kind: runtime.GitProviderGitea, RepoURL: s.URL, User: "grace", Token: "word", CommitName: "Grace"}}
+	accounts := []*runtime.GitProvider{{ID: "1", Kind: "gitea", RepoURL: s.URL, User: "grace", Token: "word", CommitName: "Grace"}}
 	if err := runtime.SaveGitProviders(s.state, accounts); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestNoAgentMergesPastTheCheckAtARealGitea(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rule := func() (is rule) {
+	rule := func() (is boardtest.Rule) {
 		t.Helper()
 		if err := agenity.judge().at.ask(t.Context(), http.MethodGet, "/branch_protections/ma%2A", nil, &is); err != nil {
 			if err = agenity.judge().at.ask(t.Context(), http.MethodGet, "/branch_protections/main", nil, &is); err != nil {

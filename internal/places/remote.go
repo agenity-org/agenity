@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // Remote is a place that speaks the open form of places over HTTP (docs/PLUGINS.md), by itself or through the adapter of
@@ -188,6 +190,10 @@ func answer(client *http.Client, req *http.Request, who string, into any, known 
 		var why interface { // the way to the place can know better why, as that of an adapter does
 			error
 			ForPerson() string
+		}
+		var silent *wayout.Silent
+		if errors.As(err, &silent) {
+			return &Refusal{Code: NotReached, Message: silent.ForPerson(), Later: true}
 		}
 		if errors.As(err, &why) {
 			return &Refusal{Code: NotPossible, Message: why.ForPerson()}

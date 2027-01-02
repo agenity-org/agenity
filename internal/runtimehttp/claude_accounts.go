@@ -138,8 +138,11 @@ func (s *Server) namesAnothers(r *http.Request, on, account string) string {
 	return s.nameOf(s.ownerOf(people.Subscription, account))
 }
 
-// isGone forgets whose a subscription or a key was.
+// isGone forgets whose a subscription or a key was, and ends the sign-in of which it came.
 func (s *Server) isGone(id string) {
+	if s.There != nil {
+		s.There.End(id)
+	}
 	if s.People != nil {
 		s.People.Disown(people.Subscription, id)
 	}

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -46,21 +47,6 @@ var KnownProviders = map[string]ProviderMeta{
 		DefaultEnv:  "NEW_API_KEY",
 		Description: "The key of a server with NewAPI",
 	},
-	"github-pat": {
-		Label:       "GitHub PAT",
-		DefaultEnv:  "GITHUB_TOKEN",
-		Description: "github_pat_... — gh CLI, issue ops, PR creation",
-	},
-	"gitlab-pat": {
-		Label:       "GitLab PAT",
-		DefaultEnv:  "GITLAB_TOKEN",
-		Description: "glpat-... — gl CLI / GitLab API",
-	},
-	"gitea": {
-		Label:       "Gitea token",
-		DefaultEnv:  "GITEA_TOKEN",
-		Description: "Gitea personal access token",
-	},
 	"document-source": {
 		Label:       "Documents that lie elsewhere",
 		Description: "The key with which a sign-in at OneDrive or SharePoint is renewed. No agent gets it, see internal/sources",
@@ -73,6 +59,10 @@ var KnownProviders = map[string]ProviderMeta{
 		Label:       "Sign-in of a person",
 		Description: "With what Agenity asks the connected sign-in service. No agent gets it and no page shows it (docs/adr/0084)",
 	},
+	ThereKey: {
+		Label:       "Sign-in at a service",
+		Description: "The keys that came of a sign-in there. No agent gets them and no page shows them (docs/adr/0090)",
+	},
 	StepKey: {
 		Label:       "Key of a step",
 		Description: "Only the program of a step gets it, and never an agent (docs/adr/0059)",
@@ -84,10 +74,39 @@ var KnownProviders = map[string]ProviderMeta{
 	},
 }
 
+// GitToken is an account of a Git service.
+type GitToken struct {
+	ID string
+	ProviderMeta
+}
+
+// GitTokens are the accounts that the Git services take, as their connectors say it.
+func GitTokens() (all []GitToken) {
+	for _, c := range connectors.Here.All() {
+		for _, g := range c.Gives {
+			its, known := forge.Of(forge.Kind(g.Form))
+			if g.Kind != connectors.Code || !known || len(its.Tokens) == 0 {
+				continue
+			}
+			for _, a := range c.Asks {
+				if a.With != connectors.FormProgram { // a program signs in itself
+					all = append(all, GitToken{a.ID, ProviderMeta{Label: a.Name, DefaultEnv: its.Tokens[0], Description: c.About}})
+				}
+			}
+		}
+	}
+	return all
+}
+
 // metaOf describes a kind of account.
 func metaOf(kind string) ProviderMeta {
 	if m, ok := KnownProviders[kind]; ok {
 		return m
+	}
+	for _, t := range GitTokens() {
+		if t.ID == kind {
+			return t.ProviderMeta
+		}
 	}
 	for _, p := range register.Current().Providers {
 		if p.Account == kind {
@@ -373,9 +392,15 @@ const StepKey = "step-key"
 // internal/signin has to do with it.
 const SignInKey = "sign-in-service"
 
+// ThereKey is the kind of what came of the sign-in of a person at a service that they connect. Only internal/signedin has to do with it.
+const ThereKey = "sign-in-there"
+
+// OfSignIn says whether nobody but Agenity itself has to do with the accounts of this kind.
+func OfSignIn(kind string) bool { return kind == SignInKey || kind == ThereKey }
+
 // IsSignInKey says whether this is one of them.
 func (v *Vault) IsSignInKey(id string) bool {
-	return slices.ContainsFunc(v.ListByProvider(SignInKey), func(c CredMeta) bool { return c.ID == id })
+	return slices.ContainsFunc(append(v.ListByProvider(SignInKey), v.ListByProvider(ThereKey)...), func(c CredMeta) bool { return c.ID == id })
 }
 
 // IsStepKey says whether this is one of them.

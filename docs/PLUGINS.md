@@ -5,7 +5,7 @@
 A connector is a folder with one file, `connector.yaml`. Agenity knows kinds of service and the open forms they speak. It does not know the name of any provider: those that come with it are folders like yours, see [`connectors/`](../connectors).
 
 ```
-agenity connector new dale     # writes an example that works
+agenity connector new dale     # writes an example that works, here of a voice
 agenity connector try dale     # reads it, calls each of its services once, says what works
 ```
 
@@ -43,7 +43,7 @@ faults:                          # your own sentences, at most 50, by status, by
 | `models` | `openai-chat`, `anthropic-messages`, `gemini`, `program` | `models`, empty: Agenity asks the service |
 | `voice` | `openai-audio` | `listens`, `speaks`, `costs`, `hears` |
 | `place` | `places`, `kubernetes` | `trust` (`own`, `checked`, `stranger`), `for` (`agents`, `programs`), `usd_per_hour`, `internet` |
-| `code` | `github`, `gitlab`, `gitea`, `bitbucket` | |
+| `code` | `github`, `gitlab`, `gitea`, `bitbucket` | `service`: what is so there, see [A Git service](#a-git-service) |
 | `agents` | `a2a` | the address of the card |
 | `tools` | `mcp` | |
 | `documents` | `webdav` | |
@@ -57,16 +57,18 @@ faults:                          # your own sentences, at most 50, by status, by
   - When it says in a way of its own that a limit is reached or a key is no good, a fault has `means: limit` or `means: sign-in`, beside `status`, `code` or `words`. `words` is a piece of the answer. The agent then waits, or the person hears that a new key is needed, as with any other maker.
   - `knows: {names: {hill: "Hill "}}` says how the IDs of its models are written: `hill-peak-2` is "Hill Peak 2". `knows: {fits: [...]}` says how much a model has to be told of a skill; what you have measured yourself and what a person says count more. In a connector that a person adds, both hold for the models that an agent gets from this connector.
   - A `plan` with `ask`, an address, and `form`, `percents` or `counts`, says how full a subscription is. `internal/quota` has an example of each.
+- **A sign-in at your service** needs nothing in the file, when it offers tools, documents or an agent and the file asks for no account. Answer `401` with `WWW-Authenticate: Bearer resource_metadata="…"` as MCP authorization says it, and offer PKCE with `S256`. "Try it" then shows where the person signs in and what you ask for ([ADR 0090](adr/0090-a-person-signs-in-at-the-service.md)). `with: sign-in-there` says it beforehand; a service for voices or places has to. Take clients by the address of their document or let them register (RFC 7591), otherwise the person types a client ID. The page where the person signs in lies in the same domain as your issuer, or Agenity goes no further. The account is for the one address of your service, and for tools, agents, voices and places one sign-in counts for everybody.
 - **A place** that does not say whose its computers are counts as that of a stranger, and no agent runs there.
 - **Names:** the `id` is for good, and neither it nor the `name` can be that of a connector that is there already.
 - **The file** has at most 256 KB. A field that Agenity does not know is an error, so nobody says yes to something that they did not read.
-- **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings. So are two fields of a maker:
+- **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings. So is what a Git service says of an address, a header or a file that runs there. So are three fields of a maker:
   - `programs`: the coding programs that read its key from `env`, where Agenity can tell them its address. A program that knows your maker by itself says so in its own file, under `keys`, and gets the keys named there and no more. A file that replaces a maker and says nothing of `programs` keeps those that it had.
   - `starts` at a model: agents for whom nobody chose one begin with it, 1 is the first.
+  - `hosts`, with `form: program`: the hosts that the program of your maker talks with, such as `[api.hill.example, login.hill.example]`. An agent in a container of its own gets to these through Agenity, at port 443, and to no other ([ADR 0092](adr/0092-an-agent-reaches-the-maker-of-its-model.md)). A file that replaces a maker and says nothing of `hosts` keeps those that it had.
 - **Tools** are used in the projects that a person chooses on the page of the connector ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Mark a tool that only reads with `readOnlyHint` in its `annotations`: it goes at once. Every other one asks a person first. When its name, its schema or its marks change, they are asked anew. A name has only letters, digits and `_ - . /`, at most 128 of them: a tool with another one is left out, and "Try it" says so.
 - **Events** go to your service from the projects that the row "Used in" names, see below.
 - **Documents** come into the Library from the folders that a person chooses, each with an account of their own ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Your server answers `PROPFIND` with `Depth: 1`, `GET` and `HEAD`, and gives each file a `getetag` that changes with its text, or at least its time and its size. With `429` or `503` and `Retry-After` you say when to come again. A folder that somebody may not open answers `403` or `404`, and `401` only when the account itself is wrong.
-- **A sign-in** is used as soon as the first person has signed in through it once and said yes ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md)). A list of its people (`form`, `address`) is not read yet.
+- **A sign-in** is used as soon as the first person has signed in through it once and said yes ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md)). A list of its people (`form`, `address`) is not read yet. When the service has its tokens or its keys at other hosts than `address`, name them: `reaches: [keys.dale.example.com]`.
 
 ## What a service hears
 
@@ -89,11 +91,11 @@ A connector with `events` gets a `POST` at its address for each thing that happe
 
 ## An adapter, when the service has a form of its own
 
-Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `agents` and `events`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
+Put a program into the folder and name it: `adapter: adapter.py`, `reaches: [api.dale.example.com]`. It can speak for `voice`, `place`, `code`, `agents` and `events`. Agenity starts it for each call, and it ends with the call (CGI, RFC 3875):
 
 - The call is in `REQUEST_METHOD`, `PATH_INFO`, `QUERY_STRING`, `CONTENT_TYPE` and `HTTP_...`; its body is on standard input. A library for CGI, such as that of Go, puts `SCRIPT_NAME` before the path: take it off.
 - The answer goes to standard output: `Status: 200`, `Content-Type: ...`, an empty line, the body. What you write to standard error is shown when it fails.
-- `AGENITY_ACCOUNT` is the account, `AGENITY_ADDRESS` the address of the service, `AGENITY_FIELD_<ID>` each other field, `AGENITY_KIND` and `AGENITY_SERVICE` what is called.
+- `AGENITY_ACCOUNT` is the account, `AGENITY_ADDRESS` the address of the service, `AGENITY_FIELD_<ID>` each other field, `AGENITY_KIND` and `AGENITY_SERVICE` what is called, `AGENITY_REPOSITORY` the repository at a Git service.
 
 A voice answers `/audio/transcriptions` and `/audio/speech` as OpenAI does. A place answers these, in JSON; the fields are in [`internal/places/places.go`](../internal/places/places.go):
 
@@ -112,6 +114,58 @@ What holds for it:
 - It reaches the hosts in `reaches` and no other, without wildcards. Whoever tries another one is stopped and named, and its answer does not count.
 - A host in the network around Agenity counts only when the person types it (`"{server}"`) or the file has it in numbers.
 - It has 60 seconds and 32 MB for an answer, and it keeps nothing between two calls: `$HOME` and `$TMPDIR` are empty each time.
+
+## A Git service
+
+`agenity connector new --kind code dale` writes an example that works. Once it is added, its repositories can be chosen, its tickets stand on the Board, agents push to it, offer and merge pull requests there, and the result of the checks stands at the commit. `gives` has the kind `code`, `by: adapter` and the `address` of the server; git itself uses that address, `/owner/name` behind it, and the account from Agenity's own store. One connector speaks with one server. For another one add the folder again under another `id`.
+
+What is so at the service stands under `service`. Leave out what is not:
+
+| `service:` | What it says |
+|---|---|
+| `rights` | what the token needs, in the words of the service. It is shown when it refuses something |
+| `no_tickets` | why it has no tickets, as a sentence. Agenity then asks for none |
+| `undated` | `true`: it does not say when a ticket got a label. Agenity notes it then when it sees it |
+| `apart` | `true`: tickets and pull requests are numbered apart |
+| `nested` | `true`: a repository can lie in groups in groups |
+| `words` | so many characters fit into a status |
+| `pair`, `named` | `true`: the account is a name and a password; git needs the name of the account |
+| `tokens` | the variables in which programs of the service look for a token. Each begins with the `id` of your connector and ends with `_TOKEN` or `_KEY`, such as `DALE_TOKEN`, and it is none that another program reads |
+| `files` | what in a repository is its own, such as `[.dale]`. A place where programs keep keys and settings, such as `.ssh`, is none |
+| `links` | where a page of it lies behind the repository: `change`, `commit`, `file`, `newest`, `lines`, with `{number}`, `{commit}`, `{path}`, `{from}`, `{to}` |
+| `new_token` | `page`: where a person makes a token, behind the address of the server. `help`: what to choose there, in the words of the service |
+| `sign_in` | `consent`, `token`, `scopes`: a person signs in there with the browser (OAuth 2.0) |
+
+The adapter answers these calls, in JSON. `AGENITY_REPOSITORY` is `owner/name`; it is not there for the first three. A time is as in `2027-01-02T10:00:00Z`, and an empty branch means the main one. A list says `"more": true` when the next `page` has more.
+
+| Call | Answer |
+|---|---|
+| `GET /account` | `{login, name, email}`, who the account is and how it signs a commit |
+| `GET /repositories?page=` | `{repositories: [{path, branch, private, updated}], more}` |
+| `POST /repositories` `{name, private}` | the new one. 409: there is one of that name |
+| `GET /` | `{path, branch, private, writes, tickets}`. `path` is the one that was asked for. `writes`: the account may push. `tickets: false`: they are switched off |
+| `GET /tickets?state=&since=&page=` (`open`, `closed`, `all`) | `{tickets: [ticket], more}`, the newest change first |
+| `GET /tickets/{n}`, `POST /tickets` `{title, text}` | `ticket`: `{number, title, text, closed, dropped, labels: [{name, color}], author, assignees, url, comments, created, updated, ended, epic: {number, name}}`. `dropped`: closed, and nobody will do it. `{number, pull: true}`: this number is a pull request |
+| `PATCH /tickets/{n}` with some of `{title, text, closed, dropped, assignee, epic, gives: [{name, color}], takes: [name]}` | the ticket. `gives` and `takes` are labels; `epic: 0` takes it out. 422: nobody has that name |
+| `GET /tickets/{n}/comments`, `POST /tickets/{n}/comments` `{text}` | `{comments: [{id, author, created, text}]}`, the oldest first; `{id}` |
+| `GET /events?ticket=&since=&page=` | `{events: [{id, ticket, at, what, label, why, dropped}], more}`. `what`: `labeled`, `unlabeled`, `closed`, `reopened`. Not asked with `undated` |
+| `GET /epics`, `POST /epics`, `PATCH /epics/{n}` `{name, text, closed}` | `{epics: [{number, name, text, url, closed}]}`; the one |
+| `GET /pulls?state=&branch=&since=&page=` (`open`, `all`) | `{pulls: [pull], more}` |
+| `GET /pulls/{n}`, `POST /pulls` `{title, text, branch, into, from}` | `pull`: `{number, title, text, url, branch, into, commit, author, open, merged, created, updated, fork, clash, files, added, removed}`. `merged` is a time, or nothing. `from` is there when the branch lies in a fork. When the branch has an open one already, answer that |
+| `POST /pulls/{n}/merge` `{commit}` | nothing. 409: it has other commits by now, or does not fit |
+| `POST /pulls/{n}/comments` `{text}` | nothing |
+| `POST /fork` | `{path}`, for an account that may not push |
+| `POST /branches` `{name}` | nothing, from the main one. 409: it is there, which is fine |
+| `GET /commits?branch=` | `{commits: [{message}]}`, the newest first. 404: no such branch |
+| `GET /files?page=` | `{files: [{path, id}], more}` of the main branch, `id` as git counts it |
+| `GET /file?path=&branch=` | `{content, folder}`, `content` in base64; `folder: true` when it is one |
+| `PUT /file` `{path, branch, id, content, message}`, `DELETE /file` `{path, id, message}` | nothing. Without an `id` the file is new. 409: it has changed since |
+| `PUT /statuses/{commit}` `{state, name, words}` | nothing. `state`: `pending`, `success`, `failure`, `error` |
+
+- **What it does not have** it answers with 501: epics, events and comments then count as none, and anything else is refused with its `{"message": "..."}`, one sentence that the person reads as the words of your adapter. 504 means that the service does not answer, and Agenity asks again later. Every other error keeps the status of the service.
+- **What it says is checked.** An answer about another ticket or another repository than the one asked for, an address that is not below the repository, a commit that is none, a pull request that is open and merged, a file whose `id` is none of git, and a list without an end are refused, and the person reads what the adapter did. So is the name of a branch in which git or a shell could read something else: it begins with a letter, a digit or `_`, and then also `.` `/` `-` `+` `@` `=` `#` `,` and `%` can stand there. In a list only the one thing that has such a name is left out. What was merged is read again.
+- **The account stands in nothing that it says.** What it writes when something fails, many read. Agenity takes the account out of it, also its secret half alone and in the forms in which it goes over the network.
+- **A call ends with its service.** When somebody switches your connector off while a call goes on, its container ends.
 
 ## Add it
 

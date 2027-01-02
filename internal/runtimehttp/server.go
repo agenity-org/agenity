@@ -52,6 +52,7 @@ import (
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/federation"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/lessons"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
@@ -65,6 +66,7 @@ import (
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
+	"github.com/agenity-org/agenity/internal/signedin"
 	"github.com/agenity-org/agenity/internal/signin"
 	"github.com/agenity-org/agenity/internal/sources"
 	"github.com/agenity-org/agenity/internal/steps"
@@ -155,7 +157,9 @@ type Server struct {
 	Company *auth.OIDCProvider
 	// SignIn is the sign-in service that the first person has connected, where no gate is set. TokenAt is the file with their own
 	// sign-in token, which goes on working beside it.
-	SignIn   *signin.Keeper
+	SignIn *signin.Keeper
+	// There keeps what came of the sign-ins at services that people connect, nil when the store for keys is closed (docs/adr/0090).
+	There    *signedin.Keeper
 	TokenAt  string
 	notTaken notTaken
 	// PhoneLasts is how long a phone counts after the last sign-in of its person with the company, 0 for what the limits say.
@@ -370,6 +374,7 @@ func (s *Server) routes() *routes {
 	mux.HandleFunc("/api/v1/teams", s.teamsHandler)
 	mux.HandleFunc("/api/v1/teams/", s.teamByName)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", few(s.teamTicket))
+	mux.HandleFunc("GET /api/v1/teams/{name}/board", few(s.teamBoard))
 	mux.HandleFunc("POST /api/v1/teams/{name}/pause", s.pauseTeam)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}", s.proofPicture)
 	// #668 — multi-team merged transcript endpoint. Replaces N per-team
@@ -793,6 +798,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			RepoURL     string                  `json:"repo_url"`
 			Token       string                  `json:"token"`
 			DisplayName string                  `json:"display_name"`
+			Stands      string                  `json:"stands"` // what the page has shown of where it goes, see setupService
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON"})
@@ -815,6 +821,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 			DisplayName:  req.DisplayName,
 			RegisteredAt: time.Now().UTC(),
 			Person:       s.who(r.Context()),
+			For:          req.Stands,
 		}
 		if req.Kind == runtime.GitProviderEmbedded && p.Person != "" {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "The built-in Git server is there for everybody who uses this Agenity, so nobody connects it for themselves."})
@@ -849,7 +856,7 @@ func (s *Server) gitProvidersHandler(w http.ResponseWriter, r *http.Request) {
 // gitProviderByID — DELETE /api/v1/git-providers/{id} OR
 // DELETE /api/v1/git-providers/?id=<composite-id>
 //
-// git-provider IDs are composite ("github:https://github.com/<org>/<repo>")
+// git-provider IDs are composite ("forge:https://forge.example/<org>/<repo>")
 // and CANNOT be passed via path segment — Go's http.ServeMux issues a
 // 301 redirect that collapses "//" → "/" before this handler runs,
 // breaking the lookup. Composite IDs must use the query-param form.
@@ -999,11 +1006,10 @@ func profileNameOrAuto(n string) string {
 // into a freshly-spawned agent. Two sources are merged:
 //
 //  1. The account of its project, as it is at this start (runtime.GitAccess), if any —
-//     its token becomes GITHUB_TOKEN / GITLAB_TOKEN / GITEA_TOKEN /
-//     BITBUCKET_TOKEN based on the provider's kind. This is the "token
-//     used to clone the repo also lets the agent push back" case (R1).
+//     its token goes into the variables that its service names (forge.Facts.Tokens). This is
+//     the "token used to clone the repo also lets the agent push back" case (R1).
 //  2. Every vault credential whose provider declares a DefaultEnv —
-//     a key of a maker → its variable, github-pat → GITHUB_TOKEN, etc.
+//     a key of a maker → its variable, etc.
 //     Vault entries are the operator's "saved across all teams" tokens. One for a
 //     kind of Git server where its project has an account is not among them.
 //
@@ -1035,16 +1041,9 @@ func (s *Server) collectVCSTokenEnv(providerID string, noOther []runtime.GitProv
 				if p.ID != providerID || p.Token == "" || p.SignedIn() {
 					continue
 				}
-				switch p.Kind {
-				case runtime.GitProviderGitHub:
-					env["GITHUB_TOKEN"] = p.Token
-					env["GH_TOKEN"] = p.Token
-				case runtime.GitProviderGitLab:
-					env["GITLAB_TOKEN"] = p.Token
-				case runtime.GitProviderGitea:
-					env["GITEA_TOKEN"] = p.Token
-				case runtime.GitProviderBitbucket:
-					env["BITBUCKET_TOKEN"] = p.Token
+				its, _ := forge.Of(p.Kind)
+				for _, variable := range its.Tokens {
+					env[variable] = p.Token
 				}
 				break
 			}
@@ -1062,9 +1061,12 @@ func (s *Server) collectVCSTokenEnv(providerID string, noOther []runtime.GitProv
 // kind that a person gave it, or by the variable that it goes into.
 func gitTokenOf(kinds []runtime.GitProviderKind, kind, variable string) bool {
 	return slices.ContainsFunc(kinds, func(k runtime.GitProviderKind) bool {
-		name := string(k)
+		name, its := string(k), forge.Entry{}
+		its, _ = forge.Of(k)
 		return kind == name || strings.HasPrefix(kind, name+"-") || strings.HasPrefix(strings.ToUpper(variable), strings.ToUpper(name)+"_") ||
-			k == runtime.GitProviderGitHub && strings.HasPrefix(strings.ToUpper(variable), "GH_")
+			slices.ContainsFunc(its.Tokens, func(t string) bool {
+				return strings.HasPrefix(strings.ToUpper(variable), strings.TrimSuffix(t, "TOKEN"))
+			})
 	})
 }
 
@@ -1085,7 +1087,7 @@ type mayWork func(dir, address string) error
 // nor a folder is named.
 // cloneURL, when non-empty, is the specific repo URL the operator selected
 // in the Stage 2 discovery tree (#651). It overrides the provider's generic
-// base RepoURL (e.g. "https://github.com") so git clone targets the right repo.
+// base RepoURL (e.g. "https://forge.example") so git clone targets the right repo.
 func (s *Server) resolveProviderCwd(ctx context.Context, providerID, fallbackCwd, cloneURL string) (string, error) {
 	return s.folderFor(ctx, providerID, fallbackCwd, cloneURL, func(string, string) error { return nil })
 }
@@ -1154,7 +1156,7 @@ func (s *Server) folderFor(ctx context.Context, providerID, fallbackCwd, cloneUR
 	}
 	if p != nil {
 		if p.Kind == runtime.GitProviderEmbedded {
-			// Embedded Gitea (#137) — ensure the sidecar container is
+			// The built-in Git server (#137) — ensure the sidecar container is
 			// running, then clone the workspace repo into the state dir.
 			return s.resolveEmbeddedCwd(ctx, p.DisplayName, fallbackCwd, may)
 		}
@@ -1162,7 +1164,7 @@ func (s *Server) folderFor(ctx context.Context, providerID, fallbackCwd, cloneUR
 		// #651: use the caller-supplied cloneURL (specific repo selected
 		// by the operator in Stage 2 discovery tree) if non-empty;
 		// otherwise fall back to the provider's generic RepoURL (which is
-		// the provider homepage, e.g. "https://github.com", and is NOT a
+		// the provider homepage, e.g. "https://forge.example", and is NOT a
 		// valid git remote).
 		effectiveCloneURL := cloneURL
 		if effectiveCloneURL == "" {
@@ -1184,7 +1186,7 @@ func (s *Server) folderFor(ctx context.Context, providerID, fallbackCwd, cloneUR
 		// the same provider token).
 		dir := runtime.WorkspaceDir(s.rt.StateDir(), cmp.Or(address, p.ID))
 		if password == "" {
-			// https://name@host (Bitbucket gives such addresses out): until 0.9.5
+			// https://name@host (some services give such addresses out): until 0.9.5
 			// the name was in the folder's name too. That clone is used again.
 			old := runtime.WorkspaceDir(s.rt.StateDir(), effectiveCloneURL)
 			if _, err := os.Stat(filepath.Join(old, ".git")); user != "" && !os.IsNotExist(err) {
@@ -1215,7 +1217,7 @@ func (s *Server) folderFor(ctx context.Context, providerID, fallbackCwd, cloneUR
 	return fallbackCwd, errors.New("the account for this repository is not connected any more. Connect it again under “Where's the code?”")
 }
 
-// ensureEmbeddedGiteaFn is the embedded-Gitea boot call, indirected through
+// ensureEmbeddedGiteaFn is the call that starts the built-in Git server, indirected through
 // a package var so tests can stub it without booting a real container (the
 // #682 routing regression is pinned this way — see the embedded-spawn test).
 var ensureEmbeddedGiteaFn = runtime.EnsureEmbeddedGitea
@@ -1223,7 +1225,7 @@ var ensureEmbeddedGiteaFn = runtime.EnsureEmbeddedGitea
 // reachesEmbeddedGiteaFn too, because no test runs in the container of scripts/start.sh.
 var reachesEmbeddedGiteaFn = (*runtime.Runtime).ReachesEmbeddedGitea
 
-// resolveEmbeddedCwd ensures the embedded Gitea sidecar is up, clones the
+// resolveEmbeddedCwd ensures the built-in Git server is up, clones the
 // named repo into the state dir, and returns the clone path. Shared by the
 // virtual built-in-sandbox path (#682) and the persisted embedded-provider
 // path. An empty repoName falls back to "workspace".
@@ -1412,7 +1414,7 @@ func (s *Server) agentToMap(ctx context.Context, info *runtime.SessionInfo, live
 // SessionInfo struct + a `live` boolean. Uses json.Marshal of the
 // SessionInfo so every json-tagged field on the struct (pid, started,
 // container_runtime, system_prompt, stat_sheet, agent_home_dir,
-// github_url, branch, etc.) flows through to the dashboard.
+// repo_url, branch, etc.) flows through to the dashboard.
 //
 // #356 P0: an earlier flattened-handcoded version of this helper
 // stripped pid + started + container_runtime, causing the dashboard's
@@ -1496,7 +1498,11 @@ func (s *Server) beginAgent(ctx context.Context, req beginAgent) (*runtime.Sessi
 		role = runtime.Role(runtime.RoleMemberOrchestrator)
 	}
 	stays := req.Place == "here" // somebody wants it here, and it does not move by itself
-	if req.Place = s.placeOf(ctx, req, role); req.Place != "" && req.Place != "here" {
+	req.Place = s.placeOf(ctx, req, role)
+	if err := s.rt.NotBeside(req.Agent, req.Place); err != nil { // before a folder is made for it
+		return nil, err
+	}
+	if req.Place != "" && req.Place != "here" {
 		cwd = ""
 		req.CloneURL, err = s.repositoryElsewhere(req.ProviderID, req.CloneURL, req.Cwd)
 	} else if cwd != "" {
@@ -3221,6 +3227,39 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// stillComes is how often writesWhenThere says that the answer still comes.
+const stillComes = 10 * time.Second
+
+// writesWhenThere sends the head of a good answer at once, and a space now and then until the work is done: JSON takes
+// spaces before it. What stands in front of Agenity gives up a call that has no head after half a minute, and says then
+// that Agenity does not answer. So it is for work that takes long and of which every result is a good answer.
+func writesWhenThere(w http.ResponseWriter, every time.Duration, work func() any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	out := http.NewResponseController(w)
+	_ = out.Flush()
+	done, quiet := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(quiet)
+		for tick := time.NewTicker(every); ; {
+			select {
+			case <-done:
+				tick.Stop()
+				return
+			case <-tick.C:
+				_, _ = io.WriteString(w, " ")
+				_ = out.Flush()
+			}
+		}
+	}()
+	is := func() any {
+		defer func() { close(done); <-quiet }() // also when the work panics: nobody writes to w after that
+		return work()
+	}()
+	_ = json.NewEncoder(w).Encode(is)
+}
+
 // globalMDHandler returns the content of ~/.claude/CLAUDE.md (the user-global
 // instruction file that Claude Code reads on every session). Read-only; used
 // by the settings of an agent, under what it was told.
@@ -3259,7 +3298,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 		}
 		all := []owned{}
 		for _, c := range s.Vault.List() {
-			if c.Provider != "claude-oauth" && c.Provider != sources.TokenKind && c.Provider != vault.SignInKey { // the second stands in the Library
+			if c.Provider != "claude-oauth" && c.Provider != sources.TokenKind && !vault.OfSignIn(c.Provider) { // the second stands in the Library
 				name := s.notMe(r.Context(), s.ownerOf(people.Subscription, c.ID))
 				all = append(all, owned{c, name, name != "" && s.mayRemove(r.Context(), c.ID)})
 			}
@@ -3285,7 +3324,7 @@ func (s *Server) vaultRoot(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "This is connected in the Library", http.StatusBadRequest)
 			return
 		}
-		if body.Provider == vault.SignInKey || s.Vault.IsSignInKey(body.ID) {
+		if vault.OfSignIn(body.Provider) || s.Vault.IsSignInKey(body.ID) {
 			http.Error(w, "This is connected under Connectors", http.StatusBadRequest)
 			return
 		}
@@ -3376,9 +3415,9 @@ func (s *Server) vaultProviders(w http.ResponseWriter, r *http.Request) {
 			out = append(out, providerResp{ID: p.Account, Label: p.Name, DefaultEnv: p.Env, Description: p.About})
 		}
 	}
-	for _, id := range []string{"newapi", "github-pat", "gitlab-pat", "gitea", "custom"} {
-		pm := vault.KnownProviders[id]
-		out = append(out, providerResp{ID: id, Label: pm.Label, DefaultEnv: pm.DefaultEnv, Description: pm.Description})
+	others := append([]vault.GitToken{{ID: "newapi", ProviderMeta: vault.KnownProviders["newapi"]}}, vault.GitTokens()...)
+	for _, one := range append(others, vault.GitToken{ID: "custom", ProviderMeta: vault.KnownProviders["custom"]}) {
+		out = append(out, providerResp{ID: one.ID, Label: one.Label, DefaultEnv: one.DefaultEnv, Description: one.Description})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -3396,7 +3435,7 @@ func (s *Server) agentsCatalog(w http.ResponseWriter, r *http.Request) {
 		Slug         string   `json:"slug"`
 		Label        string   `json:"label"`
 		Description  string   `json:"description"`
-		RequiresVCS  bool     `json:"requires_vcs"`  // GitHub etc. tokens useful
+		RequiresVCS  bool     `json:"requires_vcs"`  // tokens of a Git service are useful
 		RequiresAuth string   `json:"requires_auth"` // the kind of its account, "" (none)
 		RequiredEnv  []string `json:"required_env,omitempty"`
 	}

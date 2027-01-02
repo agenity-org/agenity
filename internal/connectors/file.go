@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/url"
 	"path"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,8 +23,10 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 const (
@@ -47,13 +50,14 @@ const (
 	Events    = "events"
 )
 
-// Kinds are all of them, in the order of the page, with the open forms of each that Agenity speaks.
+// Kinds are all of them, in the order of the page, with the open forms of each that Agenity speaks. Those of code are the
+// services that it knows, see Forms.
 var Kinds = []struct {
 	ID    string
 	Forms []string
 }{
 	{Models, []string{register.OpenAIChat, register.AnthropicMessages, register.Gemini, FormProgram}},
-	{Code, []string{"github", "gitlab", "gitea", "bitbucket"}},
+	{Code, nil},
 	{Voice, []string{register.OpenAIAudio}},
 	{Place, []string{FormPlaces, "kubernetes"}}, // that of podman is the place beside Agenity (internal/places)
 	{Agents, []string{"a2a"}},
@@ -61,6 +65,24 @@ var Kinds = []struct {
 	{Documents, []string{"webdav"}},
 	{SignIn, []string{FormOIDC}},
 	{Events, []string{FormSigned}},
+}
+
+// Forms are those of a kind, the usual one first.
+func Forms(kind string) (forms []string) {
+	if kind == Code {
+		for _, its := range forge.All() {
+			if its.Way == nil { // that of an adapter is no form
+				forms = append(forms, string(its.Kind))
+			}
+		}
+		return forms
+	}
+	for _, k := range Kinds {
+		if k.ID == kind {
+			forms = k.Forms
+		}
+	}
+	return forms
 }
 
 const (
@@ -89,7 +111,8 @@ type Connector struct {
 	Faults []Fault `yaml:"faults"`
 	// Adapter is the program in the folder that speaks for a service with a form of its own. Empty: none is needed.
 	Adapter string `yaml:"adapter"`
-	// Reaches are the hosts that the adapter talks with, each with its port where that is not 443. It reaches no other.
+	// Reaches are the hosts that the adapter talks with, each with its port where that is not 443. It reaches no other. A
+	// sign-in service names here the other hosts at which its doors are.
 	// {field} is the host of the address that a person types there.
 	Reaches []string `yaml:"reaches"`
 	// Settings are addresses and files that an installation has with this provider.
@@ -143,6 +166,7 @@ type Gift struct {
 	Voice     *VoiceGift
 	Place     *PlaceGift
 	Code      *register.Git
+	Facts     forge.Facts `yaml:"service"` // of Code
 	SignIn    *SignInGift
 	Agents    *AgentsGift
 	Tools     *ToolsGift
@@ -220,8 +244,10 @@ type EventsGift struct {
 type Ask struct {
 	ID   string `yaml:"id"` // the kind under which it is stored
 	Name string `yaml:"name"`
-	// With is how a person connects it: WithFields, WithBrowser or WithProgram.
+	// With is how a person connects it: WithFields, WithBrowser, WithProgram or WithThere.
 	With string `yaml:"with"`
+	// Implied: the file says nothing of it, and it is there in case that the service wants a sign-in, see there.go.
+	Implied bool `yaml:"-"`
 	// Address is where a sign-in with the browser begins (RFC 8628), and Scope what it is for.
 	Address string  `yaml:"address"`
 	Scope   string  `yaml:"scope"`
@@ -233,6 +259,8 @@ const (
 	WithFields  = "fields"
 	WithBrowser = "browser"
 	WithProgram = "program" // a coding program signs in itself
+	// WithThere: the service says itself where one signs in for it (docs/adr/0090).
+	WithThere = "sign-in-there"
 )
 
 // Field is one line that a person fills in. Only one of them can be a secret, and that one is the account.
@@ -263,6 +291,9 @@ const mostFile = 256 << 10
 
 // mostFaults is how many sentences of its own a provider can have for what goes wrong. None that comes with Agenity has ten.
 const mostFaults = 50
+
+// mostHosts is how many hosts the program of a maker can talk with. None that comes with Agenity has five.
+const mostHosts = 12
 
 // Parse reads and checks the file of a connector.
 func Parse(b []byte) (c Connector, err error) {
@@ -323,14 +354,16 @@ func (g *Gift) UnmarshalYAML(node *yaml.Node) error {
 		g.head, g.Models = head{p.ID, p.Name, p.About, v.Address, p.Account}, &p
 	case Code:
 		var v struct {
-			what         `yaml:",inline"`
-			About        string `yaml:"about"`
-			Account      string `yaml:"account"`
+			what    `yaml:",inline"`
+			About   string `yaml:"about"`
+			Account string `yaml:"account"`
+			// Service is what Agenity asks internal/forge for.
+			Service      forge.Facts `yaml:"service"`
 			register.Git `yaml:",inline"`
 		}
 		err = strictly(node, &v)
 		c := v.Git
-		g.head, g.Code = head{c.ID, c.Name, v.About, c.Address, v.Account}, &c
+		g.head, g.Code, g.Facts = head{c.ID, c.Name, v.About, c.Address, v.Account}, &c, v.Service
 	case Voice:
 		g.head, g.Voice, err = read[VoiceGift](node)
 	case Place:
@@ -412,8 +445,8 @@ func (c *Connector) check() error {
 		return fmt.Errorf("picture %q: a file beside %s that ends with .svg or .png", c.Picture, FileName)
 	case c.Adapter != "" && (!path.IsAbs("/"+c.Adapter) || path.Clean(c.Adapter) != c.Adapter || strings.HasPrefix(c.Adapter, "..") || strings.HasPrefix(c.Adapter, "/") || c.Adapter == "."):
 		return fmt.Errorf("adapter %q: a program in the folder", c.Adapter)
-	case c.Adapter == "" && len(c.Reaches) > 0:
-		return errors.New("reaches is for an adapter. Without one Agenity itself calls the addresses that stand in the file")
+	case c.Adapter == "" && len(c.Reaches) > 0 && !slices.ContainsFunc(c.Gives, func(g Gift) bool { return g.Kind == SignIn }):
+		return errors.New("reaches is for an adapter, or for a sign-in service that has doors at other hosts. Without them Agenity itself calls the addresses that stand in the file")
 	case c.Settings.Hub != "" && address(c.Settings.Hub) != nil:
 		return fmt.Errorf("settings: hub: %w", address(c.Settings.Hub))
 	}
@@ -490,6 +523,16 @@ func (c *Connector) check() error {
 		if err := c.checkGift(g, fields); err != nil {
 			return fmt.Errorf("gives: %s %s: %w", g.Kind, g.ID, err)
 		}
+		if c.ask(g.Account).With == WithThere && !g.takesKeys() {
+			return fmt.Errorf("gives: %s %s: with: %s is for a service at an address of its own, and of these kinds: %s", g.Kind, g.ID, WithThere, strings.Join(takesKeys, ", "))
+		}
+	}
+	if len(c.Asks) == 0 { // what a file does not say, the service can. One for voices or for places says it, so that it does not seem to work without
+		for i := range c.Gives {
+			if g := &c.Gives[i]; g.takesKeys() && g.Voice == nil && g.Place == nil {
+				c.Asks, g.Account = []Ask{{ID: "account", Name: c.Name, With: WithThere, Implied: true}}, "account"
+			}
+		}
 	}
 	for _, to := range (Item{Connector: *c}).addresses() {
 		if err := addressWith(to.address); err != nil {
@@ -506,8 +549,10 @@ func (a *Ask) check(fields map[string]bool) error {
 		return fmt.Errorf("id %q: small letters, digits and hyphens", a.ID)
 	case a.Name == "":
 		return fmt.Errorf("%s: name is what a person reads", a.ID)
-	case !slices.Contains([]string{WithFields, WithBrowser, WithProgram}, a.With):
-		return fmt.Errorf("%s: with is %q, want %s, %s or %s", a.ID, a.With, WithFields, WithBrowser, WithProgram)
+	case !slices.Contains([]string{WithFields, WithBrowser, WithProgram, WithThere}, a.With):
+		return fmt.Errorf("%s: with is %q, want %s, %s, %s or %s", a.ID, a.With, WithFields, WithBrowser, WithProgram, WithThere)
+	case a.With == WithThere && secretName(*a) != "":
+		return fmt.Errorf("%s: with: %s and a secret do not go together: what opens the service comes from the sign-in", a.ID, WithThere)
 	case (a.With == WithBrowser) != (a.Address != ""):
 		return fmt.Errorf("%s: an address, where the sign-in begins, and with: %s belong together", a.ID, WithBrowser)
 	case a.Address != "" && address(a.Address) != nil:
@@ -548,12 +593,15 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	if g.Form == "" {
 		g.Form = usualForm(g)
 	}
-	forms := Kinds[slices.IndexFunc(Kinds, func(k struct {
-		ID    string
-		Forms []string
-	}) bool {
-		return k.ID == g.Kind
-	})].Forms
+	forms := Forms(g.Kind)
+	if g.Code != nil && c.Adapter != "" && (g.By == ByAdapter || g.By == "" && g.Form == "") {
+		if err := c.checkGit(g); err != nil {
+			return err
+		}
+		g.By, g.Form, forms = ByAdapter, g.ID, nil
+	} else if g.Code != nil && g.Form != c.ID && !reflect.DeepEqual(g.Facts, forge.Facts{}) {
+		return fmt.Errorf("service: Agenity knows what is so at a %s. Only a service with an adapter says it itself", g.Form)
+	}
 	if g.By == "" && c.Adapter != "" && g.Address == "" && slices.Contains(byAdapter, g.Kind) && (g.Voice == nil || g.Voice.Runs == nil) {
 		g.By = ByAdapter
 	}
@@ -564,7 +612,7 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 		return errors.New("by: adapter, and this connector has none")
 	case g.By != "" && !slices.Contains(byAdapter, g.Kind):
 		return fmt.Errorf("an adapter cannot give %s: they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
-	case !slices.Contains(forms, g.Form):
+	case forms != nil && !slices.Contains(forms, g.Form):
 		return fmt.Errorf("the form is %q, want one of %s", g.Form, strings.Join(forms, ", "))
 	case !isID.MatchString(g.ID):
 		return fmt.Errorf("id %q: small letters, digits and hyphens", g.ID)
@@ -587,11 +635,21 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	if g.By != "" && g.Address != "" && !c.reaches(HostOf(g.Address), nil) && !inBraces.MatchString(g.Address) {
 		return fmt.Errorf("the host of %s is not in reaches", g.Address)
 	}
-	if g.By == "" && g.Address == "" && needsAddress(g) {
+	if (g.By == "" || g.Code != nil) && g.Address == "" && needsAddress(g) {
 		return errors.New("an address is missing. Or let a person give it: address: \"{address}\", and a field with that id")
 	}
 	if g.SignIn != nil {
 		return c.checkSignIn(g.SignIn, fields)
+	}
+	if g.Models != nil && len(g.Models.Hosts) > 0 {
+		if g.Form != FormProgram || len(g.Models.Hosts) > mostHosts {
+			return fmt.Errorf("hosts: for a program that signs in itself (form: %s), at most %d. Every other form has an address", FormProgram, mostHosts)
+		}
+		for _, host := range g.Models.Hosts {
+			if !wayout.IsHost(host) {
+				return fmt.Errorf("hosts: %q is no name of a host on the internet. Write it like api.example.com, in small letters, without a port, a path or a star", host)
+			}
+		}
 	}
 	if g.Events != nil {
 		for _, kind := range g.Events.Of {
@@ -607,8 +665,10 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 // usualForm is the one that a kind has when the file does not say it.
 func usualForm(g *Gift) string {
 	switch {
-	case g.Code != nil && g.Code.Server != "":
+	case g.Code != nil && g.By == ByAdapter:
 		return g.Code.Server
+	case g.Code != nil:
+		return cmp.Or(g.Code.Server, string(forge.Tells(g.Address)))
 	case g.Models == nil:
 	case hasOwn(g.Models.Offers):
 		return FormProgram
@@ -619,10 +679,8 @@ func usualForm(g *Gift) string {
 			}
 		}
 	}
-	for _, k := range Kinds {
-		if k.ID == g.Kind {
-			return k.Forms[0]
-		}
+	if forms := Forms(g.Kind); len(forms) > 0 {
+		return forms[0]
 	}
 	return ""
 }

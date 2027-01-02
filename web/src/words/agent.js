@@ -75,7 +75,7 @@ export default {
   costs: (used, most) => `$${used.toFixed(2)}${most ? ` of $${most.toFixed(2)}` : ''}`,
   cannotAnswer: 'cannot answer',
   starting: 'starting',
-  noBoard: 'There is no project on GitHub, GitLab or Gitea yet. Begin one there, and its tickets stand here.',
+  noBoard: 'There is no project on a Git server yet. Begin one there, and its tickets stand here.',
   filterEvents: 'Filter events',
   noEvents: 'No events yet.',
   noEventLike: 'No events match.',

@@ -345,11 +345,11 @@ func TestTheAccountOfAnAgentInTheCluster(t *testing.T) {
 	if got := on(SpawnSpec{ClaudeAccount: "work"}); got != "work" {
 		t.Errorf("one whose sign-in here has ended: %q", got)
 	}
-	if got := on(SpawnSpec{}); got != firstAccount {
+	if got := on(SpawnSpec{}); got != firstAccountOf(claudeSigns, "") {
 		t.Errorf("nobody is signed in here: %q", got)
 	}
-	for _, was := range []string{firstAccount, hostAccount, "gone"} {
-		if got := on(SpawnSpec{ClaudeAccount: was}); got != firstAccount {
+	for _, was := range []string{firstAccountOf(claudeSigns, ""), hostAccount, "gone"} {
+		if got := on(SpawnSpec{ClaudeAccount: was}); got != firstAccountOf(claudeSigns, "") {
 			t.Errorf("after %q it is on %q", was, got)
 		}
 	}

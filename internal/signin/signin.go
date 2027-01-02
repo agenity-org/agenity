@@ -273,7 +273,7 @@ func (k *Keeper) newClient(s Service, typed string) (*auth.Client, error) {
 	case s.Secret != "":
 		secret = func(at string) (string, error) { return k.o.Vault.GetValue(s.Secret, connectors.At(at)) }
 	}
-	c, err := auth.NewClient(auth.Registration{Issuer: s.Issuer, Client: s.Client, Secret: secret, Back: k.o.Home + Back, Scopes: s.Scopes, With: s.With})
+	c, err := auth.NewClient(auth.Registration{Issuer: s.Issuer, Client: s.Client, Secret: secret, Back: k.o.Home + Back, Scopes: s.Scopes, With: s.With, Way: connectors.Here.For(s.Connector, s.Issuer)})
 	if err != nil {
 		return nil, fmt.Errorf("%w (%v)", ErrAddress, err)
 	}

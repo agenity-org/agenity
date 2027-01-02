@@ -7,6 +7,14 @@ import type { Call, Says } from './call';
 const COMES = JSON.parse(readFileSync(new URL('../connectors.json', import.meta.url), 'utf8'));
 const SIGN = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#1b7f79"/><path d="M6 17 12 6l6 11z" fill="#fff"/></svg>');
 
+/** What the Git services that come with Agenity say of themselves, as GET /api/v1/setup does. What they say there is in connectors/<name>/connector.yaml. */
+export const SERVICES = [
+  { kind: 'bitbucket', name: 'Bitbucket', address: 'https://bitbucket.org', page: '/account/settings/app-passwords/', help: 'Tick there: Account read. Then paste your user name, a colon and the password here.' },
+  { kind: 'gitea', name: 'Gitea', others: true, page: '/user/settings/applications', help: 'Choose “Read and write” there for issue, repository and user, and “Read” for organization.' },
+  { kind: 'github', name: 'GitHub', address: 'https://github.com', others: true, app: true, page: '/settings/personal-access-tokens/new?name=Agenity&expires_in=none&contents=write&issues=write', help: 'Under “Repository access” choose “Only select repositories” and tick your projects.' },
+  { kind: 'gitlab', name: 'GitLab', address: 'https://gitlab.com', others: true, page: '/-/user_settings/personal_access_tokens?name=agenity&scopes=api,write_repository', help: 'What your agents use is ticked there already: api and write_repository.' },
+];
+
 /** One that a person brings, as the daemon reads it from its file. */
 export const brings = (id: string, name: string, kind: string, extra: any = {}) => ({
   id, name, about: `${name} is made up for a test.`, page: `https://${id}.example.com`, release: '1', sign: true, origin: 'own', ready: false, from: 'a folder', by: 'Ada', at: '2026-01-01T09:00:00Z', accounts: [],
@@ -39,7 +47,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
       ...s.claude.filter((one: any) => (one.maker || 'claude-oauth') === a.id).map((one: any) => ({
         id: one.id, ask: a.id, name: one.name || one.label || one.email, kept: 'program', more: one.plan, used: [one.five_hours, one.week].filter(Boolean).map((f: any) => f.used).sort((x, y) => y - x)[0], works: one.agents?.length || undefined, ended: one.ended || undefined, ...others(one),
       })),
-      ...s.vault.filter((one: any) => one.provider === a.id).map((one: any) => ({ id: one.id, ask: a.id, name: one.label, kept: 'key', rests: one.rests, ...others(one) })),
+      ...s.vault.filter((one: any) => one.provider === a.id).map((one: any) => ({ id: one.id, ask: a.id, name: one.label, kept: 'key', rests: one.rests, ...(one.there && { kept: 'there', at: one.there, for_all: one.for_all, ended: one.ended }), ...others(one) })),
     ]),
     ...s.providers.filter((p: any) => c.gives.some((g: any) => g.kind === 'code' && g.form === p.kind)).map((p: any) => ({ id: p.id, name: p.display_name, kept: 'git', mine: true, more: p.repo_url, ended: p.ended })),
   ];
@@ -54,7 +62,11 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
     const { c } = read();
     is.all = [...is.all.filter((o) => o.id !== c.id), c];
     is.proposed = is.proposed.filter((p) => p.sum !== body.sum);
-    for (const a of c.asks ?? []) if (body.accounts?.[a.id]?.key) s.vault.push({ id: `key-${a.id}`, label: a.name, provider: a.id });
+    for (const g of c.gives.filter((g: any) => g.kind === 'code')) { // a Git service, and its account is one of a Git server
+      s.services = [...s.services.filter((one: any) => one.kind !== g.form), c.service];
+      s.providers.push({ id: `${g.form}-ada`, kind: g.form, repo_url: c.service.address, login: 'ada', display_name: `ada at ${new URL(c.service.address).host}`, registered_at: '2026-01-01T00:00:00Z' });
+    }
+    for (const a of c.asks ?? []) if (body.accounts?.[a.id]?.key && !c.service) s.vault.push({ id: `key-${a.id}`, label: a.name, provider: a.id });
     return [{ id: c.id }];
   }
   if (id === 'read') {
@@ -70,6 +82,7 @@ export function connectorsSays(s: any, { method, path, query, body, res }: Call)
   if (what === 'picture') { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end(picture(one)); return true; }
   if (what === 'uses') return [{ uses: is.uses[[id, query.get('kind'), query.get('gift')].filter(Boolean).join('/')] ?? [] }];
   if (what === 'try') return [{ found: tried(one, null) }];
+  if (what === 'there') return [{ there: { ask: body.ask, host: `login.${id}.example.com`, scopes: [`${id}:read`], door: 'door' }, stands: one.stands }];
   is.told.push(what ? { [what]: id, ...body } : method === 'DELETE' ? { removed: id } : { id, ...body });
   if (what === 'account') {
     const ask = one.asks.find((a: any) => a.id === body.ask);

@@ -9,7 +9,7 @@ export const EMPTY = { programs: [], providers: [], places: [] };
 /** The accounts in it are those that whoever asks can use in this project. */
 export const loadRegister = async (team = '', how = undefined) => ({ ...EMPTY, ...(await ask(`/register${team ? `?team=${encodeURIComponent(team)}` : ''}`, 'GET', undefined, how)) });
 
-/** The programs that a person can choose: they are here, and some source has models for them. */
+/** The programs that a person can choose: they are here, and some source has models for them. One that `waits` says why it cannot be chosen now. */
 export const offered = (reg) => reg.programs.filter((p) => p.installed && !p.hidden && Object.keys(p.providers).length);
 
 /** The sources of models for a program, the ones with an account first. */
@@ -76,7 +76,7 @@ export const loginOf = (reg, program) => sources(reg, program).find((s) => s.log
     did best at leading, of two alike the cheaper one. Without any account it is the one to connect first. */
 export function leadOn(reg, first = reg.lead) {
   const all = [];
-  for (const p of offered(reg)) {
+  for (const p of offered(reg).filter((one) => !one.waits)) {
     for (const s of sources(reg, p.id)) {
       for (const m of s.models ?? []) {
         const model = s.own ? m.id : `${s.id}/${m.id}`;

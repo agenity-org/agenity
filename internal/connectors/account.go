@@ -67,6 +67,13 @@ func (to To) origins() []string {
 	return []string{OriginOf(to.address)}
 }
 
+// hosts are the same without the program, for a person to read.
+func (to To) hosts() []string {
+	all := slices.DeleteFunc(slices.Clone(to.origins()), func(at string) bool { return at == "" || strings.HasPrefix(at, ProgramMark) })
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
 // OriginOf is an address without its path, as a person reads it: its host, with the port when that is not the usual one.
 // Where nothing encrypts the way there it begins with http://. It is "" for what is no address.
 func OriginOf(address string) string {
@@ -286,6 +293,9 @@ func (it Item) addresses() (all []calledAt) {
 			}
 			if g.Models.Plan != nil { // it is asked with the same account
 				add(g.Account, g.Models.Plan.Ask)
+			}
+			for _, host := range g.Models.Hosts {
+				add(g.Account, "https://"+host)
 			}
 		}
 	}

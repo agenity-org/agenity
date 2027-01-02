@@ -12,8 +12,10 @@ import (
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/colleague/kagenttest"
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/wayout/wayouttest"
 )
 
 type oneIssue struct{ at time.Time }
@@ -159,18 +161,43 @@ func TestARunOnAnAgentOfKagent(t *testing.T) {
 	}
 }
 
+// An automation gives its work to an agent of a connector. Once a person has switched that off, nothing of it is called any
+// more, also not with a key that the owner of the automation gave.
+func TestAnAgentOfAConnectorThatIsOffGetsNoWork(t *testing.T) {
+	connectorstest.Brings(t, "version: agenity.org/v1\nkind: connector\nid: crew\nname: Crew\nabout: A made-up provider of agents.\n"+
+		"gives: [{kind: agents, address: \"https://crew.example.com\"}]\n")
+	it, ok := connectors.Here.Get("crew")
+	if !ok {
+		t.Fatal("there is no crew")
+	}
+	a := automations.Automation{ID: "one", On: automations.On{Agent: &automations.Agent{Card: it.CardOf(it.Gives[0])}}}
+	for _, key := range []string{"", "one-of-the-owner"} {
+		o := agentsOfOthers{client: colleague.Client("automation", nil), key: func(string) string { return key }}
+		for _, on := range []bool{true, false} {
+			if err := connectors.Here.Switch("crew", it.Gives[0].Kind, it.Gives[0].ID, on); err != nil {
+				t.Fatal(err)
+			}
+			asked := wayouttest.Opens(t, "")
+			_, err := o.find(t.Context(), a)
+			if off := err != nil && strings.Contains(err.Error(), "is switched off"); off == on || len(asked()) > 0 != on {
+				t.Errorf("with the key %q, switched on %v: %v, and the way out is asked for %q", key, on, err, asked())
+			}
+		}
+	}
+}
+
 // The address of a card comes from a person, and a card from anybody.
 func TestWhereAnAgentOfOthersMayBe(t *testing.T) {
 	k := kagenttest.New(t, func(string) (string, string) { return "COMPLETED", "nothing" })
-	if _, err := colleague.Find(t.Context(), colleague.Client(), k.URL, "a-key"); err != nil {
+	if _, err := colleague.Find(t.Context(), colleague.Client("", nil), k.URL, "a-key"); err != nil {
 		t.Errorf("one behind a forwarded port: %v", err)
 	}
 	k.PublicURL = "https://evil.example/collects"
-	if _, err := colleague.Find(t.Context(), colleague.Client(), k.URL, "a-key"); err == nil || !strings.Contains(err.Error(), "evil.example") {
+	if _, err := colleague.Find(t.Context(), colleague.Client("", nil), k.URL, "a-key"); err == nil || !strings.Contains(err.Error(), "evil.example") {
 		t.Errorf("a card sends the key elsewhere: %v", err)
 	}
 	for _, at := range []string{"http://169.254.169.254/latest", "http://[fe80::1]/x", "http://0.0.0.0/x", "http://[fd00:ec2::254]/x", "http://[fd20:ce::254]/x", "http://100.100.100.200/x", "http://[::ffff:100.100.100.200]/x"} {
-		if _, err := colleague.Find(t.Context(), colleague.Client(), at, ""); err == nil || !strings.Contains(err.Error(), "belongs to the machine itself") {
+		if _, err := colleague.Find(t.Context(), colleague.Client("", nil), at, ""); err == nil || !strings.Contains(err.Error(), "belongs to the machine itself") {
 			t.Errorf("%s is asked: %v", at, err)
 		}
 	}

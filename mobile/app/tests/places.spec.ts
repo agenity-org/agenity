@@ -1,4 +1,4 @@
-// The five places: Home, Board, Talk, Team, Library, and State below Home. Every number on them is one that the daemon has counted.
+// The places: Home, Board, Agents and Library, and State below Home; the Inbox has its own tests (inbox.spec.ts). Every number on them is one that the daemon has counted.
 import type { Page } from '@playwright/test';
 import { unpack } from '../../../web/src/lib/course.js';
 import chatWords from '../../../web/src/words/chat.js';
@@ -6,7 +6,7 @@ import libraryWords from '../../../web/src/words/library.js';
 import words from '../../../web/src/words/state.js';
 import { speedOf, WORK } from '../../../web/tests/speed';
 import { expect, test } from './agenity';
-import { countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN, toBar, toState } from './projects';
+import { front, countedAt, courseOf, endOf, openOf, time, homes, long, memoryOf, sheetOf, THEN, toBar, toState } from './projects';
 
 const place = (page: Page, name: string) => page.getByRole('tab', { name });
 const far = (l: Record<string, number>) => (l.left ? `${l.proven} of ${l.scope} points proven` : `All ${l.scope} points proven`);
@@ -14,15 +14,15 @@ const far = (l: Record<string, number>) => (l.left ? `${l.proven} of ${l.scope} 
 test('Home of all projects: how they stand, and only what waits for the person has a number', async ({ app, agenity }) => {
   const page = await app('/');
   await expect(page.getByTestId('home-says')).toHaveText('2 agents are at work in your 2 projects, and 2 questions wait for you.');
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('waits-for-you')).toContainText('3 wait for you');
   await expect(page.getByTestId('project-row')).toHaveCount(2);
-  // One message is unread, two questions wait: the number is that of the questions, and no other place has one.
-  await expect(place(page, 'Home')).toHaveAccessibleName(/2 things? wait/);
+  // One message is unread, two questions and a page wait: the number is that of the Inbox, and no other place has one.
+  await expect(place(page, 'Inbox')).toHaveAccessibleName(/3 things? wait/);
   agenity.answers('kim', 'I have begun with the search.');
   agenity.answers('kim', 'It goes on.');
   await page.waitForTimeout(700);
-  await expect(place(page, 'Home')).toHaveAccessibleName(/2 things? wait/);
-  await expect(page.getByRole('tab')).toHaveText([/Home$/, 'Board', 'Talk', 'Team', 'Library']);
+  await expect(place(page, 'Inbox')).toHaveAccessibleName(/3 things? wait/);
+  await expect(page.getByRole('tab')).toHaveText(['Home', /Inbox$/, 'Agents', 'Board', 'Library']);
 });
 
 test('State is the head of Home: a tap on its picture opens it, a finger that goes sideways goes back in time, and a link leads there', async ({ app, page }) => {
@@ -53,95 +53,55 @@ test('State is the head of Home: a tap on its picture opens it, a finger that go
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('Team shows who works on a project, and has a red dot only while an agent needs the person', async ({ app, agenity, page }) => {
-  const chats = agenity.state.chats, agent = (name: string) => page.getByTestId('agent').filter({ hasText: name });
-  agenity.state.raci.bookshop.who.find((x: { name: string }) => x.name === 'kim').program = 'codex';
+test('Agents shows who works, project by project, and has a red dot only while an agent needs the person', async ({ app, agenity, page }) => {
+  const chats = agenity.state.chats, agent = (name: string) => page.getByTestId('chat-row').filter({ hasText: name });
   await app('/');
-  await expect(place(page, 'Team')).toHaveText('Team');
-  await expect(place(page, 'Team')).not.toHaveAccessibleName(/needs/);
-  await place(page, 'Team').click();
-  await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
-  await expect(agent('ada')).toContainText('Claude Opus 5.6');
-  await expect(agent('kim')).toContainText('Kimi K2.5 · Works now');
-  await expect(agent('Agenity')).toContainText('Above all your projects');
+  await expect(place(page, 'Agents')).toHaveText('Agents');
+  await expect(place(page, 'Agents')).not.toHaveAccessibleName(/needs/);
+  await place(page, 'Agents').click();
+  await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
+  await expect(page.getByTestId('chat-row').first(), 'Agenity itself is the first').toContainText('Agenity');
+  await expect(agent('kim'), 'how it is, and at what').toContainText('Works now · #6 Piece 6');
+  await expect(agent('noor')).toContainText(/Stopped|paused/i);
+  await expect(page.getByTestId('agents-of')).toHaveText(['bookshop', 'garden-sensors']);
   await expect(page.getByTestId('needs')).toHaveCount(0);
 
   // The sign-in of kim ends. Agenity says it, and nothing else on the bar changes.
   Object.assign(chats.find((c) => c.name === 'kim'), { needs: 'sign_in', state: undefined });
   agenity.news();
-  await expect(place(page, 'Team')).toHaveAccessibleName('Team, an agent needs you');
-  await expect(place(page, 'Home')).toHaveAccessibleName(/2 things? wait/);
-  await expect(page.getByTestId('needs')).toHaveText(/^Sign-in endedIts ChatGPT sign-in has ended\. The agent goes on after you sign in again\. You do that in Agenity on your computer\.$/);
-  const tab = (name: string) => page.getByRole('tablist', { name: 'Project' }).getByRole('tab', { name });
-  await expect(tab('bookshop')).toHaveAccessibleName('bookshop, an agent needs you');
-  await expect(tab('garden-sensors')).toHaveAccessibleName('garden-sensors');
-
-  // One in another project: the dot leads there.
+  await expect(place(page, 'Agents')).toHaveAccessibleName('Agents, an agent needs you');
+  await expect(place(page, 'Inbox')).toHaveAccessibleName(/3 things? wait/);
+  await expect(page.getByTestId('needs')).toHaveCount(1);
+  await expect(agent('kim').getByTestId('needs')).toContainText(/sign-in/i);
   Object.assign(chats.find((c) => c.name === 'kim'), { needs: undefined });
   Object.assign(chats.find((c) => c.name === 'noor'), { needs: 'plan' });
   agenity.news();
-  await expect(page.getByTestId('needs')).toHaveCount(0);
-  await expect(tab('garden-sensors')).toHaveAccessibleName('garden-sensors, an agent needs you');
-  await tab('garden-sensors').click();
-  await expect(page.getByTestId('needs')).toContainText('Its subscription is refused');
+  await expect(agent('noor').getByTestId('needs')).toContainText(/subscription/i);
   Object.assign(chats.find((c) => c.name === 'noor'), { needs: undefined });
   agenity.news();
-  await expect(place(page, 'Team'), 'the dot goes by itself').toHaveAccessibleName('Team');
+  await expect(place(page, 'Agents'), 'the dot goes by itself').toHaveAccessibleName('Agents');
 
-  // An agent without a project has its place there too, and Team does not go back in time.
+  // An agent without a project has its place there too.
   chats.push({ name: 'sol', team: '', unread: 0, needs: 'sign_in' });
   agenity.news();
-  await expect(page.getByRole('heading', { name: 'Without a project' })).toBeVisible();
-  await expect(page.getByTestId('needs')).toContainText('Sign-in ended');
+  await expect(page.getByText('Without a project', { exact: true })).toBeVisible();
   await agent('sol').click();
   await expect(page.getByTestId('chat-box')).toBeVisible();
 });
 
-test('Team shows who is there now, also while the app shows an earlier moment', async ({ app, page }) => {
+test('Agents shows who is there now, also while the app shows an earlier moment', async ({ app, page }) => {
   await app('/state');
   await page.getByTestId('burn').click({ position: { x: 130, y: 90 } });
   await toBar(page);
-  await place(page, 'Team').click();
-  await expect(page.getByText('Team shows who is there now.')).toBeVisible();
+  await place(page, 'Agents').click();
+  await expect(page.getByText('Agents shows who is there now.')).toBeVisible();
 });
 
-test('a question is answered with one tap, and the number falls', async ({ app, agenity }) => {
-  const page = await app('/'), first = page.getByTestId('question').first();
-  await expect(first).toContainText('You know what your customers complain about.');
-  await expect(first).toContainText('Until then: It is shown in the basket.');
-  agenity.state.refuses = 'The agent that wrote this is gone.';
-  await first.getByRole('button', { name: 'Before' }).click();
-  await expect(first.getByRole('alert')).toHaveText('The agent that wrote this is gone.');
-  await expect(first.getByRole('button', { name: 'Before' }), 'it can be tried again').toBeVisible();
-  agenity.state.refuses = '';
-  await first.getByRole('button', { name: 'Before' }).click();
-  await expect(page.getByTestId('question')).toHaveCount(1);
-  await expect(place(page, 'Home')).toHaveAccessibleName(/1 thing waits/);
-  expect(agenity.state.answered).toEqual([{ id: 'q1', what: 'answer', text: 'Before', zone: 240 }]);
-
-  const other = page.getByTestId('question');
-  await other.getByRole('button', { name: 'Answer …' }).click();
-  await other.getByRole('textbox', { name: 'Your answer' }).fill('Each ten minutes');
-  await other.getByRole('button', { name: 'Send' }).click();
-  await expect(page.getByText('Nothing waits for you. The team goes on.')).toBeVisible();
-  expect(agenity.state.answered.at(-1)).toMatchObject({ id: 'q2', text: 'Each ten minutes' });
-  await expect(place(page, 'Home')).toHaveText('Home');
-});
-
-test('a decision is taken back, and something to look at is kept', async ({ app, agenity }) => {
+test('a decision is taken back', async ({ app, agenity }) => {
   const page = await app('/');
   await page.getByRole('button', { name: 'Take back' }).click();
   await expect(page.getByText('Taken back. The agent undoes it where that is possible.')).toBeVisible();
-  await expect(page.getByTestId('look')).toContainText('order.html. One file belongs to it. Open Agenity on your computer to look at it.');
-  const again = page.waitForResponse((r) => r.url().includes('/keep')).then(() => page.waitForResponse((r) => r.url().includes('/api/v1/home'))); // Home reads itself again
-  await page.getByRole('button', { name: 'Keep for me' }).click();
-  await expect.poll(() => agenity.state.answered.map((a) => [a.id, a.what])).toEqual([['d1', 'take-back'], ['l1', 'keep']]);
-  await again;
-  await expect(page.getByText('Kept for you. It stands in the library, with all that is yours.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Keep for me' })).toHaveCount(0);
-  await place(page, 'Board').click();
-  await place(page, 'Home').click();
-  await expect(page.getByTestId('look'), 'it is gone once they have been elsewhere').toHaveCount(0);
+  await expect.poll(() => agenity.state.answered.map((a) => [a.id, a.what])).toEqual([['d1', 'take-back']]);
 });
 
 test('the point of the burn-down takes the numbers, the board and Home back, as the daemon has counted them', async ({ app, agenity }) => {
@@ -288,7 +248,7 @@ test('the board opens at what is in work, and has the columns and the words of t
   agenity.state.courses.bookshop = long(10, 4); // two are in work, and two are handed in
   await app('/board');
   await expect(column.getByTestId('ticket').filter({ hasText: words.handedIn })).toHaveCount(2);
-  expect(await page.getByRole('region').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))).toEqual(words.columns.map(([name]) => name));
+  await expect.poll(() => page.getByRole('region').filter({ has: page.getByRole('heading') }).evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))).toEqual(words.columns.map(([name]) => name));
   await column.getByTestId('ticket').filter({ hasText: words.handedIn }).first().click();
   await expect(page.getByRole('dialog')).toContainText(`In work, ${words.handedIn}`);
 });
@@ -359,10 +319,11 @@ test('a picture that is gone, and words that the Git server does not say, are na
 test('the library answers with the places that say it, and says when nothing speaks of it', async ({ app, agenity, page }) => {
   const known = agenity.state.memory = memoryOf(), { paid, near, nothing } = known.places, { count } = known.library.sources[0];
   await page.clock.setFixedTime(THEN);
-  await app('/library');
+  await app('/library?part=sources');
   await expect(page.getByText(`${count.decision} decisions, ${count.text} documents, ${count.commit} commits`)).toBeVisible();
   await expect(page.getByRole('listitem').filter({ hasText: 'Repository' })).toContainText('Read 20 minutes ago');
-  const asks = async (q: string) => { await page.getByRole('textbox', { name: 'Ask the library' }).fill(q); await page.getByRole('button', { name: 'Send' }).click(); };
+  await app('/library?part=files');
+  const asks = async (q: string) => { await page.getByRole('textbox', { name: 'Ask the library' }).fill(q); await page.getByRole('button', { name: 'Send' }).first().click(); };
   await asks(paid);
   const hits = page.getByRole('list', { name: 'Answer' }).getByRole('listitem');
   await expect(hits, 'the places of one source stand together').toHaveCount(4);
@@ -389,12 +350,13 @@ test('what the library could not read is said, and nobody reads that something s
   await page.clock.setFixedTime(THEN);
   known.library.sources.find((s: { source: string }) => s.source === 'tickets').said = why;
   known.search[nothing].not_asked = [{ source: 'tickets', why }];
-  await app('/library');
+  await app('/library?part=sources');
   const source = (name: string) => page.getByRole('listitem').filter({ hasText: name });
   await expect(source('Tickets'), 'what was read before, and why there is nothing newer').toContainText(/Read 20 minutes ago\s*GitHub does not answer\./);
   await expect(source('Repository')).not.toContainText(why);
+  await app('/library?part=files');
   await page.getByRole('textbox', { name: 'Ask the library' }).fill(nothing);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send' }).first().click();
   await expect(page.getByRole('heading', { name: 'I find nothing about this in what I could read' })).toBeVisible();
   await expect(page.getByText('Not everything was looked through: the tickets. GitHub does not answer.')).toBeVisible();
   await expect(page.getByText(/stand nowhere/)).toHaveCount(0);
@@ -402,7 +364,7 @@ test('what the library could not read is said, and nobody reads that something s
 
 test('the library does not go back in time, and says so', async ({ app, agenity, page }) => {
   agenity.state.memory = memoryOf();
-  await app('/library');
+  await app('/library?part=sources');
   await expect(page.getByText('4 decisions')).toBeVisible();
   await toState(page);
   await page.getByTestId('burn').last().click({ position: { x: 130, y: 90 } }); // it waits until the finger reaches it
@@ -416,14 +378,14 @@ test('a source opens at its place, says whether it still holds, and leads on to 
   await page.clock.setFixedTime(THEN);
   await app('/library');
   await page.getByRole('textbox', { name: 'Ask the library' }).fill(known.places.paid);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send' }).first().click();
   await page.getByRole('button', { name: /An order counts only when it is paid/ }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: '0001: Every order is paid online' }).first()).toBeVisible();
   await expect(sheet.getByTestId('place')).toContainText('An order counts only when it is paid.');
   await expect(sheet.getByText('Replaced by', { exact: true })).toBeVisible();
   await expect(sheet.getByRole('button', { name: '0004: An order can be paid at the counter', exact: true })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: 'Open at GitHub' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Open at github.com' })).toBeVisible();
   const belongs = sheet.getByTestId('belongs').filter({ hasText: '0004' });
   await expect(belongs).toContainText('is replaced by: “Replaces 0001.”');
   await belongs.click();
@@ -467,7 +429,7 @@ test('while the Git server starts nobody reads that there is nothing, and the an
   await app('/library');
   await expect(page.getByRole('heading', { name: libraryWords.starts })).toBeVisible();
   await page.getByRole('textbox', { name: 'Ask the library' }).fill(paid);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send' }).first().click();
   await expect(page.getByRole('heading', { name: libraryWords.soon })).toBeVisible();
   await expect(page.getByText(libraryWords.soonStarts)).toBeVisible();
   await expect(page.getByText(/find nothing|nowhere|Not everything/)).toHaveCount(0);
@@ -480,7 +442,8 @@ test('while the Git server starts nobody reads that there is nothing, and the an
   known.library.starts = true;
   await app('/library');
   await expect(page.getByText(libraryWords.startsBefore)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Sources' })).toBeVisible();
+  await app('/library?part=sources');
+  await expect(page.getByTestId('source').first()).toBeVisible();
 });
 
 test('an answer belongs to what was read: it is asked again when more was read, and says when it is another one', async ({ app, agenity, page }) => {
@@ -491,7 +454,7 @@ test('an answer belongs to what was read: it is asked again when more was read, 
   reads(20);
   await app('/library');
   await page.getByRole('textbox', { name: 'Ask the library' }).fill(paid);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Send' }).first().click();
   await expect(page.getByText(libraryWords.asOf('20 minutes ago'))).toBeVisible();
   reads(5);
   await page.clock.runFor(61_000);
@@ -526,20 +489,32 @@ test('what an agent has shown opens in its parts, and leads to the message in wh
 test('the team of a project has no number that the app has counted', async ({ app, page }) => {
   await app('/project/bookshop');
   await expect(page.getByText('A small shop for used books')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Agents' })).toBeVisible();
   await page.waitForTimeout(500);
   await expect(page.getByText(/points done/)).toHaveCount(0);
   await expect(page.getByTestId('ticket')).toHaveCount(0);
 });
 
-test('Talk is Agenity itself, with the way to the chats of the agents', async ({ app, agenity, page }) => {
+test('the field at the foot speaks with Agenity itself, or with whom they choose, and what was begun goes on in the conversation', async ({ app, agenity, page }) => {
   await app('/');
-  await place(page, 'Talk').click();
-  await expect(page.getByTestId('message').filter({ hasText: 'How far is the bookshop?' })).toBeVisible();
-  await page.getByRole('button', { name: '1 new' }).click();
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  const field = front(page, 'field'), box = front(page, 'field-box');
+  await expect(field.getByTestId('field-whom')).toHaveText('Agenity');
+  await box.fill('How far is it?');
+  await field.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByTestId('message').filter({ hasText: 'How far is it?' })).toBeVisible();
+  expect(agenity.state.sent.at(-1)).toMatchObject({ to: 'Agenity', body: 'How far is it?' });
+  await page.getByRole('button', { name: 'Back', exact: true }).last().click();
+  await expect(box, 'it is said').toHaveValue('');
+  await field.getByTestId('field-whom').click();
+  await page.getByTestId('whom').filter({ hasText: 'kim' }).click();
+  await expect(field.getByTestId('field-whom')).toHaveText('kim');
+  await box.fill('Wait with');
+  await place(page, 'Agents').click();
+  await expect(box, 'the same field on each place').toHaveValue('Wait with');
+  await page.getByTestId('chat-row').filter({ hasText: 'kim' }).click();
+  await expect(page.getByTestId('chat-box').last()).toHaveValue('Wait with');
   agenity.state.chats = agenity.state.chats.filter((c) => !c.itself); // it has no model yet
-  await app('/talk');
+  await app('/agents');
   await expect(page.getByTestId('chat-row')).toHaveCount(3);
 });
 
@@ -569,18 +544,18 @@ test('an Agenity of 0.35.2 shows what it has, and the app asks it for nothing ov
 
 test('without a network each place says so, and stands again when it is back', async ({ app, agenity, page }) => {
   await app('/');
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('project-row')).toHaveCount(2);
   await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('last ')).forEach((k) => localStorage.removeItem(k)));
   agenity.away(true);
   await page.reload();
-  await expect(page.getByRole('alert')).toContainText('Your project cannot be shown now');
+  await expect(page.getByRole('alert')).toContainText('The numbers cannot be shown now');
   const seen = (what: string) => page.getByText(what).filter({ visible: true }), again = page.getByRole('button', { name: 'Try again' });
   await expect(seen('Your Agenity does not answer.'), 'why, once').toHaveCount(1);
   await expect(seen('The line broke'), 'and not in other words again').toHaveCount(0);
   await expect(again, 'and one button for it').toHaveCount(1);
   agenity.away(false);
   await again.click();
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('project-row')).toHaveCount(2);
 });
 
 test('nothing yet: each place says what comes there', async ({ app, agenity, page }) => {
@@ -652,7 +627,7 @@ test('who rests stands on Home, with the reason and until when, instead of that 
   const until = new Date(Date.now() + 5 * 3_600_000).toISOString();
   Object.assign(agenity.state.homes!.all, { questions: [], for_you: 0, at_work: 0, work: [], all_rest: true, rest: ['ada', 'noor'].map((who) => ({ who, team: 'bookshop', why: 'rests', halt: 'day', of: 'Open models', most: 5, until })) });
   await app('/home');
-  await expect(page.getByText('Nothing waits for you. The team rests.')).toBeVisible();
+  await expect(page.getByTestId('project-row').first()).toBeVisible();
   await expect(page.getByTestId('rests')).toHaveText(/^The daily limit of Open models is used up, so .+ and .+ rest until (today|tomorrow), \d\d:\d\d\. They go on by themselves then\.$/);
   await expect(page.getByText('The team goes on')).toHaveCount(0);
 });
@@ -661,7 +636,7 @@ test('an agent has one name in the whole app: the one that a person gave it, els
   agenity.state.courses.bookshop = openOf('shop');
   agenity.state.chats.push({ name: 'lead-2', team: 'garden-sensors', lead: true, unread: 0, last: { text: 'I have read the plan.', at: new Date().toISOString() } });
   agenity.state.rooms.bookshop = [{ id: 'r9', author: 'lead-2', recipients: ['ada'], body: 'The sensors are ready.', created_at: new Date().toISOString() }];
-  await app('/chats');
+  await app('/agents');
   await expect(page.getByTestId('chat-row').filter({ hasText: 'I have read the plan.' })).toContainText('Tech Lead');
   await expect(page.getByTestId('chat-row').filter({ hasText: 'Shall the shipping cost' })).toContainText('ada');
   await page.getByTestId('chat-row').filter({ hasText: 'I have read the plan.' }).click();

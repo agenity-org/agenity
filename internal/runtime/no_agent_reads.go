@@ -44,6 +44,8 @@ const LetsRead Lets = true
 type CouldRead struct {
 	Kept []Kept
 	Now  bool // it is in use at this moment, and then no person can start one either
+	// Apart says that no agent ever starts there, whatever a person says, and why. See apart.go.
+	Apart string
 }
 
 func (e *CouldRead) what() string {
@@ -58,6 +60,9 @@ func (e *CouldRead) what() string {
 }
 
 func (e *CouldRead) Error() string {
+	if e.Apart != "" {
+		return e.Apart
+	}
 	if e.Now {
 		return "Agenity uses " + e.what() + " at this moment, and no agent starts in its own container until that is over"
 	}
@@ -66,6 +71,9 @@ func (e *CouldRead) Error() string {
 
 // ForPerson is the same for somebody who can start it all the same.
 func (e *CouldRead) ForPerson() string {
+	if e.Apart != "" {
+		return e.Apart + "."
+	}
 	if e.Now {
 		return e.Error() + ". Try it again in some minutes."
 	}
@@ -80,6 +88,9 @@ func (e *CouldRead) ForPerson() string {
 
 // couldReadLocked is that question: nil when an agent may start where this one wants to.
 func (r *Runtime) couldReadLocked(spec SpawnSpec) *CouldRead {
+	if no := r.notBeside(spec); no != nil {
+		return no
+	}
 	if spec.Where != "" && spec.Where != here || spec.itself || !r.sharedHome() {
 		return nil
 	}
@@ -110,7 +121,7 @@ func (r *Runtime) startsThere(name, where string, said Lets) SpawnSpec {
 	defer r.mu.Unlock()
 	spec := SpawnSpec{Where: where, Lets: said}
 	if d := r.wantedLocked(name); d != nil {
-		spec.Team, spec.For, spec.itself, spec.seat = d.spec.Team, d.spec.For, d.spec.itself, d.spec.seat
+		spec.Team, spec.For, spec.itself, spec.seat, spec.AgentSlug = d.spec.Team, d.spec.For, d.spec.itself, d.spec.seat, d.spec.AgentSlug
 	}
 	return spec
 }
@@ -147,7 +158,7 @@ func (r *Runtime) besideLocked() string {
 // AgentsAreContained says that every agent has a container of its own. One beside Agenity is the same user, and can read
 // what Agenity can.
 func (r *Runtime) AgentsAreContained() bool {
-	if !r.sharedHome() {
+	if !r.sharedHome() || r.apart() {
 		return true
 	}
 	r.mu.Lock()
@@ -158,7 +169,7 @@ func (r *Runtime) AgentsAreContained() bool {
 // StaysAlone is asked before something is used or stored that no agent may read. Until release none starts beside Agenity,
 // also not by the word of a person. The error says why that cannot be now: one is there.
 func (r *Runtime) StaysAlone() (release func(), err error) {
-	if !r.sharedHome() {
+	if !r.sharedHome() || r.apart() {
 		return func() {}, nil
 	}
 	r.mu.Lock()

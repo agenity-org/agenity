@@ -169,6 +169,34 @@ stopped|The model does not answer.
 	}
 }
 
+// A tool that stands behind the door is the same work as one at hand (docs/adr/0093).
+func TestAStepThroughTheDoorIsTheSame(t *testing.T) {
+	for input, want := range map[string]string{
+		`{"tool":"ticket","arguments":{"number":7}}`:                                                  "read|ticket|#7|on\n",
+		`{"tool":"agenity.ticket","arguments":"{\"number\":7}"}`:                                      "read|ticket|#7|on\n",
+		`{"tool":"agenity_agenity_send_to_session","arguments":{"name":"bob","body":"Please look."}}`: "gave|agent|bob|Please look.|on\n",
+	} {
+		if is := inShort(claude(t, tool("1", "mcp__agenity__agenity_more_tools", input))); is != want {
+			t.Errorf("%s: %q, want %q", input, is, want)
+		}
+	}
+	for input, want := range map[string]string{ // only who uses a tool reaches it
+		`{"tool":"ticket"}`:                                    Door,
+		`{"tool":"ticket","arguments":"seven"}`:                Door,
+		`{"tool":"more_tools","arguments":{"tool":"step"}}`:    Door,
+		`{"tool":"mcp__agenity__agenity_step","arguments":{}}`: "step",
+		`{"arguments":{}}`:                                     Door,
+		`[]`:                                                   Door,
+	} {
+		if is, _ := Through(Door, []byte(input)); is != want {
+			t.Errorf("%s is a call of %s, want %s", input, is, want)
+		}
+	}
+	if is, args := Through("step", []byte(`{"tool":"merge","arguments":{}}`)); is != "step" || string(args) != `{"tool":"merge","arguments":{}}` {
+		t.Errorf("another tool is taken for the door: %s %s", is, args)
+	}
+}
+
 // What a person wrote to an agent alone, and what it answered, stands in no step.
 func TestWordsForOnePersonStayOut(t *testing.T) {
 	talk := &Talk{Alone: func(message string) bool { return message == "m1" }}

@@ -1,6 +1,7 @@
 * It talks with api.lake.example.
 * It talks with door.lake.example.
 * It talks with ears.lake.example.
+* It talks with forge.lake.example.
 * It talks with git.lake.example.
 * It talks with models.lake.example.
 * It talks with people.lake.example.
@@ -37,6 +38,12 @@
   Agents there start from the image registry.lake.example/agent.
 * It is there for code: Lake.
   People sign in there for the registered program made-up-client.
+* It is there for code: Lake forge.
+  The account for Lake forge needs these rights: to read and write.
+  Lake forge has no tickets: The lake counts nothing.
+  Agents get the token of your account as LAKE_FORGE_TOKEN.
+  Whoever connects an account of Lake forge reads: Choose the lake there.
+  The sign-in for Lake forge asks for these rights: everything of yours.
 * It is there for sign in: Lake door.
   People sign in there for the registered program made-up-door.
   The sign-in asks for these rights too: groups.

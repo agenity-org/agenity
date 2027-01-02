@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -582,6 +583,7 @@ func TestThePersonReadsWhatWasDoneBeforeTheModelBrokeOff(t *testing.T) {
 	}
 
 	// The repository of a new project is made, and the lead does not start in it.
+	forgetest.Needs(t, "github")
 	var host *httptest.Server
 	host = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -1,16 +1,14 @@
 // What the screens say.
 import frame from '../../../../web/src/words/frame.js';
 
-const agents = (n: number) => `${n} ${n === 1 ? 'agent' : 'agents'}`;
 
 /** The way to Agenity. */
 export const line = { looks: 'Looking for your Agenity …' };
 
-export const tabs = { home: frame.home, board: frame.board, talk: frame.talk, team: 'Team', library: frame.library };
+export const tabs = { home: frame.home, inbox: frame.inbox, agents: frame.agents, board: frame.board, library: frame.library };
 
 /** The five places, where the page does not say it already (web/src/words). */
 export const places = {
-  menu: 'More', which: 'Project', all: 'All projects',
   old: 'Your Agenity is older than this app. It shows what it has. The rest comes when it is updated.',
   oldMine: 'This Agenity cannot show a phone what you have said and kept. That comes when it is updated.',
   mineOnPage: 'To take all of it along in a file, or to forget all of it at once, open Agenity on your computer.',
@@ -19,18 +17,19 @@ export const places = {
   noProject: 'No project yet', noProjectWhy: 'Tell Agenity what you want to get done. It makes the project and finds who does it.', talk: 'Talk to Agenity',
   waitsForYou: 'Waits for you', onlyComputer: (n: number) => `${n === 1 ? 'One file belongs' : `${n} files belong`} to it. Open Agenity on your computer to look at ${n === 1 ? 'it' : 'them'}.`,
   opens: 'Open it at the Git server', noTicket: 'This ticket is not on the board any more.',
-  libraryNow: 'The library shows what is known now.', teamNow: 'Team shows who is there now.',
+  libraryNow: 'The library shows what is known now.', teamNow: 'Agents shows who is there now.', inboxNow: 'The Inbox shows what waits now.',
   needsYou: 'an agent needs you', atComputer: 'You do that in Agenity on your computer.',
 };
-export const library = { notYet: 'Not here yet' }; // the rest is the page's (web/src/words/library.js)
-export const menu = { title: 'More', chats: 'Chats', chatsWhy: 'With each agent, one by one', settings: 'Settings', settingsWhy: 'Your Agenity, voice, lock' };
+export const library = { notYet: 'Not here yet', oldFiles: 'This Agenity cannot list the files for a phone. You can ask for what stands in them.', pageThere: 'You look at it as a page in Agenity on your computer.', tooLarge: 'It is too large to be shown here. You find it in Agenity on your computer.', noLook: 'This kind of file cannot be shown here. You load it in Agenity on your computer.' }; // the rest is the page's (web/src/words/library.js, artifacts.js)
+export const more = { phone: 'This phone', onComputer: 'You find these in Agenity on your computer: this phone knows no address at which its browser could open them.', inBrowser: 'They open in the browser of this phone.' };
+export const agents = { project: (name: string) => `${name}: who does what`, partsWhy: 'The goal, the roles and the cost', starts: 'Starting', rawThere: 'You read it, and load it as a file, in Agenity on your computer.', itselfOn: 'You change that in Agenity on your computer.' };
+export const inbox = { weekLess: '7 days before', dayLess: 'The day before', dayMore: 'The day after', weekMore: '7 days later', fileThere: 'You give files in Agenity on your computer. You can also answer in words.' };
 
 export const head = { back: 'Back', lead: 'Tech Lead', talk: 'Talk with Agenity live' };
 
 export const chats = {
-  title: 'Chats', others: (fresh: number) => (fresh ? `${fresh} new` : 'Chats'),
-  what: 'your chats',
-  trouble: 'Your chats could not be shown',
+  what: 'your agents',
+  trouble: 'Your agents could not be shown',
   none: 'Nobody to talk with yet',
   noneWhy: 'Open Agenity on your computer and tell it what you want to get done.',
   works: 'Working on it …',
@@ -66,7 +65,7 @@ export const projects = {
   what: 'your projects',
   none: 'No project yet',
   noneWhy: 'Tell Agenity in the chat what you want to get done, and it starts one.',
-  agents,
+  agents: (n: number) => `${n} ${n === 1 ? 'agent' : 'agents'}`,
   done: (done: number, all: number, unit: string) => `${done} of ${all} ${unit} done`,
   working: (n: number) => `${n} in progress`,
   unread: 'Its tickets cannot be read now.',
@@ -102,11 +101,12 @@ export const settings = {
   leave: 'Disconnect this phone',
   line: 'The line goes from this phone to your Agenity, and nobody between can read it. You can remove this phone at any time on the page, behind your picture, under My devices.',
   sure: 'Disconnect this phone?', sureWhy: 'What it knows of your chats is deleted here. At your Agenity nothing changes. You need a new code to come back.', keep: 'Keep it', disconnect: 'Disconnect',
-  messages: 'Messages', tell: 'Tell me while the app is closed',
+  tell: 'Tell me while the app is closed', kinds: 'What this phone tells you', kindsThere: 'For Home and the bell of the page you say it in Agenity on your computer.',
   tellLocked: 'The app is locked, so a notification says who has written and not what.',
   tellWhy: 'A question for you, and an answer that you wait for. You can answer right in the notification. The phone gets it from your Agenity itself, and no push service hears of it.',
   tellSeldom: 'You can answer right in the notification. It comes at once while you speak with Agenity, and for half a minute after you have left the app. Later an iPhone lets a closed app look only now and then, so a question can come minutes or hours after it was asked.',
   voice: 'Voice', listens: 'Turns your words into text', speaks: 'Reads the answers aloud', language: 'Language', asPhone: 'As this phone', usual: 'Its usual one',
+  letters: 'How large the letters are you choose in the settings of your phone, for all its apps.',
   speed: 'Speed', speeds: [{ id: 0.85, label: 'Slow' }, { id: 1, label: 'Usual' }, { id: 1.2, label: 'Fast' }],
   lock: 'Lock', lockFace: 'Open with Face ID or the code', lockFinger: 'Open with the finger or the code', lockLabel: 'Lock the app', lockWhy: 'After one minute away the app asks who you are.',
   about: 'About', app: 'This app', source: 'Source code',

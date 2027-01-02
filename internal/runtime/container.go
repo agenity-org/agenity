@@ -514,7 +514,7 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// spawn; (3) the canonical update path is bumping the chepherd-agent
 	// image tag, not mutating a running container. Disable the noisy banner.
 	podArgs = append(podArgs, "-e", "DISABLE_AUTOUPDATER=1")
-	// Same trap for the GitHub Copilot CLI: @github/copilot self-updates its
+	// Same trap for Copilot's CLI: it updates its
 	// linux-x64 binary on start and hits EACCES on the root-owned
 	// /usr/lib/node_modules — which DERAILS the agent (operator-observed
 	// 2026-06-20: qa/copilot connected MCP but never called get_task, stuck on

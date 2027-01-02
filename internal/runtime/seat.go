@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -139,11 +138,11 @@ func (r *Runtime) SitDown(s Seat, briefing string) (*Sitting, error) {
 
 // sitDown starts one whose name begins so. usd is what it may cost, 0 for one that nobody counts.
 func (r *Runtime) sitDown(named string, s Seat, one *seated, usd float64) (*Sitting, error) {
-	folder := filepath.Join(r.stateDir, "workspaces", seatFolder)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
+	folder, err := r.ownWorkspace(seatFolder)
+	if err != nil {
 		return nil, err
 	}
-	err := ErrBusy
+	err = ErrBusy
 	for n := range 2 * r.Limit("", limits.PokerSeats) { // the last one can still be on its way out
 		name := fmt.Sprint(named, n+1)
 		if r.sits(name) {

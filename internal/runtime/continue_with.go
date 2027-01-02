@@ -205,7 +205,7 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 		info = copyOf(at)
 	}
 	r.mu.Unlock()
-	_, signIns, apart := r.ownCluster(where) // there is a place for the sign-in of each account
+	_, _, apart := r.ownCluster(where)
 	is.Model = cmp.Or(is.Model, runsOn)
 	if info != nil && register.IsClaude(is.Program) { // a person can change it in its terminal, and of the usual one nobody else knows the name
 		if real := r.claudeRuntimeExtras(info).Model; real != "" {
@@ -248,9 +248,11 @@ func (r *Runtime) ContinueOptions(name string) (ContinueOptions, error) {
 				switch {
 				case !p.Installed:
 					o.Why = o.Runs + " is not installed here."
-				case far && !p.AnySource && !(signIns && register.IsClaude(p.ID)): // it has a sign-in of its own there, and the next one gets another computer
+				case p.Waits != "":
+					o.Why = p.Waits
+				case far && !p.AnySource && !r.keepsSignIn(where, p.ID): // it has a sign-in of its own there, and the next one gets another computer
 					o.Why = "On another computer it needs a sign-in of its own. Add an agent for that."
-				case apart && register.IsClaude(p.ID) && o.Why == "" && !r.signedInThere(o.Account):
+				case apart && signerFor(p.ID) != nil && o.Why == "" && !r.signedInThere(o.Account):
 					o.Why = "Nobody has signed in to it in the cluster yet. Places, \"Where agents run\", asks for it."
 				}
 				for _, m := range s.Models {

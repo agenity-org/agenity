@@ -94,7 +94,7 @@ func (l *Librarian) hear(project string, b *Board, issues []Issue, works []work,
 		s.issues[i.Number] = i
 	}
 	for _, w := range works {
-		s.works[w.number] = w
+		s.works[w.Number] = w
 	}
 	l.keepOpened(project, works)
 	l.mu.Unlock()
@@ -117,8 +117,8 @@ func (l *Librarian) keepOpened(project string, works []work) {
 	}
 	maps.DeleteFunc(l.opened[project], func(_ int, p NewPull) bool { return time.Since(p.Opened) > opened })
 	for _, w := range works {
-		if time.Since(w.opened) < opened {
-			l.opened[project][w.number] = NewPull{w.number, w.opened, WrittenBy(w.text) != ""}
+		if time.Since(w.Opened) < opened {
+			l.opened[project][w.Number] = NewPull{w.Number, w.Opened, WrittenBy(w.Text) != ""}
 		}
 	}
 }
@@ -220,20 +220,20 @@ func (l *Librarian) give(ctx context.Context, project string, s *shelf) (more bo
 		l.gone(ctx, project, s, known)
 	}
 	if s.pulls {
-		all, err := s.board.issues.(history).works(ctx, time.Time{})
+		all, err := s.board.git.Works(ctx, time.Time{})
 		if said = s.board.explain(ctx, err, 0, false); err == nil {
 			s.pulls = false
 			for _, w := range all {
-				if have, is := s.works[w.number]; !is || have.updated.Before(w.updated) {
-					s.works[w.number] = w
+				if have, is := s.works[w.Number]; !is || have.Updated.Before(w.Updated) {
+					s.works[w.Number] = w
 				}
 			}
 		}
 	}
 	var talks []memory.Talk
 	for _, w := range s.works {
-		t := memory.Talk{Kind: memory.Change, Number: w.number, Title: w.title, Text: unsigned(w.text), Changed: w.updated}
-		if t.Version = version(w.updated); known[t.Address()] != t.Version {
+		t := memory.Talk{Kind: memory.Change, Number: w.Number, Title: w.Title, Text: unsigned(w.Text), Changed: w.Updated}
+		if t.Version = version(w.Updated); known[t.Address()] != t.Version {
 			talks = append(talks, t)
 		}
 	}

@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
     from('operator', 'Yes, in rial.', 50, { delivered: ['shop-lead'] }),
     from('shop-lead', 'tester, please try the page', 49, { delivered: ['tester'] }),
     from('tester', 'it works on a phone too', 45, { delivered: ['shop-lead'] }),
-    from('shop-lead', 'The page is ready:\n\n| Part | State |\n|---|---|\n| List of products | done |\n| Prices in rial | done, see #12 |\n\n1. Open `shop.html`\n2. Tell me what you think\n\n```\nnpm start\n```\nMore is in **[the guide](https://example.org/guide)**.', 40, { team_github_url: 'https://git.example.org/ada/shop' }),
+    from('shop-lead', 'The page is ready:\n\n| Part | State |\n|---|---|\n| List of products | done |\n| Prices in rial | done, see #12 |\n\n1. Open `shop.html`\n2. Tell me what you think\n\n```\nnpm start\n```\nMore is in **[the guide](https://example.org/guide)**.', 40, { team_repo_url: 'https://git.example.org/ada/shop' }),
     from('shop-lead', 'Shall I put it online?', 39, { kind: 'alert:question' }),
     from('blog-lead', 'The first three posts are written.', 5),
     from('tester', 'Two tests are red, I tell the lead.', 30),

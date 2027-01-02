@@ -240,7 +240,7 @@ func (c *Client) listed(ctx context.Context, f Folder, top string, modules bool)
 	if ask.Len() == 0 {
 		return all, nil
 	}
-	// What the project says in .gitattributes about a file, in the words that GitHub reads there.
+	// What the project says in .gitattributes about a file, in the words of linguist, which Git servers read there.
 	out, err = gitIn(ctx, own, top, &ask, "check-attr", "--stdin", "-z", "linguist-generated", "linguist-vendored")
 	if err != nil {
 		return nil, err

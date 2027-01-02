@@ -12,6 +12,9 @@ gives:
     name: Claude subscription
     account: claude-oauth
     form: program
+    # 2 January 2027, https://code.claude.com/docs/en/network-config, "Network access requirements": its models and the sign-in
+    # of a subscription. What else stands there is for downloads, other products and statistics.
+    hosts: [api.anthropic.com, platform.claude.com, claude.ai, claude.com]
     models: # the full names: the API refuses short ones such as claude-opus-4
       - {id: claude-opus-5-6, leads: true}
       - {id: claude-sonnet-5-6, speaks: true, tried: true}

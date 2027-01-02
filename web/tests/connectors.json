@@ -54,7 +54,10 @@
    "page": "https://www.anthropic.com",
    "sign": true,
    "talks": [
-    "api.anthropic.com"
+    "api.anthropic.com",
+    "claude.ai",
+    "claude.com",
+    "platform.claude.com"
    ]
   },
   {
@@ -74,7 +77,11 @@
      "with": "fields"
     }
    ],
-   "does": [],
+   "does": [
+    "Bitbucket has no tickets: The Board cannot show the issues of Bitbucket.",
+    "Agents get the token of your account as BITBUCKET_TOKEN.",
+    "Whoever connects an account of Bitbucket reads: Tick there: Account read, Workspace read, Repositories read, write and admin, Pull requests read and write. Then paste your user name, a colon and the password here."
+   ],
    "gives": [
     {
      "ask": "bitbucket-token",
@@ -198,7 +205,12 @@
      "with": "fields"
     }
    ],
-   "does": [],
+   "does": [
+    "The account for Gitea needs these rights: “issue: read and write”.",
+    "Agents get the token of your account as GITEA_TOKEN.",
+    "Whoever connects an account of Gitea reads: Choose “Read and write” there for issue, repository and user, and “Read” for organization. New projects need the one for user.",
+    "The sign-in for Gitea asks for these rights: read:organization write:issue write:repository write:user."
+   ],
    "gives": [
     {
      "ask": "gitea",
@@ -244,6 +256,9 @@
     }
    ],
    "does": [
+    "The account for GitHub needs these rights: “repo”, or “Issues: read and write”.",
+    "Agents get the token of your account as GITHUB_TOKEN, GH_TOKEN.",
+    "Whoever connects an account of GitHub reads: Under “Repository access” choose “Only select repositories” and tick your projects: the token reaches these and no others. What your agents may do there is filled in. In an organization somebody may have to agree first.",
     "To sign in, it tells people to type this on their computer: gh auth login"
    ],
    "gives": [
@@ -299,7 +314,12 @@
      "with": "fields"
     }
    ],
-   "does": [],
+   "does": [
+    "The account for GitLab needs these rights: “api”.",
+    "Agents get the token of your account as GITLAB_TOKEN.",
+    "Whoever connects an account of GitLab reads: What your agents use is ticked there already: api and write_repository.",
+    "The sign-in for GitLab asks for these rights: api write_repository."
+   ],
    "gives": [
     {
      "ask": "gitlab-pat",
@@ -422,7 +442,9 @@
    "page": "https://developers.google.com/identity",
    "sign": true,
    "talks": [
-    "accounts.google.com"
+    "accounts.google.com",
+    "oauth2.googleapis.com",
+    "www.googleapis.com"
    ]
   },
   {
@@ -470,6 +492,7 @@
    "adapter": true,
    "asks": [
     {
+     "for_all": true,
      "id": "iogrid-api",
      "name": "The voice of ioGrid",
      "with": "browser"
@@ -541,6 +564,7 @@
    "accounts": [],
    "asks": [
     {
+     "agents_use": true,
      "fields": [
       {
        "hint": "https://kagent.example.com/api/a2a/kagent/helm-agent",
@@ -555,6 +579,7 @@
        "secret": true
       }
      ],
+     "for_all": true,
      "id": "kagent",
      "name": "An agent of kagent",
      "with": "fields"
@@ -850,7 +875,9 @@
    "page": "https://openai.com",
    "sign": true,
    "talks": [
-    "api.openai.com"
+    "api.openai.com",
+    "auth.openai.com",
+    "chatgpt.com"
    ]
   },
   {

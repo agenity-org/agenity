@@ -16,8 +16,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/apart"
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/trouble"
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // gitStall is how long git may work without any sign of progress. A big repository
@@ -41,6 +43,8 @@ type gitRun struct {
 	ctx   context.Context // nil for one without an end
 	out   io.Writer       // for what git writes to its standard output, nil when that goes with the rest
 	shows string          // the server that gets a login
+
+	address string // the repository, when git talks with a server
 }
 
 // lastWords keeps the end of what a program says, and how much it was.
@@ -82,6 +86,9 @@ func (w *lastWords) plain() string {
 // run returns what git said. Nobody is asked for a password, and git goes with
 // everything that it started when it is cut off.
 func (g gitRun) run() (string, error) {
+	if apart.Only() { // who ran beside Agenity could write into the home of this computer
+		g = g.withoutTheirs(true)
+	}
 	if g.ctx == nil {
 		g.ctx = context.Background()
 	}
@@ -96,8 +103,13 @@ func (g gitRun) run() (string, error) {
 			return err.Error(), fmt.Errorf("%w: %w", errNotShown, err)
 		}
 	}
+	out, ends, err := wayout.Beside("git", strings.TrimPrefix(GitServer(g.address), "https://"))
+	defer ends()
+	if err != nil {
+		return err.Error(), err
+	}
 	cmd := exec.CommandContext(ctx, "git", g.args...)
-	cmd.Env = append(append(os.Environ(), g.env...), "GIT_ASKPASS=", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(append(append(os.Environ(), g.env...), out...), "GIT_ASKPASS=", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
@@ -132,7 +144,7 @@ func (g gitRun) run() (string, error) {
 			}
 		}
 	}()
-	err := cmd.Run()
+	err = cmd.Run()
 	close(done)
 	<-watched
 	if err != nil && context.Cause(ctx) != nil {
@@ -205,7 +217,8 @@ func gitRefusal(address, said string, err error, account bool) *GitRefusal {
 		return &GitRefusal{Words: "Where this repository belongs there are other files already, so it was not copied. Whoever runs this Agenity finds in its log in which folder."}
 	case has("No space left on device", "no space left on device", "quota exceeded"):
 		return &GitRefusal{Words: trouble.Full}
-	case errors.Is(err, errNotShown), has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable"):
+	case errors.Is(err, errNotShown), has("Could not resolve host", "Failed to connect", "Couldn't connect", "Connection refused", "Connection timed out", "No route to host", "Network is unreachable",
+		"from proxy after CONNECT", "CONNECT tunnel failed"):
 		return &GitRefusal{Words: cmp.Or(silent, server+" does not answer. Check the address and the connection, and try again.")}
 	case has("certificate"):
 		return &GitRefusal{Words: server + " has a certificate that this computer does not trust, so nothing was copied."}
@@ -235,7 +248,7 @@ func gitFrom(address, user, password, grows string, limit time.Duration, args ..
 }
 
 func gitWith(address, user, password, grows string, limit time.Duration, args ...string) gitRun {
-	g := gitRun{args: append([]string{"-c", "credential.helper="}, args...), grows: grows, limit: limit}
+	g := gitRun{address: address, args: append([]string{"-c", "credential.helper="}, args...), grows: grows, limit: limit}
 	if password != "" {
 		l := gitLogin{address: address, user: user, password: password, variable: "AGENITY_GIT_CLONE"}
 		// The empty helper drops those that the machine has for this server alone.

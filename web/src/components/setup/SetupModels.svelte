@@ -120,8 +120,9 @@
       });
   });
 
+  // One that only its own program can use is no source for a key here.
   const sources = $derived(register.providers
-    .filter((p) => takesKey(p) && p.account !== 'github-pat' && !p.id.startsWith('own-') && (p.models?.length || !p.speech))
+    .filter((p) => takesKey(p) && !Object.hasOwn(p.offers ?? {}, 'own') && !p.id.startsWith('own-') && (p.models?.length || !p.speech))
     .sort((a, b) => a.name.localeCompare(b.name)));
   const plans = $derived(sources.filter((s) => s.plan));
   const signIns = $derived(Object.entries(SIGN_INS).filter(([kind]) => register.providers.some((p) => p.account === kind)));

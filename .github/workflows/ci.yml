@@ -212,6 +212,7 @@ jobs:
           - {what: agents, points: 1 11 12}
           - {what: checks, points: 7 8 9 10}
           - {what: a cluster somewhere else, points: 13}
+          - {what: what a person connects, points: 16 17}
     permissions:
       contents: read
     steps:
@@ -227,9 +228,10 @@ jobs:
               internal/runtime/come_back.go internal/runtime/ended.go internal/runtime/last_words.go internal/runtime/own_folder.go \
               internal/runtime/programs.go cmd/pods.go cmd/far_places.go cmd/elsewhere_linux.go \
               internal/runtime/moves.go internal/runtime/keeps_work.go internal/runtime/luggage.go internal/runtime/changes.go \
-              internal/runtime/changes.sh internal/runtime/opencode_keeps.go internal/runtime/opencode_plugin.js internal/drive/brings.go internal/runtime/lay.sh internal/runtime/signs_in_there.go internal/e2e/testdata/claude \
+              internal/runtime/changes.sh internal/runtime/opencode_keeps.go internal/runtime/opencode_plugin.js internal/drive/brings.go internal/runtime/lay.sh internal/runtime/signs_in_there.go internal/runtime/maker_way.go internal/runtime/signers.go internal/runtime/signers_there.go internal/runtime/codex.go internal/e2e/testdata/claude internal/e2e/testdata/makers.mjs \
               internal/delivery internal/runtime/boxes.go internal/runtime/pushed.go cmd/rounds.go \
               internal/buildings internal/runtimehttp/clusters.go cmd/buildings.go cmd/pods_home.go \
+              internal/wayout internal/connectors cmd/wayout.go internal/apart internal/runtime/apart.go \
               scripts/real-cluster.sh scripts/real-cluster .github/workflows/ci.yml; then
             echo "Not run: this pull request does not change what runs in a cluster." | tee -a "$GITHUB_STEP_SUMMARY"
           else

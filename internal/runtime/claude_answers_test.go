@@ -52,6 +52,9 @@ func (c *claudeFile) does(line string) {
 	case "tells":
 		c.line(model("tell"+of, map[string]any{"type": "tool_use", "id": "call-tell", "name": "mcp__agenity__agenity_send_to_session", "input": map[string]any{"name": of, "body": rest}}))
 		c.does("ran")
+	case "through": // the same with the tool behind which the seldom ones stand
+		c.line(model("tell"+of, map[string]any{"type": "tool_use", "id": "call-tell", "name": "mcp__agenity__agenity_more_tools", "input": map[string]any{"tool": "agenity.send_to_session", "arguments": map[string]any{"name": of, "body": rest}}}))
+		c.does("ran")
 	case "ran":
 		c.line(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "x", "content": "says one: assistant"}}}})
 	case "hears":
@@ -100,6 +103,7 @@ func TestWhatAClaudeCodeHasSaidToItsEnd(t *testing.T) {
 		{"nobody waits", []string{"hears: go on", "says m1: It is 42.", bash("m1"), "ran", "says m2: Done.", "stop: Done."}, "Done."},
 		{"another agent has written, and a person waits for something else", []string{"reads: p1", bash("m1"), "ran", "reads: other", "says m2: That is fine.", bash("m2"), "ran", "says m3: Done.", "stop: Done."}, "Done. for p1"},
 		{"it has told them with a tool", []string{"reads: p1", "says m1: I answer.", "tells operator: It is 42.", "says m2: I have told them.", bash("m2"), "ran", "says m3: They know it.", "stop: They know it."}, "They know it."},
+		{"or through the door to all tools", []string{"reads: p1", "through operator: It is 42.", "says m2: They know it.", "stop: They know it."}, "They know it."},
 		{"and another agent is not them", []string{"reads: p1", "tells bob: Is it 42?", "says m2: Bob knows it.", "stop: Bob knows it."}, "Bob knows it. for p1"},
 		{"a helper works, and says more later", []string{"reads: p1", `called m1: Agent {"prompt":"look"}`, "ran", "says m2: It is 42, and a helper looks.", "stop: It is 42, and a helper looks.", "ended", "reads: p2", "helper: It is 44.", "says m3: Two.", "stop: Two.", "ended",
 			done, "says m4: It has found 43.", "stop: It has found 43."},

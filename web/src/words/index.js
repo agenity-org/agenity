@@ -40,6 +40,7 @@ import sprint from './sprint.js';
 import state from './state.js';
 import steps from './steps.js';
 import team from './team.js';
+import there from './there.js';
 import users from './users.js';
 import visitors from './visitors.js';
 import voice from './voice.js';
@@ -48,7 +49,7 @@ import works from './works.js';
 import { lang } from './lang.js';
 
 export { dir, lang } from './lang.js';
-export const w = { agent, agents, aloud, artifacts, begin, board, bring, changes, chat, checks, clusters, connectors, filter, frame, home, inbox, library, loose, me, mine, more, once, others, parts, people, places, plan, records, room, rules, scores, settings, setup, signin, sources, sprint, state, steps, team, users, visitors, voice, waits, works };
+export const w = { agent, agents, aloud, artifacts, begin, board, bring, changes, chat, checks, clusters, connectors, filter, frame, home, inbox, library, loose, me, mine, more, once, others, parts, people, places, plan, records, room, rules, scores, settings, setup, signin, sources, sprint, state, steps, team, there, users, visitors, voice, waits, works };
 
 const number = new Intl.NumberFormat(lang);
 export const say = (n) => number.format(n);

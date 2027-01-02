@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/fit"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -43,6 +44,7 @@ func TestTheFoldersThatComeWithAgenity(t *testing.T) {
 	if len(set.Problems) > 0 {
 		t.Errorf("problems %v", set.Problems)
 	}
+	forgetest.Needs(t, "github") // one of the programs takes a key from its folder
 	accounts := map[string]bool{}
 	for _, p := range set.Providers {
 		accounts[p.Account] = true
@@ -139,6 +141,7 @@ func TestEachModelHasAName(t *testing.T) {
 }
 
 func TestWhatFitsTogether(t *testing.T) {
+	forgetest.Needs(t, "github") // one of the models is in its folder
 	alone(t)
 	s := register.Current()
 	for _, c := range []struct{ program, provider, want string }{

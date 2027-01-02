@@ -135,7 +135,7 @@ func (r *Runtime) LeadOf(name string) string {
 // SomeAreContained says that code can come here which must not read what Agenity can: agents run in containers of their own, here or elsewhere,
 // or somebody who is a stranger now has given work in a project (rights.StrangerIn). Others can run beside Agenity.
 func (r *Runtime) SomeAreContained() bool {
-	if !r.sharedHome() {
+	if !r.sharedHome() || r.apart() {
 		return true
 	}
 	r.mu.Lock()

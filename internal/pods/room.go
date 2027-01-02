@@ -164,17 +164,17 @@ func noNode(message string, silent bool) string {
 	switch {
 	case (silent || named && len(lacks) == 0) && (beside || disk):
 		// Two computers must not write one sign-in, and only somebody who sees that one knows that it is off.
-		return "All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
+		return "All agents of one account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
 	case taint && len(lacks) == 0 && (beside || disk):
-		where := "The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there takes it now"
+		where := "The disk with the sign-in of its account is in one part of the cluster, and no computer there takes it now"
 		if beside {
-			where = "All agents of one Claude account share one computer of the cluster, and that one takes nobody now"
+			where = "All agents of one account share one computer of the cluster, and that one takes nobody now"
 		}
 		return where + ": it does not answer, or it is kept for something else. Whoever runs the cluster can see which (kubectl get nodes). An agent on OpenCode or on another account can run on another computer meanwhile."
 	case beside:
-		return fmt.Sprintf("All agents of one Claude account share one computer of the cluster, and that one does not have %s now. It begins as soon as another one of them ends. One on OpenCode or on another account can run on another computer.", of)
+		return fmt.Sprintf("All agents of one account share one computer of the cluster, and that one does not have %s now. It begins as soon as another one of them ends. One on OpenCode or on another account can run on another computer.", of)
 	case disk:
-		return fmt.Sprintf("The disk with the sign-in of its Claude account is in one part of the cluster, and no computer there has %s now. It begins as soon as one has. Whoever runs the cluster can add one there.", of)
+		return fmt.Sprintf("The disk with the sign-in of its account is in one part of the cluster, and no computer there has %s now. It begins as soon as one has. Whoever runs the cluster can add one there.", of)
 	case len(lacks) == 0:
 		return message
 	}

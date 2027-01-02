@@ -1,11 +1,11 @@
 <!--
-  GitApp: what stands under a GitHub account that Agenity reaches with an App of its own (docs/adr/0053): which repositories, what
-  GitHub waits for, and what the agents may do there. Each choice of repositories is one link to the right page of GitHub, and from
-  there GitHub leads back to here.
+  GitApp: what stands under a Git account that Agenity reaches with an App of its own (docs/adr/0053): which repositories, what
+  the service waits for, and what the agents may do there. Each choice of repositories is one link to the right page there, and that
+  one leads back to here.
 
   Props:
     app         as GET /api/v1/git-apps says it
-    looking     GitHub is being asked now
+    looking     the service is being asked now
     onlook()    ask it again
     onchanged(apps)  the person changed something here
 -->
@@ -24,7 +24,7 @@
   const rows = $derived(all ? app.repositories : app.repositories.slice(0, Math.max(FEW, app.repositories.filter((r) => r.away).length)));
   const reached = $derived(app.repositories.filter((r) => !r.away).length);
   const troubles = $derived(app.trouble ?? []);
-  const works = $derived(app.repositories.filter((r) => r.project && !r.away));
+  const works = $derived(app.repositories.filter((r) => r.project && !r.away && r.rules));
   const closed = $derived(troubles.some((t) => ['gone', 'away'].includes(t.kind))); // it reaches nothing then
 
   async function workflows(event) {
@@ -44,7 +44,7 @@
 
 <div class="app" data-testid="git-app">
   {#each troubles as t (t.kind)}
-    <p class="bad">{g.trouble(t, app)} {#if t.page}<Button quiet href={t.page}>{g.help[t.kind] ?? g.help.other(app.server)}</Button>{/if}</p>
+    <p class="bad">{g.trouble(t, app)} {#if t.page}<Button quiet href={t.page}>{g.help[t.kind]?.(app.service) ?? g.help.other(app.server)}</Button>{/if}</p>
   {/each}
   {#if app.clock_off}<p class="bad">{g.clock(app.clock_off, app.server)}</p>{/if}
 
@@ -53,7 +53,7 @@
     {#if app.repositories.length}
       <ul aria-label={g.list(app.owner)}>
         {#each rows as r (r.path)}
-          <li><a href={r.page}>{r.path}</a>{#if r.away}<span class="bad">{g.away}</span>{:else if r.project}<span>{g.project}</span>{/if}</li>
+          <li><a href={r.page}>{r.path}</a>{#if r.away}<span class="bad">{g.away(app.service)}</span>{:else if r.project}<span>{g.project}</span>{/if}</li>
         {/each}
       </ul>
       {#if rows.length < app.repositories.length}<Button quiet onclick={() => (all = true)}>{g.all(app.repositories.length)}</Button>{/if}
@@ -67,19 +67,19 @@
   {#if !closed}
     <div class="rule">
       <p>{g.canAll} {g.rule(app.server, app.name.replace(/\[bot\]$/, ''))}</p>
-      <p class="soft">{#if app.server === 'github.com' && app.repositories.some((r) => r.private)}{g.rulePrivate}{' '}{/if}{g.looksItself}</p>
+      <p class="soft">{#if app.no_rules}{app.no_rules}{' '}{/if}{g.looksItself}</p>
       {#if works.length}
         <ul aria-label={g.rules}>
-          {#each works.slice(0, FEW) as r (r.path)}<li><a href="{r.page}/settings/rules" target="_blank" rel="noopener noreferrer">{g.ruleFor(r.path)}</a></li>{/each}
+          {#each works.slice(0, FEW) as r (r.path)}<li><a href={r.rules} target="_blank" rel="noopener noreferrer">{g.ruleFor(r.path)}</a></li>{/each}
         </ul>
       {/if}
     </div>
-    <label class="tick"><input type="checkbox" checked={app.workflows} disabled={busy} onchange={workflows} /> <span>{g.workflows}<small>{g.workflowsWhy}</small></span></label>
+    <label class="tick"><input type="checkbox" checked={app.workflows} disabled={busy} onchange={workflows} /> <span>{g.workflows}<small>{g.workflowsWhy(app.service)}</small></span></label>
   {/if}
   {#if error}<p class="bad" role="alert">{error}</p>{/if}
   {#each app.tokens ?? [] as t (t.id)}
-    <p>{t.projects.length ? g.stillToken(t.name, t.projects) : t.agents?.length ? g.stillAgents(t.name, t.agents) : g.noToken(t.name)}
-      {#if !t.projects.length && !t.agents?.length}<Button quiet href="https://{app.server}/settings/tokens" target="_blank" rel="noopener noreferrer">{g.endToken(app.server)}</Button>{/if}</p>
+    <p>{t.projects.length ? g.stillToken(t.name, t.projects, app.service) : t.agents?.length ? g.stillAgents(t.name, t.agents) : g.noToken(t.name, app.service)}
+      {#if app.end_tokens && !t.projects.length && !t.agents?.length}<Button quiet href={app.end_tokens} target="_blank" rel="noopener noreferrer">{g.endToken(app.server)}</Button>{/if}</p>
   {/each}
 </div>
 

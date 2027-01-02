@@ -35,6 +35,7 @@ type Grant struct {
 	Code  string // the page shows it too, so that they know it is the same question
 	Until time.Time
 
+	way          http.RoundTripper
 	base, device string
 	every        time.Duration
 }
@@ -47,17 +48,12 @@ const (
 
 var second = time.Second
 
-var client = &http.Client{
-	Timeout:       10 * time.Second,
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
-
 const grantType = "urn:ietf:params:oauth:grant-type:device_code"
 
 // Offered says whether the service connects accounts this way. It begins nothing: it asks for the
-// token of a grant that there is not, which a service that knows this way refuses.
-func Offered(ctx context.Context, base string) error {
-	_, status, err := post(ctx, base+"/token", map[string]string{"grant_type": grantType, "device_code": "none", "client_id": "agenity", "client_name": "Agenity"}, &struct{}{})
+// token of a grant that there is not, which a service that knows this way refuses. way leads there, nil for the usual one.
+func Offered(ctx context.Context, way http.RoundTripper, base string) error {
+	_, status, err := post(ctx, way, base+"/token", map[string]string{"grant_type": grantType, "device_code": "none", "client_id": "agenity", "client_name": "Agenity"}, &struct{}{})
 	switch {
 	case status == http.StatusNotFound:
 		return ErrNotOffered
@@ -68,7 +64,7 @@ func Offered(ctx context.Context, base string) error {
 }
 
 // Ask begins: it gets the page and the code for the person.
-func Ask(ctx context.Context, base, scope string) (*Grant, error) {
+func Ask(ctx context.Context, way http.RoundTripper, base, scope string) (*Grant, error) {
 	var got struct {
 		Device   string `json:"device_code"`
 		Code     string `json:"user_code"`
@@ -77,7 +73,7 @@ func Ask(ctx context.Context, base, scope string) (*Grant, error) {
 		Expires  int    `json:"expires_in"`
 		Interval int    `json:"interval"`
 	}
-	refused, status, err := post(ctx, base+"/code", map[string]string{"client_id": "agenity", "client_name": "Agenity", "scope": scope}, &got)
+	refused, status, err := post(ctx, way, base+"/code", map[string]string{"client_id": "agenity", "client_name": "Agenity", "scope": scope}, &got)
 	switch {
 	case status == http.StatusNotFound:
 		return nil, ErrNotOffered
@@ -92,7 +88,7 @@ func Ask(ctx context.Context, base, scope string) (*Grant, error) {
 	}
 	lasts := min(cmp.Or(max(got.Expires, 0), 10*60), longest)
 	return &Grant{Page: page, Code: got.Code, Until: time.Now().Add(time.Duration(lasts) * second),
-		base: base, device: got.Device, every: time.Duration(cmp.Or(max(got.Interval, 0), usualPause)) * second}, nil
+		way: way, base: base, device: got.Device, every: time.Duration(cmp.Or(max(got.Interval, 0), usualPause)) * second}, nil
 }
 
 // Wait asks until the person has answered, and returns the token.
@@ -108,7 +104,7 @@ func (g *Grant) Wait(ctx context.Context) (string, error) {
 		var got struct {
 			Token string `json:"access_token"`
 		}
-		refused, _, err := post(ctx, g.base+"/token", map[string]string{
+		refused, _, err := post(ctx, g.way, g.base+"/token", map[string]string{
 			"grant_type": grantType, "device_code": g.device, "client_id": "agenity", "client_name": "Agenity",
 		}, &got)
 		switch {
@@ -131,8 +127,11 @@ func (g *Grant) Wait(ctx context.Context) (string, error) {
 	}
 }
 
+// patience is for one question to the service.
+const patience = 10 * time.Second
+
 // post asks. refused is the error code of the service. err: it did not answer, or in no form that we know.
-func post(ctx context.Context, address string, body map[string]string, into any) (refused string, status int, err error) {
+func post(ctx context.Context, way http.RoundTripper, address string, body map[string]string, into any) (refused string, status int, err error) {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return "", 0, err
@@ -143,6 +142,11 @@ func post(ctx context.Context, address string, body map[string]string, into any)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	client := &http.Client{
+		Transport:     way,
+		Timeout:       patience,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	a, err := client.Do(req)
 	if err != nil {
 		return "", 0, ErrSilent

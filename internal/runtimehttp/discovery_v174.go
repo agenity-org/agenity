@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -54,7 +55,7 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 	// The query form exists because Go's http.ServeMux issues a 301
 	// redirect that collapses "//" → "/" on any path containing
 	// double-slashes — which mangles composite IDs like
-	// "github:https://github.com/<org>/<repo>" before any handler can
+	// "forge:https://forge.example/<org>/<repo>" before any handler can
 	// run. Query parameters survive the mux's path-cleaner untouched.
 	//
 	// We resolve in priority order: query param ?token-id= wins if
@@ -99,7 +100,7 @@ func (s *Server) discoveryRouter(w http.ResponseWriter, r *http.Request) {
 
 	// Operator walk 2026-05-28: the strict "no ':' or '/'" rejection
 	// from #195 was overzealous — the existing git-providers list
-	// stores IDs in composite form ("github:https://github.com/<org>/<repo>")
+	// stores IDs in composite form ("forge:https://forge.example/<org>/<repo>")
 	// because the v0.8 path predates the vault-UUID design. The
 	// resolveProviderToken lookup below is the authoritative check; if
 	// the composite ID matches a registered provider, the call succeeds.
@@ -214,9 +215,13 @@ func (s *Server) resolveProviderToken(ctx context.Context, tokenID string) (disc
 			if _, err := ensureEmbeddedGiteaFn(s.rt.StateDir(), ""); err != nil {
 				return "", "", &runtime.GitRefusal{Words: err.Error()}
 			}
-			s.discovery.RegisterFor(tokenID, &discovery.GiteaProvider{BaseURL: address, Client: discovery.NewClient()})
+			host, err := discovery.For(runtime.BuiltInKind, address)
+			if err != nil {
+				return "", "", err
+			}
+			s.discovery.RegisterFor(tokenID, host)
 		}
-		return discovery.KindGitea, login, nil
+		return runtime.BuiltInKind, login, nil
 	}
 	provs, err := s.rt.GitAccountsOf(s.who(ctx))
 	if err != nil {
@@ -226,12 +231,12 @@ func (s *Server) resolveProviderToken(ctx context.Context, tokenID string) (disc
 		if p.ID != tokenID {
 			continue
 		}
-		k := mapGitProviderKind(string(p.Kind))
+		k := mapGitProviderKind(p.Kind)
 		if k == "" {
 			return "", "", fmt.Errorf("provider kind %q has no discovery backend", p.Kind)
 		}
 		if p.Short != nil {
-			s.discovery.RegisterFor(tokenID, appRepositories{s.rt.StateDir(), p.ID})
+			s.discovery.RegisterFor(tokenID, appRepositories{s.rt.StateDir(), p.ID, k})
 			return k, "none is needed", nil
 		}
 		if err := p.Fresh(s.rt.StateDir()); err != nil {
@@ -253,16 +258,12 @@ func (s *Server) resolveProviderToken(ctx context.Context, tokenID string) (disc
 
 // mapGitProviderKind translates the existing git-provider kind names
 // to discovery.Kind values.
-func mapGitProviderKind(k string) discovery.Kind {
-	switch k {
-	case "github":
-		return discovery.KindGitHub
-	case "gitlab":
-		return discovery.KindGitLab
-	case "bitbucket":
-		return discovery.KindBitbucket
-	case "gitea", "embedded":
-		return discovery.KindGitea
+func mapGitProviderKind(k runtime.GitProviderKind) discovery.Kind {
+	if k == runtime.GitProviderEmbedded {
+		return runtime.BuiltInKind
+	}
+	if _, there := forge.Of(k); there {
+		return k
 	}
 	return ""
 }

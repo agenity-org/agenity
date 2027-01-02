@@ -12,6 +12,9 @@ gives:
     about: The subscription of OpenAI. Your agents use it with Codex, OpenAI's own program, which signs in itself.
     account: chatgpt
     form: program
+    # 2 January 2027, https://learn.chatgpt.com/docs/config-file/config-reference.md (chatgpt_base_url) for its models, and
+    # https://learn.chatgpt.com/docs/app-server.md (verificationUrl) for its sign-in.
+    hosts: [chatgpt.com, auth.openai.com]
     # alone: no work goes by itself from one subscription to another one of the same maker. The
     # terms of OpenAI forbid to get around a limit.
     plan: {form: codex, alone: true}

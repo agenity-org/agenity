@@ -41,6 +41,7 @@ import (
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/graphify"
+	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/lessons"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
@@ -314,13 +315,17 @@ func (s *Server) dispatch(req *rpcReq, w who) rpcResp {
 	if req.Method == "tools/list" {
 		tools := s.toolList()
 		if w.agent && s.rt != nil {
-			if me, _ := s.rt.StandingOf(w.Caller); me.Itself() {
-				tools = itsTools()
-			} else if me.Sits() {
-				tools = toolsOf(me, tools)
+			switch me, _ := s.rt.StandingOf(w.Caller); {
+			case me.Itself():
+				tools = s.withConnected(itsTools(), w)
+			case me.Sits():
+				tools = s.withConnected(toolsOf(me, tools), w)
+			default:
+				tools = s.atHand(me, s.withConnected(tools, w))
 			}
+		} else {
+			tools = s.withConnected(tools, w)
 		}
-		tools = s.withConnected(tools, w)
 		fmt.Fprintf(os.Stderr, "[chepherd-mcp] %s: tools/list → OK (%d tools)\n", caller, len(tools))
 		return rpcResp{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": tools}}
 	}
@@ -667,6 +672,12 @@ func toolCallSummary(params json.RawMessage) string {
 		return "?"
 	}
 	out := p.Name
+	if tool, _ := toolName(p.Name); tool == history.Door {
+		if inner, args := history.Through(tool, p.Arguments); inner != tool {
+			p.Name, p.Arguments = "agenity."+inner, args
+			out = p.Name + " (through " + history.Door + ")"
+		}
+	}
 	if strings.Contains(p.Name, "send_to_session") || strings.Contains(p.Name, "get_peer_card") || strings.Contains(p.Name, "peer_status") || strings.Contains(p.Name, "get_task") {
 		var a struct {
 			Name    string `json:"name"`
@@ -731,6 +742,7 @@ func (s *Server) toolCall(req *rpcReq, w who) rpcResp {
 func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who) rpcResp {
 	caller := w.Name
 	resp := rpcResp{JSONRPC: "2.0", ID: id}
+	name, args = history.Through(name, args) // before anything else: what follows is for the tool that is meant
 	if resp.Error = s.refusal(name, args, w); resp.Error != nil {
 		return resp
 	}
@@ -742,6 +754,8 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		return resp
 	}
 	switch name {
+	case history.Door:
+		resp.Result, resp.Error = s.behindTheDoor(args)
 	case "projects", "pass_on", "new_project", "connect":
 		resp.Result, resp.Error = s.itselfDoes(name, args)
 	case "report":
@@ -1036,6 +1050,10 @@ func (s *Server) toolCallDirect(id any, name string, args json.RawMessage, w who
 		}
 		if resp.Error = s.hears(w, a.Name); resp.Error != nil {
 			return resp
+		}
+		// A lead looks often, and each look goes with all that it does afterwards. agenity.read_pane has the rest.
+		if end := []rune(status.RingExcerptTail); len(end) > mostOfAnEnd {
+			status.RingExcerptTail = "…" + string(end[len(end)-mostOfAnEnd:])
 		}
 		resp.Result = status
 	case "read_pane":

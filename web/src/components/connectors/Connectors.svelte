@@ -17,7 +17,7 @@
   import Tiles from '../../parts/Tiles.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { AT, SIGNS, accountsFor, isConnected, isOff, needsNone } from '../../lib/connectors.js';
+  import { AT, SIGNS, accountsFor, cameBack, isConnected, isOff, needsNone } from '../../lib/connectors.js';
   import { offers } from '../../lib/filter.svelte.js';
   import { EMBEDDED } from '../../lib/git.js';
   import { go, here, to } from '../../lib/here.svelte.js';
@@ -36,6 +36,10 @@
   let { tab = '', id = '' } = $props();
   const t = w.connectors, MOST = 3; // accounts on a tile
   let all = $state.raw(known(AT)?.value ?? null), trouble = $state(''), said = $state(''), tools = $state.raw([]), builtIn = $state(null), keys = $state(false);
+  // From a service at which somebody has signed in the browser comes back to the connector from which it went.
+  let back = $state(cameBack());
+  const backTo = untrack(() => tab);
+  $effect(() => { if (tab !== backTo) back = ''; });
   let turn = 0;
   async function read() {
     const mine = ++turn, asked = Date.now();
@@ -81,6 +85,7 @@
 
 <Page title={t.title} {actions} data-testid="connectors">
   {#if isPast()}<p class="soft">{t.now}</p>{/if}
+  {#if back && !backTo}<p class="bad" role="alert">{w.there.came.again}</p>{/if}
   {#if all}
     {#each all.problems ?? [] as problem (problem)}<p class="bad" role="alert">{problem}</p>{/each}
     {#each all.proposed ?? [] as p (p.sum)}
@@ -120,7 +125,7 @@
     {#if tab === 'add'}<AddConnector {all} kind={id} />
     {:else if tab === 'own'}{#key id}<Own proposal={id} asking={all?.asks} onread={read} onadded={(which, words) => { go(to('connectors', which), { replace: true }); tells(words); }} onrefused={(words) => { shut(); tells(words); }} />{/key}
     {:else if tab === EMBEDDED}<SetupGit only={{ kinds: [EMBEDDED], others: [] }} />
-    {:else if one}{#key one.id}<Connector c={one} others={all.connectors.filter((c) => c.id !== one.id).flatMap((c) => c.accounts.filter((a) => a.kept === 'git').map((a) => a.id))} may={change} keeps={all.may_account && !isPast()} onread={read} onsaid={tells} ongone={async (words) => { await read(); shut(); tells(words); }} />{/key}{/if}
+    {:else if one}{#key one.id}<Connector c={one} others={all.connectors.filter((c) => c.id !== one.id).flatMap((c) => c.accounts.filter((a) => a.kept === 'git').map((a) => a.id))} may={change} keeps={all.may_account && !isPast()} came={back} onread={read} onsaid={tells} ongone={async (words) => { await read(); shut(); tells(words); }} />{/key}{/if}
   </Side>
 </Page>
 

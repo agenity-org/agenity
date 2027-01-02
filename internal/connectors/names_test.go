@@ -16,12 +16,16 @@ import (
 // The program knows kinds of service and never a name (docs/adr/0077). This test reads all sources and is red for the name
 // of a provider outside of its folder in connectors/. What was there before this rule is in testdata/names-left.txt, by
 // provider and file. That list only gets shorter: a file that lost the name has to lose its line, and no line comes in.
+//
+// A few places mean one provider and no kind of service: how this project itself is built, or the one Git server that comes
+// with Agenity. They stand in testdata/names-kept.txt, each with its reason.
 
 // noPlace are the providers that stand nowhere any more, each with how it is written within a word. checkAgent is none.
 var noPlace = map[string]string{"openova": "Open[oO]va", "iogrid": "I[oO][gG][rR]id", "kagent": "Kagent"}
 
-// notRead are no sources: what comes from others, tests, and the texts about the program.
-var notRead = regexp.MustCompile(`^(\.git|docs|connectors|web/(tests|dist|node_modules|test-results)|mobile/(app/(tests|node_modules)|core/target)|internal/safety/rules|internal/ocr/engine/target|relay/(\.git|bin)|build)/|(^|/)(node_modules|testdata|target|\.venv|Pods)/|_test\.go$|test/[^/]+\.go$|(^|/)(CHANGELOG|LICENSE[^/]*|README|UAT_MESH_GOLIVE)(\.md)?$|(\.lock|-lock\.json|/go\.sum|^go\.sum|/go\.mod|^go\.mod)$|^(zz|KEEP)`)
+// notRead are no sources: what comes from others, tests, the texts about the program, and the table of numbers, which is
+// written from the names of the folders.
+var notRead = regexp.MustCompile(`^(\.git|docs|connectors|web/(tests|dist|node_modules|test-results)|mobile/(app/(tests|node_modules)|core/target)|internal/safety/rules|internal/ocr/engine/target|relay/(\.git|bin)|build)/|^internal/limits/technical\.tsv$|(^|/)(node_modules|testdata|target|\.venv|Pods)/|_test\.go$|test/[^/]+\.go$|(^|/)(CHANGELOG|LICENSE[^/]*|README|UAT_MESH_GOLIVE)(\.md)?$|(\.lock|-lock\.json|/go\.sum|^go\.sum|/go\.mod|^go\.mod)$|^(zz|KEEP)`)
 
 // noName are words that have the name of a provider in them and mean no provider: addresses of packages, the open
 // forms of models and of sound, and headers that belong to them.
@@ -74,8 +78,8 @@ func namesIn(root string, stay ...staying) (map[string]int, error) {
 		return nil, err
 	}
 	for _, d := range dirs {
-		if !d.IsDir() {
-			continue
+		if _, err := os.Stat(filepath.Join(root, "connectors", d.Name(), FileName)); err != nil {
+			continue // it is no folder of a provider
 		}
 		pattern := `(?i)\b` + d.Name() + `(\b|_)`
 		if within := noPlace[d.Name()]; within != "" {
@@ -130,6 +134,25 @@ func namesIn(root string, stay ...staying) (map[string]int, error) {
 	return found, err
 }
 
+// keep is a place that means a provider: a file, or all that lie below a folder with a slash behind it.
+type keep struct{ name, at, why string }
+
+func keptIn(text string) (all []keep) {
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, rest, _ := strings.Cut(line, " ")
+		at, why, _ := strings.Cut(rest, " ")
+		all = append(all, keep{name, at, strings.TrimSpace(why)})
+	}
+	return all
+}
+
+func (k keep) has(name, file string) bool {
+	return k.name == name && (k.at == file || strings.HasSuffix(k.at, "/") && strings.HasPrefix(file, k.at))
+}
+
 func TestNoProviderHasANameInTheProgram(t *testing.T) {
 	root := filepath.Join("..", "..")
 	found, err := namesIn(root, allThatStay...)
@@ -155,8 +178,16 @@ func TestNoProviderHasANameInTheProgram(t *testing.T) {
 			left[line] = true
 		}
 	}
+	if b, err = os.ReadFile("testdata/names-kept.txt"); err != nil {
+		t.Fatal(err)
+	}
+	means, seen := keptIn(string(b)), map[keep]bool{}
 	for _, one := range slices.Sorted(maps.Keys(found)) {
 		name, file, _ := strings.Cut(one, " ")
+		if i := slices.IndexFunc(means, func(k keep) bool { return k.has(name, file) }); i >= 0 {
+			seen[means[i]] = true
+			continue
+		}
 		if noPlace[name] != "" || !left[one] {
 			t.Errorf("%s:%d names %s. A provider has its name only in connectors/%s: speak of the kind of service here, and ask internal/connectors for what differs", file, found[one], name, name)
 		}
@@ -164,6 +195,17 @@ func TestNoProviderHasANameInTheProgram(t *testing.T) {
 	for _, one := range slices.Sorted(maps.Keys(left)) {
 		if _, still := found[one]; !still {
 			t.Errorf("testdata/names-left.txt: %q is not true any more. Take the line out", one)
+		}
+	}
+	for _, k := range means {
+		if _, err := os.Stat(filepath.Join(root, "connectors", k.name)); err != nil {
+			continue // its folder was taken away
+		}
+		switch {
+		case noPlace[k.name] != "" || len(k.why) < 20:
+			t.Errorf("testdata/names-kept.txt: %s %s stands there without a reason", k.name, k.at)
+		case !seen[k]:
+			t.Errorf("testdata/names-kept.txt: %s %s is not true any more. Take the line out", k.name, k.at)
 		}
 	}
 }
@@ -199,6 +241,10 @@ func TestTheNamesAreFound(t *testing.T) {
 	want := []string{"github web/src/x.svelte", "iogrid internal/a/b.go", "iogrid internal/a/iogrid_way.go", "iogrid web/src/y.js"}
 	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, want) {
 		t.Errorf("found %q, want %q", got, want)
+	}
+	all := keptIn("# a comment\ngithub web/src/ the page of this project\n")
+	if len(all) != 1 || all[0].why != "the page of this project" || !all[0].has("github", "web/src/x.svelte") || all[0].has("gitlab", "web/src/x.svelte") || all[0].has("github", "web/other.js") {
+		t.Errorf("kept is %+v", all)
 	}
 	if line := found["iogrid internal/a/b.go"]; line != 3 {
 		t.Errorf("the line is %d, want 3", line)

@@ -26,7 +26,7 @@
   import SayBox from '../../parts/SayBox.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { about, bySource, called, pieces, thing, when } from '../../lib/library.js';
+  import { about, bySource, called, countsOf, helps, pieces, thing, unreadOf, when } from '../../lib/library.js';
   import { goToMessage } from '../../lib/chats.svelte.js';
   import { cameAt, known } from '../../lib/kept.svelte.js';
   import { onBack } from '../../lib/line.svelte.js';
@@ -97,8 +97,7 @@
     await still(root, SEEN, () => { answer = found; refused = ''; now = Date.now(); other ||= isOther; });
   }
   let text = $state('');
-  // What was not looked through. A database that only helps and does not answer leaves nothing out of it.
-  const helps = (s) => s.source === 'meaning' || s.source === 'relations';
+  // What was not looked through.
   const missing = $derived((answer?.not_asked || []).filter((s) => !helps(s)));
   const found = $derived(bySource(answer?.results || []));
   const soon = $derived(early && !!question.trim() && !refused && !!answer && !found.length); // nothing yet, and not all was read
@@ -114,8 +113,7 @@
   let trying = $state(false), root = $state();
   let map = $state();
   function shows(id) { opened = ''; center = id; requestAnimationFrame(() => map?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
-  const counts = (s) => ['decision', 'lesson', 'rule', 'text', 'ticket', 'change', 'commit', 'code'].filter((k) => s.count[k]).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
-  const unread = (s) => Object.keys(s.count).filter((k) => k.startsWith('unread:') && s.count[k]).sort((a, b) => s.count[b] - s.count[a]);
+  const counts = (s) => countsOf(s.count).map((k) => t.counted(k, s.count[k], say(s.count[k]))).join(', ') || t.empty;
   const age = (s) => [s.read && t.read(when(s.read, now, lang)), s.said].filter(Boolean).join('. ') || t.notRead;
 </script>
 
@@ -203,7 +201,7 @@
     {#if part === 'sources' && something}
       <section data-testid="library-sources">
         <h2>{t.sources}</h2>
-        <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')}>{#if unread(s).length}<p class="silent">{t.unread(unread(s).map((k) => [k, s.count[k], say(s.count[k])]))}</p>{/if}</Row>{/each}</Rows>
+        <Rows>{#each has.sources as s (s.source)}<Row title={t.from[s.source] || s.source} more={`${counts(s)}. ${age(s)}.`.replace('..', '.')}>{#if unreadOf(s.count).length}<p class="silent">{t.unread(unreadOf(s.count).map((k) => [k, s.count[k], say(s.count[k])]))}</p>{/if}</Row>{/each}</Rows>
         {#if fails}{@render again()}{/if}
       </section>
       {#if has.scans?.waiting}<section><h2>{t.scans.title}</h2><Scans scans={has.scans} onfetch={() => takes('scans')} /></section>{/if}

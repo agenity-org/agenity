@@ -81,7 +81,7 @@ type Table struct {
 	Steps    []string       `json:"steps"`                    // that a ticket of this project can go through, in their order
 }
 
-var noLog = Refusal{http.StatusConflict, "This Agenity keeps no log, so it has no board."}
+var noLog = Refusal{Status: http.StatusConflict, Words: "This Agenity keeps no log, so it has no board."}
 
 // MostProven is how many proven cards a page gets, unless it asks for all of them.
 const MostProven = 100
@@ -100,7 +100,7 @@ func (s *Scribe) Table(ctx context.Context, repo string, all bool) (Table, error
 	case err != nil:
 		return Table{}, err
 	case is.AsOf.IsZero() && is.Said != "":
-		return Table{}, Refusal{http.StatusUnprocessableEntity, is.Said}
+		return Table{}, Refusal{Status: http.StatusUnprocessableEntity, Words: is.Said}
 	}
 	t := Table{Repo: runtime.RepoAddress(repo), Server: b.Server, AsOf: is.AsOf, Said: is.Said, Cards: []Card{}}
 	known, holders := s.standing(repo), s.holders(runtime.RepoAddress(repo))

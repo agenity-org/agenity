@@ -5,6 +5,7 @@ import { stepOf } from './continue.svelte.js';
 import { crewOf } from './crew.svelte.js';
 import { isItself } from './itself.svelte.js';
 import { atWork, isStopped } from './lifecycle.js';
+import { makerOf } from './signIn.js';
 import { w } from '../words/index.js';
 
 /** An agent as Face wants it. */
@@ -35,7 +36,7 @@ export function statusLabel(s) {
 export function doesNow(s, w) {
   const rest = restOf(s), halt = rest ? whyTheyRest([rest], calledOf) : agentHalt(s);
   if (halt) return { says: halt, halts: true, needs: needsYou(s) };
-  if (s.far?.state === 'sign_in' && !s.exited) return { says: w.signInThere, halts: true, needs: needsYou(s) };
+  if (s.far?.state === 'sign_in' && !s.exited) return { says: w.signInThere(makerOf(s)), halts: true, needs: needsYou(s) };
   if (stepOf(s)) return { says: stepOf(s) };
   const is = statusLabel(s);
   if (is !== 'live') return { says: { exited: w.ended, stopped: w.stopped, offline: w.offline, unknown: w.unknown }[is] };

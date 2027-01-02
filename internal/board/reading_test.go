@@ -127,21 +127,23 @@ func TestWhatIsDoneToOneTicketAsksNothingOfTheOthers(t *testing.T) {
 		{"the person says its size", 11, func(s scribed) error { return s.Sizes(s.t.Context(), s.h.Repo(), 5, 8) }},
 	}
 	each(t, func(t *testing.T, h *boardtest.Host) {
-		small, large := busy(t, h, 6), busy(t, boardtest.New(t, h.Kind), 300)
-		for _, act := range acts {
-			var asked [2]int
-			for i, s := range []scribed{small, large} {
+		var asked [2][]int
+		for i, many := range []int{6, 300} {
+			s := busy(t, another(t, h), many)
+			for _, act := range acts {
 				s.while(act.what, func() {
 					before := s.h.Requests()
 					if err := act.do(s); err != nil {
 						t.Errorf("%s: %v", act.what, err)
 					}
-					asked[i] = s.h.Requests() - before
+					asked[i] = append(asked[i], s.h.Requests()-before)
 				})
 			}
-			t.Logf("%s: %d requests", act.what, asked[1])
-			if asked[0] != asked[1] || asked[1] > act.most {
-				t.Errorf("%s: %d requests with 6 tickets and %d with 300, and at most %d are enough", act.what, asked[0], asked[1], act.most)
+		}
+		for i, act := range acts {
+			t.Logf("%s: %d requests", act.what, asked[1][i])
+			if asked[0][i] != asked[1][i] || asked[1][i] > act.most {
+				t.Errorf("%s: %d requests with 6 tickets and %d with 300, and at most %d are enough", act.what, asked[0][i], asked[1][i], act.most)
 			}
 		}
 	})
@@ -224,9 +226,9 @@ func TestWhatHappenedAMomentAgoCountsForThatTicket(t *testing.T) {
 			h.Edit(9, func(i *boardtest.Issue) { i.Closed = false })
 			h.Clock = func() time.Time { return time.Now().Add(4 * time.Second) }
 			h.Edit(9, func(i *boardtest.Issue) { i.Closed = true })
-			if err := s.provesIt(9); h.Kind != "gitlab" && err != nil {
+			if err := s.provesIt(9); dated(h) && err != nil {
 				t.Errorf("opened again and closed a moment ago: %v", err)
-			} else if h.Kind == "gitlab" { // which has no history here
+			} else if !dated(h) { // there is no history here
 				refused(t, err, http.StatusConflict, "is proven already")
 			}
 		})
@@ -303,7 +305,7 @@ func (s scribed) isWritten() {
 func TestOneTicketDoesNotStandForTheOthers(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		for _, ends := range []bool{false, true} {
-			h := boardtest.New(t, h.Kind)
+			h := another(t, h)
 			now := time.Now().Add(-9 * time.Hour)
 			h.Clock = func() time.Time { return now }
 			for range 2 {
@@ -540,7 +542,7 @@ func TestWhatWasConcludedMeanwhileIsNotConcludedAgain(t *testing.T) {
 func TestPokerAndSprintsStandInTheLogOnce(t *testing.T) {
 	each(t, func(t *testing.T, h *boardtest.Host) {
 		for _, ends := range []bool{false, true} {
-			h := boardtest.New(t, h.Kind)
+			h := another(t, h)
 			var steps atomic.Int64 // its clock is an hour behind ours
 			h.Clock = func() time.Time {
 				return time.Now().Add(-time.Hour + time.Duration(steps.Add(1))*time.Second)
@@ -584,7 +586,7 @@ func TestPokerAndSprintsStandInTheLogOnce(t *testing.T) {
 					many[strings.TrimSpace(fmt.Sprintf("#%d %s %d %s", e.Ticket, e.Kind, e.Data.Points, e.Data.How))]++
 				}
 				for _, what := range []string{"#0 sprint.opened 0", "#2 ticket.voted 5", "#2 ticket.sized 5", "#2 proof.passed 0 person", "#3 ticket.voted 5", "#3 ticket.sized 5", "#3 ticket.sized 8 person"} {
-					if ends && h.Kind == "gitlab" && what == "#3 ticket.sized 5" && many[what] == 0 {
+					if ends && !dated(h) && what == "#3 ticket.sized 5" && many[what] == 0 {
 						continue // it tells no sizes of before, and another one stood there when Agenity began again
 					}
 					if many[what] != 1 {
@@ -794,7 +796,7 @@ func TestOneTicketIsQuickAtARealGitea(t *testing.T) {
 	if address == "" {
 		t.Skip("AGENITY_TEST_GITEA names no Gitea")
 	}
-	state := connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: address, User: "ada", Token: os.Getenv("AGENITY_TEST_GITEA_PASSWORD")})
+	state := connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: address, User: "ada", Token: os.Getenv("AGENITY_TEST_GITEA_PASSWORD")})
 	repo, ctx := address+"/ada/quick", t.Context()
 	b, err := Open(state, repo)
 	if err != nil {

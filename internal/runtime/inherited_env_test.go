@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // inheritedBy returns the variables of an agent for which set was chosen.
@@ -239,11 +240,12 @@ func TestTheNamesThatAContainerGets(t *testing.T) {
 		CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_ERROR_REPORTING DISABLE_TELEMETRY DO_NOT_TRACK`)
 	asked := []string{"ONE", "TWO", "THREE", "FOUR"}
 	others := strings.Fields(`HOME PATH LC_TERMINAL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY GROQ_API_KEY SSH_AUTH_SOCK
-		CHEPHERD_TOKEN AGENITY_TOKEN CHEPHERD_HUB_TURN_SECRET AGENITY_HUB_TURN_SECRET CHEPHERD_TURN_SERVERS AGENITY_TURN_SERVERS DALE_TOKEN`)
+		CHEPHERD_TOKEN AGENITY_TOKEN CHEPHERD_HUB_TURN_SECRET AGENITY_HUB_TURN_SECRET CHEPHERD_TURN_SERVERS AGENITY_TURN_SERVERS
+		CHEPHERD_WAY_OUT AGENITY_WAY_OUT CHEPHERD_WAY_OUT_TOKEN_FILE AGENITY_WAY_OUT_TOKEN_FILE DALE_TOKEN`)
 	for _, name := range slices.Concat(names, asked, others) {
 		t.Setenv(name, "x")
 	}
-	t.Setenv("CHEPHERD_AGENT_ENV", "ONE,TWO THREE,\n FOUR,CHEPHERD_TOKEN,AGENITY_TOKEN,CHEPHERD_HUB_TURN_SECRET,AGENITY_HUB_TURN_SECRET,CHEPHERD_TURN_SERVERS,AGENITY_TURN_SERVERS,DALE_TOKEN")
+	t.Setenv("CHEPHERD_AGENT_ENV", "ONE,TWO THREE,\n FOUR,CHEPHERD_TOKEN,AGENITY_TOKEN,CHEPHERD_HUB_TURN_SECRET,AGENITY_HUB_TURN_SECRET,CHEPHERD_TURN_SERVERS,AGENITY_TURN_SERVERS,CHEPHERD_WAY_OUT,AGENITY_WAY_OUT,DALE_TOKEN")
 	got := inheritedBy(&Runtime{containerRuntime: &DockerRuntime{}}, nil)
 	for _, name := range slices.Concat(names, asked) {
 		if got[name] != "x" {
@@ -296,6 +298,9 @@ func TestTheStartNamesWhatTheAgentsDoNotGet(t *testing.T) {
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			t.Setenv("CHEPHERD_AGENT_ENV", c.setting)
+			if _, its := c.env["GITHUB_TOKEN"]; its {
+				forgetest.Needs(t, "github")
+			}
 			for name, value := range c.env {
 				t.Setenv(name, value)
 			}

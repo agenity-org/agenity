@@ -20,13 +20,12 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 )
 
-// The four mesh-essential chepherd tools, in opencode's sanitized
+// The three mesh-essential chepherd tools, in opencode's sanitized
 // double-prefixed name form (<server>_<tool> where the tool is already
 // "chepherd.<x>" → "agenity_agenity_<x>").
 var wantOpencodeAllowed = []string{
 	"agenity_agenity_get_task",
 	"agenity_agenity_send_to_session",
-	"agenity_agenity_alert_human",
 	"agenity_agenity_list",
 }
 

@@ -12,19 +12,15 @@ import frame from '../../../../web/src/words/frame.js';
 import home from '../words/home.js';
 import { useHome, type Works } from '../home';
 import { runsOn } from '../names';
-import { itself, loadProgress, loadRaci, titleOf, useApp, useCalled, type Chat, type Raci } from '../store';
+import { loadProgress, loadRaci, titleOf, useApp, useCalled, type Chat, type Raci } from '../store';
 import { SIZE, SPACE, styles } from '../theme';
 import { does, w } from '../words';
-import { tabs } from '../words/screens';
 import { Face } from './Face';
 import { Group } from './Group';
 import { Row, Rows } from './Row';
 import { Text } from './Text';
 
 const useStyles = styles((c) => ({ goal: { marginHorizontal: SIZE.side, marginTop: SPACE[4] }, needs: { color: c.red } }));
-
-/** The projects in which an agent needs the person, "" for the agents without one. */
-export const useNeeding = () => { const chats = useApp((a) => a.chats); return useMemo(() => new Set(chats?.filter((c) => c.needs).map((c) => c.team)), [chats]); };
 
 export function Team({ team, titled }: { team: string; titled?: boolean }) {
   const s = useStyles(), router = useRouter();
@@ -35,8 +31,8 @@ export function Team({ team, titled }: { team: string; titled?: boolean }) {
   return (
     <>
       {raci?.goal ? <Text style={s.goal}>{raci.goal}</Text> : null}
-      <Group title={titled ? tabs.team : undefined}>
-        <Rows label={tabs.team}>
+      <Group title={titled ? frame.agents : undefined}>
+        <Rows label={frame.agents}>
           {agents.map((c) => <Agent key={c.name} c={c} raci={raci} works={on(c.name)} />)}
           <Row title={frame.room} more={frame.roomWhy} onPress={() => router.push({ pathname: '/room/[name]', params: { name: team } })} />
         </Rows>
@@ -47,22 +43,6 @@ export function Team({ team, titled }: { team: string; titled?: boolean }) {
           <Rows><Row title={w.project.paid} tail={`$${spent.paid.toFixed(2)}`} />{spent.worth ? <Row title={w.project.worth} tail={`$${spent.worth.toFixed(2)}`} /> : null}</Rows>
         </Group>
       ) : null}
-    </>
-  );
-}
-
-/** Agenity itself, which is above all projects, and the agents that belong to none. */
-export function Others() {
-  const router = useRouter(), chats = useApp((a) => a.chats), above = itself(chats) ?? chats?.find((c) => c.itself), alone = (chats ?? []).filter((c) => !c.itself && !c.team);
-  return (
-    <>
-      {above ? (
-        <Group><Rows label={frame.agenity}>
-          <Row testID="agent" title={above.name} lead={<Face of={above} />} onPress={() => router.push({ pathname: '/chat/[name]', params: { name: above.name } })}
-            more={[runsOn(above.model, above.program), above.state === 'off' ? w.chat.off(above.why) : above.state === 'works' ? frame.works : w.chat.above].filter(Boolean).join(' · ')} />
-        </Rows></Group>
-      ) : null}
-      {alone.length ? <Group title={home.called('')}><Rows label={home.called('')}>{alone.map((c) => <Agent key={c.name} c={c} />)}</Rows></Group> : null}
     </>
   );
 }

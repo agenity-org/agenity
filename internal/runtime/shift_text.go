@@ -247,7 +247,7 @@ func stateText(spec SpawnSpec) string {
 	}
 	return "## Somebody else must be able to go on at any time\n\n" +
 		"An agent on another subscription can take your place, and it knows only what is written down. So after each step that is finished make a commit on the branch of the piece, and bring its ticket up to date: " + stateIs + ". " +
-		"Write it for somebody who knows nothing: a few short lines, the names of files and commands, no story. When you are told to hand over, `agenity.hand_over` takes a note of the same kind.\n\n"
+		"Write it for somebody who knows nothing: a few short lines, the names of files and commands, no story.\n\n"
 }
 
 const (

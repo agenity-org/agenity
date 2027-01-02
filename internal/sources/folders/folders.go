@@ -119,10 +119,12 @@ func (f *source) way() (at webdav.Server, err error) {
 
 // trouble says in the words of the Library what came of a question about a path.
 func (f *source) trouble(ctx context.Context, at webdav.Server, p string, err error) error {
-	no, ours := webdav.Status{}, (*sources.Trouble)(nil)
+	no, ours, not := webdav.Status{}, (*sources.Trouble)(nil), (*connectors.NotIn)(nil)
 	switch {
 	case err == nil || ctx.Err() != nil || errors.As(err, &ours):
 		return err
+	case errors.As(err, &not) && not.Again:
+		return &sources.Trouble{State: sources.NoAccount, Says: not.Says}
 	case errors.Is(err, webdav.ErrLarge):
 		return sources.ErrLarge
 	case errors.Is(err, webdav.ErrFile), errors.Is(err, webdav.ErrPath):

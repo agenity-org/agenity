@@ -186,6 +186,12 @@ func (a *Adapters) Close() {
 	a.pools = map[string]*adapterPool{}
 }
 
+// wayOfAdapter: a person has said yes to the hosts of a connector, so its adapter takes the way out to them. No other box does.
+type wayOfAdapter struct {
+	who    string
+	abroad []string
+}
+
 // opens brings a box with the folder of the connector in it, and with no account.
 func (a *Adapters) opens(ctx context.Context, c connectors.Call) (*adapterBox, error) {
 	s := a.Boxes
@@ -211,7 +217,7 @@ func (a *Adapters) opens(ctx context.Context, c connectors.Call) (*adapterBox, e
 	if hosts == nil {
 		hosts = []string{} // nil would be those of the checks
 	}
-	box, err := s.opens(ctx, job, "the adapter of "+c.Connector, hosts, a.Limits.Of("", limits.CallMemory), io.Discard, c.Abroad...)
+	box, err := s.opens(ctx, job, "the adapter of "+c.Connector, hosts, a.Limits.Of("", limits.CallMemory), io.Discard, wayOfAdapter{c.Connector, c.Abroad})
 	if err != nil {
 		return nil, err
 	}

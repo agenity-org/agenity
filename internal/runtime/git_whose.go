@@ -21,7 +21,7 @@ type GitAccountUse struct {
 	Name         string   `json:"name"`
 	App          bool     `json:"app,omitzero"`
 	Organization bool     `json:"organization,omitzero"` // it is an App of an organization, and so not only theirs
-	Settings     string   `json:"settings,omitempty"`    // where the App is at GitHub
+	Settings     string   `json:"settings,omitempty"`    // where the App is at its service
 	Projects     []string `json:"projects"`              // that work with it
 }
 
@@ -42,7 +42,7 @@ func UseOfGitAccounts(stateDir, person string) ([]GitAccountUse, error) {
 		}
 		use := GitAccountUse{ID: p.ID, Name: p.Name(), Projects: []string{}}
 		if l, is := p.Short.(appLogins); is {
-			use.App, use.Organization, use.Settings = true, l.app.Organization, l.app.app().Settings()
+			use.App, use.Organization, use.Settings = true, l.app.Organization, l.app.its().Settings(l.app.app())
 		}
 		for _, one := range projects {
 			if !one.Used.IsZero() && one.Address != "" && slices.ContainsFunc(one.Accounts, func(b boundAccount) bool { return b.is(p.login()) }) {

@@ -406,7 +406,7 @@ func TestTheBuiltInGitMovesWithItsWork(t *testing.T) {
 
 	// The whole way of a ticket, and of the work of a guest with a token of before.
 	walk(t, b, user)
-	ben, err := Open(connected(t, runtime.GitProvider{Kind: runtime.GitProviderGitea, RepoURL: at, Token: guest.SHA1, CommitName: "Ben"}), at+"/"+user+"/shop")
+	ben, err := Open(connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: at, Token: guest.SHA1, CommitName: "Ben"}), at+"/"+user+"/shop")
 	must("the board of the guest", err)
 	n := 0
 	workOfAGuest(t, b, ben, func(_ Fork, branch string) string {

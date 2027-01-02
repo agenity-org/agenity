@@ -40,10 +40,14 @@ function useWaited(team: string, at: number, course?: Course) {
   return got?.of === of ? got : null;
 }
 
-export function Questions({ team }: { team: string }) {
+/** What of it belongs to each part of Home. */
+const PARTS = { progress: ['still', 'when', 'daily', 'me', 'pile', 'who'], quality: ['good'], cost: ['cost', 'long'] };
+export type Part = keyof typeof PARTS;
+/** part: only what belongs to this one. */
+export function Questions({ team, part }: { team: string; part?: Part }) {
   const course = useCourse(team)?.course, at = useDeferredValue(useMoment()), waited = useWaited(team, at, course), [now, tick] = useState(Date.now);
   useEffect(() => { const clock = setInterval(() => tick(Date.now()), 60_000); return () => clearInterval(clock); }, []);
-  return course?.many && momentAt(course, at) >= 0 ? <Answers team={team} course={course} at={at} now={Math.max(now, course.at[course.many - 1])} waited={waited} /> : null;
+  return course?.many && momentAt(course, at) >= 0 ? <Answers team={team} part={part} course={course} at={at} now={Math.max(now, course.at[course.many - 1])} waited={waited} /> : null;
 }
 
 function One({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -51,7 +55,7 @@ function One({ id, title, children }: { id: string; title: string; children: Rea
   return <View style={s.one} testID={`q-${id}`}><Text of="title" role="heading" style={s.title}>{title}</Text>{children}</View>;
 }
 
-const Answers = memo(function Answers({ team, course, at, now, waited }: { team: string; course: Course; at: number; now: number; waited: Waited | null }) {
+const Answers = memo(function Answers({ team, part, course, at, now, waited }: { team: string; part?: Part; course: Course; at: number; now: number; waited: Waited | null }) {
   const s = useStyles(), router = useRouter(), called = useCalled(), [all, showAll] = useState(false), until = at || now;
   const onticket = (number: number) => router.push({ pathname: '/ticket', params: { team, number } }), title = (k: { title: string; number: number }) => k.title || board.ticket(k.number);
   const is = useMemo(() => {
@@ -73,7 +77,7 @@ const Answers = memo(function Answers({ team, course, at, now, waited }: { team:
       tail: there ? <Button onPress={() => router.push({ pathname: '/chat/[name]', params: { name: there } })}>{t.show(called(there))}</Button> : undefined,
     };
   });
-  const still = (
+  const has = (id: string) => !part || PARTS[part].includes(id), still = !has('still') ? null : (
     <One key="still" id="still" title={t.still}>
       {alone ? <Text of="strong">{t.alone(alone)}</Text> : null}
       <Text>{!begun.length ? t.nothingBegun : usual ? t.usually(lines.half * 1000, usual) : t.notUsual}</Text>
@@ -85,10 +89,10 @@ const Answers = memo(function Answers({ team, course, at, now, waited }: { team:
   return (
     <View testID="questions">
       {alone ? still : null}
-      {!at && course.when?.ends.length ? <One id="when" title={t.whenDone}><Text>{t.how(course.when.ends.length)}</Text><Ends when={course.when} /></One> : null}
-      <One id="daily" title={t.daily}><Text>{t.dailySays(lines.proven, days.length, unit)}</Text>{days.length ? <Days label={t.dailyLabel(unit)} unit={unit} days={days} /> : null}</One>
+      {has('when') && !at && course.when?.ends.length ? <One id="when" title={t.whenDone}><Text>{t.how(course.when.ends.length)}</Text><Ends when={course.when} /></One> : null}
+      {has('daily') ? <One id="daily" title={t.daily}><Text>{t.dailySays(lines.proven, days.length, unit)}</Text>{days.length ? <Days label={t.dailyLabel(unit)} unit={unit} days={days} /> : null}</One> : null}
       {alone ? null : still}
-      <One id="good" title={t.good}>
+      {has('good') ? <One id="good" title={t.good}>
         <Text>{t.right(lines.first, lines.done, SQUARES)}</Text>
         {proven.length ? (
           <View role="list" aria-label={t.provenLabel} style={s.squares}>
@@ -97,24 +101,24 @@ const Answers = memo(function Answers({ team, course, at, now, waited }: { team:
         ) : null}
         {checks.pushes ? <Text>{[t.pushes(checks.right, checks.firsts), stops.length ? t.stopped : ''].filter(Boolean).join(' ')}</Text> : null}
         {checks.pushes && stops.length ? <Bars label={t.stoppedLabel} bars={stops.map(([name, n]) => ({ id: name, name: t.step(name), value: n, says: t.number(n) }))} /> : null}
-      </One>
-      <One id="cost" title={t.costs}>
+      </One> : null}
+      {has('cost') ? <One id="cost" title={t.costs}>
         <Text>{cost.used ? t.pointCosts(cost.sums, lines.proven, unit) : t.noTokens}</Text>
         {cost.models.length ? <Bars label={t.byModel(unit)} bars={cost.models.map((m) => ({ id: m.id, name: t.model(m.id, models), value: m.each, says: t.tokens(m.each), more: t.points(m.points, unit) }))} /> : null}
         {cost.used ? <><Text>{t.besides(cost.sums, cost.used)}</Text><Bars label={t.usedFor} bars={(cost.uses as [string, number][]).map(([name, n]) => ({ id: name, name: t.activity(name), value: n, says: t.tokens(n) }))} /></> : null}
-      </One>
-      {waited ? (
+      </One> : null}
+      {waited && has('me') ? (
         <One id="me" title={t.forMe}>
           <Text>{`${t.waitsForMe(waited.open, at)} ${asked || hours >= 0.1 ? home.waited(waited.days.length, asked, hours) : t.notAsked(waited.days.length)}`}</Text>
           {hours >= 0.1 ? <Bars label={t.waitedLabel} bars={waited.days.map((d) => ({ id: d.day, name: t.day(new Date(`${d.day}T00:00`)), value: d.hours, says: d.hours ? t.long(d.hours * HOUR) : t.nothing }))} /> : null}
         </One>
       ) : null}
-      <One id="pile" title={t.pile}><Text>{t.piles(lines, unit)}</Text><Flow course={course} at={at} now={now} unit={unit} /></One>
-      <One id="who" title={t.whoDid}>
+      {has('pile') ? <One id="pile" title={t.pile}><Text>{t.piles(lines, unit)}</Text><Flow course={course} at={at} now={now} unit={unit} /></One> : null}
+      {has('who') ? <One id="who" title={t.whoDid}>
         <Text>{[lanes.length ? t.laneSays(is.since === course.at[0], true) : t.noLanes, took.handed.length ? t.handed(took.handed) : ''].filter(Boolean).join(' ')}</Text>
         {lanes.length ? <Lanes lanes={lanes} from={is.since} to={until} onticket={onticket} /> : null}
-      </One>
-      {took.timed ? (
+      </One> : null}
+      {took.timed && has('long') ? (
         <One id="long" title={t.howLong}>
           <Text>{t.tookSays(took.timed, lines.done)}</Text>
           <Bars label={t.tookLabel} bars={(took.spans as [number, number][]).map(([span, n]) => ({ id: span, name: names[span], value: n, says: t.number(n) }))} />

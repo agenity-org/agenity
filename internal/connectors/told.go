@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -105,11 +106,14 @@ var (
 	brings  = rule{brought: true}
 )
 
+// SpeaksForIt is what a person reads of an adapter, before they add its connector and wherever they give it an account.
+const SpeaksForIt = "A program of its own speaks for it. It runs apart from Agenity and gets only the account that you give it."
+
 // told has a rule for each field of a file, by its name there. The values of a service stand under its kind.
 var told = map[string]rule{
 	"id": quiet, "name": quiet, "about": quiet, "picture": quiet, "release": quiet,
 	"page":    leads("It has a page at %s.").alsoSeen(),
-	"adapter": fact("A program of its own speaks for it. It runs apart from Agenity and gets only the account that you give it."),
+	"adapter": fact(SpeaksForIt),
 	"reaches": {says: func(thing) string { return "" }}, // the sentences of Calls have all of it
 
 	"settings.hub": brings, "settings.programs_file": brings, "settings.hides": brings,
@@ -121,7 +125,13 @@ var told = map[string]rule{
 	"faults.link":  leads("When something fails, it can send you to %s."),
 	"faults.again": {says: func(t thing) string { return "When it says that it has not begun, agents call again." }},
 
-	"asks.id": quiet, "asks.with": quiet, "asks.address": reached,
+	"asks.id": quiet, "asks.address": reached,
+	"asks.with": {says: func(t thing) string {
+		if t.String() != WithThere {
+			return ""
+		}
+		return fmt.Sprintf("For %s you sign in where it says itself. You see where that is before you go there.", t.name())
+	}, rough: true},
 	"asks.name":      says("It asks for an account: %s.").alsoSeen(),
 	"asks.scope":     {says: func(t thing) string { return fmt.Sprintf("The sign-in for %s asks for these rights: %s.", t.name(), t) }},
 	"asks.get_key":   leads("For a key it sends you to %s.").alsoSeen(),
@@ -132,13 +142,16 @@ var told = map[string]rule{
 	}},
 	"gives.form": quiet, "gives.by": quiet, "gives.id": quiet, "gives.name": quiet, "gives.about": quiet,
 	"gives.account": {seen: true, says: func(t thing) string {
+		if t.c.ask(t.String()).Implied {
+			return ""
+		}
 		return fmt.Sprintf("%s works with the account %s.", t.name(), t.c.ask(t.String()).Name)
 	}},
 	"gives.address": reached,
 
 	"gives.models.id": quiet, "gives.models.name": quiet, "gives.models.about": quiet, "gives.models.account": quiet,
 	"gives.models.offers": reached,
-	"gives.models.env":    brings, "gives.models.programs": brings,
+	"gives.models.env":    brings, "gives.models.programs": brings, "gives.models.hosts": brings,
 	"gives.models.get_key":       leads("For a key it sends you to %s."),
 	"gives.models.login":         says("To sign in, it tells people to type this on their computer: %s"),
 	"gives.models.key_file":      brings,
@@ -200,6 +213,19 @@ var told = map[string]rule{
 	"gives.code.key_file": brings, "gives.code.client_id_file": brings, "gives.code.client_secret_file": brings,
 	"gives.code.client_id": registers,
 
+	"gives.service.rights":     named("The account for %s needs these rights: %s."),
+	"gives.service.no_tickets": named("%s has no tickets: %s"),
+	"gives.service.tokens":     says("Agents get the token of your account as %s."),
+	"gives.service.nested":     quiet, "gives.service.pair": quiet, "gives.service.named": quiet, "gives.service.undated": quiet, "gives.service.apart": quiet,
+	"gives.service.words": quiet, "gives.service.files": quiet, "gives.service.links.change": quiet, "gives.service.links.commit": quiet,
+	"gives.service.links.file": quiet, "gives.service.links.newest": quiet, "gives.service.links.lines": quiet,
+	"gives.service.new_token.page": quiet, "gives.service.new_token.help": named("Whoever connects an account of %s reads: %s"),
+	"gives.service.sign_in.consent": quiet, "gives.service.sign_in.token": quiet,
+	"gives.service.sign_in.scopes": named("The sign-in for %s asks for these rights: %s."),
+	"gives.service.hosts":          brings, "gives.service.whole_host": brings, "gives.service.scheme": brings, "gives.service.headers": brings, "gives.service.unchanged": brings,
+	"gives.service.public": brings, "gives.service.looks": brings, "gives.service.ssh": brings,
+	"gives.service.workflow.at": brings, "gives.service.workflow.text": brings, "gives.service.workflow.reads": brings,
+
 	"gives.signin.client_id":      registers,
 	"gives.signin.scopes":         says("The sign-in asks for these rights too: %s."),
 	"gives.signin.with":           says("It sends people to the sign-in with these words: %s."),
@@ -245,7 +271,7 @@ func (it Item) tells() (all []spoken, values map[string]map[string]kept, err err
 			all = append(all, spoken{field, text, seen})
 		}
 	}
-	for _, host := range it.Calls() {
+	for _, host := range it.inFile() {
 		for _, a := range it.Asks {
 			if i := slices.IndexFunc(a.Fields, func(f Field) bool { return "{"+f.ID+"}" == host }); i >= 0 {
 				host = "the address that you type under " + a.Fields[i].Name
@@ -285,7 +311,7 @@ func (it Item) tells() (all []spoken, values map[string]map[string]kept, err err
 	walk = func(field, at, owner string, one thing) {
 		v := one.is
 		switch {
-		case v.Kind() == reflect.Pointer:
+		case v.Kind() == reflect.Pointer && v.Type() != pattern:
 			if !v.IsNil() {
 				one.is = v.Elem()
 				walk(field, at, owner, one)
@@ -298,6 +324,9 @@ func (it Item) tells() (all []spoken, values map[string]map[string]kept, err err
 				case *Gift:
 					one.g, at, owner = of, field+".", of.Kind+" "+of.ID
 				case *Ask:
+					if of.Implied { // the file does not say it
+						continue
+					}
 					one.a, at, owner = of, field+".", of.ID
 				}
 				walk(field, at, owner, one)
@@ -319,6 +348,9 @@ func (it Item) tells() (all []spoken, values map[string]map[string]kept, err err
 	walk("", "", "", thing{c: &c, is: reflect.ValueOf(&c)})
 	return all, values, err
 }
+
+// pattern is the one pointer that is a value and not a part with fields.
+var pattern = reflect.TypeFor[*regexp.Regexp]()
 
 // fieldsOf are the fields of a type that a file can have, by their name there. "" is one whose fields stand beside the others.
 func fieldsOf(t reflect.Type) func(func(string, int) bool) {
@@ -359,9 +391,14 @@ func (it Item) News(before Item) (news, gone []string) {
 	}
 	news, gone = texts(now, not(was)), texts(was, not(now))
 	for _, a := range before.Asks {
-		if !slices.ContainsFunc(it.Asks, func(o Ask) bool { return o.ID == a.ID }) {
-			gone = append(gone, "The accounts for "+a.Name+" are removed.")
+		if slices.ContainsFunc(it.Asks, func(o Ask) bool { return o.ID == a.ID }) {
+			continue
 		}
+		if a.Implied { // perhaps nobody has
+			gone = append(gone, "Whoever has signed in at "+a.Name+" is not signed in there any more.")
+			continue
+		}
+		gone = append(gone, "The accounts for "+a.Name+" are removed.")
 	}
 	for _, g := range before.Gives {
 		if _, is := it.gift(g.Kind, g.ID); g.Kind == Documents && !is {

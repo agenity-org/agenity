@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/apart"
 	"github.com/agenity-org/agenity/internal/browsers"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/limits"
@@ -389,6 +390,9 @@ func New(o Options) (*Rounds, error) {
 	}
 	if err := os.MkdirAll(r.Dir, 0o700); err != nil {
 		return nil, err
+	}
+	if err := apart.Copies(r.Dir, "*/mirror.git"); err != nil {
+		return nil, fmt.Errorf("the copies of the repositories from before: %w", err)
 	}
 	text, err := os.ReadFile(r.file())
 	switch {
@@ -1149,16 +1153,19 @@ func (r *Rounds) now(ctx context.Context) Where {
 // it by the code that it pushes. One that runs as the person themself has all that a round has, so
 // there a round goes on with fewer walls, and the page says so. A box has walls of its own.
 func (r *Rounds) off(w Where) string {
+	if w.Place == Beside && apart.Only() {
+		return "No check runs: " + ErrNotBeside.Error() + ", and it gets none, because " + w.why + "."
+	}
 	if w.Place == Beside && r.wayOut() {
 		return capital(ErrNoWalls.Error()) + ". Your agents have containers of their own, so no round runs here."
 	}
 	return ""
 }
 
-// wayOut: beside Agenity a round would be a way out of the container of the agent that pushed.
+// wayOut: beside Agenity a round would be a way out of the container of the agent that pushed, or nobody runs there at all.
 func (r *Rounds) wayOut() bool {
 	walls := r.walls()
-	return r.Agents.Contained() && !(walls.Files && walls.Sockets)
+	return apart.Only() || r.Agents.Contained() && !(walls.Files && walls.Sockets)
 }
 
 // boxed remembers that a box has worked here, also for the next start of Agenity. What rounds beside

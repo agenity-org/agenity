@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -52,7 +53,7 @@ func repoAddress(typed string) (string, error) {
 	scheme, rest, found := strings.Cut(typed, "://")
 	if !found {
 		if m := sshAddress.FindStringSubmatch(typed); m != nil {
-			return refuse(ssh, "https://"+withoutSSH(m[1])+"/"+strings.TrimLeft(m[2], "/"))
+			return refuse(ssh, "https://"+forge.WithoutSSH(m[1])+"/"+strings.TrimLeft(m[2], "/"))
 		}
 		if host, _, _ := strings.Cut(typed, "/"); strings.Contains(strings.Trim(host, "."), ".") {
 			return refuse("The https:// at the beginning is missing.", "https://"+typed)
@@ -64,7 +65,7 @@ func repoAddress(typed string) (string, error) {
 	case "ssh", "git+ssh", "ssh+git":
 		host, path, _ := strings.Cut(rest[strings.LastIndex(rest, "@")+1:], "/")
 		host, _, _ = strings.Cut(host, ":") // the port is that of ssh
-		return refuse(ssh, "https://"+withoutSSH(host)+"/"+path)
+		return refuse(ssh, "https://"+forge.WithoutSSH(host)+"/"+path)
 	case "http", "git":
 		return refuse("Agenity copies a repository only over https.", "https://"+runtime.WithoutUser("https://" + rest)[len("https://"):])
 	default:
@@ -83,20 +84,17 @@ func repoAddress(typed string) (string, error) {
 		return refuse("This is an address of the computer itself. Agenity copies repositories only from a git server.", "")
 	}
 	path := strings.Trim(u.EscapedPath(), "/")
-	path, _, _ = strings.Cut(path, "/-/") // a page of GitLab
+	path, _, _ = strings.Cut(path, "/-/") // what some servers write before a page of a repository
 	host = strings.TrimPrefix(host, "www.")
-	switch host {
-	case "github.com", "bitbucket.org", "codeberg.org", "gitlab.com":
+	if its, known := forge.Of(forge.At(host)); known {
 		parts := strings.Split(path, "/")
-		if len(parts) < 2 {
-			path = ""
-			break
-		}
-		if host != "gitlab.com" { // which has groups in groups
+		if !its.Nested && len(parts) > 2 {
 			parts = parts[:2]
 		}
-		path = strings.TrimSuffix(strings.Join(parts, "/"), ".git") + ".git"
-	default:
+		if path = ""; len(parts) > 1 {
+			path = strings.TrimSuffix(strings.Join(parts, "/"), ".git") + ".git"
+		}
+	} else {
 		host = strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	}
 	if path == "" {
@@ -109,14 +107,6 @@ func repoAddress(typed string) (string, error) {
 		host += ":" + port
 	}
 	return "https://" + host + "/" + path, nil
-}
-
-// withoutSSH: GitHub answers ssh under a second name.
-func withoutSSH(host string) string {
-	if strings.EqualFold(host, "ssh.github.com") {
-		return "github.com"
-	}
-	return host
 }
 
 // ofThisMachine says whether a name or a number is always the machine itself, or

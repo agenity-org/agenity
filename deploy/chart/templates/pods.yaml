@@ -20,7 +20,7 @@ Agenity itself gets no right in the cluster, only a token that this program unde
 {{- fail "elsewhere.kubernetes needs Kubernetes 1.30 or newer: an older one cannot hold the Pods to one form" }}
 {{- end }}
 {{- if and $signIns (not $k.signIns.existingClaim) }}
-# One folder for each Claude account, and nothing else of Agenity.
+# One folder for each account to which a program signs in itself, and nothing else of Agenity.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -172,7 +172,7 @@ spec:
       expression: >-
         object.spec.?serviceAccountName.orValue("default") == "default" && !object.spec.?automountServiceAccountToken.orValue(true)
     {{- if $each }}
-    - message: These Pods have empty folders of a limited size and no other volume, but that an agent has the disk of its own Claude account.
+    - message: These Pods have empty folders of a limited size and no other volume, but that an agent has the disk of its own account.
       expression: >-
         object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit)
         || has(v.persistentVolumeClaim) && variables.main.image == {{ $agents | toJson }}
@@ -183,7 +183,7 @@ spec:
         && variables.main.?volumeMounts.orValue([]).all(m, object.spec.volumes.exists(v, v.name == m.name && has(v.emptyDir))
         || m.?subPath.orValue("") == ".claude" && m.mountPath == "/run/claude-login")
     {{- else if $signIns }}
-    - message: These Pods have empty folders of a limited size and no other volume, but that an agent has the folder of one Claude account.
+    - message: These Pods have empty folders of a limited size and no other volume, but that an agent has the folder of one account.
       expression: >-
         object.spec.?volumes.orValue([]).all(v, has(v.emptyDir) && has(v.emptyDir.sizeLimit)
         || has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == {{ $signIns | toJson }} && variables.main.image == {{ $agents | toJson }})
@@ -269,7 +269,7 @@ spec:
       expression: >-
         {{ printf "%s-account-" $own | toJson }} + object.metadata.?labels["agenity.org/account"].orValue("")
   validations:
-    - message: These disks have the name and the labels of one Claude account of this installation.
+    - message: These disks have the name and the labels of one account of this installation.
       expression: >-
         object.metadata.?labels["agenity.org/pods-of"].orValue("") == {{ $own | toJson }}
         && object.metadata.?labels["agenity.org/account"].orValue("").matches("^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$")

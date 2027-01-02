@@ -12,6 +12,10 @@
 # 12 is not among them by itself: for it both images get a stand-in for Claude Code
 # (scripts/real-cluster/claude.Dockerfile), and in point 6 the real one asks for a sign-in.
 # 13 is a cluster that calls an Agenity somewhere else. 15 is what an agent tries before it pushes, and needs no other.
+# 16 is a service that a person connects while the network around Agenity is closed (docs/adr/0091), and that no agent runs
+# beside Agenity then (docs/adr/0094). It needs no other and comes last but one, because both stay so after it, and it needs
+# openssl. 17 are agents on two makers of models in such a network (docs/adr/0092): the real Codex and the real Claude Code, and
+# made-up makers. It needs 16, whose way out it takes, and does not go with 12.
 # 14 is the same with the real GitHub, and only runs when POINTS names it: it needs gh, a GITHUB_TOKEN that
 # may write into GITHUB_REPOSITORY, and GITHUB_RUN_ID, a number for the names of the two branches that it makes.
 # scripts/real-cluster/branches-away.sh takes these away again.
@@ -28,7 +32,7 @@ house=$name-worker                           # here are Agenity, the Git server 
 away=${name}-worker2                         # here the agents begin, and it is cut off at the end
 image=localhost/$name                        # /agenity:here and /agents:here
 outside=$name-outside                        # a network without a way into the cluster, and what is in it
-read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10 11 13 15}"
+read -ra points <<< "${POINTS:-1 2 3 4 5 6 7 8 9 10 11 13 15 16 17}"
 GITHUB_TOKEN=${GITHUB_TOKEN:-}
 export -n GITHUB_TOKEN                       # no program gets it that is not named in point 14
 
@@ -95,6 +99,7 @@ trouble() {
     echo "-- the end of the log of $who"
     k logs "$who" --tail 10
   done
+  [ "$1" -lt 16 ] || { trouble_way_out; return; }
   [ "$1" -lt 13 ] || (trouble_outside)
 }
 trouble_outside() {
@@ -119,9 +124,9 @@ tidy() {
   local who
   net D
   there systemctl start kubelet
-  k delete networkpolicy shut in-the-way --ignore-not-found
+  k delete networkpolicy shut in-the-way closed --ignore-not-found
   [ ! -s "$work/role.json" ] || k replace -f "$work/role.json"
-  for who in cleo dan dora eve finn gus hal; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
+  for who in cleo dan dora eve finn gus hal ida jon; do ! row "$who" || api DELETE "sessions/$who?anyway=true"; done
   [ "$1" -lt 13 ] || { line_cut D; take_outside; }
   [ "$1" -ge 7 ] || return 0
   k delete deployment full --ignore-not-found
@@ -155,14 +160,16 @@ end() {
     rm -rf "$work"
   else
     echo "The cluster stays: export KUBECONFIG=$KUBECONFIG. Take it away with: kind delete cluster --name $name"
-    echo "So does what is outside it, when point 13 or 14 ran: the containers and the network $outside*"
+    echo "So does what is outside it, when point 13, 14, 16 or 17 ran: the containers and the networks $outside*"
   fi
   exit "$code"
 }
 
 take_outside() {
-  "$engine" rm -f "$outside-agenity" "$outside-github" "$outside-way"
+  "$engine" rm -f "$outside-agenity" "$outside-github" "$outside-way" "$outside-tools" "$outside-makers"
+  "$engine" network disconnect "$outside-internet" "$house"
   "$engine" network rm "$outside"
+  "$engine" network rm "$outside-internet"
 }
 
 # within <seconds> <what comes> <command...> tries the command until it succeeds.
@@ -300,6 +307,7 @@ has_ended() { ended "$1" | grep -q .; }
 for tool in kind kubectl helm curl jq; do
   command -v "$tool" > /dev/null || fail "this needs $tool"
 done
+[[ " ${points[*]} " != *" 16 "* ]] || command -v openssl > /dev/null || fail "point 16 needs openssl"
 engine=$(command -v docker || command -v podman) || fail "this needs docker or podman"
 if "$engine" --version | grep -qi podman; then export KIND_EXPERIMENTAL_PROVIDER=podman; fi
 if kind get clusters 2> /dev/null | grep -qx "$name"; then fail "there is a cluster $name already"; fi
@@ -322,7 +330,7 @@ kubeadmConfigPatches:
     kind: ClusterConfiguration
     apiServer:
       extraArgs:
-        # Only for Pods that say nothing of it themselves: those on a Claude account. By itself it is 300.
+        # Only for Pods that say nothing of it themselves: those on an account. By itself it is 300.
         default-not-ready-toleration-seconds: "30"
         default-unreachable-toleration-seconds: "30"
 END
@@ -337,9 +345,9 @@ timed() {
 # No scan is read here and nothing is searched by meaning, so the image goes without what that takes.
 build() { timed "the image $1 is built" "$engine" build -t "$image/$1:here" --build-arg SCANS=without --build-arg MEANING=without --build-arg "VERSION=v$(sed -n 's/^version: //p' deploy/chart/Chart.yaml)" -f "$2" .; }
 load() { timed "the image $1 is on $2" kind load image-archive <("$engine" save "$image/$1:here") --name "$name" --nodes "$2"; }
-# brings_opencode: for point 3 the image of Agenity has OpenCode in it.
+# brings_opencode: for points 3 and 16 the image of Agenity has OpenCode in it.
 brings_opencode() {
-  [[ " ${points[*]} " != *" 3 "* ]] ||
+  [[ " ${points[*]} " != *" 3 "* && " ${points[*]} " != *" 16 "* ]] ||
     timed "OpenCode is in the image agenity" "$engine" build -t "$image/agenity:here" --build-arg "IMAGE=$image/agenity:here" \
       --build-arg "VERSION=$(sed -n 's/^ARG OPENCODE_VERSION=//p' Dockerfile.agent)" -f scripts/real-cluster/opencode.Dockerfile scripts/real-cluster
 }
@@ -347,6 +355,22 @@ brings_opencode() {
 stands_in() {
   [[ " ${points[*]} " != *" 12 "* ]] ||
     timed "a stand-in for Claude Code is in the image $1" "$engine" build -t "$image/$1:here" --build-arg "IMAGE=$image/$1:here" -f scripts/real-cluster/claude.Dockerfile .
+}
+# hosts_of <maker of models> are those that its file names, the first one is asked for the model.
+hosts_of() { sed -n "/^ *id: $1\$/,/hosts:/s/^ *hosts: \[\(.*\)\]\$/\1/p" connectors/*/connector.yaml | tr -d ,; }
+read -ra of_codex <<< "$(hosts_of chatgpt)"
+read -ra of_claude <<< "$(hosts_of claude)"
+makers=("${of_codex[@]}" "${of_claude[@]}")
+# trusts_makers: for point 17 the agents take our certificate for one of the makers of their models.
+trusts_makers() {
+  [[ " ${points[*]} " = *" 17 "* ]] || return 0
+  local is=$work/makers
+  mkdir "$is"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=who signs" -keyout "$is/ca.key" -out "$is/ca.crt" 2> /dev/null
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=the makers" -keyout "$is/site.key" 2> /dev/null |
+    openssl x509 -req -CA "$is/ca.crt" -CAkey "$is/ca.key" -CAcreateserial -days 2 -out "$is/site.crt" \
+      -extfile <(echo "subjectAltName=$(printf 'DNS:%s\n' "${makers[@]}" | paste -sd,)") 2> /dev/null
+  timed "the agents take our makers for the real ones" "$engine" build -t "$image/agents:here" --build-arg "IMAGE=$image/agents:here" -f scripts/real-cluster/makers.Dockerfile "$is"
 }
 timed "the cluster is there" kind create cluster --name "$name" --config "$work/kind.yaml" --wait 180s & cluster=$!
 build agenity Containerfile & ours=$!
@@ -427,6 +451,7 @@ does PUT setup '{"places": ["kubernetes"], "finished": true}'
 does POST repositories "$(jq -nc --arg a "$account" '{account: $a, name: "bakery", private: true}')"
 wait "$theirs"
 stands_in agents
+trusts_makers
 "$engine" save "$image/agents:here" -o "$work/agents.tar"
 timed "the image agents is on both computers" kind load image-archive "$work/agents.tar" --name "$name" --nodes "$house,$away"
 rm "$work/agents.tar"
@@ -783,7 +808,7 @@ point_6() {
     [ "$(told "agent \"$who\" ended with its container. $went")" = 1 ] || fail "the person does not read once why $who has a new container: $(api GET transcript)"
   done
   k get pods -o json | jq -r '.items[] | select(.status.phase == "Pending") | .status.conditions[]? | select(.type == "PodScheduled") | "   the scheduler of the Pod of cleo: \(.message)"'
-  why="All agents of one Claude account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
+  why="All agents of one account share one computer of the cluster, and that one does not answer. It begins as soon as that computer is back. If it is off for good, whoever runs the cluster can take it out of the cluster (kubectl delete node). An agent on OpenCode or on another account can run on another computer meanwhile."
   say "the page says of cleo: $(on_page cleo)"
   within 60 "the page says that the computer of cleo does not answer" page_says_just cleo "$why"
 
@@ -1208,7 +1233,7 @@ one_pod() {
 # ---- a cluster somewhere else (docs/adr/0045). A second Agenity runs in a network of its own, with a Git
 # server beside it, and has no way into this cluster. The cluster has one way out: to that Agenity.
 
-# far <who> <arguments of run>...: a container of points 13 and 14.
+# far <who> <arguments of run>...: a container of points 13, 14 and 16.
 far() {
   local who=$1
   shift
@@ -1486,6 +1511,279 @@ outside_door() {
   page=$work/door-outside
   echo "http://$(port_of agenity 8080)" > "$page"
   token=$("$engine" exec "$outside-agenity" cat /home/chepherd/.local/state/chepherd/auth.printed 2> /dev/null || true)
+}
+
+# ---- what a person connects, where the network is closed (docs/adr/0091). The internet is a network of its own that
+# has the house and a tool server in it, at an address that looks like one of the internet and leads nowhere else.
+
+# connector is a folder of a person with one connector, whose tool server is at that host. The answer has what they say yes to.
+connector() {
+  does POST connectors/read "$(jq -nc --arg host "$1" '{files: {"connector.yaml": ({
+    version: "agenity.org/v1", kind: "connector", id: "scales", name: "Scales", about: "Weighs.",
+    gives: [{kind: "tools", address: "https://\($host)/mcp"}],
+    asks: [{id: "scales", name: "Scales account", fields: [{id: "key", name: "Key", secret: true}]}]
+  } | tojson | @base64)}}')"
+  jq -e --arg host "$1" '.connector.talks == [$host]' "$work/answer" > /dev/null || fail "the page does not name its host: $(jq -c .connector.talks "$work/answer")"
+  jq -c --arg key "$2" '{sum, accounts: {(.connector.asks[0].id): {key: $key}}}' "$work/answer" > "$work/yes"
+}
+# tried <path> [JSON] is what the page says after "Try it".
+tried() {
+  does POST "$@"
+  jq -r '.found[] | "\(.came): \(.says)"' "$work/answer"
+}
+# way_out <host:port> is what the way out answers a Pod that asks for this, with the token that comes in.
+way_out() {
+  k exec -i model -- node -e 'const http = require("http"), token = require("fs").readFileSync(0, "utf8").trim();
+    const ends = (says) => { console.log(says); process.exit(); };
+    http.request({ method: "CONNECT", host: "agenity-way-out", port: 9093, path: process.argv[1], headers: { "Proxy-Authorization": "Bearer " + token, "Agenity-For": "model" } })
+      .on("connect", (a) => ends(a.statusCode)).on("error", (e) => ends(e.message)).setTimeout(20000, () => ends("nothing")).end();' "$1"
+}
+# beside_us is each process of OpenCode in the container of Agenity itself.
+beside_us() { k exec "$agenity-0" -c chepherd -- sh -c 'grep -l "opencod[e]" /proc/[0-9]*/cmdline 2> /dev/null' || true; }
+knows() { k exec model -- node -e 'require("dns").lookup(process.argv[1], (e, at) => process.exit(at === process.argv[2] ? 0 : 1))' "$1" "$2"; }
+trouble_way_out() {
+  echo "-- the end of the log of the way out"
+  k logs deploy/agenity-way-out --tail 40
+  echo "-- the end of the log of the tool server"
+  "$engine" logs --tail 20 "$outside-tools"
+  echo "-- the end of the log of the makers, and who got a connection to them"
+  "$engine" logs --tail 20 "$outside-makers"
+  to_makers | tail -20
+  kubectl --namespace kube-system logs -l k8s-app=kube-dns --tail 20
+}
+
+point_16() {
+  begin 16 "A person connects a service whose host the network here does not let through, and it answers through the way out"
+  local at=11.22.33.44 host=tools.example.com inside=inside.example.com key=a-made-up-key-$RANDOM$RANDOM us said log one lies
+  kubectl uncordon "$house" > /dev/null
+  # hal runs beside Agenity, without a repository, and has written something.
+  does POST sessions '{"name": "hal", "agent": "opencode", "team": "of-hal", "place": "here", "stat_sheet": {"model_tier": "own-lab/stand-in"}}'
+  within 60 "hal runs" lives hal
+  lies=$(row hal | jq -r .cwd)
+  # shellcheck disable=SC2016
+  k exec "$agenity-0" -c chepherd -- sh -c 'echo salt > "$0/shelf.txt"' "$lies"
+  [ -n "$(beside_us)" ] || fail "hal does not run in the container of Agenity, so what is said of that below shows nothing"
+  us=$(k get statefulset "$agenity" -o jsonpath='{.spec.template.spec.serviceAccountName}')
+  # The internet, and the two names in it. The second one belongs to somebody who lets it lead into the cluster.
+  mkdir "$work/internet"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=$host" -addext "subjectAltName=DNS:$host,DNS:$inside" \
+    -keyout "$work/internet/tools.key" -out "$work/internet/tools.crt" 2> /dev/null
+  take_outside > /dev/null 2>&1 || true
+  "$engine" network create --internal --subnet 11.22.33.0/24 "$outside-internet" > /dev/null
+  "$engine" network connect "$outside-internet" "$house"
+  far tools --network "$outside-internet" --ip "$at" --env "KEY=$key" --volume "$work/internet:/internet:ro" \
+    --volume "$PWD/scripts/real-cluster/tools.mjs:/tools.mjs:ro" "$nodejs" node /tools.mjs /internet
+  one=$(k get service model -o jsonpath='{.spec.clusterIP}')
+  kubectl --namespace kube-system get configmap coredns -o json |
+    jq --arg at "$at" --arg host "$host" --arg one "$one" --arg inside "$inside" \
+      '.data.Corefile |= sub("\\{\n"; "{\n    hosts {\n        \($at) \($host)\n        \($one) \($inside)\n        fallthrough\n    }\n")' |
+    kubectl replace -f - > /dev/null
+  kubectl --namespace kube-system rollout restart deployment/coredns > /dev/null
+  kubectl --namespace kube-system rollout status deployment/coredns --timeout=120s > /dev/null
+  within 60 "the cluster knows $host" knows "$host" "$at"
+  within 60 "the cluster knows $inside" knows "$inside" "$one"
+  within 30 "a Pod that no rule holds reaches the tool server" opens "$at" 443
+
+  # The network around Agenity is closed, as an installation closes it: what is left are the Pods beside it, names, and the cluster, where it
+  # starts agents. The page says that, and does not hang.
+  one=$(kubectl get endpoints kubernetes --namespace default -o json | jq -r '.subsets[0].addresses[0].ip')
+  k apply -f - > /dev/null << END
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: closed}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: chepherd, app.kubernetes.io/instance: agenity}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {}}]
+    - to: [{namespaceSelector: {}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to: [{ipBlock: {cidr: $one/32}}]
+      ports: [{port: 6443, protocol: TCP}]
+END
+  connector "$host" "$key"
+  one=$SECONDS
+  said=$(tried connectors/trial "$(cat "$work/yes")")
+  say "without a way out, after $((SECONDS - one)) s: $said"
+  [[ $said = "fails: $host does not answer. The network where Agenity runs may be closed for it"* ]] || fail "the page does not say why nothing answers: $said"
+
+  # The way out, hardened as an installation has it. No rule of the network keeps others from it here, so what refuses them
+  # below is the program.
+  k create configmap internet --from-file="$work/internet/tools.crt" > /dev/null
+  k apply -f - > /dev/null << END
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: agenity-way-out}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agenity-way-out}
+spec: {selector: {is: way-out}, ports: [{port: 9093}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: agenity-way-out}
+spec:
+  selector: {matchLabels: {is: way-out}}
+  template:
+    metadata: {labels: {is: way-out}}
+    spec:
+      serviceAccountName: agenity-way-out
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: $house}
+      containers:
+        - name: way-out
+          image: $image/agenity:here
+          command: [/usr/local/bin/agenity]
+          args: [way-out, "--listen=:9093", "--from=system:serviceaccount:$ns:$us", --own=/var/run/agenity/own/token]
+          readinessProbe: {httpGet: {path: /healthz, port: 9093}, periodSeconds: 2}
+          volumeMounts: [{name: own-token, mountPath: /var/run/agenity/own, readOnly: true}]
+          resources: {limits: {cpu: 50m, memory: 64Mi}}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+      volumes:
+        - name: own-token
+          projected: {sources: [{serviceAccountToken: {path: token, audience: agenity-way-out-own, expirationSeconds: 600}}]}
+END
+  cat > "$work/patch" << END
+spec:
+  template:
+    spec:
+      containers:
+        - name: chepherd
+          env:
+            - {name: AGENITY_AGENTS_APART, value: "1"}
+            - {name: AGENITY_WAY_OUT, value: "agenity-way-out.$ns.svc:9093"}
+            - {name: AGENITY_WAY_OUT_KEYS, value: "http://$agenity-pods.$ns.svc:9091/keys"}
+            - {name: SSL_CERT_FILE, value: /etc/internet/tools.crt}
+          volumeMounts:
+            - {name: way-out-token, mountPath: /var/run/agenity/way-out, readOnly: true}
+            - {name: internet, mountPath: /etc/internet, readOnly: true}
+      volumes:
+        - name: way-out-token
+          projected: {sources: [{serviceAccountToken: {path: token, audience: agenity-way-out, expirationSeconds: 600}}]}
+        - {name: internet, configMap: {name: internet}}
+END
+  k rollout status deployment/agenity-way-out --timeout=120s > /dev/null
+  k patch statefulset "$agenity" --patch-file "$work/patch" > /dev/null
+  k rollout status "statefulset/$agenity" --timeout=240s > /dev/null
+  open
+
+  # The same person and the same folder. They try it, say yes, and try what they have.
+  connector "$host" "$key"
+  said=$(tried connectors/trial "$(cat "$work/yes")")
+  say "with the way out: $said"
+  [ "$said" = "works: It has 2 tools: weigh, tare." ] || fail "it does not work through the way out: $said"
+  does POST connectors "$(cat "$work/yes")"
+  said=$(tried connectors/scales/try)
+  [ "$said" = "works: It has 2 tools: weigh, tare." ] || fail "it does not work after the yes: $said"
+  if k exec "$agenity-0" -c chepherd -- timeout 5 bash -c "exec 3<> /dev/tcp/$at/443" 2> /dev/null; then fail "the network around Agenity is not closed any more"; fi
+
+  # Agenity has the way out, so no agent runs beside it. What hal has written is in no repository, so it does not run, and the page says
+  # where that lies. A person lets it begin anew: then it has a Pod, and so has a new one without a repository.
+  within 120 "the page says why hal does not run" page_says hal "each agent has a container of its own, and it has none yet"
+  page_says hal "its files are in $lies" > /dev/null || fail "it does not say where the files of hal are: $(on_page hal)"
+  does POST sessions/hal/start-fresh
+  within 120 "hal runs in a Pod" works hal
+  [ "$(k exec "$agenity-0" -c chepherd -- cat "$lies/shelf.txt")" = salt ] || fail "what hal had written is gone"
+  starts ivy '{"place": ""}'
+  within 120 "ivy runs in a Pod" works ivy
+  if api POST sessions '{"name": "kim", "agent": "opencode", "team": "of-kim", "place": "here", "stat_sheet": {"model_tier": "own-lab/stand-in"}}' > "$work/answer"; then
+    fail "an agent begins beside Agenity"
+  fi
+  say "beside Agenity: $(jq -r .error "$work/answer")"
+  grep -qF "no agent runs in the container of Agenity itself" "$work/answer" || fail "it does not say why: $(cat "$work/answer")"
+  said=$(beside_us)
+  [ -z "$said" ] || fail "an agent runs in the container of Agenity: $said"
+
+  # Nobody else gets a connection, and with the token of Agenity nobody gets into the cluster with it.
+  said=$(k create token default --audience agenity-way-out | way_out "$host:443")
+  [ "$said" = 407 ] || fail "another account gets something else than a no: $said"
+  said=$(k create token "$us" | way_out "$host:443")
+  [ "$said" = 407 ] || fail "a token that Agenity has for something else gets something else than a no: $said"
+  for one in "$inside:443" "model.$ns.svc:443" "$at:443" "$host:80"; do
+    said=$(k create token "$us" --audience agenity-way-out | way_out "$one")
+    [ "$said" = 403 ] || fail "the way out answers $said for $one"
+  done
+  said=$(k create token "$us" --audience agenity-way-out | way_out "$host:443")
+  [ "$said" = 200 ] || fail "the way out does not know Agenity by its token, so the lines above show nothing: $said"
+
+  # One line for each, with four things in it.
+  log=$(k logs deploy/agenity-way-out | grep '^{')
+  # shellcheck disable=SC2001 # each line
+  sed 's/^/   /' <<< "$log"
+  jq -es --arg h "$host" 'all(keys == ["for", "host", "time", "verdict"]) and any(.for == "scales" and .host == $h and .verdict == "admitted")' <<< "$log" > /dev/null ||
+    fail "the log of the way out does not say which connector went where"
+  for one in "$key" Bearer eyJ "$at" /mcp; do
+    if k logs deploy/agenity-way-out | grep -qF "$one"; then fail "the log of the way out says more than a host"; fi
+  done
+  seen "first the page said that the network may be closed for its host. With the way out it answered, without a word to anybody who runs the cluster. Another account got nothing there, and nothing led into the cluster. The agent that had run beside Agenity began anew in a Pod of its own when a person said so, its file is where it was, and no other begins there"
+}
+
+# to_makers has the lines of Agenity about the connections of its agents.
+to_makers() { k logs "$agenity-0" -c chepherd | jq -cR 'fromjson? | select(type == "object" and has("verdict") and has("agent"))'; }
+# its_maker <agent> <host> <other host>...: it answers over the host of its maker. What it runs has no way there, and it gets to no other host.
+its_maker() {
+  local who=$1 host=$2 one said
+  shift 2
+  if inside "$who" timeout 5 bash -c "exec 3<> /dev/tcp/$host/443" 2> /dev/null; then fail "the network around $who is not closed"; fi
+  asks "$who" look 'look around'
+  said=$(answer "$who" look 240)
+  say "$who has answered: $said"
+  [ "$said" = heard-42 ] || fail "that is not the answer of its model"
+  "$engine" logs "$outside-makers" | grep -qx "heard $host" || fail "$host has not heard what the command of $who said"
+  # shellcheck disable=SC2016
+  inside "$who" sh -c 'grep -q ^HOME= ~/env-of-a-command && ! grep -q ^HTTPS_PROXY= ~/env-of-a-command' || fail "what $who runs goes to its maker too"
+  for one in "$@"; do
+    # shellcheck disable=SC2016
+    said=$(inside "$who" sh -c 'curl -s -o /dev/null -w "%{http_connect}" -x http://127.0.0.1:9090 "https://$0/" || true' "$one")
+    [ "$said" = 403 ] || fail "$who gets $said for $one"
+    to_makers | jq -es --arg w "$who" --arg h "$one" 'any(.agent == $w and .host == $h and .verdict == "not-its-maker")' > /dev/null || fail "no line says that $who did not get to $one"
+  done
+  to_makers | jq -es --arg w "$who" --arg h "$host" 'any(.agent == $w and .host == $h and .verdict == "admitted")' > /dev/null || fail "no line says that $who got to $host"
+}
+
+point_17() {
+  begin 17 "Agents on two makers answer where the network lets them go nowhere, each over its own maker, and no third host lets them in"
+  local at=11.22.33.45 one log
+  far makers --network "$outside-internet" --ip "$at" --volume "$work/makers:/makers:ro" \
+    --volume "$PWD/internal/e2e/testdata/makers.mjs:/makers.mjs:ro" "$nodejs" node /makers.mjs /makers
+  kubectl --namespace kube-system get configmap coredns -o json |
+    jq --arg names "$at ${makers[*]}" '.data.Corefile |= sub("hosts \\{\n"; "hosts {\n        \($names)\n")' | kubectl replace -f - > /dev/null
+  kubectl --namespace kube-system rollout restart deployment/coredns > /dev/null
+  kubectl --namespace kube-system rollout status deployment/coredns --timeout=120s > /dev/null
+  for one in "${makers[@]}"; do within 60 "the cluster knows $one" knows "$one" "$at"; done
+  within 30 "a Pod that no rule holds reaches the makers" opens "$at" 443
+  # As with elsewhere.kubernetes.network.internet=false: the agents reach Agenity and the names of the cluster.
+  k get networkpolicy "$agenity-pods-elsewhere" -o json | jq 'del(.spec.egress[] | select(.to[0].ipBlock))' | k replace -f - > /dev/null
+
+  # ida signs in to ChatGPT in her own terminal, with a code. Somebody has done that for the account of jon, whose login waits.
+  starts ida '{"agent": "codex", "stat_sheet": {}}'
+  within 240 "ida runs" works ida
+  its_maker ida "${of_codex[0]}" "${of_claude[0]}" tools.example.com
+  starts jon '{"agent": "claude-code", "stat_sheet": {}}'
+  within 120 "jon asks for a sign-in" asks_sign_in jon
+  # shellcheck disable=SC2016
+  inside jon sh -c 'printf %s "$0" > /run/claude-login/.credentials.json' "$(jq -nc '{claudeAiOauth: {accessToken: "made-up", refreshToken: "made-up",
+    expiresAt: ((now + 864000) * 1000 | floor), scopes: ["user:inference", "user:profile"], subscriptionType: "max"}}')"
+  within 120 "jon runs" works jon
+  its_maker jon "${of_claude[0]}" "${of_codex[0]}" tools.example.com
+
+  # One line for each connection, with four things in it. The way out knows the maker, and not the agent.
+  log=$(to_makers)
+  # shellcheck disable=SC2001 # each line
+  sed 's/^/   /' <<< "$log"
+  jq -es 'all(keys == ["agent", "host", "time", "verdict"])' <<< "$log" > /dev/null || fail "the log of Agenity says more than that"
+  k logs deploy/agenity-way-out | grep '^{' | jq -es '[.[] | select(.verdict == "admitted") | .host] | contains($ARGS.positional)' --args "${of_codex[0]}" "${of_claude[0]}" > /dev/null ||
+    fail "they did not take the way out"
+  seen "Codex and Claude Code answered over Agenity and the way out, each after a sign-in in its own container. The host of the other one and a third one gave them a no, and a line says that. Nobody has changed a value or a rule for it"
 }
 
 # One after the other. When one is not right, the others are shown all the same.

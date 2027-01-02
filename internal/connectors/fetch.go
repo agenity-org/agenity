@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // Fetch gets the folder of a connector out of a repository that everybody may read. The address is that of the page on
@@ -58,6 +60,12 @@ func Fetch(ctx context.Context, address string) (Files, error) {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
 	}
+	out, ends, err := wayout.Beside("git", HostOf(repo))
+	defer ends()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Env = append(cmd.Env, out...)
 	says := &most{left: 8 << 10}
 	cmd.Stderr, cmd.WaitDelay = says, time.Second
 	if err := cmd.Run(); err != nil {

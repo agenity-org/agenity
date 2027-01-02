@@ -267,12 +267,12 @@ func (r *Runtime) startItself() {
 		t.says("The Claude Code of this computer is older than 2.1.118. Update it.")
 		return
 	}
-	folder := filepath.Join(r.stateDir, "workspaces", itselfFolder)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
+	folder, err := r.ownWorkspace(itselfFolder)
+	if err != nil {
 		t.says(err.Error())
 		return
 	}
-	_, _, err := r.Spawn(SpawnSpec{
+	_, _, err = r.Spawn(SpawnSpec{
 		Name: Itself, Team: Itself, AgentSlug: program, Role: RoleWorker, Cwd: folder, itself: true, DisableGraphify: true,
 		StatSheet: AgentStatSheet{ModelTier: model}, with: with, For: on,
 	})

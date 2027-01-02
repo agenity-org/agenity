@@ -123,7 +123,7 @@ home:
   # The certificate authority of your company, as PEM, when that proxy or Agenity's address has a certificate of it:
   # --set-file home.ca=ca.pem
   ca: ""
-  # Each Claude account gets a disk of its own here, so that somebody signs in once for each and not in
+  # Each account gets a disk of its own here, so that somebody signs in once for each and not in
   # each new Pod. See elsewhere.kubernetes.signIns.
   signIns: true
 
@@ -171,7 +171,7 @@ elsewhere:
     # there itself. Whoever turns this on later signs in once more for each account.
     signIns:
       enabled: false
-      # account: each Claude account has a disk of its own, which the program that creates Pods
+      # account: each account has a disk of its own, which the program that creates Pods
       #   makes when it is needed. A disk of any cloud does (ReadWriteOnce). All agents of one account
       #   run on one node, two accounts can be on two. Somebody signs in once for each account, in the
       #   terminal of its first agent; an agent beside Agenity needs a sign-in of its own. Nothing

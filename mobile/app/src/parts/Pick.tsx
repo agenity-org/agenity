@@ -2,14 +2,14 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, TextInput, View } from 'react-native';
-import { LETTER, SIZE, SPACE, styles } from '../theme';
+import { LETTER, ROUND, SIZE, SPACE, styles } from '../theme';
 import { w } from '../words';
 import { Icon } from './Icon';
 import { Row } from './Row';
 import { Text } from './Text';
 
 const useStyles = styles((c) => ({
-  field: { ...LETTER.text, marginVertical: SPACE[4], minHeight: SIZE.tap, borderWidth: SIZE.stroke, borderColor: c.ink, paddingHorizontal: SPACE[3], paddingVertical: SPACE[2], color: c.ink },
+  field: { ...LETTER.text, marginVertical: SPACE[4], minHeight: SIZE.tap, borderWidth: 1, borderColor: c.edge, borderRadius: ROUND['round-s'], paddingHorizontal: SPACE[3], paddingVertical: SPACE[2], color: c.ink },
   all: { paddingHorizontal: SIZE.side, paddingBottom: 110 }, line: { height: 1, backgroundColor: c.line }, none: { paddingVertical: SPACE[5] },
 }));
 export type Choice = { id: string; name: string; more?: string };

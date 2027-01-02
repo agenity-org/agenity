@@ -100,7 +100,7 @@ func (spec SpawnSpec) howToLead() string {
 func (spec SpawnSpec) howTogether() string {
 	is := map[string]string{
 		"merging":   "`agenity.merge` brings a branch whose check is green into the main branch, where the project is at the Git server that Agenity runs itself. There nobody else merges.",
-		"releasing": "`agenity.step` is how you do what needs a key: publish a release, put a version onto a server. You ask for it by its name, a person says yes, and you get what it printed. You never need the key, so do not look for one.",
+		"releasing": "What needs a key, such as a release or a new version on a server, you ask for with `agenity.step`, and a person says yes. You never need the key, so do not look for one.",
 		"asking":    "",
 	}
 	if spec.merges != "" {
@@ -110,7 +110,7 @@ func (spec SpawnSpec) howTogether() string {
 		is["releasing"] = "What needs a key, such as a release or a new version on a server, is for " + spec.live + " here: say there what has to go out. You never need the key, so do not look for one."
 	}
 	if Leads(spec.Role) {
-		is["asking"] = "`agenity.ask` is for what you need of another project here, an answer or work, and for what they ask of yours. The answer comes by itself at the end of a turn: go on with another ticket until then."
+		is["asking"] = "`agenity.ask` is for what you need of another project here, and for what they ask of yours. The answer comes by itself at the end of a turn: go on with another ticket until then."
 	}
 	return spec.says.Of(spec.Team, texts.Everybody, is) + "\n\n"
 }

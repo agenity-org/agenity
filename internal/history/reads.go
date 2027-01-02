@@ -101,9 +101,10 @@ func agenitys(tool string) string {
 // calls takes in the use of a tool.
 func (t *Talk) calls(c call) *Step {
 	var in input
-	_ = json.Unmarshal(c.input, &in)
-	if name := agenitys(c.tool); name != "" {
-		return t.callsUs(name, in, c)
+	ours, given := Through(agenitys(c.tool), c.input)
+	_ = json.Unmarshal(given, &in)
+	if ours != "" {
+		return t.callsUs(ours, in, c)
 	}
 	s := Step{At: c.at}
 	switch tool := strings.ToLower(c.tool); {

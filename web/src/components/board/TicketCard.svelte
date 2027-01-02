@@ -7,35 +7,18 @@
     meant     the person was led to it
     onopen
 -->
-<script module>
-  import { waitsForMe } from '../../lib/board.svelte.js';
-  import { calledOf } from '../../lib/chats.svelte.js';
-  import { projectName } from '../../lib/project.svelte.js';
-  import { long } from '../../words/state.js';
-  import w from '../../words/board.js';
-  import once from '../../words/once.js';
-
-  /** Who works on it or whom it waits for, "" where there is no such thing to say. */
-  export function whoHas(card) {
-    if (card.moves) return w.beingMoved;
-    if (card.held?.reds) return w.held(card.held.reds, card.held.by && calledOf(card.held.by));
-    if (card.held?.place) return `${once.waits(card.held.place)}, #${card.held.anew}`;
-    if (card.held?.test) return w.testFirst(calledOf(card.held.test));
-    if (card.elsewhere?.length) return w.waitsElsewhere([...new Set(card.elsewhere.map((e) => projectName(e.project)))], long(Math.max(0, Date.now() - Date.parse(card.elsewhere[0].since))));
-    if (card.waits_for) return w.waitsFor(calledOf(card.waits_for));
-    if (card.column === 'built' && card.asked && !waitsForMe(card)) return w.looksAt(calledOf(card.asked));
-    if (card.column !== 'work') return '';
-    return card.agent ? w.worksAt(calledOf(card.agent)) : card.handed ? w.handedIn : '';
-  }
-</script>
-
 <script>
   import Card from '../../parts/Card.svelte';
   import KindSign from '../../parts/KindSign.svelte';
+  import { waitsForMe } from '../../lib/backlog.js';
+  import { calledOf } from '../../lib/chats.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
+  import { whoHas } from '../../lib/whoHas.js';
+  import w from '../../words/board.js';
   let { card, href, meant = false, onopen = () => {}, ...rest } = $props();
 
   const mine = $derived(waitsForMe(card));
-  const more = $derived(whoHas(card));
+  const more = $derived(whoHas(card, calledOf, projectName));
   function opens(e) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // into another tab
     e.preventDefault();

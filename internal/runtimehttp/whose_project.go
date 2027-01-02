@@ -240,6 +240,8 @@ var namesNone = map[string]string{
 	"GET /api/v1/connectors/{id}/picture":     "a picture of a service",
 	"GET /api/v1/connectors/{id}/uses":        "what works with a service: names only of what who asks sees, see usesOf",
 	"POST /api/v1/connectors/{id}/account":    "an account of who asks; an address for everybody is asked for there",
+	"POST /api/v1/connectors/{id}/there":      "where who asks would sign in for an account of theirs. One that is used for everybody is only for who may change this Agenity, which is asked there",
+	"POST /api/v1/connectors/{id}/sign-in":    "an account of who asks, as with a key, and for everybody as .../there. The host where they sign in is reached for that account alone, see connectors.Item.Calls and Hosts",
 	"POST /api/v1/connectors/{id}/ask-again":  "a yes of a project that ends: who may is asked there, and who does not see it hears the same as for none",
 	"POST /api/v1/connectors/{id}/tell-again": "what a service did not take, of each project that uses it: only for who may change this Agenity, which is asked there",
 
@@ -280,6 +282,7 @@ func init() { // the readers ask the server, which asks the table: as a variable
 		"/api/v1/teams":                             newProjectOr,
 		"/api/v1/teams/":                            ofTeam,
 		"GET /api/v1/teams/{name}/tickets/{number}": inPath(rights.SeeProject),
+		"GET /api/v1/teams/{name}/board":            inPath(rights.SeeProject),
 		"POST /api/v1/teams/{name}/pause":           inPath(rights.OrderWork),
 		"GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}": inPath(rights.SeeProject),
 		"GET /api/v1/teams/{name}/people":                            inPath(rights.SeeProject),

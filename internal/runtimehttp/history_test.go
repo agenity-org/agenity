@@ -442,6 +442,32 @@ func TestThePastOfTheProjectsOfSomebody(t *testing.T) {
 	same(t, "who took her out", h.recordsFor(h.ada(), "?team=shop&who=people&limit=1"), "I (Ada L.) has taken Grace H. out of the project shop")
 }
 
+// A phone reads of the past what its person reads on the page, and nothing of a project that they are not in (docs/adr/0089).
+func TestThePastOnAPhone(t *testing.T) {
+	h := ownProjects(t, "link")
+	h.keepsHistory()
+	h.rt.StepsUntilNow(t.Context())
+	ann, cat := h.idOf("ann"), h.idOf("cat")
+	phone := h.onPhone
+	for _, whose := range []struct{ person, team, own, other string }{{"", "shop", ann, cat}, {h.graceID, "bakery", cat, ann}} {
+		if got := phone(whose.person, "/history/"+whose.own, 200); !strings.Contains(got, `"id":"`+whose.own+`"`) || !strings.Contains(got, `"steps":`) {
+			t.Errorf("their own one: %.200s", got)
+		}
+		if never := phone(whose.person, "/history/never", 404); phone(whose.person, "/history/"+whose.other, 404) != never {
+			t.Error("one of somebody else is told apart from what never was")
+		}
+		if chats := phone(whose.person, "/chats", 200); !strings.Contains(chats, `"id":"`+whose.own+`"`) || strings.Contains(chats, whose.other) {
+			t.Errorf("the chats lead to %.300s", chats)
+		}
+		phone(whose.person, "/history?team="+whose.team, 200)
+	}
+	if got := phone(h.graceID, "/history", 200); strings.Contains(got, `"team":"shop"`) {
+		t.Errorf("Grace reads of the shop: %.300s", got)
+	}
+	phone(h.graceID, "/history?team=shop", 404)
+	phone("", "/history/"+ann+"/raw", 404)
+}
+
 // What an agent did that has read a document which not everybody may open is read by those alone who may open it: while it works,
 // after its end, as a file and by a search (docs/adr/0029, 6d).
 func TestThePastOfOneThatHasReadALetter(t *testing.T) {

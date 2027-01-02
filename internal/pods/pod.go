@@ -71,7 +71,7 @@ const (
 	labelOwner = "agenity.org/pods-of" // whose Pods: the name of the installation
 	labelOrder = "agenity.org/order"   //
 	labelKind  = "agenity.org/runs"    // an agent or a program, for the network policies
-	// labelAccount is the Claude account whose sign-in the Pod works with. By it the Pods of one
+	// labelAccount is the account whose sign-in the Pod works with. By it the Pods of one
 	// account find each other.
 	labelAccount = "agenity.org/account"
 	labelPart    = "app.kubernetes.io/component"
@@ -160,13 +160,13 @@ func (s *Settings) form(o places.Order) (object, error) {
 	}
 	volumes := []object{disk("workspace", s.disk()), disk("home", s.disk()), disk("tmp", s.disk())}
 	if kind == agent {
-		// A person signs in to Claude there. That stays in memory, and on no disk of a node.
+		// A person signs in to Claude there, or to the maker of another program. That stays in memory, and on no disk of a node.
 		container["volumeMounts"] = append(container["volumeMounts"].([]object), object{"name": "claude", "mountPath": claude})
 		volumes = append(volumes, object{"name": "claude", "emptyDir": object{"medium": "Memory", "sizeLimit": claudeMost}})
 	}
 	if o.SignIn != "" {
-		// The folder of one account, in which Claude Code reads and renews its sign-in itself, as
-		// it does beside Agenity. Of the others the Pod sees nothing.
+		// The folder of one account, in which its program reads and renews the sign-in itself, as
+		// it does beside Agenity. Of the others the Pod sees nothing. Its name is the same for all programs.
 		claim, folder := s.SignIns, o.SignIn+"/.claude"
 		if s.Accounts {
 			claim, folder = s.claimOf(o.SignIn), ".claude" // the root of a disk has a folder of its own, lost+found

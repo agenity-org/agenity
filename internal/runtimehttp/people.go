@@ -352,9 +352,9 @@ func (s *Server) letIn(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// afterwards ends what a person who was taken out has here, beside their sessions: their phones, and what Agenity
-// was about to do on their word. What they wrote stays. Their subscriptions stay connected until the first person
-// removes them, and nothing runs on them any more.
+// afterwards ends what a person who was taken out has here, beside their sessions: their phones, where they have signed in
+// at a service, and what Agenity was about to do on their word. What they wrote stays. Their subscriptions and the keys
+// that they typed stay connected until the first person removes them, and nothing of theirs runs on a subscription any more.
 func (s *Server) afterwards(id string) {
 	for _, phone := range s.People.Of(people.Phone, id) {
 		if s.Phones != nil {
@@ -365,11 +365,12 @@ func (s *Server) afterwards(id string) {
 		}
 		s.People.Disown(people.Phone, phone)
 	}
+	s.endsThere(id)
 	if s.rt != nil {
 		s.tellsWaiting(s.rt.PersonLeft(id))
 		s.points.forget(s.rt.StateDir(), s.whoIs, id)
 		if err := runtime.ForgetGitAppsBegun(s.rt.StateDir(), func(person string) bool { return s.whoIs(person, time.Time{}) == s.whoIs(id, time.Time{}) }); err != nil {
-			fmt.Fprintf(os.Stderr, "[people] one is out, and what they began at GitHub is still noted: %v\n", err)
+			fmt.Fprintf(os.Stderr, "[people] one is out, and the App that they began to make is still noted: %v\n", err)
 		}
 	}
 }

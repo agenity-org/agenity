@@ -54,6 +54,9 @@ func (r *Runtime) settleCodex(d *desired, spec *SpawnSpec, home string) (env []s
 	d.claudeHome = at // saved with the start, see willStart
 	r.mu.Unlock()
 	spec.claudeHome = r.claudeHome(d, home)
+	if err := r.ownOnly(*spec); err != nil {
+		return nil, nil, err
+	}
 
 	dir, signIn := filepath.Join(spec.claudeHome, codexSigns.folder), r.signInFolder(spec.plan)
 	sees := dir
@@ -175,7 +178,7 @@ func inTOML(v any) string {
 
 // NotesTalk notes the conversation that Codex names at the end of a turn, so that a later start
 // goes on with it. An agent could call this too: it only gets a conversation that lies in its
-// own folder, see codexTalk.
+// own folder, see codexTalk. That of one on another computer goes away with its container.
 func (r *Runtime) NotesTalk(by Caller, talk string) {
 	id, err := uuid.Parse(talk)
 	if err != nil {
@@ -184,7 +187,7 @@ func (r *Runtime) NotesTalk(by Caller, talk string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.desired[by.ID]
-	if d == nil || signerFor(d.spec.AgentSlug) != codexSigns || d.conversation == id.String() || r.talksLocked(id.String(), d) != nil {
+	if d == nil || d.far != nil || signerFor(d.spec.AgentSlug) != codexSigns || d.conversation == id.String() || r.talksLocked(id.String(), d) != nil {
 		return
 	}
 	d.conversation = id.String()
@@ -290,17 +293,34 @@ func codexAnswers(said string) map[int]*codexAnswer {
 	return all
 }
 
-func readCodex(who, full *codexAnswer) (is signInState, understood bool, err error) {
+// codexSaysWho is who is signed in, in what its server said to somebody who asked nothing else (codexThere).
+func codexSaysWho(said string) (is signInState, understood bool) {
+	who := codexAnswers(said)[codexWho]
+	if who == nil {
+		return is, false
+	}
+	is, err := readWho(who)
+	return is, err == nil
+}
+
+func readWho(who *codexAnswer) (is signInState, err error) {
 	var answer struct {
 		Account *struct{ Type, Email, PlanType string }
 	}
 	if who.Error != nil {
-		return is, false, errors.New(who.Error.Message)
+		return is, errors.New(who.Error.Message)
 	} else if err := json.Unmarshal(who.Result, &answer); err != nil {
-		return is, false, err
+		return is, err
 	}
 	if a := answer.Account; a != nil && a.Type == "chatgpt" {
 		is.signedIn, is.email, is.plan = true, a.Email, a.PlanType
+	}
+	return is, nil
+}
+
+func readCodex(who, full *codexAnswer) (is signInState, understood bool, err error) {
+	if is, err = readWho(who); err != nil {
+		return is, false, err
 	}
 	switch {
 	case !is.signedIn:

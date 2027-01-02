@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
-	"github.com/agenity-org/agenity/internal/githubapp/githubapptest"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
+	"github.com/agenity-org/agenity/internal/forge/gitapp/gitapptest"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -43,7 +44,7 @@ const onLocalhost = "http://localhost:8080"
 // A person connects an organization, as they do it: two pages of GitHub, and no key.
 func TestAPersonConnectsGitHub(t *testing.T) {
 	s, state := setupServer(t, "")
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Make("acme/shop")
 	h.Make("acme/bank")
 	ada := browser{}
@@ -61,7 +62,7 @@ func TestAPersonConnectsGitHub(t *testing.T) {
 		t.Errorf("a program that has no address begins: %d %s", rec.Code, rec.Body)
 	}
 	action, manifest, word := ada.asks(t, s, onLocalhost, body)
-	if c := ada["agenity-github"]; c == nil || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 3600 || strings.Contains(manifest+word, c.Value) {
+	if c := ada["agenity-git-app"]; c == nil || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 3600 || strings.Contains(manifest+word, c.Value) {
 		t.Errorf("the cookie is %+v", c)
 	}
 	back, err := h.Create(action, manifest, word)
@@ -74,7 +75,7 @@ func TestAPersonConnectsGitHub(t *testing.T) {
 	path := strings.TrimPrefix(back, onLocalhost)
 
 	// Somebody else gives their code to a person, to have the work of the person in their account.
-	for what, b := range map[string]browser{"another browser": {}, "a browser that began nothing": {"agenity-github": {Name: "agenity-github", Value: "x"}}} {
+	for what, b := range map[string]browser{"another browser": {}, "a browser that began nothing": {"agenity-git-app": {Name: "agenity-git-app", Value: "x"}}} {
 		for _, at := range []string{path, strings.Replace(path, "state="+word, "state=", 1), gitAppMade + "?code=x"} {
 			if to := b.comesBack(t, s, at); !strings.HasSuffix(to, "&git=again") {
 				t.Errorf("%s at %s goes on to %s", what, at, to)
@@ -101,10 +102,10 @@ func TestAPersonConnectsGitHub(t *testing.T) {
 	if apps := theApps(t, s); len(apps) != 1 || len(apps[0].Trouble) != 1 || apps[0].Trouble[0].Kind != "away" {
 		t.Errorf("made and not installed: %+v", apps)
 	}
-	if to := ada.comesBack(t, s, strings.TrimPrefix(h.Install(slug, "acme/shop"), onLocalhost)); to != "/app/?setup=git&git=github" {
+	if to := ada.comesBack(t, s, strings.TrimPrefix(h.Install(slug, "acme/shop"), onLocalhost)); to != "/app/?setup=git&git=app" {
 		t.Errorf("after the choice the browser goes on to %s", to)
 	}
-	if to := (browser{}).comesBack(t, s, gitAppSeen+"?installation_id=666&setup_action=update"); to != "/app/?settings=accounts&git=github" {
+	if to := (browser{}).comesBack(t, s, gitAppSeen+"?installation_id=666&setup_action=update"); to != "/app/?settings=accounts&git=app" {
 		t.Errorf("a week later the browser goes on to %s", to)
 	}
 	apps := theApps(t, s)
@@ -144,7 +145,7 @@ func TestAPersonConnectsGitHub(t *testing.T) {
 // make another one.
 func TestGitHubIsSilentWhenThePersonComesBack(t *testing.T) {
 	s, state := setupServer(t, "")
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	ada := browser{}
 	action, manifest, word := ada.asks(t, s, onLocalhost, `{"server":"`+h.URL+`"}`)
 	back, err := h.Create(action, manifest, word)
@@ -165,6 +166,7 @@ func TestGitHubIsSilentWhenThePersonComesBack(t *testing.T) {
 }
 
 func TestWhatGitHubCannotBeAskedFor(t *testing.T) {
+	forgetest.Needs(t, "github")
 	s, _ := setupServer(t, "")
 	for body, words := range map[string]string{
 		`{"server":"http://git.example.com"}`: "over https://", `{"organization":"acme/x"}`: "not the name of an organization", `{"server":"ftp://x"}`: "not the address",
@@ -184,7 +186,7 @@ func TestWhatGitHubCannotBeAskedFor(t *testing.T) {
 func TestAProjectWithAnApp(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "leakme")
 	s, state := setupServer(t, "")
-	h := githubapptest.New(t)
+	h := gitapptest.New(t)
 	h.Git = t.TempDir()
 	h.Make("acme/shop")
 	bare := filepath.Join(h.Git, "acme", "shop.git")

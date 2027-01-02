@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
@@ -37,15 +38,10 @@ var containerFixedEnv = map[string]bool{
 }
 
 // agentOnlyEnv are names that Agenity hands to agents and that mean nothing to
-// podman and docker. Another name still reaches the agent, except a few that
+// podman and docker, as those of the Git services (ofGit). Another name still reaches the agent, except a few that
 // bash keeps for itself, such as UID; `podman exec <agent> env` shows it with
 // the prefix. The names for keys of the makers of models stand in the register.
 var agentOnlyEnv = map[string]bool{
-	"BITBUCKET_TOKEN": true,
-	"GH_TOKEN":        true,
-	"GITEA_TOKEN":     true,
-	"GITHUB_TOKEN":    true,
-	"GITLAB_TOKEN":    true,
 	"NEW_API_KEY":     true,
 	"OPENAI_API_KEY":  true,
 	"OPENAI_BASE_URL": true,
@@ -59,7 +55,7 @@ var agentOnlyEnv = map[string]bool{
 // agentOnly says whether a name means nothing to podman and docker. A connector names the variable of its key itself, and
 // only an ending that no client has for a setting of its own is believed.
 func agentOnly(name string) bool {
-	if agentOnlyEnv[name] || strings.HasPrefix(name, "CHEPHERD_") || strings.HasPrefix(name, "AGENITY_") {
+	if agentOnlyEnv[name] || ofGit(name) || strings.HasPrefix(name, "CHEPHERD_") || strings.HasPrefix(name, "AGENITY_") {
 		return true
 	}
 	return strings.HasSuffix(name, "_API_KEY") && slices.ContainsFunc(register.Current().Providers, func(p register.Provider) bool { return p.Env == name })
@@ -128,4 +124,9 @@ func containerEnv(agentName string, env, argv []string, cut string) (flags, comm
 	}
 	// bash, as in the image's entrypoint: dash drops names like "with.dot".
 	return flags, append([]string{"/bin/bash", "-c", rename + `exec "$@"`, "bash"}, argv...), clientEnv
+}
+
+// ofGit says whether the programs of an agent look into this variable for the token of a Git service.
+func ofGit(name string) bool {
+	return slices.ContainsFunc(forge.All(), func(its forge.Entry) bool { return slices.Contains(its.Tokens, name) })
 }

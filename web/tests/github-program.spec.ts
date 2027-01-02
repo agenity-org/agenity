@@ -1,5 +1,5 @@
 // GitHub from the first click to the first push, with the real program and a GitHub that refuses what the real one
-// refuses (internal/githubapp/githubapptest). The page and the program have to mean the same with each word between them.
+// refuses (internal/forge/gitapp/gitapptest). The page and the program have to mean the same with each word between them.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,7 +28,7 @@ test('a person connects an organization, and an agent there pushes with a login 
   page.on('pageerror', (e) => errors.push(e.message));
   const a = await program('none', {}, WORK);
   const there = join(a.home, 'github'), at = join(a.home, 'github.at');
-  execFileSync('go', ['test', '-c', '-o', there, './internal/githubapp'], { cwd: fileURLToPath(new URL('../..', import.meta.url)) });
+  execFileSync('go', ['test', '-c', '-o', there, './connectors/github/app'], { cwd: fileURLToPath(new URL('../..', import.meta.url)) });
   const hub = spawn(there, ['-test.run', 'TestGitHubForABrowser', '-test.timeout', '10m'], { env: { ...process.env, AGENITY_TEST_GITHUB_AT: at }, stdio: 'ignore' });
   try {
     await expect.poll(() => existsSync(at) && readFileSync(at, 'utf8'), soon).toMatch(/^http/);

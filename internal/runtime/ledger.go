@@ -387,24 +387,51 @@ func (r *Runtime) limit(kind ledger.Kind, agents []*desired) {
 
 // ─── tokens ──────────────────────────────────────────────────────
 
-// WorksAt notes that an agent works at a ticket from now on. again: it was handed in before. One for which it begins a new
-// conversation it does not work at before that.
-func (r *Runtime) WorksAt(name string, ticket int, again bool) {
-	r.mu.Lock()
-	d := r.wantedLocked(name)
-	waits := d != nil && slices.ContainsFunc(d.about.Next, func(b nextOne) bool { return b.Ticket.Number == ticket })
-	r.mu.Unlock()
-	if waits {
-		return
+// atLocked is at what an agent works. Everybody who wants to know it asks here. What somebody has said of it counts first. When nobody has, or when
+// that ticket is closed, it follows from the tickets that it has, and said is false: the one of its conversation, or the next one, also when it goes
+// right on with that before its new conversation begins (docs/adr/0071). The caller holds Runtime.mu and b.mu.
+func (b *books) atLocked(d *desired) (at worksAt, said bool) {
+	at, said = b.at[d.id]
+	switch a := &d.about; {
+	case at.ticket != 0:
+	case !said && a.helps():
+		at.ticket = a.Ticket.Number
+	case !said:
+		at.ticket = d.worksNowAt().Number
+	case !a.In && slices.Contains(d.tickets, a.Ticket):
+		at.ticket, said = a.Ticket.Number, false
+	case a.nextOwn() > 0:
+		at.ticket, said = a.nextOwn(), false
 	}
-	r.goesTo(name, func(worksAt, bool) (worksAt, bool) { return worksAt{ticket, again}, true })
+	return at, said
+}
+
+// beginsWith forgets at what an agent has worked: from now on it is at the ticket that it begins with. The caller holds mu.
+func (b *books) beginsWith(d *desired, n nextOne) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if delete(b.at, d.id); n.Said != "" {
+		b.at[d.id] = worksAt{n.Ticket.Number, true}
+	}
+}
+
+// WorksAt notes that an agent works at a ticket from now on. again: it was handed in before. At one that waits for a new
+// conversation it does not work before that, unless it is the next one and the one before is handed in.
+func (r *Runtime) WorksAt(name string, ticket int, again bool) {
+	r.goesTo(name, func(d *desired, at worksAt, _ bool) (worksAt, bool) {
+		a := &d.about
+		waits := slices.ContainsFunc(a.Next, func(n nextOne) bool { return n.Ticket.Number == ticket })
+		return worksAt{ticket, again}, !waits || a.In && a.nextOwn() == ticket
+	})
 }
 
 // HandedIn notes that an agent calls its ticket done. What it does there after this repairs that.
-// over: the ticket is closed, and what the agent does then belongs to none.
+// over: the ticket is closed, and what the agent does then belongs to the next one that it has, or to none.
 func (r *Runtime) HandedIn(name string, ticket int, over bool) {
-	d := r.goesTo(name, func(at worksAt, known bool) (worksAt, bool) {
-		if known && at.ticket != ticket { // it is at another one by now
+	d := r.goesTo(name, func(d *desired, at worksAt, said bool) (worksAt, bool) {
+		t, has := d.numbered(ticket)
+		waited := !over && has && d.about.In && d.about.waitsFor(t)     // it has gone right on with that one, and nobody has said so
+		if at.ticket != ticket && (said || at.ticket != 0) && !waited { // it is at another one by now
 			return at, false
 		}
 		if over {
@@ -424,8 +451,8 @@ func (r *Runtime) HandedIn(name string, ticket int, over bool) {
 	}
 }
 
-// goesTo changes at what an agent works, and returns it, nil when nothing changed.
-func (r *Runtime) goesTo(name string, to func(is worksAt, known bool) (worksAt, bool)) *desired {
+// goesTo changes at what an agent works, and returns it, nil when nothing changed. to gets what atLocked says.
+func (r *Runtime) goesTo(name string, to func(d *desired, at worksAt, said bool) (worksAt, bool)) *desired {
 	r.mu.Lock()
 	d := r.wantedLocked(name)
 	r.mu.Unlock()
@@ -434,10 +461,12 @@ func (r *Runtime) goesTo(name string, to func(is worksAt, known bool) (worksAt, 
 	}
 	r.hearsUse(d) // until now it worked at what it worked at
 	b := &r.books
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	is, known := b.at[d.id]
-	at, new := to(is, known)
+	is, said := b.atLocked(d)
+	at, new := to(d, is, said)
 	if b.log == nil || !new {
 		return nil
 	}
@@ -461,18 +490,13 @@ func (r *Runtime) usesLocked(d *desired, model string, more ledger.Tokens) {
 		return
 	}
 	d.about.Used = d.about.Used.Plus(more)
-	at, known := b.at[d.id]
-	if !known && d.about.helps() {
-		at.ticket = d.about.Ticket.Number
-	} else if !known && len(d.tickets) > 0 {
-		at.ticket = d.worksNowAt().Number
-	}
+	at, said := b.atLocked(d)
 	what := ledger.Build
 	only := func(role string) bool { return len(is.Carries) == 1 && is.Carries[0] == role }
 	switch {
-	case !known && (d.about.Reads || is.Is(RoleMemberReviewer) || only("code-reviewer")):
+	case !said && (d.about.Reads || is.Is(RoleMemberReviewer) || only("code-reviewer")):
 		what = ledger.Review
-	case !known && (d.about.Test || is.Is(RoleMemberTester) || only("qa-engineer")):
+	case !said && (d.about.Test || is.Is(RoleMemberTester) || only("qa-engineer")):
 		what = ledger.Proving
 	case at.ticket == 0:
 		what = ledger.Planning

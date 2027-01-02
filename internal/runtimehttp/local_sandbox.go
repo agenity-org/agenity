@@ -18,7 +18,7 @@ func sandboxDir(stateDir, name string) string {
 }
 
 // localSandbox is the built-in sandbox of a daemon that does not run in its own
-// container (scripts/start.sh), where it would not reach Gitea: a plain git
+// container (scripts/start.sh), where it would not reach the built-in Git server: a plain git
 // repository with the branch main and one first commit. It needs no network. A
 // sandbox that exists is used again.
 //

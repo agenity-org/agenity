@@ -16,7 +16,20 @@ export const isConnected = (c, kind = '') => {
   return c.gives.some((g) => (!kind || g.kind === kind) && (stands(g) || serves(c, g)));
 };
 /** It works without an account: it asks for none, or somebody brought it here and everything that it asks for may stay empty. */
-export const needsNone = (c) => !c.asks?.length || (c.origin === 'own' && c.asks.every((a) => a.with === 'fields' && !a.signs_in && (a.fields ?? []).every((f) => f.optional)));
+export const needsNone = (c) => !c.asks?.length || (c.origin === 'own' && c.asks.every(mayStayEmpty));
+const mayStayEmpty = (a) => a.implied || (a.with === 'fields' && !a.signs_in && (a.fields ?? []).every((f) => f.optional));
+/** For this account one signs in at the service: its file says so, or somebody has done it. */
+export const signsThere = (c, ask) => (ask.with === 'sign-in-there' && !ask.implied) || c.accounts.some((a) => a.ask === ask.id && a.kept === 'there');
+/** The account for which that can be, when nobody has done it yet. */
+export const couldSignThere = (c) => c.asks?.find((a) => signsThere(c, a)) ?? c.asks?.find(mayStayEmpty);
+/** The word with which the browser comes back from a sign-in there, '' when it has not. It is read once. */
+export function cameBack() {
+  const url = new URL(location.href), how = url.searchParams.get('there');
+  if (how === null) return '';
+  url.searchParams.delete('there');
+  history.replaceState(history.state, '', url);
+  return how;
+}
 /** The accounts of a connector with which that kind of service works. */
 export function accountsFor(c, kind) {
   const asks = c.gives.filter((g) => g.kind === kind).map((g) => g.ask);

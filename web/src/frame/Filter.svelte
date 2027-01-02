@@ -15,6 +15,7 @@
   import ProjectMark from '../parts/ProjectMark.svelte';
   import { PLACES } from '../lib/address.js';
   import { inbox } from '../lib/chats.svelte.js';
+  import { finds, MANY, PROJECT, shortcuts } from '../lib/filter.js';
   import { filter } from '../lib/filter.svelte.js';
   import { go, here, to } from '../lib/here.svelte.js';
   import { star, starred } from '../lib/me.svelte.js';
@@ -23,7 +24,7 @@
   import { newWork } from './does.svelte.js';
 
   let { phone = false } = $props();
-  const f = w.frame, t = w.filter, PROJECT = 'project', MANY = 5, FEW = 3;
+  const f = w.frame, t = w.filter;
 
   // ─── what there is to choose ─────────────────────────────────────
   const page = $derived(PLACES[here.under.place]), one = $derived(!!page.one || filter.one);
@@ -39,8 +40,8 @@
   }
   const projects = $derived({ id: PROJECT, label: f.project, value: now, usual: '', chosen: !!now, says: now && projectName(now), options: project.all.map((id) => ({ id, label: projectName(id) })), take: (name) => go(leadsTo(name)) });
   const kinds = $derived([projects, ...filter.kinds.filter((kind) => !kind.order)]), orders = $derived(filter.kinds.filter((kind) => kind.order));
-  const word = $derived(kinds.find((kind) => kind.word)), chosen = $derived(kinds.filter((kind) => kind.chosen));
-  const last = $derived(project.used.filter((name) => name !== now).slice(0, FEW - 1)), first = $derived(last.length ? last : starred(project.all).filter((name) => name !== now).slice(0, FEW));
+  const chosen = $derived(kinds.filter((kind) => kind.chosen));
+  const { last, first } = $derived(shortcuts(project.used, starred(project.all), now));
   // The Board is of one project: there is another one for it, but not none.
   const canGo = (kind) => kind.id !== PROJECT || !one;
   const canClear = $derived(chosen.some(canGo));
@@ -66,15 +67,7 @@
   const close = () => { open = ''; looks = ''; };
   $effect(() => { void here.place; untrack(close); }); // a link in the list closes it by itself
 
-  /** How well a name fits: where a word of it begins like this, better than somewhere in it. */
-  const fitsTo = (text, asked) => { const i = text.toLowerCase().indexOf(asked); return i < 0 ? 0 : !i || /[\s\-./#]/.test(text[i - 1]) ? 2 : 1; };
-  const found = $derived.by(() => {
-    const asked = looks.trim().toLowerCase();
-    if (!asked) return [];
-    const values = (kind ? [kind] : [...kinds, ...orders]).flatMap((of) => of.options?.map((o) => ({ of, o, label: o.label, good: fitsTo(o.label, asked) || fitsTo(o.id, asked) })) ?? []);
-    const names = kind ? [] : kinds.filter((of) => !of.word).map((of) => ({ of, label: of.label, good: fitsTo(of.label, asked) }));
-    return [...[...values, ...names].filter((is) => is.good).sort((a, b) => b.good - a.good).slice(0, 12), ...(word && !kind ? [{ of: word, o: { id: looks.trim() }, label: t.inIt(looks.trim()) }] : [])];
-  });
+  const found = $derived(finds(looks, kinds, orders, kind));
   function takes(is) {
     if (!is.o) return shows(is.of.id);
     close();

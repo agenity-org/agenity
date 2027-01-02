@@ -182,6 +182,7 @@ func TestTheWallKnowsEveryTool(t *testing.T) {
 		"new_project":    "only for Agenity itself, which stands above the projects",
 		"connect":        "only for Agenity itself, which stands above the projects",
 		"report":         "what came out of its own task",
+		"more_tools":     "the wall sees the tool behind it, and the long form of one names nobody",
 
 		"propose_automation": "of the caller's own repository",
 		"propose_connector":  "for the installation, and only a person adds it",

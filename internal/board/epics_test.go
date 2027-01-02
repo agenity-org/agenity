@@ -138,7 +138,8 @@ func TestTheBoardHasTheBacklog(t *testing.T) {
 // A server that does not show its epics takes none of the others away.
 func TestEpicsThatCannotBeRead(t *testing.T) {
 	k := &kept{tickets: map[int]Issue{1: {URL: "https://git.example.org/ada/app/issues/1", Epic: &Epic{Number: 9, Name: "Of the group"}}}}
-	if !k.showsEpics(epicsRead{all: []Epic{{Number: 2, Name: "Pay"}}}) || k.showsEpics(epicsRead{all: []Epic{{Number: 2, Name: "Pay"}}}) || k.showsEpics(epicsRead{err: context.Canceled}) {
+	page := func(string, int) string { return "https://git.example.org/ada/app/milestone/2" }
+	if !k.showsEpics(epicsRead{all: []Epic{{Number: 2, Name: "Pay"}}, page: page}) || k.showsEpics(epicsRead{all: []Epic{{Number: 2, Name: "Pay"}}, page: page}) || k.showsEpics(epicsRead{err: context.Canceled}) {
 		t.Error("what is new was not told apart")
 	}
 	if all := k.itsEpics(); len(all) != 2 || all[9].Name != "Of the group" || all[2].URL != "https://git.example.org/ada/app/milestone/2" {

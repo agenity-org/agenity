@@ -186,6 +186,12 @@ func TestTheDocumentsOfOnePersonAreTheirs(t *testing.T) {
 	if is := h.has(h.grace()); len(is.Connections) != 0 {
 		t.Errorf("Grace sees %+v", is.Connections)
 	}
+	if got := h.onPhone("", "/sources?team=shop", 200); !strings.Contains(got, id) || !strings.Contains(got, `"Work"`) {
+		t.Errorf("the phone of Ada says %s", got)
+	}
+	if got := h.onPhone(h.graceID, "/sources?team=shop", 200); strings.Contains(got, id) || !strings.Contains(got, `"connections":[]`) {
+		t.Errorf("the phone of Grace says %s", got)
+	}
 	for _, c := range [][2]string{{"DELETE", ""}, {"POST", "/read"}, {"GET", "/folders?drive=d"}, {"GET", "/drives"}, {"POST", "/places"}} {
 		if w := h.does(h.grace(), c[0], "/api/v1/sources/"+id+c[1], `{"team":"shop","drive":"d","folder":"work"}`, nil); w.Code != http.StatusNotFound {
 			t.Errorf("Grace: %v %d %s", c, w.Code, w.Body)

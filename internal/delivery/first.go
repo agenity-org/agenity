@@ -3,11 +3,14 @@ package delivery
 import (
 	"context"
 	"fmt"
+	"strings"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // Server is the Git server of a repository, as far as this package needs it.
 type Server interface {
-	// Name is the server as a person calls it: "GitHub".
+	// Name is the server as a person calls it: "Forge", "Forge at git.example.org".
 	Name(repo string) (string, error)
 	// Untouched says that the repository has no ticket yet, open or closed.
 	Untouched(ctx context.Context, repo string) (bool, error)
@@ -38,16 +41,13 @@ func firstTicket(ctx context.Context, at Server, repo string) (int, error) {
 	if fresh, err := at.Untouched(ctx, repo); err != nil || !fresh {
 		return 0, err
 	}
-	return at.Ticket(ctx, repo, LineTitle, lineText(isGitLab(server)), "", linePoints)
+	return at.Ticket(ctx, repo, LineTitle, lineText(server), "", linePoints)
 }
 
 // ArrivedText is the text of that ticket in a project that ran before it came to Agenity (docs/adr/0056): it has commands of its
 // own, and its code stays as it is. server is its Git server, as Name says it.
 func ArrivedText(server string) string {
-	command, file := "agenity commands", hubWorkflow
-	if isGitLab(server) {
-		command, file = "agenity commands --gitlab", labWorkflow
-	}
+	command, file := lineCommand(server)
 	return fmt.Sprintf(`**Why this comes first:** nobody has asked for it, and all that comes next rests on it. This project ran before it came to Agenity. From here on Agenity tries out each change by itself, and says no when something that worked is broken by it.
 
 **Proven when:** a change that breaks something on purpose gets a red “Agenity: check”, and the next one that is right gets a green one.
@@ -69,13 +69,28 @@ agenity mise run check
 `, CommandsFile, lockFile, file, command)
 }
 
-func isGitLab(server string) bool { return len(server) >= 6 && server[:6] == "GitLab" }
-
-func lineText(gitlab bool) string {
-	command, file := "agenity commands web", hubWorkflow
-	if gitlab {
-		command, file = "agenity commands --gitlab web", labWorkflow
+// lineCommand is what writes the commands of a project, and the file for the pipeline of its server. The command names the
+// server where that one reads another file than most do: an address of somebody's own does not always tell it.
+func lineCommand(server string) (command, file string) {
+	command = "agenity commands"
+	most, its := workflowOf(""), workflowOf("")
+	for _, one := range forge.All() {
+		if server != one.Name && !strings.HasPrefix(server, one.Name+" at ") {
+			continue
+		}
+		if its = one.Workflow; its != nil && its.At != most.At {
+			command += " --" + string(one.Kind)
+		}
 	}
+	if its == nil {
+		return command, "no file"
+	}
+	return command, its.At
+}
+
+func lineText(server string) string {
+	command, file := lineCommand(server)
+	command += " web"
 	return fmt.Sprintf(`**Why this comes first:** nobody has asked for it, and all that you did ask for rests on it. From here on Agenity tries out each change by itself, and says no when something that worked is broken by it. Later on that costs days, and now it takes minutes.
 
 **Proven when:** a change that breaks something on purpose gets a red “Agenity: check”, and the next one that is right gets a green one.

@@ -592,7 +592,7 @@ func ledger(t *testing.T, r persistence.LedgerRepository) {
 	at := time.Date(2027, 1, 10, 16, 0, 0, 123456000, time.UTC)
 	row := func(id, project string, learned time.Time) persistence.LedgerRow {
 		return persistence.LedgerRow{ID: id, At: at, Learned: learned, Project: project, Ticket: 3, Kind: "ticket.sized",
-			Who: []byte(`{"agent": "ada"}`), Data: []byte(`{"points": 5}`), Origin: "github"}
+			Who: []byte(`{"agent": "ada"}`), Data: []byte(`{"points": 5}`), Origin: "forge"}
 	}
 	add := func(rows ...persistence.LedgerRow) {
 		t.Helper()

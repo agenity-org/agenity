@@ -58,7 +58,7 @@ export default {
   },
 
   // One connector
-  state: { connected: 'connected', off: 'switched off', not: 'not connected', ready: 'connected from the start', wrong: 'does not work', rests: 'waits for a yes' },
+  state: { connected: 'connected', off: 'switched off', not: 'not connected', ready: 'connected from the start', wrong: 'does not work', rests: 'waits for a yes', ended: 'signed out' },
   another: 'Another account',
   connect: 'Connect an account',
   connectTo: (name) => `Connect ${name}`,
@@ -115,7 +115,7 @@ export default {
   try: 'Try it',
   tries: 'Trying …',
   found: 'What the try has shown',
-  came: { works: 'works', fails: 'does not work', untried: 'not tried' },
+  came: { works: 'works', fails: 'does not work', untried: 'not tried', 'sign-in': 'works after a sign-in' },
   solve: 'Solve it',
   takeAway: 'Take the whole connector away',
   sure: {
@@ -133,7 +133,7 @@ export default {
     name: 'name', release: 'version', from: 'from', offers: 'offers', speaks: 'speaks', asks: 'asks', talks: 'talks with', does: 'good to know', set: 'set', page: 'page',
     builtIn: 'Agenity', brought: 'this installation', own: (from, by, when) => [from, by && `added by ${by}`, when].filter(Boolean).join(', '),
     nothing: 'nothing', nobody: 'only what you type',
-    with: { fields: 'a key or an address', browser: 'a sign-in with the browser', program: 'a sign-in in its own program' },
+    with: { fields: 'a key or an address', browser: 'a sign-in with the browser', program: 'a sign-in in its own program', 'sign-in-there': 'a sign-in at the service' },
   },
 
   // An account
@@ -212,6 +212,7 @@ export default {
     add: 'Add it',
     update: 'Take the new version',
     anyway: 'Add it anyway',
+    alone: 'Add it without signing in',
     added: (name) => `${name} is added.`,
     another: 'Choose another one',
     how: 'How a connector is written',

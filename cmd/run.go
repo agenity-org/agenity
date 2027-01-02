@@ -71,6 +71,7 @@ import (
 	"github.com/agenity-org/agenity/internal/telling"
 	"github.com/agenity-org/agenity/internal/toolcalls"
 	"github.com/agenity-org/agenity/internal/vault"
+	"github.com/agenity-org/agenity/internal/wayout"
 	"github.com/agenity-org/agenity/web"
 )
 
@@ -262,6 +263,9 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 	defer unlock()
 	if err := unreadable(); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: other programs of this user can read the memory of Agenity: %v\n", err)
+	}
+	if why := wayout.Unused(); why != "" {
+		fmt.Fprintln(os.Stderr, "warning: "+why)
 	}
 	persistDB := filepath.Join(stateDir, "chepherd.db")
 	store, err := sqlite.NewStore(context.Background(), persistDB)
@@ -883,6 +887,7 @@ func runRunCmd(cmd *cobra.Command, args []string) error {
 		rs.Auth = authProvider
 		rs.AuthToken = authToken
 		defer openSignIn(rs, known, rs.Vault, stateDir, homeOf(publicURL, runFlagListen))()
+		defer openThere(rs, rs.Vault, homeOf(publicURL, runFlagListen))()
 		hs, err := rs.ServeOn(runFlagListen)
 		if err != nil {
 			return fmt.Errorf("http server: %w", err)
@@ -1219,7 +1224,7 @@ type runtimeVaultAdapter struct{ v *vault.Vault }
 func newRuntimeVaultAdapter(v *vault.Vault) *runtimeVaultAdapter { return &runtimeVaultAdapter{v: v} }
 
 func (a *runtimeVaultAdapter) ListByProvider(provider string) []runtime.VaultCredMeta {
-	if provider == vault.StepKey || provider == vault.SignInKey { // no agent gets one, whoever asks for it here
+	if provider == vault.StepKey || vault.OfSignIn(provider) { // no agent gets one, whoever asks for it here
 		return nil
 	}
 	src := a.v.ForUse(provider)

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/rules"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/steps"
@@ -23,7 +24,8 @@ var rights = map[string]right{
 	"get_task": {}, "send_to_session": {}, "alert_human": {}, "close_question": {}, "said": {},
 	"list": {}, "choices": {}, "economy": {}, "list_peers": {}, "get_peer_card": {}, "peer_status": {}, "read_pane": {}, "read_canon": {},
 	"note": {}, "record_event": {},
-	"hand_over": {}, "take_over": {}, "look_back": {}, // who was not asked to hears so from the tool
+	history.Door: {},                                   // it says what a tool takes. A call that goes through it is asked for the tool itself
+	"hand_over":  {}, "take_over": {}, "look_back": {}, // who was not asked to hears so from the tool
 	"list_teams": {}, "list_memberships": {}, "list_reviews": {},
 	"graph_explain": {}, "graph_path": {},
 
@@ -169,9 +171,9 @@ func (s *Server) refusal(tool string, args json.RawMessage, w who) *rpcErr {
 	if not.why == "" {
 		return nil
 	}
-	help := "Ask one of them with agenity.send_to_session, or a person with agenity.alert_human"
+	help := "Ask one of them with agenity.send_to_session, or a person: agenity.send_to_session to operator"
 	if not.person {
-		help = "Ask a person with agenity.alert_human"
+		help = "Ask a person: agenity.send_to_session to operator"
 	}
 	var roles []string
 	for _, role := range me.Roles {

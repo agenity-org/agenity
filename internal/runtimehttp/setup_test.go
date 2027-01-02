@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"testing"
 
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/vault"
@@ -194,6 +197,7 @@ func TestWhatAPersonChoosesInTheSetup(t *testing.T) {
 
 // Models, Git server and place come with the installation: nobody has to say anything.
 func TestAnInstallationThatBringsEverything(t *testing.T) {
+	forgetest.Needs(t, "gitlab")
 	h := newGitHost(t, "ada", leak)
 	h.anyName = true
 	keys := t.TempDir()
@@ -277,7 +281,7 @@ ready: true
 func TestAnUpdateIsSetUpAlready(t *testing.T) {
 	s, state := setupServer(t, "")
 	writeFile(t, filepath.Join(state, "git-providers.json"), `[]`)
-	if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{{ID: "github:https://github.com", Kind: runtime.GitProviderGitHub, RepoURL: "https://github.com", Token: "made-up", DisplayName: "https://github.com"}}); err != nil {
+	if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{{ID: "github:https://github.com", Kind: "github", RepoURL: "https://github.com", Token: "made-up", DisplayName: "https://github.com"}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Vault.Set("", "deepseek-api", "mine", "", "made-up"); err != nil {
@@ -380,6 +384,7 @@ func TestOnlyModelsAreTakenFromTheStateFolder(t *testing.T) {
 }
 
 func TestANewProjectOnAnAccount(t *testing.T) {
+	forgetest.Needs(t, "github")
 	s, _, state := bareServer(t)
 	var asked map[string]any
 	status, answer := http.StatusCreated, ""
@@ -483,5 +488,40 @@ func TestTwoAccountsOfOneServerSideBySide(t *testing.T) {
 	list.Projects = nil
 	if err := json.Unmarshal(call(t, s, http.MethodGet, "/api/v1/repositories", "").Body.Bytes(), &list); err != nil || len(list.Projects) != 1 || list.Projects[0].Account != id["bob"] {
 		t.Errorf("the last projects are %+v, %v", list.Projects, err)
+	}
+}
+
+// The form for a Git account is made of what its service says, also of one that somebody has added.
+func TestTheSetupOffersTheGitServices(t *testing.T) {
+	s, _ := setupServer(t, "")
+	lakes, there := forge.Of("gitea")
+	if !there {
+		t.Fatal("no service to copy")
+	}
+	lakes.Kind, lakes.Name, lakes.Address, lakes.NewToken = "lakes", "Lakes", "https://git.lakes.example", forge.NewToken{Page: "/keys", Help: "Choose all."}
+	lakes.Way = http.DefaultTransport // as one for which an adapter speaks
+	forge.Add(lakes)
+	t.Cleanup(func() { forge.Drop("lakes") })
+	want := map[string]setupService{
+		"lakes": {Kind: "lakes", Name: "Lakes", Address: "https://git.lakes.example", Page: "/keys", Help: "Choose all."},
+		"gitea": {Kind: "gitea", Name: "Gitea", Others: true, Page: "/user/settings/applications"},
+	}
+	all := theSetup(t, s).Git.Services // with what it says of where a token goes: TestWhereATokenGoes
+	for _, one := range all {
+		if one.Name == "" || one.Page == "" || one.Help == "" || one.Address == "" && !one.Others {
+			t.Errorf("the form of %s has nothing to say: %+v", one.Kind, one)
+		}
+		if is, asked := want[one.Kind]; asked {
+			if is.Help == "" {
+				is.Help = one.Help
+			}
+			if !reflect.DeepEqual(one, is) {
+				t.Errorf("%s: %+v, want %+v", one.Kind, one, is)
+			}
+			delete(want, one.Kind)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("the setup offers %+v, without %v", all, want)
 	}
 }

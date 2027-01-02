@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 	"github.com/agenity-org/agenity/internal/pdf/pdftest"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 )
@@ -23,6 +24,7 @@ var updateGolden = flag.Bool("update", false, "write what the tests of the page 
 //
 //	go test ./internal/memory -run TestTheLibraryOfThePage -update
 func TestTheLibraryOfThePage(t *testing.T) {
+	forgetest.Needs(t, "github")
 	const bakery = "https://github.com/example/bakery"
 	store, err := sqlite.NewStore(t.Context(), filepath.Join(t.TempDir(), "memory.db"))
 	if err != nil {

@@ -170,7 +170,7 @@ func writeStandIn(t *testing.T, bin, name, dir string) {
 func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 	// Every value that must stay out of sight holds the word "marker".
 	given := map[string]string{
-		"GITHUB_TOKEN":      "marker-git-token",
+		"GITEA_TOKEN":       "marker-git-token",
 		"ANTHROPIC_API_KEY": "marker-api-key",
 		"NEW_API_KEY":       "marker-one\nmarker-two\n",
 		"DEPLOY_KEY":        "marker-begin\n  '\"$HOME `id` \\n\r\nmarker-end\n",
@@ -379,8 +379,8 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 				}
 			}
 			// Who asks the container for its variables still finds the tokens.
-			if !strings.Contains(strings.Join(client.Argv, " "), " -e GITHUB_TOKEN ") {
-				t.Error("the container itself does not have GITHUB_TOKEN")
+			if !strings.Contains(strings.Join(client.Argv, " "), " -e GITEA_TOKEN ") {
+				t.Error("the container itself does not have GITEA_TOKEN")
 			}
 		})
 	}

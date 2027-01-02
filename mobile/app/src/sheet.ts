@@ -1,11 +1,24 @@
 // What there is to say about one ticket besides its way: GET /api/v1/teams/{name}/tickets/{number}. It goes by the name of a
 // project that is here (docs/adr/0038). An Agenity from before that does not have it, and the sheet shows the way alone.
 import { useEffect, useState } from 'react';
+import type { Round } from './parts/Checks';
+import type { Again } from './parts/TicketNow';
 import { ask, Refusal, useApp } from './store';
+import type { Ticket } from './table';
 
-type By = { agent?: string; person?: boolean; model?: string };
+export type By = { agent?: string; person?: boolean; model?: string };
+export type Mark = { step: string; at: string; how?: string; by?: By };
+/** A card that an agent has laid for the size of a ticket, and a vote about it. */
+export type Vote = { card: string; round?: number; question?: string; because?: string; model?: string };
+export type Cards = { at: string; points: number; cards: Vote[]; missing?: string[]; like?: number };
+export type Hand = { agent?: string; person?: boolean; model?: string; role?: string; built?: boolean; uses?: unknown[] };
 export type Told = {
-  server?: string; card?: { type: string; url?: string; waits_for?: string }; // waits_for: another person was asked to look
+  repo?: string; server?: string; card?: Ticket & { back?: number; held?: { reds?: number; by?: string; test?: string; no_test?: boolean; place?: string }; elsewhere?: { project: string; since: string }[] }; // waits_for: another person was asked to look
+  epic?: { number: number; name: string };
+  steps?: string[]; way?: Mark[]; // the steps that a ticket of this project goes through, and what happened. An Agenity from before 0082 has no steps
+  looked?: { name: string; state: string; value?: number; of?: number; why?: string; parts?: unknown }[]; out?: { how: string; run?: string; step?: string; place?: string; commit?: string; at: string }; round?: Round;
+  second_reader?: { now?: { state: string; who?: string; by?: string; at?: string; commit?: string; person?: boolean; why?: string; points?: { what: string; file?: string; line?: number }[] }; word?: { yes: boolean; by?: string }; why?: string };
+  hands?: Hand[]; poker?: Cards; yours?: boolean; voices?: number; roles?: Record<string, string>; waited?: number; counts?: string; again?: Again; no_pulls?: string;
   text?: string; proven_when?: string; rule?: string; error?: string;
   models?: Record<string, string>; // what a person reads for each
   asked?: { to: string; by: By; words?: string };

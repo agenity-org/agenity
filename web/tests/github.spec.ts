@@ -22,9 +22,9 @@ test.afterEach(async () => {
 const HUB = 'https://github.com';
 const token = { id: 'github-ada', kind: 'github', repo_url: HUB, login: 'ada', display_name: 'ada at github.com', registered_at: '2026-01-01T00:00:00Z' };
 const app = {
-  id: 'app:https://github.com#agenity-acme-x1y2z', name: 'agenity-acme-x1y2z[bot]', owner: 'acme', server: 'github.com', organization: true, workflows: false, looked: '2026-01-02T10:00:00Z',
+  id: 'app:https://github.com#agenity-acme-x1y2z', kind: 'github', service: 'GitHub', end_tokens: `${HUB}/settings/tokens`, no_rules: 'On its free plan GitHub has no such rules for a private repository.', name: 'agenity-acme-x1y2z[bot]', owner: 'acme', server: 'github.com', organization: true, workflows: false, looked: '2026-01-02T10:00:00Z',
   choose: `${HUB}/organizations/acme/settings/installations/7`, settings: `${HUB}/organizations/acme/settings/apps/agenity-acme-x1y2z`, create: `${HUB}/new?owner=acme`,
-  repositories: [{ path: 'acme/shop', page: `${HUB}/acme/shop`, private: true, project: true }, { path: 'acme/website', page: `${HUB}/acme/website` }] as any[],
+  repositories: [{ path: 'acme/shop', page: `${HUB}/acme/shop`, rules: `${HUB}/acme/shop/settings/rules`, private: true, project: true }, { path: 'acme/website', page: `${HUB}/acme/website` }] as any[],
   trouble: [] as any[], tokens: [] as any[],
 };
 const account = { ...token, id: app.id, login: app.name, display_name: 'acme at github.com', app: true };
@@ -70,7 +70,7 @@ for (const [size, theme] of [[{ width: 1360, height: 900 }, 'light'], [{ width: 
     await page.keyboard.press('Enter');
 
     // At GitHub, and back: two clicks, and nothing to copy.
-    await expect.poll(() => api.appAsked).toEqual({ server: '', organization: 'acme', from: 'settings' });
+    await expect.poll(() => api.appAsked).toEqual({ kind: 'github', server: '', organization: 'acme', from: 'settings' });
     await page.getByRole('link', { name: 'Create' }).click();
     await expect(row(page)).toBeVisible();
     await expect(git(page).getByRole('status')).toHaveText('GitHub is connected.');
@@ -164,7 +164,7 @@ test('what an agent can do although a check is red, and the rule that stops it',
   const rules = row(page).getByRole('list', { name: 'Rules of your projects' }).getByRole('link');
   await expect(rules).toHaveText(['Make the rule for acme/shop']); // the other repository is no project
   await expect(rules).toHaveAttribute('href', `${HUB}/acme/shop/settings/rules`);
-  api.apps = [{ ...app, repositories: app.repositories.map((r) => ({ ...r, private: false })) }];
+  api.apps = [{ ...app, no_rules: undefined, repositories: app.repositories.map((r) => ({ ...r, private: false })) }];
   await page.reload();
   await expect(row(page)).toContainText('Agenity looks itself, too');
   await expect(row(page)).not.toContainText('On its free plan');

@@ -5,15 +5,12 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // StatusName is what the status of a round is called at a commit. Another one of the same name
 // takes the place of the one before.
 const StatusName = "Agenity: check"
-
-// mostWords is what GitHub takes for the sentence of a status, in characters.
-const mostWords = 140
 
 // Rounds is what the rounds of a project need of its Git server (delivery.Server).
 type Rounds struct{ StateDir string }
@@ -68,20 +65,12 @@ func (r Rounds) Say(ctx context.Context, repo, commit, state, sentence string) e
 	if judge := b.judge(); judge != nil { // with that login alone: another one counts for nothing
 		b = judge
 	}
-	if words := []rune(sentence); len(words) > mostWords {
-		sentence = string(words[:mostWords-1]) + "…"
+	if words, most := []rune(sentence), b.at.facts.MostWords(); len(words) > most {
+		sentence = string(words[:most-1]) + "…"
 	}
-	// https://docs.github.com/en/rest/commits/statuses, and Gitea has the same.
-	body := map[string]any{"state": state, "context": StatusName, "description": sentence}
-	if b.at.kind == discovery.KindGitLab { // https://docs.gitlab.com/api/commits/#set-commit-pipeline-status
-		body = map[string]any{"state": map[string]string{"failure": "failed", "error": "canceled"}[state], "name": StatusName, "description": sentence}
-		if body["state"] == "" {
-			body["state"] = state
-		}
-	}
-	err = b.at.ask(ctx, http.MethodPost, "/statuses/"+commit, body, nil)
+	err = b.git.Mark(ctx, commit, forge.Mark{State: state, Name: StatusName, Words: sentence})
 	if s := status(err); b.at.lacks == "" && !b.at.short() && (s == http.StatusForbidden || s == http.StatusNotFound || s == http.StatusUnauthorized) {
-		return Refusal{http.StatusUnprocessableEntity, "The connected account at " + b.Server + " may not put a status at a commit, so the result stands only in Agenity. Connect one that may write to the repository, " + whereAccounts + "."}
+		return Refusal{Status: http.StatusUnprocessableEntity, Words: "The connected account at " + b.Server + " may not put a status at a commit, so the result stands only in Agenity. Connect one that may write to the repository, " + whereAccounts + "."}
 	}
 	return b.explain(ctx, err, 0, true)
 }

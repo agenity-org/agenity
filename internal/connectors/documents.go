@@ -21,7 +21,13 @@ func (d documents) way() webdav.Server {
 func (d documents) Names(ctx context.Context) (names []string, err error) {
 	all, err := d.way().List(ctx, "/")
 	var no webdav.Status
+	var why interface { // the way there can know better why, see internal/places
+		error
+		ForPerson() string
+	}
 	switch {
+	case errors.As(err, &why):
+		return nil, why
 	case errors.As(err, &no):
 		return nil, statusError{d.name, no.Code}
 	case errors.Is(err, webdav.ErrWords), errors.Is(err, webdav.ErrFile), errors.Is(err, webdav.ErrPath):

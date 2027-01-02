@@ -19,7 +19,7 @@ import (
 var errUnset = errors.New("a field is not filled in yet")
 
 // byAdapter are the kinds for which an adapter can speak. The others are called by a program that is not Agenity itself.
-var byAdapter = []string{Voice, Place, Agents, Events}
+var byAdapter = []string{Voice, Place, Agents, Events, Code}
 
 // adapterHost ends the address of an adapter. No name ends like this on any network (RFC 2606), so a call that does not
 // go through the adapter goes nowhere.
@@ -91,7 +91,7 @@ func (c *Connector) gift(kind, id string) (Gift, bool) {
 
 // addressOf is where Agenity calls what is given.
 func (c *Connector) addressOf(g Gift, values map[string]string) (string, error) {
-	if g.By == ByAdapter {
+	if g.By == ByAdapter && g.Code == nil { // git itself goes to the address of a Git service, see git.go
 		return AdapterAddress(c.ID, g), nil
 	}
 	return fill(g.Address, values)
@@ -128,7 +128,7 @@ func (c *Connector) entry(g Gift, values map[string]string) (e register.Entries,
 		e.Providers = append(e.Providers, p)
 	case g.Code != nil:
 		s := *g.Code
-		s.ID, s.Name, s.Server, s.Address = g.ID, g.Name, g.Form, at
+		s.ID, s.Name, s.Server, s.Address, s.Adapted = g.ID, g.Name, g.Form, at, g.By == ByAdapter
 		e.Git = append(e.Git, s)
 	case g.Voice != nil:
 		v, err := c.voice(g, at, values)

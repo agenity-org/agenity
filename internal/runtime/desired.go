@@ -103,6 +103,7 @@ type desired struct {
 	chosen    *chosen    // a person chose on what it runs, see continue_with.go
 	volume    string     // the one that it works in, "" for its own
 	moves     moves      // from one place to another, see moves.go
+	behind    string     // why it has no container of its own yet where each has one, see apart.go. Not saved
 
 	others  []string // these people have written to it, and it does not work for them, see sharedLocked
 	through []string // these people wrote to it last through Agenity itself, so that one hears the answers too
@@ -408,7 +409,7 @@ func desiredOf(row *persistence.DesiredAgent) (*desired, error) {
 }
 
 // withoutPassword is the address of a repository without what signs somebody in. The
-// ID of a git server, such as "github:https://…", holds one too.
+// ID of a git server, such as "forge:https://…", holds one too.
 func withoutPassword(address string) string {
 	address = WithoutUser(address)
 	if i := strings.IndexAny(address, "?#"); i >= 0 && strings.Contains(address, "://") {

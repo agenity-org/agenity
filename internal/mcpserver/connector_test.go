@@ -14,7 +14,7 @@ func TestAnAgentHandsInAConnector(t *testing.T) {
 	rt := newRuntime(t)
 	base := serve(t, New(rt))
 	dev := at(t, rt, base, "dev", runtime.Role(runtime.RoleMemberWorker), t.TempDir())
-	folder, err := connectors.Template()
+	folder, err := connectors.Template(connectors.Voice)
 	if err != nil {
 		t.Fatal(err)
 	}

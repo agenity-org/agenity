@@ -23,6 +23,7 @@ import (
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/rights"
+	"github.com/agenity-org/agenity/internal/signedin"
 	"github.com/agenity-org/agenity/internal/signin"
 )
 
@@ -128,6 +129,7 @@ func TestEveryRouteSaysWhoMayCallIt(t *testing.T) {
 	// Once more, so that nobody opens a route to everybody by one word in the table.
 	open := []string{"/", "/healthz", "/v0.9.2/", "/a2a/", "/jsonrpc", a2a.AgentCardPath, a2a.AgentCardAliasPath, a2a.JWKSPath, "GET " + gitSignInBack, "GET " + gitAppMade, "GET " + gitAppSeen, "GET " + sourcesBack, "POST /api/v1/people/come-in",
 		"GET " + BuildingPath, "GET " + BuildingPath + "/{file}",
+		"GET " + signedin.Back, "GET " + signedin.Document, // TestWhoComesBackFromAService
 		"GET " + signInAt, "GET " + signin.Back, "POST " + signInAt + "/begin", "POST " + signInAt + "/session", // TestNobodyComesInBesideTheService
 		"/scim/", // TestOnlyTheServiceSendsUsers
 		// These ask for the secret of the one automation: TestAnAutomationIsCalledFromOutside.

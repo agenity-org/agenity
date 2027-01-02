@@ -78,9 +78,10 @@ func (r *Runtime) worksIn(real string) error {
 }
 
 // agentFolders are the folders of agents that hold path, the widest first. The
-// path has no link in it.
+// path has no link in it. Agents that run as processes beside Agenity read what Agenity reads, so there none counts. Where
+// none runs beside it any more, what they left there is read as theirs, also their talks and notes in the home that they shared.
 func (r *Runtime) agentFolders(path string) []folder {
-	if r.sharedHome() {
+	if r.sharedHome() && !r.apart() {
 		return nil
 	}
 	state, err := r.stateFolder()
@@ -105,7 +106,14 @@ func (r *Runtime) agentFolders(path string) []folder {
 		}
 		all = append(all, widest)
 	}
-	for _, real := range r.workFolders() {
+	worked := r.workFolders()
+	if r.apart() {
+		home, _ := os.UserHomeDir()
+		if talks, err := filepath.EvalSymlinks(filepath.Join(home, ".claude", "projects")); home != "" && err == nil {
+			worked = append(worked, talks)
+		}
+	}
+	for _, real := range worked {
 		if inside(path, real) && inside(real, widest.real) && !slices.ContainsFunc(all, func(f folder) bool { return f.real == real }) {
 			all = append(all, folder{real: real})
 		}

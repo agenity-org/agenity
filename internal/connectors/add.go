@@ -78,6 +78,9 @@ func (s *Shelf) apart(it, before Item) error {
 		if o.ID == it.ID {
 			continue
 		}
+		if err := it.sharesVariable(&o.Connector); err != nil {
+			return err
+		}
 		ids[o.ID], names[plain(o.Name)] = true, o.Name
 		for _, g := range o.Gives {
 			if ids[g.ID] = true; o.Origin != Own { // people can call two of theirs the same
@@ -166,9 +169,15 @@ func (s *Shelf) Remove(id string) error {
 	return os.RemoveAll(filepath.Join(s.dir, "folders", id))
 }
 
-// Calls are the hosts that a connector and its adapter talk with, as far as they are known now. {field} is one that a
-// person has still to type.
-func (it Item) Calls() (all []string) {
+// Calls are the hosts that a connector and its adapter talk with, as far as they are known now: those of its file, and those where
+// people sign in for it. {field} is one that a person has still to type.
+func (it Item) Calls() []string {
+	all := append(it.inFile(), it.signsIn...)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+func (it Item) inFile() (all []string) {
 	for _, to := range it.addresses() {
 		host := to.origin(it.Values)
 		if host == "" {

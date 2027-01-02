@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"time"
@@ -131,7 +132,11 @@ func (s *Server) whatAPhoneAsks() *routes {
 	mux := &routes{ServeMux: http.NewServeMux(), s: s}
 	mux.HandleFunc("GET /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
 		is, _ := s.Phones.Asking(r.Context())
-		writeJSON(w, http.StatusOK, map[string]any{"name": is.Name, "version": Version})
+		said := map[string]any{"name": is.Name, "version": Version}
+		if at, err := url.Parse(s.PublicURL); err == nil && at.Host != "" && !ofThisMachine(at.Hostname()) {
+			said["address"] = s.PublicURL // where the browser of the phone opens the page, for what the app does not have
+		}
+		writeJSON(w, http.StatusOK, said)
 	})
 	mux.HandleFunc("PUT /api/v1/phone", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
@@ -163,14 +168,19 @@ func (s *Server) whatAPhoneAsks() *routes {
 	s.forYouRoutes(mux)
 	s.homeRoutes(mux)
 	mux.HandleFunc("GET /api/v1/steps/runs/{id}", s.stepRunOf) // the program of a step that waits in the Inbox
+	// What agents did and do. What their programs wrote themselves stays on the page.
+	mux.HandleFunc("GET /api/v1/history", s.pastAgents)
+	mux.HandleFunc("GET /api/v1/history/{id}", s.pastAgent)
 	mux.HandleFunc("GET /api/v1/teams", s.teamsHandler)
 	// What the project of a team knows (memory.go) is asked by the name of the team only. Which repository
 	// that is, Agenity looks up itself, and an address in the question names a place in that one.
 	for _, part := range phoneReads {
 		mux.HandleFunc("GET /api/v1/teams/{name}/"+part, s.teamByName)
 	}
+	mux.HandleFunc("GET /api/v1/teams/{name}/board", s.teamBoard)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}", s.teamTicket)
 	mux.HandleFunc("GET /api/v1/teams/{name}/tickets/{number}/pictures/{proof}", s.proofPicture)
+	mux.HandleFunc("GET /api/v1/sources", s.withSources(s.theirSources)) // the documents that the person has connected: to read
 	mux.HandleFunc("GET /api/v1/events/stream", s.eventsStream)
 	mux.HandleFunc("GET /api/v1/speech", s.speechWay)
 	mux.HandleFunc("POST /api/v1/speech/listen", s.speechListen)

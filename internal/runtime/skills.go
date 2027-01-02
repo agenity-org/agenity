@@ -103,6 +103,11 @@ func skillFile(one skills.Skill) string {
 	return fmt.Sprintf("---\nname: %s\ndescription: %q\n---\n\n# %s\n\n%s\n", one.ID, one.Description, one.Name, strings.TrimSpace(one.EffectiveBody()))
 }
 
+// skillInText is a skill within a longer text: what it is for, then how it is done, and nothing twice.
+func skillInText(one skills.Skill) string {
+	return fmt.Sprintf("### skill: %s\n\n%s\n\n%s\n\n", one.ID, one.Description, strings.TrimSpace(one.EffectiveBody()))
+}
+
 // Skills that Agenity gave to every agent up to 0.25, and those that left the library then.
 var goneSkills = []string{"team-orientation", "peer-message", "operator-escalation", "role", "team-orchestration", "process-coaching"}
 

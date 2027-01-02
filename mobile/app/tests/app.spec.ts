@@ -18,7 +18,7 @@ test('a new phone comes in with the link behind the code', async ({ page, agenit
   await expect(page.getByTestId('home-says'), 'the first page is Home').toContainText('2 questions wait for you.');
   expect(agenity.state.named).not.toBe('');
   await page.reload(); // it stays connected
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('project-row')).toHaveCount(2);
 });
 
 test('a code that does not work any more says why, and one can try again', async ({ page, agenity }) => {
@@ -39,7 +39,7 @@ async function goesOn(page: Page) {
   await expect(page.getByRole('button', { name: 'Scan the code' })).toBeVisible();
   await page.evaluate((c) => { navigator.clipboard.readText = async () => c; }, CODE);
   await page.getByRole('button', { name: 'Paste the link' }).click();
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('project-row')).toHaveCount(2);
 }
 
 test('the same link tapped again is tried again, and the page says so', async ({ page, agenity }) => {
@@ -53,7 +53,7 @@ test('the same link tapped again is tried again, and the page says so', async ({
   expect(tries(agenity)).toBe(2);
   agenity.state.refuses = '';
   await tapAgain(page);
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('project-row')).toHaveCount(2);
   expect(tries(agenity)).toBe(3);
 });
 
@@ -101,7 +101,7 @@ test('the connecting can be cancelled, and an answer that comes after that chang
   await expect.poll(() => held.length).toBe(2);
   await expect(connecting(page)).toBeVisible();
   held[1]();
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('project-row')).toHaveCount(2);
 });
 
 test('a phone that is connected keeps its Agenity when another code is cancelled or does not work', async ({ app, agenity }) => {
@@ -118,7 +118,7 @@ test('a phone that is connected keeps its Agenity when another code is cancelled
   await page.getByRole('button', { name: 'Paste the link' }).click();
   await expect(page.getByRole('alert')).toHaveText(agenity.state.refuses);
   await page.getByRole('button', { name: 'Close' }).click();
-  await expect(page.getByTestId('question')).toHaveCount(2);
+  await expect(page.getByTestId('project-row')).toHaveCount(2);
 });
 
 const TAPPED = `/phone#${'A'.repeat(60)}`;
@@ -171,15 +171,15 @@ test('before the phone is connected a link to another page leads to the first pa
   await expect(first).toBeVisible();
 });
 
-test('the chats: Agenity itself is the first, and one sees who works and what is new', async ({ app, agenity }) => {
+test('the agents: Agenity itself is the first, and one sees who works and what is new', async ({ app, agenity }) => {
   const page = await app();
   const rows = page.getByTestId('chat-row');
   await expect(rows).toHaveCount(4);
   await expect(rows.nth(0)).toContainText('Agenity');
   await expect(rows.nth(1)).toContainText('ada');
-  await expect(rows.nth(1)).toContainText('bookshop');
+  await expect(rows.nth(1)).toHaveAccessibleName(/bookshop/);
   await expect(rows.nth(1)).toHaveAccessibleName(/1 new/);
-  await expect(rows.nth(2)).toContainText('Working on it …');
+  await expect(rows.nth(2)).toContainText('Works now · #6 Piece 6');
   agenity.answers('noor', 'The second sensor sends too.');
   await expect(rows.nth(3)).toContainText('The second sensor sends too.');
 });
@@ -195,7 +195,7 @@ test('a conversation: who said what, and an answer comes in by itself', async ({
   await page.getByTestId(box).fill('Show it at once, please.');
   const goes = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/messages'));
   await page.getByRole('button', { name: 'Send' }).click();
-  expect((await goes).postDataJSON(), 'the clock of the phone goes with it').toEqual({ body: 'Show it at once, please.', zone: 240 });
+  expect((await goes).postDataJSON(), 'the clock of the phone goes with it').toEqual({ body: 'Show it at once, please.', zone: 240, place: { place: 'agents', before: true } });
   await expect(messages.filter({ hasText: 'Show it at once, please.' })).toHaveCount(1);
   await expect(page.getByTestId(box)).toHaveValue('');
   agenity.answers('ada', 'It is shown at once now.');
@@ -212,7 +212,7 @@ test('an answer that comes into an open conversation is read, also when the list
   await expect(page.getByTestId('message').filter({ hasText: 'It is shown at once now.' })).toBeVisible();
   await expect.poll(() => ada.unread, { message: 'Agenity knows that it is read' }).toBe(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await page.goto(agenity.at + '/chats');
+  await page.goto(agenity.at + '/agents');
   await expect(page.getByTestId('chat-row').nth(1)).toContainText('It is shown at once now.');
   await expect(page.getByTestId('chat-row').nth(1)).not.toHaveAccessibleName(/new\./);
 });
@@ -294,7 +294,7 @@ test('a project: how far it is, its tickets, who does what, and the way to its a
 
 test('the app asks once whether it tells what is new while it is closed', async ({ app, agenity, page }) => {
   await page.addInitScript(() => { if (!localStorage.getItem('begun')) { localStorage.setItem('begun', '1'); localStorage.setItem('liked', '{}'); } });
-  await app();
+  await app('/inbox');
   const does = () => page.evaluate(() => (globalThis as any).closedTest), offer = page.getByTestId('offer');
   await expect(offer).toBeVisible();
   agenity.state.old = true;
@@ -307,11 +307,11 @@ test('the app asks once whether it tells what is new while it is closed', async 
   expect(agenity.state.rings).toBe(true);
   expect(await does()).toMatchObject({ on: { quiet: false }, awake: true });
   await page.reload(); // it goes on after a start of the app
-  await expect(page.getByTestId('chat-row')).toHaveCount(4);
+  await expect(page.getByTestId('in-row')).toHaveCount(3);
   await expect(offer).toHaveCount(0);
   expect((await does()).on).toEqual({ quiet: false });
 
-  await page.goto(agenity.at + '/settings');
+  await page.goto(agenity.at + '/settings/tell');
   const turn = page.getByRole('switch', { name: 'Tell me while the app is closed' });
   await expect(turn).toBeChecked();
   await turn.click();
@@ -728,14 +728,15 @@ test.describe('aloud', () => {
 });
 
 test('the settings: language, speed, and out again', async ({ app }) => {
-  const page = await app('/settings');
-  await expect(page.getByText('Connected')).toBeVisible();
+  const page = await app('/settings/speech');
   await page.getByRole('button', { name: /^Language/ }).click();
   await expect(page.getByRole('radio', { name: /Deutsch \(Deutschland\)\s*German \(Germany\)/ })).toBeVisible();
   await page.getByRole('radio', { name: /Türkçe/ }).click();
   await expect(page.getByRole('button', { name: /^Language.*Türkçe/ })).toBeVisible();
   await page.getByRole('radio', { name: 'Fast' }).click();
   await expect(page.getByRole('radio', { name: 'Fast' })).toBeChecked();
+  await app('/settings');
+  await expect(page.getByText('Connected')).toBeVisible();
   await page.evaluate(() => localStorage.setItem('left', '1'));
   await page.getByRole('button', { name: 'Disconnect this phone' }).click();
   await expect(page.getByRole('heading', { name: 'Your agents, wherever you are' })).toBeVisible();
@@ -743,14 +744,14 @@ test('the settings: language, speed, and out again', async ({ app }) => {
 });
 
 test('the settings say who speaks, and offer the voices of who does', async ({ app, agenity }) => {
-  const page = await app('/settings');
+  const page = await app('/settings/speech');
   await expect(page.getByText('The voice of this phone')).toBeVisible();
   await expect(page.getByText('This phone', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Voice/ }).click();
   await expect(page.getByRole('radio', { name: /Anna/ })).toBeVisible();
 
   agenity.state.speech.speak = agenity.state.speech.listen = NATURAL;
-  await app('/settings');
+  await app('/settings/speech');
   await expect(page.getByText('Agenity’s natural voice')).toHaveCount(2);
   await page.getByRole('button', { name: /^Voice\s*Savannah/ }).click();
   await expect(page.getByRole('radio', { name: 'Savannah' })).toBeChecked();
@@ -764,7 +765,7 @@ for (const width of [320, 390]) {
   test(`nothing is wider than a phone of ${width}`, async ({ app, agenity, page }) => {
     agenity.state.memory = memoryOf(); agenity.state.sheets = { 2: sheetOf() };
     await page.setViewportSize({ width, height: 700 });
-    for (const path of ['/chats', '/chat/ada', '/chat/Agenity', '/', '/state', '/talk', '/board', '/team', '/library', '/library?whose=mine', '/sentence', '/menu', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/project/bookshop', '/room/bookshop', '/settings']) {
+    for (const path of ['/agents', '/chat/ada', '/chat/Agenity', '/', '/state', '/inbox', '/inbox/q1', '/filter', '/whom', '/more', '/settings', '/settings/speech', '/settings/tell', '/settings/look', '/board', '/library', '/library?whose=mine', '/sentence', '/ticket?team=bookshop&number=2', '/source?team=bookshop&id=ticket:12%23comment-20270105T141502', '/project/bookshop', '/room/bookshop', '/settings']) {
       await app(path);
       await page.waitForTimeout(400);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width);

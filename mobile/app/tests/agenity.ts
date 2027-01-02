@@ -4,6 +4,11 @@ import { test as base, expect, type Page } from '@playwright/test';
 import { readFileSync, existsSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
+import { countsOf, does, itemOf, listOf } from './inbox';
+import { numbersOf } from './numbers';
+import { boardOf } from './tables';
+import { goneOf, pastOf } from './past';
+import { shelvesSay, type Shelves } from './shelves';
 import { courseOf, homes, type Memory } from './projects';
 
 const DIST = join(__dirname, '../dist');
@@ -39,22 +44,28 @@ export function usual() {
     speech: { listen: NOBODY, speak: NOBODY }, made: [] as { text: string; voice?: string }[], fails: null as null | 'busy' | 'silent', // what its voice had to say
     sounds: [] as { language: string | null; before: string; kind?: string; seconds: number; quiet: number; loud: number; at: number }[], understands: [] as (string | Promise<string>)[], // what it hears, and what it finds in that, one after the other
     talks: 0, // when the last conversation aloud began, on whatever device
+    numbers: null as null | { now: number; projects: Record<string, any>; top: any; then: null | ((at: number) => any); fails: number }, // null: it does not count them yet (numbers.ts)
     homes: homes(), courses: { bookshop: courseOf('shop').answer, 'garden-sensors': { cards: [], days: [] } } as Record<string, any>, // as Home and State get them
     memory: null as null | Memory, // null: an Agenity in which phones cannot ask for it
     waited: null as null | { open: number; days: { day: string; asked: number; hours: number }[] }, // the same
+    boards: null as null | Record<string, any>, // null: an Agenity that does not give its board to a phone (tables.ts)
+    library: null as null | Shelves, // null: an Agenity that has no artifacts for a phone, and can neither list the files nor say what one has connected (shelves.ts)
     sheets: {} as Record<string, object>, // none: this Agenity cannot tell more of a ticket than its way
     pictures: true, // whether the ones that somebody has shown are still there
     mine: [] as any[], // what the person has said and kept (docs/adr/0042), the newest first
     mineIs: { place: 'folder', off: false, shared: [] as string[], several: false }, mineFinds: {} as Record<string, any>, mineSent: [] as [string, string, any][],
     sent: [] as { to: string; body: string; place?: object }[], // what the person has written, and where they were (docs/adr/0019)
-    asks: [] as any[], steps: {} as Record<string, any>, gave: [] as any[], // what waits for a yes (GET /inbox/<id>), the runs of steps among it, and the answers
+    asks: [] as any[], steps: {} as Record<string, any>, gave: [] as any[], // what waits for a yes, the runs of steps among it, and the answers that the Inbox got
+    inbox: [] as any[], done: [] as any[], did: {} as Record<string, any>, // what else stands in the Inbox, what is over, and what the person did with something that is still there (inbox.ts)
+    tells: Object.fromEntries(['question', 'approval', 'task', 'answer', 'look', 'news'].map((kind) => [kind, { home: kind !== 'news', bell: true, phone: kind !== 'news' && kind !== 'look' }])) as Record<string, Record<string, boolean>>,
     answered: [] as { id: string; what: string; text?: string; zone?: number; for?: string }[], // what the person has done on Home
-    asked: [] as string[], here: [] as string[], named: '', rings: undefined as undefined | boolean, old: false, read: {} as Record<string, string>,
+    asked: [] as string[], here: [] as string[], named: '', address: '', rings: undefined as undefined | boolean, old: false, before: false, // old: an Agenity of 0.35.2; before: one that has a Home and no Inbox
+    read: {} as Record<string, string>, past: pastOf(), // what agents did (past.ts). One from before keeps nothing of it
     chats: [
-      { name: 'Agenity', team: 'Agenity', itself: true, unread: 0, last: { text: 'Bookshop is at 24 of 41 points. The lead asks you about the shipping cost.', at: ago(4) } },
-      { name: 'ada', team: 'bookshop', lead: true, unread: 1, last: { text: 'Shall the shipping cost be shown before the sign-in?', at: ago(2) } },
-      { name: 'kim', team: 'bookshop', unread: 0, state: 'works', last: { by_person: true, text: 'Please look at the search again', at: ago(50) } },
-      { name: 'noor', team: 'garden-sensors', lead: true, unread: 0, state: 'stopped', last: { text: 'The first sensor sends its values.', at: ago(60 * 27) } },
+      { name: 'Agenity', team: 'Agenity', itself: true, unread: 0, program: 'claude-code', model: 'claude-opus-5-6', account: 'Claude 1', last: { text: 'Bookshop is at 24 of 41 points. The lead asks you about the shipping cost.', at: ago(4) } },
+      { id: 'id-ada', name: 'ada', team: 'bookshop', lead: true, unread: 1, last: { text: 'Shall the shipping cost be shown before the sign-in?', at: ago(2) } },
+      { id: 'id-kim', name: 'kim', team: 'bookshop', unread: 0, state: 'works', last: { by_person: true, text: 'Please look at the search again', at: ago(50) } },
+      { id: 'id-noor', name: 'noor', team: 'garden-sensors', lead: true, unread: 0, state: 'stopped', last: { text: 'The first sensor sends its values.', at: ago(60 * 27) } },
     ] as any[],
     said: {
       Agenity: [
@@ -134,7 +145,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
         if (path === '/api/v1/events/stream') { r.writeHead(200, { 'content-type': 'text/event-stream' }); r.write(': hello\n\n'); ears.add(r); r.on('close', () => ears.delete(r)); return; }
         if (what === 'phone' && q.method === 'PUT' && state.held) { const answer = () => { state.named = given.name; json(r, 200, { ok: true }); }; state.held.push(answer); return; }
         if (what === 'here' && !state.old) { state.here.push(given.with); return json(r, 200, { ok: true }); }
-        if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); if (given.name) state.named = given.name; if ('rings' in given) state.rings = given.rings; return json(r, 200, { ok: true, ...(state.old ? {} : { rings: given.rings }) }); } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0' }); }
+        if (what === 'phone') { if (q.method === 'PUT') { if (state.refuses) return json(r, 409, { error: state.refuses }); if (given.name) state.named = given.name; if ('rings' in given) state.rings = given.rings; return json(r, 200, { ok: true, ...(state.old ? {} : { rings: given.rings }) }); } return json(r, 200, { name: state.named || 'Ada’s phone', version: '0.33.0', ...(state.address && { address: state.address }) }); }
         if (path === '/api/v1/speech') return json(r, 200, state.speech);
         if (path === '/api/v1/speech/say') {
           state.made.push(given);
@@ -144,7 +155,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           return r.end(sound(given.text));
         }
         if (path === '/api/v1/speech/begin' && !state.old) { state.talks++; news(); return json(r, 200, { since: state.talks }); }
-        if (what === 'chats' && !name) return json(r, 200, { chats: state.chats, ...(state.old ? {} : { talks: state.talks, for_you: state.homes.all.questions.length, approvals: state.asks.map(short) }) });
+        if (what === 'chats' && !name) return json(r, 200, { chats: state.old || state.before ? state.chats.map(({ id, ...c }) => c) : state.chats, ...(state.old ? {} : { talks: state.talks, for_you: state.homes.all.questions.length, approvals: state.asks.map(short), ...(state.before ? {} : { inbox: countsOf(state) }) }) });
         if (what === 'chats' && part === 'read') { state.read[name] = given.at; const c = state.chats.find((x) => x.name === name); if (c) c.unread = 0; return json(r, 200, { ok: true }); }
         if (what === 'chats' && q.method === 'POST') {
           if (state.refuses) return json(r, 409, { error: state.refuses });
@@ -161,14 +172,18 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
           home.approvals = url.searchParams.has('at') ? [] : state.asks.filter((a) => home.all || a.project === home.name).map(short);
           return json(r, 200, url.searchParams.has('at') ? { ...home, past: true, now: url.searchParams.get('at'), questions: home.questions.slice(0, 1), look: [], news: [], decided: [] } : home);
         }
-        const waits = what === 'inbox' && state.asks.find((a) => a.id === name);
-        if (waits && q.method === 'GET') return json(r, 200, waits);
-        if (waits && part === 'answer') {
-          state.gave.push({ id: name, ...given });
-          if (state.refuses) return json(r, 409, { error: state.refuses });
-          state.asks = state.asks.filter((a) => a !== waits); news();
-          return json(r, 201, { item: { ...waits, acts: false } });
+        if (path === '/api/v1/progress' && state.numbers) return json(r, ...numbersOf(state, url.searchParams));
+        if (what === 'inbox' && !state.old && !(state.before && !state.asks.some((a) => a.id === name))) {
+          if (!name) return json(r, 200, listOf(state, url.searchParams));
+          if (name === 'tells') { for (const [kind, at] of Object.entries(given)) Object.assign(state.tells[kind], at); return json(r, 200, state.tells); }
+          const is = itemOf(state, name);
+          if (q.method === 'GET') return is ? json(r, 200, is) : json(r, 404, { error: 'This is not there any more.' });
+          const [status, answer] = does(state, name, part, given);
+          news();
+          return json(r, status, answer);
         }
+        if (what === 'history' && !part && !state.old && !state.before) return !name ? json(r, 200, goneOf(state.past, url.searchParams)) : state.past[name] ? json(r, 200, state.past[name]) : json(r, 404, { error: 'There is no such agent.' });
+        if (what === 'crew' && !state.old) return json(r, 200, { agents: state.chats.filter((c) => !c.itself).map((c) => ({ name: c.name, team: c.team, roles: (state.raci[c.team]?.rows ?? []).filter((row: any) => /R/.test(row.parts[c.name] ?? '')).map((row: any) => row.name), ticket: state.homes.all.work.find((w: any) => w.name === c.name)?.ticket })) });
         const [, run] = url.pathname.match(/^\/api\/v1\/steps\/runs\/([^/]+)$/) ?? [];
         if (run) return state.steps[run] ? json(r, 200, state.steps[run]) : json(r, 404, { error: 'There is no such run.' });
         if (what === 'for-you' && !state.old && q.method === 'POST') {
@@ -198,11 +213,14 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
         if (what === 'teams' && part === 'waited' && state.waited) return json(r, 200, state.waited);
         if (what === 'teams' && path.includes('/pictures/')) { const is = state.pictures; r.writeHead(is ? 200 : 404, { 'content-type': is ? 'image/png' : 'text/plain' }); return r.end(is ? readFileSync(join(__dirname, '../assets/icon.png')) : '404 page not found'); }
         if (what === 'teams' && part === 'tickets' && state.sheets[path.split('/').at(-1)!]) return json(r, 200, state.sheets[path.split('/').at(-1)!]);
+        const shelf = shelvesSay(state, q.method!, path, url.searchParams, r);
+        if (shelf) return shelf === true ? undefined : json(r, shelf[1] ?? 200, shelf[0] as object);
         if (what === 'teams' && part === 'memory' && state.memory) {
           const of = path.split('/')[6], { library, search, open, related } = state.memory, q = url.searchParams.get('q') ?? '', id = url.searchParams.get('id') ?? '';
           const is = !of ? library : of === 'search' ? search[q] ?? { results: [], unknown: [q] } : (of === 'open' ? open : related)[id];
           return is ? json(r, 200, is) : json(r, 404, { error: 'There is nothing at this place that you can read.' });
         }
+        if (what === 'teams' && part === 'board') return json(r, ...boardOf(state, name, url.searchParams.get('all') === '1'));
         if (what === 'teams' && !name) return json(r, 200, { teams: Object.keys(state.progress) });
         if (what === 'teams' && part === 'messages') return json(r, 200, { messages: state.rooms[name] ?? [] });
         if (what === 'teams' && part === 'progress') return json(r, 200, state.progress[name] ?? { tickets: [], agents: [] });
@@ -225,7 +243,7 @@ export const test = base.extend<{ agenity: Agenity; app: (path?: string) => Prom
   app: async ({ page, agenity }, use) => {
     const wrong: string[] = [];
     page.on('pageerror', (e) => wrong.push(e.message));
-    await use(async (path = '/chats') => {
+    await use(async (path = '/agents') => {
       await page.addInitScript(() => { if (!localStorage.getItem('left')) { localStorage.setItem('connection', '{"connected":"test"}'); if (!localStorage.getItem('liked')) localStorage.setItem('liked', '{"tells":false}'); } });
       await page.goto(agenity.at + path);
       return page;

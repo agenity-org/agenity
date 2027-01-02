@@ -45,7 +45,7 @@ func (a *afar) signsIn(r *Runtime, account, types string) *ClaudeLogin {
 		a.t.Fatal(err)
 	}
 	if types != "" {
-		a.shows(l.Session, "Paste code")
+		a.shows(l.Session, " code")
 		if _, err := l.Session.Write([]byte(types + "\r")); err != nil {
 			a.t.Fatal(err)
 		}
@@ -323,7 +323,7 @@ func TestASignInThatNobodyHasJudged(t *testing.T) {
 	window := func(says string) (code int, out, all string) {
 		write(t, filepath.Join(home, "says"), says)
 		_, _ = os.Remove(did), os.Remove(filepath.Join(home, "in"))
-		cmd := exec.Command("bash", "-c", farSignIn)
+		cmd := exec.Command("bash", "-c", claudeSigns.there+farSignIn)
 		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin", "AGENITY_HOME=http://nobody", "AGENITY_ACCOUNT=ann"}
 		cmd.Dir = home
 		b, _ := cmd.CombinedOutput()

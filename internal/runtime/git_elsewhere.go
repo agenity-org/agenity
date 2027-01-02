@@ -237,6 +237,10 @@ func (r *Runtime) Beside(name string) (cwd, repo, account string, err error) {
 func (r *Runtime) farRepositoryFor(name string) (repo, account string, noAccount bool, err error) {
 	r.mu.Lock()
 	info, gone := r.agentLocked(name)
+	if d := r.wantedLocked(name); gone != nil && d != nil && r.notBeside(d.spec) != nil { // it runs nowhere until it has its container
+		info, gone = d.infoLocked(), nil
+		info.folder = d.spec.folder
+	}
 	if gone != nil {
 		r.mu.Unlock()
 		return "", "", true, nil
@@ -288,7 +292,9 @@ func publicRepository(ctx context.Context, repo string) bool {
 		return false
 	}
 	req.Header.Set("User-Agent", "git/agenity") // some servers show others a page
-	res, err := (&http.Client{Transport: gitWay}).Do(req)
+	client := discovery.NewClient()             // it follows nobody to another server
+	client.Transport = gitWay
+	res, err := client.Do(req)
 	if err != nil {
 		return false
 	}

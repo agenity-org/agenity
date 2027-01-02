@@ -12,10 +12,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/agenity-org/agenity/internal/forge/forgetest"
 )
 
 // valley is a made-up provider that speaks the open form of each kind, with one account.
 func valley(t *testing.T) *httptest.Server {
+	forgetest.Needs(t, "gitlab") // the made-up server speaks as one
 	t.Helper()
 	mux := http.NewServeMux()
 	says := func(way, answer string) {
@@ -132,10 +135,18 @@ func TestATryOfEachKind(t *testing.T) {
 		}
 	}
 	at.Close()
+	(&http.Client{Transport: s.For(it.ID)}).CloseIdleConnections() // or a call may still find one that has just ended
 	for _, f := range s.Try(t.Context(), it, nil) {
-		if f.Came != Fails || !strings.Contains(f.Says, "Valley does not answer") {
+		if f.Came != Fails || f.Says != strings.TrimPrefix(at.URL, "http://")+" does not answer." {
 			t.Errorf("%s while nobody answers: %+v", f.Kind, f)
 		}
+	}
+}
+
+// A model of one's own is loaded with the first question, and that takes a while. A try waits as long as the call that it makes.
+func TestATryWaitsForAServiceThatIsSlowAtFirst(t *testing.T) {
+	if one := calls(nil).Timeout; tryTime < one {
+		t.Errorf("a call may take %s, and a try of it gives up after %s", one, tryTime)
 	}
 }
 

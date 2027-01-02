@@ -37,7 +37,7 @@ func TestWhoGoesIntoAContainerOfItsOwn(t *testing.T) {
 	if got := goes(); got != "kubernetes,," {
 		t.Errorf("OpenCode, Claude Code and Codex start at %q", got)
 	}
-	if got := says(); !strings.Contains(got, "OpenCode go there by themselves") || !strings.Contains(got, "Agents on Claude stay in this installation") || !strings.Contains(got, "not sent to the Git server is lost") {
+	if got := says(); !strings.Contains(got, "OpenCode go there by themselves") || !strings.Contains(got, "Agents on Claude and ChatGPT stay in this installation") || !strings.Contains(got, "not sent to the Git server is lost") {
 		t.Errorf("a person reads %q", got)
 	}
 	if r.OnlyElsewhere("opencode") {
@@ -89,15 +89,16 @@ func TestWhoGoesIntoAContainerOfItsOwn(t *testing.T) {
 		t.Errorf("one without a repository starts at %q", got)
 	}
 
-	// With the sign-ins there Claude Code goes there too, and nobody when the person wants them here.
+	// With the sign-ins there Claude Code goes there too, and nobody when the person wants them here. Codex keeps its sign-in
+	// where no other container sees it, so it needs a folder for each account.
 	a.sharesSignIns(r)
-	if got := goes(); got != "kubernetes,kubernetes," || strings.Contains(says(), "stay in this installation: ") {
+	if got := goes(); got != "kubernetes,kubernetes," || !strings.Contains(says(), "Agents on ChatGPT stay in this installation: ") {
 		t.Errorf("with the sign-ins they start at %q, and a person reads %q", got, says())
 	}
 	// So it does when the cluster has a folder of its own for each account, and a person reads that
 	// somebody has to sign in there first.
 	a.hasFoldersOfItsOwn(r)
-	if got := goes(); got != "kubernetes,kubernetes," || !strings.Contains(says(), "One on Claude goes there when you have signed in to its account there, once for each account. Until then it works in this installation.") {
+	if got := goes(); got != "kubernetes,kubernetes,kubernetes" || !strings.Contains(says(), "One on Claude or ChatGPT goes there when you have signed in to its account there, once for each account. Until then it works in this installation.") {
 		t.Errorf("with folders of its own there they start at %q, and a person reads %q", got, says())
 	}
 	if err := r.ChangeSetup(&[]string{"here"}, nil, nil); err != nil {

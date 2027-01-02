@@ -82,6 +82,7 @@ func (c *Client) Serve(ctx context.Context, cfg ServeConfig) (*Server, error) {
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, cfg.python(), args...)
+	cmd.Env = environment()
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("graphify serve start: %w", err)
 	}

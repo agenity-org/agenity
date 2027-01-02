@@ -17,9 +17,11 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/colleague"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/speech"
+	"github.com/agenity-org/agenity/internal/wayout"
 )
 
 // The kinds of service, as Agenity calls them. Whoever speaks the form of a kind is one of it, by itself or through the
@@ -164,8 +166,18 @@ func (s service) sends(ctx context.Context, method, path string, header http.Hea
 	a, err := s.client.Do(req)
 	if err != nil {
 		var no *Misbehaved
-		if errors.As(err, &no) {
+		var silent *wayout.Silent
+		switch {
+		case errors.As(err, &no):
 			return nil, no
+		case errors.As(err, &silent):
+			return nil, silent
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return nil, fmt.Errorf("%s does not answer in time", s.name)
+		}
+		var not *NotIn
+		if errors.As(err, &not) {
+			return nil, not
 		}
 		return nil, fmt.Errorf("%s does not answer", s.name)
 	}
@@ -258,31 +270,49 @@ func (m models) Models(ctx context.Context) (ids []string, err error) {
 	return ids, err
 }
 
-type code struct{ service }
+type code struct {
+	service
+	its forge.Entry
+}
+
+// codeOf is a Git service with its own code, or with the adapter of its connector.
+func (s *Shelf) codeOf(it Item, g Gift, at service) code {
+	if w, is := at.client.Transport.(*way); is {
+		at.address = w.address
+		return code{at, s.gitOf(it, g, w.address)}
+	}
+	its, _ := forge.Of(forge.Kind(g.Form))
+	return code{at, its}
+}
 
 // Whose asks with the account who it is.
 func (c code) Whose(ctx context.Context) (string, error) {
-	path, header := "/user", http.Header{}
-	switch c.form {
-	case "github":
-		if HostOf(c.address) == "github.com" {
-			c.address = "https://api.github.com"
-		} else {
-			path = "/api/v3/user"
-		}
-	case "gitlab":
-		path = "/api/v4/user"
-	case "gitea":
-		path = "/api/v1/user"
-		header.Set("Authorization", "token "+c.key)
-	case "bitbucket":
-		c.address = "https://api.bitbucket.org/2.0"
+	its := c.its
+	api := its.API(c.address)
+	if api == "" {
+		return "", fmt.Errorf("%s is no address of %s", c.address, c.name)
 	}
-	var who struct{ Login, Username, Name string }
-	if _, err := c.asks(ctx, http.MethodGet, path, header, nil, &who); err != nil {
-		return "", err
+	who, err := its.Service.Whose(ctx, forge.Server{Asker: asker{c.service, its}, Kind: its.Kind, Name: c.name, Home: its.Home(c.address), API: api})
+	return cmp.Or(who.Login, who.Name), err
+}
+
+// asker asks a Git service with the account of the connector.
+type asker struct {
+	service
+	its forge.Entry
+}
+
+func (a asker) Account() error { return nil }
+
+func (a asker) AskAt(ctx context.Context, method, address string, body, into any) error {
+	header := http.Header{}
+	header.Set(a.its.Authorization(a.key))
+	for name, value := range a.its.Headers {
+		header.Set(name, value)
 	}
-	return cmp.Or(who.Login, who.Username, who.Name), nil
+	a.address, a.key = "", ""
+	_, err := a.asks(ctx, method, address, header, body, into)
+	return err
 }
 
 type signIn struct {

@@ -342,8 +342,8 @@ func noPassword(t *testing.T, s *Server, h *gitHost, state string, mayHoldIt ...
 		}
 	}
 	for _, info := range s.rt.List() {
-		if strings.Contains(s.teamGitHubURL(info.Team), "leakme") {
-			t.Errorf("in the transcript of team %s: %s", info.Team, s.teamGitHubURL(info.Team))
+		if strings.Contains(s.teamRepoURL(info.Team), "leakme") {
+			t.Errorf("in the transcript of team %s: %s", info.Team, s.teamRepoURL(info.Team))
 		}
 	}
 	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "chepherd-askpass-*")); len(left) != 0 {
@@ -750,7 +750,7 @@ func TestStoredTokenStaysWithItsServer(t *testing.T) {
 		{other.URL, true},
 	} {
 		if err := runtime.SaveGitProviders(state, []*runtime.GitProvider{
-			{ID: "one", Kind: runtime.GitProviderGitea, RepoURL: c.account, Token: leak},
+			{ID: "one", Kind: "gitea", RepoURL: c.account, Token: leak},
 		}); err != nil {
 			t.Fatal(err)
 		}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/internal/history"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -53,7 +54,8 @@ func TestAgentTextsNameOnlyRealTools(t *testing.T) {
 	for _, tool := range append(New(nil).toolList(), itsTools()...) {
 		real[strings.TrimPrefix(tool["name"].(string), "agenity.")] = true
 	}
-	real["said"] = true   // Claude Code calls it, and no agent hears of it
+	real["said"] = true // Claude Code calls it, and no agent hears of it
+	real[history.Door] = true
 	real["report"] = true // only an agent with one task sees it, see toolsOf
 	mention := regexp.MustCompile("(?:agenity|chepherd)\\.([a-z]+(?:_[a-z]+)*)\\b")
 	notATool := map[string]bool{ // files, hosts and keys that start with the name

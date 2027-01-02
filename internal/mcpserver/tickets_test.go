@@ -190,7 +190,7 @@ func TestWhatAToolForTicketsSaysWhenItCannot(t *testing.T) {
 	lead := at(t, rt, base, "lead", "tech-lead", repo)
 	lost := at(t, rt, base, "lost", "tech-lead", none)
 
-	fails(t, lead, "tickets", nil, "connect your account at 127.0.0.1:", "agenity.alert_human", ".agenity/state.md")
+	fails(t, lead, "tickets", nil, "connect your account at 127.0.0.1:", "agenity.send_to_session to operator", ".agenity/state.md")
 	fails(t, lost, "tickets", nil, "no repository at a Git server", ".agenity/state.md")
 	connect(t, rt, h, h.Reads)
 	h.Add(boardtest.Issue{Title: "x"})

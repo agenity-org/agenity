@@ -92,19 +92,37 @@ func (r *Runtime) keyInVariable(s modelSource) string {
 }
 
 // KeyOf is the key that is stored for a kind of account and was given for there, "" when there is none. It is for what the
-// installation has once for everybody: a voice, and a place where computers are rented. So it is none of somebody whom nobody here has let in
-// (any more).
+// installation has once for everybody: a voice, a place where computers are rented, and the tools of a connector. So it is none of somebody
+// whom nobody here has let in (any more). A sign-in at a service (docs/adr/0090) is the access of a person: it rests while they are not here.
+// A key that somebody has typed goes on, for it may have to end a computer that was rented with it.
 func (r *Runtime) KeyOf(kind string, to connectors.To) string {
-	var ids []string
-	if vault := r.vaultNow(); vault != nil {
-		book := r.rights.Load()
-		for _, c := range vault.ListByProvider(kind) {
-			if owner, _ := r.ownerOf(c.ID); book == nil || !book.StartsNothing(owner) {
-				ids = append(ids, c.ID)
-			}
+	if id, key := r.oneForAll(kind, to); id != "" {
+		return key
+	}
+	return KeyOfInstallation(kind, to)
+}
+
+// AccountForAll is the stored account that KeyOf takes, "" when it takes none.
+func (r *Runtime) AccountForAll(kind string, to connectors.To) string {
+	id, _ := r.oneForAll(kind, to)
+	return id
+}
+
+func (r *Runtime) oneForAll(kind string, to connectors.To) (id, key string) {
+	if r.vaultNow() == nil {
+		return "", ""
+	}
+	book := r.rights.Load()
+	for _, c := range slices.Backward(r.vaultNow().ListByProvider(kind)) { // the newest is the last
+		owner, here := r.ownerOf(c.ID)
+		if book != nil && book.StartsNothing(owner) {
+			continue
+		}
+		if key := r.keyOf(kind, c.ID, to); key != "" && (here || !connectors.IsWord(key)) {
+			return c.ID, key
 		}
 	}
-	return r.newestOf(kind, ids, to)
+	return "", ""
 }
 
 // newestOf is the key of the newest of these accounts that goes there, else the one of the installation.

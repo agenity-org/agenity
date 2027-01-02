@@ -29,6 +29,7 @@ export default {
   twoVoices: (listens, speaks) => `${listens} listens, ${speaks} speaks`,
   eachItself: 'Each project has its own',
   notReady: 'not ready yet',
+  notAllowed: 'not allowed here',
   silent: (name) => `${name} does not run.`,
   signsIn: (name) => `${name} needs a new sign-in.`,
   away: (name) => `${name} has no line now.`,

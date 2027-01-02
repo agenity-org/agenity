@@ -1,5 +1,5 @@
 // The project that the page is about. The address says it (here.svelte.js); where it says none, it is the one this browser had last, else the first one.
-import { IDENTITY_PALETTE, fnv1a } from './agentIdentity.js';
+import { IDENTITY_PALETTE, coloursOf, fnv1a } from './agentIdentity.js';
 import { chooseProject, here } from './here.svelte.js';
 import { projectsOf } from './home.svelte.js';
 import { live } from './live.svelte.js';
@@ -20,21 +20,12 @@ export const project = {
   /** The ones that this browser showed last, the newest first. */
   get used() { return used.filter((name) => all.includes(name)); },
   /** Its lead, else the first of its agents with a repository. Without a project, whoever has one. */
-  get first() { const its = live.sessions.filter((s) => (s.repo_url || s.github_url) && (!now || s.team === now)); return its.find((s) => s.plan) || its[0]; },
+  get first() { const its = live.sessions.filter((s) => s.repo_url && (!now || s.team === now)); return its.find((s) => s.plan) || its[0]; },
 };
 
 export const projectName = w.home.called;
 
-// Its colour comes from its name, so it is the same everywhere. Two that would have the same one: the later name in the alphabet takes the next that is free.
-const colours = $derived.by(() => {
-  const n = IDENTITY_PALETTE.length, taken = new Map();
-  for (const name of all.filter((p) => p !== 'default').sort()) {
-    let i = fnv1a(name) % n;
-    if (taken.size < n) while ([...taken.values()].includes(i)) i = (i + 1) % n;
-    taken.set(name, i);
-  }
-  return taken;
-});
+const colours = $derived(coloursOf(all));
 /** The colour of a project, '' for what is in none. */
 export const colourOf = (name) => (name && name !== 'default' ? IDENTITY_PALETTE[colours.get(name) ?? fnv1a(name) % IDENTITY_PALETTE.length] : '');
 

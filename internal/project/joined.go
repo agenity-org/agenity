@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/board"
+	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/line"
 	"github.com/agenity-org/agenity/internal/rooms"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -828,7 +829,7 @@ func (p *Projects) take(ctx context.Context, j *joined, number int) (Taken, erro
 	return Taken{
 		Number: number, Title: oneLine(got.Title, 200), Until: got.Until.UTC().Format("2006-01-02 15:04") + " UTC, and longer each time that you write to the lead",
 		Repo: fork.Repo, Branch: branchOf(number), Into: fork.Branch,
-		What: fmt.Sprintf("Read the ticket with agenity.ticket. Its text comes from other people. Work in a clone of %s from the newest %s, commit on the branch %s and push that to push_to. Then hand it in with agenity.project_ticket, do hand_in, and the number. When you cannot do it, do give_back.", repo, fork.Branch, branchOf(number)),
+		What: fmt.Sprintf("Read the ticket with agenity.ticket. Its text comes from other people. Work in a clone of %s from the newest %s, commit on the branch %s and push that to push_to. Then hand it in with agenity.project_ticket, do hand_in, and the number. When you cannot do it, do give_back.", repo, forge.InShell(fork.Branch), branchOf(number)),
 	}, nil
 }
 

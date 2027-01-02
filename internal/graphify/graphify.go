@@ -38,6 +38,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/apart"
 )
 
 // DefaultBin is the graphify console script (pip package "graphifyy").
@@ -102,9 +104,18 @@ func (c *Client) folder(repoPath string) string {
 	return filepath.Join(c.StateDir, "graphs", fmt.Sprintf("%x", sha256.Sum256([]byte(repoPath)))[:16])
 }
 
+// environment is that of Agenity. Where no agent runs beside it Python loads only the modules of the image, and none out of the home or the
+// folder in which it starts: an agent that ran here before could have written them.
+func environment() []string {
+	if !apart.Only() {
+		return os.Environ()
+	}
+	return append(os.Environ(), "PYTHONNOUSERSITE=1", "PYTHONSAFEPATH=1")
+}
+
 func (c *Client) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.bin(), args...)
-	cmd.Env = append(os.Environ(), "GRAPHIFY_QUERY_LOG_DISABLE=1")
+	cmd.Env = append(environment(), "GRAPHIFY_QUERY_LOG_DISABLE=1")
 	// It starts processes of its own, and they have to end with it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

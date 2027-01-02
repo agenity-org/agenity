@@ -12,7 +12,7 @@ import (
 )
 
 // A Git server keeps a change that no check has passed out of the main branch only where somebody has made a rule for it, and
-// not everybody can: GitHub has none for a private repository on its free plan. Whoever may push may also merge there, an agent
+// not everybody can: some servers have none for a private repository on their free plan. Whoever may push may also merge there, an agent
 // too. So Agenity looks at what has come to the main branch, and says once to the person what no green check has passed: who, what,
 // and the way back. It takes nothing back by itself. docs/adr/0053, "Who wrote it".
 

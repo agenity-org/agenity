@@ -12,7 +12,7 @@ let before = null; // where they were before they went to a conversation that fi
 
 // What a page is searched, sorted or narrowed by stands behind the "?", beside the project and the moment, which hold for every page.
 const EVERY = ['project', 'at'];
-const COMING = ['agent', 'setup', 'git', 'view', 'team', 'source', 'token', 'accounts']; // what somebody else put there, and who reads it takes it away
+const COMING = ['agent', 'setup', 'git', 'view', 'team', 'source', 'there', 'token', 'accounts']; // what somebody else put there, and who reads it takes it away
 let query = $state.raw({});
 const asks = new Proxy({}, { get: (_, name) => (typeof name === 'string' ? query[name] ?? '' : undefined) });
 const sorted = (search) => Object.fromEntries([...search].filter(([name]) => !EVERY.includes(name)));

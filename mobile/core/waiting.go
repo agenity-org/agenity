@@ -35,6 +35,14 @@ type Notes interface {
 	Over(why string)
 }
 
+// The pages of the app that a note opens (docs/adr/0089). A test of the app reads them here: each has to be a screen of it.
+const (
+	opensAgents = "agents"
+	opensChat   = "chat/" // and the name of the agent
+	opensInbox  = "inbox"
+	opensThing  = "inbox/" // and its ID
+)
+
 // Note is one of them. What calls the person within a minute stands in one, and the phone rings once.
 type Note struct {
 	Place    string // the next one with this place comes instead of it
@@ -339,8 +347,10 @@ func (is *shown) says(got chats, partner string, notes Notes) string {
 	for _, place := range gone {
 		notes.Read(place)
 	}
-	if got.ForYou != nil {
-		notes.Counts(*got.ForYou + len(got.Approvals)) // before the notes: on some phones they carry it to the icon
+	if got.Inbox != nil { // before the notes: on some phones they carry it to the icon
+		notes.Counts(got.Inbox.Open)
+	} else if got.ForYou != nil {
+		notes.Counts(*got.ForYou + len(got.Approvals))
 	}
 	for _, n := range say {
 		notes.Say(&n)
@@ -351,7 +361,8 @@ func (is *shown) says(got chats, partner string, notes Notes) string {
 
 // chats is what a closed phone reads of GET /api/v1/chats.
 type chats struct {
-	ForYou *int `json:"for_you"` // nil from an Agenity before there were kinds of messages
+	ForYou *int                `json:"for_you"` // nil from an Agenity before there were kinds of messages
+	Inbox  *struct{ Open int } // nil from an Agenity before it had one
 	// Approvals are what waits for a yes. A person reads all about it before they give one, so a note only says that it waits.
 	Approvals []struct {
 		ID, Title, From, Team string
@@ -374,6 +385,7 @@ type chats struct {
 			Asked    time.Time
 		}
 		Calls *struct { // the newest of its open questions, or an unread answer: only that is worth a note
+			ID       string // in the Inbox. An Agenity from before says none
 			Text     string
 			At       time.Time
 			Question bool
@@ -399,23 +411,28 @@ func (got chats) call(partner string) (all []thing) {
 		}
 		return name
 	}
+	// What waits for the person has a place of its own in the Inbox, with all about it. An Agenity from before has no such place, and the
+	// app shows there what waits.
+	place := func(id string) string {
+		if got.Inbox == nil || id == "" {
+			return opensInbox
+		}
+		return opensThing + url.PathEscape(id)
+	}
 	for _, a := range got.Approvals {
 		title := called(a.From)
 		if a.Team != "" {
 			title += " · " + a.Team
 		}
-		all = append(all, thing{Note{Title: title, Text: a.Title, Opens: "home", Chat: a.From, Question: a.ID, InApp: true}, "approval/" + a.ID, a.At, true, false})
+		all = append(all, thing{Note{Title: title, Text: a.Title, Opens: place(a.ID), Chat: a.From, Question: a.ID, InApp: true}, "approval/" + a.ID, a.At, true, false})
 	}
 	for _, c := range got.Chats {
 		title := called(c.Name)
 		if !c.Itself && c.Team != "" {
 			title += " · " + c.Team
 		}
-		is := func(key, question, text string, choices []string, at time.Time, asks, mute bool) {
-			opens := "chat/" + url.PathEscape(c.Name)
-			if question != "" {
-				opens = "home" // it stands there, with why it is asked and what goes on meanwhile
-			}
+		inChat := opensChat + url.PathEscape(c.Name)
+		is := func(key, question, text, opens string, choices []string, at time.Time, asks, mute bool) {
 			all = append(all, thing{Note{Title: title, Text: text, Opens: opens, Chat: c.Name, Question: question, Choices: strings.Join(choices, "\n")}, key, at, asks, mute || c.Name == partner})
 		}
 		switch {
@@ -424,14 +441,18 @@ func (got chats) call(partner string) (all []thing) {
 			if asks {
 				choices = []string{"Yes", "No"}
 			}
-			is(c.Name, "", c.Last.Text, choices, c.Last.At, asks, c.Through)
+			is(c.Name, "", c.Last.Text, inChat, choices, c.Last.At, asks, c.Through)
 		case got.ForYou != nil:
 			for _, q := range c.Open {
 				choices := slices.DeleteFunc(q.Choices, func(one string) bool { return strings.EqualFold(one, youDecide) })
-				is(c.Name+"/"+q.ID, q.ID, q.Text, append(choices, youDecide), q.Asked, true, false)
+				is(c.Name+"/"+q.ID, q.ID, q.Text, place(q.ID), append(choices, youDecide), q.Asked, true, false)
 			}
 			if c.Calls != nil && !c.Calls.Question {
-				is(c.Name, "", c.Calls.Text, nil, c.Calls.At, false, false)
+				opens := inChat
+				if got.Inbox != nil {
+					opens = place(c.Calls.ID)
+				}
+				is(c.Name, "", c.Calls.Text, opens, nil, c.Calls.At, false, false)
 			}
 		}
 	}
@@ -501,14 +522,14 @@ func oneOf(keys []string, things map[string]thing) Note {
 	if len(keys) == 1 {
 		return things[keys[0]].Note
 	}
-	asks, opens, lines := 0, "chats", make([]string, len(keys))
+	asks, opens, lines := 0, opensAgents, make([]string, len(keys))
 	for i, key := range keys {
 		t := things[key]
 		if t.asks {
 			asks++
 		}
-		if t.Question != "" {
-			opens = "home"
+		if strings.HasPrefix(t.Opens, opensInbox) {
+			opens = opensInbox
 		}
 		lines[i] = t.Title + ": " + strings.Join(strings.Fields(t.Text), " ")
 	}

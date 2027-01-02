@@ -1,6 +1,6 @@
 // Package board is the issues of a repository as the tickets of a board. It is the
-// same for GitHub, GitLab and Gitea: a person moves the cards on the page, and the
-// agents read and write the same tickets with their tools.
+// same for each Git service (internal/forge): a person moves the cards on the page, and
+// the agents read and write the same tickets with their tools.
 package board
 
 import (
@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/forge"
 )
 
 // Column is one of the board. A label at the issue says in which one it is.
@@ -34,13 +36,12 @@ var Columns = []Column{
 // Done is the column of what is finished.
 var Done = Columns[3]
 
-// Label is one of an issue.
-type Label struct {
-	Name  string `json:"name"`
-	Color string `json:"color,omitempty"` // six digits without a sign before them
-
-	id int64 // at a Gitea
-}
+// As the contract with a Git service has them (docs/adr/0087).
+type (
+	Label   = forge.Label
+	Comment = forge.Comment
+	Change  = forge.Change
+)
 
 // Issue is one of a repository.
 type Issue struct {
@@ -63,56 +64,40 @@ type Issue struct {
 	Points  int        `json:"points,omitempty"`      // 0 when nobody has estimated it
 	Ended   *time.Time `json:"closed_at,omitempty"`   // when it was closed
 	Dropped bool       `json:"dropped,omitempty"`     // closed, but not because it was done
-	Why     string     `json:"-"`                     // it was closed, as GitHub says it
+	Why     string     `json:"-"`                     // it was closed, in the word of the server
 	Epic    *Epic      `json:"epic,omitempty"`        // that it belongs to, nil for none
 }
 
-// Comment is one at an issue.
-type Comment struct {
-	ID      int64     `json:"id"`
-	Author  string    `json:"author"`
-	Created time.Time `json:"created"`
-	Text    string    `json:"text"`
+// issueOf is an issue as the board has it. What a server says is looked at here, before a person sees it.
+func issueOf(said forge.Issue) Issue {
+	labels := make([]Label, len(said.Labels))
+	for n, l := range said.Labels {
+		l.Color = color(l.Color)
+		labels[n] = l
+	}
+	i := Issue{Number: said.Number, Title: said.Title, Text: said.Text, Column: columnOf(labels), Closed: said.Closed, Labels: labels,
+		Author: said.Author, Assignees: append([]string{}, said.Assignees...), URL: link(said.URL), Comments: said.Comments, Created: said.Created, Updated: said.Updated,
+		Type: typeIn(labels), Proven: ProvenWhen(said.Text), Needs: SaysNeeds(said.Text), Points: pointsOf(labels), Ended: said.Ended, Dropped: said.Dropped, Why: said.Why}
+	if said.Epic != nil {
+		epic := epicOf(*said.Epic)
+		i.Epic = &epic
+	}
+	return i
 }
 
-// Change is what is to be different at an issue. What is nil stays.
-type Change struct {
-	Title, Text *string
-	Closed      *bool
-	Dropped     bool    // with Closed: nobody wants it any more. Only GitHub keeps that
-	Assignee    *string // the name at the Git server, "" for nobody
-	Epic        *int    // its number, 0 for none
-}
-
-// issues is what each kind of Git server does in its own way.
-type issues interface {
-	// list has the newest issues first. more says that there are others.
-	list(ctx context.Context, state string) (found []Issue, more bool, err error)
-	read(ctx context.Context, number int) (Issue, error)
-	// comments has the newest ones of an issue, the oldest of them first.
-	comments(ctx context.Context, of Issue) ([]Comment, error)
-	create(ctx context.Context, title, text string) (Issue, error)
-	// change returns what the issue is then: a server leaves out in silence what
-	// the account may not change.
-	change(ctx context.Context, number int, to Change) (Issue, error)
-	comment(ctx context.Context, number int, text string) (id int64, err error)
-	// move gives an issue the new label first and takes the old one away then. So a
-	// refusal leaves the issue where it was.
-	move(ctx context.Context, number int, to Column) error
-	// label gives an issue a label, and unlabel takes one away.
-	label(ctx context.Context, number int, l Label) error
-	unlabel(ctx context.Context, number int, l Label) error
-	// epics are those of the repository, also the closed ones. epic makes one that has no number, and changes another one.
-	epics(ctx context.Context) ([]Epic, error)
-	epic(ctx context.Context, number int, to EpicChange) (Epic, error)
+func issuesOf(said []forge.Issue) (found []Issue) {
+	for _, i := range said {
+		found = append(found, issueOf(i))
+	}
+	return found
 }
 
 // Board is the board of one repository. Each error of it is a Refusal.
 type Board struct {
-	Server string // as a person calls it: "GitHub", "Gitea at git.example.org"
+	Server string // as a person calls it: "Forge", "Forge at git.example.org"
 
-	at *server
-	issues
+	at  *server
+	git forge.Repository
 }
 
 // Shown is the column in which a person sees the issue. Closed means done, and only that
@@ -128,6 +113,16 @@ func (i Issue) Shown() string {
 	return i.Column
 }
 
+func (b *Board) list(ctx context.Context, state string) ([]Issue, bool, error) {
+	found, more, err := b.git.List(ctx, state)
+	return issuesOf(found), more, err
+}
+
+func (b *Board) read(ctx context.Context, number int) (Issue, error) {
+	said, err := b.git.Read(ctx, number)
+	return issueOf(said), err
+}
+
 // List returns the issues that are "open", "closed" or both ("all"), the newest first.
 // more says that there are others than these.
 func (b *Board) List(ctx context.Context, state string) (found []Issue, more bool, err error) {
@@ -139,7 +134,7 @@ func (b *Board) List(ctx context.Context, state string) (found []Issue, more boo
 		found, more, err = b.both(ctx)
 		return found, more, b.explain(ctx, err, 0, false)
 	default:
-		return nil, false, Refusal{http.StatusBadRequest, "The issues are “open”, “closed” or “all”."}
+		return nil, false, Refusal{Status: http.StatusBadRequest, Words: "The issues are “open”, “closed” or “all”."}
 	}
 	found, more, err = b.list(ctx, state)
 	return found, more, b.explain(ctx, err, 0, false)
@@ -176,31 +171,32 @@ func (b *Board) Read(ctx context.Context, number int) (Issue, error) {
 
 // Comments returns the newest comments of an issue, the oldest of them first.
 func (b *Board) Comments(ctx context.Context, of Issue) ([]Comment, error) {
-	comments, err := b.comments(ctx, of)
+	comments, err := b.git.Comments(ctx, of.Number, of.Comments)
 	return comments, b.explain(ctx, err, of.Number, false)
 }
 
 // Create makes an issue in the first column.
 func (b *Board) Create(ctx context.Context, title, text string) (Issue, error) {
-	issue, err := b.create(ctx, title, text)
-	return issue, b.explain(ctx, err, 0, true)
+	said, err := b.git.Create(ctx, title, text)
+	return issueOf(said), b.explain(ctx, err, 0, true)
 }
 
 // Change makes something different at an issue.
 func (b *Board) Change(ctx context.Context, number int, to Change) error {
-	issue, err := b.change(ctx, number, to)
+	said, err := b.git.Change(ctx, number, to)
+	issue := issueOf(said)
 	if to.Assignee != nil && (status(err) == http.StatusUnprocessableEntity || err == nil && !strings.EqualFold(strings.Join(issue.Assignees, " "), *to.Assignee)) {
-		err = b.at.nobody(*to.Assignee)
+		err = b.at.there().Nobody(*to.Assignee)
 	}
 	if to.Epic != nil && err == nil && issue.epic() != *to.Epic {
-		err = b.at.mayNot()
+		err = b.at.there().MayNot()
 	}
 	return b.explain(ctx, err, number, true)
 }
 
 // Comment writes a comment at an issue, and returns its number.
 func (b *Board) Comment(ctx context.Context, number int, text string) (int64, error) {
-	id, err := b.comment(ctx, number, text)
+	id, err := b.git.Comment(ctx, number, text)
 	return id, b.explain(ctx, err, number, true)
 }
 
@@ -208,9 +204,13 @@ func (b *Board) Comment(ctx context.Context, number int, text string) (int64, er
 func (b *Board) Move(ctx context.Context, number int, label string) error {
 	at := slices.IndexFunc(Columns, func(c Column) bool { return strings.EqualFold(c.Label, label) })
 	if at < 0 {
-		return Refusal{http.StatusBadRequest, "The Board has no such column."}
+		return Refusal{Status: http.StatusBadRequest, Words: "The Board has no such column."}
 	}
-	return b.explain(ctx, b.move(ctx, number, Columns[at]), number, true)
+	to := Columns[at]
+	leaves := func(l Label) bool { // the labels of the columns that it leaves
+		return !strings.EqualFold(l.Name, to.Label) && columnOf([]Label{l}) != Columns[0].ID
+	}
+	return b.explain(ctx, b.git.Relabel(ctx, number, Label{Name: to.Label, Color: to.color}, leaves), number, true)
 }
 
 // has says whether one of the labels is that of the column.
@@ -226,16 +226,6 @@ func columnOf(labels []Label) string {
 		}
 	}
 	return Columns[0].ID
-}
-
-// others are the labels of the columns that the issue leaves.
-func others(labels []Label, to Column) (leaves []Label) {
-	for _, l := range labels {
-		if !strings.EqualFold(l.Name, to.Label) && columnOf([]Label{l}) != Columns[0].ID {
-			leaves = append(leaves, l)
-		}
-	}
-	return leaves
 }
 
 var sixDigits = regexp.MustCompile(`^#?([0-9a-fA-F]{6})$`)
@@ -255,37 +245,4 @@ func link(address string) string {
 		return address
 	}
 	return ""
-}
-
-const (
-	mostIssues   = 500 // of a list
-	mostPages    = 12  // of a list; the Gitea of a careful person gives 50 issues at once
-	mostComments = 200
-)
-
-// pages reads one page of a list after the other. A page with fewer than size is the
-// last one. size is 0 where the server may give fewer than it was asked for: there it is
-// one with fewer than the page before. get also says how many there were on the page.
-func pages(size int, get func(page int) (found []Issue, all int, err error)) (list []Issue, more bool, err error) {
-	seen := map[int]bool{}
-	for page, before := 1, size; page <= mostPages; page++ {
-		found, all, err := get(page)
-		if err != nil {
-			return nil, false, err
-		}
-		for _, issue := range found {
-			if !seen[issue.Number] { // a new one can have pushed it to the next page
-				seen[issue.Number] = true
-				list = append(list, issue)
-			}
-		}
-		if len(list) > mostIssues {
-			return list[:mostIssues], true, nil
-		}
-		if all == 0 || all < before {
-			return list, false, nil
-		}
-		before = all
-	}
-	return list, true, nil
 }
