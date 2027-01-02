@@ -52,8 +52,8 @@ func giteaShowsInContainer(ctx context.Context, name, text string) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	const lay = `mkdir -p "$1" && rm -f "$1"/agenity-* && cat > "$1/$2"`
-	cmd := exec.CommandContext(ctx, "podman", append(podmanArgs()[1:], "exec", "--interactive", "--user", "git", giteaContainerName,
-		"sh", "-c", lay, "sh", "/data/gitea/public/assets", name)...)
+	call := giteaCall("exec", "--interactive", "--user", "git", giteaContainerName, "sh", "-c", lay, "sh", "/data/gitea/public/assets", name)
+	cmd := exec.CommandContext(ctx, call.Args[0], call.Args[1:]...)
 	cmd.Stdin = strings.NewReader(text)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w (%s)", err, lastLine(string(out)))

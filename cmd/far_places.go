@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -46,7 +45,6 @@ func runElsewhere(rt *runtime.Runtime, stateDir, listen string) (*line.Host, *hu
 
 // farPlaces are the places that are not this installation: its cluster, and what connectors give.
 func farPlaces(rt *runtime.Runtime, listen string) map[string]runtime.FarPlace {
-	client := &http.Client{Timeout: 5 * time.Minute} // a question about a Pod waits up to 4 for news
 	hub := ""
 	if runFlagHubURL != "" {
 		hub = overHub + strings.TrimRight(runFlagHubURL, "/")
@@ -54,10 +52,10 @@ func farPlaces(rt *runtime.Runtime, listen string) map[string]runtime.FarPlace {
 	all := map[string]runtime.FarPlace{}
 	for _, p := range register.Current().Places {
 		far := runtime.FarPlace{Image: withTag(p.Image, Version), Stranger: p.Trust == "stranger"}
-		switch p.ID {
-		case register.Here:
+		switch {
+		case p.ID == register.Here:
 			continue
-		case register.OnKubernetes:
+		case places.IsCluster(p.ID):
 			far.Door = os.Getenv("CHEPHERD_LINE_URL")
 			far.Brought = far.Door != ""
 			if far.Deaf = hearsNobody(far.Door, listen); far.Deaf != "" {
@@ -66,7 +64,7 @@ func farPlaces(rt *runtime.Runtime, listen string) map[string]runtime.FarPlace {
 			if far.Brought {
 				far.SignIns, far.Apart = signInsThere(os.Getenv("CHEPHERD_PODS_SIGN_INS"))
 			}
-			far.Place = &places.Kubernetes{Address: os.Getenv("CHEPHERD_PODS_URL"), TokenFile: os.Getenv("CHEPHERD_PODS_TOKEN_FILE"), Client: client}
+			far.Place = places.OwnStarter()
 		default:
 			far.Door = hub
 			far.Place = placeOf(rt, p)
@@ -113,7 +111,7 @@ func withTag(image, version string) string {
 // hub. Without one nobody has to listen there.
 func callsOverHub() bool {
 	return slices.ContainsFunc(register.Current().Places, func(p register.Place) bool {
-		return p.ID != register.Here && p.ID != register.OnKubernetes && p.Ready
+		return p.ID != register.Here && !places.IsCluster(p.ID) && p.Ready
 	})
 }
 

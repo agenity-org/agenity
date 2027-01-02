@@ -25,6 +25,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agenity-org/agenity/connectors/podman"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -97,6 +98,10 @@ func TestThePageSaysWhyTheBuiltInGitDoesNotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	was := podman.Socket // the engine beside whose containers Agenity runs starts that server
+	podman.Socket = filepath.Join(bin, "podman.sock")
+	t.Cleanup(func() { podman.Socket = was })
+	writeFile(t, podman.Socket, "")
 	ensureEmbeddedGiteaFn = runtime.EnsureEmbeddedGitea
 	writeFile(t, filepath.Join(state, "embedded-gitea", "credentials.json"), `{"clone_url_base":"http://127.0.0.1:1","admin_pass":"made-up"}`)
 	account := func() setupGit {

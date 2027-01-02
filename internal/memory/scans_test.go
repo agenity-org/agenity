@@ -27,6 +27,7 @@ import (
 	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/pdf/pdftest"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/pinned"
 )
 
 // eyes stand in for the reader of pictures: they say these texts, one for each page, and wait for a word before each.
@@ -80,18 +81,31 @@ func (e *eyes) goesOn(t *testing.T) {
 }
 
 func (e *eyes) files(many int) ScanFiles {
-	return ScanFiles{Many: func() int { return many }, here: func(string) bool { return true }, open: func(_ context.Context, _ string, many int) ([]Sees, func(), error) {
+	return ScanFiles{Many: func(int64) int { return many }, Who: func(string) (ocr.By, error) {
+		return ocr.By{ID: "eyes", Name: "Eyes", Tool: eyesTool{e, nil}, Built: true}, nil
+	}}
+}
+
+// eyesTool gives the same eyes to each reader.
+type eyesTool struct {
+	*eyes
+	files []pinned.File
+}
+
+func (e eyesTool) Files() []pinned.File { return e.files }
+func (e eyesTool) Takes() int64         { return 1 }
+
+func (e eyesTool) Open(_ context.Context, _ string, many int) ([]ocr.Reader, func(), error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.opened++
+	e.open += many
+	e.many = max(e.many, e.open)
+	return append(make([]ocr.Reader, 0, many), e, e)[:many], func() {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		e.opened++
-		e.open += many
-		e.many = max(e.many, e.open)
-		return append(make([]Sees, 0, many), e, e)[:many], func() {
-			e.mu.Lock()
-			defer e.mu.Unlock()
-			e.open -= many
-		}, nil
-	}}
+		e.open -= many
+	}, nil
 }
 
 func pictures(pages int) string {
@@ -158,6 +172,7 @@ func (k *Keeper) reads(t *testing.T) (ends func()) {
 }
 
 func TestScansAreReadOneAfterTheOther(t *testing.T) {
+	readsPDF(t)
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
 		r.commit("docs: old papers", map[string]string{"docs/long.pdf": pictures(5), "docs/short.pdf": pictures(1), "copies/docs/short.pdf": pictures(1)})
@@ -253,6 +268,7 @@ func gitSum(t *testing.T, r *repo, name string) string {
 
 // A reader that breaks off costs one page, and not the document, and it does not come again and again.
 func TestAPageThatCannotBeRead(t *testing.T) {
+	readsPDF(t)
 	r := newRepo(t)
 	r.commit("docs: old papers", map[string]string{"docs/three.pdf": pictures(3), "docs/one.pdf": pictures(1), "docs/broken.png": "no picture", "docs/white.png": photoFile(t, 255)})
 	inBoth(t, func(t *testing.T, store persistence.Store) {
@@ -333,19 +349,24 @@ func TestPhotosOfPages(t *testing.T) {
 
 // Without what it takes, or without room, nothing is read, and the page can say why.
 func TestScansWait(t *testing.T) {
+	readsPDF(t)
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
 		r.commit("docs: old papers", map[string]string{"docs/one.pdf": pictures(1), "docs/text.md": "# A text\n\nThe shop opens at eight."})
 		k := keeper(store, map[string]*repo{shop: r})
+		k.o.Scans.Who = func(string) (ocr.By, error) { return ocr.By{}, errors.New("it is switched off") }
 		k.mustRead(t, shop)
-		if s := k.waiting(t); s.Waiting != 1 || s.Here || s.Size != 0 {
+		if s := k.waiting(t); s.Waiting != 1 || s.Here || s.Size != 0 || s.Nobody != "it is switched off" {
 			t.Errorf("nobody says where the files are: %+v", s)
 		}
-		k.o.Scans = ScanFiles{Dir: t.TempDir(), From: func(f ocr.File) string { return "http://127.0.0.1:1/" + f.Name }}
-		if s := k.waiting(t); s.Here || s.Size != ocr.Size() {
+		large := func(string) (ocr.By, error) {
+			return ocr.By{ID: "large", Name: "Large eyes", Tool: eyesTool{files: []pinned.File{{Name: "a model", Size: 7}}}}, nil
+		}
+		k.o.Scans = ScanFiles{Dir: t.TempDir(), From: func(f pinned.File) string { return "http://127.0.0.1:1/" + f.Name }, Who: large}
+		if s := k.waiting(t); s.Here || s.Size != 7 || s.By != "Large eyes" {
 			t.Errorf("they can be fetched: %+v", s)
 		}
-		k.FetchScanFiles(t.Context())
+		k.FetchScanFiles(t.Context(), shop)
 		until(t, "it is said that they do not come", func() bool { s := k.waiting(t); return !s.Fetches && strings.Contains(s.Said, "way to the internet") })
 		e := &eyes{says: []string{"Orders are made by noon."}}
 		k.o.Scans = e.files(0)
@@ -387,9 +408,9 @@ func (s *sheet) right(right, base, size float64, text string) *sheet {
 
 // What it takes to read scans comes when a person wants it, once, and then the pages are read without another word.
 func TestWhatReadsScansComesOnce(t *testing.T) {
-	are, sum := ocr.Files, sha256.Sum256([]byte("a model"))
-	t.Cleanup(func() { ocr.Files = are })
-	ocr.Files = []ocr.File{{Name: "model", Size: 7, Sum: hex.EncodeToString(sum[:])}}
+	readsPDF(t)
+	sum := sha256.Sum256([]byte("a model"))
+	model := []pinned.File{{Name: "model", Size: 7, Sum: hex.EncodeToString(sum[:])}}
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		var asked atomic.Int32
 		on := make(chan struct{})
@@ -404,7 +425,10 @@ func TestWhatReadsScansComesOnce(t *testing.T) {
 		k := keeper(store, map[string]*repo{shop: r})
 		e := &eyes{says: []string{"Orders are made by noon.", "The shop opens at eight."}}
 		k.o.Scans = e.files(1)
-		k.o.Scans.here, k.o.Scans.Dir, k.o.Scans.From = nil, t.TempDir(), func(ocr.File) string { return server.URL }
+		k.o.Scans.Dir, k.o.Scans.From = t.TempDir(), func(pinned.File) string { return server.URL }
+		k.o.Scans.Who = func(string) (ocr.By, error) {
+			return ocr.By{ID: "eyes", Name: "Eyes", Tool: eyesTool{e, model}, Built: true}, nil
+		}
 		k.mustRead(t, shop)
 		if err := store.Memory().PutScans(t.Context(), shop, []persistence.MemoryScan{{Sum: "of a file that is gone", Page: 1}}); err != nil {
 			t.Fatal(err)
@@ -414,8 +438,8 @@ func TestWhatReadsScansComesOnce(t *testing.T) {
 		if s := k.waiting(t); s.Fetches || asked.Load() != 0 {
 			t.Errorf("nobody wanted it, and it is fetched: %+v", s)
 		}
-		k.FetchScanFiles(t.Context())
-		k.FetchScanFiles(t.Context()) // a second tap
+		k.FetchScanFiles(t.Context(), shop)
+		k.FetchScanFiles(t.Context(), shop) // a second tap
 		until(t, "it is asked for", func() bool { return asked.Load() > 0 })
 		if s := k.waiting(t); !s.Fetches || s.Here {
 			t.Errorf("on its way: %+v", s)

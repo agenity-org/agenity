@@ -1,0 +1,10 @@
+version: agenity.org/v1
+kind: connector
+id: docker
+name: Docker
+about: Starts each agent in a container of its own on the computer of Agenity.
+page: https://www.docker.com
+picture: sign.svg
+gives:
+  - kind: place
+    form: image

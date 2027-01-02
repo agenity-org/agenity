@@ -23,6 +23,11 @@ func TestAModelBehindAGateway(t *testing.T) {
 		}
 	}
 	write("one\n")
+	key := func() (string, error) {
+		b, err := os.ReadFile(token)
+		return strings.TrimSpace(string(b)), err
+	}
+	staysThere := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	valid, serves, size, asked := "one", "small", 4, 0
 	var answer func(w http.ResponseWriter) bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +60,7 @@ func TestAModelBehindAGateway(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "model": serves, "data": data})
 	}))
 	defer srv.Close()
-	g, err := NewGateway(srv.URL+"/v1/", "embed-default", token)
+	g, err := NewGateway(srv.URL+"/v1/", "embed-default", key, staysThere)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +131,7 @@ func TestAModelBehindAGateway(t *testing.T) {
 		t.Errorf("the token goes elsewhere: %v", err)
 	}
 	answer = nil
-	other, err := NewGateway(srv.URL+"/v1", "nobody-has-it", token)
+	other, err := NewGateway(srv.URL+"/v1", "nobody-has-it", key, staysThere)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,11 +151,11 @@ func TestAModelBehindAGateway(t *testing.T) {
 	}
 
 	for _, wrong := range []string{"", "gateway/v1", "ftp://gateway/v1", "http://ada:hidden@gateway/v1", "http://gateway/v1?key=hidden"} {
-		if _, err := NewGateway(wrong, "m", ""); err == nil || strings.Contains(err.Error(), "hidden") {
+		if _, err := NewGateway(wrong, "m", key, staysThere); err == nil || strings.Contains(err.Error(), "hidden") {
 			t.Errorf("%q: %v", wrong, err)
 		}
 	}
-	if _, err := NewGateway("http://gateway/v1", "", ""); err == nil {
+	if _, err := NewGateway("http://gateway/v1", "", key, staysThere); err == nil {
 		t.Error("a model without a name")
 	}
 }

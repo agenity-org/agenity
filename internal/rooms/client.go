@@ -68,8 +68,8 @@ type Room struct {
 	Key  ed25519.PrivateKey
 	// Home is how a hub that allows only some Agenities knows this one. An owner needs it there.
 	Home string
-	// ICE are the servers that help two computers to find a way to each other, those of
-	// webrtcrtc when there are none.
+	// ICE are the servers that help two computers to find a way to each other. When there are none, those of webrtcrtc do, or where
+	// that has nobody to say which there are, those of the owner.
 	ICE []webrtc.ICEServer
 	// Front is where an owner has the room when that is not a hub of others. Hub is then the
 	// address under which guests reach it.
@@ -198,6 +198,9 @@ func (r Room) ice(ctx context.Context) (cfg webrtcrtc.Config, straight bool, err
 	err = r.ask(ctx, http.MethodGet, "/relay", nil, &by)
 	switch {
 	case err == nil:
+		if _, known := webrtcrtc.Servers(); !known && len(r.ICE) == 0 && !badWays(by.Ways) {
+			cfg.ICEServers = webrtcrtc.Asked(by.Ways)
+		}
 		cfg = webrtcrtc.MergeTURN(cfg, by.HubTURNCredentials)
 	case errors.Is(err, ErrNotThere), errors.Is(err, ErrFarewell):
 		return cfg, false, err
@@ -208,7 +211,20 @@ func (r Room) ice(ctx context.Context) (cfg webrtcrtc.Config, straight bool, err
 // way is how a guest gets to the owner.
 type way struct {
 	webrtcrtc.HubTURNCredentials
-	Straight bool `json:"straight,omitempty"` // over /line of the same address, without anybody in between
+	Straight bool     `json:"straight,omitempty"` // over /line of the same address, without anybody in between
+	Ways     []string `json:"ways,omitempty"`     // see List
+}
+
+// ways are the servers that this one asks, as its guests hear them. Nobody hears of an account at a relay.
+func (r Room) ways() (all []string) {
+	if len(r.ICE) == 0 {
+		all, _ = webrtcrtc.Servers()
+	}
+	for _, one := range r.ICE {
+		all = append(all, one.URLs...)
+	}
+	all = slices.DeleteFunc(slices.Clone(all), func(one string) bool { return webrtcrtc.HostOf(one) == "" })
+	return all[:min(len(all), mostWays)]
 }
 
 func (r Room) straight(ctx context.Context) (net.Conn, error) {
@@ -314,6 +330,7 @@ type Owner struct {
 	list    List
 	said    int                                  // how many lists there were
 	heard   int                                  // and up to which of them the hub knows
+	ways    []string                             // the servers that it knows
 	opening map[string]*webrtcrtc.PeerConnection // of whom it waits, by the key
 	held    map[string]bool                      // see Hold
 }
@@ -364,12 +381,13 @@ func (o *Owner) put(ctx context.Context) error {
 	if list.Guests == nil {
 		list.Guests = []string{}
 	}
+	list.Ways = o.room.ways()
 	if err := o.room.ask(ctx, http.MethodPut, "", list, nil); err != nil {
 		return err
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.heard = now
+	o.heard, o.ways = now, list.Ways
 	return nil
 }
 
@@ -379,11 +397,12 @@ func (o *Owner) Ring(ctx context.Context, guest string) error {
 	return o.room.ask(ctx, http.MethodPost, "/frames", frame{To: guest, Talk: bell, Payload: []byte("1")}, nil)
 }
 
-// told says whether the hub has heard the newest list.
+// told says whether the hub has heard the newest list, with the servers of now.
 func (o *Owner) told() bool {
+	ways := o.room.ways()
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.heard == o.said
+	return o.heard == o.said && slices.Equal(o.ways, ways)
 }
 
 // The pauses between two tries to reach a hub. Tests shorten them.

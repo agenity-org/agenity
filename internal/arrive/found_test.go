@@ -218,7 +218,7 @@ func TestAWordFileIsReadByItsLines(t *testing.T) {
 	w, _ := z.Create("word/document.xml")
 	fmt.Fprint(w, `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>We decided against a second spout.</w:t></w:r></w:p><w:p><w:r><w:t>password: Tulip-9-Harbour</w:t></w:r></w:p></w:body></w:document>`)
 	z.Close()
-	files, left := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "decided.docx", Content: b.Bytes()}, {Name: "broken.docx", Content: []byte("PK no")}})
+	files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "decided.docx", Content: b.Bytes()}, {Name: "broken.docx", Content: []byte("PK no")}})
 	if len(files) != 1 || !strings.Contains(files[0].Text, "We decided against a second spout.") || strings.Contains(files[0].Text, "Tulip") {
 		t.Errorf("it reads %+v", files)
 	}

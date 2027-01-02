@@ -11,17 +11,18 @@ import (
 
 	"github.com/agenity-org/agenity/internal/apart"
 	"github.com/agenity-org/agenity/internal/limits"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/register"
 )
 
 // Only Agenity runs in the container of Agenity (docs/adr/0094).
 //
-// A start has one way: a container of its own, from podman or Docker on a computer and as a Pod in a cluster. Who has chosen something else
+// A start has one way: a container of its own, from an engine on a computer and as a Pod in a cluster. Who has chosen something else
 // before, a person or what is stored of an agent, is not asked: the place is no choice any more (Setup.MayRunIn). A way that
 // nobody has thought of ends where the process would begin, in Spawn and in the spawner behind it. Only who runs the installation can let
 // agents run beside Agenity (apart.Only).
 
-// apart is whether an agent without a place of its own does not start here. Where podman or Docker gives each one a container, they all have one.
+// apart is whether an agent without a place of its own does not start here. Where this computer gives each one a container, they all have one.
 func (r *Runtime) apart() bool { return apart.Only() && r.sharedHome() }
 
 // anew is whether what lies here from before counts for nothing, see apart.Anew.
@@ -63,13 +64,16 @@ func (r *Runtime) givesNoneLocked() string {
 			return ""
 		}
 	}
-	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
-		return "this installation may start none in its cluster. Whoever runs it allows that in the Helm chart (elsewhere.kubernetes.enabled)"
+	if places.InCluster() {
+		if off := clusterOff(); off != "" {
+			return off + " is switched off on the page Connectors. Switch it on there"
+		}
+		return "this installation may start none in its cluster. Whoever runs it allows that in the Helm chart" + places.OwnCluster().At(places.OwnCluster().Switch)
 	}
 	if bare, is := r.containerRuntime.(*BareExecRuntime); is && bare.Why != "" {
 		return bare.Why
 	}
-	return noPodman
+	return noEngine(places.Engines())
 }
 
 func (r *Runtime) notBeside(spec SpawnSpec) *CouldRead {

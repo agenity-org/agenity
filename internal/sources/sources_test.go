@@ -7,17 +7,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/pdf/pdftest"
 	"github.com/agenity-org/agenity/internal/persistence"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
@@ -51,6 +54,7 @@ type house struct {
 	noted   []string
 
 	services sources.Services
+	pdf      func(string) (pdf.Reader, error) // who reads PDF files, nil for the tool of the image
 }
 
 // asked is the database, and lets something happen once between the answer who has a file and what is done with it.
@@ -127,7 +131,12 @@ func (h *house) starts() {
 	if h.without {
 		delete(kinds, sourcestest.Name)
 	}
-	h.memory = memory.New(memory.Options{Store: store.Memory(), Mirror: func(context.Context, string) (string, string, error) { return "", "", errors.New("no Git server") }})
+	h.memory = memory.New(memory.Options{Store: store.Memory(), PDF: func(project string) (pdf.Reader, error) {
+		if h.pdf == nil {
+			return connectors.Here.PDFs("")
+		}
+		return h.pdf(project)
+	}, Mirror: func(context.Context, string) (string, string, error) { return "", "", errors.New("no Git server") }})
 	h.store = &asked{SourceRepository: listens{store.Sources(), h}}
 	h.Keeper = sources.New(sources.Options{Store: h.store, Vault: h.vault, Memory: h.memory, Kinds: kinds, Services: h.services, Here: h.here,
 		Now:    func() time.Time { return h.now },
@@ -738,8 +747,55 @@ func TestWhatWasTakenAwayIsNotOnTheDisk(t *testing.T) {
 	}
 }
 
+// dale is a made-up tool elsewhere that reads PDF files.
+type dale struct {
+	silent error
+	asked  atomic.Int32
+}
+
+func (d *dale) Read(_ context.Context, _ []byte, each func(pdf.Page)) (string, int, error) {
+	if d.asked.Add(1); d.silent == nil {
+		each(pdf.Page{Nr: 1, Width: 595, Height: 842, Words: []pdf.Word{{Text: "marjoram", Left: 72, Right: 140, Base: 90, Size: 12}}})
+	}
+	return "", 1, d.silent
+}
+
+func (d *dale) Draw(context.Context, []byte, int) (*image.RGBA, float64, float64, error) {
+	return nil, 0, 0, pdf.ErrBroken
+}
+
+// A PDF file that nobody reads now is no file that was read: it comes again in each round, until somebody does.
+func TestAPDFFileWaitsForSomebodyWhoReadsIt(t *testing.T) {
+	h, is := newHouse(t), &dale{silent: errors.New("it is away")}
+	h.pdf = func(string) (pdf.Reader, error) { return pdf.Reader{}, errors.New("it is switched off") }
+	h.at.Put("d", "3", "work", "herbs.pdf", "%PDF-1.7 a")
+	h.at.Put("d", "4", "work", "spices.pdf", "%PDF-1.7 b")
+	h.connects("mira", sources.Want{})
+	h.chooses("mira", "d", "work")
+	if !h.finds("mira", "flour") || h.finds("mira", "marjoram") {
+		t.Error("the other files are read, and these are not")
+	}
+	h.pdf = func(string) (pdf.Reader, error) { return pdf.Reader{ID: "dale", Name: "Dale", Tool: is}, nil }
+	h.round("mira")
+	if n := is.asked.Swap(0); n < 1 || h.finds("mira", "marjoram") {
+		t.Errorf("it does not answer, and was asked %d times", n)
+	}
+	is.silent = nil
+	h.round("mira")
+	if n := is.asked.Swap(0); n != 2 || !h.finds("mira", "marjoram") {
+		t.Errorf("it answers, and was asked %d times", n)
+	}
+	h.round("mira")
+	if n := is.asked.Load(); n != 0 {
+		t.Errorf("nothing is new, and it was asked %d times", n)
+	}
+}
+
 // One who signs in again while the same connection is taken away has nothing left either.
 func TestDisconnectWhileAFileIsRead(t *testing.T) {
+	if _, err := connectors.Here.PDFs(""); err != nil {
+		t.Skip(err)
+	}
 	h := newHouse(t)
 	h.at.Put("d", "0", "work", "endless.pdf", string(pdftest.Endless()))
 	h.connects("mira", sources.Want{})

@@ -242,6 +242,7 @@ func TestExamOverContracts(t *testing.T) {
 
 // The same contracts, printed.
 func TestExamOverPrintedContracts(t *testing.T) {
+	readsPDF(t)
 	files := map[string]string{}
 	for name := range printed {
 		content, err := os.ReadFile("testdata/pdf/" + name + ".pdf")

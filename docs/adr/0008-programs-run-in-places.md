@@ -24,7 +24,7 @@ nothing is ever put on a weaker one.
 
 **4. On Kubernetes a second program creates the Pods.** Agents could use every right that Agenity has, so it has none. `agenity pods` runs
 beside it with an account of its own that can create, read and delete Pods in one namespace, and nothing else, also no logs
-(`internal/pods/`). It takes orders from Agenity only: it checks the token of whoever calls against the public keys of the cluster, which
+(`connectors/kubernetes/pods/`). It takes orders from Agenity only: it checks the token of whoever calls against the public keys of the cluster, which
 Kubernetes lets every account read. To ask the cluster itself (TokenReview) would be a right in the whole cluster. The price: a token
 counts until it expires, also when its Pod is gone, so it lasts ten minutes.
 

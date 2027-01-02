@@ -190,6 +190,8 @@ func (s *Steps) does(ctx, whole context.Context, step Step, r Run) {
 			secret.Out = out
 			if off := s.off(ctx, step.At); off != "" { // since it was asked for, an agent can have come here
 				return Secret{}, Later{off}
+			} else if err := s.equipped(step); err != nil { // likewise, and the program in the box can be another one
+				return Secret{}, err
 			}
 			// The last look, and in the same breath it is written down: after this nobody can say that nothing has happened.
 			is, why, err := s.begins(ctx, r, step)

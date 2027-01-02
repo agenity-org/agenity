@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
+
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 // WebRTCTransport implements Transport over a single WebRTC DataChannel.
@@ -267,14 +269,6 @@ type IncomingOffer struct {
 	IceCandidates []webrtc.ICECandidateInit
 }
 
-// DefaultSTUNServers — the public servers chepherd defaults to. These
-// servers never see application data; their only role is to tell each
-// peer what its NAT-mapped public address looks like.
-var DefaultSTUNServers = []string{
-	"stun:stun.l.google.com:19302",
-	"stun:stun.cloudflare.com:3478",
-}
-
 // Mode reports ModeWebRTC.
 func (f *WebRTCFactory) Mode() Mode { return ModeWebRTC }
 
@@ -445,11 +439,10 @@ func (f *WebRTCFactory) Close() error { return nil }
 // config builds the webrtc.Configuration from the factory's STUN/TURN list.
 func (f *WebRTCFactory) config() webrtc.Configuration {
 	servers := []webrtc.ICEServer{}
-	stuns := f.STUNServers
-	if len(stuns) == 0 {
-		stuns = DefaultSTUNServers
+	if len(f.STUNServers) == 0 {
+		servers = append(servers, webrtcrtc.DefaultICEServers()...)
 	}
-	for _, url := range stuns {
+	for _, url := range f.STUNServers {
 		servers = append(servers, webrtc.ICEServer{URLs: []string{url}})
 	}
 	for _, tu := range f.TURNServers {

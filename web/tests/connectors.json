@@ -61,6 +61,30 @@
    ]
   },
   {
+   "about": "Finds passwords and keys that stand in the files of a project. It looks here, and sends nothing away.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "It looks for secrets inside Agenity, and sends none of the files away."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "betterleaks",
+     "kind": "safety",
+     "name": "Betterleaks",
+     "on": true,
+     "part": "secret"
+    }
+   ],
+   "id": "betterleaks",
+   "name": "Betterleaks",
+   "origin": "built-in",
+   "page": "https://github.com/betterleaks/betterleaks",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "Repositories and pull requests. It has no tickets any more, so those stay in Agenity.",
    "accounts": [],
    "asks": [
@@ -103,6 +127,27 @@
    ]
   },
   {
+   "about": "A small model that says what a text means. It runs inside Agenity, without a graphics card.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "form": "image",
+     "id": "blink",
+     "kind": "meaning-model",
+     "name": "Blink Multilingual",
+     "on": true
+    }
+   ],
+   "id": "blink",
+   "name": "Blink Multilingual",
+   "origin": "built-in",
+   "page": "https://huggingface.co/minishlab/blink-multilingual-64M-int8",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "Open models that answer very fast and cost per use.",
    "accounts": [],
    "asks": [
@@ -140,6 +185,55 @@
    "talks": [
     "api.cerebras.ai"
    ]
+  },
+  {
+   "about": "It tells a computer how the internet sees it. So two of them find the direct way to each other.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "about": "It sees the address of your computer, and nothing of what you say or send.",
+     "form": "stun",
+     "id": "cloudflare-stun",
+     "kind": "way",
+     "name": "Cloudflare STUN",
+     "on": true
+    }
+   ],
+   "id": "cloudflare-stun",
+   "name": "Cloudflare STUN",
+   "origin": "built-in",
+   "page": "https://developers.cloudflare.com/realtime/turn/",
+   "sign": true,
+   "talks": [
+    "stun.cloudflare.com:3478"
+   ]
+  },
+  {
+   "about": "Pushes an image into a registry, for a step that a person has accepted. It runs in the box of that step alone.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "A step that needs crane gets this program from github.com, and it runs there with the keys of that step. You accept each such step by itself.",
+    "It proposes a step: Push an image into a registry."
+   ],
+   "gives": [
+    {
+     "form": "program",
+     "id": "crane",
+     "kind": "release",
+     "name": "crane",
+     "on": true,
+     "part": "crane"
+    }
+   ],
+   "id": "crane",
+   "name": "crane",
+   "origin": "built-in",
+   "page": "https://github.com/google/go-containerregistry",
+   "sign": true,
+   "talks": []
   },
   {
    "about": "Strong models that cost little per use.",
@@ -182,6 +276,29 @@
    "talks": [
     "api.deepseek.com"
    ]
+  },
+  {
+   "about": "Starts each agent in a container of its own on the computer of Agenity.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "Each agent that it starts has a container of its own on the computer of Agenity."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "docker",
+     "kind": "place",
+     "name": "Docker",
+     "on": true
+    }
+   ],
+   "id": "docker",
+   "name": "Docker",
+   "origin": "built-in",
+   "page": "https://www.docker.com",
+   "sign": true,
+   "talks": []
   },
   {
    "about": "Repositories, tickets and pull requests on a server of your own. Forgejo and Codeberg speak the same form.",
@@ -448,6 +565,30 @@
    ]
   },
   {
+   "about": "It tells a computer how the internet sees it. So two of them find the direct way to each other.",
+   "accounts": [],
+   "asks": null,
+   "does": [],
+   "gives": [
+    {
+     "about": "It sees the address of your computer, and nothing of what you say or send.",
+     "form": "stun",
+     "id": "google-stun",
+     "kind": "way",
+     "name": "Google STUN",
+     "on": true
+    }
+   ],
+   "id": "google-stun",
+   "name": "Google STUN",
+   "origin": "built-in",
+   "page": "https://webrtc.org/getting-started/peer-connections",
+   "sign": true,
+   "talks": [
+    "stun.l.google.com:19302"
+   ]
+  },
+  {
    "about": "Draws a map of the code of a project, without a model and without the network.",
    "accounts": [],
    "asks": null,
@@ -508,6 +649,32 @@
    "talks": [
     "api.groq.com"
    ]
+  },
+  {
+   "about": "Lays a version onto a Kubernetes cluster and brings the one before back, for a step that a person has accepted. It runs in the box of that step alone.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "A step that needs helm gets this program from get.helm.sh, and it runs there with the keys of that step. You accept each such step by itself.",
+    "It proposes a step: Lay a version onto a Kubernetes cluster.",
+    "It proposes a step: Go back to the version before on a Kubernetes cluster."
+   ],
+   "gives": [
+    {
+     "form": "program",
+     "id": "helm",
+     "kind": "release",
+     "name": "Helm",
+     "on": true,
+     "part": "helm"
+    }
+   ],
+   "id": "helm",
+   "name": "Helm",
+   "origin": "built-in",
+   "page": "https://helm.sh",
+   "sign": true,
+   "talks": []
   },
   {
    "about": "Computers of other people, checked and paid by use. They speak and listen for you, and run programs.",
@@ -738,6 +905,59 @@
    ]
   },
   {
+   "about": "Each agent gets a Pod of its own in the cluster of this installation.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "Each agent that it starts has a container of its own in the cluster in which Agenity runs.",
+    "What runs there reaches the whole internet.",
+    "It says how much it keeps from the owners of its computers: standard."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "kubernetes",
+     "kind": "place",
+     "name": "Kubernetes",
+     "on": true
+    }
+   ],
+   "id": "kubernetes",
+   "name": "Kubernetes",
+   "origin": "built-in",
+   "page": "https://kubernetes.io",
+   "sign": true,
+   "talks": []
+  },
+  {
+   "about": "Runs models for listening and speaking on your own computer.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "Private voice needs: It takes 2 GB of memory while it is on, up to four processor cores while you talk, and 2 GB of the disk. It is fetched once.",
+    "It hears what people say, and writes it down.",
+    "It reads aloud, so it gets what agents write to people.",
+    "Who hears you with Private voice: What you say stays where Agenity runs.",
+    "For it Agenity starts the program ghcr.io/ggml-org/llama.cpp@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647 on its own computer. That reaches the whole internet."
+   ],
+   "gives": [
+    {
+     "about": "Runs beside Agenity, so nobody else hears you. It understands clear speech.",
+     "form": "openai-audio",
+     "id": "small",
+     "kind": "voice",
+     "name": "Private voice",
+     "on": true
+    }
+   ],
+   "id": "llama-cpp",
+   "name": "llama.cpp",
+   "origin": "built-in",
+   "page": "https://github.com/ggml-org/llama.cpp",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "The documents in your OneDrive, and those on the sites of SharePoint that you may open.",
    "accounts": [],
    "asks": null,
@@ -827,6 +1047,112 @@
    "sign": true,
    "talks": [
     "login.microsoftonline.com"
+   ]
+  },
+  {
+   "about": "Any service that turns texts into numbers the way OpenAI does, such as the model gateway of your company.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "https://models.example.com/v1",
+       "id": "address",
+       "name": "Address"
+      },
+      {
+       "hint": "As the service calls it",
+       "id": "model",
+       "name": "Name of the model"
+      },
+      {
+       "hint": "Only when the service wants one",
+       "id": "key",
+       "name": "Key",
+       "optional": true,
+       "secret": true
+      }
+     ],
+     "id": "any-embeddings",
+     "name": "Your service",
+     "with": "fields"
+    }
+   ],
+   "does": [
+    "It gets the texts of your projects, and what people and agents look for."
+   ],
+   "gives": [
+    {
+     "ask": "any-embeddings",
+     "form": "openai-embeddings",
+     "id": "any-embeddings",
+     "kind": "meaning-model",
+     "name": "Model for the meaning",
+     "on": true
+    }
+   ],
+   "id": "any-embeddings",
+   "name": "Model for the meaning",
+   "origin": "built-in",
+   "page": "https://platform.openai.com/docs/guides/embeddings",
+   "sign": true,
+   "talks": [
+    "{address}"
+   ]
+  },
+  {
+   "about": "Gets a copy of how things belong together, for people who look into it with its own tools.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "neo4j+s://graph.example.com:7687",
+       "id": "address",
+       "name": "Address"
+      },
+      {
+       "hint": "neo4j",
+       "id": "user",
+       "name": "User",
+       "optional": true
+      },
+      {
+       "hint": "The one of the user",
+       "id": "database",
+       "name": "Database",
+       "optional": true
+      },
+      {
+       "id": "password",
+       "name": "Password",
+       "optional": true,
+       "secret": true
+      }
+     ],
+     "id": "neo4j",
+     "name": "Your Neo4j",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "neo4j",
+     "form": "image",
+     "id": "neo4j",
+     "kind": "relations",
+     "name": "Neo4j",
+     "on": true
+    }
+   ],
+   "id": "neo4j",
+   "name": "Neo4j",
+   "origin": "built-in",
+   "page": "https://neo4j.com/docs/",
+   "sign": true,
+   "talks": [
+    "{address}"
    ]
   },
   {
@@ -939,6 +1265,73 @@
     "auth.openai.com",
     "chatgpt.com"
    ]
+  },
+  {
+   "about": "A safe for secrets that a company runs itself.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "https://openbao.example.org:8200",
+       "id": "address",
+       "name": "Address"
+      },
+      {
+       "hint": "It may read, write and delete below secret/data and secret/metadata.",
+       "id": "key",
+       "name": "Token",
+       "secret": true
+      }
+     ],
+     "id": "openbao",
+     "name": "OpenBao",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "openbao",
+     "form": "image",
+     "id": "openbao",
+     "kind": "keys",
+     "name": "OpenBao",
+     "on": true
+    }
+   ],
+   "id": "openbao",
+   "name": "OpenBao",
+   "origin": "built-in",
+   "page": "https://openbao.org",
+   "sign": true,
+   "talks": [
+    "{address}"
+   ]
+  },
+  {
+   "about": "Finds insecure code in Go, Python, JavaScript and TypeScript, by rules that come with Agenity. It looks here, and sends nothing away.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "It looks for insecure code inside Agenity, and sends none of the files away."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "opengrep",
+     "kind": "safety",
+     "name": "Opengrep",
+     "on": true,
+     "part": "code"
+    }
+   ],
+   "id": "opengrep",
+   "name": "Opengrep",
+   "origin": "built-in",
+   "page": "https://github.com/opengrep/opengrep",
+   "sign": true,
+   "talks": []
   },
   {
    "about": "Any sign-in service that speaks OpenID Connect, such as the one of your company.",
@@ -1093,6 +1486,142 @@
    ]
   },
   {
+   "about": "Finds libraries with a known vulnerability, by a copy of the list of osv.dev that Agenity keeps. It looks here, and nobody outside learns which libraries a project has.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "It looks for known vulnerabilities inside Agenity, and sends none of the files away."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "osv-scanner",
+     "kind": "safety",
+     "name": "OSV-Scanner",
+     "on": true,
+     "part": "library"
+    }
+   ],
+   "id": "osv-scanner",
+   "name": "OSV-Scanner",
+   "origin": "built-in",
+   "page": "https://github.com/google/osv-scanner",
+   "sign": true,
+   "talks": []
+  },
+  {
+   "about": "Reads PDF files with the reader that is inside Chrome, without the network.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "It reads PDF files inside Agenity, and sends nothing away."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "pdfium",
+     "kind": "pdf",
+     "name": "PDFium",
+     "on": true
+    }
+   ],
+   "id": "pdfium",
+   "name": "PDFium",
+   "origin": "built-in",
+   "page": "https://pdfium.googlesource.com/pdfium/",
+   "sign": true,
+   "talks": []
+  },
+  {
+   "about": "Starts each agent in a container of its own on the computer of Agenity, without root.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "Each agent that it starts has a container of its own on the computer of Agenity."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "podman",
+     "kind": "place",
+     "name": "podman",
+     "on": true
+    }
+   ],
+   "id": "podman",
+   "name": "podman",
+   "origin": "built-in",
+   "page": "https://podman.io",
+   "sign": true,
+   "talks": []
+  },
+  {
+   "about": "Finds texts that say nearly the same in other words. Every text that somebody may read is compared.",
+   "accounts": [],
+   "asks": [
+    {
+     "fields": [
+      {
+       "hint": "postgres://user@db.example.com:5432/agenity?sslmode=verify-full",
+       "id": "address",
+       "name": "Address"
+      },
+      {
+       "id": "password",
+       "name": "Password",
+       "optional": true,
+       "secret": true
+      }
+     ],
+     "id": "pgvector",
+     "name": "Your PostgreSQL",
+     "with": "fields"
+    }
+   ],
+   "does": [],
+   "gives": [
+    {
+     "ask": "pgvector",
+     "form": "image",
+     "id": "pgvector",
+     "kind": "meaning",
+     "name": "PostgreSQL with pgvector",
+     "on": true
+    }
+   ],
+   "id": "pgvector",
+   "name": "PostgreSQL with pgvector",
+   "origin": "built-in",
+   "page": "https://github.com/pgvector/pgvector",
+   "sign": true,
+   "talks": [
+    "{address}"
+   ]
+  },
+  {
+   "about": "Reads scans and photos of pages with the models of PaddleOCR, without the network.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "It reads the pictures of pages inside Agenity, and sends nothing away. It reads these letters: Latin, Arabic."
+   ],
+   "gives": [
+    {
+     "form": "image",
+     "id": "paddleocr",
+     "kind": "scans",
+     "name": "PP-OCRv6",
+     "on": true
+    }
+   ],
+   "id": "paddleocr",
+   "name": "PP-OCRv6",
+   "origin": "built-in",
+   "page": "https://github.com/PaddlePaddle/PaddleOCR",
+   "sign": true,
+   "talks": []
+  },
+  {
    "about": "The models of Alibaba: their own sign-in, or models that cost per use.",
    "accounts": [],
    "asks": [
@@ -1149,6 +1678,34 @@
    ]
   },
   {
+   "about": "Writes down what you say in your browser itself, without a graphics card.",
+   "accounts": [],
+   "asks": null,
+   "does": [
+    "This device needs: It takes about 100 MB of memory while it listens.",
+    "This device stands before other voices, where people choose one.",
+    "Who hears you with This device: What you say stays in this browser. It only listens, so the answers are read out as before."
+   ],
+   "gives": [
+    {
+     "about": "Private, and works without a graphics card. It fetches about 35 MB once for each language.",
+     "form": "openai-audio",
+     "id": "device",
+     "kind": "voice",
+     "name": "This device",
+     "on": true
+    }
+   ],
+   "id": "tinyasr",
+   "name": "TinyASR",
+   "origin": "built-in",
+   "page": "https://huggingface.co/TelegramMessenger/TinyASR",
+   "sign": true,
+   "talks": [
+    "huggingface.co"
+   ]
+  },
+  {
    "about": "The maker of GLM, by a subscription with a key.",
    "accounts": [],
    "asks": [
@@ -1199,34 +1756,16 @@
    "name": "Your browser's voice"
   },
   {
-   "about": "Private, and works without a graphics card. It fetches about 35 MB once for each language.",
-   "id": "device",
-   "kind": "voice",
-   "name": "This device"
-  },
-  {
    "about": "Any speech service whose audio API is OpenAI-compatible.",
    "id": "own",
    "kind": "voice",
    "name": "Your own service"
   },
   {
-   "about": "Runs beside Agenity, so nobody else hears you. It understands clear speech.",
-   "id": "small",
-   "kind": "voice",
-   "name": "Private voice"
-  },
-  {
    "about": "In containers on the same machine as Agenity.",
    "id": "here",
    "kind": "place",
    "name": "This installation"
-  },
-  {
-   "about": "Each agent gets a Pod of its own in the cluster of this installation.",
-   "id": "kubernetes",
-   "kind": "place",
-   "name": "Kubernetes"
   }
  ],
  "jobs": [
@@ -1246,7 +1785,21 @@
    "id": "tests"
   },
   {
-   "id": "release"
+   "id": "release",
+   "parts": [
+    {
+     "id": "crane",
+     "now": {
+      "": "crane"
+     }
+    },
+    {
+     "id": "helm",
+     "now": {
+      "": "helm"
+     }
+    }
+   ]
   },
   {
    "id": "voice"
@@ -1273,24 +1826,70 @@
    }
   },
   {
-   "by": [
-    "PP-OCRv6"
-   ],
-   "fixed": true,
-   "id": "scans"
+   "id": "scans",
+   "now": {
+    "": "paddleocr"
+   }
   },
   {
-   "fixed": true,
-   "id": "meaning"
+   "id": "pdf",
+   "now": {
+    "": "pdfium"
+   }
   },
   {
-   "by": [
-    "osv-scanner",
-    "betterleaks",
-    "opengrep"
-   ],
-   "fixed": true,
-   "id": "safety"
+   "id": "way"
+  },
+  {
+   "id": "keys",
+   "itself": true,
+   "now": {
+    "": "nobody"
+   }
+  },
+  {
+   "for_all": true,
+   "id": "meaning",
+   "now": {
+    "": ""
+   }
+  },
+  {
+   "id": "meaning-model",
+   "now": {
+    "": "blink"
+   },
+   "of": "meaning"
+  },
+  {
+   "for_all": true,
+   "id": "relations",
+   "now": {
+    "": ""
+   }
+  },
+  {
+   "id": "safety",
+   "parts": [
+    {
+     "id": "library",
+     "now": {
+      "": "osv-scanner"
+     }
+    },
+    {
+     "id": "secret",
+     "now": {
+      "": "betterleaks"
+     }
+    },
+    {
+     "id": "code",
+     "now": {
+      "": "opengrep"
+     }
+    }
+   ]
   },
   {
    "by": [
@@ -1310,7 +1909,16 @@
   "documents",
   "sign-in",
   "events",
-  "map"
+  "map",
+  "scans",
+  "pdf",
+  "way",
+  "keys",
+  "meaning",
+  "meaning-model",
+  "relations",
+  "safety",
+  "release"
  ],
  "may_account": true,
  "may_change": true,

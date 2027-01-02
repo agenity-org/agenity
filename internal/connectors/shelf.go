@@ -26,6 +26,8 @@ import (
 	"github.com/agenity-org/agenity/internal/forge"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/register"
+	"github.com/agenity-org/agenity/internal/stores"
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 // Origin is where a connector comes from.
@@ -43,6 +45,8 @@ type Item struct {
 	Origin Origin
 	// Ready: the installation has connected it from the start.
 	Ready bool
+	// Given: its settings name the address, see Field.Setting. What people type does not count then.
+	Given bool
 	Kept
 	files Files  // its folder
 	sum   string // of everything in it
@@ -72,6 +76,12 @@ type Kept struct {
 
 // Is says whether a service of it is switched on.
 func (it Item) Is(g Gift) bool { return !slices.Contains(it.Off, g.Kind+"/"+g.ID) }
+
+// IsOff says whether somebody has switched off what a connector gives of a kind.
+func (s *Shelf) IsOff(kind, connector string) bool {
+	it, is := s.Get(connector)
+	return is && slices.ContainsFunc(it.Gives, func(g Gift) bool { return g.Kind == kind && !it.Is(g) })
+}
 
 // Hosts are those that its adapter may reach.
 func (it Item) Hosts() []string { return it.hosts(it.Values) }
@@ -120,6 +130,7 @@ type Shelf struct {
 	calls    map[*underWay]bool
 
 	limits limits.Reads
+	own    stores.With // see stores.go
 }
 
 // Here is the shelf of this Agenity.
@@ -128,6 +139,7 @@ var Here = &Shelf{}
 func init() {
 	register.Plug(Here.Entries)
 	colleague.NotBegun = Here.notBegun
+	webrtcrtc.Plug(Here.Ways)
 }
 
 // notBegun are the codes with which an agent says that the same call can come again.
@@ -367,6 +379,9 @@ func (s *Shelf) Fill(id string, values map[string]string) error {
 	if !ok {
 		return fmt.Errorf("there is no connector %s", id)
 	}
+	if it.Given {
+		return it.givenBy()
+	}
 	if err := it.fits(values); err != nil {
 		return err
 	}
@@ -406,7 +421,17 @@ func (c *Connector) fits(values map[string]string) error {
 		if err != nil || g.Address == "" || at == g.Address {
 			continue
 		}
-		if err := address(at); err != nil {
+		if g.Way != nil {
+			if err := g.Way.check(at); err != nil {
+				return err
+			}
+			continue
+		}
+		if g.knownToTool() {
+			if toolAt(at) == "" {
+				return errors.New("this is no address. The password has a field of its own")
+			}
+		} else if err := address(at); err != nil {
 			return fmt.Errorf("%w. One is https://service.example.com", err)
 		}
 	}
@@ -466,7 +491,9 @@ func (s *Shelf) load() {
 		s.put(it, folder, err)
 	}
 	for i := range s.items {
-		s.items[i].Ready = slices.Contains(ready, s.items[i].ID)
+		it := &s.items[i]
+		it.Given = it.isGiven()
+		it.Ready = it.Given || slices.Contains(ready, it.ID)
 	}
 	slices.SortFunc(s.items, func(a, b Item) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
@@ -506,12 +533,15 @@ func (s *Shelf) put(it Item, where string, err error) {
 // own, so that none takes the place of something else.
 func (c *Connector) standsAlone() error {
 	// add, own, job, jobs and embedded are words in the addresses of the page, and two are chosen where no connector is.
-	for _, taken := range []string{"add", "own", "job", "jobs", "embedded", builtin.Nobody, builtin.Gone, register.InBrowser, register.OnDevice, register.Here, register.OnKubernetes, register.AtService} {
+	for _, taken := range []string{"add", "own", "job", "jobs", "embedded", builtin.Nobody, builtin.Gone, register.InBrowser, register.OnDevice, register.Here, register.InCluster, register.AtService} {
 		if c.ID == taken {
 			return fmt.Errorf("the id %s is a word of Agenity", taken)
 		}
 	}
 	for _, g := range c.Gives {
+		if g.Voice != nil && g.Voice.Page != nil {
+			return errors.New("page is for the voices that come with Agenity: such a program is a part of its page")
+		}
 		if g.ID != c.ID && !strings.HasPrefix(g.ID, c.ID+"-") {
 			return fmt.Errorf("gives: the id %s has to be %s, or to begin with %s-", g.ID, c.ID, c.ID)
 		}
@@ -524,6 +554,11 @@ func (c *Connector) standsAlone() error {
 func (c *Connector) ofPerson() error {
 	if !c.Settings.none() {
 		return errors.New("settings are for the connectors that an installation brings")
+	}
+	for _, a := range c.Asks {
+		if slices.ContainsFunc(a.Fields, func(f Field) bool { return f.Setting != "" }) {
+			return errors.New("setting is for the connectors that an installation brings: it names one of its variables")
+		}
 	}
 	for _, g := range c.Gives {
 		file := ""

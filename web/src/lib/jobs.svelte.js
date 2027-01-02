@@ -73,7 +73,8 @@ export function jobsHere(connectors) {
     },
     checks: () => ({ of: 'rounds', now: is.rounds && (is.rounds.off ? '' : p.runsAt(is.rounds)), bad: away() }),
     tests: () => ({ of: 'rounds', now: is.rounds && p.testsAt(is.rounds), bad: is.rounds && p.testsAt(is.rounds) ? away() : '' }),
-    release: () => (one ? { of: 'steps', now: !repo ? '' : is.steps && table ? p.releasesTo(is.steps, table.steps) : null } : { now: names.length ? p.eachItself : '' }),
+    // Its programs are parts that are chosen (docs/adr/0101), and the line says where the work goes.
+    release: () => ({ off: false, ...(one ? { of: 'steps', now: !repo ? '' : is.steps && table ? p.releasesTo(is.steps, table.steps) : null } : { now: names.length ? p.eachItself : '' }) }),
     voice() {
       const its = is.voice, there = (its?.voices ?? []).filter((v) => v.at.length), called = (half) => there.find((v) => v.id === its[half].voice)?.name ?? its[half].name;
       if (!its) return { of: 'voice', now: null };
@@ -95,21 +96,30 @@ export function jobsHere(connectors) {
     },
     events() { const its = connected('events', (c) => !chosen || usedIn(c, chosen)); return { ...its, now: once(its.names) || (chosen && connected('events').on.length ? t.notHere : '') }; },
     agents() { const its = connected('agents'); return { ...its, now: once(its.names) }; },
+    way() { const its = connected('way'); return { ...its, now: once(its.names) }; },
   };
   /** The accounts of those that do it now, and what is wrong with any that is connected. */
   const counted = (kind, those) => ({ n: connected(kind, those).n, bad: connected(kind).bad });
-  /** A job that one tool at a time does: who was chosen for the project, or else for all of them. */
-  function oneDoes(kind, does) {
+  /** A job that one tool at a time does, or a part of one that several do together: who was chosen for the project, or else for all of them. Where Agenity does it itself, nobody else means this computer. */
+  function oneDoes(kind, does, { itself = false, why = '', part = '' } = {}) {
+    if (itself && does[''] === NOBODY) return { now: t.itself };
     const by = does[chosen] || does[''], c = connectors().connectors.find((a) => a.id === by), gone = by === GONE || (!!by && by !== NOBODY && !c);
-    return { now: gone ? t.nobody : c && !isOff(c, kind) ? c.name : '', off: by === NOBODY || (c ? isOff(c, kind) : !gone && connected(kind).off), bad: gone ? t.isGone : c?.trouble ? t.fails(c.name) : '' };
+    return { now: gone ? t.nobody : c && !isOff(c, kind, part) ? c.name : '', off: by === NOBODY || (c ? isOff(c, kind, part) : !gone && connected(kind).off), bad: (by && by !== NOBODY && why) || (gone ? t.isGone : c?.trouble ? t.fails(c.name) : '') };
+  }
+  /** All parts of such a job in one line (docs/adr/0101): who does any of them, and what is wrong with any. */
+  function partsDo(kind, parts) {
+    const its = parts.map((part) => oneDoes(kind, part.now, { part: part.id })), does = its.filter((one) => one.now && !one.bad.includes(t.isGone));
+    return { now: once((does.length ? does : its).map((one) => one.now).filter(Boolean)), off: its.some((one) => one.off), bad: once(its.map((one) => one.bad).filter(Boolean)) };
   }
   const away = () => is.rounds?.clusters?.find((c) => c.id === is.rounds.settings?.at)?.away ?? '';
 
-  const lines = $derived((connectors()?.jobs ?? []).map(({ id, fixed, by, now: does }) => {
+  // A job that belongs to another one has no line of its own: that one brings it along.
+  const lines = $derived((connectors()?.jobs ?? []).filter((one) => !one.of).map(({ id, fixed, by, now: does, parts, itself, why: says, at_start: atStart, for_all: forAll }) => {
     const name = t.jobs[id]?.[0] ?? id, sign = SIGNS[id] ?? 'plug';
-    if (fixed) return { id, name, sign, fixed, set: true, now: by?.join(', ') || t.wordsAlone };
-    const l = { now: '', n: 0, bad: '', ...(does ? oneDoes(id, does) : DOES[id]?.()) }, why = l.now === null ? wrong[l.of] : '';
-    return { id, name, sign, set: l.now !== '' || l.off, now: l.now === null ? (why ? t.unknown : '…') : l.now || (l.off ? t.allOff : ''), n: l.n, bad: why || l.bad, all: !!chosen && (does ? !does[chosen] : !OF_A_PROJECT.includes(id)), does };
+    if (fixed) return { id, name, sign, fixed, set: true, now: by?.join(', ') };
+    const l = { now: '', n: 0, bad: '', ...(does ? oneDoes(id, does, { itself, why: says }) : parts && partsDo(id, parts)), ...DOES[id]?.() }, why = l.now === null ? wrong[l.of] : '';
+    const ofProject = (parts ?? (does ? [{ now: does }] : [])).some((part) => part.now[chosen]);
+    return { id, name, sign, set: l.now !== '' || l.off, now: l.now === null ? (why ? t.unknown : '…') : l.now || (l.off ? t.allOff : ''), n: l.n, bad: why || l.bad, all: !!chosen && !OF_A_PROJECT.includes(id) && !ofProject, does, parts, itself, atStart, forAll, also: connectors().jobs.filter((one) => one.of === id) };
   }));
 
   return {

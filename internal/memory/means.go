@@ -9,55 +9,28 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 )
 
 // Passages that mean what somebody asks and have other words, or another language (docs/adr/0061). The words find what has
 // them, and that is as before. What is near in its meaning lifts a hit, or stands in a list of its own, Answer.Meant. It is
 // never an answer for itself: something is always the nearest, also when no text says anything of it.
 
-// Model says what texts mean, each as a row of numbers with the length 1. Two that mean nearly the same have nearly the same ones.
-type Model interface {
-	// Name has its version: the numbers of two models cannot be compared. When it is another one than before, all is read again.
-	Name(ctx context.Context) (string, error)
-	Of(ctx context.Context, texts []string) ([][]float32, error) // nil for a text that says nothing
-}
+type (
+	// Model says what texts mean.
+	Model = stores.Model
+	// Near is a question to a store for the meaning.
+	Near = stores.Near
+	// Nearest is a passage, and how near it is: 1 is the same.
+	Nearest = stores.Nearest
+	// MeaningHome keeps the numbers of the passages.
+	MeaningHome = stores.MeaningHome
+	// Means are the numbers of a passage.
+	Means = stores.Means
+)
 
 // errNoModel is why there is no meaning although its store answers.
 var errNoModel = errors.New("no model")
-
-// Near is a question to a store for the meaning.
-type Near struct {
-	Index   string // under which it keeps what it was given
-	Project string
-	Like    []float32
-	Kinds   []string // of sources
-	Seen    Seen
-	Limit   int
-}
-
-// Nearest is a passage, and how near it is: 1 is the same.
-type Nearest struct {
-	Source, Passage int64
-	How             float64
-}
-
-// Meanings finds the passages that are the nearest, the best first. It looks at all that Seen has and leaves none out to be
-// faster, so what this reader may not have changes nothing in the answer.
-type Meanings interface {
-	Near(ctx context.Context, q Near) ([]Nearest, error)
-}
-
-// MeaningHome keeps the numbers of the passages. An index that it does not have is an error there.
-type MeaningHome interface {
-	Home
-	Meanings
-}
-
-// Means are the numbers of a passage.
-type Means struct {
-	Passage int64
-	Like    []float32
-}
 
 // Meaning is what such a store is for, in HomeState.For and in Answer.Silent.
 const Meaning = "meaning"
@@ -84,8 +57,35 @@ var meantKinds = []string{Text, Decision, Lesson, Rule, Ticket, Change}
 // meansNow counts up when a passage is given to the model in another way than before. Then all are read again.
 const meansNow = "1"
 
+// opensMeaning makes the store for the meaning ready, and its model.
+func opensMeaning(now stores.Now) (Home, Model, error) {
+	if now.Model.By == "" {
+		return nil, nil, errors.New("nobody says what a text means: no model is chosen for it")
+	}
+	home, err := now.Meaning.Open()
+	if err != nil {
+		return nil, nil, err
+	}
+	model, err := now.Model.Open()
+	if err != nil {
+		if c, is := home.(interface{ Close() error }); is {
+			_ = c.Close()
+		}
+		return nil, nil, fmt.Errorf("%s: %w", now.Model.Name, err)
+	}
+	return home, model, nil
+}
+
+func (f *filled) madeBy(ctx context.Context) (string, error) {
+	name, err := f.model.Name(ctx)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errNoModel, err)
+	}
+	return " " + meansNow + " " + name, nil
+}
+
 // readsMeaning adds the numbers of each passage of a source.
-func readsMeaning(ctx context.Context, k *Keeper, s persistence.MemorySource, set int64, h *Held) error {
+func readsMeaning(ctx context.Context, k *Keeper, f *filled, s persistence.MemorySource, set int64, h *Held) error {
 	h.Kind = s.Kind
 	if !slices.Contains(meantKinds, s.Kind) {
 		return nil
@@ -98,13 +98,13 @@ func readsMeaning(ctx context.Context, k *Keeper, s persistence.MemorySource, se
 	for i, p := range passages {
 		texts[i] = short(p.Head+"\n"+p.Body, mostMeant)
 	}
-	all, err := k.o.Model.Of(ctx, texts)
+	all, err := f.model.Of(ctx, texts)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errNoModel, err)
 	}
 	for i, like := range all {
 		if like != nil {
-			h.Means = append(h.Means, Means{passages[i].ID, like})
+			h.Means = append(h.Means, Means{Passage: passages[i].ID, Like: like})
 		}
 	}
 	return nil
@@ -113,16 +113,22 @@ func readsMeaning(ctx context.Context, k *Keeper, s persistence.MemorySource, se
 // near are the passages that mean what somebody asks, and that this reader may have. Without a store for it, and when that
 // does not answer, there are none.
 func (k *Keeper) near(ctx context.Context, ids []int64, project, words string, kinds []string, answer *Answer) ([]Nearest, error) {
-	if k.meaning == nil || len(ids) == 0 {
+	if len(ids) == 0 {
 		return nil, nil
 	}
+	f := k.does(&k.meaning, project)
+	if f == nil {
+		answer.WordsAlone = true
+		return nil, nil
+	}
+	defer f.asking.RUnlock()
 	of := meantKinds
 	if len(kinds) > 0 {
 		if of = slices.DeleteFunc(slices.Clone(kinds), func(s string) bool { return !slices.Contains(meantKinds, s) }); len(of) == 0 {
 			return nil, nil
 		}
 	}
-	index, why, is := k.ready(ctx, k.meaning, project)
+	index, why, is := k.ready(ctx, f, project)
 	if !is {
 		if why != "" {
 			answer.Silent = append(answer.Silent, Silent{Meaning, why})
@@ -130,26 +136,25 @@ func (k *Keeper) near(ctx context.Context, ids []int64, project, words string, k
 		return nil, nil
 	}
 	soon, end := context.WithTimeout(ctx, meaningWaits)
-	like, err := k.o.Model.Of(soon, []string{words})
+	like, err := f.model.Of(soon, []string{words})
 	end()
 	var all []Nearest
 	if err != nil {
 		err = fmt.Errorf("%w: %w", errNoModel, err)
 	} else if like[0] != nil {
-		all, err = k.nearest(ctx, Near{Index: index, Project: project, Like: like[0], Kinds: of, Seen: Seen{Sets: ids}, Limit: mostMeanings})
+		all, err = k.nearest(ctx, f.Home.(MeaningHome), Near{Index: index, Project: project, Like: like[0], Kinds: of, Seen: Seen{Sets: ids}, Limit: mostMeanings})
 	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, err
 		}
-		answer.Silent = append(answer.Silent, Silent{Meaning, k.meaning.fails(err)})
+		answer.Silent = append(answer.Silent, Silent{Meaning, f.fails(err)})
 		return nil, nil
 	}
 	return all, nil
 }
 
-func (k *Keeper) nearest(ctx context.Context, q Near) ([]Nearest, error) {
-	home := k.meaning.Home.(MeaningHome)
+func (k *Keeper) nearest(ctx context.Context, home MeaningHome, q Near) ([]Nearest, error) {
 	ask := func() ([]Nearest, error) {
 		all, err := home.Near(ctx, q)
 		return slices.DeleteFunc(all, func(n Nearest) bool { return n.How < nearly }), err

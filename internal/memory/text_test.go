@@ -212,7 +212,7 @@ func TestTextsThatWantToBreakIt(t *testing.T) {
 	long := strings.Repeat("(", 20000) + strings.Repeat("a/", 20000) + strings.Repeat("#1 ", 20000)
 	for _, text := range []string{"\x00", "\xff\xfe", long, strings.Repeat("x", 200000), strings.Repeat("`", 5000), strings.Repeat("- [a](b.md)\n", 5000), "\u202eabc", strings.Repeat("ۖ", 5000)} {
 		begin := time.Now()
-		s, _, _, _ := file(t.Context(), p, "docs/x.md", "v", time.Now(), []byte(text), nil)
+		s, _, _, _ := file(t.Context(), nil, p, "docs/x.md", "v", time.Now(), []byte(text), nil)
 		for _, passage := range s.Passages {
 			if len([]rune(passage.Body)) > longestLine+2*passageSize+10 {
 				t.Errorf("a passage of %d letters", len([]rune(passage.Body)))

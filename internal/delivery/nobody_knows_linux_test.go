@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/places"
+	boxjobs "github.com/agenity-org/agenity/connectors/podman"
 )
 
 // What Agenity does when it could not run a round: podman, the disk, the network or a server had a bad
@@ -140,7 +140,7 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 	put(t, dir, map[string]string{"run": "cat >/dev/null\nexit 1\n"})
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.ends(commit, Broke)
-	if one.Words != "The box did not start within 3 seconds." || one.Help != helpPodman || one.Step != stepTools {
+	if one.Words != "The box did not start within 3 seconds." || one.Help != b.site.by().Help || one.Step != stepTools {
 		t.Errorf("%+v", one)
 	}
 	if got := b.rounds.MayClose(t.Context(), b.repo, 7); !strings.Contains(got, "nobody knows") {
@@ -154,7 +154,7 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 	b.goesOn()
 	b.goOn()
 	b.until(commit, func(r Round) bool { return r.State == Runs && r.Step == stepTools })
-	b.site.Boxes.(*places.Podman).Forget()
+	b.site.Boxes.(*boxjobs.Jobs).Forget()
 	one = b.until(commit, func(r Round) bool { return r.State == Waits && r.Waiting.Why != "" })
 	if one.Waiting.Why != "Podman does not answer: the lock is held" {
 		t.Errorf("%+v", one.Waiting)
@@ -164,7 +164,7 @@ func TestABoxThatDoesNotStart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b.site.Boxes.(*places.Podman).Forget()
+	b.site.Boxes.(*boxjobs.Jobs).Forget()
 	b.goesOn()
 	b.becomes(commit, Green)
 }
@@ -222,8 +222,8 @@ func TestPodmanAnswersLateAfterARestart(t *testing.T) {
 			b.stop()
 
 			put(t, dir, map[string]string{"info": "echo 'Error: unable to connect to Podman socket' >&2; exit 125\n"})
-			was := b.site.Boxes.(*places.Podman)
-			b.site.Boxes = &places.Podman{Command: was.Command, Image: was.Image, Owner: owner} // another process, which knows nothing
+			was := b.site.Boxes.(*boxjobs.Jobs)
+			b.site.Boxes = &boxjobs.Jobs{Command: was.Command, Image: was.Image, Owner: owner} // another process, which knows nothing
 			b.open()
 			b.goOn()
 			gitIn(t, b.clone, "checkout", "-q", "main")
@@ -243,7 +243,7 @@ func TestPodmanAnswersLateAfterARestart(t *testing.T) {
 			if err := os.Remove(filepath.Join(dir, "info")); err != nil {
 				t.Fatal(err)
 			}
-			b.site.Boxes.(*places.Podman).Forget()
+			b.site.Boxes.(*boxjobs.Jobs).Forget()
 			for _, commit := range []string{waits, new} {
 				if one := b.ends(commit, Red); one.Where != "It ran in a box of its own on this computer, because podman is here." {
 					t.Errorf("%q", one.Where)
@@ -282,7 +282,7 @@ func TestTheImageCannotBeLookedAt(t *testing.T) {
 	r := b.open()
 	r.look(t.Context(), b.repo)
 	engine.Put("locked", "database is locked")
-	b.site.Boxes.(*places.Podman).Forget()
+	b.site.Boxes.(*boxjobs.Jobs).Forget()
 	b.goOn()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" || r.State != Waits })
@@ -290,7 +290,7 @@ func TestTheImageCannotBeLookedAt(t *testing.T) {
 		t.Errorf("%+v %+v", one, one.Waiting)
 	}
 	engine.Put("locked", "")
-	b.site.Boxes.(*places.Podman).Forget()
+	b.site.Boxes.(*boxjobs.Jobs).Forget()
 	b.ends(commit, Green)
 }
 
@@ -311,7 +311,7 @@ func TestWhatIsPushedWhileNothingRuns(t *testing.T) {
 				b.ends(b.push("feat/a", "a (#7)", nil), Green)
 				gitIn(t, b.clone, "checkout", "-q", "main")
 				engine.Put("image", "sha256:ab")
-				b.site.Boxes.(*places.Podman).Forget()
+				b.site.Boxes.(*boxjobs.Jobs).Forget()
 			}
 			bad := b.push("feat/x", "x (#8)", map[string]string{"main.go": "say Bye\n"})
 			if worked {
@@ -335,7 +335,7 @@ func TestWhatIsPushedWhileNothingRuns(t *testing.T) {
 				}
 			}
 			engine.Put("image", good)
-			b.site.Boxes.(*places.Podman).Forget()
+			b.site.Boxes.(*boxjobs.Jobs).Forget()
 			b.rounds.findPlace(t.Context())
 			b.ends(bad, Red)
 		})

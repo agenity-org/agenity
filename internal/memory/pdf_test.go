@@ -75,7 +75,7 @@ func TestAPrintedPageIsReadWordForWord(t *testing.T) {
 		if content, err = os.ReadFile(strings.TrimSuffix(page, ".html") + ".pdf"); err != nil {
 			t.Fatal(err)
 		}
-		r, err := paged(content, nil)
+		r, err := paged(readsPDF(t), content, nil)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -145,7 +145,7 @@ func TestWhatAPDFKeeps(t *testing.T) {
 		"locked":            {pdftest.File("", &pdftest.Lock{Password: "sunflower"}, text), "", "", left{}, errPassword},
 		"broken":            {[]byte("%PDF-1.7\nand nothing else"), "", "", left{}, errBroken},
 	} {
-		r, err := paged(is.content, nil)
+		r, err := paged(readsPDF(t), is.content, nil)
 		if !errors.Is(err, is.err) || r.title != is.title || wholeOf(r.pieces) != is.says || !maps.Equal(r.left, is.left) {
 			t.Errorf("%s: %q, %q, %v, %v", name, r.title, wholeOf(r.pieces), r.left, err)
 		}
@@ -154,6 +154,7 @@ func TestWhatAPDFKeeps(t *testing.T) {
 
 // A PDF is read when it is learned, and whoever opens it gets what was found then. Another version of it is read anew.
 func TestAPDFIsReadOnce(t *testing.T) {
+	readsPDF(t)
 	inBoth(t, func(t *testing.T, store persistence.Store) {
 		r := newRepo(t)
 		rules := func(until string) string {

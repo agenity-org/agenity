@@ -20,6 +20,17 @@ import (
 	"github.com/agenity-org/agenity/internal/skills"
 )
 
+// Whether a question calls the person is a setting (docs/adr/0098), so what a shepherd reads does not promise it.
+func TestNoShepherdReadsThatAQuestionCallsThePerson(t *testing.T) {
+	loop, err := os.ReadFile(filepath.Join("..", "runtime", "bootstrap.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if says := regexp.MustCompile(`only (this one|a question) calls`).FindString(string(loop) + prompts.ScrumMaster); says != "" {
+		t.Errorf("it says %q", says)
+	}
+}
+
 // No text sends an agent to a tool that its role does not have. A tool that a text
 // names has to be in the table for that role, or the text is wrong.
 func TestNoTextNamesAToolThatItsReaderLacks(t *testing.T) {

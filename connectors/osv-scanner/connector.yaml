@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: osv-scanner
+name: OSV-Scanner
+about: Finds libraries with a known vulnerability, by a copy of the list of osv.dev that Agenity keeps. It looks here, and nobody outside learns which libraries a project has.
+page: https://github.com/google/osv-scanner
+picture: sign.svg
+gives:
+  - kind: safety
+    looks_for: library
+    form: image

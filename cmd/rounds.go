@@ -62,14 +62,17 @@ func openRounds(rt *runtime.Runtime, tell func(agent, text string) error, cluste
 	return r
 }
 
-// searchIn looks the changes through for what is not safe (docs/adr/0046). Its programs and what is known of libraries are fetched when they
-// are needed, unless the installation brings them: AGENITY_SAFE_PROGRAMS is a folder with the files of internal/safety/programs.go, and
-// AGENITY_SAFE_DATA an address with the lists of osv.dev.
+// searchIn looks the changes through for what is not safe (docs/adr/0046), with the tools that are chosen for it (docs/adr/0101). Their programs
+// and what they know of libraries are fetched when they are needed, unless the installation brings them: AGENITY_SAFE_PROGRAMS is a folder with
+// the files of the programs as their connectors name them, and AGENITY_SAFE_DATA an address with the lists of what is known.
 func searchIn(rt *runtime.Runtime, dir string) *safety.Search {
 	return &safety.Search{
-		Limits:   rt.LimitAt,
-		Programs: &safety.Programs{Dir: filepath.Join(dir, "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")},
-		Data:     &safety.Data{Dir: filepath.Join(dir, "known"), From: os.Getenv("CHEPHERD_SAFE_DATA")},
+		Limits: rt.LimitAt,
+		By:     rt.WhoLooks,
+		Home: &safety.Home{
+			Programs: &safety.Programs{Dir: filepath.Join(dir, "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")},
+			Known:    filepath.Join(dir, "known"), From: os.Getenv("CHEPHERD_SAFE_DATA"),
+		},
 	}
 }
 
@@ -96,11 +99,11 @@ func boxListen() string { return os.Getenv("CHEPHERD_BOX_LISTEN") } // AGENITY_B
 // siteOfBoxes is where each round gets a container of its own. It has no Boxes where nothing can, and
 // why follows then after "because". tools is where Agenity's own tools listen, which no box may reach.
 func siteOfBoxes(rt interface {
-	Boxes() (*places.Podman, *places.Kubernetes, string)
+	Boxes() (places.Jobs, *places.Starter, string)
 }, tools string) (at delivery.Site, why string) {
-	podman, cluster, why := rt.Boxes()
-	if podman != nil {
-		return delivery.Site{Kind: delivery.OnComputer, Boxes: podman}, ""
+	here, cluster, why := rt.Boxes()
+	if here != nil {
+		return delivery.Site{Kind: delivery.OnComputer, Boxes: here}, ""
 	} else if cluster == nil {
 		return at, why
 	}

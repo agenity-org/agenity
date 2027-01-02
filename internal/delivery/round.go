@@ -392,7 +392,7 @@ func (r *Rounds) came(ctx context.Context, job *Round, where Where, b box, step 
 	over := func(state, words, first string) *did {
 		return &did{state: state, step: step, words: capital(words) + ".", first: first, last: last, limit: e.Limit, refused: refused}
 	}
-	// unknown is for what the change need not have done: podman, the computer, the network or a server
+	// unknown is for what the change need not have done: what starts the box, the computer, the network or a server
 	// can. Some of it only the change says, and it may lie. It gains nothing by that: nobody knows then,
 	// and its ticket stays open.
 	unknown := func(words, help string) *did {

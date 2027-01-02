@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agenity-org/agenity/internal/keychain"
 )
 
 // vault is what one person has, open. On the disk it is a folder:
@@ -127,11 +129,11 @@ func openVault(dir, person string, places []Secrets) (*vault, error) {
 	if err := v.load(); err != nil {
 		return nil, err
 	}
-	// A better place takes over when nothing protects the key now, or when the installation has named one. A keyring does not
-	// by itself: it is not there each time that Agenity starts, and a file for the user is.
+	// A better place takes over when nothing protects the key now, when the installation or a person has named one, or when they have chosen
+	// this computer again. A keyring does not by itself: it is not there each time that Agenity starts, and a file for the user is.
 	better := places[:i]
-	if l.Place != Beside && !ends {
-		better = slices.DeleteFunc(slices.Clone(better), func(s Secrets) bool { return s.Place() != Mounted && s.Place() != Bao })
+	if was, _ := places[i].(left); l.Place != Beside && !ends && !was.goes {
+		better = slices.DeleteFunc(slices.Clone(better), func(s Secrets) bool { _, is := s.(chosen); return !is && s.Place() != Mounted })
 	}
 	if len(better) > 0 {
 		if err := v.locks(better); err != nil {
@@ -193,15 +195,15 @@ func newVault(dir, person string, places []Secrets) (*vault, error) {
 }
 
 // locks writes the key down, locked with a secret at the first of these places that takes one. When the
-// installation has named a file and it is not there, no other place takes it: that would hide a fault.
+// installation has named a file and it is not there, or the store that somebody has chosen takes nothing, no other place takes it: that would hide a fault.
 func (v *vault) locks(places []Secrets) (err error) {
 	for _, s := range places {
 		name := "agenity.own." + hex.EncodeToString(random(12))
 		secret, no := s.Make(name)
 		if no != nil {
 			err = errors.Join(err, fmt.Errorf("%s: %w", s.Place(), no))
-			if s.Place() == Mounted {
-				return &Closed{Mounted, no}
+			if s.Place() == Mounted || errors.As(no, new(keychain.NotKept)) {
+				return &Closed{s.Place(), no}
 			}
 			continue
 		}

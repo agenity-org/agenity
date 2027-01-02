@@ -90,7 +90,7 @@ that stands in the environment of Agenity, but never for an agent of others: its
 
 ## Where it lies
 
-`internal/wayout`: `door.go` is the way out, `way.go` and `for.go` how Agenity takes it, `calls.go` the words when nobody answers. `internal/pods/proved.go` has the proof of the keys, `cmd/wayout.go` the command.
+`internal/wayout`: `door.go` is the way out, `way.go` and `for.go` how Agenity takes it, `calls.go` the words when nobody answers. `connectors/kubernetes/pods/proved.go` has the proof of the keys, `cmd/wayout.go` the command.
 Point 16 of `scripts/real-cluster.sh` shows it in a real cluster with a closed network, and how the Pod is set up. There is no table, no page and no setting for a person.
 
 ## What was not chosen

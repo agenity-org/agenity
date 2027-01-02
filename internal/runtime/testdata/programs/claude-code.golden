@@ -61,7 +61,6 @@ env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
 also state/agents-folders.json
-also state/agents-passwd
 also state/whose-files.json
 
 ##### in the person's home, every account, a model and a prompt
@@ -94,7 +93,6 @@ also state/agents/a1/home/.claude/.claude.json
 file state/agents/a1/secrets/spawn-N/claude-onboarding
 {"bypassPermissionsModeAccepted":true,"hasCompletedOnboarding":true,"projects":{"ROOT/work":{"hasTrustDialogAccepted":true}}}
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 also state/claude-accounts/work/.claude/.credentials.json
 also state/claude-accounts/work/account.json

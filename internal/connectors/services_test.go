@@ -36,6 +36,9 @@ func valley(t *testing.T) *httptest.Server {
 	says("POST /v1/audio/transcriptions", `{"text":"yes"}`)
 	says("GET /programs", `{"programs":[{"id":"p1","phase":"running"}]}`)
 	says("POST /map/draw", `{"nodes":["one"]}`)
+	says("POST /pdf/read", `{"pages":[{"width":300,"height":200,"words":[{"text":"Agenity","left":40,"right":120,"base":100,"size":24}]}]}`)
+	says("POST /scans/read", `{"words":[{"text":"L","left":100,"right":136,"base":160,"size":60}]}`)
+	says("POST /safe/look", `{"found":[]}`)
 	says("GET /api/v4/user", `{"username":"anna"}`)
 	says("GET /Users", `{"totalResults":2,"Resources":[{"id":"1","userName":"anna","emails":[{"value":"anna@example.com"}],"groups":[{"display":"makers"}]},{"id":"2","userName":"gone","active":false}]}`)
 	mux.HandleFunc("PROPFIND /files/", func(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +82,7 @@ func valley(t *testing.T) *httptest.Server {
 }
 
 func valleyFile(at string) Files {
-	return Files{FileName: []byte(strings.ReplaceAll(`version: agenity.org/v1
+	return Files{FileName: []byte(strings.ReplaceAll(strings.ReplaceAll(`version: agenity.org/v1
 kind: connector
 id: valley
 name: Valley
@@ -94,10 +97,14 @@ gives:
   - {kind: sign-in, address: AT, people: {form: scim, address: AT}}
   - {kind: events, address: AT/events}
   - {kind: map, address: AT/map}
+  - {kind: pdf, address: AT/pdf}
+  - {kind: scans, address: AT/scans, letters: [Latin]}
+  - {kind: safety, looks_for: secret, address: AT/safe}
+  - {kind: release, program: {name: lift, version: 1.0.0, from: "https://get.example.com/", files: {linux/amd64: {name: lift, sha256: SUM}}}}
 asks: [{id: account, name: Valley account}]
 faults:
   - {status: 401, says: Valley does not know this key., link: "https://valley.example.com/keys"}
-`, "AT", at))}
+`, "AT", at), "SUM", aSum))}
 }
 
 // A provider that speaks the open forms needs a file and nothing else. Each kind is called once and says what came.
@@ -122,8 +129,20 @@ func TestATryOfEachKind(t *testing.T) {
 		SignIn:    "People can sign in there. It knows 1 person.",
 		Events:    "It took a call that was signed.",
 		Map:       "It draws a map.",
+		PDF:       "It reads a PDF file.",
+		Scans:     "It reads the picture of a page.",
+		Safety:    "It looks for secrets.",
+	}
+	quiet := func(f Found) bool { // a program for a step is not called
+		if f.Kind == Release && (f.Came == Works || f.Came == Fails) {
+			t.Errorf("%+v", f)
+		}
+		return f.Kind == Release
 	}
 	for _, f := range s.Try(t.Context(), it, nil) {
+		if quiet(f) {
+			continue
+		}
 		if f.Came != Works || !strings.HasPrefix(f.Says, want[f.Kind]) {
 			t.Errorf("%s: %s: %s", f.Kind, f.Came, f.Says)
 		}
@@ -133,14 +152,14 @@ func TestATryOfEachKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range s.Try(t.Context(), it, nil) {
-		if slices.Contains([]string{Models, Voice, Place, Code, Map}, f.Kind) && (f.Came != Fails || f.Says != "Valley does not know this key." || f.Link != "https://valley.example.com/keys") {
+		if slices.Contains([]string{Models, Voice, Place, Code, Map, PDF, Scans, Safety}, f.Kind) && (f.Came != Fails || f.Says != "Valley does not know this key." || f.Link != "https://valley.example.com/keys") {
 			t.Errorf("%s with a wrong key, in the words of the provider: %+v", f.Kind, f)
 		}
 	}
 	at.Close()
 	(&http.Client{Transport: s.For(it.ID)}).CloseIdleConnections() // or a call may still find one that has just ended
 	for _, f := range s.Try(t.Context(), it, nil) {
-		if f.Came != Fails || f.Says != strings.TrimPrefix(at.URL, "http://")+" does not answer." {
+		if !quiet(f) && (f.Came != Fails || f.Says != strings.TrimPrefix(at.URL, "http://")+" does not answer.") {
 			t.Errorf("%s while nobody answers: %+v", f.Kind, f)
 		}
 	}

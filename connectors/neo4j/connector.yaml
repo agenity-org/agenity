@@ -1,0 +1,19 @@
+version: agenity.org/v1
+kind: connector
+id: neo4j
+name: Neo4j
+about: Gets a copy of how things belong together, for people who look into it with its own tools.
+page: https://neo4j.com/docs/
+picture: sign.svg
+gives:
+  - kind: relations
+    form: image
+    address: "{address}"
+asks:
+  - id: neo4j
+    name: Your Neo4j
+    fields:
+      - {id: address, name: Address, hint: "neo4j+s://graph.example.com:7687", setting: AGENITY_NEO4J_URL}
+      - {id: user, name: User, hint: neo4j, optional: true, setting: AGENITY_NEO4J_USER}
+      - {id: database, name: Database, hint: The one of the user, optional: true, setting: AGENITY_NEO4J_DATABASE}
+      - {id: password, name: Password, secret: true, optional: true, setting: AGENITY_NEO4J_PASSWORD_FILE}

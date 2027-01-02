@@ -1,0 +1,188 @@
+# What somebody else makes and the daemon starts, fetches, knows the address of, or is built with. outside_test.go finds it and compares.
+#
+# The five parts of a line stand between tabs: what | where | job | is | why.
+# is: "connector"           it is one, or the way to one
+#     "to move"             it becomes one. This only gets less, and the number stands in outside_test.go
+#     "part of the system"  git, a shell, tar and what else belongs to the computer. Several can share a line, with a comma between
+#     "stays"               with the reason
+# "made for <product>" is written by a person: code that speaks for one product. It holds as long as the code there says that name.
+
+# ---- agent programs
+program claude-code	internal/register/shipped	agent programs	to move	its line in the list of programs
+program codex	internal/register/shipped	agent programs	to move	its line in the list of programs
+program opencode	internal/register/shipped	agent programs	to move	its line in the list of programs
+program qwen-code	internal/register/shipped	agent programs	to move	its line in the list of programs
+program gemini-cli	internal/register/shipped	agent programs	to move	its line in the list of programs
+program copilot	internal/register/shipped	agent programs	to move	its line in the list of programs
+program aider	internal/register/shipped	agent programs	to move	its line in the list of programs
+program cursor-agent	internal/register/shipped	agent programs	to move	its line in the list of programs
+program little-coder	internal/register/shipped	agent programs	to move	its line in the list of programs
+program lean-coder	internal/register/shipped	agent programs	stays	Agenity's own small agent, for models with low limits
+program tool-coder	internal/register/shipped	agent programs	stays	Agenity's own small agent, for models with low limits
+program sovereign-shell	internal/register/shipped	agent programs	stays	the shell of the computer, to look into things without an agent
+npm @anthropic-ai/claude-code	Dockerfile.agent	agent programs	to move	installed into the image of the agents
+npm @openai/codex	Dockerfile.agent	agent programs	to move	installed into the image of the agents
+npm @opencode/cli	Dockerfile.agent	agent programs	to move	installed into the image of the agents
+npm @qwen-code/qwen-code	Dockerfile.agent	agent programs	to move	installed into the image of the agents
+npm @google/gemini-cli	Dockerfile.agent	agent programs	to move	installed into the image of the agents
+npm @github/copilot	Dockerfile.agent	agent programs	to move	installed into the image of the agents
+pip aider-chat	Dockerfile.agent	agent programs	to move	installed into the image of the agents
+address deb.nodesource.com	Dockerfile.agent	agent programs	to move	the Node that most of them run on, and it goes with them
+program claude	cmd	agent programs	to move	"doctor" looks for this one
+address claude.ai	cmd	agent programs	to move	"doctor" says how to install this one
+program claude	cmd/runner	agent programs	to move	the runner without a terminal knows only this one
+program of hc.agentBinPath in runHeadless	cmd/runner	agent programs	to move	it gets the arguments of Claude Code, whatever it is
+program claude	internal/runtime	agent programs	to move	it writes the note of an agent that stops
+program claude	internal/scrummaster	agent programs	to move	it judges what an agent says
+address anthropic.com	internal/runtime	agent programs	to move	decides which settings an agent inherits
+address api.anthropic.com	internal/runtime	agent programs	to move	where Claude Code goes when nobody says otherwise
+address opencode.ai	internal/runtime	agent programs	to move	the form of the settings of OpenCode
+made for Claude	internal/runtime/claude_accounts.go	agent programs	to move	subscriptions, with claude_login.go, claude_reads.go and claude_note.go
+made for Claude	internal/runtime/claude_answers.go	agent programs	to move	what it answers, read from its own files
+made for Claude	internal/runtime/last_words.go	agent programs	to move	the note of an agent that stops
+made for Claude	internal/runtime/repository_settings.go	agent programs	to move	its settings in a repository, with repository_settings_kinds.go for the others
+made for Claude	internal/runtime/signers.go	agent programs	to move	who signs in how, with signers_there.go and signs_in_there.go
+made for Claude	internal/runtime/shift_meter.go	agent programs	to move	how full a subscription is
+made for Claude	internal/runtime/itself_programs.go	agent programs	to move	the programs that can be Agenity itself
+made for Claude	internal/runtime/inherited_env.go	agent programs	to move	the variables that an agent does not inherit
+made for Claude	internal/runtime/runtime.go	agent programs	to move	the files of settings that it writes for each program
+made for Claude	internal/runtime/agentpatterns	agent programs	to move	the form of the settings of Claude Code, Aider and Qwen Code
+made for Claude	internal/history/reads.go	agent programs	to move	reads its conversations for the history
+made for Claude	internal/places/places.go	agent programs	to move	the folder for its sign-in in a container
+made for Claude	internal/completion/detector.go	agent programs	to move	how the screen of each program looks when it is done
+made for Claude	internal/register/register.go	agent programs	to move	the names of the programs that the code asks for
+made for Claude	scripts/agent-entrypoint.sh	agent programs	to move	what each program gets when its container starts
+made for Codex	internal/runtime/codex.go	agent programs	to move	its settings, its sign-in and its conversations
+made for Codex	internal/quota/quota.go	agent programs	to move	reads how full a subscription is
+made for OpenCode	internal/runtime/opencode_keeps.go	agent programs	to move	its conversations, with opencode_plugin.js
+made for OpenCode	internal/drive	agent programs	to move	the words that it adds to the open protocol for agents
+program of args[3:] in the package	cmd	agent programs	stays	starts the program that the daemon names, in the container of the agent
+program of p.Command.Binary in load	internal/ptyhost/agentcatalog	agent programs	stays	the file of the agent program names it
+program of bin[idx + 1:] in Agent.Resolve	internal/ptyhost/agentcatalog	agent programs	stays	the file of the agent program names it
+program of req.Command in buildSpecFromCreateRequest	internal/ptyhost/server	agent programs	stays	starts in a terminal what the daemon asks for
+program of argv in BareExecRuntime.SpawnArgs	internal/runtime	agent programs	stays	the file of the agent program names it
+program of argv[first:] in Runtime.overThere	internal/runtime	agent programs	stays	the file of the agent program names it
+program of p.Command.Binary in Runtime.canBeHeld	internal/runtime	agent programs	stays	the file of the agent program names it
+program of p.Command.Binary in Runtime.installed	internal/runtime	agent programs	stays	the file of the agent program names it
+program of program.ACP.Binary in carrierOf	internal/runtime	agent programs	stays	the file of the agent program names it
+program of programInContainer(agent, argv[0]) in Runtime.resolve	internal/runtime	agent programs	stays	the file of the agent program names it
+program of strings.ReplaceAll(command[i], TheCopy, at) in Brings.gives	internal/drive	agent programs	stays	the daemon names the command with which a program takes a conversation
+
+# ---- where agents run
+program of call.Args in giteaShowsInContainer	internal/runtime	agents run on	connector	the engine that a connector brings, in which the built-in Git server runs
+place here	internal/register/shipped	agents run on	to move	its line in the list of places
+package podman	Containerfile	agents run on	to move	installed into the image of Agenity
+package fuse-overlayfs	Containerfile	agents run on	to move	podman needs it there
+program curl	internal/runtime	agents run on	part of the system	asks from a container whether Agenity answers
+program timeout	internal/runtime	agents run on	part of the system
+program sh, bash	internal/runtime	agents run on	part of the system
+
+# ---- the map of the code
+pip graphifyy	Containerfile	map of the code	to move	installed into the image of Agenity
+package python3.12-pip	Containerfile	map of the code	to move	nothing else in this image needs Python
+program git	internal/codemap	map of the code	part of the system
+
+# ---- read what has no text
+image rust	Containerfile	read scans	to move	builds the engine
+
+# ---- security checks
+address crates.io	internal/safety	security checks	to move	the name of a kind of library in the same list
+program cat, rm	internal/delivery	security checks	part of the system	bring a program into a container and take it out
+program of "{box}/" + safety.BinFolder + "/" + is.Program in inContainerOf.Run	internal/delivery	security checks	connector	a program that a connector brings, in the box of a check
+program of filepath.Join(folder, name) in Programs.Path	internal/safety	security checks	connector	a program that a connector brings, fetched once with its sum
+
+# ---- language kits: what builds and tests a project
+address github.com/jdx/mise	internal/delivery	language kits	to move	fetches the tools of a project in their versions
+address github.com/jdx/mise	Dockerfile.agent	language kits	to move	the same in the image of the agents
+program mise	internal/delivery	language kits	to move	runs the commands of a project
+program of os.Getenv("CHEPHERD_MISE") in Mise.Program	internal/delivery	language kits	to move	the same program at another place
+made for mise	cmd/project_line.go	language kits	to move	writes the file of a project for it
+tool go	internal/delivery/stacks/go	language kits	to move	the kit for Go
+address dl.google.com	internal/delivery/stacks/go	language kits	to move	where it lies
+tool node	internal/delivery/stacks/web	language kits	to move	the kit for the web
+address nodejs.org	internal/delivery/stacks/web	language kits	to move	where it lies
+address registry.npmjs.org	internal/delivery/stacks/web/start	language kits	to move	the libraries of a new project
+tool python	internal/delivery/stacks/python	language kits	to move	the kit for Python
+tool uv	internal/delivery/stacks/python	language kits	to move	the kit for Python
+address github.com/astral-sh/python-build-standalone	internal/delivery/stacks/python	language kits	to move	where it lies
+address github.com/astral-sh/uv	internal/delivery/stacks/python	language kits	to move	where it lies
+address api.github.com	internal/delivery/stacks/python	language kits	to move	where it lies
+address pypi.org	internal/delivery/stacks/python/start	language kits	to move	the libraries of a new project
+address files.pythonhosted.org	internal/delivery/stacks/python/start	language kits	to move	the libraries of a new project
+tool just	internal/delivery/stacks/just	language kits	to move	the kit for everything else
+address github.com/casey/just	internal/delivery/stacks/just	language kits	to move	where it lies
+address api.github.com	internal/delivery/stacks/just	language kits	to move	where it lies
+address github.com	internal/delivery	language kits	to move	open for a check while it fetches
+address release-assets.githubusercontent.com	internal/delivery	language kits	to move	open for a check while it fetches
+address nodejs.org	internal/delivery	language kits	to move	open for a check while it fetches
+address registry.npmjs.org	internal/delivery	language kits	to move	open for a check while it fetches
+address dl.google.com	internal/delivery	language kits	to move	open for a check while it fetches
+address proxy.golang.org	internal/delivery	language kits	to move	open for a check while it fetches
+address sum.golang.org	internal/delivery	language kits	to move	open for a check while it fetches
+address pypi.org	internal/delivery	language kits	to move	open for a check while it fetches
+address files.pythonhosted.org	internal/delivery	language kits	to move	open for a check while it fetches
+made for pytest	internal/delivery/line.go	language kits	to move	which commands the line of a project has
+made for pytest	internal/delivery/judge.go	language kits	to move	what a check says, with first_error.go
+made for pytest	internal/delivery/red.go	language kits	to move	which test was red
+made for golangci	internal/delivery/counts.go	language kits	to move	how much a check found
+made for golangci	internal/quality/report.go	language kits	to move	the reports for the scores, with functions.go
+program of strings.ReplaceAll(one, "{keep}", folder) in inMemoryOnly	internal/delivery	language kits	stays	the command of a check, which the project names
+program of program in WithScreen	internal/delivery	language kits	stays	the command of a check, which the project names
+program sh, bash, git, head	internal/delivery	language kits	part of the system
+
+# ---- the browser for tests
+made for Playwright	internal/browsers	browser for tests	to move	finds out which one a project needs, and fetches it
+made for Playwright	internal/delivery/browser.go	browser for tests	to move	gives it to a check
+address cdn.playwright.dev	internal/browsers	browser for tests	to move	where it lies
+address playwright.download.prss.microsoft.com	internal/browsers	browser for tests	to move	where it lies
+address storage.googleapis.com/chrome-for-testing-public	internal/browsers	browser for tests	to move	where it lies
+address registry.npmjs.org	internal/browsers	browser for tests	to move	says which one belongs to which version
+program Xvfb	internal/delivery	browser for tests	part of the system	a display that nobody sees
+
+# ---- repositories and tickets
+address docker.io/gitea/gitea	internal/runtime	repositories	to move	the included Git server
+program gitea	internal/runtime	repositories	to move	the included Git server
+program of c.cmd.Path in giteaChild.again	internal/runtime	repositories	to move	the same program, started again
+made for Gitea	internal/runtime/embedded_gitea.go	repositories	to move	starts it, with from_before_gitea.go and gitea_own.go
+made for Gitea	internal/runtime/gitea_program.go	repositories	to move	its program without a container
+made for Gitea	internal/runtime/gitea_logins.go	repositories	to move	who may do what there
+program gh	internal/scrummaster	repositories	to move	reads what happens at a repository, and the connected Git service knows it too
+program cp, sync	internal/runtime	repositories	part of the system	a copy before the included Git server becomes a newer one
+program git	cmd	repositories	part of the system
+program git	internal/apart	repositories	part of the system
+program git	internal/memory	repositories	part of the system
+program git	internal/runtime	repositories	part of the system
+program git	internal/runtimehttp	repositories	part of the system
+
+# ---- speech
+voice browser	internal/register/shipped	speech	part of the system	what the browser of the person brings
+voice own	internal/register/shipped	speech	stays	an address that the person types; it speaks an open form and names nobody
+
+# ---- keys and the database
+program security	internal/keychain	keys	part of the system	the keychain of macOS
+program secret-tool	internal/keychain	keys	part of the system	the keychain of a Linux desktop
+made for SQLite	internal/persistence/sqlite	database	stays	Agenity's own memory: without it nothing else can be read, also not which connectors there are
+made for PostgreSQL	internal/persistence/postgres	database	stays	the other database for the same, chosen when Agenity is installed and not while it runs
+
+# ---- connectors themselves
+connector example	internal/connectors/template	connectors	connector	the folder that somebody begins with
+connector example-git	internal/connectors/template-code	connectors	connector	the folder that somebody begins with
+program of filepath.Join(cmp.Or(dir, "/nowhere"), connector, adapter) in built	internal/connectors	connectors	connector	the adapter in the folder of a connector
+program of filepath.Join(folder, filepath.FromSlash(c.Program)) in AuthorsAdapter.Run	internal/delivery	connectors	connector	an adapter that an agent writes, tried before anybody says yes to it
+program git	internal/connectors	connectors	part of the system	fetches the folder of a connector
+connector example-documents	internal/connectors/template-documents	connectors	connector	the folder that somebody begins with
+
+# ---- the computer
+program of os.Args in openRounds	cmd	Agenity itself	part of the system	its own file, where the computer does not say it
+program sh, systemctl	cmd	Agenity itself	part of the system	"doctor" looks at the computer
+program ps	internal/drive	Agenity itself	part of the system	which programs run below another one
+program tmux	internal/daemon/rc	terminals	part of the system	writes into a terminal that somebody has opened
+program tmux	internal/scrummaster	terminals	part of the system	writes into a terminal that somebody has opened
+image almalinux	Containerfile	the image of Agenity	part of the system
+image golang, node	Containerfile	the image of Agenity	part of the system	build Agenity and its page, and are not in the image
+package git-core, tar, procps-ng, diffutils, hostname	Containerfile	the image of Agenity	part of the system
+package alsa-lib, at-spi2-atk, at-spi2-core, atk, cairo, cups-libs, dbus-libs, expat, glib2, libX11, libXcomposite, libXdamage, libXext, libXfixes, libXrandr, libdrm, libxcb, libxkbcommon, mesa-libgbm, nspr, nss, pango, xorg-x11-server-Xvfb, google-noto-emoji-color-fonts, liberation-sans-fonts, liberation-serif-fonts, liberation-mono-fonts	Containerfile	browser for tests	part of the system	what a browser needs of the computer
+image ubuntu	Dockerfile.agent	the image of the agents	part of the system
+image golang	Dockerfile.agent	the image of the agents	part of the system	builds Agenity, and is not in the image
+package curl, git, ca-certificates, gnupg, build-essential, python3, python3-pip, nodejs	Dockerfile.agent	the image of the agents	part of the system	what agents find on each computer
+package libasound2, libatk-bridge2.0-0, libatk1.0-0, libatspi2.0-0, libcairo2, libcups2, libdbus-1-3, libdrm2, libgbm1, libglib2.0-0, libnspr4, libnss3, libpango-1.0-0, libwayland-client0, libx11-6, libxcb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxrandr2, xvfb, xauth, fonts-liberation, fonts-noto-color-emoji, libfontconfig1, libfreetype6	Dockerfile.agent	browser for tests	part of the system	what a browser needs of the computer

@@ -11,9 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/connectors/kubernetes/pods/podstest"
+	boxjobs "github.com/agenity-org/agenity/connectors/podman"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
-	"github.com/agenity-org/agenity/internal/pods/podstest"
 )
 
 // A person has chosen a cluster of their own for the checks (docs/adr/0045, point 5). In these tests
@@ -336,7 +337,7 @@ func (b *bench) forgets() {
 	b.rounds.mu.Lock()
 	defer b.rounds.mu.Unlock()
 	b.rounds.placed = time.Time{}
-	if p, is := b.site.Boxes.(*places.Podman); is {
+	if p, is := b.site.Boxes.(*boxjobs.Jobs); is {
 		p.Forget()
 	}
 }

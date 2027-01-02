@@ -111,6 +111,38 @@ func outbox(t *testing.T, r persistence.MemoryRepository) {
 	}
 	waits("filled anew", "one", "file:b", "file:c")
 
+	// A project that it is not used for any more, and one that it is used for again: all of it waits, and only when that is new.
+	took := func() {
+		t.Helper()
+		some, _, err := r.Waiting(ctx, home, "one", 1000)
+		must(err)
+		must(r.Took(ctx, home, fill("2", false).Index, some))
+	}
+	leaves := func(projects []string, stays func(string) bool, want ...string) {
+		t.Helper()
+		now, err := r.Leave(ctx, home, projects, stays)
+		if must(err); !slices.Equal(now, want) {
+			t.Errorf("left out are %q, want %q", now, want)
+		}
+	}
+	took()
+	leaves(nil, nil)
+	leaves([]string{project + "x"}, nil, project+"x")
+	waits("another project is left out", "one")
+	leaves([]string{project, project + "x"}, nil, project, project+"x")
+	waits("it is left out", "one", "file:b", "file:c")
+	took()
+	leaves([]string{project + "x", project}, nil, project+"x", project)
+	waits("it is left out already", "one")
+	leaves(nil, func(p string) bool { return p == project }, project)
+	waits("it stays so", "one")
+	leaves(nil, nil)
+	waits("it is back", "one", "file:b", "file:c")
+	if _, err := r.Leave(ctx, home+"x", []string{project}, nil); err != nil {
+		t.Error(err)
+	}
+	waits("a store that is not there", "one", "file:b", "file:c")
+
 	must(r.Forget(ctx, home))
 	waits("a store that is forgotten", "one")
 	put("file:b")

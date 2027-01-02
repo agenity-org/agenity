@@ -153,7 +153,6 @@ file home/.qwen/settings.json
   }
 }
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {
@@ -223,7 +222,6 @@ file home/.qwen/settings.json
 file state/agents/a1/secrets/spawn-N/qwen-creds
 value-of-qwen-oauth
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {

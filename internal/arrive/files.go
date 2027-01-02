@@ -65,8 +65,8 @@ var (
 	aProgram     = regexp.MustCompile(`(?i)\.(go|js|mjs|ts|tsx|jsx|svelte|vue|css|py|rb|rs|java|kt|swift|c|h|cc|cpp|sh|sql|lock|map|svg)$`)
 )
 
-// TakeIn reads what was given: archives are unpacked, documents become text, and a line that gives a secret away is left out.
-func TakeIn(ctx context.Context, all []Raw) (files []File, left []LeftOut) {
+// TakeIn reads what was given, PDF files with who reads them for this project: archives are unpacked, documents become text, and a line that gives a secret away is left out.
+func TakeIn(ctx context.Context, by memory.PDFs, all []Raw) (files []File, left []LeftOut) {
 	unpacked, bytesLeft := []Raw{}, int64(MostBytes)
 	no := func(name, why string) {
 		if len(left) < 10*MostFiles {
@@ -114,7 +114,7 @@ func TakeIn(ctx context.Context, all []Raw) (files []File, left []LeftOut) {
 			no(r.Name, WhyMany)
 			continue
 		}
-		words, is := memory.TextOf(ctx, r.Name, r.Content)
+		words, is := memory.TextOf(ctx, by, r.Name, r.Content)
 		switch {
 		case !is:
 			no(r.Name, WhyNoText)

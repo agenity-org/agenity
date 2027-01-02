@@ -117,19 +117,28 @@ type Round struct {
 	// ForTest is the ticket whose test is looked at, which somebody has written before its code (test_first.go).
 	ForTest int `json:"for_test,omitempty"`
 
-	processor string           // of the box in which it ran
-	measures  []ledger.Measure // of its commit
-	searched  []string         // the programs that have looked it through
-	files     string           // git's name of all its files together, joined with the main branch
-	notes     *notes           // of its quality, see counts.go
-	browser   browser          // that its tests drive
-	read      *reading         // it is read a second time before it is merged, see second_reader.go
+	processor string            // of the box in which it ran
+	measures  []ledger.Measure  // of its commit
+	searched  map[string]string // who has looked it through, with the release
+	files     string            // git's name of all its files together, joined with the main branch
+	notes     *notes            // of its quality, see counts.go
+	browser   browser           // that its tests drive
+	read      *reading          // it is read a second time before it is merged, see second_reader.go
 }
 
 // Took is how long a step took.
 type Took struct {
 	Step    string  `json:"step"`
 	Seconds float64 `json:"seconds"`
+}
+
+// LookedThrough says that its step "safe" is over. That step comes twice: first the files are made ready, and then the box opens, in
+// which they are looked at. Until that box is there, nobody has looked.
+func (r Round) LookedThrough() bool {
+	took := func(step string) bool {
+		return slices.ContainsFunc(r.Took, func(one Took) bool { return one.Step == step })
+	}
+	return took(stepSafe) && r.Step != stepSafe && (r.Step != stepTools || took(stepTools))
 }
 
 // Waiting is what a round waits for.
@@ -164,7 +173,7 @@ type project struct {
 	Mute   string            `json:"mute,omitempty"`   // why no status stands at the commits
 	Stocks map[string]string `json:"stocks,omitempty"` // of what its stock for a processor is, see stock.go
 	Passed map[string]int    `json:"passed,omitempty"` // the least of each limit within which a round was green
-	// Searched is the version of each program that has looked it through once, see safe.go.
+	// Searched is the release of each tool that has looked it through once, see safe.go.
 	Searched map[string]string `json:"searched,omitempty"`
 	// Watched is how its main branch was when somebody looked at it last, and Unsafe are the tickets for what is not safe there, see watch.go.
 	Watched *watched                `json:"watched,omitempty"`
@@ -1158,7 +1167,7 @@ func (r *Rounds) off(w Where) string {
 	if w.Place == Beside && apart.Only() {
 		says := "No check runs: " + ErrNotBeside.Error() + ", and it gets none, because " + w.why + "."
 		if r.Site.Kind == OnComputer {
-			says += " The checks need podman and the image of the agents, also where Docker runs your agents. When both are there, they begin by themselves."
+			says += " The checks need " + r.Site.by().Name + " and the image of the agents, also where something else starts your agents. When both are there, they begin by themselves."
 		}
 		return says
 	}

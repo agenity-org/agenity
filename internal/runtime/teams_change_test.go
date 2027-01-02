@@ -805,7 +805,7 @@ func TestAHandoffTakesTheLastConversation(t *testing.T) {
 func TestTheListLeavesNothingBehind(t *testing.T) {
 	p := newPlace(t)
 	r := p.daemon()
-	r.containerRuntime = &PodmanRuntime{}
+	r.containerRuntime = inPodman()
 	d := &desired{id: uuid.NewString(), home: "a", start: uuid.NewString(), state: stateFailed, spec: SpawnSpec{Name: "a", AgentSlug: "claude-code"}}
 	r.mu.Lock()
 	r.desired[d.id] = d

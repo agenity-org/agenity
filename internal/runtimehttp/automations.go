@@ -10,6 +10,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/rights"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
@@ -76,6 +77,8 @@ func noAutomation(w http.ResponseWriter, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, errKeyStays):
 		status = http.StatusServiceUnavailable
+	case errors.As(err, new(keychain.NotKept)):
+		status, err = http.StatusServiceUnavailable, errors.New("The secret was not kept. "+sentence(err))
 	default: // of the disk or the database: the person cannot do anything with the words
 		fmt.Fprintf(os.Stderr, "[automations] %v\n", err)
 		err = errors.New("Agenity could not write or read it. Try again.")

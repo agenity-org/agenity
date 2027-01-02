@@ -23,7 +23,7 @@ func TestWhatATileShows(t *testing.T) {
 		{"a table", "flour.csv", "Mill,Price\nNorth,41\n", Table, "", "", 2},
 		{"a document", "plan.md", "# Plan\n\nThe oven comes first.", Document, "", "The oven comes first.", 0},
 	} {
-		l := LooksOf(t.Context(), c.kind, c.name, []byte(c.content))
+		l := LooksOf(t.Context(), nil, c.kind, c.name, []byte(c.content))
 		if l.Is != c.is {
 			t.Errorf("%s stands in the frame as %q, not %q", c.what, l.Is, c.is)
 		}

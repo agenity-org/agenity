@@ -14,6 +14,7 @@ import (
 	"github.com/agenity-org/agenity/internal/colleague"
 	"github.com/agenity-org/agenity/internal/connectors/there"
 	"github.com/agenity-org/agenity/internal/places"
+	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/speech"
 	"github.com/agenity-org/agenity/internal/wayout"
 )
@@ -188,8 +189,11 @@ func (s *Shelf) placeOf(it Item, g Gift, address string, held bool) (*Computers,
 	if g.By == ByAdapter {
 		at, client, key = AdapterAddress(it.ID, g), calls(w), nil
 	}
-	if g.Form == "kubernetes" {
-		c.Place = &places.Kubernetes{Address: at, Token: w.has, Client: client}
+	if g.Form == FormImage {
+		return nil, &places.Refusal{Code: places.NotPossible, Message: it.Name + " starts containers where Agenity itself runs, and gives no place elsewhere."}
+	}
+	if g.Form == FormPods {
+		c.Place = &places.Starter{Address: at, Token: w.has, Client: client}
 		return c, nil
 	}
 	r := &places.Remote{Name: it.Name, Address: at, Key: key, USD: g.Place.PerHour, Internet: g.Place.Internet, Client: client}
@@ -346,12 +350,21 @@ func (u untried) Error() string { return string(u) }
 // try calls one service and says in a sentence what came.
 func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 	switch {
+	case g.Release != nil:
+		return "", untried("Its program is fetched when a step needs it, and its sum is looked at then.")
 	case g.Form == FormProgram:
 		return "", untried("Its program signs in itself, when you connect an account.")
 	case g.ByPerson():
 		return "", untried("Everybody signs in there for themselves.")
 	case g.Voice != nil && g.Voice.Runs != nil:
 		return "", untried("It runs on a computer that you rent, so nothing was ordered to try it.")
+	case g.Voice != nil && g.Voice.Beside != nil:
+		return "", untried("Its program starts when somebody chooses this voice, so nothing was started to try it.")
+	case g.Voice != nil && g.Voice.Page != nil:
+		return "", untried("It works in your browser, so Agenity cannot try it by itself.")
+	}
+	if g.Form == FormImage && g.Address != "" {
+		return s.tryStore(ctx, it, g)
 	}
 	at, err := s.called(it, g)
 	if a := it.ask(g.Account); hasSecret(a) && g.SignIn == nil && !s.hasAccount(it, g, at) {
@@ -399,11 +412,17 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		}
 		return "It says a word and writes it down.", err
 	case Place:
+		if g.Form == FormImage {
+			if places.IsCluster(it.ID) {
+				return "It starts containers in the cluster of Agenity.", places.Works(ctx, it.ID)
+			}
+			return "It starts containers on this computer.", places.Works(ctx, it.ID)
+		}
 		c, err := s.placeOf(it, g, "", true)
 		if err != nil {
 			return "", err
 		}
-		if k, is := c.Place.(*places.Kubernetes); is {
+		if k, is := c.Place.(*places.Starter); is {
 			_, err := k.Facts(ctx)
 			return "It takes orders.", err
 		}
@@ -460,6 +479,43 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		}
 		_, err = tool.Version()
 		return "It is part of Agenity, and ready.", err
+	case Scans:
+		tool, err := s.scannerOf(it, g)
+		if err != nil {
+			return "", err
+		}
+		if away, is := tool.(scanService); is {
+			return "It reads the picture of a page.", away.Works(ctx)
+		}
+		return "It is part of Agenity.", nil
+	case PDF:
+		tool, err := s.pdfOf(it, g)
+		if err != nil {
+			return "", err
+		}
+		if away, is := tool.(pdfService); is {
+			return "It reads a PDF file.", away.Works(ctx)
+		}
+		return "It is part of Agenity, and ready.", nil
+	case Way:
+		return "It says how the internet sees this computer.", g.Way.works(ctx, g.Name, at.address)
+	case Keys:
+		in, err := s.keysOf(it, g)
+		if err != nil {
+			return "", err
+		}
+		return "It kept a secret, gave it back and took it away.", triesKeys(g.Name, in)
+	case Meaning, MeaningModel, Relations:
+		return s.tryStore(ctx, it, g)
+	case Safety:
+		tool, err := s.searcherOf(it, g)
+		if err != nil {
+			return "", err
+		}
+		if away, is := tool.(searchService); is {
+			return "It looks for " + safety.LooksFor[g.Safety.LooksFor] + ".", away.Works(ctx)
+		}
+		return "It is part of Agenity. Its program is fetched when a change needs it.", nil
 	case Events:
 		return "It took a call that was signed.", events{at}.Hear(ctx, Event{ID: "try", Kind: "connector_tried", At: time.Now(), Says: "Agenity tries whether this address hears it."})
 	}

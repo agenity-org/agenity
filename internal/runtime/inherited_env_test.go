@@ -30,7 +30,7 @@ func inheritedBy(rt *Runtime, set map[string]string) map[string]string {
 // use that, and sends the sign-in after a "No". So an agent has the address and
 // the key for it, or neither.
 func TestTheAddressOfAModelServerGoesOnlyWithItsKey(t *testing.T) {
-	inContainer, bare := &Runtime{containerRuntime: &PodmanRuntime{}}, &Runtime{containerRuntime: &BareExecRuntime{}}
+	inContainer, bare := &Runtime{containerRuntime: inPodman()}, &Runtime{containerRuntime: &BareExecRuntime{}}
 	for _, c := range []struct {
 		address, key, otherKey string
 	}{
@@ -246,7 +246,7 @@ func TestTheNamesThatAContainerGets(t *testing.T) {
 		t.Setenv(name, "x")
 	}
 	t.Setenv("CHEPHERD_AGENT_ENV", "ONE,TWO THREE,\n FOUR,CHEPHERD_TOKEN,AGENITY_TOKEN,CHEPHERD_HUB_TURN_SECRET,AGENITY_HUB_TURN_SECRET,CHEPHERD_TURN_SERVERS,AGENITY_TURN_SERVERS,CHEPHERD_WAY_OUT,AGENITY_WAY_OUT,DALE_TOKEN")
-	got := inheritedBy(&Runtime{containerRuntime: &DockerRuntime{}}, nil)
+	got := inheritedBy(&Runtime{containerRuntime: inDocker()}, nil)
 	for _, name := range slices.Concat(names, asked) {
 		if got[name] != "x" {
 			t.Errorf("the agent does not get %s", name)
@@ -262,7 +262,7 @@ func TestTheNamesThatAContainerGets(t *testing.T) {
 // Whoever starts the daemon reads which of his variables do not reach the agents,
 // by name and without a value.
 func TestTheStartNamesWhatTheAgentsDoNotGet(t *testing.T) {
-	inContainer, bare := &Runtime{containerRuntime: &PodmanRuntime{}}, &Runtime{containerRuntime: &BareExecRuntime{}}
+	inContainer, bare := &Runtime{containerRuntime: inPodman()}, &Runtime{containerRuntime: &BareExecRuntime{}}
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); missed(name) {
 			t.Setenv(name, "")

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agenity-org/agenity/connectors/podman"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
 	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
@@ -518,6 +519,12 @@ func TestTheBuiltInGitThatDoesNotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	was := podman.Socket // Agenity is in a container itself here, where that Git server is one beside it
+	podman.Socket = filepath.Join(bin, "podman.sock")
+	t.Cleanup(func() { podman.Socket = was })
+	if err := os.WriteFile(podman.Socket, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	state := connected(t, runtime.GitProvider{Kind: "gitea", RepoURL: "http://127.0.0.1:2", Token: "x"})
 	if err := os.MkdirAll(filepath.Join(state, "embedded-gitea"), 0o755); err != nil {
 		t.Fatal(err)

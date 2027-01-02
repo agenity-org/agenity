@@ -171,7 +171,7 @@ func comeIn(ctx context.Context, k kept, name string) (string, error) {
 	return string(b), err
 }
 
-// servers help the two to find a way to each other. nil are those that every Agenity takes.
+// servers help the two to find a way to each other. nil are those that the computer asks: it says them over the hub.
 var servers []webrtc.ICEServer
 
 func call(ctx context.Context, k kept) (*line.Visit, error) {

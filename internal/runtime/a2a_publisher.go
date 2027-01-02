@@ -33,7 +33,7 @@ import (
 //
 // #385 P1's cursor-gate alone wasn't enough: real claude-code banners
 // contain ❯ inside the input-box TUI rendering (architect found 5+
-// occurrences via grep on podman logs). The cursor gate accepted
+// occurrences via grep on the logs of its container). The cursor gate accepted
 // banner chunks as "response complete" because the banner DID
 // contain a cursor. The byte-offset boundary is structural:
 // everything received before MarkSendNow is banner; everything after
@@ -405,7 +405,7 @@ func pumpPTYToBrokerWithState(broker brokerPublisher, sess subscriberSource, tas
 			// (buf[sendOffset:]). Pre-#387 the gate ran against the
 			// full buffer; real claude-code banners contain ❯ inside
 			// the TUI input-box rendering (architect found 5+
-			// occurrences via grep on podman logs), so the gate
+			// occurrences via grep on the logs of its container), so the gate
 			// passed during banner-paint silence and the first-
 			// message-after-spawn completer captured banner chrome
 			// instead of the reply. Slicing at sendOffset is

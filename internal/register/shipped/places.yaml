@@ -6,14 +6,3 @@ name: This installation
 about: In containers on the same machine as Agenity.
 trust: own
 ready: true
----
-# Set up with elsewhere.kubernetes.enabled of the Helm chart.
-version: agenity.org/v1
-kind: place
-id: kubernetes
-name: Kubernetes
-about: Each agent gets a Pod of its own in the cluster of this installation.
-trust: own
-internet: true
-levels: [standard]
-ready: true

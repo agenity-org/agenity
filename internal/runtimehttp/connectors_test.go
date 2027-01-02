@@ -165,6 +165,9 @@ func TestAPersonAddsAProviderOfTheirOwn(t *testing.T) {
 		t.Error("the page gets the key")
 	}
 
+	if none := answer(t, h.person, h.ada(), "GET", "/api/v1/connectors/dale/uses", "", 200, nil).Body.String(); !strings.Contains(none, `"uses":[]`) {
+		t.Errorf("nothing works with it yet, and the page reads %s", none)
+	}
 	// It does its work: its voice listens, and its place is among those where agents run.
 	answer(t, h.person, h.ada(), "PUT", "/api/v1/voice", `{"listen":{"voice":"dale","place":"dale"},"speak":{"voice":"browser","place":"browser"}}`, 200, nil)
 	var said struct{ Text string }
@@ -181,6 +184,9 @@ func TestAPersonAddsAProviderOfTheirOwn(t *testing.T) {
 	call("GET", "/dale/uses", "", 200, &uses)
 	if len(uses.Uses) != 1 || uses.Uses[0].What != "Listening" || uses.Uses[0].Next != "the browser" {
 		t.Errorf("%+v", uses.Uses)
+	}
+	if call("GET", "/dale/uses?kind=documents", "", 200, &uses); uses.Uses == nil || len(uses.Uses) != 0 {
+		t.Errorf("nothing works with its documents, and the page gets %#v", uses.Uses)
 	}
 	call("PUT", "/dale", `{"kind":"voice","gift":"dale","on":false}`, 200, nil)
 	var voice runtime.VoiceState

@@ -82,13 +82,13 @@ jobs:
           go-version: '1.27'
       - name: Build the engine, and fetch the models with their checksums
         run: |
-          (cd internal/ocr/engine && rustup toolchain install --no-self-update)
-          engine=$(internal/ocr/engine/build.sh)
+          (cd connectors/paddleocr/engine && rustup toolchain install --no-self-update)
+          engine=$(connectors/paddleocr/engine/build.sh)
           go run ./scripts/scan-files "$engine" scan-files
       # The model for the search by meaning (docs/adr/0061) comes from the release in the same way.
       - run: go run ./scripts/meaning-files scan-files
       - name: Do they read?
-        run: go test -count=1 -run 'TestTheModelsRead|TestTheModelUnderstands' ./internal/ocr ./internal/meaning
+        run: go test -count=1 -run 'TestTheModelsRead|TestTheModelUnderstands' ./connectors/paddleocr ./connectors/blink
         env:
           AGENITY_SCAN_FILES: ${{ github.workspace }}/scan-files
           AGENITY_MEANING_FILES: ${{ github.workspace }}/scan-files

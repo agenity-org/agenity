@@ -433,8 +433,8 @@ func restartGitea(stateDir string) error {
 	switch {
 	case program == "":
 		giteaCached = nil // so that it is waited for
-		if out, err := exec.Command("podman", append(podmanArgs()[1:], "restart", "--time", "30", giteaContainerName)...).CombinedOutput(); err != nil {
-			return fmt.Errorf("podman restart: %w (%s)", err, lastLine(string(out)))
+		if out, err := giteaCall("restart", "--time", "30", giteaContainerName).CombinedOutput(); err != nil {
+			return fmt.Errorf("its container does not start again: %w (%s)", err, lastLine(string(out)))
 		}
 	case giteaRun != nil && giteaRun.stateDir == stateDir:
 		stopGitea()

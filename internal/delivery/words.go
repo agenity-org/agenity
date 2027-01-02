@@ -11,11 +11,15 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/limits"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // What helps when nobody could run a round. Whoever reads one of these has read before what stands in
 // the way. Each is said to the person once in a while and not at each round, see person.
+// noEngine is why there is no box where nobody said why.
+const noEngine = "nothing on this computer starts a box"
+
 const (
 	helpFolder  = "Look whether the disk of the computer on which Agenity runs is full."
 	helpDisk    = "Free some of the disk of the computer on which Agenity runs, or let a check take less of it under Connectors."
@@ -27,16 +31,15 @@ const (
 	helpNetwork = "Mostly it passes. If not, look whether the computer on which Agenity runs reaches the internet."
 	helpLog     = "The log of this check says how far it came: Home, Quality, Checks after each push."
 	helpNoEnd   = "The security rules of the computer on which the box runs (AppArmor) forbid the programs of a container to end each other. Whoever looks after that computer allows it."
-	helpBox     = "If it always breaks at the same place, the check itself ends it, or podman does: its log says how far it came, under Home, Quality, Checks after each push."
+	helpBox     = "If it always breaks at the same place, the check itself ends it, or what runs its container does: its log says how far it came, under Home, Quality, Checks after each push."
 	helpOff     = "Once the way for them is open again, they are checked by themselves."
-	helpPodman  = "Look what `podman info` says on the computer on which Agenity runs, and start podman again if it says nothing."
 
 	// The same in a cluster. Whoever runs it is often somebody else than the person.
 	helpCluster  = "Whoever runs the cluster looks at the program that starts Pods, beside Agenity, and at the events of its namespace."
 	helpImage    = "Whoever runs the cluster looks at the name of the image, its registry and the sign-in there. Then the checks go on by themselves."
 	helpNode     = "Whoever runs the cluster makes room there, or let a check take less of it under Connectors."
 	helpBoxThere = "If it always breaks at the same place, the check itself ends it, or the cluster does: its log says how far it came, under Home, Quality, Checks after each push."
-	helpMost     = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it in the chart of Agenity (elsewhere.kubernetes.most), and then the person under Connectors."
+	helpMost     = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it in the chart of Agenity%s, and then the person under Connectors."
 
 	// The same in a cluster that the person has chosen. Whoever runs it is not always the person either.
 	helpBuilding  = "Look whether the cluster runs and gets out to Agenity. It calls again by itself, and then the checks go on. Or choose another place for them under Connectors."
@@ -44,8 +47,22 @@ const (
 	helpNotCalled = "Type the command for it that stood under Connectors, or make a new one there. Or choose another place for the checks under Connectors."
 	helpChoose    = "Choose another place for them under Connectors."
 	helpWall      = "Whoever runs the cluster gives it a network that holds a NetworkPolicy, such as Calico or Cilium. Then the checks go on by themselves. Or choose another place for them under Connectors."
-	helpMostThere = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it there (elsewhere.kubernetes.most of what the command has installed), and then the person under Connectors."
+	helpMostThere = "That is the most that this cluster gives one box. If the project really needs more, whoever runs the cluster raises it there%s, and then the person under Connectors."
 )
+
+// mostHere and mostThere name the setting of the chart too, where one is known.
+func mostHere() string {
+	own := places.OwnCluster()
+	return fmt.Sprintf(helpMost, own.At(own.Most))
+}
+
+func mostThere() string {
+	own := places.OwnCluster()
+	if own.Most != "" {
+		own.Most += " of what the command has installed"
+	}
+	return fmt.Sprintf(helpMostThere, own.At(own.Most))
+}
 
 // tellAll says what came out of each round that is over and that nobody has heard of.
 func (r *Rounds) tellAll(ctx context.Context) {
@@ -151,7 +168,7 @@ func (r *Rounds) tell(ctx context.Context, job Round, line int) {
 }
 
 // tellWaiting says once to the lead, and to the person, that a round waits for something that does not
-// end by itself: memory, room on the disk, podman. Those that wait for the same are told together.
+// end by itself: memory, room on the disk, what starts the boxes. Those that wait for the same are told together.
 func (r *Rounds) tellWaiting() {
 	type late struct {
 		first Round

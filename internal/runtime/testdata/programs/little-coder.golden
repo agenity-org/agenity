@@ -72,7 +72,6 @@ env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {
@@ -107,7 +106,6 @@ env HOME=ROOT/home
 env PATH=/nowhere
 env TMPDIR=ROOT
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {

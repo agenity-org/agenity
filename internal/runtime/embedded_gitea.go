@@ -1,7 +1,7 @@
 // Package runtime — embedded Gitea sidecar (#137). Without containers it is a program: gitea_program.go.
 //
 // When the operator picks "Embedded Gitea" in the spawn wizard, chepherd
-// boots a gitea/gitea container in the same inner-podman storage as the
+// boots a gitea/gitea container in the same storage as the
 // agent containers. The first boot:
 //
 //  1. starts gitea/gitea with persistent volume at $stateDir/embedded-gitea; when an earlier
@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/discovery"
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 const (
@@ -64,10 +65,6 @@ type EmbeddedGiteaInfo struct {
 	// AdminPass is the password of the administrator or a token of that account, which the
 	// server takes in its place. It is Agenity's own: an agent gets the login of its project.
 	AdminPass string `json:"admin_pass"`
-	// PodmanArgs is the storage-root prefix used when spawning Gitea
-	// (e.g. ["--root","/var/lib/chepherd-agents/storage","--runroot",...])
-	// — same as how agent containers are spawned. Empty for dev mode.
-	PodmanArgs []string `json:"-"`
 	// Made says that the repository that was asked for is a new one.
 	Made bool `json:"-"`
 }
@@ -206,30 +203,33 @@ func ensureGitea(stateDir string) (info *EmbeddedGiteaInfo, err error) {
 	return info, noteGitea(stateDir, err)
 }
 
+// giteaCall calls the engine that starts the container of the built-in Git server: the one beside whose containers Agenity
+// runs in one itself. They share a network.
+func giteaCall(args ...string) *exec.Cmd {
+	command := []string{""} // it does not start, and says that there is no command
+	if engine, is := places.Beside(); is {
+		command = engine.Command()
+	}
+	return exec.Command(command[0], append(command[1:], args...)...)
+}
+
 // ensureGiteaContainer is ensureGitea with a container. giteaMu is held.
 func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
-	// Embedded Gitea + every agent container run on the same host
-	// podman (sibling containers). podArgs is the flag prefix that
-	// every podman subcommand will receive — empty in dev mode (chepherd
-	// on host), or "--remote --url unix://..." when chepherd runs in a
-	// container talking to the host daemon via the bind-mounted socket.
-	podArgs := podmanArgs()[1:]
-
-	lost := func() bool { return giteaLost.MatchString(giteaLog(podArgs)) }
-	if isGiteaRunning(podArgs) && giteaMadeFrom(podArgs) == giteaMade {
+	lost := func() bool { return giteaLost.MatchString(giteaLog()) }
+	if isGiteaRunning() && giteaMadeFrom() == giteaMade {
 		if giteaCached != nil && !lost() {
 			return giteaCached, nil
 		}
-	} else if err := startGiteaContainer(stateDir, podArgs); err != nil {
+	} else if err := startGiteaContainer(stateDir); err != nil {
 		return nil, err
 	}
 
 	// Resolve container IP (in-pod bridge network) so agent containers
 	// on the same bridge can dial it via http://<ip>:3000. Then wait until
 	// /api/v1/version returns 200: a new version changes its tables first.
-	fell := func() bool { return giteaFell(podArgs) || lost() }
+	fell := func() bool { return giteaFell() || lost() }
 	base := ""
-	giteaIP, err := waitForGiteaIP(podArgs, 20*time.Second)
+	giteaIP, err := waitForGiteaIP(20 * time.Second)
 	if err == nil {
 		base = fmt.Sprintf("http://%s:%d", giteaIP, giteaInternalPort)
 		giteaIsOwn(stateDir, base)
@@ -237,8 +237,8 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 	}
 	if err != nil {
 		if fell() {
-			err = errors.New(giteaSaid(giteaLog(podArgs)))
-			removeGiteaContainer(podArgs) // else podman starts it again and again
+			err = errors.New(giteaSaid(giteaLog()))
+			removeGiteaContainer() // else it starts again and again
 		}
 		if errors.Is(err, errGiteaStarts) {
 			return nil, err
@@ -247,7 +247,7 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 	}
 
 	// Create admin user. The Gitea image's $USER inside is `git` but
-	//    `podman exec` defaults to root and the gitea binary handles
+	//    `exec` defaults to root and the gitea binary handles
 	//    privilege drop itself when called by root with the right
 	//    --config flag. We pass --config explicitly so install-mode
 	//    settings are picked up.
@@ -261,15 +261,14 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 	// Gitea writes the runtime config at /data/gitea/conf/app.ini (not
 	// /etc/gitea/app.ini as one might guess). Pass --config explicitly
 	// so `admin user create` finds the right DB config.
-	adminCmd := append(append([]string{}, podArgs...),
+	out, err := giteaCall(
 		"exec", "--user", "git", giteaContainerName,
 		"gitea", "--config", "/data/gitea/conf/app.ini", "admin", "user", "create",
 		"--username", giteaAdminUser,
 		"--random-password", "--random-password-length", "24",
 		"--email", giteaAdminUser+"@chepherd.local",
 		"--admin",
-		"--must-change-password=false")
-	out, err := exec.Command("podman", adminCmd...).CombinedOutput()
+		"--must-change-password=false").CombinedOutput()
 	pass, rest := splitGiteaPassword(string(out))
 	if err != nil {
 		existing, lerr := loadGiteaCredsFromState(stateDir)
@@ -285,7 +284,6 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 		CloneURLBase: base,
 		AdminUser:    giteaAdminUser,
 		AdminPass:    pass,
-		PodmanArgs:   podArgs,
 	}
 	if err := saveGiteaCredsToState(stateDir, info); err != nil {
 		return nil, fmt.Errorf("save gitea creds: %w", err)
@@ -299,11 +297,11 @@ func ensureGiteaContainer(stateDir string) (*EmbeddedGiteaInfo, error) {
 
 // startGiteaContainer starts the container of giteaVersion. What runs or lies under its name goes
 // first, and an earlier version does not come back: the new one changes the tables of the folder.
-func startGiteaContainer(stateDir string, podArgs []string) error {
+func startGiteaContainer(stateDir string) error {
 	giteaCached = nil
 	giteaComes.Store(true)
-	if giteaContainerExists(podArgs) {
-		if said := removeGiteaContainer(podArgs); giteaContainerExists(podArgs) {
+	if giteaContainerExists() {
+		if said := removeGiteaContainer(); giteaContainerExists() {
 			return fmt.Errorf("the container of the earlier one cannot be removed: %s", said)
 		}
 	}
@@ -316,10 +314,9 @@ func startGiteaContainer(stateDir string, podArgs []string) error {
 		}
 	}
 
-	// An image that is there needs no internet; `podman pull` would ask for it each time.
-	if exec.Command("podman", append(append([]string{}, podArgs...), "image", "exists", giteaImage)...).Run() != nil {
-		pullArgs := append(append([]string{}, podArgs...), "pull", giteaImage)
-		if out, err := exec.Command("podman", pullArgs...).CombinedOutput(); err != nil {
+	// An image that is there needs no internet; a pull would ask for it each time.
+	if giteaCall("image", "exists", giteaImage).Run() != nil {
+		if out, err := giteaCall("pull", giteaImage).CombinedOutput(); err != nil {
 			return fmt.Errorf("Gitea %s cannot be loaded, and nothing was changed: %s", giteaVersion, cmp.Or(lastLine(string(out)), err.Error()))
 		}
 	}
@@ -328,15 +325,15 @@ func startGiteaContainer(stateDir string, podArgs []string) error {
 	}
 
 	// Run.
-	runArgs := append(append(append([]string{}, podArgs...), "run", "-d"), agentNetwork()...)
+	runArgs := append([]string{"run", "-d"}, agentNetwork()...)
 	runArgs = append(runArgs,
 		"--name", giteaContainerName,
 		"--label", giteaImageLabel+"="+giteaMade,
 		"--restart", "unless-stopped",
 		// #682 — gitea runs as a SIBLING container spawned via the host
-		// podman socket, so the bind-mount SOURCE must be the host path,
+		// engine, so the bind-mount SOURCE must be the host path,
 		// not chepherd's in-container path. Without toHostPath the host
-		// podman statfs'd /home/chepherd/.local/state/... (which doesn't
+		// one statfs'd /home/chepherd/.local/state/... (which doesn't
 		// exist on the host) and the run failed with exit 125. The dirs
 		// were just MkdirAll'd at the in-container path, which the state
 		// bind-mount mirrors onto the host, so the translated source
@@ -357,17 +354,17 @@ func startGiteaContainer(stateDir string, podArgs []string) error {
 		// another password by then.
 		"-e", "GITEA__session__PROVIDER=memory",
 		giteaImage)
-	if out, err := exec.Command("podman", runArgs...).CombinedOutput(); err != nil {
-		return fmt.Errorf("podman run %s: %w (%s)", giteaImage, err, strings.TrimSpace(string(out)))
+	if out, err := giteaCall(runArgs...).CombinedOutput(); err != nil {
+		return fmt.Errorf("the container of %s: %w (%s)", giteaImage, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
-// removeGiteaContainer ends the container, with time to write what is open, and returns what podman
+// removeGiteaContainer ends the container, with time to write what is open, and returns what was
 // said to that.
-func removeGiteaContainer(podArgs []string) string {
-	_ = exec.Command("podman", append(append([]string{}, podArgs...), "stop", "--time", "60", giteaContainerName)...).Run()
-	out, _ := exec.Command("podman", append(append([]string{}, podArgs...), "rm", "-f", giteaContainerName)...).CombinedOutput()
+func removeGiteaContainer() string {
+	_ = giteaCall("stop", "--time", "60", giteaContainerName).Run()
+	out, _ := giteaCall("rm", "-f", giteaContainerName).CombinedOutput()
 	return lastLine(string(out))
 }
 
@@ -415,18 +412,16 @@ func keepGiteaAsItWas(stateDir string) error {
 	return nil
 }
 
-func isGiteaRunning(podArgs []string) bool {
-	args := append(append([]string{}, podArgs...), "ps", "--filter", "name="+giteaContainerName, "--format", "{{.Names}}")
-	out, err := exec.Command("podman", args...).Output()
+func isGiteaRunning() bool {
+	out, err := giteaCall("ps", "--filter", "name="+giteaContainerName, "--format", "{{.Names}}").Output()
 	if err != nil {
 		return false
 	}
 	return strings.TrimSpace(string(out)) == giteaContainerName
 }
 
-func giteaContainerExists(podArgs []string) bool {
-	args := append(append([]string{}, podArgs...), "ps", "-a", "--filter", "name="+giteaContainerName, "--format", "{{.Names}}")
-	out, err := exec.Command("podman", args...).Output()
+func giteaContainerExists() bool {
+	out, err := giteaCall("ps", "-a", "--filter", "name="+giteaContainerName, "--format", "{{.Names}}").Output()
 	if err != nil {
 		return false
 	}
@@ -434,16 +429,16 @@ func giteaContainerExists(podArgs []string) bool {
 }
 
 // giteaMadeFrom is the giteaMade of the container, "" for one of an early Agenity.
-func giteaMadeFrom(podArgs []string) string {
-	out, _ := exec.Command("podman", append(append([]string{}, podArgs...), "inspect", giteaContainerName,
-		"--format", `{{index .Config.Labels "`+giteaImageLabel+`"}}`)...).Output()
+func giteaMadeFrom() string {
+	out, _ := giteaCall("inspect", giteaContainerName,
+		"--format", `{{index .Config.Labels "`+giteaImageLabel+`"}}`).Output()
 	return strings.TrimSpace(string(out))
 }
 
 // giteaFell says whether Gitea has ended by itself since its container was made.
-func giteaFell(podArgs []string) bool {
-	out, err := exec.Command("podman", append(append([]string{}, podArgs...), "inspect", giteaContainerName,
-		"--format", "{{.State.Running}} {{.RestartCount}}")...).Output()
+func giteaFell() bool {
+	out, err := giteaCall("inspect", giteaContainerName,
+		"--format", "{{.State.Running}} {{.RestartCount}}").Output()
 	return err == nil && strings.TrimSpace(string(out)) != "true 0"
 }
 
@@ -458,17 +453,16 @@ func giteaSaid(log string) string {
 	return cmp.Or(lastLine(log), "it says nothing")
 }
 
-func giteaLog(podArgs []string) string {
-	out, _ := exec.Command("podman", append(append([]string{}, podArgs...), "logs", "--tail", "200", giteaContainerName)...).CombinedOutput()
+func giteaLog() string {
+	out, _ := giteaCall("logs", "--tail", "200", giteaContainerName).CombinedOutput()
 	return string(out)
 }
 
-func waitForGiteaIP(podArgs []string, timeout time.Duration) (string, error) {
+func waitForGiteaIP(timeout time.Duration) (string, error) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		args := append(append([]string{}, podArgs...), "inspect", giteaContainerName,
-			"--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}")
-		out, err := exec.Command("podman", args...).Output()
+		out, err := giteaCall("inspect", giteaContainerName,
+			"--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}").Output()
 		if err == nil {
 			ip := strings.TrimSpace(string(out))
 			if ip != "" && ip != "<nil>" {

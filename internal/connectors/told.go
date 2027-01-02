@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/agenity-org/agenity/internal/places"
+	"github.com/agenity-org/agenity/internal/safety"
 )
 
 // A person says yes to all that a file says. So each of its values is told: by a sentence of this list, or in a place of its
@@ -136,11 +139,33 @@ var told = map[string]rule{
 	"asks.scope":     {says: func(t thing) string { return fmt.Sprintf("The sign-in for %s asks for these rights: %s.", t.name(), t) }},
 	"asks.get_key":   leads("For a key it sends you to %s.").alsoSeen(),
 	"asks.fields.id": quiet, "asks.fields.name": quiet, "asks.fields.hint": quiet, "asks.fields.secret": quiet, "asks.fields.optional": quiet,
+	"asks.fields.setting": brings,
 
 	"gives.kind": {seen: true, says: func(t thing) string {
-		return fmt.Sprintf("It is there for %s: %s.", strings.ReplaceAll(t.g.Kind, "-", " "), t.name())
+		if t.g.Keys != nil {
+			return fmt.Sprintf("It can keep the secrets of Agenity, once somebody chooses it: %s.", t.name())
+		}
+		of := strings.ReplaceAll(t.g.Kind, "-", " ")
+		switch t.g.Kind {
+		case PDF:
+			of = "PDF files"
+		case Way:
+			of = "the way between devices"
+		}
+		return fmt.Sprintf("It is there for %s: %s.", of, t.name())
 	}},
-	"gives.form": quiet, "gives.by": quiet, "gives.id": quiet, "gives.name": quiet, "gives.about": quiet,
+	"gives.agents": quiet, "gives.tools": quiet, // their files say nothing more, and the kind is told
+	"gives.form": {rough: true, says: func(t thing) string {
+		if t.String() == FormImage {
+			return ""
+		}
+		return map[string]string{
+			Meaning:      "It gets numbers for what the texts of your projects and the questions about them mean, and no text.",
+			MeaningModel: "It gets the texts of your projects, and what people and agents look for.",
+			Relations:    "It gets which texts, tickets and files of your projects belong together, by their names.",
+		}[t.g.Kind]
+	}},
+	"gives.by": quiet, "gives.id": quiet, "gives.name": quiet, "gives.about": quiet,
 	"gives.account": {seen: true, says: func(t thing) string {
 		if t.c.ask(t.String()).Implied {
 			return ""
@@ -184,8 +209,16 @@ var told = map[string]rule{
 	"gives.voice.runs.at":            quiet,
 	"gives.voice.runs.listens.image": says("For it Agenity starts the program %s at its computers."),
 	"gives.voice.runs.speaks.image":  says("For it Agenity starts the program %s at its computers."),
+	"gives.voice.beside.image":       says("For it Agenity starts the program %s on its own computer. That reaches the whole internet."),
+	"gives.voice.page.from":          reached, "gives.voice.page.files.name": quiet, "gives.voice.page.files.sha256": quiet, "gives.voice.page.files.bytes": quiet, "gives.voice.page.files.languages": quiet,
 
 	"gives.place.trust": {always: true, says: func(t thing) string {
+		switch {
+		case places.IsCluster(t.c.ID):
+			return "Each agent that it starts has a container of its own in the cluster in which Agenity runs."
+		case t.g.Form == FormImage:
+			return "Each agent that it starts has a container of its own on the computer of Agenity."
+		}
 		switch t.g.Place.trust() {
 		case "stranger":
 			return "Its computers belong to strangers."
@@ -195,6 +228,9 @@ var told = map[string]rule{
 		return "It says that its computers were checked. So projects that not everybody may read can run there."
 	}},
 	"gives.place.for": {always: true, says: func(t thing) string {
+		if t.g.Form == FormImage {
+			return "" // the sentence before says it
+		}
 		switch p := t.g.Place; {
 		case p.takes(ForAgents) && p.takes(ForPrograms):
 			return "Agents and programs can run on its computers, with the code and the accounts that they work with."
@@ -224,6 +260,7 @@ var told = map[string]rule{
 	"gives.service.sign_in.scopes": named("The sign-in for %s asks for these rights: %s."),
 	"gives.service.hosts":          brings, "gives.service.whole_host": brings, "gives.service.scheme": brings, "gives.service.headers": brings, "gives.service.unchanged": brings,
 	"gives.service.public": brings, "gives.service.looks": brings, "gives.service.ssh": brings,
+	"gives.service.registry.address": brings, "gives.service.registry.key": brings,
 	"gives.service.workflow.at": brings, "gives.service.workflow.text": brings, "gives.service.workflow.reads": brings,
 
 	"gives.documents.sites": fact("It opens what people share with each other there too, as far as each of them may open it."),
@@ -247,15 +284,51 @@ var told = map[string]rule{
 		return "It gets the code of each project for which it draws the map."
 	}},
 
+	"gives.scans.letters": {always: true, says: func(t thing) string {
+		says := "It gets the picture of each page that is a scan or a photo."
+		if t.g.Form == FormImage {
+			says = "It reads the pictures of pages inside Agenity, and sends nothing away."
+		}
+		if of := t.g.Scans.Letters; len(of) > 0 {
+			says += " It reads these letters: " + strings.Join(of, ", ") + "."
+		}
+		return says
+	}},
+	"gives.pdf": {always: true, says: func(t thing) string {
+		if t.g.Form == FormImage {
+			return "It reads PDF files inside Agenity, and sends nothing away."
+		}
+		return "It gets the PDF files of the projects that use it."
+	}},
+	"gives.way": quiet, "gives.keys": quiet, "gives.meaning": quiet, "gives.relations": quiet, // their kind says it all
+	"gives.model.model": quiet,
+
+	"gives.safety.looks_for": {always: true, says: func(t thing) string {
+		if t.g.Form == FormImage {
+			return "It looks for " + safety.LooksFor[t.String()] + " inside Agenity, and sends none of the files away."
+		}
+		return "It gets " + map[string]string{
+			safety.Library:  "the lists of the libraries of each project that it looks through.",
+			safety.Insecure: "the code of each project that it looks through.",
+			safety.Secret:   "the files of each project that it looks through, with each password that stands in them.",
+		}[t.String()]
+	}},
+
+	"gives.release.program.from": {rough: true, says: func(t thing) string {
+		return fmt.Sprintf("A step that needs %s gets this program from %s, and it runs there with the keys of that step. You accept each such step by itself.", t.g.Release.Program.Name, HostOf(t.String()))
+	}},
+	"gives.release.program.name": quiet, "gives.release.program.version": quiet, "gives.release.program.packed": quiet, "gives.release.program.files": quiet,
+	"gives.release.steps.title": says("It proposes a step: %s."), "gives.release.steps.key": quiet, "gives.release.steps.step": quiet,
+
 	"gives.events.of": {always: true, says: func(t thing) string {
 		return fmt.Sprintf("It hears what happens in the projects that use it: %s.", cmp.Or(t.String(), "everything"))
 	}},
 }
 
 func init() { // the programs that a voice starts at a place have one form
-	for _, half := range []string{"listens", "speaks"} {
-		for _, field := range []string{"args", "env", "key_env", "path", "keeps", "fetches_mib", "settings.at", "settings.text", "memory_mib", "cores", "card_memory_mib", "ready"} {
-			told["gives.voice.runs."+half+"."+field] = quiet
+	for _, program := range []string{"runs.listens", "runs.speaks", "beside"} {
+		for _, field := range []string{"args", "env", "key_env", "path", "keeps", "fetches_mib", "settings.at", "settings.text", "memory_mib", "cores", "card_memory_mib", "ready", "chart"} {
+			told["gives.voice."+program+"."+field] = quiet
 		}
 	}
 }
@@ -340,7 +413,7 @@ func (it Item) tells() (all []spoken, values map[string]map[string]kept, err err
 				}
 				walk(field, at, owner, one)
 			}
-		case v.Kind() == reflect.Struct:
+		case v.Kind() == reflect.Struct && v.NumField() > 0: // a kind without fields is one value
 			for name, i := range fieldsOf(v.Type()) {
 				one.is = v.Field(i)
 				if name == "" {

@@ -22,7 +22,7 @@ import (
 func TestThePagesRegister(t *testing.T) {
 	forgetest.Needs(t, "github") // it gives models too
 	r, _ := sharedHomeRuntime(t)
-	r.containerRuntime = &PodmanRuntime{} // whose image has every program
+	r.containerRuntime = inPodman() // whose image has every program
 	b, err := json.MarshalIndent(r.Choices(Order{}), "", " ")
 	if err != nil {
 		t.Fatal(err)

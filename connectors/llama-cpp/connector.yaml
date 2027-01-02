@@ -1,0 +1,48 @@
+# The program is the server of llama.cpp (MIT), build b13728, for amd64 and arm64. The models are Cohere Transcribe 2.0 Nano and
+# Kokoro 82M, both Apache-2.0. The Helm chart sets up the same program on a cluster, and a test compares them.
+version: agenity.org/v1
+kind: connector
+id: llama-cpp
+name: llama.cpp
+about: Runs models for listening and speaking on your own computer.
+page: https://github.com/ggml-org/llama.cpp
+picture: sign.svg
+gives:
+  - kind: voice
+    id: small # what people chose before it had a folder of its own, and where its models lie
+    name: Private voice
+    about: Runs beside Agenity, so nobody else hears you. It understands clear speech.
+    needs: It takes 2 GB of memory while it is on, up to four processor cores while you talk, and 2 GB of the disk. It is fetched once.
+    listens: {model: ear, languages: [ar, de, el, en, es, fr, it, ja, ko, nl, pl, pt, vi, zh]}
+    speaks: {model: mouth, voices: [af_heart, am_michael], languages: [en]}
+    sound: wav
+    hears: What you say stays where Agenity runs.
+    beside:
+      chart: voice.small.enabled
+      image: ghcr.io/ggml-org/llama.cpp@sha256:997afcc08f53e946733e60c3677171103c47cd0d588b68375f30eca3978a5647
+      args: [--models-preset, /voice/models.ini, --host, "{host}", --port, "{port}", --threads, "{cores}", --parallel, "1", --no-ui, --no-slots]
+      env: {HOME: /tmp, LLAMA_CACHE: /models}
+      key_env: LLAMA_API_KEY
+      path: /v1
+      keeps: /models
+      fetches_mib: 708
+      memory_mib: 2048
+      cores: 4
+      settings:
+        at: /voice/models.ini
+        text: |
+          version = 1
+
+          [ear]
+          model = /models/transcribe-nano-b136349f.gguf
+          model-url = https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/cohere-transcribe-2.0-nano-Q8_0.gguf
+          mmproj = /models/transcribe-nano-b136349f-sound.gguf
+          mmproj-url = https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf
+          load-on-startup = true
+
+          [mouth]
+          model = /models/kokoro-ed4a98ea.gguf
+          model-url = https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/ed4a98eab16351c7d803ff011e88267a5b036666/Kokoro-82M-F32.gguf
+          mmproj = /models/kokoro-ed4a98ea-sound.gguf
+          mmproj-url = https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/ed4a98eab16351c7d803ff011e88267a5b036666/mmproj-Kokoro-82M-F16.gguf
+          load-on-startup = true

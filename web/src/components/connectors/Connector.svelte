@@ -45,7 +45,7 @@
   const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kindOf(kind);
   // What it wants is known after a try, or after somebody was there and has not said yes.
   const wanted = $derived(!c.accounts.length && (!!found?.some((one) => one.there) || (!!came && came !== 'yes')));
-  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests && !a.ended) || (!asks.length && !each) ? 'connected' : c.accounts.some((a) => a.ended) ? 'ended' : c.accounts.length ? 'rests' : wanted ? 'not' : needsNone(c) ? 'connected' : c.ready ? 'ready' : 'not');
+  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests && !a.ended) || (!asks.length && !each) ? 'connected' : c.accounts.some((a) => a.ended) ? 'ended' : c.accounts.length ? 'rests' : wanted ? 'not' : needsNone(c) || c.set ? 'connected' : c.ready ? 'ready' : 'not');
   // A repository's service has its accounts in a form that knows more: an App, a sign-in there, which one is for new projects.
   // A sign-in there of which its file says nothing is one of them as soon as there is one.
   const open = $derived(asks.filter((a) => (!a.implied || signsThere(c, a) || form?.ask?.id === a.id) && !(forms.length && c.gives.every((g) => g.ask !== a.id || g.kind === 'code'))));
@@ -53,7 +53,7 @@
   // One sign-in there can be for everybody, and so can a key that all agents use. Who may not change this Agenity reads who can connect it, and has no way to it.
   const notMine = (a) => !may && ((!!a.for_all && signsThere(c, a)) || !!a.agents_use), closed = $derived(open.filter(notMine));
   // Each way to connect an account, and what such an account is for. A person reads it where there is more than one.
-  const ways = $derived([...(forms.length ? [GIT] : []), ...(keeps ? open.filter((a) => !closed.includes(a) && !c.accounts.some((one) => one.ask === a.id && one.mine && one.kept === 'there')) : [])]);
+  const ways = $derived(c.given ? [] : [...(forms.length ? [GIT] : []), ...(keeps ? open.filter((a) => !closed.includes(a) && !c.accounts.some((one) => one.ask === a.id && one.mine && one.kept === 'there')) : [])]);
   const serves = (ask) => (ask.git ? ['code'] : [...new Set(c.gives.filter((g) => g.ask === ask.id && !(forms.length && g.kind === 'code')).map((g) => g.kind))]).map(called).join(', ');
   const mixed = $derived(new Set([...(forms.length ? [GIT] : []), ...open].map(serves)).size > 1), one = $derived(forms.length + open.length < 2);
   // Models that cost per use have no other name here, as long as there is only one such service.
@@ -141,10 +141,11 @@
     </Entry>
   {/each}
 {/snippet}
-{#if forms.length || open.length}
+{#if c.given}<p class="soft given" data-testid="given">{t.given}</p>
+{:else if forms.length || open.length}
   {#if c.accounts.length || !shows}
     <div class="top">
-      <h3 id="{id}-accounts">{c.accounts.length || wanted || !needsNone(c) ? t.accounts(c.accounts.length) : t.worksWithout}</h3>
+      <h3 id="{id}-accounts">{c.accounts.length || wanted || !(needsNone(c) || c.set) ? t.accounts(c.accounts.length) : t.worksWithout}</h3>
       {#if ways.length && !shows}<Button bind:element={adder} quiet sign="plus" onclick={() => { form = ways.length > 1 ? {} : { ask: ways[0] }; }}>{c.accounts.length ? t.another : t.connect}</Button>{/if}
     </div>
   {/if}
@@ -202,6 +203,7 @@
   ul { margin: 0 0 var(--s3); padding: 0; list-style: none; }
   .to { margin-top: var(--s2); }
   .soft { color: var(--soft); font-size: var(--small); }
+  .given { margin-top: var(--s3); }
   .bad { margin-block: var(--s3); color: var(--red); font-weight: var(--w-strong); }
   .choose, .does { display: flex; flex-wrap: wrap; gap: var(--s2); }
   .does { margin-top: var(--s4); }

@@ -236,7 +236,7 @@ for (const size of [{ width: 1280, height: 900 }, { width: 390, height: 800 }]) 
     await more(page);
     await pick(page, PRIVATE);
     await expect(card(page, PRIVATE), "what it needs, before it starts").toContainText("2 GB of memory");
-    await expect(card(page, PRIVATE)).toContainText("What you say stays on the machine");
+    await expect(card(page, PRIVATE)).toContainText("What you say stays where Agenity runs.");
     expect(api.voices, "nothing starts before the person says so").toEqual([]);
     expect(await pale(page)).toEqual([]);
     const wide = await box(page).evaluate((e) => [e.scrollWidth, e.clientWidth]);

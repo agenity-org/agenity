@@ -1,10 +1,13 @@
-// Listening in this browser itself, without a service: worker.js turns the sound into words, on the
-// normal processor. The files of its model come from the daemon, which fetches each of them once
+// Listening in this browser itself, without a service: a worker turns the sound into words, on the
+// normal processor. It is the page/worker.js of the connector that brings this voice ("by"), and what
+// it is told and answers stands at its top. The files of its model come from the daemon, which fetches each of them once
 // (internal/runtime/voice_files.go), and this browser keeps them. See docs/adr/0025.
 import { NO_ANSWER } from "../answer.js";
 
 const FILES = "/api/v1/speech/files/";
 const KEPT = "agenity-ear";
+const ENGINES = import.meta.glob("../../../../connectors/*/page/worker.js", { query: "?worker", import: "default" });
+const engineBy = (by) => ENGINES[`../../../../connectors/${by}/page/worker.js`];
 const IDLE = 5 * 60000; // so long the model stays in the memory when nobody listens with it
 const CANNOT = "This browser cannot do that by itself. A newer one can.";
 
@@ -38,12 +41,12 @@ export async function lacks(files, language) {
  * Fetches what a language needs, forgets the files of older models, and looks whether this browser
  * can listen with it. It fails with a sentence for a person.
  */
-export async function bring(files, language) {
+export async function bring({ files, by }, language) {
   const need = needed(files, language), store = await kept();
   for (const old of (await store?.keys().catch(() => [])) ?? []) if (!files.some((f) => old.url.endsWith(f.sha256))) store.delete(old);
   if (!need) return;
   await Promise.all([take(need.model), take(need.voices)]);
-  const e = engineOf(need);
+  const e = engineOf(need, by);
   e.rest();
   await e.ready.catch(() => { throw new Error(CANNOT); });
 }
@@ -51,10 +54,10 @@ export async function bring(files, language) {
 let engine = null, count = 0;
 
 /** The worker with the model of this language. There is one at a time. */
-function engineOf({ model, voices }) {
+function engineOf({ model, voices }, by) {
   if (engine?.of === model.sha256) return engine;
   engine?.quit();
-  const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  let worker;
   const said = new Map(); // by the number of the sentence: { words, end, fails }
   let begins, breaks;
   const starts = new Promise((yes, no) => { begins = yes; breaks = no; });
@@ -68,21 +71,28 @@ function engineOf({ model, voices }) {
     rest() { clearTimeout(me.idle); if (!me.uses) me.idle = setTimeout(() => me.quit(), IDLE); },
     quit(why = new Error("it has ended")) {
       me.over = true;
-      worker.terminate(); clearTimeout(me.idle);
+      worker?.terminate(); clearTimeout(me.idle);
       if (engine === me) engine = null;
       breaks(why);
       for (const s of said.values()) s.fails?.(why);
       said.clear();
     },
   };
-  worker.onmessage = ({ data }) => {
+  const hears = ({ data }) => {
     if (data.ready) begins();
     if ("failed" in data) me.quit(new Error(data.failed));
     if ("words" in data) said.get(data.words)?.words(data.text);
     if ("said" in data) { said.get(data.said)?.end?.(data.text); said.delete(data.said); }
   };
-  worker.onerror = () => me.quit(new Error("it does not start"));
-  me.ready = Promise.all([take(model), take(voices)]).then((files) => { worker.postMessage({ model: files[0], voices: files[1] }, files); return starts; });
+  me.ready = Promise.all([take(model), take(voices), engineBy(by)?.()]).then(([a, b, Engine]) => {
+    if (me.over) return starts;
+    if (!Engine) throw new Error("this page has no program for it");
+    worker = new Engine();
+    worker.onmessage = hears;
+    worker.onerror = () => me.quit(new Error("it does not start"));
+    worker.postMessage({ model: a, voices: b }, [a, b]);
+    return starts;
+  });
   me.ready.catch(me.quit);
   // What is said meanwhile waits, in its order.
   me.send = (what) => me.ready.then(() => worker.postMessage(what), () => {});
@@ -94,8 +104,8 @@ function engineOf({ model, voices }) {
  * sentence() begins one: add() gets its pieces, onWords the words so far, and end() answers with
  * its text.
  */
-export function earFor(files, language) {
-  const need = needed(files, language), e = engineOf(need);
+export function earFor({ files, by }, language) {
+  const need = needed(files, language), e = engineOf(need, by);
   e.uses++; e.rest();
   return {
     ready: e.ready,

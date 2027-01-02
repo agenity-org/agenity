@@ -2,6 +2,7 @@ package safety
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ type Finding struct {
 	Library string `json:"library,omitempty"`
 	Version string `json:"version,omitempty"`
 	Fixed   string `json:"fixed,omitempty"` // the version without it
+	Evil    bool   `json:"evil,omitempty"`  // the library itself is made to do harm
 
 	New    bool   `json:"new,omitempty"`    // it came with this change
 	Stops  bool   `json:"stops,omitempty"`  // and the change does not get in with it
@@ -45,9 +47,11 @@ type Finding struct {
 type Result struct {
 	// Findings are those in what was looked at, the worst first. Those that are set aside are among them, with Until.
 	Findings []Finding
-	// Gaps say by the program why it has no answer: Libraries, Leaks and Code.
-	Gaps map[string]string
-	Errs map[string]error
+	// By is who looks for each of the Parts. Gaps say by the part why there is no answer, Errs say it in words, and Servers what was not reached.
+	By      map[string]Doer
+	Gaps    map[string]string
+	Errs    map[string]error
+	Servers map[string]string
 	// Libraries are so many in the lock files, and Files so many with code.
 	Libraries, Files int
 	Day              string // of the data on libraries
@@ -69,19 +73,22 @@ func (r Result) Stop() (some []Finding) {
 
 // Judge says what is there and what of it is new.
 func (j *Job) Judge() Result {
-	r := Result{Gaps: j.gaps, Errs: j.errs, Files: j.code, Day: j.dayWord(), Says: append(slices.Clone(j.Says), j.badLines...)}
-	r.WholeHistory = j.ask.History && !j.cut
-	r.Older = !j.day.IsZero() && j.s.now().Sub(j.day) > eachDay
-	j.judgeLibraries(&r)
-	if r.Gaps[Leaks] == "" {
-		j.judgeLeaks(&r)
-	}
-	if r.Gaps[Code] == "" {
-		if j.code == 0 {
-			r.Gaps[Code] = Nothing
-		} else {
-			j.judgeCode(&r)
+	for part, d := range j.doers {
+		if part != Library && j.gaps[part] == "" && !j.ask.Memory.looks(part, d.Stamp()) {
+			j.gaps[part], j.errs[part] = Broken, errors.New("somebody else was chosen for it in the middle of this search")
 		}
+	}
+	r := Result{By: j.doers, Gaps: j.gaps, Errs: j.errs, Servers: j.servers, Files: j.code, Day: j.dayWord(), Says: append(slices.Clone(j.Says), j.badLines...)}
+	r.WholeHistory = j.ask.History && !j.cut
+	r.Older = !j.day.IsZero() && j.s.now().Sub(j.day) > EachDay
+	j.judgeLibraries(&r)
+	if r.Gaps[Secret] == "" {
+		j.judgeSecrets(&r)
+	}
+	if j.code == 0 && (r.Gaps[Insecure] == "" || r.Gaps[Insecure] == NoTool) {
+		r.Gaps[Insecure] = Nothing
+	} else if r.Gaps[Insecure] == "" {
+		j.judgeCode(&r)
 	}
 	if j.ask.Base == "" { // then nobody has compared it with anything
 		for i := range r.Findings {
@@ -102,8 +109,12 @@ func btoi(is bool) int {
 }
 
 func (j *Job) judgeLibraries(r *Result) {
-	if len(j.locks) == 0 {
-		r.Gaps[Libraries] = cmp.Or(r.Gaps[Libraries], Nothing)
+	if gap := r.Gaps[Library]; len(j.locks) == 0 {
+		if gap == "" || gap == NoTool {
+			r.Gaps[Library] = Nothing
+		}
+		return
+	} else if gap == NoTool {
 		return
 	}
 	known, there, here := map[string]bool{}, map[string]bool{}, 0
@@ -135,7 +146,7 @@ func (j *Job) judgeLibraries(r *Result) {
 				continue
 			}
 			seen[key] = true
-			new := Finding{Kind: Library, Rule: its.IDs[0], File: f.Path, Line: one.lineOf(its), Level: its.Level, Library: its.Name, Version: its.Version, Fixed: its.Fixed, ids: its.IDs}
+			new := Finding{Kind: Library, Rule: its.IDs[0], File: f.Path, Line: one.lineOf(its), Level: its.Level, Library: its.Name, Version: its.Version, Fixed: its.Fixed, Evil: its.Evil, ids: its.IDs}
 			new.New = !slices.ContainsFunc(its.IDs, func(id string) bool { return known[its.library()+" "+id] })
 			new.Words = fmt.Sprintf("%s %s has a known vulnerability (%s): %s.", its.Name, its.Version, its.IDs[0], strings.TrimSuffix(cmp.Or(its.Words, "its makers say no more in one line"), "."))
 			switch {
@@ -154,15 +165,15 @@ func (j *Job) judgeLibraries(r *Result) {
 	}
 	r.Libraries = len(there)
 	switch {
-	case r.Gaps[Libraries] != "":
+	case r.Gaps[Library] != "":
 	case here == 0:
-		r.Gaps[Libraries] = Nothing
+		r.Gaps[Library] = Nothing
 	case len(j.noData) > 0:
-		r.Gaps[Libraries] = NoData
+		r.Gaps[Library] = NoData
 	case j.s.now().Sub(j.day) > j.s.Limits.Long("", limits.HolesAge): // such a copy does not say any more that all is well
-		r.Gaps[Libraries] = OldData
+		r.Gaps[Library] = OldData
 	case r.Libraries == 0: // a lock file that names none
-		r.Gaps[Libraries] = Nothing
+		r.Gaps[Library] = Nothing
 	}
 }
 
@@ -172,18 +183,18 @@ const (
 	oldSecretRepair = "Take it out and give it to the program from outside, as a setting. Make a new one where it comes from: whoever has read the repository has this one."
 )
 
-// real says whether what the program has found is one. What it calls a guess is none, but where a password is meant to stand.
+// real says whether what was found is one. What is called a guess is none, but where a password is meant to stand.
 func real(f File, s spot) bool {
 	return s.Level != Low || settings.MatchString(f.Path) && !examples.MatchString(f.Path)
 }
 
 // compares gives what tells a new finding from an old one. Each old one stands for one: first for that in the file of the same name, then
 // for one that was moved to another. known are the sums of all old ones.
-func (j *Job) compares(program string) (known map[string]bool, isNew func(File, spot) bool) {
+func (j *Job) compares(part string) (known map[string]bool, isNew func(File, spot) bool) {
 	known = map[string]bool{}
 	old, moved := map[string]int{}, map[string]int{} // by the name and the sum; by the sum alone
 	for _, f := range j.base {
-		found, _ := j.ask.Memory.spots(f, program)
+		found, _ := j.ask.Memory.spots(f, part)
 		for _, s := range found {
 			known[s.Sum] = true
 			old[f.Path+" "+s.Sum]++
@@ -191,7 +202,7 @@ func (j *Job) compares(program string) (known map[string]bool, isNew func(File, 
 	}
 	stays := map[string]int{}
 	for _, f := range j.now {
-		found, _ := j.ask.Memory.spots(f, program)
+		found, _ := j.ask.Memory.spots(f, part)
 		for _, s := range found {
 			stays[f.Path+" "+s.Sum]++
 		}
@@ -211,8 +222,8 @@ func (j *Job) compares(program string) (known map[string]bool, isNew func(File, 
 	}
 }
 
-func (j *Job) judgeLeaks(r *Result) {
-	known, isNew := j.compares(Leaks)
+func (j *Job) judgeSecrets(r *Result) {
+	known, isNew := j.compares(Secret)
 	there := map[string]bool{}
 	add := func(f File, s spot, new bool) {
 		one := Finding{Kind: Secret, Rule: s.Rule, File: f.Path, Line: s.Line, Level: High, New: new, Commit: f.Commit, Repair: oldSecretRepair, Words: fmt.Sprintf("A secret stands here (%s).", s.Rule)}
@@ -227,7 +238,7 @@ func (j *Job) judgeLeaks(r *Result) {
 		r.Findings = append(r.Findings, one)
 	}
 	for _, f := range j.now {
-		found, _ := j.ask.Memory.spots(f, Leaks)
+		found, _ := j.ask.Memory.spots(f, Secret)
 		for _, s := range found {
 			if !real(f, s) {
 				continue
@@ -237,7 +248,7 @@ func (j *Job) judgeLeaks(r *Result) {
 		}
 	}
 	for _, f := range j.older {
-		found, _ := j.ask.Memory.spots(f, Leaks)
+		found, _ := j.ask.Memory.spots(f, Secret)
 		for _, s := range found {
 			if known[s.Sum] && !j.ask.History || there[s.Sum] || !real(f, s) {
 				continue
@@ -249,17 +260,21 @@ func (j *Job) judgeLeaks(r *Result) {
 }
 
 func (j *Job) judgeCode(r *Result) {
-	_, isNew := j.compares(Code)
+	_, isNew := j.compares(Insecure)
+	explains, _ := j.doers[Insecure].Tool.(Explains)
 	for _, f := range j.now {
 		if !isCode(f.Path) {
 			continue
 		}
-		found, _ := j.ask.Memory.spots(f, Code)
+		found, _ := j.ask.Memory.spots(f, Insecure)
 		for _, s := range found {
-			its := rulesOf().rules[s.Rule]
-			one := Finding{Kind: Insecure, Rule: s.Rule, File: f.Path, Line: s.Line, Level: s.Level, Words: its.words, Repair: its.repair, New: isNew(f, s)}
+			words, repair := s.Words, s.Repair
+			if explains != nil {
+				words, repair = explains.Explain(s.Rule)
+			}
+			one := Finding{Kind: Insecure, Rule: s.Rule, File: f.Path, Line: s.Line, Level: s.Level, Words: words, Repair: repair, New: isNew(f, s)}
 			one.Until = j.until(Insecure, f.Path, s.Rule)
-			one.Stops = one.New && one.Until == "" && s.Level == High
+			one.Stops = one.New && one.Until == "" && ranks[s.Level] >= ranks[High]
 			r.Findings = append(r.Findings, one)
 		}
 	}
@@ -273,13 +288,10 @@ func (f Finding) At() string {
 	return f.File
 }
 
-// Evil says that the library itself is made to do harm.
-func (f Finding) Evil() bool { return strings.HasPrefix(f.Rule, "MAL-") }
-
 // Newest is the version of a library that has none of these findings any more, "" where there is none.
 func Newest(all []Finding) (fixed string) {
 	for _, f := range all {
-		if f.Fixed != "" && (fixed == "" || olderThan(fixed, f.Fixed)) {
+		if f.Fixed != "" && (fixed == "" || OlderThan(fixed, f.Fixed)) {
 			fixed = f.Fixed
 		}
 	}
@@ -301,7 +313,7 @@ func Lines(some []Finding, most int) (all []string) {
 		key := f.Library + " " + f.Version
 		if at, is := of[key]; f.Kind == Library && is {
 			more[at] = append(more[at], f.Rule)
-			if olderThan(kept[at].Fixed, f.Fixed) {
+			if OlderThan(kept[at].Fixed, f.Fixed) {
 				kept[at].Fixed = f.Fixed
 				kept[at].Repair = fmt.Sprintf("Take %s %s or newer.", f.Library, f.Fixed)
 			}

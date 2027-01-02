@@ -32,13 +32,10 @@ type Loose struct {
 
 func (l Loose) Error() string { return l.Means }
 
-// Ships notes what this installation brings in the place of what Agenity ships. It is called before anybody reads a limit.
+// Ships notes what this installation brings in the place of what Agenity ships.
 func (b *Book) Ships(id limits.ID, value int) {
 	if l, is := limits.Of(id); is && l.Can(value) {
-		if b.ships == nil {
-			b.ships = map[limits.ID]int{}
-		}
-		b.ships[id] = value
+		b.ships.Store(id, value)
 	}
 }
 
@@ -46,13 +43,15 @@ func (b *Book) brings(id limits.ID) bool {
 	if b == nil {
 		return false
 	}
-	_, is := b.ships[id]
+	_, is := b.ships.Load(id)
 	return is
 }
 
 func (b *Book) shipped(l limits.Limit) int {
-	if b.brings(l.ID) {
-		return b.ships[l.ID]
+	if b != nil {
+		if value, is := b.ships.Load(l.ID); is {
+			return value.(int)
+		}
 	}
 	return l.Shipped
 }

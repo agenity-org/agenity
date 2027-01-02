@@ -2,10 +2,10 @@ package delivery
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"maps"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,34 +20,60 @@ import (
 	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
-// The rounds with the step "safe". Stand-ins take the place of the three programs (internal/safety/standin), beside Agenity and in a box.
+// The rounds with the step "safe". Stand-ins take the place of who looks for each part (internal/safety/standin), beside Agenity and in a box.
 // safe_real_linux_test.go has the real ones.
 
-// searches gives the bench a search. What is known of libraries is made up.
+// searches gives the bench a search.
 func (b *bench) searches() {
 	b.t.Helper()
-	records := map[string][]byte{"npm": standin.Zip(b.t, standin.Record("GHSA-aaaa-aaaa-0001", "npm", "lodash", "HIGH", "4.17.21"), standin.Record("GHSA-aaaa-aaaa-0002", "npm", "lodash", "CRITICAL", "4.17.20"),
-		standin.Record("GHSA-aaaa-aaaa-0003", "npm", "minimist", "HIGH", "1.2.6"), standin.Record("MAL-2026-0004", "npm", "left-pad", "", ""), standin.Record("GHSA-aaaa-aaaa-0009", "npm", "ms", "LOW", "2.1.0"))}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if later := b.later.Load(); later != nil {
-			_, _ = w.Write(*later)
-			return
-		}
-		kind, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-		if records[kind] == nil {
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write(records[kind])
-	}))
-	b.t.Cleanup(server.Close)
-	b.safety = &safety.Search{Programs: &safety.Programs{Dir: standin.Programs(b.t, safety.VersionOf)}, Patience: 20 * time.Second,
-		Data: &safety.Data{Dir: b.t.TempDir(), From: server.URL, Now: func() time.Time {
+	b.safety = &safety.Search{
+		By: func(repo, part string) (safety.Doer, error) {
+			if part == safety.Library {
+				return safety.Doer{ID: standin.Name(part), Name: standin.Name(part), Tool: &nextDay{standin.Tool{Part: part}, b}}, nil
+			}
+			return standin.By()(repo, part)
+		},
+		Home: &safety.Home{Programs: standin.Programs(b.t), Known: b.t.TempDir(), Patience: 20 * time.Second, Now: func() time.Time {
 			if b.later.Load() != nil {
 				return time.Now().Add(25 * time.Hour)
 			}
 			return time.Now()
-		}}}
+		}},
+	}
+}
+
+// nextDay knows more holes a day later, see bench.later.
+type nextDay struct {
+	standin.Tool
+	b *bench
+}
+
+func (o *nextDay) Wants(ctx context.Context, home *safety.Home, kinds []string, fresh bool) (day time.Time, none []string, err error) {
+	if day, none, err = o.Tool.Wants(ctx, home, kinds, fresh); o.b.later.Load() != nil {
+		day = day.Add(25 * time.Hour)
+	}
+	return day, none, err
+}
+
+func (o *nextDay) Look(ctx context.Context, w *safety.Work) (safety.Answer, error) {
+	all, err := o.Tool.Look(ctx, w)
+	if later := o.b.later.Load(); later != nil {
+		for _, one := range all.Libraries {
+			for _, its := range *later {
+				if its.Of(standin.Lib{Kind: its.Kind, Name: one.Name, Version: one.Version}) {
+					all.Found = append(all.Found, safety.Hit{File: one.File, Rule: its.ID, Level: its.Level, Words: "News of " + its.Name, Library: one.Name, Version: one.Version, Fixed: its.Fixed})
+				}
+			}
+		}
+	}
+	return all, err
+}
+
+// noList is a search that knows nothing of libraries.
+func noList(repo, part string) (safety.Doer, error) {
+	return standin.By(safety.Doer{ID: standin.Name(safety.Library), Name: standin.Name(safety.Library), Tool: &standin.Tool{Part: safety.Library, List: func(kinds []string) (time.Time, []string, error) {
+		return time.Time{}, kinds, errors.New("nobody answers")
+	}}})(repo, part)
 }
 
 // inEach runs a test beside Agenity and in a box.
@@ -116,7 +142,7 @@ func TestWhatIsNotSafeIsSentBack(t *testing.T) {
 			}
 		}
 		all := b.measures(clean.Commit)
-		if m := all[ledger.KnownFaults]; m.State != ledger.Got || m.Value != 2 || m.Of != 1 || m.Parts[ledger.Critical] != 1 || m.Parts[ledger.High] != 1 || m.Parts[ledger.Repairable] != 2 || m.Parts[ledger.News] != 0 || m.Onto != clean.Onto || m.Main || m.Tool != safety.Libraries {
+		if m := all[ledger.KnownFaults]; m.State != ledger.Got || m.Value != 2 || m.Of != 1 || m.Parts[ledger.Critical] != 1 || m.Parts[ledger.High] != 1 || m.Parts[ledger.Repairable] != 2 || m.Parts[ledger.News] != 0 || m.Onto != clean.Onto || m.Main || m.Tool != standin.Name(safety.Library) {
 			t.Errorf("known vulnerabilities: %+v", m)
 		}
 		if m := all[ledger.InsecureCode]; m.State != ledger.Got || m.Value != 1 || m.Of != 3 || m.Parts[ledger.High] != 1 {
@@ -206,7 +232,7 @@ func TestNobodySwitchesTheSearchOff(t *testing.T) {
 // Without its programs or its data a round goes on, says so, and the person hears once what helps. It never says that all is well.
 func TestWithoutItsProgramsTheRoundGoesOn(t *testing.T) {
 	inEach(t, func(t *testing.T, b *bench) {
-		b.safety = &safety.Search{Programs: &safety.Programs{Dir: t.TempDir(), From: t.TempDir()}, Data: &safety.Data{Dir: t.TempDir(), From: "http://127.0.0.1:1"}, Patience: 5 * time.Second}
+		b.safety = &safety.Search{By: noList, Home: &safety.Home{Programs: &safety.Programs{Dir: t.TempDir(), From: t.TempDir()}, Known: t.TempDir(), Patience: 5 * time.Second}}
 		b.run()
 		one := b.ends(b.push("feat/7-a", "a (#7)", map[string]string{"src/a.ts": "export const one = 1;\n", "package-lock.json": npmLock("lodash@4.17.4")}), Green)
 		for name, why := range map[string]string{ledger.KnownFaults: ledger.WhyNoData, ledger.Secrets: ledger.WhyNoProgram, ledger.InsecureCode: ledger.WhyNoProgram} {
@@ -214,14 +240,14 @@ func TestWithoutItsProgramsTheRoundGoesOn(t *testing.T) {
 				t.Errorf("%s: %+v", name, m)
 			}
 		}
-		if log := read(t, b.rounds.LogFile(one.ID)); !strings.Contains(log, "Secrets: nobody has looked: betterleaks could not be fetched") {
+		if log := read(t, b.rounds.LogFile(one.ID)); !strings.Contains(log, "Secrets: nobody has looked: stand-in-secret could not be fetched") {
 			t.Errorf("the log:\n%s", log)
 		}
 		b.ends(b.push("feat/8-b", "b (#8)", map[string]string{"src/b.ts": "export const two = 2;\n"}), Green)
 		b.agents.mu.Lock()
 		defer b.agents.mu.Unlock()
 		if len(b.agents.person) != 2 || !slices.ContainsFunc(b.agents.person, func(s string) bool {
-			return strings.Contains(s, "does not look for secrets now") && strings.Contains(s, "github.com")
+			return strings.Contains(s, "does not look for secrets now") && strings.Contains(s, "releases.example.org")
 		}) {
 			t.Errorf("the person hears %q", b.agents.person)
 		}
@@ -450,12 +476,11 @@ func TestWhatTheCheckSaysIsCounted(t *testing.T) {
 func TestNewsHoldsUpNobody(t *testing.T) {
 	b := newBench(t)
 	b.searches()
-	b.pushes(false, "main", "a project", map[string]string{"package-lock.json": npmLock("lodash@4.17.20", "minimist@1.2.6")})
+	b.pushes(false, "main", "a project", map[string]string{"package-lock.json": npmLock("lodash@4.17.20", "chalk@4.1.0")})
 	b.run()
 	b.ends(b.push("feat/7-a", "a (#7)", map[string]string{"src/a.ts": "export const one = 1;\n"}), Green)
 	b.waits(func() bool { return len(b.agents.heard("lead")) == 1 }) // lodash
-	news := standin.Zip(t, standin.Record("GHSA-aaaa-aaaa-0001", "npm", "lodash", "HIGH", "4.17.21"), standin.Record("GHSA-bbbb-bbbb-0001", "npm", "lodash", "CRITICAL", "4.17.22"),
-		standin.Record("GHSA-bbbb-bbbb-0002", "npm", "minimist", "CRITICAL", "1.2.8"))
+	news := []standin.Hole{{ID: "GHSA-bbbb-bbbb-0001", Kind: "npm", Name: "lodash", Level: safety.Critical, Fixed: "4.17.22"}, {ID: "GHSA-bbbb-bbbb-0002", Kind: "npm", Name: "chalk", Level: safety.Critical, Fixed: "4.1.2"}}
 	b.later.Store(&news)
 	gitIn(t, b.clone, "checkout", "-q", "main")
 	b.ends(b.push("feat/8-b", "b (#8)", map[string]string{"src/b.ts": "export const two = 2;\n"}), Green) // it does not wait for the news
@@ -470,7 +495,7 @@ func TestNewsHoldsUpNobody(t *testing.T) {
 	}
 	b.server.mu.Lock()
 	defer b.server.mu.Unlock()
-	if !strings.HasPrefix(b.server.tickets[1], "minimist has a known vulnerability\n") {
+	if !strings.HasPrefix(b.server.tickets[1], "chalk has a known vulnerability\n") {
 		t.Errorf("the ticket of the news: %s", b.server.tickets[1])
 	}
 	if !slices.ContainsFunc(b.server.comments, func(s string) bool {
@@ -485,7 +510,7 @@ func TestNewsHoldsUpNobody(t *testing.T) {
 func TestALookThatCannotSeeAllComesLaterAndLater(t *testing.T) {
 	b := newBench(t)
 	b.searches()
-	b.safety.Data = &safety.Data{Dir: t.TempDir(), From: "http://127.0.0.1:1"} // nobody answers there
+	b.safety.By = noList
 	b.pushes(false, "main", "a project", map[string]string{"package-lock.json": npmLock("lodash@4.17.20")})
 	b.run()
 	looked := func(times int) func() bool {
@@ -507,7 +532,7 @@ func TestALookThatCannotSeeAllComesLaterAndLater(t *testing.T) {
 		b.rounds.mu.Lock()
 		defer b.rounds.mu.Unlock()
 		p := b.rounds.projectLocked(b.repo)
-		return p.dueWatch(p.Watched.At.Add(after), limits.Reads(nil).Long("", limits.MainAgain))
+		return p.dueWatch(p.Watched.At.Add(after), limits.Reads(nil).Long("", limits.MainAgain), p.Watched.Rules)
 	}
 	b.waits(looked(1))
 	if due(10*time.Minute) || !due(16*time.Minute) {

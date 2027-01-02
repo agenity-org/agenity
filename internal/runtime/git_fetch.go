@@ -79,18 +79,16 @@ func (r *Runtime) fetchOnce(info *SessionInfo, name, clone string, env []string)
 	defer cancel()
 	command := fetchNews
 	if !r.sharedHome() {
-		command = podmanArgs()
-		if r.containerRuntime.Name() == "docker" {
-			command = []string{"docker"}
-		}
-		command = append(command, "exec")
+		var flags []string
 		for _, v := range fetchAsksNobody {
-			command = append(command, "-e", v)
+			flags = append(flags, "-e", v)
 		}
-		// Who ends podman does not end what runs in the container: the limit is there.
-		command = append(command, containerNamePrefix(r.instanceUUID)+cmp.Or(info.container, name),
-			"timeout", "-k", "5", strconv.Itoa(int(fetchLimit.Seconds())))
-		command = append(command, fetchNews...)
+		there, err := r.enter(cmp.Or(info.container, name), flags...)
+		if err != nil {
+			return &lastWords{}, err
+		}
+		// Who ends this client does not end what runs in the container: the limit is there.
+		command = append(append(there, "timeout", "-k", "5", strconv.Itoa(int(fetchLimit.Seconds()))), fetchNews...)
 	}
 	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
 	if r.sharedHome() {

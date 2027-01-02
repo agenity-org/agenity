@@ -13,6 +13,7 @@ package memory
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"iter"
@@ -25,7 +26,9 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 	"github.com/agenity-org/agenity/internal/trouble"
 )
 
@@ -42,15 +45,13 @@ type Options struct {
 	Starts func(project string) bool
 	// AskTickets has the tickets of a project asked for soon, when none of them were ever read. It does not wait.
 	AskTickets func(project string)
+	// PDF says who reads the PDF files of a project, see PDFs. nil is the tool that is part of the image, for all of them.
+	PDF func(project string) (pdf.Reader, error)
 	// Scans are what it takes to read pages that are a picture.
 	Scans ScanFiles
-	// Ways gets a copy of the relations, for people who look into it with its own tools. Agenity follows them by itself.
-	Ways Home
-	// Meaning finds what means nearly the same, with the numbers that Model gives a text. Without both only the words are looked for.
-	Meaning MeaningHome
-	Model   Model
-	// Unusable are stores that somebody has named and that cannot be used, see Keeper.Homes.
-	Unusable []HomeState
+	// Stores says who gets a copy of the relations now, and who finds what means nearly the same with the numbers that a model gives a
+	// text. nil is nobody: then only the words are looked for. It is asked again and again, see Keeper.Fill.
+	Stores func() stores.Now
 }
 
 // Keeper reads the sources of the projects, and answers.
@@ -65,13 +66,14 @@ type all struct {
 	known map[string]*known
 	soon  chan struct{}
 	wake  chan struct{} // for who reads the scans
-	fetch fetching
+	fetch fetches
 	tight bool // there is no room in the memory to read a scan now
 
 	rights atomic.Pointer[Rights] // see Behind
 
-	meshes        meshes  // for who follows relations, see own
-	ways, meaning *filled // other stores, nil for each that there is none of
+	meshes        meshes                 // for who follows relations, see own
+	ways, meaning atomic.Pointer[filled] // other stores, see homes.go
+	me            string                 // one Agenity at a time fills them, see persistence.MemoryOutbox.Waiting
 }
 
 // Soon lets the repositories be read again at once, because something new lies there. It does not wait.
@@ -166,21 +168,9 @@ const (
 )
 
 func New(o Options) *Keeper {
-	k := &Keeper{o: o, all: &all{known: map[string]*known{}, soon: make(chan struct{}, 1), wake: make(chan struct{}, 1)}}
-	if o.Ways != nil {
-		k.ways = newFilled(Relations, o.Ways, readsWays)
-	}
-	if o.Meaning != nil && o.Model != nil {
-		k.meaning = newFilled(Meaning, o.Meaning, readsMeaning)
-		k.meaning.takes, k.meaning.step = meaningTakes, meaningStep
-		k.meaning.made = func(ctx context.Context) (string, error) {
-			name, err := o.Model.Name(ctx)
-			if err != nil {
-				return "", fmt.Errorf("%w: %w", errNoModel, err)
-			}
-			return " " + meansNow + " " + name, nil
-		}
-	}
+	k := &Keeper{o: o, all: &all{known: map[string]*known{}, soon: make(chan struct{}, 1), wake: make(chan struct{}, 1), me: rand.Text()}}
+	k.ways.Store(k.readies(Relations))
+	k.meaning.Store(k.readies(Meaning))
 	return k
 }
 
@@ -316,7 +306,11 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 		n.mu.Unlock()
 	}
 	version, since, _ := strings.Cut(was, ":")
-	if version == rulesNow && since == commit {
+	again, err := k.canRead(ctx, project)
+	if err != nil {
+		return err
+	}
+	if version == rulesNow && since == commit && !again {
 		set()
 		return nil
 	}
@@ -351,11 +345,14 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 	if err != nil {
 		return err
 	}
-	has := map[string]persistence.MemorySource{}
+	has, known := map[string]persistence.MemorySource{}, map[string]string{} // what was read, and of which file
 	for _, s := range there {
-		has[s.Address] = s
+		if has[s.Address] = s; !strings.HasPrefix(s.Kind, Unread) {
+			known[s.Address] = s.Sum
+		}
 	}
 	var news, pictures []entry
+	waited := map[string]stamp{} // for somebody who reads PDF files
 	for _, f := range files {
 		kind, is := isText(f.name)
 		if !is || f.size > mostOf(f.name) && !isDocument(f.name) && !strings.HasPrefix(kind, Unread) {
@@ -367,7 +364,11 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 			delete(has, address)
 			continue
 		}
-		if s, known := has[address]; !known || version != rulesNow || s.Sum != f.sum || s.Kind != kind && !(isDocument(f.name) && strings.HasPrefix(s.Kind, Unread)) {
+		s, is := has[address]
+		if again && s.Kind == Unread+Nobody && s.Sum == f.sum {
+			waited[f.name] = stamp{s.Version, s.Changed}
+		}
+		if _, waits := waited[f.name]; !is || waits || version != rulesNow || s.Sum != f.sum || s.Kind != kind && !(isDocument(f.name) && strings.HasPrefix(s.Kind, Unread)) {
 			news = append(news, f)
 		}
 		delete(has, address)
@@ -376,8 +377,12 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 		if at, is := last[f.name]; is {
 			return at
 		}
+		if at, is := waited[f.name]; is {
+			return at
+		}
 		return rest
 	}
+	by := k.pdfs(project)
 	for some := range inSteps(news) {
 		var sums []string
 		var of []entry
@@ -399,7 +404,11 @@ func (k *Keeper) read(ctx context.Context, n *known, project, dir, was, commit s
 		err := from.read(ctx, sums, func(i int, content []byte) {
 			f := of[i]
 			at := stampOf(f)
-			s, is, err := k.learn(ctx, project, p, f, at.hash, at.at, content, nil)
+			s, is, err := k.learn(ctx, by, project, p, f, at.hash, at.at, content, nil)
+			if s.Kind == Unread+Nobody {
+				by = noPDFs                    // whoever does not answer is asked again in the next round
+				is = known[s.Address] != f.sum // what was read of the same file before stays
+			}
 			if fails = errors.Join(fails, err); is && err == nil {
 				sources = append(sources, s)
 			}
@@ -478,7 +487,7 @@ func (k *Keeper) readPictures(ctx context.Context, project string, p Project, pi
 			sources = append(sources, s)
 			continue
 		}
-		s, learned, err := k.learn(ctx, project, p, f, at.hash, at.at, nil, nil)
+		s, learned, err := k.learn(ctx, nil, project, p, f, at.hash, at.at, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -520,12 +529,12 @@ func inSteps(files []entry) iter.Seq[[]entry] {
 
 // file is the source of a file, false when there is nothing to read in it. waits are its pages that are a picture and not
 // among those that were read.
-func file(ctx context.Context, p Project, name, version string, changed time.Time, content []byte, pages scanned) (s persistence.MemorySource, waits []int, is bool, err error) {
+func file(ctx context.Context, by PDFs, p Project, name, version string, changed time.Time, content []byte, pages scanned) (s persistence.MemorySource, waits []int, is bool, err error) {
 	kind, is := isText(name)
 	if !is {
 		return s, nil, false, nil
 	}
-	r, text, err := read(ctx, name, content, pages)
+	r, text, err := read(ctx, by, name, content, pages)
 	if why, its := whyNot(err); its {
 		return notRead(p, name, version, changed, why), r.waits, true, nil
 	}

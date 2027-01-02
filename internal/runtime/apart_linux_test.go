@@ -173,7 +173,7 @@ func TestTheSpawnerBeginsNoneBesideAgenity(t *testing.T) {
 	if _, err := one.Spawn(t.Context(), SpawnRequest{Name: Itself, Argv: []string{"true"}, Own: true}); err != nil {
 		t.Errorf("Agenity itself: %v", err)
 	}
-	if _, err := (&LocalRuntimeSpawner{cr: &DockerRuntime{}}).Spawn(t.Context(), SpawnRequest{Name: "ada", Argv: []string{"true"}}); err != nil {
+	if _, err := (&LocalRuntimeSpawner{cr: inDocker()}).Spawn(t.Context(), SpawnRequest{Name: "ada", Argv: []string{"true"}}); err != nil {
 		t.Errorf("with a container for each: %v", err)
 	}
 }
@@ -575,7 +575,7 @@ func TestWhereNobodyGetsAContainerNoAgentStarts(t *testing.T) {
 	if at := c.Places[slices.IndexFunc(c.Places, func(p PlaceChoice) bool { return p.ID == here })]; !at.Ready || !strings.Contains(at.ByItself, "without a container of their own") {
 		t.Errorf("the page says %v, %q, %q", at.Ready, at.Missing, at.ByItself)
 	}
-	if got := besideSays(m.r.containerRuntime); !strings.Contains(got, "AGENITY_AGENTS_BESIDE") || besideSays(&PodmanRuntime{}) != "" {
+	if got := besideSays(m.r.containerRuntime); !strings.Contains(got, "AGENITY_AGENTS_BESIDE") || besideSays(inPodman()) != "" {
 		t.Errorf("the log says %q", got)
 	}
 }
@@ -599,7 +599,7 @@ func TestWhatIsMissingForAContainerOnThisComputer(t *testing.T) {
 			}
 		}
 		t.Setenv("PATH", bin)
-		if bare, is := DetectRuntime().(*BareExecRuntime); !is || bare.Why != c.why {
+		if bare, is := DetectRuntime("").(*BareExecRuntime); !is || bare.Why != c.why {
 			t.Errorf("with %q it says %+v", c.there, bare)
 		}
 	}

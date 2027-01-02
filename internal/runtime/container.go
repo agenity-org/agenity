@@ -1,22 +1,20 @@
 package runtime
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
 	"github.com/agenity-org/agenity/internal/apart"
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // extractEnv pulls one KEY out of a "KEY=VAL" slice. Returns "" if not
@@ -33,47 +31,22 @@ func extractEnv(env []string, key string) string {
 	return ""
 }
 
-// replyTime is how long a short command of podman or docker may take.
-var replyTime = time.Minute
-
-var errNoReply = errors.New("no answer in time")
-
 // inTime runs a short command and returns what it printed. Whoever waits for it
-// does not hang when podman or docker does.
-func inTime(command ...string) (string, error) { return runFor(replyTime, command...) }
-
-func runFor(limit time.Duration, command ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
-	cmd.WaitDelay = time.Second // what it started may hold the output open
-	var out, said strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &said
-	err := cmd.Run()
-	if ctx.Err() != nil {
-		err = errNoReply
-	}
-	if err != nil {
-		err = fmt.Errorf("%s: %w %s", command[0], err, strings.TrimSpace(said.String()))
-	}
-	return out.String(), err
-}
+// does not hang when the engine of the containers does.
+func inTime(command ...string) (string, error) { return places.Ask(places.Replies, command...) }
 
 // ContainerRuntime abstracts how agent processes are launched.
-// PodmanRuntime wraps each agent in a rootless Podman container.
-// BareExecRuntime runs agents directly on the host (fallback).
-// KubernetesRuntime (future) creates Pods via client-go.
+// Containers gives each agent a container on this computer, by one of the engines that are connectors.
+// BareExecRuntime starts programs beside Agenity. Agents in other places are orders (elsewhere.go).
 type ContainerRuntime interface {
-	// Name returns "podman", "docker", or "bare".
+	// Name is the id of the connector that starts the containers, or "bare".
 	Name() string
-	// Available returns nil if the runtime can be used on this machine.
-	Available() error
 	// AgentHomeDir returns (and creates) the per-agent persistent home
 	// directory on the HOST that is bind-mounted into the container.
 	AgentHomeDir(agentName string, stateDir string) (string, error)
 	// SpawnArgs returns the full argv to execute, given the agent's
 	// argv, env, cwd, home directory, and secrets directory. For bare
-	// exec this is just argv. For Podman it wraps argv in `podman run ...`.
+	// exec this is just argv. For a container it wraps argv in the `run` of its engine.
 	// The second result is the environment to execute it with.
 	// The secrets directory is materialized by the runtime (which has
 	// access to the token vault); the container runtime just bind-mounts
@@ -81,7 +54,7 @@ type ContainerRuntime interface {
 	SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string)
 	// StopContainer terminates + removes the named sibling container.
 	// #258 — Runtime.Stop only closed the PTY which left containers
-	// leaking on operator's `podman ps` (19 zombies counted).
+	// leaking on the operator's computer (19 zombies counted).
 	// Implementations must be best-effort: a container that's already
 	// gone is not an error. `name` is the agent label (without the
 	// `chepherd-agent-<uuid>-` prefix); implementations prepend the
@@ -108,7 +81,7 @@ type ContainerRuntime interface {
 	// when the container exists but is NOT running (configured/created/
 	// exited) — ociErr is the OCI runtime error message (e.g. "create
 	// keyring: Disk quota exceeded"). Returns (false, "", err) when the
-	// probe itself fails (e.g. podman not available, container never
+	// probe itself fails (e.g. its engine does not answer, container never
 	// recorded). BareExec implementations always return (true, "", nil).
 	//
 	// name is the agent label (without the chepherd-agent-<uuid>- prefix);
@@ -120,84 +93,66 @@ type ContainerRuntime interface {
 	ProbeContainerRunning(name string) (running bool, ociErr string, err error)
 }
 
-// What a person does where an agent gets no container on this computer. Agenity looks for one at its start.
-const (
-	noPodman  = "this computer has neither podman nor Docker. Install one of them and start Agenity again, which finds it by itself"
-	noImage   = "podman is here, but not the image of the agents. Make it as the README says (make agent-image), and start Agenity again"
-	noDocker  = "Docker does not answer on this computer. Start it, and then Agenity again"
-	noneAsked = "AGENITY_FORCE_BAREEXEC=1 is set, so Agenity looks neither for podman nor for Docker. Take it out and start Agenity again"
-)
+// noneAsked is why there is no container where whoever runs the installation has said so.
+const noneAsked = "AGENITY_FORCE_BAREEXEC=1 is set, so Agenity looks for nothing that starts containers. Take it out and start Agenity again"
 
-// DetectRuntime returns the best available ContainerRuntime.
-// Order: Podman > Docker > BareExec. Caller must call SetInstanceUUID
-// on the result before any SpawnArgs / StopContainer / ListAgentContainers
-// invocation so the #270 instance-scoping holds.
+// DetectRuntime returns what starts the containers of the agents on this computer: the engine that a person chose, or with "" the first that
+// can. Caller must call
+// SetInstanceUUID on the result before any SpawnArgs / StopContainer / ListAgentContainers invocation so the #270 instance-scoping holds.
 //
 // With BareExec only Agenity itself runs on this computer, and no agent starts here (apart.go). Why there is no container
 // goes along with it, for the log and for the person.
-func DetectRuntime() ContainerRuntime {
-	// #522 — CHEPHERD_FORCE_BAREEXEC=1 forces BareExec immediately,
-	// skipping the Podman/Docker probes. Used by the e2e harness so
-	// tests run deterministically on hosts where rootless podman
-	// rejects new containers (kernel keyring quota, persistent
-	// keyring storage full, missing CAP_SYS_ADMIN, etc.) without
-	// pulling those environment failures into test assertions about
-	// unrelated CONTRACTS (team-routing, MCP RPC envelopes, etc.).
-	// Tests that specifically exercise the container path opt back
+func DetectRuntime(chosen string) ContainerRuntime {
+	// #522 — CHEPHERD_FORCE_BAREEXEC=1 forces BareExec immediately, and no engine is looked for. Used by the e2e harness so
+	// tests run deterministically on hosts where an engine rejects new containers (kernel keyring quota, persistent
+	// keyring storage full, missing CAP_SYS_ADMIN, etc.) without pulling those environment failures into test assertions about
+	// unrelated CONTRACTS (team-routing, MCP RPC envelopes, etc.). Tests that specifically exercise the container path opt back
 	// in via NOT setting this var.
 	if os.Getenv("CHEPHERD_FORCE_BAREEXEC") == "1" {
 		fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] CHEPHERD_FORCE_BAREEXEC=1 — forcing BareExecRuntime (e2e test mode)\n")
 		return &BareExecRuntime{Why: noneAsked}
 	}
-	p := &PodmanRuntime{}
-	err := p.Available()
-	if err == nil {
-		return p
+	engine, why := engineHere(chosen, func(said string) { fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] %s\n", said) })
+	if why == "" {
+		return &Containers{engine: engine}
 	}
-	fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] PodmanRuntime unavailable: %v\n", err)
-	d := &DockerRuntime{}
-	if err = d.Available(); err == nil {
-		return d
-	}
-	fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] DockerRuntime unavailable: %v\n", err)
-	why := noPodman
-	if _, err := exec.LookPath("podman"); err == nil {
-		why = noImage
-	} else if _, err := exec.LookPath("docker"); err == nil {
-		why = noDocker
-	}
-	if os.Getenv("KUBERNETES_SERVICE_HOST") == "" && apart.Only() {
+	if !places.InCluster() && apart.Only() {
 		fmt.Fprintf(os.Stderr, "[chepherd-runtime-detect] no agent starts on this computer: %s\n", why)
 	}
 	return &BareExecRuntime{Why: why}
 }
 
-// ─── Podman ──────────────────────────────────────────────────────────────────
+// noEngine is what a person does where none of them is on this computer.
+func noEngine(all []places.Brought) string {
+	const itself = again + ", which finds it by itself"
+	switch last := len(all) - 1; last {
+	case -1:
+		return "this Agenity has no connector that starts containers on a computer"
+	case 0:
+		return "this computer does not have " + all[0].Name + ". Install it" + itself
+	default:
+		var names []string
+		for _, e := range all[:last] {
+			names = append(names, e.Name)
+		}
+		return "this computer has neither " + strings.Join(names, ", ") + " nor " + all[last].Name + ". Install one of them" + itself
+	}
+}
 
-// PodmanRuntime spawns each agent as a SIBLING container on the same
-// podman that runs chepherd itself. v0.8/v0.9 architecture: one
-// chepherd container + N agent containers, all visible to `podman ps`
-// on the host. When chepherd is itself containerised, it reaches the
-// host podman via the bind-mounted socket using the --remote flag.
-// scripts/start.sh sets up the socket bind-mount at
-// /run/host-podman/podman.sock.
-//
-// The earlier nested-podman design (commit f958359) put agent
-// containers inside chepherd's own filesystem at
-// /var/lib/chepherd-agents/storage — that broke the host visibility
-// contract and was a misread of issue #124 ("containerize chepherd
-// daemon"). Removed entirely.
-type PodmanRuntime struct {
+// ─── Containers ──────────────────────────────────────────────────────────────
+
+// Containers spawns each agent as a SIBLING of the container of chepherd, or as a container on the computer on which chepherd runs. So
+// one chepherd and N agents are all visible to whoever looks at the containers of that computer. What its engine does in a way of its own
+// is asked there (places.Engine).
+type Containers struct {
+	engine places.Brought
 	// instanceUUID is the 8-char chepherd-instance fingerprint set by
 	// SetInstanceUUID (#270). Empty until configured — defensive: if
 	// never set, container names fall back to the pre-#270 unscoped
 	// shape so a forgotten configure doesn't silently break spawn.
 	instanceUUID string
-	stateDir     string // the daemon's state folder; see workspaceMountFlags
-
-	copying sync.Mutex // see copyImage
-	copied  string     // the ID of the image
-	tell    func(what string)
+	stateDir     string            // the daemon's state folder; see ownedTree
+	tell         func(what string) // the person, when an agent has to wait for its container
 }
 
 // containerNamePrefix returns the per-instance prefix used for all
@@ -211,30 +166,8 @@ func containerNamePrefix(uuid string) string {
 	return "chepherd-agent-" + uuid + "-"
 }
 
-// hostPodmanSocketPath is the path inside the chepherd container at
-// which the host's rootless podman socket is bind-mounted. Matches
-// scripts/start.sh. The file doesn't exist when we're not running
-// inside the chepherd container; podman talks to its own storage
-// locally then. See besideAgents. Only tests change it.
-var hostPodmanSocketPath = "/run/host-podman/podman.sock"
-
-// noHealthcheck keeps "(starting)" out of `podman ps`. The podman in our image sends an
-// empty health check to the one of the machine, and before 5.5 that one waits for it for
-// ever. Everywhere else the flag would do harm: 3.4 then says "(starting)", 5.7 "(reset)".
-func noHealthcheck() []string {
-	if !besideAgents() {
-		return nil
-	}
-	out, err := inTime(append(podmanArgs(), "version", "--format", "{{.Server.Version}}")...)
-	var major, minor int
-	if n, _ := fmt.Sscanf(out, "%d.%d", &major, &minor); err != nil || n < 2 || major > 5 || major == 5 && minor >= 5 {
-		return nil
-	}
-	return []string{"--no-healthcheck"}
-}
-
 // agentImage is what every container of an agent runs.
-const agentImage = "chepherd-agent:latest"
+const agentImage = places.AgentImage
 
 // noLabels takes the container of an agent out of SELinux's labels; without SELinux it
 // changes nothing. With them the container may not run the program, use the socket or
@@ -248,109 +181,44 @@ var daemonUser = func() (uid, gid int) { return os.Getuid(), os.Getgid() }
 // asDaemon gives an agent in its container the number of the person who runs the daemon.
 // So what lies in its home and in a clone belongs to both: the daemon brings a new
 // briefing there and finds the conversation, and the agent can work
-// in the person's own folder. Without it podman gives an agent a number that nobody else
-// has, and docker the one of the image's user, 1000. It is not for root, which an agent
+// in the person's own folder. Without it an engine gives an agent a number that nobody else
+// has, or the one of the image's user, 1000. It is not for root, which an agent
 // never is, nor where the daemon runs beside the agents and has their number.
-func asDaemon(engine string) []string {
+func asDaemon(engine places.Engine) []string {
 	uid, gid := daemonUser()
-	if hostOS != "linux" || uid == 0 || besideAgents() {
+	if engine == nil || hostOS != "linux" || uid == 0 || besideAgents() {
 		return nil
 	}
-	as := []string{"--user", fmt.Sprintf("%d:%d", uid, gid)}
-	if engine == "podman" {
-		as = append(as, "--userns=keep-id") // with a number after it only since podman 4.3
-	}
-	return as
+	return engine.As(uid, gid)
 }
 
-// copyTime is how long podman may take for copyImage. On a slow disk that is minutes.
-const copyTime = 15 * time.Minute
-
-// copySays is when the dashboard hears of it. Mostly it is done before. Tests shorten it.
-var copySays = 3 * time.Second
-
-// copyImage lets podman make the copy of the image that it needs for containers with
-// asDaemon, in which the files belong to the numbers there. podman does it by itself at the
-// first start with an image, once. But then the terminal of that agent would stay empty
-// meanwhile, checkContainer would take it for one that failed, and several agents would
-// each make a copy.
-func (r *PodmanRuntime) copyImage() error {
-	as := asDaemon("podman")
-	if as == nil {
-		return nil
+// engine is what starts the containers of agents on this computer, nil where nothing does.
+func (r *Runtime) engine() places.Engine {
+	if c, is := r.containerRuntime.(*Containers); is {
+		return c.engine
 	}
-	r.copying.Lock()
-	defer r.copying.Unlock()
-	id, _ := inTime("podman", "image", "inspect", "--format", "{{.Id}}", agentImage) // it may be built anew meanwhile
-	if id != "" && id == r.copied {
-		return nil
-	}
-	fmt.Fprintln(os.Stderr, "[chepherd-spawn-pipeline] podman makes the image of the agents ready for your user. The first time for an image it copies it: that can take a minute, and as much room on the disk as the image has, about 4 GB")
-	if r.tell != nil {
-		defer time.AfterFunc(copySays, func() {
-			r.tell("Podman copies the image of the agents for your user. It does so once for each image, which can take a minute. Then the agent starts.")
-		}).Stop()
-	}
-	name := "agenity-image-" + r.instanceUUID
-	if _, err := runFor(copyTime, append(append([]string{"podman", "create", "--replace", "--name", name}, as...), agentImage)...); err != nil {
-		why := ""
-		if strings.Contains(strings.ToLower(err.Error()), "no space left") {
-			why = ". That needs as much free room on the disk as the image has, about 4 GB"
-		} else if missing := noNumbersFor(as[1]); len(missing) > 0 {
-			why = fmt.Sprintf(". Without root it needs numbers of your own for the users in a container, and you have none in %s. "+
-				"Give yourself some with `sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 %s`, unless another user has these, and then run `podman system migrate`",
-				strings.Join(missing, " and "), cmp.Or(personsName(), "<your name>"))
-		}
-		return fmt.Errorf("podman cannot copy the image of the agents for your user%s: %w", why, err)
-	}
-	_, _ = inTime("podman", "rm", name)
-	r.copied = id
 	return nil
 }
 
-// numbersIn are the files that give each person numbers for the users in containers. Tests
-// change it.
-var numbersIn = []string{"/etc/subuid", "/etc/subgid"}
+var errNoEngine = errors.New("nothing starts containers on this computer")
 
-func personsName() string {
-	if u, err := user.Current(); err == nil {
-		return u.Username
+// enter is how a program is started in the container of an agent that runs. What it is comes behind it.
+func (r *Runtime) enter(agent string, flags ...string) ([]string, error) {
+	engine := r.engine()
+	if engine == nil {
+		return nil, errNoEngine
 	}
-	return ""
+	return slices.Concat(engine.Command(), []string{"exec"}, flags, []string{containerNamePrefix(r.instanceUUID) + agent}), nil
 }
 
-// noNumbersFor returns those of the files in which the person has none. who is the number
-// of the person, perhaps with that of the group behind it.
-func noNumbersFor(who string) (missing []string) {
-	who, _, _ = strings.Cut(who, ":")
-	name := personsName()
-	for _, path := range numbersIn {
-		b, _ := os.ReadFile(path)
-		if !slices.ContainsFunc(strings.Split(string(b), "\n"), func(line string) bool {
-			of, _, has := strings.Cut(line, ":")
-			return has && (of == who || of == name)
-		}) {
-			missing = append(missing, path)
-		}
-	}
-	return missing
-}
-
-// podmanArgs returns the argv prefix for invoking the podman CLI from
-// inside the chepherd container. When the bind-mounted host socket is
-// present, prefix with "--remote --url unix://..." so every podman
-// call lands on the host daemon. Otherwise return just ["podman"] so
-// dev-mode (chepherd running on the host directly) uses local storage.
-func podmanArgs() []string {
-	if besideAgents() {
-		return []string{"podman", "--remote", "--url", "unix://" + hostPodmanSocketPath}
-	}
-	return []string{"podman"}
+// ready comes before the start of a container: some engines make a copy of the image first.
+func (r *Containers) ready() error {
+	return r.engine.Ready(agentImage, r.instanceUUID, asDaemon(r.engine), r.tell)
 }
 
 // toHostPath translates a path that exists inside the chepherd
 // container (e.g. /home/chepherd/repos/foo) to the equivalent host
-// path (e.g. /home/you/repos/foo) the host podman daemon will
+// path (e.g. /home/you/repos/foo) the engine of the computer will
 // see when constructing bind-mounts. Returns the input unchanged when
 // we're not running containerised (the host-state-dir env vars are
 // only set by scripts/start.sh when chepherd is itself in a pod).
@@ -380,19 +248,9 @@ func toHostPath(p string) string {
 	return p
 }
 
-func (r *PodmanRuntime) Name() string { return "podman" }
+func (r *Containers) Name() string { return r.engine.ID }
 
-func (r *PodmanRuntime) SetInstanceUUID(uuid string) { r.instanceUUID = uuid }
-
-func (r *PodmanRuntime) Available() error {
-	if _, err := exec.LookPath("podman"); err != nil {
-		return fmt.Errorf("podman not in PATH")
-	}
-	if !imageExists(agentImage) {
-		return fmt.Errorf("chepherd-agent:latest image not found; run: make agent-image")
-	}
-	return nil
-}
+func (r *Containers) SetInstanceUUID(uuid string) { r.instanceUUID = uuid }
 
 // AgentHomeDir returns (and creates) the per-agent state directory on the
 // host. v0.8 design: chepherd no longer copies credentials into the home
@@ -401,7 +259,7 @@ func (r *PodmanRuntime) Available() error {
 // sign-in for Claude is in a folder of its own, see claude_accounts.go.
 // The home dir is just persistent storage (projects/, session files,
 // claude-code's auto-save state). Whose it is: see asDaemon.
-func (r *PodmanRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
+func (r *Containers) AgentHomeDir(agentName, stateDir string) (string, error) {
 	dir := agentHome(agentName, stateDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
@@ -426,91 +284,72 @@ func agentSecretsDirPath(agentName, stateDir string) (string, error) {
 	return dir, nil
 }
 
-func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
-	// v0.8/v0.9 architecture: ONE chepherd container + N SIBLING agent
-	// containers on the host podman. Each agent appears in the operator's
-	// `podman ps` like any other container.
-	//
-	// When chepherd runs containerised, it talks to the HOST podman via
-	// the bind-mounted /run/host-podman/podman.sock (set by start.sh
-	// via CONTAINER_HOST=unix:///run/host-podman/podman.sock). The
-	// previous nested-podman design (introduced in f958359 for the
-	// chepherd-as-pod plan) is gone — agent containers no longer live
-	// inside chepherd's filesystem.
-	// Translate every chepherd-container path to its host equivalent
-	// so the host podman daemon can resolve the bind-mount sources.
+func (r *Containers) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
+	// When chepherd runs containerised, the engine is that of the computer, and each folder has another path there.
 	hostHome := toHostPath(agentHomeDir)
 	hostSecrets := toHostPath(agentSecretsDir)
-
-	// --replace: if a previous container with this name still exists
-	// (running OR exited but not cleaned up), stop + remove it before
-	// the new spawn. Without this, every re-spawn of the same agent
-	// name fails with exit 125 ("name is already in use") — operator
-	// hit this directly during 2026-05-28 walk after my own test runs
-	// left stale containers behind. --rm covers cleanup-on-exit;
-	// --replace covers reuse-after-prior-leak. Both are needed.
-	podArgs := append(podmanArgs(),
-		"run", "--replace", "--interactive", "--tty", // #363: --rm removed; corpses persist for podman inspect; --replace handles name reuse
-		"--publish-all=false", // #648: suppress auto-publishing of EXPOSE ports from the agent image — those ports (8080/9090) belong to the daemon only
+	ways := r.engine.Ways()
+	full := containerNamePrefix(r.instanceUUID) + agentName
+	// An agent that ended by itself leaves its container (#363: for whoever looks why it ended), and the next one has its name.
+	if ways.KeepsNames {
+		_, _ = inTime(append(r.engine.Command(), "rm", "-f", full)...)
+	}
+	runArgs := append(append(r.engine.Command(), "run", "--interactive", "--tty"), r.engine.Flags()...)
+	runArgs = append(runArgs,
 		// #270 — instance-scoped container name. The prefix carries
 		// this chepherd binary's UUID so a parallel chepherd binary
 		// on the same host can't clobber or reap these containers.
-		"--name", containerNamePrefix(r.instanceUUID)+agentName,
+		"--name", full,
 		// Per-agent persistent home (claude session files, config).
-		"-v", hostHome+":/home/agent:rw,U",
+		"-v", hostHome+":/home/agent:rw"+ways.Gives,
 		"--workdir", cwd,
-		// Session.Close ends this client with SIGTERM. podman would hand that on to the
-		// agent and stay, and an agent that ignores it would cost the 5 seconds of Close and
-		// then the 5 of StopContainer.
-		"--sig-proxy=false",
 	)
-	podArgs = append(append(append(append(podArgs, noLabels...), asDaemon("podman")...), noHealthcheck()...), agentNetwork()...)
+	runArgs = append(append(append(runArgs, noLabels...), asDaemon(r.engine)...), agentNetwork()...)
 	for i, m := range mounts {
 		from, flags := toHostPath(m.From), ":"+m.Mode
 		if i == 0 && m.Mode != "ro" {
-			// Working repo — read/write. ,U flag is conditional: SAFE on
-			// chepherd-managed workspace clones (under state-dir), FATAL
-			// on operator-owned host bind mounts (recursive chown fails
-			// on foreign-owned files like shop/.git/index → container
-			// stuck in Created). Operator-hit 2026-06-02.
-			flags = workspaceMountFlags(m.From, r.stateDir)
+			// Working repo — read/write. What gives it to the user of the container changes the owner of all in it. That is
+			// SAFE on chepherd-managed workspace clones (under state-dir), FATAL on operator-owned host bind mounts (it fails
+			// on foreign-owned files like shop/.git/index → container stuck in Created). Operator-hit 2026-06-02.
+			flags = ":rw"
+			if ownedTree(m.From, r.stateDir) {
+				flags += ways.Gives
+			}
 		}
-		podArgs = append(podArgs, "-v", from+":"+m.At+flags)
+		runArgs = append(runArgs, "-v", from+":"+m.At+flags)
 	}
 
-	// #172 — per-agent PVC. Lives on the HOST podman (sibling to the
-	// agent container), visible via `podman volume ls` on the host.
+	// #172 — per-agent PVC. Lives with the engine, as the container does.
 	if pvcHandle := extractEnv(env, "CHEPHERD_PVC_HANDLE"); pvcHandle != "" {
-		base := podmanArgs()
-		if _, err := inTime(append(slices.Clone(base), "volume", "exists", pvcHandle)...); err != nil {
-			_, _ = inTime(append(slices.Clone(base), "volume", "create", pvcHandle)...)
+		if _, err := inTime(append(r.engine.Command(), "volume", "inspect", pvcHandle)...); err != nil {
+			_, _ = inTime(append(r.engine.Command(), "volume", "create", pvcHandle)...)
 		}
-		podArgs = append(podArgs, "-v", pvcHandle+":/workspace:rw,U")
+		runArgs = append(runArgs, "-v", pvcHandle+":/workspace:rw"+ways.Gives)
 	}
 
 	// Per-agent secrets — mounted at /run/secrets so the entrypoint script
 	// in the agent image can copy them into the agent's home (R4).
 	if agentSecretsDir != "" {
-		podArgs = append(podArgs, "-v", hostSecrets+":/run/secrets:ro,U")
+		runArgs = append(runArgs, "-v", hostSecrets+":/run/secrets:ro"+ways.Gives)
 		// #273 — log the actual bind-mount so the operator's bastion log
 		// shows the host path being mapped into /run/secrets.
-		fmt.Fprintf(os.Stderr, "[chepherd-spawn-mount] %s: -v %s:/run/secrets:ro,U\n", agentName, hostSecrets)
+		fmt.Fprintf(os.Stderr, "[chepherd-spawn-mount] %s: -v %s:/run/secrets:ro%s\n", agentName, hostSecrets, ways.Gives)
 	}
 
 	// Mount MCP infrastructure: the session dir (contains .mcp.json), the
 	// chepherd binary (run as subprocess by claude-code), and the Unix socket.
 	// All three live at host paths that must be bind-mounted into the container.
 	for _, mount := range mcpMounts(env) {
-		podArgs = append(podArgs, "-v", mount)
+		runArgs = append(runArgs, "-v", mount)
 	}
 
-	// Names only: the values travel in podman's environment (container_env.go).
-	envFlags, command, clientEnv := containerEnv(agentName, env, argv, " \t")
-	podArgs = append(podArgs, envFlags...)
+	// Names only: the values travel in the environment of its client (container_env.go).
+	envFlags, command, clientEnv := containerEnv(agentName, env, argv, ways.Cuts)
+	runArgs = append(runArgs, envFlags...)
 
 	// Override HOME so claude-code writes to the mounted home dir.
-	podArgs = append(podArgs, "-e", "HOME=/home/agent")
-	podArgs = append(podArgs, "-e", agentTerm, "-e", agentColorTerm)
+	runArgs = append(runArgs, "-e", "HOME=/home/agent")
+	runArgs = append(runArgs, "-e", agentTerm, "-e", agentColorTerm)
 	// claude-code ships an "auto-updater" that runs `npm i -g
 	// @anthropic-ai/claude-code` on every start. In chepherd's containerised
 	// agents this is wrong on three counts: (1) the agent user (UID 1000) has
@@ -518,13 +357,13 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// container is ephemeral — any successful update would be lost next
 	// spawn; (3) the canonical update path is bumping the chepherd-agent
 	// image tag, not mutating a running container. Disable the noisy banner.
-	podArgs = append(podArgs, "-e", "DISABLE_AUTOUPDATER=1")
+	runArgs = append(runArgs, "-e", "DISABLE_AUTOUPDATER=1")
 	// Same trap for Copilot's CLI: it updates its
 	// linux-x64 binary on start and hits EACCES on the root-owned
 	// /usr/lib/node_modules — which DERAILS the agent (operator-observed
 	// 2026-06-20: qa/copilot connected MCP but never called get_task, stuck on
 	// the failed update). COPILOT_AUTO_UPDATE=false disables that self-update.
-	podArgs = append(podArgs, "-e", "COPILOT_AUTO_UPDATE=false")
+	runArgs = append(runArgs, "-e", "COPILOT_AUTO_UPDATE=false")
 	// Second copilot startup-gate: on first launch in a not-yet-trusted folder
 	// the CLI renders a blocking "Confirm folder trust" modal that ONLY listens
 	// for ↑/↓/Enter/Esc/1/2/3. The injected [agenity-knock] marker + CR is
@@ -537,260 +376,113 @@ func (r *PodmanRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd 
 	// permission-bypass; it also enables all tool/path/url permissions, the
 	// intended full-autonomy posture for a sandboxed mesh agent (pairs with the
 	// --allow-all-tools DefaultArg).
-	podArgs = append(podArgs, "-e", "COPILOT_ALLOW_ALL=true")
+	runArgs = append(runArgs, "-e", "COPILOT_ALLOW_ALL=true")
 
-	podArgs = append(podArgs, agentImage)
-	podArgs = append(podArgs, command...)
-	return podArgs, clientEnv
+	runArgs = append(runArgs, agentImage)
+	runArgs = append(runArgs, command...)
+	return runArgs, clientEnv
 }
 
 // StopContainer terminates + removes the sibling agent container.
 // Best-effort: a container that's already gone is not an error. We
-// run `podman stop --time 5` followed by `podman rm -f` so an
+// run `stop --time 5` followed by `rm -f` so an
 // already-stopped-but-not-removed container still gets cleaned up.
 //
 // #258 — Before this PR, Runtime.Stop only closed the PTY; the
-// `podman run --rm` cleanup didn't fire reliably (operator counted
+// `run --rm` cleanup didn't fire reliably (operator counted
 // 19 zombies). Explicit stop+rm here is the source of truth.
-func (r *PodmanRuntime) StopContainer(name string) error {
+func (r *Containers) StopContainer(name string) error { return r.stopWithin(name, 5) }
+
+// stopWithin gives the agent this many seconds between SIGTERM and SIGKILL.
+func (r *Containers) stopWithin(name string, seconds int) error {
 	full := containerNamePrefix(r.instanceUUID) + name
-	args := podmanArgs()
-	// #258 reopen + #272 — operator reports stuck-stops on the bastion.
-	// PR #260 added the call-through; PR #268 added stderr logging; #272
-	// normalises the prefix to `[chepherd-stop]` so walker can grep the
-	// whole Stop chain (Runtime.Stop entry → StopContainer call → podman
-	// stop/rm shell-outs) with a single token.
-	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: PodmanRuntime.StopContainer enter (full=%s)\n", name, full)
-	stopArgs := append(append([]string{}, args[1:]...), "stop", "--time", "5", full)
-	stop := exec.Command(args[0], stopArgs...)
-	// Ctrl-C goes to every program of the terminal. Who presses it again while Agenity ends its
-	// agents would end podman there, and the containers would go on.
-	alone := &syscall.SysProcAttr{Setpgid: true}
-	stop.SysProcAttr = alone
-	stopOut, stopErr := stop.CombinedOutput()
-	if stopErr != nil {
-		s := strings.ToLower(string(stopOut))
-		// "no such container" is the only benign case — anything else
-		// is the operator's stuck-stop bug surfacing. Don't fail the
-		// chain (rm -f below will retry), but DO log.
-		if !strings.Contains(s, "no such container") && !strings.Contains(s, "not found") {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: podman stop FAILED: %v (%s)\n", name, stopErr, strings.TrimSpace(string(stopOut)))
-		} else {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: podman stop: already gone\n", name)
+	engine := r.engine.Command()
+	// An engine that hangs does not hold up whoever ends an agent, nor a start of Agenity (starts_here.go).
+	call := func(limit time.Duration, args ...string) (string, error) {
+		ctx, end := context.WithTimeout(context.Background(), limit)
+		defer end()
+		cmd := exec.CommandContext(ctx, engine[0], slices.Concat(engine[1:], args)...)
+		cmd.WaitDelay = time.Second // what it started may hold the output open
+		// Ctrl-C goes to every program of the terminal. Who presses it again while Agenity ends its
+		// agents would end this one, and the containers would go on.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		out, err := cmd.CombinedOutput()
+		if ctx.Err() != nil {
+			err = places.ErrNoReply
 		}
+		return strings.TrimSpace(string(out)), err
+	}
+	gone := func(said string) bool {
+		said = strings.ToLower(said)
+		return strings.Contains(said, "no such container") || strings.Contains(said, "not found")
+	}
+	// #258 reopen + #272 — `[chepherd-stop]` in front of every line, so that one word finds the
+	// whole Stop chain (Runtime.Stop entry → StopContainer call → stop/rm shell-outs).
+	say := func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: %s "+format+"\n", append([]any{name, engine[0]}, args...)...)
+	}
+	say("stops %s", full)
+	// "no such container" is the only benign case — anything else
+	// is the operator's stuck-stop bug surfacing. Don't fail the
+	// chain (rm -f below will retry), but DO log.
+	if said, err := call(time.Duration(seconds)*time.Second+places.Replies, "stop", "--time", strconv.Itoa(seconds), full); err == nil {
+		say("stop ok (%s)", said)
+	} else if gone(said) {
+		say("stop: already gone")
 	} else {
-		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: podman stop ok (%s)\n", name, strings.TrimSpace(string(stopOut)))
+		say("stop FAILED: %v (%s)", err, said)
 	}
-	rmArgs := append(append([]string{}, args[1:]...), "rm", "-f", full)
-	rm := exec.Command(args[0], rmArgs...)
-	rm.SysProcAttr = alone
-	out, err := rm.CombinedOutput()
-	if err != nil {
-		s := strings.ToLower(string(out))
-		// "no such container" / "not found" => already gone, success.
-		if strings.Contains(s, "no such container") || strings.Contains(s, "not found") {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: podman rm -f: already gone (clean)\n", name)
-			return nil
-		}
-		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: podman rm -f FAILED: %v (%s)\n", name, err, strings.TrimSpace(string(out)))
-		return fmt.Errorf("podman rm %s: %w (%s)", full, err, strings.TrimSpace(string(out)))
+	said, err := call(places.Replies, "rm", "-f", full)
+	if err != nil && !gone(said) {
+		say("rm -f FAILED: %v (%s)", err, said)
+		return fmt.Errorf("%s rm %s: %w (%s)", engine[0], full, err, said)
 	}
-	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: podman rm -f ok (%s)\n", name, strings.TrimSpace(string(out)))
+	say("rm -f ok (%s)", said)
 	return nil
 }
 
-// ListAgentContainers returns the names of all containers whose name
-// starts with `chepherd-agent-`. Includes BOTH running + exited so
+// ListAgentContainers returns the names of all containers of this Agenity's agents. Includes BOTH running + exited so
 // the orphan cleanup helper can reap exited shells too. Empty list
-// when no agents exist; error only on podman-call failure.
-func (r *PodmanRuntime) ListAgentContainers() ([]string, error) {
-	args := podmanArgs()
+// when no agents exist; error only when its engine does not say it.
+func (r *Containers) ListAgentContainers() ([]string, error) {
 	// #270 — filter on the instance-scoped prefix so a second
 	// chepherd binary on the same host can't see/reap our agents,
 	// and we don't see/reap theirs. Pre-#270 containers with the
 	// unscoped `chepherd-agent-<slug>` shape are intentionally NOT
 	// matched here — they age out via natural operator churn and
-	// the migration cost is operator-side `podman rm -f` of the
+	// the migration cost is operator-side `rm -f` of the
 	// pre-fix containers (documented in the #270 PR body).
-	prefix := containerNamePrefix(r.instanceUUID)
-	psArgs := append(append([]string{}, args[1:]...),
-		"ps", "-a", "--filter", "name="+prefix, "--format", "{{.Names}}")
-	out, err := exec.Command(args[0], psArgs...).Output()
+	args := append(r.engine.Command(), "ps", "-a", "--filter", "name="+containerNamePrefix(r.instanceUUID), "--format", "{{.Names}}")
+	out, err := inTime(args...)
 	if err != nil {
-		return nil, fmt.Errorf("podman ps: %w", err)
+		return nil, err
 	}
-	names := []string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		n := strings.TrimSpace(line)
-		if n != "" {
-			names = append(names, n)
-		}
-	}
-	return names, nil
+	return strings.Fields(out), nil
 }
 
 // ProbeContainerRunning checks whether the named agent container is
 // actually running after a spawn. See ContainerRuntime.ProbeContainerRunning.
-func (r *PodmanRuntime) ProbeContainerRunning(name string) (bool, string, error) {
+func (r *Containers) ProbeContainerRunning(name string) (bool, string, error) {
 	full := containerNamePrefix(r.instanceUUID) + name
-	args := podmanArgs()
-	out, err := inTime(append(args, "inspect", full,
+	out, err := inTime(append(r.engine.Command(), "inspect", full,
 		"--format", "{{.State.Status}}\t{{.State.Error}}")...)
 	if err != nil {
-		// Container not found in podman's database.
-		return false, "", err
+		return false, "", err // it does not know the container
 	}
-	line := strings.TrimSpace(out)
-	parts := strings.SplitN(line, "\t", 2)
-	status := strings.TrimSpace(parts[0])
-	ociErr := ""
-	if len(parts) == 2 {
-		ociErr = strings.TrimSpace(parts[1])
-	}
-	return status == "running", ociErr, nil
-}
-
-// ─── Docker ──────────────────────────────────────────────────────────────────
-
-type DockerRuntime struct {
-	instanceUUID string // see PodmanRuntime.instanceUUID
-}
-
-func (r *DockerRuntime) Name() string                { return "docker" }
-func (r *DockerRuntime) SetInstanceUUID(uuid string) { r.instanceUUID = uuid }
-func (r *DockerRuntime) Available() error {
-	if _, err := exec.LookPath("docker"); err != nil {
-		return fmt.Errorf("docker not in PATH")
-	}
-	if err := exec.Command("docker", "info").Run(); err != nil {
-		return fmt.Errorf("docker daemon not running")
-	}
-	return nil
-}
-func (r *DockerRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
-	return (&PodmanRuntime{}).AgentHomeDir(agentName, stateDir)
-}
-func (r *DockerRuntime) StopContainer(name string) error { return r.stopWithin(name, 5) }
-
-// stopWithin gives the agent this many seconds between SIGTERM and SIGKILL.
-func (r *DockerRuntime) stopWithin(name string, seconds int) error {
-	full := containerNamePrefix(r.instanceUUID) + name
-	// #258 reopen + #272 — normalised `[chepherd-stop]` prefix.
-	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: DockerRuntime.StopContainer enter (full=%s)\n", name, full)
-	if stopOut, stopErr := exec.Command("docker", "stop", "--time", strconv.Itoa(seconds), full).CombinedOutput(); stopErr != nil {
-		s := strings.ToLower(string(stopOut))
-		if !strings.Contains(s, "no such container") && !strings.Contains(s, "not found") {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: docker stop FAILED: %v (%s)\n", name, stopErr, strings.TrimSpace(string(stopOut)))
-		} else {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: docker stop: already gone\n", name)
-		}
-	} else {
-		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: docker stop ok\n", name)
-	}
-	rm := exec.Command("docker", "rm", "-f", full)
-	out, err := rm.CombinedOutput()
-	if err != nil {
-		s := strings.ToLower(string(out))
-		if strings.Contains(s, "no such container") || strings.Contains(s, "not found") {
-			fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: docker rm -f: already gone (clean)\n", name)
-			return nil
-		}
-		fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: docker rm -f FAILED: %v (%s)\n", name, err, strings.TrimSpace(string(out)))
-		return fmt.Errorf("docker rm %s: %w (%s)", full, err, strings.TrimSpace(string(out)))
-	}
-	fmt.Fprintf(os.Stderr, "[chepherd-stop] %s: docker rm -f ok (%s)\n", name, strings.TrimSpace(string(out)))
-	return nil
-}
-func (r *DockerRuntime) ListAgentContainers() ([]string, error) {
-	// #270 — instance-scoped prefix, same rationale as PodmanRuntime.
-	prefix := containerNamePrefix(r.instanceUUID)
-	out, err := exec.Command("docker", "ps", "-a", "--filter", "name="+prefix, "--format", "{{.Names}}").Output()
-	if err != nil {
-		return nil, fmt.Errorf("docker ps: %w", err)
-	}
-	names := []string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		n := strings.TrimSpace(line)
-		if n != "" {
-			names = append(names, n)
-		}
-	}
-	return names, nil
-}
-func (r *DockerRuntime) SpawnArgs(agentName, agentHomeDir, agentSecretsDir, cwd string, mounts []Mount, argv []string, env []string) ([]string, []string) {
-	// Docker variant — same flags as Podman except no :U mount option,
-	// which it does not have, and no --replace: an agent that ended by itself leaves its
-	// container, and docker gives its name to no other one before that is gone.
-	_, _ = inTime("docker", "rm", "-f", containerNamePrefix(r.instanceUUID)+agentName)
-	dockerArgs := []string{
-		"docker", "run", "--interactive", "--tty", // #363: corpse persists
-		"--name", containerNamePrefix(r.instanceUUID) + agentName,
-		"-v", agentHomeDir + ":/home/agent:rw",
-		"--workdir", cwd,
-		"-e", "HOME=/home/agent",
-		"-e", agentTerm,
-		"-e", agentColorTerm,
-		"-e", "DISABLE_AUTOUPDATER=1",
-		"-e", "COPILOT_AUTO_UPDATE=false", // #copilot self-update EACCES-derails the agent; disable it
-		"-e", "COPILOT_ALLOW_ALL=true", // #copilot folder-trust modal swallows the knock; this skips it (A/B-verified)
-	}
-	dockerArgs = append(append(append(dockerArgs, noLabels...), asDaemon("docker")...), agentNetwork()...)
-	for _, m := range mounts {
-		dockerArgs = append(dockerArgs, "-v", m.From+":"+m.At+":"+m.Mode)
-	}
-	// #172 — same per-agent PVC mount as PodmanRuntime above. Docker
-	// has no equivalent of podman's --root scoping; create the named
-	// volume on the default Docker engine.
-	if pvcHandle := extractEnv(env, "CHEPHERD_PVC_HANDLE"); pvcHandle != "" {
-		if _, err := inTime("docker", "volume", "inspect", pvcHandle); err != nil {
-			_, _ = inTime("docker", "volume", "create", pvcHandle)
-		}
-		dockerArgs = append(dockerArgs, "-v", pvcHandle+":/workspace:rw")
-	}
-	if agentSecretsDir != "" {
-		dockerArgs = append(dockerArgs, "-v", agentSecretsDir+":/run/secrets:ro")
-	}
-	for _, mount := range mcpMounts(env) {
-		dockerArgs = append(dockerArgs, "-v", mount)
-	}
-	// Names only: the values travel in docker's environment (container_env.go).
-	envFlags, command, clientEnv := containerEnv(agentName, env, argv, "")
-	dockerArgs = append(dockerArgs, envFlags...)
-	dockerArgs = append(dockerArgs, agentImage)
-	dockerArgs = append(dockerArgs, command...)
-	return dockerArgs, clientEnv
-}
-
-// ProbeContainerRunning checks whether the named agent container is
-// actually running after a spawn. See ContainerRuntime.ProbeContainerRunning.
-func (r *DockerRuntime) ProbeContainerRunning(name string) (bool, string, error) {
-	full := containerNamePrefix(r.instanceUUID) + name
-	out, err := inTime("docker", "inspect", full,
-		"--format", "{{.State.Status}}\t{{.State.Error}}")
-	if err != nil {
-		return false, "", err
-	}
-	line := strings.TrimSpace(out)
-	parts := strings.SplitN(line, "\t", 2)
-	status := strings.TrimSpace(parts[0])
-	ociErr := ""
-	if len(parts) == 2 {
-		ociErr = strings.TrimSpace(parts[1])
-	}
-	return status == "running", ociErr, nil
+	status, ociErr, _ := strings.Cut(strings.TrimSpace(out), "\t")
+	return strings.TrimSpace(status) == "running", strings.TrimSpace(ociErr), nil
 }
 
 // ─── BareExec ────────────────────────────────────────────────────────────────
 
 // BareExecRuntime runs a program directly beside Agenity — no isolation.
-// Used where neither Podman nor Docker is available: for Agenity itself, and for
+// Used where no engine starts containers on this computer: for Agenity itself, and for
 // agents only where whoever runs the installation has said so (apart.Only).
 type BareExecRuntime struct {
 	Why string // there is no container from this computer, and what to do
 }
 
-func (r *BareExecRuntime) Name() string     { return "bare" }
-func (r *BareExecRuntime) Available() error { return nil }
+func (r *BareExecRuntime) Name() string { return "bare" }
 func (r *BareExecRuntime) AgentHomeDir(agentName, stateDir string) (string, error) {
 	// On bare exec, use the real host home — no isolation.
 	return os.UserHomeDir()
@@ -844,7 +536,7 @@ func mcpMounts(env []string) []string {
 	//     agent so the agent's `chepherd mcp` subprocess can launch.
 	//   - Containerised (host socket present): the executable lives
 	//     inside the chepherd container's filesystem — NOT visible to
-	//     the host podman daemon. Skip the mount; the chepherd-agent
+	//     the engine of the computer. Skip the mount; the chepherd-agent
 	//     image ships its own /usr/local/bin/chepherd binary (built
 	//     by Dockerfile.agent) so the MCP bridge launches from the
 	//     image's copy. So it does on a Mac, whose programs do not
@@ -856,18 +548,18 @@ func mcpMounts(env []string) []string {
 	return mounts
 }
 
-// workspaceMountFlags returns the podman mount flags for the cwd bind.
-// Returns ":rw,U" when cwd is in the workspaces/ tree of the state folder
+// ownedTree says whether all in the folder that an agent works in can get another owner.
+// So it is when it lies in the workspaces/ tree of the state folder
 // (safe to recursive-chown), or when it is the sign-in of a Claude account
-// for one of Claude Code's own commands, ":rw" otherwise. Both are paths as the daemon
-// sees them, and a link in cwd that leads out of the tree counts. The latter
-// protects operator-owned host directories where ,U would fail on
+// for one of Claude Code's own commands. Both are paths as the daemon
+// sees them, and a link in cwd that leads out of the tree counts. Every other folder is
+// the operator's own, where that would fail on
 // foreign-owned files (e.g. another user's git checkout in the same
 // repos parent) and leave the container in Created status forever.
-func workspaceMountFlags(cwd, stateDir string) string {
+func ownedTree(cwd, stateDir string) bool {
 	real, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
-		return ":rw"
+		return false
 	}
 	for _, ours := range []string{"workspaces", accountsFolder} {
 		tree, err := filepath.EvalSymlinks(filepath.Join(stateDir, ours))
@@ -875,10 +567,10 @@ func workspaceMountFlags(cwd, stateDir string) string {
 			continue
 		}
 		if rel, err := filepath.Rel(tree, real); err == nil && rel != "." && filepath.IsLocal(rel) {
-			return ":rw,U"
+			return true
 		}
 	}
-	return ":rw"
+	return false
 }
 
 // hostOAuthCredsPath is the sign-in that the person has on this machine, or "".
@@ -892,11 +584,4 @@ func hostOAuthCredsPath(spec signInFile) string {
 		return ""
 	}
 	return p
-}
-
-// imageExists says whether podman has the image. One that only docker has is of no
-// use to podman.
-func imageExists(image string) bool {
-	base := podmanArgs()
-	return exec.Command(base[0], append(append([]string{}, base[1:]...), "image", "exists", image)...).Run() == nil
 }

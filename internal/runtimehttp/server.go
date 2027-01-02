@@ -89,6 +89,7 @@ type Server struct {
 
 	Automations       *automations.Engine // see automations.go, nil when they cannot be read
 	AutomationSecrets AutomationSecrets   // see automation_calls.go
+	KeysAtStart       string              // the connector that the start names as the safe for secrets, "" when people choose it
 	automationKeys    sync.Mutex          // held while an automation changes together with one of its secrets
 	patience          time.Duration       // how long a stranger may take to send something, see forStrangers
 	AuthToken         string              // bearer token required on /api/v1/* (#139) — empty disables enforcement
@@ -966,8 +967,8 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	if s.HubURL != "" || s.OrgID != "" {
 		resp["federation"] = map[string]string{"hub_url": s.HubURL, "org_id": s.OrgID}
 	}
-	// #383 P0 — surface the ACTUAL container runtime in use ("podman" |
-	// "docker" | "bare"). The `profile.spawner` field below is
+	// #383 P0 — surface the ACTUAL container runtime in use (the ID of its engine |
+	// "bare"). The `profile.spawner` field below is
 	// hardcoded to "podman-sidecar" by LocalRuntimeSpawner regardless
 	// of whether the cr fell back to BareExec; that was misleading
 	// operators into bisecting unrelated PRs when an env-level image
@@ -1108,7 +1109,7 @@ func (s *Server) folderFor(ctx context.Context, providerID, fallbackCwd, cloneUR
 		// designed for the canonical scripts/start.sh topology where
 		// chepherd runs in a container as user 'chepherd'; on
 		// host-direct deploy /home/chepherd doesn't exist and spawn
-		// fails with the misleading 'fork/exec /usr/bin/podman: no
+		// fails with the misleading 'fork/exec: no
 		// such file' error (the real failure is os/exec chdir to
 		// non-existent cwd before exec).
 		if strings.HasPrefix(fallbackCwd, "/home/chepherd/") {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agenity-org/agenity/internal/places"
 	limits "github.com/agenity-org/agenity/internal/quota"
 	"github.com/agenity-org/agenity/internal/register"
 )
@@ -270,7 +271,7 @@ func (r *Runtime) askCodex(in claudeFolders) (is signInState, understood bool, e
 			say(codexHello, "initialize", map[string]any{"clientInfo": map[string]any{"name": "agenity", "title": "Agenity", "version": "1"}})
 		}
 		if time.Now().After(end) {
-			return is, false, fmt.Errorf("`codex app-server`: %w after %s", errNoReply, claudeCommandTime)
+			return is, false, fmt.Errorf("`codex app-server`: %w after %s", places.ErrNoReply, claudeCommandTime)
 		}
 		select {
 		case <-s.Done():

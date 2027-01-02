@@ -86,7 +86,7 @@ func many(t *testing.T, store persistence.Store, documents int) {
 			if who[i%len(who)] == "bob" {
 				text.WriteString("Only bob reads that the codeword is heliotrope.\n")
 			}
-			s, _, _, _ := file(t.Context(), p, name(i), "v", time.Date(2027, 1, 1, 0, i, 0, 0, time.UTC), []byte(text.String()), nil)
+			s, _, _, _ := file(t.Context(), nil, p, name(i), "v", time.Date(2027, 1, 1, 0, i, 0, 0, time.UTC), []byte(text.String()), nil)
 			s.Readers = who[i%len(who)]
 			for n := range each {
 				to := int(float64(documents) * luck.Float64() * luck.Float64() * luck.Float64()) // some are named by many

@@ -3,7 +3,7 @@
 // CHEPHERD_PROFILE selects a named preset; individual CHEPHERD_* env vars
 // always override the preset's values. Three presets are shipped today:
 //
-//	minimal     — hobby Podman (local container, local JWT auth)
+//	minimal     — one computer (local container, local JWT auth)
 //	standard    — generic K8s (local JWT auth, PVC)
 //	enterprise  — a platform with its own sign-in (Keycloak OIDC, Cilium)
 //

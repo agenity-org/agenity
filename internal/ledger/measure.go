@@ -116,6 +116,7 @@ const (
 	WhyNoReport   = "no_report"        // the check ran the tests in its own way, so nobody could count
 	WhyNotRun     = "not_run"          // the round ended before
 	WhyNoProgram  = "no_program"       // the program could not be fetched, or there is none for this computer
+	WhyNoTool     = "no_tool"          // nobody is chosen to look for it
 	WhyNoData     = "no_data"          // nobody has ever got the data on vulnerabilities
 	WhyOldData    = "old_data"         // they are too old to say that all is well
 	WhyTime       = "took_too_long"    // and was ended
@@ -125,7 +126,7 @@ const (
 
 // Whys are all of them, with the state to which each belongs.
 var Whys = map[string]string{
-	WhyNothing: NotGot, WhyNoTests: NotGot, WhyNoLinter: NotGot, WhyNoCoverage: NotGot, WhyNoReport: NotGot, WhyNotRun: NotGot, WhyNoData: NotGot, WhyOldData: NotGot,
+	WhyNothing: NotGot, WhyNoTests: NotGot, WhyNoLinter: NotGot, WhyNoCoverage: NotGot, WhyNoReport: NotGot, WhyNotRun: NotGot, WhyNoTool: NotGot, WhyNoData: NotGot, WhyOldData: NotGot,
 	WhyNoProgram: NotRead, WhyTime: NotRead, WhyMemory: NotRead, WhyBroke: NotRead,
 }
 

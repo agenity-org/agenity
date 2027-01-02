@@ -1,5 +1,0 @@
-# Another version makes other bytes: then its checksum in internal/ocr/files.go changes too.
-[toolchain]
-channel = "1.95.0"
-targets = ["wasm32-unknown-unknown"]
-profile = "minimal"

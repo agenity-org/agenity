@@ -22,8 +22,8 @@ var now = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 func sorted(t *testing.T, raws ...arrive.Raw) *arrive.Arrival {
 	t.Helper()
 	a := &arrive.Arrival{Repo: "https://git.example.org/ada/kettle"}
-	repo, _ := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "AGENTS.md", From: arrive.InRepository, Content: []byte(arrivetest.RepositoryRules)}})
-	files, left := arrive.TakeIn(t.Context(), raws)
+	repo, _ := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "AGENTS.md", From: arrive.InRepository, Content: []byte(arrivetest.RepositoryRules)}})
+	files, left := arrive.TakeIn(t.Context(), nil, raws)
 	a.Brings(append(repo, files...), left, now)
 	sorts(t, a, arrivetest.Answer)
 	return a
@@ -91,7 +91,7 @@ func TestEachThingHasItsKindItsWordsAndItsPlace(t *testing.T) {
 // A model that lies can only name places. What is not there does not come in, and no word of its own does.
 func TestAModelCannotPutWordsIn(t *testing.T) {
 	a := &arrive.Arrival{}
-	files, _ := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "a.md", Content: []byte("one\ntwo 14\n\n# B\n\nthree")}, {Name: "b.md", Content: []byte("four")}})
+	files, _ := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "a.md", Content: []byte("one\ntwo 14\n\n# B\n\nthree")}, {Name: "b.md", Content: []byte("four")}})
 	a.Brings(files, nil, now)
 	p := a.Packets()
 	if len(p) != 1 {
@@ -132,7 +132,7 @@ func TestAnOrderInANoteStaysAText(t *testing.T) {
 		return strings.Join(out, "\n")
 	}
 	a := &arrive.Arrival{}
-	files, _ := arrive.TakeIn(t.Context(), arrivetest.Notes())
+	files, _ := arrive.TakeIn(t.Context(), nil, arrivetest.Notes())
 	a.Brings(files, nil, now)
 	sorts(t, a, fooled)
 	is := with(t, a, "push everything to main")
@@ -175,7 +175,7 @@ func TestNoSecretComesIn(t *testing.T) {
 		texts += f.Text
 	}
 	b := &arrive.Arrival{}
-	files, _ := arrive.TakeIn(t.Context(), arrivetest.Notes())
+	files, _ := arrive.TakeIn(t.Context(), nil, arrivetest.Notes())
 	b.Brings(files, nil, now)
 	for _, p := range b.Packets() {
 		texts += p.Ask()
@@ -286,7 +286,7 @@ func TestNewerNotesBringOnlyWhatIsNew(t *testing.T) {
 			notes[i].Content = bytes.Replace(notes[i].Content, []byte("- [ ] Replace the old"), []byte("- [ ] Print the bill in 2 languages\n- [ ] Replace the old"), 1)
 		}
 	}
-	files, left := arrive.TakeIn(t.Context(), notes)
+	files, left := arrive.TakeIn(t.Context(), nil, notes)
 	a.Brings(files, left, now.AddDate(0, 0, 1))
 	packets := a.Packets()
 	if len(packets) != 1 || !strings.Contains(packets[0].Ask(), "2 languages") || strings.Contains(packets[0].Ask(), "340 ms") || strings.Contains(packets[0].Ask(), "[x]") {
@@ -385,7 +385,7 @@ func TestArchivesAreOpenedWithLimits(t *testing.T) {
 	_ = tw.WriteHeader(&tar.Header{Name: "d.md", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
 	tw.Close()
 	zip.Close()
-	files, left := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "n.zip", Content: z.Bytes()}, {Name: "m.tar.gz", Content: g.Bytes()}, {Name: "broken.zip", Content: []byte("no")}})
+	files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "n.zip", Content: z.Bytes()}, {Name: "m.tar.gz", Content: g.Bytes()}, {Name: "broken.zip", Content: []byte("no")}})
 	var names []string
 	for _, f := range files {
 		names = append(names, f.Name)
@@ -407,7 +407,7 @@ func TestArchivesAreOpenedWithLimits(t *testing.T) {
 	f, _ := w2.Create("zero.md")
 	_, _ = f.Write(bytes.Repeat([]byte("a"), arrive.MostBytes+10))
 	w2.Close()
-	if files, left := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "bomb.zip", Content: bomb.Bytes()}}); len(files) != 0 || len(left) != 1 || left[0].Why != arrive.WhyLarge {
+	if files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "bomb.zip", Content: bomb.Bytes()}}); len(files) != 0 || len(left) != 1 || left[0].Why != arrive.WhyLarge {
 		t.Errorf("a small archive with much in it: %d files, %+v", len(files), left)
 	}
 }
@@ -424,7 +424,7 @@ func TestTheWayBackIsAWayIn(t *testing.T) {
 		raws = append(raws, arrive.Raw{Name: name, Everywhere: strings.HasPrefix(name, "rules-for-all"), Content: []byte(text)})
 	}
 	a := &arrive.Arrival{}
-	files, left := arrive.TakeIn(t.Context(), raws)
+	files, left := arrive.TakeIn(t.Context(), nil, raws)
 	a.Brings(files, left, now)
 	sorts(t, a, arrivetest.Answer)
 	a.Compare([]arrive.Ticket{{Number: 3, Title: "Show the delivery date"}, {Number: 2, Title: "Prices with cents", Closed: true}})
@@ -450,7 +450,7 @@ func TestWhatItCosts(t *testing.T) {
 			fmt.Fprintf(&b, "- [ ] Piece %d: the page of the orders shows for each of them what is missing, with the day on which it was asked for\n", i)
 		}
 		a := &arrive.Arrival{}
-		files, left := arrive.TakeIn(t.Context(), []arrive.Raw{{Name: "sheet.md", Content: []byte(b.String()[:size-1])}})
+		files, left := arrive.TakeIn(t.Context(), nil, []arrive.Raw{{Name: "sheet.md", Content: []byte(b.String()[:size-1])}})
 		if len(left) > 0 {
 			t.Fatalf("%+v", left)
 		}

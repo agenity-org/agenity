@@ -1,0 +1,10 @@
+version: agenity.org/v1
+kind: connector
+id: blink
+name: Blink Multilingual
+about: A small model that says what a text means. It runs inside Agenity, without a graphics card.
+page: https://huggingface.co/minishlab/blink-multilingual-64M-int8
+picture: sign.svg
+gives:
+  - kind: meaning-model
+    form: image

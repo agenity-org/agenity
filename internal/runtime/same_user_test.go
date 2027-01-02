@@ -46,7 +46,7 @@ func TestAnAgentHasTheNumberOfThePerson(t *testing.T) {
 			if c.beside {
 				inTheContainer(t)
 			}
-			for want, engine := range map[string]ContainerRuntime{"podman" + c.podman: &PodmanRuntime{}, "docker" + c.docker: &DockerRuntime{}} {
+			for want, engine := range map[string]ContainerRuntime{"podman" + c.podman: inPodman(), "docker" + c.docker: inDocker()} {
 				args, _ := engine.SpawnArgs("ann", t.TempDir(), "", "/work", nil, []string{"claude"}, nil)
 				line := strings.Join(args, " ")
 				want = strings.TrimPrefix(want, engine.Name())
@@ -71,9 +71,9 @@ func TestPodmanCopiesTheImageOnceBeforeAnAgentStarts(t *testing.T) {
 	}
 	os.Stderr = screen
 	t.Cleanup(func() { os.Stderr = stderr; _ = screen.Close() })
-	sayAfter := copySays
-	copySays = 50 * time.Millisecond
-	t.Cleanup(func() { copySays = sayAfter })
+	sayAfter := *copySays
+	*copySays = 50 * time.Millisecond
+	t.Cleanup(func() { *copySays = sayAfter })
 	calls, full, id := filepath.Join(dir, "calls"), filepath.Join(dir, "full"), filepath.Join(dir, "id")
 	put(t, id, "one")
 	enginesDoing(t, map[string]string{"podman": `[ "$1" != image ] || exec cat '` + id + `'
@@ -92,7 +92,7 @@ sleep 0.2
 		t.Fatal(err)
 	}
 	t.Cleanup(r.Close)
-	podman, ok := r.containerRuntime.(*PodmanRuntime)
+	podman, ok := r.containerRuntime.(*Containers)
 	if !ok {
 		t.Fatalf("it takes %s", r.containerRuntime.Name())
 	}
@@ -139,7 +139,7 @@ sleep 0.2
 		t.Errorf("the dashboard says it %d times", n)
 	}
 	put(t, id, "two")
-	copySays = 10 * time.Second // the copy is there from before, so it takes no time
+	*copySays = 10 * time.Second // the copy is there from before, so it takes no time
 	for range 2 {
 		if err := start(podman); err != nil || got(t, calls) != once+once {
 			t.Errorf("the image was built anew: %v, podman was called with\n%s", err, got(t, calls))
@@ -151,7 +151,7 @@ sleep 0.2
 	}
 
 	asPerson(t, 0, 0) // the image is right as it is
-	if err := start(&PodmanRuntime{}); err != nil || got(t, calls) != once+once {
+	if err := start(inPodman()); err != nil || got(t, calls) != once+once {
 		t.Errorf("for root: %v, %s", err, got(t, calls))
 	}
 }
@@ -243,7 +243,7 @@ func TestNoConversationIsLeftBehindInAClosedHome(t *testing.T) {
 	talks := filepath.Join(home, ".claude/projects/-work")
 	write(t, filepath.Join(talks, id+".jsonl"), "{}\n")
 	d := &desired{conversation: id, spec: SpawnSpec{Name: "a", AgentSlug: "claude-code", Cwd: "/work"}}
-	r := &Runtime{stateDir: state, containerRuntime: &PodmanRuntime{stateDir: state}}
+	r := &Runtime{stateDir: state, containerRuntime: &Containers{engine: engineOf("podman"), stateDir: state}}
 	if err := os.Chmod(talks, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestNoConversationIsLeftBehindInAClosedHome(t *testing.T) {
 func TestAsRootDockerSaysWhatToDo(t *testing.T) {
 	engines(t, "yes", "yes")
 	othersMayRun(t, true)
-	for engine, want := range map[ContainerRuntime]string{&DockerRuntime{}: "start Agenity as another user, one who may use docker", &PodmanRuntime{}: ""} {
+	for engine, want := range map[ContainerRuntime]string{inDocker(): "start Agenity as another user, one who may use docker", inPodman(): ""} {
 		r := &Runtime{stateDir: t.TempDir(), containerRuntime: engine}
 		asPerson(t, 0, 0)
 		if err := r.canStart(); (err != nil) != (want != "") || err != nil && !strings.Contains(err.Error(), want) {

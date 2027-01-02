@@ -38,7 +38,8 @@ func openSteps(rt *runtime.Runtime, rounds *delivery.Rounds, keys *stepKeys, tel
 	all, err := steps.Open(steps.Options{
 		Limits: rt.LimitAt, MayAsk: rt.MayAskAt,
 		Dir: filepath.Join(stateDir, "steps"), Key: keys.get, Alone: rt.StaysAlone, Main: rounds.GreenMain, People: runtimehttp.StepPeople{Known: known, Rt: rt}, World: stepWorld{rt, tell, &all, stateDir, asks, out},
-		Boxes: delivery.StepBoxes{Rounds: rounds, Programs: &safety.Programs{Dir: filepath.Join(stateDir, "safety", "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")}},
+		Boxes: delivery.StepBoxes{Rounds: rounds, Programs: &safety.Programs{Dir: filepath.Join(stateDir, "safety", "programs"), From: os.Getenv("CHEPHERD_SAFE_PROGRAMS")}, Tool: rt.StepTool},
+		Tools: rt.StepTools,
 		Off: func() string {
 			if !signsIn {
 				return "No step with a key can run here, because Agenity asks nobody who they are: an agent could say yes in your name. Start it without AGENITY_AUTH_MODE=none."

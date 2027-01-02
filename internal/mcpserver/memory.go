@@ -229,6 +229,9 @@ func searchAnswer(found *memory.Answer) map[string]any {
 	answer := map[string]any{"results": plain(found.Results), "note": about(ids...)}
 	if len(found.Results) == 0 {
 		answer["nothing"] = "No text of this project answers that."
+		if found.WordsAlone {
+			answer["nothing"] = "No text of this project has these words. Only words are compared here, so ask in other ones, and in the language of the texts."
+		}
 		if len(found.Unknown) > 0 {
 			answer["words_that_stand_nowhere"] = found.Unknown
 		}

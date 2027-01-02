@@ -43,6 +43,7 @@ type table struct {
 	heard   []string                                                                   // "s-1 done"
 	do      func(ctx context.Context, job Job, log io.Writer, s Secret) (Ended, error) // the program, once it has its keys
 	early   error                                                                      // the box gives this before anything begins
+	tools   []Tool
 }
 
 func newTable(t *testing.T) *table {
@@ -77,7 +78,8 @@ func (b *table) open() {
 			}
 			return b.alone()
 		},
-		Now: func() Moment { b.mu.Lock(); defer b.mu.Unlock(); return b.now },
+		Now:   func() Moment { b.mu.Lock(); defer b.mu.Unlock(); return b.now },
+		Tools: func(string) []Tool { b.mu.Lock(); defer b.mu.Unlock(); return b.tools },
 	})
 	if err != nil {
 		b.t.Fatal(err)
@@ -298,7 +300,7 @@ func TestWhatCannotBeAStep(t *testing.T) {
 		"no program":             func(s *Step) { s.Program.Text = " \n" },
 		"no end":                 func(s *Step) { s.Minutes = 9999 },
 		"no key named":           func(s *Step) { s.Keys[0].From = Source{} },
-		"an unknown tool":        func(s *Step) { s.Tools = []string{"terraform"} },
+		"a tool with a path":     func(s *Step) { s.Tools = []string{"../lift"} },
 		"itself undone":          func(s *Step) { s.Undoes = s.Name },
 	} {
 		if step := publish(); step.Check() != nil {
@@ -307,6 +309,55 @@ func TestWhatCannotBeAStep(t *testing.T) {
 			t.Errorf("%s is taken", name)
 		}
 	}
+}
+
+// The programs of a step come from connectors. Which one it was is written down when a person accepts the step, so no other one gets its key.
+func TestTheProgramsOfAStep(t *testing.T) {
+	b := newTable(t)
+	defer b.work()()
+	brings := func(all ...Tool) { b.mu.Lock(); defer b.mu.Unlock(); b.tools = all }
+	refused := func(err error, why string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%v, want %q", err, why)
+		}
+	}
+	accepts := func(step Step) error { _, err := b.s.Accept(step, "ada"); return err }
+	asks := func(version string) error { _, err := b.s.Ask(t.Context(), wish(version, "test")); return err }
+	lifts := func() Step { step := publish(); step.Tools = []string{"lift"}; return step }
+	refused(accepts(lifts()), "no connector brings one")
+	refused(b.s.Propose(lifts(), "Otto", "It helps."), "no connector brings one")
+	brings(Tool{Name: "crate"})
+	refused(accepts(lifts()), "no connector brings it. There are: crate")
+
+	// One that came with Agenity: the step stays what it was, in its sum too, and goes on with the next release of the program.
+	brings(Tool{Name: "lift"})
+	if is := b.accept(lifts()); is.ToolSums != nil {
+		t.Errorf("%+v", is.ToolSums)
+	}
+	b.until(b.yes(b.ask(wish("1.0.0", "test")), nil).ID, Done)
+	brings(Tool{Name: "lift", Off: "it is switched off"})
+	refused(asks("1.0.1"), "the step publish needs the program lift, and it is switched off")
+	brings(Tool{Name: "lift", Sum: "one"})
+	refused(asks("1.0.1"), "the program lift is another one than when the step publish was accepted")
+	brings()
+	refused(asks("1.0.1"), "no connector brings it now")
+
+	// One of somebody else is accepted as it is.
+	brings(Tool{Name: "lift", Sum: "one"})
+	step := lifts()
+	step.ToolSums = map[string]string{"lift": "what whoever accepts it says"}
+	if is := b.accept(step); is.ToolSums["lift"] != "one" {
+		t.Errorf("%+v", is.ToolSums)
+	}
+	b.until(b.yes(b.ask(wish("1.0.1", "test")), nil).ID, Done)
+	r, ran := b.ask(wish("1.0.2", "test")), len(b.jobs)
+	brings(Tool{Name: "lift", Sum: "two"}) // after it was asked for
+	if r = b.until(b.yes(r, nil).ID); r.State == Done || r.Began != nil || !strings.Contains(r.Words, "another one than when the step publish was accepted") || len(b.jobs) != ran+1 {
+		t.Errorf("with another program under its name: %s %q %v", r.State, r.Words, r.Began)
+	}
+	b.accept(step)
+	b.until(b.yes(b.ask(wish("1.0.3", "test")), nil).ID, Done)
 }
 
 func TestAChangeEndsEachYes(t *testing.T) {

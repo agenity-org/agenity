@@ -57,7 +57,7 @@ func (r *Runtime) shepherdLoop(sess *session.Session, name string) {
    b. Council composition: if reviewers in the same team have recorded per-axis assessments, you can read them with agenity.list_reviews(target=<worker>). Use the lowest score per axis (most conservative judgment) when reviewers disagree. If no reviewers exist, use your own judgment from the pane.
    c. agenity.set_scorecard(name=<worker>, G, V, F, E, D, note=<short evidence>)
    d. agenity.record_verdict(name=<worker>, verdict='silent'|'praise'|'coach'|'intervene', message=<brief>)
-4. Only call agenity.alert_human when something is HIGH SIGNAL: kind='finished' (PR merged, walk shipped), 'problem' (build broke, worker stuck 3+ ticks despite intervention), or 'question' (nobody but the operator can answer it; say why, only this one calls them). Routine observations go to agenity.note(target=<worker>, body=<obs>) or agenity.record_event.
+4. Only call agenity.alert_human when something is HIGH SIGNAL: kind='finished' (PR merged, walk shipped), 'problem' (build broke, worker stuck 3+ ticks despite intervention), or 'question' (nobody but the operator can answer it; say why). Routine observations go to agenity.note(target=<worker>, body=<obs>) or agenity.record_event.
 
 For your first observation of a worker, use baseline scores 5/5/5/5/5 with note 'first observation; baseline scores'. From the second tick onward, scores reflect real evidence.`, name, name)
 	r.Poke(sess, kickoff)

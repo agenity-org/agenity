@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	boxjobs "github.com/agenity-org/agenity/connectors/podman"
 	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/places/podmantest"
 	"github.com/agenity-org/agenity/internal/wayout/wayouttest"
@@ -43,18 +44,18 @@ type engine interface {
 const owner = "0a1b2c3d"
 
 // podman is the place with either of them.
-func podman(t *testing.T, mise string) (engine, *places.Podman) {
+func podman(t *testing.T, mise string) (engine, *boxjobs.Jobs) {
 	t.Helper()
 	if image := os.Getenv("AGENITY_TEST_PODMAN"); image != "" {
 		// The call is another one where Agenity is in a container itself.
-		p := &places.Podman{Command: strings.Fields(cmp.Or(os.Getenv("AGENITY_TEST_PODMAN_CALL"), "podman")), Image: image, Owner: owner}
+		p := &boxjobs.Jobs{Command: strings.Fields(cmp.Or(os.Getenv("AGENITY_TEST_PODMAN_CALL"), "podman")), Image: image, Owner: owner}
 		if _, err := p.Facts(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		return realPodman{t, p.Command}, p
 	}
 	e := podmantest.New(t, "CHEPHERD_MISE="+mise)
-	return e, &places.Podman{Command: e.Call(), Image: "chepherd-agent:latest", Owner: owner}
+	return e, &boxjobs.Jobs{Command: e.Call(), Image: "chepherd-agent:latest", Owner: owner}
 }
 
 // boxed gives the bench a podman.
@@ -84,13 +85,13 @@ func (b *bench) standIn() *podmantest.Engine {
 func (b *bench) slowed() string {
 	b.t.Helper()
 	b.boxed()
-	p, dir := b.site.Boxes.(*places.Podman), b.t.TempDir()
+	p, dir := b.site.Boxes.(*boxjobs.Jobs), b.t.TempDir()
 	at := filepath.Join(dir, "podman")
 	text := fmt.Sprintf("#!/bin/sh\n[ ! -f %s/$1 ] || . %s/$1\nexec %s \"$@\"\n", dir, dir, strings.Join(p.Command, " "))
 	if err := os.WriteFile(at, []byte(text), 0o755); err != nil {
 		b.t.Fatal(err)
 	}
-	b.site.Boxes = &places.Podman{Command: []string{at}, Image: p.Image, Owner: owner}
+	b.site.Boxes = &boxjobs.Jobs{Command: []string{at}, Image: p.Image, Owner: owner}
 	return dir
 }
 
@@ -757,7 +758,7 @@ func TestARoundWaitsForPodman(t *testing.T) {
 		t.Fatalf("%+v", w)
 	}
 	engine.Put("fault", "it is restarted")
-	b.site.Boxes.(*places.Podman).Forget()
+	b.site.Boxes.(*boxjobs.Jobs).Forget()
 	b.goOn()
 	commit := b.push("feat/x", "x (#7)", nil)
 	one := b.until(commit, func(r Round) bool { return r.Waiting != nil && r.Waiting.Why != "" })
@@ -765,7 +766,7 @@ func TestARoundWaitsForPodman(t *testing.T) {
 		t.Errorf("%+v", one.Waiting)
 	}
 	engine.Put("fault", "")
-	b.site.Boxes.(*places.Podman).Forget()
+	b.site.Boxes.(*boxjobs.Jobs).Forget()
 	b.ends(commit, Green)
 }
 

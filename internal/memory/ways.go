@@ -163,7 +163,7 @@ func (k *Keeper) end(ctx context.Context, ids []int64, p Project, said string) (
 	return e, nil
 }
 
-// Relations is what a Neo4j gets, in HomeState.For.
+// Relations is what a store for them gets, in HomeState.For.
 const Relations = "relations"
 
 // follow finds the ways, and reads what their relations say. What this reader may have is a part of the question. For documents that

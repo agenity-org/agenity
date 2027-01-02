@@ -1,11 +1,17 @@
 # The makers of models that a test outside of connectors/ needs, so scripts/without-providers.sh leaves them in their place.
 # The program itself needs none of them. A test that only needs some maker brings a made-up one (connectorstest.Brings), so
 # this list only gets shorter.
+#
+# docker, podman and kubernetes start containers, and are no makers. What Agenity asks them, and what becomes of an agent then, is tried with stand-ins of
+# them. scripts/without-providers.sh builds and starts the program without them as well.
 anthropic
 deepseek
+docker
 google
 groq
 kimi
+kubernetes
 openai
+podman
 qwen
 zai

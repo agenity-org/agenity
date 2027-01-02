@@ -14,7 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agenity-org/agenity/internal/connectors"
 	"github.com/agenity-org/agenity/internal/foryou"
+	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/runtime"
@@ -63,6 +65,7 @@ func (s *Server) asThing(ctx context.Context, t own.Thing) aThing {
 // noMine answers for what went wrong, and says whether something did.
 func (s *Server) noMine(w http.ResponseWriter, err error) bool {
 	var closed *own.Closed
+	var notKept keychain.NotKept
 	switch {
 	case err == nil:
 		return false
@@ -70,14 +73,26 @@ func (s *Server) noMine(w http.ResponseWriter, err error) bool {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "There is nothing at this place that you can read."})
 	case errors.Is(err, own.ErrSecret):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "This looks like a password, a key or the number of a card. Agenity never notes or keeps one. Passwords and keys belong in the settings of an agent, under “Keys of this installation”.", "secret": true})
+	case errors.As(err, &notKept):
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "This was not kept, because its key has no place now. " + sentence(notKept)})
 	case errors.As(err, &closed):
 		fmt.Fprintf(os.Stderr, "[own] %v\n", err)
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "What you have here is all still there, but its key cannot be opened now. " + trouble.Later, "closed": closed.Place})
+		lies := ""
+		if in := safeOf(closed.Place); in != "" {
+			lies = " lies in " + in + " and"
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "What you have here is all still there, but its key" + lies + " cannot be opened now. " + trouble.Later, "closed": closed.Place})
 	default:
 		fmt.Fprintf(os.Stderr, "[own] %v\n", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": trouble.Says("This did not work.", err)})
 	}
 	return true
+}
+
+// safeOf is what people call the store of a connector in which a key lies, "" for a place of Agenity itself.
+func safeOf(place own.Place) string {
+	it, is := connectors.Here.Get(string(place))
+	return either(is, it.Name, "")
 }
 
 func (s *Server) hasMine(w http.ResponseWriter) bool {
@@ -109,7 +124,7 @@ func (s *Server) mineAll(w http.ResponseWriter, r *http.Request) {
 	for i, t := range all {
 		things[i] = s.asThing(r.Context(), t)
 	}
-	answer := map[string]any{"things": things, "place": place, "off": off, "shared": s.rt.SharedBy(who), "several": len(s.everybody()) > 1}
+	answer := map[string]any{"things": things, "place": place, "safe": safeOf(place), "off": off, "shared": s.rt.SharedBy(who), "several": len(s.everybody()) > 1}
 	if lost := s.rt.Own().Lost(who); !lost.IsZero() {
 		answer["lost"] = lost
 	}

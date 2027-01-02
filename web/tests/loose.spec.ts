@@ -53,17 +53,17 @@ test('one yes moves all of them, and it can be taken back', async ({ page }) => 
   await expect(row(page, 'Nothing says where it belongs').getByRole('button')).toHaveText([/Nothing says where it belongs/, 'Say where to']);
 
   await yes(page, 'To shop: About shop, 3 things').click();
-  expect(api.of.loose.asked).toEqual([{ things: ['name-shop-0', 'name-shop-1', 'name-shop-2'], project: 'shop' }]);
+  await expect.poll(() => api.of.loose.asked).toEqual([{ things: ['name-shop-0', 'name-shop-1', 'name-shop-2'], project: 'shop' }]);
   await expect(row(page, 'About shop')).toHaveCount(0);
   await expect(row(page, 'All about garden')).toContainText('4 of 67');
   await expect(all(page).getByRole('heading', { name: 'Sorted' })).toBeVisible();
   await expect(back(page, '3 things to shop'), 'the keyboard is where one can take it back').toBeFocused();
 
   await yes(page, 'Put away: Not changed for a long time, 60 things').click();
-  expect(api.of.loose.asked.at(-1)).toMatchObject({ away: true });
+  await expect.poll(() => api.of.loose.asked.at(-1)).toMatchObject({ away: true });
   await expect(back(page, '60 things put away')).toBeFocused();
   await yes(page, 'Take over: Left behind by Eve, 2 things').click();
-  expect(api.of.loose.asked.at(-1)).toMatchObject({ person: '' });
+  await expect.poll(() => api.of.loose.asked.at(-1)).toMatchObject({ person: '' });
   await expect(back(page, '2 things taken over')).toBeVisible();
 
   await back(page, '3 things to shop').click();

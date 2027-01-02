@@ -76,7 +76,7 @@ func (g *Remote) fits(o Order) error {
 		covered = covered || l.Covers(o.Level)
 	}
 	if !covered {
-		return &Refusal{Code: NoLevel, Field: "level", Message: "This project is not public, and no computer at " + g.Name + " keeps it from its owner. The agent can run here or on your own Kubernetes."}
+		return &Refusal{Code: NoLevel, Field: "level", Message: "This project is not public, and no computer at " + g.Name + " keeps it from its owner. The agent can run here or in your own cluster."}
 	}
 	if o.Internet && !g.Internet {
 		return &Refusal{Code: NoInternet, Field: "internet", Message: "Programs at " + g.Name + " cannot reach the internet, and this one needs it."}
@@ -107,7 +107,7 @@ func (g *Remote) State(ctx context.Context, id string, known Status) (Status, er
 		if err != nil && (CodeOf(err) == NotThere || CodeOf(err) == NoAccount || ctx.Err() != nil) {
 			return Status{}, err
 		}
-		if err == nil && !now.same(known) {
+		if err == nil && !now.Same(known) {
 			return now, nil
 		} // else it does not answer now, which says nothing about the program
 		select {

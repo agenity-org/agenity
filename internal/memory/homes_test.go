@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,27 +13,19 @@ import (
 	"github.com/neo4j/neo4j-go-driver/v6/neo4j"
 
 	"github.com/agenity-org/agenity/internal/memory"
-	"github.com/agenity-org/agenity/internal/memory/graph"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 )
 
 // aNeo4j is a real one. It is there when the test runs with one (with-neo4j), and may have what other tests have left.
-func aNeo4j(t testing.TB) *graph.Store {
+func aNeo4j(t testing.TB) memory.Home {
 	t.Helper()
 	at := os.Getenv("NEO4J_URI")
 	if at == "" {
 		t.Skip("NEO4J_URI is the address of a Neo4j")
 	}
-	password := filepath.Join(t.TempDir(), "password")
-	if err := os.WriteFile(password, []byte("neo4j/"+os.Getenv("NEO4J_PASSWORD")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s, err := graph.Open(graph.Options{Address: at, User: os.Getenv("NEO4J_USERNAME"), Password: password})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close(context.Background()) })
-	return s
+	return memory.ATool(t, &stores.BuiltRelations, "neo4j", stores.With{Address: at, Values: map[string]string{"user": os.Getenv("NEO4J_USERNAME")},
+		Secret: func() (string, error) { return "neo4j/" + os.Getenv("NEO4J_PASSWORD"), nil }})
 }
 
 // lies is what a person finds there with the tools of Neo4j: each relation of an index in a line.
@@ -135,7 +126,7 @@ func TestANeo4jHasWhatTheTextsSay(t *testing.T) {
 
 // Whatever changes, comes and goes, the Neo4j has it afterwards. And the own search finds what a plain search in breadth finds.
 func TestWhateverChanges(t *testing.T) {
-	var neo *graph.Store
+	var neo memory.Home
 	if os.Getenv("NEO4J_URI") != "" {
 		neo = aNeo4j(t)
 	}

@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: google-stun
+name: Google STUN
+about: It tells a computer how the internet sees it. So two of them find the direct way to each other.
+page: https://webrtc.org/getting-started/peer-connections
+picture: sign.svg
+gives:
+  - kind: way
+    about: It sees the address of your computer, and nothing of what you say or send.
+    address: "stun:stun.l.google.com:19302"

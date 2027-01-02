@@ -6,7 +6,7 @@ import (
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
-// takeBackCmd is for the daemon itself: at its start it runs this through `podman unshare`
+// takeBackCmd is for the daemon itself: at its start it runs this through what its engine has for that (places.Ways.Inside)
 // when agents of an earlier version left folders that belong to another user.
 var takeBackCmd = &cobra.Command{
 	Use:    "take-back <state-dir> <folder> ...",

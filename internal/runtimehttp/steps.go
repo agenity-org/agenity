@@ -113,6 +113,12 @@ func (s *Server) stepsOf(w http.ResponseWriter, r *http.Request) {
 			clusters[step.At] = ClusterCalled(s.Clusters.Buildings, step.At)
 		}
 	}
+	tools := []string{}
+	for _, one := range s.rt.StepTools(repo) {
+		if one.Off == "" {
+			tools = append(tools, one.Name)
+		}
+	}
 	writeJSON(w, http.StatusOK, struct {
 		steps.Shown
 		Me        string            `json:"me"`
@@ -123,7 +129,7 @@ func (s *Server) stepsOf(w http.ResponseWriter, r *http.Request) {
 		Templates []steps.Template  `json:"templates"`
 		Clusters  map[string]string `json:"clusters,omitempty"` // what those are called in which a step runs
 		Sums      map[string]string `json:"sums"`               // of each step as it is shown here: a yes from now on is for that one
-	}{is, s.who(r.Context()), keys, mounted, first, steps.Tools, steps.Templates(repo), clusters, sums})
+	}{is, s.who(r.Context()), keys, mounted, first, tools, steps.Templates(repo, s.rt.StepTemplates(repo)...), clusters, sums})
 }
 
 // stepAccept answers POST /api/v1/steps. Whoever sends it has read the program, and says yes to each run from then on.

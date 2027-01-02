@@ -142,7 +142,6 @@ file home/.copilot/mcp-config.json
   }
 }
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {
@@ -205,7 +204,6 @@ file home/.copilot/mcp-config.json
 file state/agents/a1/secrets/spawn-N/copilot-creds
 value-of-copilot-oauth
 also state/agents-folders.json
-also state/agents-passwd
 also state/agents-registry/UUID.json
 file state/sessions/a1/.mcp.json
 {

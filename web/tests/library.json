@@ -53,7 +53,8 @@
    "files": 1,
    "pages": 1,
    "waiting": 1,
-   "here": false
+   "by": "Eyes",
+   "here": true
   }
  },
  "search": {
@@ -2111,7 +2112,8 @@
     "files": 1,
     "pages": 1,
     "waiting": 1,
-    "here": false
+    "by": "Eyes",
+    "here": true
    }
   },
   "file:docs/contracts/prices.xlsx@e4309e439312": {

@@ -42,7 +42,7 @@ func (r *Rounds) memoryOf(repo string) *safety.Memory {
 
 // asksWhat is what the search of a round is about.
 func (r *Rounds) asksWhat(ctx context.Context, job *Round, w workplace, where Where) safety.Ask {
-	ask := safety.Ask{Repo: r.repoIn(w.tree), Tree: "HEAD", Base: job.Onto, Branch: job.Commit, Memory: r.memoryOf(job.Repo), Jobs: where.jobs()}
+	ask := safety.Ask{Of: job.Repo, Repo: r.repoIn(w.tree), Tree: "HEAD", Base: job.Onto, Branch: job.Commit, Memory: r.memoryOf(job.Repo), Jobs: where.jobs()}
 	if job.Onto == "" { // the main branch itself, or a repository that has none yet
 		if ask.Base = safety.NoCommit; job.From != "" {
 			if ask.Base = job.From; !r.is(ctx, w.tree, job.From) { // somebody wrote it anew, and nobody knows what is new
@@ -77,7 +77,7 @@ func (r *Rounds) safe(ctx context.Context, job *Round, p project, w workplace, b
 	defer func() { _, _ = fmt.Fprintf(log, "[%s took %s]\n", stepSafe, inWords(time.Since(began))) }()
 	if !look.Idle() {
 		at, over := r.placeIn(ctx, b, w)
-		own, end := context.WithTimeoutCause(ctx, safeTakes+2*cmp.Or(r.Safety.Patience, 2*time.Minute), errLimit)
+		own, end := context.WithTimeoutCause(ctx, safeTakes+2*cmp.Or(r.Safety.Home.Patience, 2*time.Minute), errLimit)
 		look.Look(own, at)
 		end()
 		over()
@@ -90,18 +90,18 @@ func (r *Rounds) safe(ctx context.Context, job *Round, p project, w workplace, b
 	for _, line := range describes(result) {
 		_, _ = fmt.Fprintln(log, line)
 	}
-	for _, program := range []string{safety.Libraries, safety.Leaks, safety.Code} {
-		switch why := result.Gaps[program]; why {
-		case "":
-			job.searched = append(job.searched, program)
+	job.searched = whoLooked(result)
+	for _, part := range safety.Parts {
+		switch why := result.Gaps[part]; why {
+		case "", safety.Nothing, safety.NoTool: // who switched it off knows that, and the log says it
 		case safety.NoProgram, safety.NoData, safety.OldData:
-			r.person(job.Agent, "Agenity does not look for "+looksFor[program]+" now: "+whyNot(result, program)+".", helpSearch[why])
-		case safety.Nothing:
+			r.person(job.Agent, "Agenity does not look for "+safety.LooksFor[part]+" now: "+whyNot(result, part)+".", helpSearch(why, result.Servers[part]))
 		default:
-			fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), program, result.Errs[program])
+			by := result.By[part]
+			fmt.Fprintf(os.Stderr, "delivery: the round of %s at %s: %s: %v\n", job.Branch, short(job.Commit), by.ID, result.Errs[part])
 			// Where it has never worked it is no answer about this change. Where it has, the change can be the reason.
-			if p.Searched[program] == safety.VersionOf(program) && d == nil {
-				d = &did{state: Broke, step: stepSafe, help: helpLog, words: "The search for " + looksFor[program] + " did not come to its end, so nobody knows whether this change is safe."}
+			if p.Searched[by.ID] == releaseOf(by) && d == nil {
+				d = &did{state: Broke, step: stepSafe, help: helpLog, words: "The search for " + safety.LooksFor[part] + " did not come to its end, so nobody knows whether this change is safe."}
 			}
 		}
 	}
@@ -128,31 +128,47 @@ func shown(line string) string {
 // mostFound is how many findings a round keeps for the page.
 const mostFound = 50
 
-var looksFor = map[string]string{safety.Libraries: "known vulnerabilities", safety.Leaks: "secrets", safety.Code: "insecure code"}
-
-var helpSearch = map[string]string{
-	safety.NoProgram: "Look whether the computer on which Agenity runs reaches github.com. Agenity tries it again by itself.",
-	safety.NoData:    "Look whether the computer on which Agenity runs reaches osv-vulnerabilities.storage.googleapis.com. Agenity tries it again by itself.",
-	safety.OldData:   "What it knows of vulnerabilities is more than two weeks old. Look whether the computer on which Agenity runs reaches osv-vulnerabilities.storage.googleapis.com.",
+func releaseOf(by safety.Doer) string {
+	release, _ := by.Tool.Version()
+	return release
 }
 
-func whyNot(r safety.Result, program string) string {
-	if err := r.Errs[program]; err != nil {
+// whoLooked is who has looked through all that they had to, each with its release.
+func whoLooked(r safety.Result) map[string]string {
+	all := map[string]string{}
+	for part, by := range r.By {
+		if r.Gaps[part] == "" {
+			all[by.ID] = releaseOf(by)
+		}
+	}
+	return all
+}
+
+// helpSearch is what a person can do when a server was not reached.
+func helpSearch(why, server string) string {
+	look := "Look whether the computer on which Agenity runs reaches " + cmp.Or(server, "what looks for it") + "."
+	if why == safety.OldData {
+		return "What it knows of vulnerabilities is more than two weeks old. " + look
+	}
+	return look + " Agenity tries it again by itself."
+}
+
+func whyNot(r safety.Result, part string) string {
+	if err := r.Errs[part]; err != nil {
 		return strings.TrimSuffix(cutAt(seen(err.Error()), mostOfAnError), ".")
 	}
-	return map[string]string{safety.NoData: "it has no list of them yet", safety.OldData: "its list of them is too old"}[r.Gaps[program]]
+	return map[string]string{safety.NoData: "it has no list of them yet", safety.OldData: "its list of them is too old"}[r.Gaps[part]]
 }
 
 // describes is what the log of the round says of a search: how much was looked at, and what was found.
 func describes(r safety.Result) (all []string) {
-	for _, program := range []string{safety.Libraries, safety.Leaks, safety.Code} {
-		line := capital(looksFor[program]) + ": "
-		switch why := r.Gaps[program]; why {
+	for _, part := range safety.Parts {
+		line := capital(safety.LooksFor[part]) + ": "
+		switch why := r.Gaps[part]; why {
 		case "":
-			kind := map[string]string{safety.Libraries: safety.Library, safety.Leaks: safety.Secret, safety.Code: safety.Insecure}[program]
 			n, isNew, aside := 0, 0, 0
 			for _, f := range r.Findings {
-				if f.Kind != kind {
+				if f.Kind != part {
 					continue
 				} else if f.Until != "" {
 					aside++
@@ -167,17 +183,20 @@ func describes(r safety.Result) (all []string) {
 			if aside > 0 {
 				line += fmt.Sprintf(", and %d more are set aside in %s", aside, safety.AsideFile)
 			}
-			switch program {
-			case safety.Libraries:
-				line += fmt.Sprintf(". %d libraries were looked at, with the list of %s", r.Libraries, r.Day)
-			case safety.Code:
+			switch part {
+			case safety.Library:
+				line += fmt.Sprintf(". %d libraries were looked at", r.Libraries)
+				if r.Day != "" {
+					line += ", with the list of " + r.Day
+				}
+			case safety.Insecure:
 				line += fmt.Sprintf(". %d files were looked at", r.Files)
 			}
 			line += "."
 		case safety.Nothing:
 			line += "there is nothing here that could have any."
 		default:
-			line += "nobody has looked: " + cmp.Or(whyNot(r, program), why) + "."
+			line += "nobody has looked: " + cmp.Or(whyNot(r, part), why) + "."
 		}
 		all = append(all, line)
 	}
@@ -203,9 +222,15 @@ func describes(r safety.Result) (all []string) {
 
 // securityOf are the measurements of a search.
 func securityOf(r safety.Result, commit, onto string, main bool) (all []ledger.Measure) {
-	of := func(name, program, kind, rules string, levels bool) {
-		m := ledger.Measure{Commit: commit, Onto: onto, Main: main, Name: name, Tool: program, ToolVersion: safety.VersionOf(program), Rules: rules}
-		if why := r.Gaps[program]; why != "" {
+	of := func(name, kind string, levels bool) {
+		m := ledger.Measure{Commit: commit, Onto: onto, Main: main, Name: name}
+		if by, is := r.By[kind]; is {
+			m.Tool = by.ID
+			if m.ToolVersion, m.Rules = by.Tool.Version(); kind == safety.Library {
+				m.Rules = r.Day
+			}
+		}
+		if why := r.Gaps[kind]; why != "" {
 			m.State, m.Why = ledger.Whys[why], why
 			all = append(all, m)
 			return
@@ -247,9 +272,9 @@ func securityOf(r safety.Result, commit, onto string, main bool) (all []ledger.M
 		m.Of = map[string]float64{safety.Library: float64(r.Libraries), safety.Insecure: float64(r.Files)}[kind]
 		all = append(all, m)
 	}
-	of(ledger.KnownFaults, safety.Libraries, safety.Library, r.Day, true)
-	of(ledger.Secrets, safety.Leaks, safety.Secret, "", false)
-	of(ledger.InsecureCode, safety.Code, safety.Insecure, safety.RulesVersion(), true)
+	of(ledger.KnownFaults, safety.Library, true)
+	of(ledger.Secrets, safety.Secret, false)
+	of(ledger.InsecureCode, safety.Insecure, true)
 	return all
 }
 
@@ -279,15 +304,6 @@ func envOf(folder string, more []string) []string {
 	return append(env, there(folder, more)...)
 }
 
-// listOf is what a program of a search has to see of the folders above its own. osv-scanner goes to a lock file step by step from the first
-// folder of the computer and opens each one. Without that it says that it does not know the file, for every file.
-func listOf(program string) []string {
-	if program == safety.Libraries {
-		return []string{"/"}
-	}
-	return nil
-}
-
 func there(folder string, all []string) (some []string) {
 	for _, one := range all {
 		some = append(some, strings.ReplaceAll(one, "{safe}", folder))
@@ -315,21 +331,21 @@ func (p inContainerOf) Lay(ctx context.Context, pack io.Reader) error {
 	return err
 }
 
-func (p inContainerOf) Run(ctx context.Context, program, at string, env, args []string, out string) (int, []byte, error) {
+func (p inContainerOf) Run(ctx context.Context, is safety.Command) (int, []byte, error) {
 	const folder = "{box}/" + safety.Folder
-	spec := p.c.spec(append([]string{cmp.Or(at, "{box}/"+safety.BinFolder+"/"+program)}, there(folder, args)...), folder+"/out", folder+"/home")
-	spec.Dir, spec.Env, spec.Read, spec.List = folder+"/home", envOf(folder, env), []string{folder}, listOf(program)
+	spec := p.c.spec(append([]string{cmp.Or(is.At, "{box}/"+safety.BinFolder+"/"+is.Program)}, there(folder, is.Args)...), folder+"/out", folder+"/home")
+	spec.Dir, spec.Env, spec.Read, spec.List = folder+"/home", envOf(folder, is.Env), []string{folder}, is.Sees
 	said := &ends{to: io.Discard}
 	e, err := p.c.does(ctx, spec, said)
-	if err = cmp.Or(err, e.failed(program, said.String())); err != nil {
+	if err = cmp.Or(err, e.failed(is.Program, said.String())); err != nil {
 		return 0, nil, err
 	}
 	var text bytes.Buffer
-	spec = p.c.spec([]string{"/bin/cat", folder + "/out/" + out}, folder+"/home")
+	spec = p.c.spec([]string{"/bin/cat", folder + "/out/" + is.Out}, folder+"/home")
 	spec.Dir, spec.Read = folder+"/home", []string{folder}
-	is, err := p.c.does(ctx, spec, &upTo{to: &text, left: mostReport})
-	if err = cmp.Or(err, is.failed("cat", "")); err == nil && is.Code != 0 {
-		err = fmt.Errorf("%s ended with %d and wrote nothing: %s", program, e.Code, cutAt(seen(strings.TrimSpace(said.String())), mostOfAnError))
+	read, err := p.c.does(ctx, spec, &upTo{to: &text, left: mostReport})
+	if err = cmp.Or(err, read.failed("cat", "")); err == nil && read.Code != 0 {
+		err = fmt.Errorf("%s ended with %d and wrote nothing: %s", is.Program, e.Code, cutAt(seen(strings.TrimSpace(said.String())), mostOfAnError))
 	}
 	return e.Code, text.Bytes(), err
 }
@@ -342,10 +358,10 @@ type besideUs struct {
 func (p besideUs) Processor() string                           { return "" }
 func (p besideUs) Lay(_ context.Context, pack io.Reader) error { return unpack(p.own, pack) }
 
-func (p besideUs) Run(ctx context.Context, program, at string, env, args []string, out string) (int, []byte, error) {
+func (p besideUs) Run(ctx context.Context, is safety.Command) (int, []byte, error) {
 	folder, said := filepath.Join(p.own, safety.Folder), &ends{to: io.Discard}
-	spec := Spec{Run: append([]string{at}, there(folder, args)...), Dir: folder + "/home", Env: envOf(folder, env), Must: p.r.Agents.Contained(), Ports: p.r.Ports(),
-		Write: []string{folder + "/out", folder + "/home"}, Read: []string{folder, at}, List: listOf(program)}
+	spec := Spec{Run: append([]string{is.At}, there(folder, is.Args)...), Dir: folder + "/home", Env: envOf(folder, is.Env), Must: p.r.Agents.Contained(), Ports: p.r.Ports(),
+		Write: []string{folder + "/out", folder + "/home"}, Read: []string{folder, is.At}, List: is.Sees}
 	e, err := runBox(ctx, p.r.Self, spec, said)
 	if err != nil {
 		return 0, nil, err
@@ -353,12 +369,12 @@ func (p besideUs) Run(ctx context.Context, program, at string, env, args []strin
 	if e.Limit == limitComputer && e.Code != 128+9 { // it was some other program of this computer
 		e.Limit = ""
 	}
-	if err := e.failed(program, said.String()); err != nil {
+	if err := e.failed(is.Program, said.String()); err != nil {
 		return 0, nil, err
 	}
-	file, err := os.Open(filepath.Join(folder, "out", out))
+	file, err := os.Open(filepath.Join(folder, "out", is.Out))
 	if err != nil {
-		return 0, nil, fmt.Errorf("%s ended with %d and wrote nothing: %s", program, e.Code, cutAt(seen(strings.TrimSpace(said.String())), mostOfAnError))
+		return 0, nil, fmt.Errorf("%s ended with %d and wrote nothing: %s", is.Program, e.Code, cutAt(seen(strings.TrimSpace(said.String())), mostOfAnError))
 	}
 	defer file.Close()
 	text, err := io.ReadAll(io.LimitReader(file, mostReport))

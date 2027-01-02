@@ -39,7 +39,8 @@ import (
 //	                                          go on to the hosts of now: {"ask", "account", "to"}
 //	PUT    /api/v1/connectors/{id}            {"kind", "gift", "on"}, {"values"}, or where it is used: {"project", "on"} or
 //	                                          {"everywhere", "on"}, see connector_used.go
-//	PUT    /api/v1/connectors/jobs/{job}      who does a job that one tool at a time does: {"by", "project"}, see connector_does.go
+//	PUT    /api/v1/connectors/jobs/{job}      who does a job that one tool at a time does: {"by", "project", "part"}, see connector_does.go
+//	GET    /api/v1/connectors/jobs/place      who starts the containers of agents on this computer, and who could
 //	POST   /api/v1/connectors/{id}/ask-again  a tool that was allowed in a project asks again: {"project", "server", "tool"}
 //	POST   /api/v1/connectors/{id}/tell-again what it did not take of what happened here is sent once more
 //	DELETE /api/v1/connectors/{id}            takes one away that a person has added, with its accounts
@@ -57,6 +58,7 @@ func (s *Server) connectorsRoutes(mux router) {
 	mux.HandleFunc("POST /api/v1/connectors/{id}/account", s.connectorAccount)
 	mux.HandleFunc("PUT /api/v1/connectors/{id}", s.connectorChange)
 	mux.HandleFunc("PUT /api/v1/connectors/jobs/{job}", s.connectorDoes)
+	mux.HandleFunc("GET /api/v1/connectors/jobs/place", s.connectorStartsHere)
 	mux.HandleFunc("DELETE /api/v1/connectors/{id}", s.connectorRemove)
 	mux.HandleFunc("POST /api/v1/connectors/{id}/ask-again", s.connectorAsks)
 	mux.HandleFunc("POST /api/v1/connectors/{id}/tell-again", s.connectorTellsAgain)
@@ -76,6 +78,8 @@ type shownConnector struct {
 	Sign    bool              `json:"sign,omitempty"`
 	Origin  connectors.Origin `json:"origin"`
 	Ready   bool              `json:"ready,omitempty"` // the installation has connected it from the start
+	Given   bool              `json:"given,omitempty"` // its settings say all that it needs, so nobody types anything here
+	Set     bool              `json:"set,omitempty"`   // what somebody typed is enough: no secret has to come with it
 	From    string            `json:"from,omitempty"`
 	By      string            `json:"by,omitempty"`
 	At      *time.Time        `json:"at,omitempty"`
@@ -99,7 +103,8 @@ type shownGift struct {
 	Name  string `json:"name"`
 	About string `json:"about,omitempty"`
 	Form  string `json:"form,omitempty"`
-	Ask   string `json:"ask,omitempty"` // the account that it works with
+	Part  string `json:"part,omitempty"` // of its kind that it does, see job.Parts
+	Ask   string `json:"ask,omitempty"`  // the account that it works with
 	On    bool   `json:"on"`
 	Card  string `json:"card,omitempty"` // of an agent: by this address an automation names it
 	// PerUse: each answer of these models costs something, and no subscription holds them.
@@ -199,7 +204,7 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 		stores = s.Memory.Homes()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"connectors": all, "included": besides, "kinds": kinds, "jobs": connectorJobs(stores, func(job string) map[string]string { return s.doneBy(r.Context(), job) }), "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
+		"connectors": all, "included": besides, "kinds": kinds, "jobs": s.jobsNow(r.Context(), stores), "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
 		"proposed":   either(s.mayConnect(r.Context()), connectors.Here.Proposals(), nil),
 		"may_change": s.mayConnect(r.Context()), "may_account": s.Vault != nil,
 		"asks": s.rt.TextFor("", texts.Connector, nil), // what the person wants goes in at {what}
@@ -225,15 +230,16 @@ func (s *Server) mayConnect(ctx context.Context) bool {
 func (s *Server) shownItem(ctx context.Context, it connectors.Item) shownConnector {
 	sign, _ := it.Sign()
 	c := shownConnector{
-		ID: it.ID, Name: it.Name, About: it.About, Page: it.Page, Release: it.Release, Sign: len(sign) > 0, Origin: it.Origin, Ready: it.Ready, From: it.From,
-		Talks: append([]string{}, it.Calls()...), Adapter: it.Adapter != "", Does: it.Told(), Values: it.Values, Trouble: connectors.Here.Trouble(it.ID), Accounts: []shownAccount{}, Stands: it.Stands(), Used: s.usedOf(ctx, it),
+		ID: it.ID, Name: it.Name, About: it.About, Page: it.Page, Release: it.Release, Sign: len(sign) > 0, Origin: it.Origin, Ready: it.Ready, Given: it.Given, Set: it.IsSet(), From: it.From,
+		Talks: append([]string{}, it.Calls()...), Adapter: it.Adapter != "", Does: it.Told(), Values: it.Shown(), Trouble: connectors.Here.Trouble(it.ID), Accounts: []shownAccount{}, Stands: it.Stands(), Used: s.usedOf(ctx, it),
 	}
 	if it.Origin == connectors.Own && !it.At.IsZero() {
 		at := it.At
 		c.At, c.By = &at, s.nameOf(it.By)
 	}
 	for _, g := range it.Gives {
-		c.Gives = append(c.Gives, shownGift{Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: formOf(g), Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.SignIn || g.Kind == connectors.Code && it.Origin == connectors.BuiltIn, InUse: g.Kind == connectors.SignIn && s.signsInBy(it.ID), Signs: g.LetsIn(), World: g.SignIn != nil && g.SignIn.World, Each: g.ByPerson()})
+		_, part, _ := strings.Cut(g.Job(), "/")
+		c.Gives = append(c.Gives, shownGift{Part: part, Kind: g.Kind, ID: g.ID, Name: g.Name, About: g.About, Form: formOf(g), Ask: g.Account, On: it.Is(g), Card: it.CardOf(g), PerUse: g.Models != nil && g.Models.Plan == nil && g.Form != connectors.FormProgram, Fixed: g.Kind == connectors.SignIn || g.Kind == connectors.Code && it.Origin == connectors.BuiltIn, InUse: g.Kind == connectors.SignIn && s.signsInBy(it.ID), Signs: g.LetsIn(), World: g.SignIn != nil && g.SignIn.World, Each: g.ByPerson()})
 	}
 	for _, a := range it.Asks {
 		shown := shownAsk{ID: a.ID, Name: a.Name, With: a.With, GetKey: a.GetKey, Fields: a.Fields, To: connectors.Here.GoesTo(a.ID), SignsIn: it.OnlySignsIn(a.ID), Implied: a.Implied}
@@ -422,10 +428,7 @@ func (s *Server) usesOf(ctx context.Context, it connectors.Item, kind, gift stri
 		}
 		all = append(all, u)
 	}
-	for _, more := range [][]runtime.ConnectorUse{s.automationUses(ctx, it, kind, gift), s.folderUses(ctx, it, kind, gift), s.jobUses(ctx, it, kind)} {
-		all = append(all, more...)
-	}
-	return all // never null: nobody is an empty list
+	return append(all, slices.Concat(s.automationUses(ctx, it, kind, gift), s.folderUses(ctx, it, kind, gift), s.jobUses(ctx, it, kind))...) // never null: nobody is an empty list
 }
 
 // folderUses are the folders of a connector that persons have connected to the Library. That somebody else has some is said without
@@ -599,7 +602,7 @@ func (s *Server) connectorRemove(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It could not be taken away.", err))
 		return
 	}
-	if err := s.rt.Rules().ConnectorGone(r.Context(), it.ID); err != nil {
+	if err := cmp.Or(s.rt.Rules().ConnectorGone(r.Context(), it.ID), s.endsPrograms(r.Context(), it)); err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but where it was used is still written down.", err))
 		return
 	}
@@ -683,6 +686,10 @@ func (s *Server) connectorAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ask := it.Asks[i]
+	if it.Given {
+		refuses(w, http.StatusConflict, "Your installation has set it. It cannot be changed here.")
+		return
+	}
 	if it.AgentsUse(ask.ID) && !s.mayConnect(r.Context()) { // as with a sign-in there, see signsInThere
 		refuses(w, http.StatusForbidden, "All agents here use the account of "+it.Name+". Only who may change this Agenity can connect it.")
 		return

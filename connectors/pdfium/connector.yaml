@@ -1,0 +1,9 @@
+version: agenity.org/v1
+kind: connector
+id: pdfium
+name: PDFium
+about: Reads PDF files with the reader that is inside Chrome, without the network.
+page: https://pdfium.googlesource.com/pdfium/
+picture: sign.svg
+gives:
+  - {kind: pdf, form: image}

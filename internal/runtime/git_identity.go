@@ -15,6 +15,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/discovery"
 	"github.com/agenity-org/agenity/internal/forge"
+	"github.com/agenity-org/agenity/internal/places"
 )
 
 // Git makes no commit without a name and an address. An agent in a container knows
@@ -179,9 +180,9 @@ func (r *Runtime) writeIdentity(dir, home, person string) (unknown *GitProvider,
 		if person != "" { // it is set for the user of this computer, and that is the first person
 			return ""
 		}
-		value, _ := runFor(10*time.Second, "git", "config", "--global", "--includes", "--get", key)
+		value, _ := places.Ask(10*time.Second, "git", "config", "--global", "--includes", "--get", key)
 		if value == "" {
-			value, _ = runFor(10*time.Second, "git", "config", "--system", "--includes", "--get", key)
+			value, _ = places.Ask(10*time.Second, "git", "config", "--system", "--includes", "--get", key)
 		}
 		return strings.TrimSpace(value)
 	}

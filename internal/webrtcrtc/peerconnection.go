@@ -37,18 +37,6 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// DefaultICEServers returns the chepherd-default ICE server list.
-// Public STUN is the bare minimum; production deployments can
-// override via Config.ICEServers when constructing PeerConnection
-// (chepherd's --webrtc-ice-server flag or the chepherd-p2p extension's
-// iceServers block).
-func DefaultICEServers() []webrtc.ICEServer {
-	return []webrtc.ICEServer{
-		{URLs: []string{"stun:stun.l.google.com:19302"}},
-		{URLs: []string{"stun:stun1.l.google.com:19302"}},
-	}
-}
-
 // Config carries the chepherd-side knobs for constructing a
 // PeerConnection. All fields optional — zero-value Config uses
 // DefaultICEServers() + 'a2a' DataChannel label + no fingerprint

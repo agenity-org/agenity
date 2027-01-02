@@ -1,0 +1,19 @@
+version: agenity.org/v1
+kind: connector
+id: any-embeddings
+name: Model for the meaning
+about: Any service that turns texts into numbers the way OpenAI does, such as the model gateway of your company.
+page: https://platform.openai.com/docs/guides/embeddings
+picture: sign.svg
+gives:
+  - kind: meaning-model
+    form: openai-embeddings
+    address: "{address}"
+    model: "{model}"
+asks:
+  - id: any-embeddings
+    name: Your service
+    fields:
+      - {id: address, name: Address, hint: "https://models.example.com/v1", setting: AGENITY_MEANING_URL}
+      - {id: model, name: Name of the model, hint: As the service calls it, setting: AGENITY_MEANING_MODEL}
+      - {id: key, name: Key, hint: Only when the service wants one, secret: true, optional: true, setting: AGENITY_MEANING_TOKEN_FILE}

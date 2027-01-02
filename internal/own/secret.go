@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,12 +17,11 @@ import (
 )
 
 // Place is where the secret lies with which the key of a person is locked. It stands beside the
-// locked key, so that the same place is asked again.
+// locked key, so that the same place is asked again. All but these (keychain.Taken) are the ID of a connector.
 type Place string
 
 const (
 	Mounted Place = "mounted" // a file that the installation brings, one for all persons
-	Bao     Place = "openbao"
 	Keyring Place = "keyring" // of the system
 	Folder  Place = "folder"  // for the settings of the user, on the same computer
 	Beside  Place = "beside"  // in the state folder: this protects nothing, and the page says so
@@ -49,11 +49,9 @@ func Places(state, mounted string, ends func(folder string) bool) (all []Secrets
 	if mounted != "" {
 		all = append(all, mountedFile(mounted))
 	}
-	switch b := keychain.Active(); b.Name() {
-	case "openbao":
-		all = append(all, ring{b, Bao, askFor})
+	switch b := keychain.Computer(); b.Name() {
 	case "macos-security", "linux-secret-tool":
-		all = append(all, ring{b, Keyring, askFor})
+		all = append(all, ring{b, b.Name(), Keyring, askFor})
 	}
 	beside := folder{filepath.Join(state, "own-secret"), Beside}
 	if settings, err := os.UserConfigDir(); err == nil && !within(state, settings) {
@@ -64,6 +62,66 @@ func Places(state, mounted string, ends func(folder string) bool) (all []Secrets
 		all = append(all, is)
 	}
 	return append(all, beside)
+}
+
+// chosen is the store of a connector that somebody has chosen, and left is one that is only connected: it opens what was locked there, and
+// nothing new comes in. away says why the chosen one cannot be asked. goes says that this computer keeps the secrets now, so what is there goes to it.
+type (
+	chosen struct {
+		ring
+		away error
+	}
+	left struct {
+		ring
+		goes bool
+	}
+)
+
+func (left) Make(string) ([]byte, error) { return nil, errors.New("it was not chosen") }
+
+func (c chosen) Get(name string) ([]byte, error) {
+	if c.away != nil {
+		return nil, c.away
+	}
+	return c.ring.Get(name)
+}
+
+// Make says with keychain.NotKept that it has none, and then no other place takes it.
+func (c chosen) Make(name string) ([]byte, error) {
+	if c.away != nil {
+		return nil, keychain.NotKept{Why: c.away}
+	}
+	is, err := c.ring.Make(name)
+	if err != nil {
+		return nil, keychain.NotKept{Why: err}
+	}
+	return is, nil
+}
+
+func (c chosen) Destroy(name string) error {
+	if c.away != nil {
+		return c.away
+	}
+	return c.ring.Destroy(name)
+}
+
+// with puts the stores of connectors among the places: the one that was chosen behind a file that the installation brings, and the others
+// at the end.
+func with(places []Secrets, now keychain.Elsewhere) []Secrets {
+	at := func(p keychain.Place) ring { return ring{p.Store, p.Name, Place(p.ID), askFor} }
+	first := 0
+	for first < len(places) && places[first].Place() == Mounted {
+		first++
+	}
+	all := slices.Clone(places[:first])
+	if now.Chosen.Store != nil || now.Why != nil {
+		all = append(all, chosen{at(now.Chosen), now.Why})
+	}
+	all = append(all, places[first:]...)
+	for _, p := range now.Others {
+		all = append(all, left{at(p), now.Chosen.Store == nil && now.Why == nil})
+	}
+	return all
 }
 
 // within says whether a folder lies in another one, also by a link.
@@ -142,10 +200,11 @@ func (ending) Make(string) ([]byte, error) {
 	return nil, errors.New("this folder is gone with the container")
 }
 
-// ring is a keyring, or OpenBao. A keyring can ask the person first, and then a program that starts by
+// ring is a keyring, or the store of a connector. A keyring can ask the person first, and then a program that starts by
 // itself would wait for ever.
 type ring struct {
-	b     keychain.Backend
+	b     keychain.Store
+	name  string
 	place Place
 	wait  time.Duration
 }
@@ -165,7 +224,7 @@ func (r ring) ask(do func() (string, error)) (string, error) {
 	case a := <-got:
 		return a.is, a.err
 	case <-time.After(r.wait):
-		return "", fmt.Errorf("%s did not answer within %s", r.b.Name(), r.wait)
+		return "", fmt.Errorf("%s did not answer within %s", r.name, r.wait)
 	}
 }
 
@@ -187,7 +246,7 @@ func (r ring) Make(name string) ([]byte, error) {
 	}
 	// What it says to have kept is asked for once more, before anything depends on it.
 	if back, err := r.Get(name); err != nil || !bytes.Equal(back, is) {
-		return nil, fmt.Errorf("%s did not keep the secret: %w", r.b.Name(), errors.Join(err, errNone))
+		return nil, fmt.Errorf("%s did not keep the secret: %w", r.name, errors.Join(err, errNone))
 	}
 	return is, nil
 }

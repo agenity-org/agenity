@@ -150,3 +150,10 @@ func TestTheLevels(t *testing.T) {
 		t.Errorf("a level that nobody knows: %v", err)
 	}
 }
+
+func TestARemotePlaceRefusesAJob(t *testing.T) {
+	job := Order{ID: "r1", Name: "a job", Job: true, CPUs: 2, MemoryMiB: 2048, DiskMiB: 4096, EndsAfter: time.Minute}
+	if _, err := (&Remote{Name: "Hills"}).Start(t.Context(), job); CodeOf(err) != NotPossible {
+		t.Error(err)
+	}
+}

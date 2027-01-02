@@ -17,7 +17,7 @@
 //
 // chepherd-daemon (control plane, separate process: cmd/run.go) owns
 // JWT mint + Agent Card directory + operator API + dashboard + audit
-// aggregator. The daemon spawns containers via podman; the spawn
+// aggregator. The daemon spawns containers; the spawn
 // command is `chepherd-runner` with the flags below; daemon hands the
 // runner the daemon URL + agent metadata via flags + env, and the
 // runner dials back over WS for the lifecycle.
@@ -162,9 +162,7 @@ type runnerConfig struct {
 	// STUNServers + TURNServers are the operator-configured ICE
 	// candidate-gathering endpoints (#493 Wave F3). Repeated values
 	// accumulate (comma-separated via env or --stun-server / --turn-
-	// server flags). Empty falls through to F1's DefaultICEServers
-	// (public STUN servers) — fine for LAN dev; production deployments
-	// MUST name servers of their own.
+	// server flags). Empty: those of the connectors.
 	//
 	// Wire formats:
 	//   STUN: addr:port           (scheme auto-prefixed)
@@ -215,9 +213,9 @@ func run() error {
 	}
 
 	// #504 CI follow-up — DON'T init internal/runtime.Runtime here.
-	// runtime.New triggers podman/docker capability probes
+	// runtime.New asks each engine what it can
 	// (chepherd-runtime-detect → imageExists chepherd-agent:latest →
-	// `podman image exists` subprocess) which take 5-10s on cold
+	// a subprocess looks for the image) which take 5-10s on cold
 	// CI runners that don't have the agent image. That blew past
 	// the e2e test's 5s polling deadline → daemon never saw the
 	// runner row → red CI.
@@ -432,7 +430,7 @@ func parseFlags() (*runnerConfig, error) {
 	// accumulate; env vars carry comma-separated lists.
 	var stunCSV, turnCSV string
 	fs.StringVar(&stunCSV, "stun-server", envOr("CHEPHERD_STUN_SERVERS", ""),
-		"#493 Wave F3 — STUN servers for ICE srflx candidate gathering. Repeat or comma-separate (addr:port). Empty falls through to F1 DefaultICEServers (public STUN servers). Production deploys MUST name servers of their own.")
+		"#493 Wave F3 — STUN servers for ICE srflx candidate gathering. Repeat or comma-separate (addr:port). Empty: those of the connectors.")
 	fs.StringVar(&turnCSV, "turn-server", envOr("CHEPHERD_TURN_SERVERS", ""),
 		"#493 Wave F3 — TURN servers for ICE relay candidate gathering. Repeat or comma-separate (addr:port:user:pass). Credentials required — TURN without auth is a security hole.")
 	fs.StringVar(&cfg.hubRelayURL, "hub-relay-url", envOr("CHEPHERD_HUB_RELAY_URL", ""),

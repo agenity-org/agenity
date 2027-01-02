@@ -86,7 +86,7 @@ type Buildings struct {
 	until   map[string]time.Time // by the ID, while a command counts
 	refused map[string]string
 	version map[string]version
-	at      map[string]*places.Kubernetes
+	at      map[string]*places.Starter
 	doors   map[string]func(net.Conn)
 }
 
@@ -98,7 +98,7 @@ func Open(dir string, key ed25519.PrivateKey, say func(string)) (*Buildings, err
 		return nil, err
 	}
 	b := &Buildings{path: filepath.Join(dir, file), host: host, say: say, until: map[string]time.Time{}, refused: map[string]string{}, version: map[string]version{},
-		at: map[string]*places.Kubernetes{}, doors: map[string]func(net.Conn){}}
+		at: map[string]*places.Starter{}, doors: map[string]func(net.Conn){}}
 	text, err := os.ReadFile(b.path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -358,7 +358,7 @@ func (b *Buildings) List() []Shown {
 
 // Place is the way to a cluster that has called, for whoever starts something there. It is the same
 // one each time, also while the line is broken: then it says that nobody answers.
-func (b *Buildings) Place(id string) (*places.Kubernetes, bool) {
+func (b *Buildings) Place(id string) (*places.Starter, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	one := b.findLocked(id)

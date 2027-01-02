@@ -16,12 +16,14 @@ import (
 	"github.com/agenity-org/agenity/deploy"
 	"github.com/agenity-org/agenity/internal/board"
 	"github.com/agenity-org/agenity/internal/board/boardtest"
+	"github.com/agenity-org/agenity/internal/builtin"
+	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/connectors/connectorstest"
 	"github.com/agenity-org/agenity/internal/delivery"
 	"github.com/agenity-org/agenity/internal/ledger"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
 	"github.com/agenity-org/agenity/internal/runtime"
 	"github.com/agenity-org/agenity/internal/runtimehttp"
-	"github.com/agenity-org/agenity/internal/safety"
 	"github.com/agenity-org/agenity/internal/safety/standin"
 )
 
@@ -84,14 +86,14 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	t.Cleanup(clusters.Host().Close)
 	var mu sync.Mutex
 	var told []string
-	// The programs that look for what is not safe are stand-ins, and nothing is known of libraries.
+	// Who looks for what is not safe is a stand-in in the image.
+	connectorstest.Brings(t, standin.Files()...)
 	if err := os.Mkdir(filepath.Join(state, "safety"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(standin.Programs(t, safety.VersionOf), filepath.Join(state, "safety", "programs")); err != nil {
+	if err := os.Symlink(standin.Programs(t).Dir, filepath.Join(state, "safety", "programs")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CHEPHERD_SAFE_DATA", "http://127.0.0.1:1")
 	store, err := sqlite.NewStore(t.Context(), filepath.Join(state, "persistence.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +101,9 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	log := ledger.Open(store.Ledger())
 	rt.KeepLog(log)
+	if _, err := keepsRules(rt, store.Rules(), state); err != nil {
+		t.Fatal(err)
+	}
 	rounds := openRounds(rt, func(agent, text string) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -234,6 +239,39 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	if got := hears(unsafe); !strings.Contains(got, `"step":"safe"`) || !strings.Contains(got, "src/key.ts:1: A secret stands here (github-pat).") {
 		t.Errorf("it hears %s", got)
 	}
+	// Somebody else looks for it in this project, chosen and added as a person does: a tool that no line of the program knows (docs/adr/0101).
+	moor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var asked struct{ Files []struct{ Name, Text string } }
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || r.URL.Path != "/look" {
+			t.Errorf("%s: %v", r.URL.Path, err)
+		}
+		found := []map[string]any{}
+		for _, f := range asked.Files {
+			if strings.HasPrefix(f.Text, "a moor") {
+				found = append(found, map[string]any{"file": f.Name, "line": 1, "rule": "moor", "level": "high"})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"found": found})
+	}))
+	defer moor.Close()
+	connectorstest.Adds(t, connectors.Files{connectors.FileName: []byte("version: agenity.org/v1\nkind: connector\nid: moor\nname: Moor\nabout: A made-up tool.\ngives: [{kind: safety, looks_for: secret, address: \"" + moor.URL + "\"}]\n")}, nil)
+	chooses := func(by, project string) {
+		t.Helper()
+		if err := rt.Rules().LetDo(ctx, "ada", project, "safety/secret", by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chooses("moor", "shop")
+	chooses(builtin.Nobody, "")
+	if got := hears(push("feat/moor", "a moor (#1)", map[string]string{"src/a.txt": "a moor\n", "src/key.ts": "const key = '" + standin.Secret(2) + "';\n"})); !strings.Contains(got, `"step":"safe"`) || !strings.Contains(got, "src/a.txt:1: A secret stands here (moor).") || strings.Contains(got, "key.ts") {
+		t.Errorf("it hears %s", got)
+	}
+	// Nobody looks for it: the change goes in, and the log says so.
+	chooses(builtin.Nobody, "shop")
+	nobody := push("feat/nobody", "a secret that nobody looks for (#1)", map[string]string{"src/a.txt": "a moor again\n", "src/key.ts": "const key = '" + standin.Secret(2) + "';\n"})
+	if got := hears(nobody); !strings.HasPrefix(got, "ben: The round of your push is green") {
+		t.Errorf("it hears %s", got)
+	}
 	events, err := log.Read(ctx, h.Repo(), time.Time{})
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +281,12 @@ func TestAnAgentPushesAndHearsOfItsRound(t *testing.T) {
 	}) {
 		t.Errorf("the log has no measurement: %+v", events)
 	}
-	if is := h.See(ticket.Number); len(is.Comments) != 4 || !strings.Contains(is.Comments[0], "red at check") {
+	if !slices.ContainsFunc(events, func(e ledger.Event) bool {
+		return e.Kind == ledger.Measured && e.Data.Measure.Commit == nobody && e.Data.Measure.Name == ledger.Secrets && e.Data.Measure.State == ledger.NotGot && e.Data.Measure.Why == ledger.WhyNoTool
+	}) {
+		t.Errorf("the log does not say that nobody has looked: %+v", events)
+	}
+	if is := h.See(ticket.Number); len(is.Comments) != 6 || !strings.Contains(is.Comments[0], "red at check") {
 		t.Errorf("at the ticket: %q", is.Comments)
 	}
 	for _, one := range rounds.Show(h.Repo()).Rounds {

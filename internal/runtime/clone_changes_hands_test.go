@@ -29,7 +29,7 @@ func TestAgentStartsWhereTheDaemonCannotGo(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.containerRuntime = map[string]ContainerRuntime{"podman": &PodmanRuntime{}, "docker": &DockerRuntime{}}[engine]
+			r.containerRuntime = map[string]ContainerRuntime{"podman": inPodman(), "docker": inDocker()}[engine]
 			r.spawner = &LocalRuntimeSpawner{cr: r.containerRuntime}
 
 			clone := filepath.Join(state, "workspaces", "clone")

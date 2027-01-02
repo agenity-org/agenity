@@ -1,13 +1,14 @@
 // The same as in pipeline.spec.ts with the real program (docs/adr/0082): one ticket goes the whole way, and each step turns on the page when its event
-// comes, without the page being loaded again. The Git server, the docker, the podman and the programs that look for what is not safe are the stand-ins
-// of the tests of records 0046, 0052 and 0059 (internal/delivery/way_browser_linux_test.go).
+// comes, without the page being loaded again. The Git server, the docker and the podman are the stand-ins of the tests of records 0052 and
+// 0059 (internal/delivery/way_browser_linux_test.go). Who looks for what is not safe is a tool that the person brings as a file (docs/adr/0101).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { endAll, notBuilt, program, soon } from './program';
+import { endAll, listening, notBuilt, program, soon } from './program';
 
 test.skip(notBuilt || process.platform !== 'linux', 'the program is not built, or its boxes are not here');
 test.describe.configure({ timeout: 480_000 });
@@ -33,13 +34,11 @@ test('each step of a ticket turns when its event comes', async ({ page }, info) 
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('load', () => loads.push(page.url()));
   const hub = await others(), repo = hub.url + '/ada/app', withToken = repo.replace('//', `//ada:${hub.token}@`) + '.git';
-  const a = await program('local', { PATH: `${dir}:${process.env.PATH}`, CHEPHERD_FORCE_BAREEXEC: '', CHEPHERD_SAFE_DATA: 'http://127.0.0.1:1' });
-  mkdirSync(join(a.home, 'state/safety'), { recursive: true, mode: 0o700 });
-  symlinkSync(join(dir, 'safe'), join(a.home, 'state/safety/programs'));
+  const a = await program('local', { PATH: `${dir}:${process.env.PATH}`, CHEPHERD_FORCE_BAREEXEC: '', CHEPHERD_SAFE_PROGRAMS: join(dir, 'none'), CHEPHERD_SAFE_DATA: 'http://127.0.0.1:1' });
 
   /** What the person does on other pages, and what an agent does with its tools and with Git. */
-  const person = async (path: string, body: object) => {
-    const r = await fetch(`http://127.0.0.1:${a.port}/api/v1${path}`, { method: 'POST', headers: { Authorization: 'Bearer ' + a.token }, body: JSON.stringify(body) }), said = await r.text();
+  const person = async (path: string, body: object, method = 'POST') => {
+    const r = await fetch(`http://127.0.0.1:${a.port}/api/v1${path}`, { method, headers: { Authorization: 'Bearer ' + a.token }, body: JSON.stringify(body) }), said = await r.text();
     expect(r.ok, `${path}: ${r.status} ${said}`).toBe(true);
     return JSON.parse(said);
   };
@@ -59,6 +58,25 @@ test('each step of a ticket turns when its event comes', async ({ page }, info) 
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=ann', '-c', 'user.email=ann@example.org', ...args], { encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
   const goesOn = (what: string) => writeFileSync(join(dir, what), '');
   const waitsFor = (what: string) => `until [ -e '${join(dir, what)}' ]; do sleep 0.1; done`;
+
+  // The tools of the image cannot be fetched here. Somebody else's looks for all three parts, and no line of the program knows it.
+  const looked: { looks_for: string; files: { name: string; text: string }[] }[] = [];
+  const hills = await listening(createServer(async (req, res) => {
+    let sent = '';
+    for await (const some of req) sent += some;
+    looked.push(JSON.parse(sent));
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"found":[]}');
+  })), PARTS = ['library', 'secret', 'code'];
+  const { sum } = await person('/connectors/read', { files: { 'connector.yaml': Buffer.from(`version: agenity.org/v1
+kind: connector
+id: hills
+name: Hills
+about: It looks for what is not safe, and is made up for a test.
+gives:
+${PARTS.map((part) => `  - {kind: safety, id: hills-${part}, looks_for: ${part}, address: "http://127.0.0.1:${hills}"}`).join('\n')}
+`).toString('base64') } });
+  await person('/connectors', { sum });
+  for (const part of PARTS) await person('/connectors/jobs/safety', { part, by: 'hills', project: '' }, 'PUT');
 
   await person('/git-providers', { kind: 'gitea', repo_url: hub.url, token: hub.token });
   for (const name of ['lead', 'ann', 'eyes', 'rita']) {
@@ -110,6 +128,7 @@ test('each step of a ticket turns when its event comes', async ({ page }, info) 
   };
   pushes('Hello\n', 'feat: say hello');
   await stands({ safe: 'done', checked: 'runs', merged: 'no merge yet' });
+  expect([...new Set(looked.filter((one) => one.files.some((f) => f.text === 'Hello\n')).map((one) => one.looks_for))], 'it has seen the change').toEqual(['secret']);
   goesOn('check');
   // Its checks are green, and it goes to the one whose work that is. She gets what has changed and no more, and who has built it cannot answer.
   await stands({ checked: 'done', read: 'runs', merged: 'no merge yet' });

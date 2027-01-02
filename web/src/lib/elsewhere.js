@@ -25,6 +25,7 @@ export const STORES = ['relations', 'meaning'];
 export function store(s, what, { say, when }) {
   const t = library.stores;
   if (!s) return t.none[what];
+  if (s.state === 'off') return t.off;
   if (s.why) return t.wrong(s.why);
   if (s.state === 'filling') return t.fills(s.waits || 0, say(s.waits || 0)) + t.until[what];
   if (s.state === 'silent') return `${t.silent(s.since ? when(s.since) : '')}${t.until[what]} ${t.later}`;
@@ -35,5 +36,5 @@ export const mega = (bytes, say) => say(Math.round(bytes / 1e6));
 /** Why pages that are pictures are not read yet. */
 export function scansWait(scans, { say }) {
   const t = library.scans;
-  return !scans.here && !scans.size ? t.never : !scans.here ? t.needs(mega(scans.size, say)) : scans.tight ? t.tight : t.reads;
+  return scans.nobody ? t.nobody(scans.nobody) : !scans.here && !scans.size ? t.never : !scans.here ? t.needs(mega(scans.size, say)) : scans.tight ? t.tight : t.reads(scans.by);
 }

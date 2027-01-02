@@ -106,9 +106,8 @@
 
 <style>
   ul { container: jobs / inline-size; margin: 0; padding: 0; list-style: none; }
-  li { position: relative; display: grid; grid-template-columns: 20px 9.5rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); min-height: max(38px, var(--size-hand)); padding-inline: var(--s2); box-shadow: inset 0 -1px 0 var(--line); }
-  li > :global(a) { margin-block: -3px; } /* it stays as high as a finger needs, and the line need not be */
-  li.fix { min-height: 38px; } /* nothing to tap */
+  li { position: relative; display: grid; grid-template-columns: 20px 9.5rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); min-height: max(36px, var(--size-hand)); padding-inline: var(--s2); box-shadow: inset 0 -1px 0 var(--line); }
+  li.fix { min-height: 32px; } /* nothing to tap */
   li > :global(svg) { color: var(--sea); }
   h2 { font-size: 1rem; font-weight: var(--w-strong); }
   p { min-width: 0; }
@@ -119,6 +118,7 @@
   li .wrong { flex: 0 9 auto; min-width: 5rem; } /* who does it is read first */
   .wrong, .bad { color: var(--red); font-weight: var(--w-strong); }
   /* The whole line opens it. */
+  li > :global(a) { margin-block: -4px; } /* it stays as high as a finger needs, and the line need not be */
   li > :global(a)::after { content: ''; position: absolute; inset: 0; }
   li > :global(a:focus-visible) { outline: none; }
   li > :global(a:focus-visible)::after { outline: var(--size-ring) solid var(--ink); outline-offset: -3px; }

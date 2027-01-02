@@ -583,7 +583,7 @@ test('before something goes, who works with it is named, and what goes on in its
   await last.getByRole('button', { name: 'Take it away' }).click();
   await expect(page).toHaveURL(/#\/connectors$/);
   await opensJob(page, 'voice');
-  await expect(side(page, 'Voice').getByRole('link', { name: 'Connect one' })).toBeVisible();
+  await expect(side(page, 'Voice').getByRole('link', { name: 'Connect another' }), 'the speech models that come along stay').toBeVisible();
   await expect(tile(page, 'voice', 'Dale')).toHaveCount(0);
   expect(api.vault).toEqual([]);
 });

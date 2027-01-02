@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agenity-org/agenity/internal/safety/standin"
 	"github.com/agenity-org/agenity/internal/vault"
 )
 
@@ -54,7 +53,6 @@ var built struct {
 }
 
 func TestMain(m *testing.M) {
-	standin.Main()
 	os.Exit(withProgram(m))
 }
 

@@ -6,10 +6,11 @@ import (
 	"fmt"
 
 	"github.com/agenity-org/agenity/internal/apart"
+	"github.com/agenity-org/agenity/internal/places"
 )
 
-// AgentSpawner brings up an agent on this machine: beside the daemon, or in a container of
-// podman or Docker. Agents that run somewhere else are orders to a place (elsewhere.go).
+// AgentSpawner brings up an agent on this machine: in a container of its own, or beside the daemon
+// where whoever runs the installation has said so. Agents that run somewhere else are orders to a place (elsewhere.go).
 type AgentSpawner interface {
 	// Mode is the canonical name, "podman-sidecar".
 	Mode() string
@@ -50,13 +51,12 @@ func NewAgentSpawner(mode string, cr ContainerRuntime) (AgentSpawner, error) {
 	case "", "podman-sidecar", "local":
 		return &LocalRuntimeSpawner{cr: cr}, nil
 	}
-	return nil, fmt.Errorf("the setting CHEPHERD_SPAWNER=%q is not one of podman-sidecar and local. Take it out: agents in Pods of their own are switched on in the Helm chart (elsewhere.kubernetes.enabled)", mode)
+	return nil, fmt.Errorf("the setting CHEPHERD_SPAWNER=%q is not one of podman-sidecar and local. Take it out: agents in Pods of their own are switched on in the Helm chart%s", mode, places.OwnCluster().At(places.OwnCluster().Switch))
 }
 
 // ─── LocalRuntimeSpawner ─────────────────────────────────────────────────────
 //
-// Wraps the existing ContainerRuntime (PodmanRuntime / DockerRuntime /
-// BareExecRuntime) so the chepherd daemon's spawn path is unchanged when
+// Wraps the existing ContainerRuntime (Containers / BareExecRuntime) so the chepherd daemon's spawn path is unchanged when
 // running in single-host mode.
 
 type LocalRuntimeSpawner struct {
@@ -69,8 +69,8 @@ func (s *LocalRuntimeSpawner) Spawn(_ context.Context, req SpawnRequest) (*Spawn
 	if !req.Own && apart.Only() && s.cr.Name() == "bare" {
 		return nil, errors.New(besideNone)
 	}
-	if podman, ok := s.cr.(*PodmanRuntime); ok {
-		if err := podman.copyImage(); err != nil {
+	if c, is := s.cr.(*Containers); is {
+		if err := c.ready(); err != nil {
 			return nil, err
 		}
 	}
@@ -79,7 +79,7 @@ func (s *LocalRuntimeSpawner) Spawn(_ context.Context, req SpawnRequest) (*Spawn
 }
 
 func (s *LocalRuntimeSpawner) Terminate(_ context.Context, name string) error {
-	// Best-effort `podman stop` — ignored if container already gone.
+	// Best-effort stop — ignored if container already gone.
 	// The PTY teardown in session.go is the source of truth for "stopped".
 	return nil
 }

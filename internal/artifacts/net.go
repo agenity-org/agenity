@@ -157,7 +157,7 @@ func isPage(content []byte, people bool) bool {
 	if marks.Match(bare) {
 		return false
 	}
-	_, l, _ := looks(context.Background(), Page, "page.html", content) // text, and nothing waits for it
+	_, l, _ := looks(context.Background(), nil, Page, "page.html", content) // text, and nothing waits for it
 	return len(l.Words) >= 80 || l.Runs && len(content) > 4<<10 || bytes.Contains(bare, []byte("<svg"))
 }
 

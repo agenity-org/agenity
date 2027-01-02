@@ -98,7 +98,7 @@ async function opens(page: Page, can = {}) {
 function chosen() {
   const v = api.voice.voices.find((v: any) => v.id === "device");
   api.voice.chosen = true;
-  api.voice.listen = { ...DEVICE, name: v.name, languages: v.listens.languages, state: "ready", files };
+  api.voice.listen = { ...DEVICE, name: v.name, languages: v.listens.languages, state: "ready", files, by: "tinyasr" };
 }
 async function talks(page: Page) {
   await show(page, 'Chat');
@@ -247,10 +247,10 @@ for (const [why, words] of [["NotAllowedError", "The browser may not use the mic
 }
 
 test("the program is the one of its makers, and it can reach nothing but a clock", async () => {
-  const ear = (name: string) => readFileSync(fileURLToPath(new URL("../src/lib/ear/" + name, import.meta.url)));
+  const ear = (name: string) => readFileSync(fileURLToPath(new URL("../../connectors/tinyasr/" + name, import.meta.url)));
   for (const name of ["tinyasr.wasm", "tinyasr-relaxed.wasm"]) {
-    const bytes = ear(name);
-    expect(ear("NOTICE").toString()).toContain(`sha256 ${createHash("sha256").update(bytes).digest("hex")} ${name}\n`);
+    const bytes = ear("page/" + name);
+    expect(ear("licences/NOTICE").toString()).toContain(`sha256 ${createHash("sha256").update(bytes).digest("hex")} ${name}\n`);
     expect(WebAssembly.Module.imports(await WebAssembly.compile(bytes))).toEqual([{ module: "env", name: "now", kind: "function" }]);
   }
 });

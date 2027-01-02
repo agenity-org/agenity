@@ -27,7 +27,7 @@ deleted is in none of these. It is also the same for both databases. One daemon 
 | Place | For | "Forget me" |
 |---|---|---|
 | A file that the installation mounts, `AGENITY_OWN_SECRET_FILE` (on OpenOva out of OpenBao, by the Secrets Store driver) | A server | Copies of the state from before can be opened by whoever has both, until they end |
-| OpenBao itself, when Agenity was given one (`internal/keychain`) | A server | Destroys the secret: every copy is unreadable at once |
+| A safe for secrets that somebody has connected and chosen ([0102](0102-small-tools-and-addresses-are-connectors.md)) | A server | Destroys the secret: every copy is unreadable at once |
 | The keyring of the system (macOS, the Secret Service of Linux) | One's own computer | The same |
 | A file in the folder for settings of the user, which is not in the state folder and stays when the program is updated | A computer without a keyring | The same, but a copy of the whole disk has both |
 

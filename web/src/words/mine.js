@@ -74,11 +74,12 @@ export default {
   lies: {
     '': 'It will lie on the computer where Agenity runs, encrypted under a key of your own.',
     mounted: 'It lies encrypted on the computer where Agenity runs. The key comes from the place where this installation keeps its secrets.',
-    openbao: 'It lies encrypted on the computer where Agenity runs. The key lies in the safe for secrets of this installation.',
     keyring: 'It lies encrypted on the computer where Agenity runs. The key lies in the keyring of its user.',
     folder: 'It lies encrypted on the computer where Agenity runs. The key lies in another folder of the same computer: who has a copy of the whole disk has both.',
     beside: 'It is not protected yet: the key lies in the same folder. Who has a copy of that folder can read all of this. Whoever runs this Agenity can give the key a place of its own.',
   },
+  /** The key lies in the safe of a connector. */
+  liesIn: (name) => `It lies encrypted on the computer where Agenity runs. The key lies in ${name || 'a safe that is not connected any more'}.`,
   limits: 'Agenity opens it to use it. So whoever rules that computer can read it while Agenity runs, and what an agent reads goes to the maker of its model.',
   others: 'Others use this Agenity too. This page is yours alone, but each of them can open the terminal of an agent, and it shows what the agent reads.',
   along: 'Take it along',

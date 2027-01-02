@@ -187,6 +187,11 @@ func (it Item) inFile() (all []string) {
 			all = append(all, host)
 		}
 	}
+	for _, g := range it.Gives {
+		if g.Way != nil {
+			all = append(all, g.Way.host(g.Address, it.Values))
+		}
+	}
 	slices.Sort(all)
-	return all
+	return slices.Compact(all)
 }

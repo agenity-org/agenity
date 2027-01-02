@@ -128,7 +128,7 @@
 
     <section class="lies">
       <h2>{t.where}</h2>
-      <p class:open={has.place === 'beside'}>{t.lies[has.place || '']}</p>
+      <p class:open={has.place === 'beside'}>{t.lies[has.place || ''] ?? t.liesIn(has.safe)}</p>
       <p class="soft">{t.limits}{#if has.several}{' '}{t.others}{/if}</p>
       {#if things.length}
         <div class="does"><Button sign="load" href="/api/v1/mine/along" download="">{t.along}</Button><Button onclick={() => { receipt = null; over = 'all'; }}>{t.all}</Button></div>

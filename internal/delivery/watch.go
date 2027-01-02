@@ -40,12 +40,21 @@ type watched struct {
 // watchAgain is how soon somebody looks at a main branch again when it did not work.
 const watchAgain = 15 * time.Minute
 
-func searchRules() string {
-	return quality.Version + " " + safety.RulesVersion() + " " + safety.VersionOf(safety.Libraries) + " " + safety.VersionOf(safety.Leaks) + " " + safety.VersionOf(safety.Code)
+// searchRules is another one as soon as somebody else looks at a project, or with other rules.
+func (r *Rounds) searchRules(repo string) string {
+	all := []string{quality.Version}
+	for _, part := range safety.Parts {
+		if by, err := r.Safety.By(repo, part); err == nil {
+			all = append(all, by.Stamp())
+		} else {
+			all = append(all, "nobody for "+part)
+		}
+	}
+	return strings.Join(all, ", ")
 }
 
 // dueWatch says whether the main branch of a project has to be looked at. One that has not moved is after so long.
-func (p *project) dueWatch(now time.Time, watches time.Duration) bool {
+func (p *project) dueWatch(now time.Time, watches time.Duration, rules string) bool {
 	head := p.Heads[p.Main]
 	if !p.Seen || p.Main == "" || head == "" {
 		return false
@@ -56,7 +65,7 @@ func (p *project) dueWatch(now time.Time, watches time.Duration) bool {
 		return true
 	case w.Fails > 0:
 		return now.Sub(w.At) > watchAgain<<min(w.Fails-1, 6)
-	case w.Commit != head, w.Rules != searchRules(), w.More, p.Stands && !w.Stood:
+	case w.Commit != head, w.Rules != rules, w.More, p.Stands && !w.Stood:
 		return true
 	case w.Gaps > 0:
 		return now.Sub(w.At) > watchAgain<<min(w.Gaps-1, 6) // each look stands in the log
@@ -72,7 +81,7 @@ func (r *Rounds) nextWatch(ctx context.Context) (run func()) {
 	repos := r.Agents.Repos()
 	r.mu.Lock()
 	at := slices.IndexFunc(repos, func(repo string) bool {
-		return r.projectLocked(repo).dueWatch(time.Now(), r.Limits.Long(repo, limits.MainAgain))
+		return r.projectLocked(repo).dueWatch(time.Now(), r.Limits.Long(repo, limits.MainAgain), r.searchRules(repo))
 	})
 	if at < 0 || len(r.stock)+len(r.running) > 0 {
 		r.mu.Unlock()
@@ -86,6 +95,7 @@ func (r *Rounds) nextWatch(ctx context.Context) (run func()) {
 	r.mu.Unlock()
 	return func() {
 		defer stop(nil)
+		rules := r.searchRules(repo) // who is chosen while this one looks looks again
 		is, err := r.watch(own, repo, p)
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -100,7 +110,7 @@ func (r *Rounds) nextWatch(ctx context.Context) (run func()) {
 				is.Fails += p.Watched.Fails
 			}
 		}
-		is.At, is.Rules = time.Now(), searchRules()
+		is.At, is.Rules = time.Now(), rules
 		r.projectLocked(repo).Watched = &is
 		_ = r.keepLocked()
 	}
@@ -132,7 +142,7 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 		return is, err
 	}
 	files = strings.TrimSpace(files)
-	ask := safety.Ask{Repo: r.repoIn(mirror), Tree: job.Commit, History: true, Fresh: true, Memory: r.memoryOf(repo), Jobs: 2}
+	ask := safety.Ask{Of: repo, Repo: r.repoIn(mirror), Tree: job.Commit, History: true, Fresh: true, Memory: r.memoryOf(repo), Jobs: 2}
 	if p.Watched != nil && r.is(ctx, mirror, p.Watched.Commit) {
 		ask.Base = p.Watched.Commit
 	}
@@ -151,13 +161,13 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 	}
 	is = watched{Commit: job.Commit, Files: files, Stood: p.Stands, More: !result.WholeHistory, Seen: result.Day}
 	gaps := result.Older
-	for program, why := range result.Gaps {
-		if why == safety.Nothing {
+	for part, why := range result.Gaps {
+		if why == safety.Nothing || why == safety.NoTool {
 			continue
 		}
 		gaps = true
-		if err := result.Errs[program]; err != nil {
-			fmt.Fprintf(os.Stderr, "delivery: nobody has looked for %s in %s: %v\n", looksFor[program], repo, err)
+		if err := result.Errs[part]; err != nil {
+			fmt.Fprintf(os.Stderr, "delivery: nobody has looked for %s in %s: %v\n", safety.LooksFor[part], repo, err)
 		}
 	}
 	if gaps {
@@ -167,12 +177,7 @@ func (r *Rounds) watch(ctx context.Context, repo string, p project) (is watched,
 		}
 	}
 	r.mu.Lock()
-	for _, program := range []string{safety.Libraries, safety.Leaks, safety.Code} {
-		if result.Gaps[program] == "" {
-			job.searched = append(job.searched, program)
-		}
-	}
-	r.searchedLocked(repo, job.searched)
+	r.searchedLocked(repo, whoLooked(result))
 	r.mu.Unlock()
 	if is.More { // the next piece of the history comes at once, and then all of it is told
 		return is, nil
@@ -190,7 +195,7 @@ func (r *Rounds) lookFor(ctx context.Context, job *Round, look *safety.Job, own 
 	if why := where.room(0); why.words != "" {
 		return why
 	}
-	ctx, end := context.WithTimeoutCause(ctx, 2*safeTakes+2*cmp.Or(r.Safety.Patience, 2*time.Minute), errLimit)
+	ctx, end := context.WithTimeoutCause(ctx, 2*safeTakes+2*cmp.Or(r.Safety.Home.Patience, 2*time.Minute), errLimit)
 	defer end()
 	if where.Place != InBox {
 		look.Look(ctx, besideUs{r, own})
@@ -224,13 +229,11 @@ type discard struct{}
 
 func (discard) Write(b []byte) (int, error) { return len(b), nil }
 
-func (r *Rounds) searchedLocked(repo string, programs []string) {
-	for _, program := range programs {
-		p := r.projectLocked(repo)
-		if p.Searched == nil {
-			p.Searched = map[string]string{}
-		}
-		p.Searched[program] = safety.VersionOf(program)
+func (r *Rounds) searchedLocked(repo string, by map[string]string) {
+	if p := r.projectLocked(repo); p.Searched == nil {
+		p.Searched = by
+	} else {
+		maps.Copy(p.Searched, by)
 	}
 }
 
@@ -241,7 +244,7 @@ type Found struct {
 	Commit string    `json:"commit"`
 	At     time.Time `json:"at"`
 	Day    string    `json:"day,omitempty"` // of what was known of libraries
-	// Gaps say what nobody has looked for, and why: by the program, with the words of ledger.Whys.
+	// Gaps say what nobody has looked for, and why: by the part of a search, with the words of ledger.Whys.
 	Gaps map[string]string `json:"gaps,omitempty"`
 	// Findings are all of them, the worst first. No secret is in them. Those with Until are set aside, and Ticket is the one that Agenity has
 	// made for it.
@@ -334,8 +337,7 @@ func (r *Rounds) tickets(ctx context.Context, repo, commit string, result *safet
 	open, most := 0, r.Limits.Of(repo, limits.MainOpen)
 	for _, key := range slices.Sorted(maps.Keys(known)) {
 		one, kind := known[key], key[:strings.IndexByte(key, ' ')]
-		program := map[string]string{safety.Library: safety.Libraries, safety.Secret: safety.Leaks, safety.Insecure: safety.Code}[kind]
-		if groups[key] != nil || one.Gone != "" || result.Gaps[program] != "" && result.Gaps[program] != safety.Nothing {
+		if groups[key] != nil || one.Gone != "" || result.Gaps[kind] != "" && result.Gaps[kind] != safety.Nothing {
 			if one.Gone == "" {
 				open++
 			}
@@ -468,7 +470,7 @@ func ticketFor(all []safety.Finding) (title, text string, points int) {
 		fixed := safety.Newest(all)
 		if fixed != "" {
 			repair = fmt.Sprintf("Take `%s` %s or newer, and run the check.", code(f.Library), code(fixed))
-		} else if f.Evil() {
+		} else if f.Evil {
 			repair = f.Repair
 		}
 		title, points = fmt.Sprintf("%s has %s", f.Library, amount(len(all), "a known vulnerability", "known vulnerabilities")), 1

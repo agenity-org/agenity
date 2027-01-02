@@ -3,7 +3,7 @@
 import './calls.js';
 import { newsOfArtifacts } from './artifacts.svelte.js';
 import { registerRoster } from './agentIdentity.js';
-import { forgetChats, loadChats, watchChats } from './chats.svelte.js';
+import { chats, forgetChats, loadChats, watchChats } from './chats.svelte.js';
 import { courseNews } from './courses.svelte.js';
 import { newsForAll } from './followed.svelte.js';
 import { ticketNews } from './home.svelte.js';
@@ -63,7 +63,8 @@ export const live = {
   /** While it does not answer: when it answered last. */
   get since() { return line.cut ? line.at : since; },
   /** Nobody is there, and it is not only for a moment. */
-  get none() { return none; },
+  // The conversations know of the first agent at once, this list up to 2.5 s later. In between nobody loses what they have begun to fill in.
+  get none() { return none && !chats()?.some((c) => !c.itself); },
   /** The first answer is there. */
   get known() { return noneKnown; },
 };

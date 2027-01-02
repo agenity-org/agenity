@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: cloudflare-stun
+name: Cloudflare STUN
+about: It tells a computer how the internet sees it. So two of them find the direct way to each other.
+page: https://developers.cloudflare.com/realtime/turn/
+picture: sign.svg
+gives:
+  - kind: way
+    about: It sees the address of your computer, and nothing of what you say or send.
+    address: "stun:stun.cloudflare.com:3478"

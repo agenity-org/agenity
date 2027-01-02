@@ -66,6 +66,8 @@ type Facts struct {
 	Files []string `yaml:"files"`
 	// Links say where a browser finds the things of a repository.
 	Links Links `yaml:"links"`
+	// Registry is where it keeps images beside the first of Hosts.
+	Registry Registry `yaml:"registry"`
 	// Workflow is what the server runs by itself, nil where Agenity can write nothing for it.
 	Workflow *Workflow `yaml:"workflow"`
 
@@ -82,6 +84,12 @@ type Facts struct {
 type NewToken struct {
 	Page string `yaml:"page"`
 	Help string `yaml:"help"`
+}
+
+// Registry is the host of a registry for images, and in one sentence which key it takes for pushing one.
+type Registry struct {
+	Address string `yaml:"address"`
+	Key     string `yaml:"key"`
 }
 
 // Links are what comes behind the address of a repository. {number}, {commit} and {path} stand for what is meant.

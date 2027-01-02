@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"archive/tar"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -201,7 +202,7 @@ func (a *Adapters) opens(ctx context.Context, c connectors.Call) (*adapterBox, e
 		return nil, errors.New("Agenity still tidies up what it left the last time")
 	}
 	if s.Rounds.Site.Boxes == nil {
-		return nil, errors.New("It runs only in a container of its own, and this Agenity cannot start one: " + lower(orNoPodman(s.Rounds.NoSite)))
+		return nil, errors.New("It runs only in a container of its own, and this Agenity cannot start one: " + lower(strings.TrimRight(cmp.Or(s.Rounds.NoSite, noEngine), ".")+"."))
 	}
 	job := steps.Job{ID: "adapter-" + strings.ToLower(rand.Text()[:8]), Limit: 4 * time.Minute} // its place ends it after 13 times as long and a little
 	own := filepath.Join(s.Rounds.Dir, "steps", atWork+job.ID)
@@ -226,13 +227,6 @@ func (a *Adapters) opens(ctx context.Context, c connectors.Call) (*adapterBox, e
 		return nil, err
 	}
 	return &adapterBox{c: box, until: time.Now().Add(adapterLasts)}, nil
-}
-
-func orNoPodman(why string) string {
-	if why == "" {
-		return "there is no podman on this computer."
-	}
-	return strings.TrimRight(why, ".") + "."
 }
 
 // runsAdapter is the program of the box. Nothing of the call before is there: it can have been for another account, or for

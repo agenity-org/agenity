@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 // What a hub holds at most. All of it is in memory, and gone when the hub starts again: the
@@ -77,7 +79,7 @@ type Hub struct {
 	// Relay makes what somebody in a room needs to use the relay of the hub. It is nil where
 	// the hub has none.
 	// It is told whose key asks, and whether that one is the owner of the room.
-	Relay func(key string, owner bool) (any, error)
+	Relay func(key string, owner bool) (webrtcrtc.HubTURNCredentials, error)
 	// From is the address of the one who asks. It is nil, or says nothing, where the hub does not
 	// know it: behind a proxy all come from one address, and a limit for that one would let one
 	// caller keep all others out.
@@ -96,6 +98,7 @@ type Hub struct {
 type room struct {
 	guests  []string
 	gone    map[string]string
+	ways    []string
 	heard   time.Time // of the owner
 	from    *caller   // who made it, where the hub knows that
 	waiting map[string][]frame
@@ -389,7 +392,7 @@ func (h *Hub) emptyLocked(in *room, key string) []frame {
 func (h *Hub) put(w http.ResponseWriter, _ *http.Request, a asker) {
 	var list List
 	if err := json.Unmarshal(a.body, &list); err != nil || len(list.Guests) > mostGuests || len(list.Gone) > mostGuests ||
-		slices.ContainsFunc(list.Guests, func(k string) bool { return !aKey.MatchString(k) }) {
+		slices.ContainsFunc(list.Guests, func(k string) bool { return !aKey.MatchString(k) }) || badWays(list.Ways) {
 		no(w, http.StatusBadRequest, "The hub does not understand this list of guests.")
 		return
 	}
@@ -406,11 +409,11 @@ func (h *Hub) put(w http.ResponseWriter, _ *http.Request, a asker) {
 		no(w, http.StatusNotFound, notHere)
 		return
 	}
-	if !h.holdLocked(in, list.costs()-List{in.guests, in.gone}.costs()) {
+	if !h.holdLocked(in, list.costs()-List{in.guests, in.gone, in.ways}.costs()) {
 		no(w, http.StatusTooManyRequests, tooMuch)
 		return
 	}
-	in.guests, in.gone = list.Guests, list.Gone
+	in.guests, in.gone, in.ways = list.Guests, list.Gone, list.Ways
 	for key := range in.waiting { // of one who may not come in any more
 		if key != a.room && !slices.Contains(in.guests, key) {
 			h.emptyLocked(in, key)
@@ -559,16 +562,24 @@ func (h *Hub) relay(w http.ResponseWriter, _ *http.Request, a asker) {
 		say(w, http.StatusOK, way{Straight: true})
 		return
 	}
-	if h.Relay == nil {
+	var by way
+	h.mu.Lock()
+	if in := h.rooms[a.room]; in != nil {
+		by.Ways = in.ways
+	}
+	h.mu.Unlock()
+	switch {
+	case h.Relay != nil:
+		var err error
+		if by.HubTURNCredentials, err = h.Relay(a.key, a.owns()); err != nil {
+			no(w, http.StatusInternalServerError, "The relay of this hub does not work.")
+			return
+		}
+	case len(by.Ways) == 0:
 		no(w, http.StatusServiceUnavailable, "This hub has no relay.")
 		return
 	}
-	answer, err := h.Relay(a.key, a.owns())
-	if err != nil {
-		no(w, http.StatusInternalServerError, "The relay of this hub does not work.")
-		return
-	}
-	say(w, http.StatusOK, answer)
+	say(w, http.StatusOK, by)
 }
 
 func (f frame) costs() int { return len(f.Payload) + len(f.Talk) + entryCosts }
@@ -580,6 +591,9 @@ func (l List) costs() int {
 	}
 	for key, note := range l.Gone {
 		n += len(key) + len(note) + entryCosts
+	}
+	for _, one := range l.Ways {
+		n += len(one) + 16
 	}
 	return n
 }

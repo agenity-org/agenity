@@ -200,7 +200,7 @@ func TestSpawnArgs_TheFlagsOfTheClient(t *testing.T) {
 			if c.beside {
 				inTheContainer(t)
 			}
-			args, _ := (&PodmanRuntime{}).SpawnArgs("ann", t.TempDir(), "", "/w", nil, []string{"agent"}, nil)
+			args, _ := inPodman().SpawnArgs("ann", t.TempDir(), "", "/w", nil, []string{"agent"}, nil)
 			args = args[:slices.Index(args, agentImage)]
 			if !slices.Contains(args, "--sig-proxy=false") {
 				t.Errorf("it hands signals on: %q", args)
@@ -217,7 +217,7 @@ func TestSpawnArgs_TheFlagsOfTheClient(t *testing.T) {
 func TestDockerRemovesTheContainerThatIsLeft(t *testing.T) {
 	calls := filepath.Join(t.TempDir(), "calls")
 	enginesDoing(t, map[string]string{"docker": `echo "$*" >> ` + calls})
-	args, _ := (&DockerRuntime{instanceUUID: "i"}).SpawnArgs("ann", t.TempDir(), "", "/w", nil, []string{"agent"}, nil)
+	args, _ := (&Containers{engine: engineOf("docker"), instanceUUID: "i"}).SpawnArgs("ann", t.TempDir(), "", "/w", nil, []string{"agent"}, nil)
 	name := args[slices.Index(args, "--name")+1]
 	if got, _ := os.ReadFile(calls); !slices.Contains(strings.Split(string(got), "\n"), "rm -f "+name) {
 		t.Errorf("before it starts %s, docker was told:\n%s", name, got)
@@ -231,7 +231,7 @@ func TestDockerGivesAnAgentItsTime(t *testing.T) {
 	box := t.TempDir()
 	calls := filepath.Join(box, "calls")
 	enginesDoing(t, map[string]string{"docker": "[ \"$1\" = stop ] && echo \"$3 $4\" >> " + calls + "; [ \"$1\" != ps ] || echo chepherd-agent-i-orphan"})
-	rt := newTestRuntime(t, &DockerRuntime{instanceUUID: "i"})
+	rt := newTestRuntime(t, &Containers{engine: engineOf("docker"), instanceUUID: "i"})
 	rt.instanceUUID = "i"
 	for _, c := range []struct{ name, client string }{
 		{"stays", `trap "" TERM; : > ready; sleep 30`},

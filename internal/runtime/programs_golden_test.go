@@ -127,7 +127,7 @@ func startOf(t *testing.T, slug string, bare, full bool) string {
 		t.Fatal(err)
 	}
 	if !bare {
-		r.containerRuntime = &PodmanRuntime{}
+		r.containerRuntime = inPodman()
 	}
 	var got SpawnRequest
 	r.spawner = recorder{&got}

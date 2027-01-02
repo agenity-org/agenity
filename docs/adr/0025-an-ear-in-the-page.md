@@ -17,7 +17,7 @@ chosen does not change.
 
 **2. The program is TinyASR,** a small open model that turns speech into text on a normal processor. It runs in a Web Worker of the page, on one
 thread. The page finds where a sentence begins and ends as before (`web/src/lib/speech.js`); only who writes it down is another one
-(`web/src/lib/ear/`). So the pause, another microphone, stop, and what is said without a microphone are the same as with a service. What
+(`web/src/lib/ear/`; the program is a connector since [0102](0102-small-tools-and-addresses-are-connectors.md)). So the pause, another microphone, stop, and what is said without a microphone are the same as with a service. What
 is new: the words stand there while the person speaks.
 
 **3. The page asks nobody but its Agenity.** The program is part of the page, in two files of 0.9 MB: one with relaxed SIMD, and a plain
@@ -58,7 +58,7 @@ Firefox and Safari should have all that it needs, but we tried it in Chromium on
 TinyASR and its models: Apache-2.0, in its repository, on the page of the models and by the word of its author, since 29 December 2026; it was GPL-3
 before. Four of the commits before that came from three others, and that they agreed is written nowhere. Two of these are for another kind of processor and
 not in our file. Inside is only the standard library of Rust (MIT or Apache-2.0). Silero VAD, which finds speech: MIT. The models learned mainly
-from YODAS (CC BY 3.0). The licence and the names are in `web/src/lib/ear/` and in `THIRD_PARTY_NOTICES`.
+from YODAS (CC BY 3.0). The licence and the names are in `connectors/tinyasr/licences/` and in `THIRD_PARTY_NOTICES`.
 
 We take the files that the makers built and pin their sums in a test. Our build has no Rust for WebAssembly, and nobody outside can build
 exactly the same ones, as they used a version of Rust of that night. So we trust them that it is what the source says. What limits that: the

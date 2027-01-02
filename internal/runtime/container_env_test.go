@@ -83,9 +83,9 @@ func standInDaemon(dir string) {
 	}
 	switch setup.Runtime {
 	case "podman":
-		rt.containerRuntime = &PodmanRuntime{}
+		rt.containerRuntime = inPodman()
 	case "docker":
-		rt.containerRuntime = &DockerRuntime{}
+		rt.containerRuntime = inDocker()
 	}
 	rt.spawner = &LocalRuntimeSpawner{cr: rt.containerRuntime}
 	_, s, err := rt.Spawn(SpawnSpec{
@@ -390,6 +390,7 @@ func TestAgentVariablesReachOnlyTheAgent(t *testing.T) {
 // command line either, and the program must find the password again. The
 // login of the project that it makes is on none either.
 func TestEmbeddedGiteaPasswordStaysOffTheCommandLine(t *testing.T) {
+	inTheContainer(t)
 	ip := containerAddress(t)
 	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", ip, giteaInternalPort))
 	if err != nil {

@@ -564,7 +564,6 @@ func renewGiteaAdmin(ctx context.Context, stateDir string) error {
 			return "", err
 		}
 		if giteaCached != nil {
-			info.PodmanArgs = giteaCached.PodmanArgs
 			giteaCached = info
 		}
 		return info.AdminUser, nil

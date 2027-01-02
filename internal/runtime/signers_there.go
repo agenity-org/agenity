@@ -32,7 +32,7 @@ alone() { mkdir -p .agenity; echo 'unset HTTPS_PROXY NO_PROXY' > .agenity/comman
 
 // Codex has one folder for all that it keeps. That one goes away with the container, and its sign-in there is a link into the
 // folder of the account: Codex reads and renews it through the link. At a sign-in it removes such a link and leaves a file, so
-// then the folder of the account is its folder. Without an account that is the one in a Pod that lies in memory (internal/pods).
+// then the folder of the account is its folder. Without an account that is the one in a Pod that lies in memory.
 // Only its server for programs says as whom somebody is signed in. That one goes on until nobody asks any more, and nobody
 // waits for its end.
 const codexThere = `

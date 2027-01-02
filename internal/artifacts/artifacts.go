@@ -30,6 +30,7 @@ import (
 	"github.com/agenity-org/agenity/internal/foryou"
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/pdf"
 	"github.com/agenity-org/agenity/internal/persistence"
 )
 
@@ -209,9 +210,17 @@ type Library struct {
 	private Private
 	news    func()
 	now     func() time.Time
-	Limits  limits.Reads // of the work. It is set before anybody uses the library
+	Limits  limits.Reads                          // of the work. It is set before anybody uses the library
+	PDF     func(team string) (pdf.Reader, error) // who reads PDF files, see memory.PDFs. It is set then too
 
 	mu sync.Mutex // one change at a time
+}
+
+func (l *Library) pdfs(team string) memory.PDFs {
+	if l.PDF == nil {
+		return nil
+	}
+	return func() (pdf.Reader, error) { return l.PDF(team) }
 }
 
 // Open gives the library of a state folder. news is called after each change.
@@ -237,8 +246,8 @@ func sumOf(files []Incoming) string {
 
 // holdsSecret looks at the words of a file as the search reads them, and at the rest of it, as the scripts of a page, for keys.
 // A key is found by its letters however the rest is written: without its zeros a text in UTF-16 has the letters of one in UTF-8.
-func holdsSecret(ctx context.Context, name string, content []byte) bool {
-	if memory.HasSecret(ctx, name, content) {
+func holdsSecret(ctx context.Context, by memory.PDFs, name string, content []byte) bool {
+	if memory.HasSecret(ctx, by, name, content) {
 		return true
 	}
 	bare := string(bytes.ReplaceAll(content, []byte{0}, nil))
@@ -274,7 +283,7 @@ func (l *Library) Add(ctx context.Context, n New) (a Artifact, came Came, err er
 		return a, "", Secret{"the name of a file"}
 	}
 	for i, f := range n.Files {
-		if holdsSecret(ctx, names[i], f.Content) {
+		if holdsSecret(ctx, l.pdfs(n.Team), names[i], f.Content) {
 			if err := ctx.Err(); err != nil { // nobody could look in time
 				return a, "", err
 			}
@@ -286,7 +295,7 @@ func (l *Library) Add(ctx context.Context, n New) (a Artifact, came Came, err er
 		n.Kind = cmp.Or(KindOf(names[0]), Document)
 	}
 
-	title, look, small := looks(ctx, n.Kind, names[0], n.Files[0].Content)
+	title, look, small := looks(ctx, l.pdfs(n.Team), n.Kind, names[0], n.Files[0].Content)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()

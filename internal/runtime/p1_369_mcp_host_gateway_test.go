@@ -17,14 +17,14 @@ import (
 
 func TestP0_372_SpawnArgs_NoAddHostHostGateway(t *testing.T) {
 	t.Parallel()
-	r := &PodmanRuntime{}
+	r := inPodman()
 	argv, _ := r.SpawnArgs("agent-372", "/tmp/home", "/tmp/secrets", "/tmp/cwd", nil,
 		[]string{"claude"}, nil)
 	for i, a := range argv {
 		if a == "--add-host" {
 			if i+1 < len(argv) && argv[i+1] == "host.containers.internal:host-gateway" {
-				t.Errorf("--add-host host.containers.internal:host-gateway present in argv; "+
-					"Podman rejects 'host-gateway' literal with exit 125. "+
+				t.Errorf("--add-host host.containers.internal:host-gateway present in argv; " +
+					"Podman rejects 'host-gateway' literal with exit 125. " +
 					"Rely on Podman's auto-injected host.containers.internal under slirp4netns/bridge.")
 			}
 		}

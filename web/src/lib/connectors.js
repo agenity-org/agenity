@@ -8,7 +8,7 @@ export const oneAt = (id, what = '') => `${AT}/${encodeURIComponent(id)}${what &
 /** The sign of each job, a name of components/Icon.svelte. */
 export const SIGNS = {
   models: 'starred', code: 'changes', place: 'cluster', checks: 'check', tests: 'test', release: 'news', voice: 'wave', 'sign-in': 'person', documents: 'library', tools: 'plug', events: 'bell', agents: 'agents',
-  map: 'project', scans: 'text', meaning: 'find', safety: 'lock', browser: 'look',
+  map: 'project', pdf: 'text', scans: 'scan', way: 'phone', keys: 'key', meaning: 'find', relations: 'cluster', safety: 'lock', browser: 'look',
 };
 
 /** Each person signs in there for the documents that are theirs (docs/adr/0097). Such an account stands for nobody else, and nothing else works with it. */
@@ -18,7 +18,7 @@ export const eachSigns = (c) => c.gives.some((g) => g.each);
 const serves = (c, g) => (g.signs ? !!g.in_use : g.each ? c.accounts.some((a) => a.kept === 'documents') : g.kind === 'code' ? c.accounts.some((a) => a.kept === 'git') : g.ask ? c.accounts.some((a) => a.ask === g.ask) : c.accounts.length > 0);
 /** It is connected here for that kind of service, or for any. What somebody brought, or the installation has connected, stands there before it has an account. */
 export const isConnected = (c, kind = '') => {
-  const stands = (g) => (g.each ? false : g.signs ? c.origin === 'own' : c.ready || c.origin !== 'built-in' || !c.asks?.length);
+  const stands = (g) => (g.each ? false : g.signs ? c.origin === 'own' : c.ready || c.set || c.origin !== 'built-in' || !c.asks?.length);
   return c.gives.some((g) => (!kind || g.kind === kind) && (stands(g) || serves(c, g)));
 };
 /** It works without an account: it asks for none, or somebody brought it here and everything that it asks for may stay empty. */
@@ -41,7 +41,7 @@ export function accountsFor(c, kind) {
   const asks = c.gives.filter((g) => g.kind === kind && !g.each).map((g) => g.ask);
   return c.accounts.filter((a) => (a.kept === 'git' ? kind === 'code' : a.kept === 'documents' ? kind === 'documents' : asks.includes(a.ask) || asks.includes(undefined)));
 }
-export const isOff = (c, kind = '') => c.gives.filter((g) => !kind || g.kind === kind).every((g) => !g.on);
+export const isOff = (c, kind = '', part = '') => c.gives.filter((g) => (!kind || g.kind === kind) && (!part || g.part === part)).every((g) => !g.on);
 
 /** The host of an address, as a person reads it. */
 export const hostOf = (address) => { try { return new URL(address).host; } catch { return address; } };

@@ -28,6 +28,7 @@ import (
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/sources/port"
 	"github.com/agenity-org/agenity/internal/wayout"
+	"github.com/agenity-org/agenity/internal/webrtcrtc"
 )
 
 const (
@@ -49,7 +50,17 @@ const (
 	Tools     = "tools"
 	Documents = "documents"
 	Events    = "events"
-	Map       = "map" // of the code
+	Map       = "map"   // of the code
+	Scans     = "scans" // pages that are a picture
+	PDF       = "pdf"
+	Way       = "way"       // between two computers
+	Keys      = "keys"      // and all other secrets
+	Meaning   = "meaning"   // finds what means nearly the same
+	Relations = "relations" // gets a copy of how things belong together
+	// MeaningModel says what a text means, for the store that does Meaning.
+	MeaningModel = "meaning-model"
+	Safety       = "safety"
+	Release      = "release" // programs for the steps that need a key
 )
 
 // Kinds are all of them, in the order of the page, with the open forms of each that Agenity speaks. Those of code are the
@@ -61,13 +72,22 @@ var Kinds = []struct {
 	{Models, []string{register.OpenAIChat, register.AnthropicMessages, register.Gemini, FormProgram}},
 	{Code, nil},
 	{Voice, []string{register.OpenAIAudio}},
-	{Place, []string{FormPlaces, "kubernetes"}}, // that of podman is the place beside Agenity (internal/places)
+	{Place, []string{FormPlaces, FormPods, FormImage}},
 	{Agents, []string{"a2a"}},
 	{Tools, []string{"mcp"}},
 	{Documents, []string{"webdav"}},
 	{SignIn, []string{FormOIDC}},
 	{Events, []string{FormSigned}},
 	{Map, []string{FormJSON, FormImage}},
+	{Scans, []string{FormJSON, FormImage}},
+	{PDF, []string{FormJSON, FormImage}},
+	{Way, []string{FormSTUN}},
+	{Keys, []string{FormJSON, FormImage}},
+	{Meaning, []string{FormJSON, FormImage}},
+	{MeaningModel, []string{FormEmbeddings, FormImage}},
+	{Relations, []string{FormJSON, FormImage}},
+	{Safety, []string{FormJSON, FormImage}},
+	{Release, []string{FormProgram}},
 }
 
 // Forms are those of a kind, the usual one first.
@@ -89,14 +109,18 @@ func Forms(kind string) (forms []string) {
 }
 
 const (
-	FormProgram = "program"        // a coding program that signs in itself
+	FormProgram = "program"        // a program: one that writes code and signs in itself, or one for a step that needs a key
 	FormPlaces  = "places"         // the interface of places over HTTP, see places.Remote
 	FormOIDC    = "openid-connect" // OpenID Connect, found by its discovery document
 	FormSigned  = "signed-call"    // a POST whose body is signed
 	FormSCIM    = "scim"           // the people of a sign-in: SCIM 2.0
 	FormList    = "list"           // likewise: a list at an address
 	FormJSON    = "json"           // calls with JSON over HTTP, as docs/PLUGINS.md says for the kind
+	FormPods    = "kubernetes"     // the interface of a program that starts containers in a cluster, see places.Starter
 	FormImage   = "image"          // a tool that is part of the image of Agenity
+	FormSTUN    = "stun"           // a server that tells a computer how the internet sees it
+
+	FormEmbeddings = "openai-embeddings" // POST …/embeddings, as most gateways have it
 )
 
 // Connector is what the file says.
@@ -178,6 +202,15 @@ type Gift struct {
 	Documents *DocumentsGift
 	Events    *EventsGift
 	Map       *MapGift
+	Scans     *ScansGift
+	PDF       *PDFGift
+	Way       *WayGift
+	Keys      *KeysGift
+	Meaning   *MeaningGift
+	Model     *MeaningModelGift
+	Relations *RelationsGift
+	Safety    *SafetyGift
+	Release   *ReleaseGift
 }
 
 // what says of which kind a service is, and who speaks its form.
@@ -218,7 +251,23 @@ type VoiceGift struct {
 		Listens *register.ProgramOrder `yaml:"listens"`
 		Speaks  *register.ProgramOrder `yaml:"speaks"`
 	} `yaml:"runs"`
+	// Beside is a program for both halves that Agenity starts on its own computer. On a cluster the installation has set it up.
+	Beside *register.ProgramOrder `yaml:"beside"`
+	// Page is a model for a program in the page itself, which is the worker.js in the folder page of the connector. It has the
+	// rights of the page, so only what comes with Agenity has one.
+	Page *struct {
+		From  string               `yaml:"from"`
+		Files []register.VoiceFile `yaml:"files"`
+	} `yaml:"page"`
 }
+
+// called says that Agenity calls this voice at an address. The others are programs, and Agenity knows where they run.
+func (v *VoiceGift) called() bool {
+	return v == nil || v.Runs == nil && v.Beside == nil && v.Page == nil
+}
+
+// near says that it is a program at the side of Agenity itself, which no account opens.
+func (v *VoiceGift) near() bool { return v != nil && (v.Beside != nil || v.Page != nil) }
 
 // PlaceGift is where programs run.
 type PlaceGift struct {
@@ -288,6 +337,8 @@ type Field struct {
 	Secret bool   `yaml:"secret" json:"secret,omitempty"`
 	// Optional: it can stay empty.
 	Optional bool `yaml:"optional" json:"optional,omitempty"`
+	// Setting is a variable of the installation that fills it. That of a secret names the file which has it.
+	Setting string `yaml:"setting" json:"-"`
 }
 
 // Fault is a sentence of the provider for an answer that is no good one.
@@ -397,6 +448,24 @@ func (g *Gift) UnmarshalYAML(node *yaml.Node) error {
 		g.head, g.Events, err = read[EventsGift](node)
 	case Map:
 		g.head, g.Map, err = read[MapGift](node)
+	case Scans:
+		g.head, g.Scans, err = read[ScansGift](node)
+	case PDF:
+		g.head, g.PDF, err = read[PDFGift](node)
+	case Way:
+		g.head, g.Way, err = read[WayGift](node)
+	case Keys:
+		g.head, g.Keys, err = read[KeysGift](node)
+	case Meaning:
+		g.head, g.Meaning, err = read[MeaningGift](node)
+	case MeaningModel:
+		g.head, g.Model, err = read[MeaningModelGift](node)
+	case Relations:
+		g.head, g.Relations, err = read[RelationsGift](node)
+	case Safety:
+		g.head, g.Safety, err = read[SafetyGift](node)
+	case Release:
+		g.head, g.Release, err = read[ReleaseGift](node)
 	default:
 		err = fmt.Errorf("gives: the kind is %q, want one of %s", g.Kind, strings.Join(kinds(), ", "))
 	}
@@ -424,6 +493,7 @@ var (
 	isID      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	isField   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,29}$`)
 	isHost    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	isSetting = regexp.MustCompile(`^AGENITY_[A-Z0-9_]+$`)
 	isPicture = regexp.MustCompile(`^[A-Za-z0-9_-]+\.(svg|png)$`)
 	inBraces  = regexp.MustCompile(`\{([^{}]*)\}`)
 )
@@ -529,7 +599,7 @@ func (c *Connector) check() error {
 	for i := range c.Gives {
 		g := &c.Gives[i]
 		g.ID, g.Name = cmp.Or(g.ID, c.ID), cmp.Or(g.Name, c.Name)
-		if g.Account == "" && len(c.Asks) == 1 {
+		if g.Account == "" && len(c.Asks) == 1 && !g.Voice.near() && !(g.Way != nil && hasSecret(c.Asks[0])) { // no account goes to those
 			g.Account = c.Asks[0].ID
 		}
 		if s := g.SignIn; s != nil && s.People != nil && s.People.Form != "" {
@@ -592,6 +662,8 @@ func (a *Ask) check(fields map[string]bool) error {
 			return fmt.Errorf("%s: fields: each has an id of small letters and a name", a.ID)
 		case fields[f.ID]:
 			return fmt.Errorf("%s: fields: %s is there twice", a.ID, f.ID)
+		case f.Setting != "" && !isSetting.MatchString(f.Setting):
+			return fmt.Errorf("%s: fields: setting: %q, want a name such as AGENITY_SERVICE_URL", a.ID, f.Setting)
 		case f.Secret:
 			secrets++
 		default:
@@ -613,6 +685,18 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 		g.Form = usualForm(g)
 	}
 	forms := Forms(g.Kind)
+	if g.Safety != nil {
+		if err := g.Safety.check(); err != nil {
+			return err
+		}
+	}
+	if g.Release != nil {
+		if g.Address != "" {
+			return errors.New("address: a program has none. Where it is fetched stands under program: from")
+		} else if err := g.Release.check(g.ID); err != nil {
+			return err
+		}
+	}
 	if g.Code != nil && c.Adapter != "" && (g.By == ByAdapter || g.By == "" && g.Form == "") {
 		if err := c.checkGit(g); err != nil {
 			return err
@@ -624,7 +708,7 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	if _, its := port.Of(c.ID); its && g.Kind == Documents {
 		forms = append(slices.Clone(forms), c.ID)
 	}
-	if g.By == "" && c.Adapter != "" && g.Address == "" && slices.Contains(byAdapter, g.Kind) && (g.Voice == nil || g.Voice.Runs == nil) {
+	if g.By == "" && c.Adapter != "" && g.Address == "" && slices.Contains(byAdapter, g.Kind) && g.Voice.called() {
 		g.By = ByAdapter
 	}
 	switch {
@@ -636,7 +720,7 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 		return fmt.Errorf("an adapter cannot give %s: they need an address in an open form. An adapter can give %s", g.Kind, strings.Join(byAdapter, ", "))
 	case forms != nil && !slices.Contains(forms, g.Form):
 		return fmt.Errorf("the form is %q, want one of %s", g.Form, strings.Join(forms, ", "))
-	case g.Form == FormImage && !inImage[g.Kind](c.ID):
+	case g.Form == FormImage && !inImage[g.Job()](c.ID):
 		return fmt.Errorf("the form is %s, and no tool %s is part of Agenity. A tool of your own has the form %s", FormImage, c.ID, forms[0])
 	case !isID.MatchString(g.ID):
 		return fmt.Errorf("id %q: small letters, digits and hyphens", g.ID)
@@ -656,7 +740,11 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 		}
 	}
 	if g.Address != "" {
-		if err := addressWith(g.Address); err != nil {
+		check := addressWith
+		if g.Way != nil {
+			check = g.Way.check
+		}
+		if err := check(g.Address); err != nil {
 			return err
 		}
 	}
@@ -681,6 +769,21 @@ func (c *Connector) checkGift(g *Gift, fields map[string]bool) error {
 	}
 	if g.Map != nil {
 		if err := g.Map.check(); err != nil {
+			return err
+		}
+	}
+	if g.Scans != nil {
+		if err := g.Scans.check(); err != nil {
+			return err
+		}
+	}
+	if g.Keys != nil {
+		if err := g.Keys.check(c.ID); err != nil {
+			return err
+		}
+	}
+	if g.Model != nil {
+		if err := g.Model.check(g.Form, fields); err != nil {
 			return err
 		}
 	}
@@ -725,9 +828,11 @@ func needsAddress(g *Gift) bool {
 	case g.Models != nil:
 		return len(g.Models.Offers) == 0 && g.Form != FormProgram
 	case g.Voice != nil:
-		return g.Voice.Runs == nil
+		return g.Voice.called()
 	case g.Place != nil:
 		return g.Form == FormPlaces
+	case g.Release != nil:
+		return false
 	}
 	return g.Form != FormImage && !g.ByPerson()
 }
@@ -782,6 +887,9 @@ func addressWith(fields string) error {
 
 // HostOf is the host of an address, as Reaches names it.
 func HostOf(of string) string {
+	if host := webrtcrtc.HostOf(of); host != "" {
+		return host
+	}
 	u, err := url.Parse(of)
 	if err != nil || u.Host == "" {
 		return ""

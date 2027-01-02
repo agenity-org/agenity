@@ -94,8 +94,7 @@ type Facts struct {
 	// Version of the program that says all this, for a place where it is not Agenity itself.
 	Version string `json:"version,omitempty"`
 	// Door is the sum of the token with which that program was installed (line.Sum).
-	Door  string `json:"door,omitempty"`
-	image string // by its content
+	Door string `json:"door,omitempty"`
 }
 
 // SignInAt is where a program finds the folder of Order.SignIn.
@@ -142,8 +141,8 @@ type Status struct {
 	WithAccount bool `json:"with_account,omitempty"`
 }
 
-// same: somebody who knows a knows b.
-func (a Status) same(b Status) bool {
+// Same: somebody who knows a knows b.
+func (a Status) Same(b Status) bool {
 	return a.State == b.State && a.Reason == b.Reason && a.Runs == b.Runs && a.Address == b.Address
 }
 
@@ -158,7 +157,7 @@ type Place interface {
 	Stop(ctx context.Context, id string) error
 	// List are the programs that this Agenity has there.
 	List(ctx context.Context) ([]Status, error)
-	// Log is the end of what a program has written, as far as the place tells. On Kubernetes it
+	// Log is the end of what a program has written, as far as the place tells. In a cluster it
 	// is there once the program failed.
 	Log(ctx context.Context, id string) (string, error)
 	// Cost is what the program of an order costs in an hour, in US dollars.

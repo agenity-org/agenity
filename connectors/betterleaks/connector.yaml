@@ -1,0 +1,11 @@
+version: agenity.org/v1
+kind: connector
+id: betterleaks
+name: Betterleaks
+about: Finds passwords and keys that stand in the files of a project. It looks here, and sends nothing away.
+page: https://github.com/betterleaks/betterleaks
+picture: sign.svg
+gives:
+  - kind: safety
+    looks_for: secret
+    form: image

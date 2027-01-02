@@ -39,7 +39,7 @@ type Agent struct {
 	// Operator-facing handle. The ONLY field mutable via the public API.
 	Label string `json:"label"`
 
-	// Storage. Per-agent podman volume / k8s PVC name. Mounted at
+	// Storage. Per-agent volume / k8s PVC name. Mounted at
 	// /workspace inside every session attached to this agent.
 	PVCHandle string `json:"pvc_handle"`
 
@@ -94,7 +94,7 @@ type SessionRef struct {
 	DetachedAt *time.Time `json:"detached_at,omitempty"`
 }
 
-// PVCName returns the canonical podman-volume / k8s-PVC name for an
+// PVCName returns the canonical volume / k8s-PVC name for an
 // agent. Centralised here so every consumer agrees on the format.
 func PVCName(id uuid.UUID) string {
 	return "chepherd-agent-" + id.String()

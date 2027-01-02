@@ -28,7 +28,9 @@ import (
 	"unicode"
 
 	"github.com/agenity-org/agenity/internal/credential"
+	"github.com/agenity-org/agenity/internal/keychain"
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/pdf"
 )
 
 // Kind is what a thing is.
@@ -78,8 +80,12 @@ type File struct {
 
 // Own is what all persons of this Agenity have.
 type Own struct {
+	// PDF says who reads the PDF files of a project, see memory.PDFs. It is set before anybody keeps something.
+	PDF func(team string) (pdf.Reader, error)
+
 	dir    string
-	places []Secrets
+	fixed  []Secrets
+	stores keychain.All
 
 	mu   sync.Mutex
 	open map[string]*vault
@@ -93,7 +99,20 @@ func (o *Own) Changes() uint64 { return o.changes.Load() + 1 }
 
 // Open is for the state folder of an Agenity. It opens nothing of anybody yet.
 func Open(state string, places []Secrets) *Own {
-	return &Own{dir: filepath.Join(state, "own"), places: places, open: map[string]*vault{}, find: &index{}}
+	return &Own{dir: filepath.Join(state, "own"), fixed: places, open: map[string]*vault{}, find: &index{}}
+}
+
+// Stores lets the stores of connectors keep the secrets too. It is called before anything is opened.
+func (o *Own) Stores(all keychain.All) *Own { o.stores = all; return o }
+
+// places are all of them now, the best first.
+func (o *Own) places() []Secrets { return with(o.fixed, o.stores.Now()) }
+
+// Chosen is called when somebody has chosen another store. Each key goes there as soon as somebody needs it.
+func (o *Own) Chosen() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	clear(o.open)
 }
 
 // ErrNotThere is for a thing that is not there, in the same words also when somebody else has it.
@@ -115,7 +134,7 @@ func (o *Own) of(person string) (*vault, error) {
 	if v := o.open[person]; v != nil {
 		return v, nil
 	}
-	v, err := openVault(filepath.Join(o.dir, folderOf(person)), person, o.places)
+	v, err := openVault(filepath.Join(o.dir, folderOf(person)), person, o.places())
 	if v != nil {
 		o.open[person] = v
 	}
@@ -128,7 +147,7 @@ func (o *Own) made(person string) (*vault, error) {
 	if v != nil || err != nil {
 		return v, err
 	}
-	if v, err = newVault(filepath.Join(o.dir, folderOf(person)), person, o.places); err != nil {
+	if v, err = newVault(filepath.Join(o.dir, folderOf(person)), person, o.places()); err != nil {
 		return nil, err
 	}
 	o.open[person] = v
@@ -199,8 +218,12 @@ func (o *Own) Keep(person string, t Thing, files [][]byte) error {
 	if credential.Written(t.Text) {
 		return ErrSecret
 	}
+	var by memory.PDFs
+	if o.PDF != nil {
+		by = func() (pdf.Reader, error) { return o.PDF(t.Team) }
+	}
 	for i, f := range t.Files {
-		if i < len(files) && memory.HasSecret(context.Background(), f.Name, files[i]) {
+		if i < len(files) && memory.HasSecret(context.Background(), by, f.Name, files[i]) {
 			return ErrSecret
 		}
 	}
@@ -452,12 +475,13 @@ func (o *Own) ForgetAll(person string) (*Receipt, error) {
 	if text, err := os.ReadFile(filepath.Join(dir, lockFile)); err != nil || json.Unmarshal(text, &l) != nil {
 		copies = InCopies
 	}
-	i := slices.IndexFunc(o.places, func(s Secrets) bool { return s.Place() == l.Place })
-	if i < 0 || l.Place == Beside || o.places[i].Destroy(l.Name) != nil {
+	places := o.places()
+	i := slices.IndexFunc(places, func(s Secrets) bool { return s.Place() == l.Place })
+	if i < 0 || l.Place == Beside || places[i].Destroy(l.Name) != nil {
 		copies = InCopies // the secret is for all, lies in the same copies, or could not be destroyed
 	}
 	if i >= 0 && l.Place == Beside {
-		_ = o.places[i].Destroy(l.Name)
+		_ = places[i].Destroy(l.Name)
 	}
 	r.Stays = append(r.Stays, copies)
 	delete(o.open, person)
@@ -621,10 +645,11 @@ func (o *Own) gives(was *vault, to string, things []Thing, hers func(at, here ti
 func (o *Own) ends(was *vault) error {
 	delete(o.open, was.person)
 	o.changes.Add(1)
-	if i := slices.IndexFunc(o.places, func(s Secrets) bool { return s.Place() == was.place }); i >= 0 {
+	places := o.places()
+	if i := slices.IndexFunc(places, func(s Secrets) bool { return s.Place() == was.place }); i >= 0 {
 		var l lock
 		if text, err := os.ReadFile(filepath.Join(was.dir, lockFile)); err == nil && json.Unmarshal(text, &l) == nil {
-			_ = o.places[i].Destroy(l.Name)
+			_ = places[i].Destroy(l.Name)
 		}
 	}
 	return errors.Join(os.RemoveAll(was.dir), o.find.drops(was.person))

@@ -11,7 +11,7 @@
 #
 # --build-arg SCANS=without leaves out stage 3, its two minutes and 42 MB: then the page says
 # that this Agenity cannot read scans. --build-arg MEANING=without leaves out the model for the
-# search by meaning, 75 MB: it is used only where a PostgreSQL with pgvector is connected.
+# search by meaning, 75 MB: it is used only where a store for the meaning is connected.
 ARG SCANS=with
 ARG MEANING=with
 
@@ -48,13 +48,13 @@ RUN go run ./scripts/third-party-notices
 # ─── Stage 3: what it takes to read scans (docs/adr/0044, 8) ──────────────────
 # Each file is taken only with its checksum, and there is no image when they cannot read.
 FROM rust:1.95.0-slim AS scan-engine
-COPY internal/ocr/engine /engine
+COPY connectors/paddleocr/engine /engine
 RUN rustup target add wasm32-unknown-unknown && /engine/build.sh
 
 FROM go-builder AS scans-with
 COPY --from=scan-engine /engine/target/wasm32-unknown-unknown/release/engine.wasm /engine.wasm
 RUN go run ./scripts/scan-files /engine.wasm /scan-files \
-    && AGENITY_SCAN_FILES=/scan-files go test -count=1 -run TestTheModelsRead ./internal/ocr
+    && AGENITY_SCAN_FILES=/scan-files go test -count=1 -run TestTheModelsRead ./connectors/paddleocr
 
 FROM go-builder AS scans-without
 RUN mkdir /scan-files
@@ -64,7 +64,7 @@ FROM scans-${SCANS} AS scans
 # The model for the search by meaning (docs/adr/0061), taken with its checksums too.
 FROM go-builder AS meaning-with
 RUN go run ./scripts/meaning-files /meaning-files \
-    && AGENITY_MEANING_FILES=/meaning-files go test -count=1 -run TestTheModelUnderstands ./internal/meaning
+    && AGENITY_MEANING_FILES=/meaning-files go test -count=1 -run TestTheModelUnderstands ./connectors/blink
 
 FROM go-builder AS meaning-without
 RUN mkdir /meaning-files

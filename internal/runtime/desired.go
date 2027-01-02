@@ -792,7 +792,7 @@ func (r *Runtime) reserve(spec SpawnSpec) (*desired, error) {
 
 // placeLocked is the name of the container of d and of its folders in agents/ and
 // sessions/. An agent keeps those when somebody renames it, and a new one can get its old
-// name: then the new one has a number behind it. With the same container podman would end
+// name: then the new one has a number behind it. With the same container the engine would end
 // the agent that was renamed. Before 0.12.2 two such agents got one home. They keep it,
 // because both have their conversations there.
 //
@@ -1228,7 +1228,7 @@ func (r *Runtime) transcript(home, id, cwd string, f folder) (string, error) {
 		}
 		closed = closed || errors.Is(err, fs.ErrPermission)
 	}
-	if closed && r.containerRuntime.Name() == "podman" {
+	if engine := r.engine(); closed && engine != nil && engine.Ways().Inside != nil {
 		// Its home did not come back to the person (takeBack). An agent that began anew
 		// now would leave its conversation behind.
 		return "", fmt.Errorf("its conversation: %s cannot be read: %w", projects, fs.ErrPermission)

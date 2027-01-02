@@ -39,6 +39,7 @@ import (
 	"github.com/agenity-org/agenity/internal/limits"
 	"github.com/agenity-org/agenity/internal/own"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/ptyhost/agentcatalog"
 	"github.com/agenity-org/agenity/internal/ptyhost/session"
 	"github.com/agenity-org/agenity/internal/register"
@@ -69,7 +70,7 @@ type SessionInfo struct {
 	AgentSlug string `json:"agent"` // claude-code, qwen-code, etc.
 
 	// #172 — first-class Agent entity backing this session. AgentID is
-	// the stable UUID; PVCHandle is the podman-volume / k8s-PVC mounted
+	// the stable UUID; PVCHandle is the volume / k8s-PVC mounted
 	// at /workspace inside the agent container. Both stay constant
 	// across resume / handoff (#173 / #STAGE-3); the live session ID
 	// (above) rotates per attach.
@@ -184,7 +185,7 @@ type SessionInfo struct {
 	ContextTokens int    `json:"context_tokens,omitempty"` // tokens currently held in the window (last usage block)
 	ClaudeUUID    string `json:"claude_uuid,omitempty"`    // sessionId of the JSONL Claude is appending to
 
-	// ContainerRuntime is "podman", "docker", or "bare" — how this agent was spawned.
+	// ContainerRuntime is the ID of the engine, or "bare" — how this agent was spawned.
 	ContainerRuntime string `json:"container_runtime,omitempty"`
 	// AgentHomeDir is the per-agent persistent home directory on the host.
 	AgentHomeDir string `json:"agent_home_dir,omitempty"`
@@ -335,6 +336,10 @@ type Runtime struct {
 	rules   atomic.Pointer[rules.Book]  // what persons have set otherwise than it is shipped, see raci.go
 	gone    map[string][]wasThere       // of the agents that are not there any more, by name, see project_wall.go
 	counted atomic.Int64                // the agents that run, see Count
+	where   struct {                    // the agents of the projects that go without a store work, see goesWithout
+		sync.Mutex
+		of map[string]folderAt
+	}
 
 	// live process handles (not persisted)
 	sessions map[string]*session.Session // by ID
@@ -389,7 +394,7 @@ type Runtime struct {
 	today            *modelDay        // what the models cost today
 	stateName        string           // the same as the person named it
 	stateLinks       []string         // the links on the way from there, as they were at the start
-	containerRuntime ContainerRuntime // podman | docker | bare
+	containerRuntime ContainerRuntime // by an engine, or bare
 	spawner          AgentSpawner
 
 	refused       map[string]time.Time // when the person was told that a source refuses its key, by its ID
@@ -707,7 +712,7 @@ func (r *Runtime) SetMCPListenAddr(addr string) {
 //
 // Detection:
 //   - Agents without containers are child processes of the daemon, on a
-//     machine, in a container or in a Kubernetes Pod, and agents beside the
+//     machine, in a container or in a Pod of a cluster, and agents beside the
 //     daemon's own container share its network: use the address the daemon
 //     listens on, or 127.0.0.1 when it listens on all of them.
 //   - The containers run in a virtual machine: use their name for this machine.
@@ -944,9 +949,14 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if err := apart.Copies(filepath.Join(stateDir, "memory"), "*.git"); err != nil {
 		return nil, fmt.Errorf("the copies of the repositories from before: %w", err)
 	}
-	cr := DetectRuntime()
-	if p, ok := cr.(*PodmanRuntime); ok {
-		p.stateDir = stateDir
+	chosen, err := chosenHere(store)
+	if err != nil {
+		return nil, err
+	}
+	cr := DetectRuntime(chosen)
+	containers, _ := cr.(*Containers)
+	if containers != nil {
+		containers.stateDir = stateDir
 	}
 	if says := besideSays(cr); says != "" {
 		fmt.Fprintln(os.Stderr, "[agenity] "+says)
@@ -1036,8 +1046,8 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[agenity-shifts] what is known of the subscriptions cannot be read, and begins anew: %v\n", err)
 	}
-	if podman, ok := cr.(*PodmanRuntime); ok {
-		podman.tell = func(what string) { r.tell("", "agent-image", what) }
+	if containers != nil {
+		containers.tell = func(what string) { r.tell("", "agent-image", what) }
 	}
 	// #404 P0.3 — team-event bus + fan-out goroutine. After this
 	// emitTeamEvent is safe to call; pre-this calls are no-ops (the
@@ -1046,7 +1056,7 @@ func NewIn(name, stateDir string, store persistence.Store) (*Runtime, error) {
 	// Background orphan reaper — every 30s, delete sessionsRepo rows
 	// whose id has no matching in-memory session. Catches the cases
 	// Stop's explicit Delete misses: container crashes, daemon restart
-	// where the agent died, raw `podman kill` from outside chepherd.
+	// where the agent died, killed by hand from outside chepherd.
 	// Boot-time CHEPHERD_CLEANUP_ORPHANS_ON_START handles the daemon-
 	// restart case at startup; this catches everything that leaks at
 	// runtime between restarts.
@@ -1767,7 +1777,7 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 	// #592 — post-spawn container health check. After a 2s grace period
 	// (time for OCI runtime to attempt container start), probe whether
 	// the container actually entered "running" state. Kernel keyring
-	// exhaustion (#592) causes podman run to record the container but
+	// exhaustion (#592) causes an engine to record the container but
 	// the OCI runtime silently fails to start it — the session looks
 	// healthy from the spawn pipeline's perspective but the PTY is
 	// forever silent.
@@ -1808,7 +1818,7 @@ func (r *Runtime) started(d *desired, spec SpawnSpec, info *SessionInfo, s *sess
 
 // startIn is the folder in which the daemon starts the process of an agent.
 // Without containers it is the agent's own. With them the process is the client
-// of podman or docker, and --workdir takes the agent to its folder. The daemon
+// of an engine, and --workdir takes the agent to its folder. The daemon
 // may not go there when the folder is another user's. It only sees to it that
 // there is such a folder.
 func (r *Runtime) startIn(cwd string) (string, error) {
@@ -1866,10 +1876,10 @@ func (r *Runtime) runActivitySniffer(s *session.Session, act *sessionActivity, i
 // postSpawnContainerCheck waits grace, then probes whether the named
 // agent container is actually running. Kernel keyring exhaustion (#592)
 // causes the OCI runtime to silently fail to start the container while
-// podman run itself exits 0 — the session is "spawned" but the PTY is
+// its `run` itself exits 0 — the session is "spawned" but the PTY is
 // forever silent. Loud stderr + HumanInbox on failure; no-op on BareExec.
 // A busy machine can take longer than grace to start a container, so it asks again while
-// podman's client is there and names no error, also when podman does not answer about the
+// the client is there and names no error, also when its engine does not answer about the
 // container. Nobody can tell then whether it will run. So after ten times the person hears
 // that it takes long, not that it failed, and later how it went.
 func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace time.Duration) {
@@ -1900,7 +1910,7 @@ func (r *Runtime) postSpawnContainerCheck(info *SessionInfo, name string, grace 
 }
 
 // checkContainer asks once and returns whether that is enough, whether the container runs,
-// and why podman does not say it. It says nothing when somebody stopped the agent or the
+// and why the engine does not say it. It says nothing when somebody stopped the agent or the
 // daemon ends meanwhile, and when one that came back has ended: then no container is right.
 func (r *Runtime) checkContainer(info *SessionInfo, name string) (done, runs bool, err error) {
 	r.mu.Lock()
@@ -1924,7 +1934,7 @@ func (r *Runtime) checkContainer(info *SessionInfo, name string) (done, runs boo
 	}
 	if err != nil {
 		// inspect failure — either the container doesn't exist any more
-		// or podman/docker is broken. Emit a warning but don't fire failure.
+		// or the engine is broken. Emit a warning but don't fire failure.
 		fmt.Fprintf(os.Stderr, "[chepherd-probe] %s: inspect error: %v\n", name, err)
 		return true, false, err
 	}
@@ -1986,7 +1996,7 @@ func (r *Runtime) markExited(id string) {
 	name := info.Name
 	code := info.ExitCode
 	lived := time.Since(info.CreatedAt)
-	// Podman's client can end with code 0 although the container never ran. An agent
+	// The client of an engine can end with code 0 although the container never ran. An agent
 	// that came back or took over in a handoff, and heard nothing, did not finish its
 	// work, and nobody else has its conversation.
 	// Agenity itself always comes back: it is in no list where a person could start it.
@@ -2064,7 +2074,7 @@ func (r *Runtime) markExited(id string) {
 	// what went wrong and inspect the final pane content. One that is started
 	// again after an early end is shown with the reason meanwhile.
 	if again && r.containerRuntime != nil && info.Where == "" {
-		_ = r.containerRuntime.StopContainer(container) // docker keeps its name else
+		_ = r.containerRuntime.StopContainer(container) // some engines keep its name else
 	}
 	if code == 0 || again {
 		r.mu.Lock()
@@ -2897,10 +2907,10 @@ func (r *Runtime) claim(names ...string) (agents []SessionInfo, release func(), 
 // agent is only being started there is nothing to stop yet: the error is ErrBusy.
 //
 // #258 — also calls containerRuntime.StopContainer so the sibling
-// podman/docker container is actually terminated. Pre-#258 this
-// function only closed the PTY; in practice `podman run --rm`'s
+// container is actually terminated. Pre-#258 this
+// function only closed the PTY; in practice `run --rm`'s
 // cleanup didn't fire reliably when ptyhost dropped the FD (operator
-// counted 19 zombie chepherd-agent-* containers on `podman ps -a`).
+// counted 19 zombie chepherd-agent-* containers that had ended).
 // StopContainer is best-effort — a container that's already gone is
 // not an error.
 //
@@ -3070,7 +3080,7 @@ func (r *Runtime) stop(name, only string) error {
 	}
 	_ = os.Remove(filepath.Join(r.stateDir, "sessions", id+".json"))
 	// #258 — kill the sibling container explicitly. PTY close alone
-	// doesn't reliably propagate to `podman run --rm`'s cleanup. Run
+	// doesn't reliably propagate to `run --rm`'s cleanup. Run
 	// before broadcast so the next List() doesn't include a row whose
 	// container is still up (small race avoided).
 	var still error
@@ -3105,12 +3115,12 @@ func closeClient(s *session.Session) (stayed bool) {
 }
 
 // stopContainer ends the container after closeClient. An agent has 5 seconds between
-// SIGTERM and SIGKILL. The client of podman ends at once, so they begin here. That of docker
-// hands the signal on, and most versions then stay: the agent has had the 5 seconds by now,
-// and 5 more would only make everybody wait. 27.0 hands it on and ends, so they begin here.
+// SIGTERM and SIGKILL. Most clients end at once, so they begin here. One that
+// hands the signal on mostly stays then: the agent has had the 5 seconds by now,
+// and 5 more would only make everybody wait. Where it hands it on and ends, they begin here.
 func (r *Runtime) stopContainer(name string, stayed bool) error {
-	if docker, ok := r.containerRuntime.(*DockerRuntime); ok && stayed {
-		return docker.stopWithin(name, 1)
+	if c, is := r.containerRuntime.(*Containers); is && stayed && c.engine.Ways().HandsOn {
+		return c.stopWithin(name, 1)
 	}
 	return r.containerRuntime.StopContainer(name)
 }
@@ -3133,29 +3143,27 @@ var expectedAgentEntrypointSHA = ""
 // VerifyAgentEntrypointSHA computes the SHA256 of the chepherd-agent:latest
 // image's /usr/local/bin/agent-entrypoint and compares it to the
 // build-time baked expectedAgentEntrypointSHA. Loud stderr warning +
-// rebuild instruction on mismatch. Best-effort: podman-call failures
-// (image missing, podman unavailable in dev mode) are silent — we
+// rebuild instruction on mismatch. Best-effort: failures of a call
+// (image missing, no engine in dev mode) are silent — we
 // don't block boot on diagnostic infrastructure.
 //
 // Returns true when the SHAs match OR the check was intentionally
-// skipped (empty expected, podman unavailable, BareExec). Returns
+// skipped (empty expected, no engine, BareExec). Returns
 // false ONLY when a real drift was detected.
 func VerifyAgentEntrypointSHA(containerRuntime ContainerRuntime) bool {
 	if expectedAgentEntrypointSHA == "" {
 		return true // build-skipped (dev `go build` without ldflags)
 	}
-	if containerRuntime == nil || containerRuntime.Name() == "bare" {
+	containers, is := containerRuntime.(*Containers)
+	if !is {
 		return true // BareExec doesn't use the agent image
 	}
-	bin := "podman"
-	if containerRuntime.Name() == "docker" {
-		bin = "docker"
-	}
-	cmd := exec.Command(bin, "run", "--rm", "--entrypoint=/bin/sha256sum",
+	engine := containers.engine
+	cmd := exec.Command(engine.Command()[0], "run", "--rm", "--entrypoint=/bin/sha256sum",
 		"chepherd-agent:latest", "/usr/local/bin/agent-entrypoint")
 	out, err := cmd.Output()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[chepherd-image-check] skipped: %v (run `make agent-image` to build the agent image)\n", err)
+		fmt.Fprintf(os.Stderr, "[chepherd-image-check] skipped: %v (run `%s` to build the agent image)\n", err, engine.Ways().Build)
 		return true
 	}
 	fields := strings.Fields(string(out))
@@ -3171,7 +3179,7 @@ func VerifyAgentEntrypointSHA(containerRuntime ContainerRuntime) bool {
 	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   expected agent-entrypoint SHA: %s (this chepherd binary)\n", expectedAgentEntrypointSHA)
 	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   actual   agent-entrypoint SHA: %s (in chepherd-agent:latest)\n", actualSHA)
 	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   every Spawn from this chepherd uses the STALE entrypoint\n")
-	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   → rebuild the agent image:  make agent-image  (or: podman build -f Dockerfile.agent -t chepherd-agent:latest .)\n")
+	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   → rebuild the agent image:  %s\n", engine.Ways().Build)
 	fmt.Fprintf(os.Stderr, "[chepherd-image-check]   until then agents run with what the old image brings, for example another version of claude-code, and may lose their own settings at each start.\n\n")
 	return false
 }
@@ -3206,13 +3214,13 @@ func (r *Runtime) ContainerRuntime() ContainerRuntime { return r.containerRuntim
 // ReapOrphanContainers garbage-collects sibling agent containers that
 // aren't tracked by the live runtime — they survived a chepherd crash
 // or were spawned by a prior chepherd run. Called once at chepherd
-// startup from cmd/run.go. Best-effort: a podman-list failure logs +
+// startup from cmd/run.go. Best-effort: a failure of the list logs +
 // returns nil so chepherd boot doesn't block on container-runtime
 // flakiness.
 //
 // #258 — bundled with the Runtime.Stop fix to clean up the 19 zombies
 // the operator already has. New chepherd boot enumerates all
-// chepherd-agent-* containers via `podman ps -a` then removes any
+// chepherd-agent-* containers in the list of the engine, then removes any
 // whose agent name isn't in the live registry.
 //
 // #270 — the listing is now instance-scoped: ListAgentContainers's
@@ -3228,11 +3236,19 @@ func (r *Runtime) ReapOrphanContainers() int {
 	if r.containerRuntime == nil {
 		return 0
 	}
-	all, err := r.containerRuntime.ListAgentContainers()
+	r.removesOfBefore()
+	reaped, _ := r.reapsFrom(r.containerRuntime)
+	return reaped
+}
+
+// reapsFrom is the same for one engine. all is whether none of them is left there.
+func (r *Runtime) reapsFrom(cr ContainerRuntime) (reaped int, all bool) {
+	there, err := cr.ListAgentContainers()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "runtime.ReapOrphanContainers: list: %v\n", err)
-		return 0
+		return 0, false
 	}
+	all = true
 	prefix := containerNamePrefix(r.instanceUUID)
 	live := map[string]struct{}{}
 	r.mu.Lock()
@@ -3247,8 +3263,7 @@ func (r *Runtime) ReapOrphanContainers() int {
 		live[prefix+container] = struct{}{}
 	}
 	r.mu.Unlock()
-	reaped := 0
-	for _, full := range all {
+	for _, full := range there {
 		if _, ok := live[full]; ok {
 			continue
 		}
@@ -3260,8 +3275,12 @@ func (r *Runtime) ReapOrphanContainers() int {
 			continue
 		}
 		name := full[len(prefix):]
-		if err := r.containerRuntime.StopContainer(name); err != nil {
+		if err := cr.StopContainer(name); err != nil {
 			fmt.Fprintf(os.Stderr, "runtime.ReapOrphanContainers: stop %s: %v\n", full, err)
+			all = false
+			if errors.Is(err, places.ErrNoReply) {
+				break // it would not answer for the next one either
+			}
 			continue
 		}
 		reaped++
@@ -3277,7 +3296,7 @@ func (r *Runtime) ReapOrphanContainers() int {
 		// trail above.
 		fmt.Fprintf(os.Stderr, "[chepherd-stop] reaper-pass: removed %d orphan agent container(s) for instance %s (#258 #270 #272)\n", reaped, r.instanceUUID)
 	}
-	return reaped
+	return reaped, all
 }
 
 // claudeRuntimeExtras reads the most recent Claude JSONL written under
@@ -3763,7 +3782,7 @@ func (r *Runtime) writeMCPConfig(sessionName, place, cwd string) ([]string, stri
 	// is subject to the process umask. Chmod explicitly.
 	_ = os.Chmod(cfgDir, dirMode)
 	// MCP URL the agent's bridge subprocess will dial. v0.8 default:
-	// resolve the host's primary outbound IP — rootless Podman's reported
+	// resolve the host's primary outbound IP — the reported
 	// bridge gateway (10.88.0.1) is a slirp4netns phantom that isn't
 	// actually routed back to host services, so we use the eth0-equivalent
 	// IP that the container's NAT reaches via the default route. Override

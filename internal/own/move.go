@@ -84,7 +84,7 @@ func (o *Own) takesIn(at, name string, address func(string) string, whoIs func(i
 		return err
 	}
 	// From the disk, and not from what is open.
-	v, err := openVault(filepath.Join(o.dir, folderOf(is.Person)), is.Person, o.places)
+	v, err := openVault(filepath.Join(o.dir, folderOf(is.Person)), is.Person, o.places())
 	if err != nil {
 		return err
 	}

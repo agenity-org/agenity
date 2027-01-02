@@ -16,6 +16,7 @@ import (
 	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/ocr"
 	"github.com/agenity-org/agenity/internal/persistence/sqlite"
+	"github.com/agenity-org/agenity/internal/pinned"
 	"github.com/agenity-org/agenity/internal/runtime"
 )
 
@@ -77,7 +78,7 @@ func TestTheLibraryOfAProject(t *testing.T) {
 	fetched := make(chan string, 100)
 	s.Memory = memory.New(memory.Options{Store: store.Memory(), Mirror: func(_ context.Context, project string) (string, string, error) {
 		return dirs[project], gitIn(t, dirs[project], "rev-parse", "HEAD"), nil
-	}, Scans: memory.ScanFiles{Dir: t.TempDir(), From: func(f ocr.File) string { fetched <- f.Name; return "" }}})
+	}, Scans: memory.ScanFiles{Dir: t.TempDir(), From: func(f pinned.File) string { fetched <- f.Name; return "" }}})
 	for project := range dirs {
 		if err := s.Memory.Read(t.Context(), project); err != nil {
 			t.Fatal(err)
@@ -171,10 +172,12 @@ func TestTheLibraryOfAProject(t *testing.T) {
 	if rec := call(t, s, http.MethodPost, "/api/v1/teams/shop/memory/scans", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), shop) {
 		t.Errorf("a person wants it: %d %s", rec.Code, rec.Body)
 	}
-	select {
-	case <-fetched:
-	case <-time.After(10 * time.Second):
-		t.Error("nothing was fetched")
+	if len(ocr.Built.IDs()) > 0 { // a tool of the image can be taken away
+		select {
+		case <-fetched:
+		case <-time.After(10 * time.Second):
+			t.Error("nothing was fetched")
+		}
 	}
 
 	// A phone reads the same, by the name of a project that is here, and nothing by the address of a repository.

@@ -158,6 +158,7 @@
     {
      "place": "device",
      "about": "What you say stays in this browser. It only listens, so the answers are read out as before.",
+     "by": "tinyasr",
      "files": [
       {
        "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
@@ -338,7 +339,7 @@
    "at": [
     {
      "place": "here",
-     "about": "What you say stays on the machine where Agenity runs."
+     "about": "What you say stays where Agenity runs."
     }
    ]
   }

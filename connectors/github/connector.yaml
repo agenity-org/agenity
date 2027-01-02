@@ -21,6 +21,7 @@ gives:
       whole_host: true
       headers: {Accept: application/vnd.github+json, X-GitHub-Api-Version: "2022-11-28"}
       unchanged: true
+      registry: {address: ghcr.io, key: 'ghcr.io takes a token (classic) with nothing but “write:packages”, and no other kind.'}
       rights: '“repo”, or “Issues: read and write”'
       new_token: # of the newer kind, for repositories that the person chooses there. The page cannot be told which
         page: "/settings/personal-access-tokens/new?name=Agenity&description=For+the+agents+of+Agenity&expires_in=none&contents=write&pull_requests=write&issues=write&statuses=write&actions=read"

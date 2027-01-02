@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/agenity-org/agenity/internal/meaning"
 	"github.com/agenity-org/agenity/internal/persistence"
+	"github.com/agenity-org/agenity/internal/stores"
 )
 
 // inMemory is a store for the meaning that only a test has. What another one says is compared with it.
@@ -77,7 +77,7 @@ func (m *inMemory) Near(_ context.Context, q Near) (all []Nearest, err error) {
 		return nil, errAway
 	}
 	for _, h := range m.held[q.Index] {
-		if h.Project != q.Project || !slices.Contains(q.Kinds, h.Kind) || !slices.Contains(q.Seen.Sets, h.Set) && !slices.Contains(q.Seen.May, h.Source) || !q.Seen.uses(h.Source) {
+		if h.Project != q.Project || !slices.Contains(q.Kinds, h.Kind) || !slices.Contains(q.Seen.Sets, h.Set) && !slices.Contains(q.Seen.May, h.Source) || !q.Seen.Uses(h.Source) {
 			continue
 		}
 		for _, one := range h.Means {
@@ -85,7 +85,7 @@ func (m *inMemory) Near(_ context.Context, q Near) (all []Nearest, err error) {
 			for i, n := range one.Like {
 				how += float64(n) * float64(q.Like[i])
 			}
-			all = append(all, Nearest{h.Source, one.Passage, how})
+			all = append(all, Nearest{Source: h.Source, Passage: one.Passage, How: how})
 		}
 	}
 	slices.SortFunc(all, func(a, b Nearest) int {
@@ -131,11 +131,22 @@ func (fewWords) like(text string) []float32 {
 
 // withMeaning is the same memory with a store for the meaning.
 func (k *Keeper) withMeaning(home MeaningHome, m Model) *Keeper {
+	return k.withStores(stores.Now{Meaning: chosen(home), Model: chosen(m)})
+}
+
+// withStores is the same memory with other stores.
+func (k *Keeper) withStores(now stores.Now) *Keeper {
 	o := k.o
-	o.Meaning, o.Model = home, m
+	o.Stores = func() stores.Now { return now }
 	again := New(o)
+	again.me = k.me
 	again.rights.Store(k.rights.Load())
 	return again
+}
+
+// chosen is that this one does it.
+func chosen[T any](who T) stores.Chosen[T] {
+	return stores.Chosen[T]{By: "made-up", Name: "Made up", Stands: fmt.Sprintf("%p", any(who)), Open: func() (T, error) { return who, nil }}
 }
 
 func TestInOtherWords(t *testing.T) {
@@ -241,9 +252,11 @@ func TestInOtherWords(t *testing.T) {
 
 		// What changes is noted for it as long as somebody names it, also when the address is wrong for a while.
 		o := first.o
-		o.Unusable = []HomeState{{For: Meaning}}
+		o.Stores = func() stores.Now {
+			return stores.Now{Meaning: stores.Chosen[MeaningHome]{By: "made-up", Open: func() (MeaningHome, error) { return nil, errors.New("no address") }}, Model: chosen[Model](fewWords{"two"})}
+		}
 		for i, now := range []*Keeper{New(o), first} {
-			now.Fill(t.Context())
+			now.forgets(t.Context(), now.meaning.Load())
 			r.commit("docs: a lease", map[string]string{"docs/lease.md": fmt.Sprintf("# Lease\n\nThe landlord repairs the roof at his own cost, within %d days.\n", 7+i)})
 			first.mustRead(t, shop)
 			if _, waits, err := raw(o.Store).Waiting(t.Context(), Meaning, "test", 9); err != nil || (waits > 0) != (i == 0) {
@@ -303,11 +316,11 @@ func TestTheModelIsElsewhere(t *testing.T) {
 	}
 	fails := func() {
 		t.Helper()
-		_, err := k.fill(t.Context(), k.meaning, "test", true)
+		_, err := k.fill(t.Context(), k.meaning.Load(), true)
 		if !errors.Is(err, errNoModel) || !errors.Is(err, errAway) {
 			t.Fatalf("it is filled without a model: %v", err)
 		}
-		k.meaning.blames(err) // as keepsFilled does
+		k.meaning.Load().blames(err) // as keepsFilled does
 	}
 	fails()
 	is("it was never there", 0, dead)
@@ -409,16 +422,12 @@ func TestExamWithMeaning(t *testing.T) {
 	}
 }
 
-func realModel(t testing.TB) *meaning.Model {
+func realModel(t testing.TB) Model {
 	t.Helper()
 	at := os.Getenv("AGENITY_MEANING_FILES")
 	if at == "" {
 		t.Skip("AGENITY_MEANING_FILES is the folder of the model (go run ./scripts/meaning-files FOLDER)")
 	}
-	m, err := meaning.Open(at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = m.Close() })
-	return m
+	t.Setenv("CHEPHERD_MEANING_FILES", at)
+	return ATool(t, &stores.BuiltModels, "blink", stores.With{})
 }

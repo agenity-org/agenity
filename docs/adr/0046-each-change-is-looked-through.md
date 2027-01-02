@@ -19,14 +19,15 @@ libraries, secrets, insecure code. It is Agenity's own and stands in no file of 
 The programs get their settings from Agenity alone. A file of the repository that would silence them is not laid before them, and a
 comment such as `nosem` or `betterleaks:allow` counts for nothing. That was tried for each program.
 
-**2. Three programs, fetched as `mise` is:** osv-scanner (libraries), betterleaks (secrets), opengrep (code). One file each, a pinned version,
-a sum for each kind of computer in `internal/safety/programs.go`, from the release page of their maker, none of them younger than a month.
+**2. Three programs, fetched as `mise` is:** osv-scanner (libraries), betterleaks (secrets), opengrep (code). Since 2 January 2027 each is a connector, and another one can take its place
+([0101](0101-who-looks-for-what-is-not-safe-is-a-connector.md)). One file each, a pinned version,
+a sum for each kind of computer in its folder in `connectors/`, from the release page of their maker, none of them younger than a month.
 Agenity fetches them once and hands them into each box; the image does not grow. None of them needs a network.
 - *Against:* one program for all three (trivy) finds no insecure code, and a release of it was poisoned in 2026. trufflehog has a licence
   that would bind Agenity. gitleaks gets no new rules any more; betterleaks is what its maker goes on with. Lint programs of each language
   (gosec, bandit, eslint-plugin-security) would be three programs with three forms for the same question.
 
-**3. Two sets of rules for code.** The rules in `rules/own` are few and narrow: a value in an SQL statement, in a line for the shell, in `eval`;
+**3. Two sets of rules for code.** The rules in `connectors/opengrep/rules/own` are few and narrow: a value in an SQL statement, in a line for the shell, in `eval`;
 a connection that believes any certificate; a file that a request chooses. Each has examples of what it must find and what it must leave alone.
 They are of high severity, and only they stop a change. The rules in `rules/gitlab` (open source, for Go, Python and JavaScript) find far
 more and are wrong far more often: on Agenity itself they call 48 findings high.

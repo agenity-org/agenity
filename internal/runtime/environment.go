@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/agenity-org/agenity/internal/browsers"
+	"github.com/agenity-org/agenity/internal/places"
 	"github.com/agenity-org/agenity/internal/texts"
 )
 
@@ -120,8 +121,8 @@ func (r *Runtime) environmentText(spec SpawnSpec) string {
 	switch {
 	case spec.Where != "" && spec.Where != "here":
 		// farBriefing says it: that computer is another one
-	case r.sharedHome() && os.Getenv("KUBERNETES_SERVICE_HOST") != "":
-		b.WriteString("- You run in a Pod of a Kubernetes cluster that all agents here share: its processor and memory are for all of you, there is no container engine in it, and you are not root. What stands outside of your folder is gone when the Pod starts anew.\n")
+	case r.sharedHome() && places.InCluster():
+		b.WriteString("- You run in a Pod of a cluster that all agents here share: its processor and memory are for all of you, there is no container engine in it, and you are not root. What stands outside of your folder is gone when the Pod starts anew.\n")
 	case r.sharedHome():
 		b.WriteString("- You run on the computer of the person, as they do: what is there is theirs. Change nothing outside of your folder.\n")
 	default:

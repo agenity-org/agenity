@@ -1,0 +1,17 @@
+version: agenity.org/v1
+kind: connector
+id: openbao
+name: OpenBao
+about: A safe for secrets that a company runs itself.
+page: https://openbao.org
+picture: sign.svg
+asks:
+  - id: openbao
+    name: OpenBao
+    fields:
+      - {id: address, name: Address, hint: "https://openbao.example.org:8200"}
+      - {id: key, name: Token, hint: "It may read, write and delete below secret/data and secret/metadata.", secret: true}
+gives:
+  - kind: keys
+    form: image
+    address: "{address}"

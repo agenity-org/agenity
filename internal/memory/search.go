@@ -59,6 +59,8 @@ type Answer struct {
 	Meant   []Hit      `json:"meant,omitempty"`
 	Silent  []Silent   `json:"not_asked,omitempty"`
 	Read    *time.Time `json:"read,omitempty"` // when the repository was read the last time
+
+	WordsAlone bool `json:"-"` // nobody finds here what says the same in other words
 }
 
 // Silent is a place that could not be asked.
