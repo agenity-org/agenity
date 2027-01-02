@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cgi"
 	"os"
@@ -71,7 +72,7 @@ func TestATicketOfEachTypeIsProven(t *testing.T) {
 	number, points := 0, 0
 	handedIn := func(kind string) {
 		t.Helper()
-		number = must("lead", "agenity.write_ticket", map[string]any{"title": "The " + kind, "text": "What it is about.", "proven_when": "a guest sees it", "type": kind, "points": 1}).Number
+		number = must("lead", "agenity.write_ticket", map[string]any{"title": fmt.Sprintf("The %s after #%d", kind, number), "text": "What it is about.", "proven_when": "a guest sees it", "type": kind, "points": 1}).Number
 		must("lead", "agenity.write_ticket", map[string]any{"number": number, "agent": "ann"})
 		must("ann", "agenity.write_ticket", map[string]any{"number": number, "column": "in-progress"})
 		must("ann", "agenity.write_ticket", map[string]any{"number": number, "column": "uat"})
