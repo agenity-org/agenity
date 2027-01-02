@@ -353,11 +353,14 @@ func (s *Shelf) try(ctx context.Context, it Item, g Gift) (string, error) {
 		if err := at.covers(); err != nil {
 			return "", err
 		}
-		all, err := tools{at, it.toolServer(g)}.Tools(ctx)
-		if err != nil || len(all) == 0 {
+		all, left, err := tools{at, it.toolServer(g)}.Tools(ctx)
+		switch {
+		case err != nil || len(all)+left == 0:
 			return "It answers, and has no tools.", err
+		case len(all) == 0:
+			return "It answers, and none of its tools can be used." + leftOut(left), nil
 		}
-		return fmt.Sprintf("It has %s: %s.", count(len(all), "tool", "tools"), few(all)), nil
+		return fmt.Sprintf("It has %s: %s.%s", count(len(all), "tool", "tools"), few(all), leftOut(left)), nil
 	case Documents:
 		all, err := documents{at}.Names(ctx)
 		return fmt.Sprintf("It has %s there.", count(len(all), "file or folder", "files and folders")), err

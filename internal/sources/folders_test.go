@@ -107,7 +107,7 @@ func TestFoldersOfAConnectedService(t *testing.T) {
 	if p := m.view("ann").Places[0]; p.Files != 2 || p.Unread != 0 || p.New || p.Title != "plans" || p.Whole {
 		t.Errorf("the folder: %+v", p)
 	}
-	o, err := m.memory.Open(t.Context(), memory.Reader{Project: shop, Person: "ann"}, memory.DocumentAddress(sources.Name(sources.Given, id, "/plans/2027/minutes @home #1.md")))
+	o, err := m.memory.Open(t.Context(), memory.Reader{Project: shop, Person: "ann"}, m.document("ann", "oleander"))
 	if err != nil || o.Title != "Minutes" || o.Link != "" {
 		t.Errorf("it opens: %+v, %v", o, err)
 	}
@@ -132,6 +132,109 @@ func TestFoldersOfAConnectedService(t *testing.T) {
 	if _, err := m.Add(t.Context(), "eve", "meadow"); sources.StateOf(err) != sources.NoAccount || len(m.owns) != 1 {
 		t.Errorf("without an account: %v, %v", err, m.owns)
 	}
+}
+
+// document is the ID of the one document in which a person finds these words.
+func (m *meadow) document(person, words string) string {
+	m.Helper()
+	a, err := m.memory.Search(m.Context(), memory.Reader{Project: shop, Person: person}, memory.Question{Words: words})
+	m.must(err)
+	for _, hit := range a.Results {
+		if id, _, _ := strings.Cut(hit.ID, "#"); strings.HasPrefix(id, "document:") {
+			return id
+		}
+	}
+	m.Fatalf("%s finds no %s", person, words)
+	return ""
+}
+
+// The ID of a document stands wherever somebody names it, also where others read along. It does not say where the document lies and what
+// it is called, and it stays as long as the document does.
+func TestTheIDOfADocumentDoesNotSayWhereItLies(t *testing.T) {
+	m := newMeadow(t)
+	const at = "/plans/2027/minutes @home #1.md"
+	id := m.adds("ann", "/plans/")
+	m.adds("omar", "/plans/")
+	is := m.document("ann", "oleander")
+	if short, whole := strings.CutPrefix(is, "document:"+sources.Given+"/"+id+"/"); !whole || len(short) != 16 || strings.Trim(short, "abcdefghijklmnopqrstuvwxyz234567") != "" {
+		t.Errorf("it is %q", is)
+	}
+	if of := m.document("omar", "oleander"); of[strings.LastIndex(of, "/"):] == is[strings.LastIndex(is, "/"):] {
+		t.Errorf("omar has connected it himself, and both are %q", is)
+	}
+	o, err := m.memory.Open(t.Context(), memory.Reader{Project: shop, Person: "ann"}, is)
+	m.must(err)
+	if all := fmt.Sprintf("%+v", o); strings.Contains(all, "/plans") || strings.Contains(all, "2027/") {
+		t.Errorf("an agent that opens it reads where it lies: %s", all)
+	}
+
+	m.there.Put(at, "# Minutes\n\nWe spoke of the narcissus, at length.")
+	m.later("ann")
+	if now := m.document("ann", "narcissus"); now != is {
+		t.Errorf("it was written anew, and is %q and not %q", now, is)
+	}
+	m.starts()
+	m.there.Put(at, "# Minutes\n\nWe spoke of the hyacinth and of much else.")
+	m.round("ann")
+	if now := m.document("ann", "hyacinth"); now != is {
+		t.Errorf("after a start it is %q and not %q", now, is)
+	}
+	m.there.Move(at, "/plans/minutes.md")
+	m.later("ann")
+	if now := m.document("ann", "hyacinth"); now == is || m.known("ann") != 2 {
+		t.Errorf("it lies elsewhere, and is still %q", now)
+	}
+}
+
+// What is more than Agenity reads stays so, also after a start: nobody begins the same long way again and again. Its person says when,
+// or chooses something else.
+func TestAFolderWithTooMuchInIt(t *testing.T) {
+	m := newMeadow(t)
+	id := m.adds("ann", "/plans/")
+	is := func(when, state string, asked bool) {
+		t.Helper()
+		m.there.Count("PROPFIND")
+		for range 3 {
+			m.now = m.now.Add(25 * time.Hour)
+			m.round("ann")
+		}
+		if n := m.there.Count("PROPFIND"); (n > 0) != asked {
+			t.Errorf("%s: %d questions", when, n)
+		}
+		for _, p := range m.view("ann").Places {
+			if p.State != state {
+				t.Errorf("%s: %+v", when, p)
+			}
+		}
+	}
+	m.there.Answers(http.StatusInsufficientStorage)
+	is("it has become too large", sources.TooMany, true)
+	is("nobody has said anything", sources.TooMany, false)
+	m.starts()
+	is("after a start", sources.TooMany, false)
+	m.must(m.Look(t.Context(), "ann", id))
+	is("she wants it looked at, and it is still too large", sources.TooMany, true)
+	m.there.Answers(0)
+	is("it is smaller, and nobody has said so", sources.TooMany, false)
+	m.must(m.Look(t.Context(), "ann", id))
+	is("she wants it looked at", "", true)
+
+	m.there.Answers(http.StatusInsufficientStorage)
+	is("too large once more", sources.TooMany, true)
+	m.there.Answers(0)
+	m.must(m.Choose(t.Context(), "ann", id, sources.Place{Project: shop, Drive: id, Folder: "/private/", Title: "private"}))
+	is("she chooses another folder there", "", true)
+	if !m.finds("ann", "heliotrope") || !m.finds("ann", "flour") {
+		t.Error("and finds what lies in both")
+	}
+
+	m.there.Answers(http.StatusInsufficientStorage)
+	is("too large a third time", sources.TooMany, true)
+	m.there.Answers(0)
+	if _, err := m.Leave(t.Context(), "ann", id, m.view("ann").Places[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	is("she takes one of the two away", "", true)
 }
 
 // A path is the only name that a file has there. One that is moved is read where it is now, and is there once.
@@ -352,8 +455,10 @@ func TestAServiceThatIsTakenAway(t *testing.T) {
 		t.Errorf("%q, %v", with, err)
 	}
 	m.must(m.Gone(t.Context(), "pond"))
+	m.must(m.Gone(t.Context(), "mead"))
+	m.must(m.Gone(t.Context(), "meadow", "meadow/barn", "meadow"))
 	if !m.finds("omar", "flour") {
-		t.Error("another service is gone, and not this one")
+		t.Error("another connector is gone, or another service of this one")
 	}
 	m.must(m.Gone(t.Context(), "meadow"))
 	all, err := m.store.Connections(t.Context())

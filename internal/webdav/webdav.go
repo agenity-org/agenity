@@ -67,8 +67,10 @@ var (
 
 const (
 	mostAnswer  = 64 << 20 // bytes of one listing
+	mostEntry   = 64 << 10 // bytes of one file or folder in it, with what stands before it
+	mostDepth   = 32       // elements in elements: a listing has six
 	mostEntries = 100_000  // in one folder
-	mostPath    = 2000     // bytes: the Library finds a file by it, and an index of a database takes no longer one
+	mostPath    = 2000     // bytes: the Library finds a folder by it, and an index of a database takes no longer one
 )
 
 // Fits says whether p is a path as Entry has it.
@@ -183,30 +185,64 @@ func (r response) entry(p string) Entry {
 	return e
 }
 
-// List is what lies in a folder, without what lies deeper. An answer that breaks off, or that does not have the folder itself in it, is an
-// error and not an empty folder: whoever follows a folder takes what is not in it for gone.
-func (s Server) List(ctx context.Context, folder string) ([]Entry, error) {
-	a, err := s.asks(ctx, "PROPFIND", folder, http.Header{"Depth": {"1"}, "Content-Type": {"application/xml; charset=utf-8"}}, strings.NewReader(question))
+// shallow are the elements of an answer as long as they do not lie too deep in each other.
+type shallow struct {
+	*xml.Decoder
+	deep int
+}
+
+func (s *shallow) Token() (xml.Token, error) {
+	t, err := s.RawToken()
+	switch t.(type) {
+	case xml.StartElement:
+		if s.deep++; s.deep > mostDepth {
+			return nil, ErrWords
+		}
+	case xml.EndElement:
+		s.deep--
+	}
+	return t, err
+}
+
+// List is what lies in a folder, without what lies deeper.
+func (s Server) List(ctx context.Context, folder string) (all []Entry, err error) {
+	err = s.Each(ctx, folder, func(e Entry) error {
+		all = append(all, e)
+		return nil
+	})
 	if err != nil {
 		return nil, err
+	}
+	return all, nil
+}
+
+// Each hands over what lies in a folder one by one, without what lies deeper, and ends with the first error of take. An answer that breaks
+// off, or that does not have the folder itself in it, is an error and not an empty folder: whoever follows a folder takes what is not in
+// it for gone. So nothing of it counts before the end.
+//
+// Of the answer there is never more here than one entry, and that one has an end too.
+func (s Server) Each(ctx context.Context, folder string, take func(Entry) error) error {
+	a, err := s.asks(ctx, "PROPFIND", folder, http.Header{"Depth": {"1"}, "Content-Type": {"application/xml; charset=utf-8"}}, strings.NewReader(question))
+	if err != nil {
+		return err
 	}
 	defer a.Body.Close()
 	if a.StatusCode != http.StatusMultiStatus {
-		return nil, refused(a)
+		return refused(a)
 	}
 	u, err := s.at(folder)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	top := strings.TrimSuffix(u.Path, "/") // as the server names it
 	in := strings.TrimSuffix(folder, "/") + "/"
-	var all []Entry
-	itself, whole := false, false
-	words := xml.NewDecoder(io.LimitReader(a.Body, mostAnswer))
+	itself, whole, many := false, false, 0
+	entry := &io.LimitedReader{R: io.LimitReader(a.Body, mostAnswer), N: mostEntry}
+	words := xml.NewTokenDecoder(&shallow{Decoder: xml.NewDecoder(entry)})
 	for !whole {
 		token, err := words.Token()
 		if err != nil {
-			return nil, ErrWords
+			return ErrWords
 		}
 		if end, is := token.(xml.EndElement); is && end.Name.Local == "multistatus" {
 			whole = true
@@ -217,38 +253,42 @@ func (s Server) List(ctx context.Context, folder string) ([]Entry, error) {
 		}
 		var r response
 		if words.DecodeElement(&r, &begins) != nil {
-			return nil, ErrWords
+			return ErrWords
 		}
+		entry.N = mostEntry
 		at, err := url.Parse(strings.TrimSpace(r.Href))
 		if err != nil {
-			return nil, ErrWords
+			return ErrWords
 		}
 		name, below := strings.CutPrefix(strings.TrimSuffix(at.Path, "/"), top+"/")
 		state := code(r.Status)
 		switch {
 		case strings.TrimSuffix(at.Path, "/") == top:
 			if state != 0 && state/100 != 2 {
-				return nil, Status{Code: state}
+				return Status{Code: state}
 			}
 			if itself = true; !r.entry(folder).Folder {
-				return nil, ErrFile
+				return ErrFile
 			}
 		case state == http.StatusNotFound || state == http.StatusForbidden || state == http.StatusUnauthorized || state == http.StatusGone:
 			// this one alone is not there for us
 		case state != 0 && state/100 != 2:
-			return nil, Status{Code: state}
+			return Status{Code: state}
 		case !below || strings.Contains(name, "/") || strings.Contains(strings.ToLower(at.EscapedPath()), "%2f") || !Fits(in+name):
 			// it lies elsewhere, or no path leads to it
 		default:
-			if all = append(all, r.entry(in+name)); len(all) > mostEntries {
-				return nil, Status{Code: http.StatusInsufficientStorage}
+			if many++; many > mostEntries {
+				return Status{Code: http.StatusInsufficientStorage}
+			}
+			if err := take(r.entry(in + name)); err != nil {
+				return err
 			}
 		}
 	}
 	if !itself {
-		return nil, ErrWords
+		return ErrWords
 	}
-	return all, nil
+	return nil
 }
 
 // Opens asks whether a file can be read at this moment, without reading it. The error is a Status when it cannot.

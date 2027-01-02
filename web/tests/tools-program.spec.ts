@@ -91,21 +91,27 @@ for (const [screen, size] of [['phone', { width: 390, height: 844 }], ['computer
   await page.addInitScript((t) => localStorage.setItem('chepherd-token', t), a.token);
 
   await ask('/sessions', { name: 'lead', team: 'shop', goal: 'Look after the trips', agent: 'claude-code', cwd: a.work, claude_token_id: 'claude-1' });
-  const folder = { 'connector.yaml': Buffer.from(`version: agenity.org/v1
-kind: connector
-id: lake
-name: Lake
-about: Boats on the lake, made up for a test.
-gives:
-  - {kind: tools, address: "${there.at}/mcp"}
-asks:
-  - {id: account, name: Lake account, fields: [{id: key, name: Key, secret: true}]}
-`).toString('base64') };
-  const { sum } = await ask('/connectors/read', { files: folder });
-  await ask('/connectors', { sum, files: folder, accounts: { 'lake.account': { key: KEY } } });
+  await test.step('the person types the address of the server, tries it and adds it', async () => {
+    await page.goto(`${at}/app/#/connectors/own`);
+    const own = page.getByRole('complementary', { name: 'Your own connector' }).or(page.getByRole('dialog', { name: 'Your own connector' }));
+    await expect(own.getByRole('radio', { name: 'Service' })).toBeChecked(soon);
+    await expect(own.getByRole('button', { name: 'Go on' })).toBeDisabled();
+    await own.getByLabel('Name', { exact: true }).fill('Lake');
+    await own.getByLabel('Its address').fill(`${there.at}/mcp`);
+    expect(await tooSmall(own, 'button, select, input')).toEqual([]);
+    await looks('address');
+    await own.getByRole('button', { name: 'Go on' }).click();
+    await own.getByRole('button', { name: 'Try it' }).click(soon);
+    await expect(own.getByTestId('own-gives'), 'without the key').toContainText('does not work', soon);
+    await own.getByLabel(/^Key/).fill(KEY);
+    await own.getByRole('button', { name: 'Try it' }).click();
+    await expect(own.getByTestId('own-gives')).toContainText('Tools works', soon);
+    await looks('tried');
+    await own.getByRole('button', { name: 'Add it', exact: true }).click();
+    await expect(sheet(page)).toBeVisible(soon);
+  });
 
   await test.step('the person chooses the project on the sheet of the connector', async () => {
-    await page.goto(`${at}/app/#/connectors/lake`);
     await expect(bar(page)).toBeVisible(soon);
     await expect(sheet(page)).toContainText('No project uses it yet.', soon);
     await sheet(page).getByRole('checkbox', { name: 'shop' }).check();

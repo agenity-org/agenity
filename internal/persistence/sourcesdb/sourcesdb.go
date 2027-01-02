@@ -210,6 +210,21 @@ func (d *DB) Holders(ctx context.Context, drive, item string) (all []string, err
 	return all, fail("Holders", rows.Err())
 }
 
+func (d *DB) Found(ctx context.Context, drive string, items ...string) (all []persistence.SourceItem, err error) {
+	for some := range slices.Chunk(items, atOnce) {
+		values := []any{drive}
+		for _, id := range some {
+			values = append(values, id)
+		}
+		more, err := d.items(ctx, "Found", `WHERE drive = $1 AND folder = 0 AND item IN (`+marks(2, len(some))+`) ORDER BY item, place`, values...)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, more...)
+	}
+	return all, nil
+}
+
 func (d *DB) Count(ctx context.Context, place string) (files, unread int, err error) {
 	err = d.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(CASE WHEN learned <> sum THEN 1 ELSE 0 END), 0) FROM source_items WHERE place = $1 AND folder = 0`, place).Scan(&files, &unread)
 	return files, unread, fail("Count", err)

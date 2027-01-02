@@ -287,6 +287,8 @@ asks: [{id: account, name: Dale account}]
 `
 		voice = `gives: [{kind: voice, address: "https://v.dale.example/v1", listens: {model: ear}%s}]
 `
+		papers = `gives: [{kind: documents, form: webdav, address: "https://f.dale.example"}%s]
+`
 		place = `gives: [{kind: place, address: "https://p.dale.example", %s}]
 `
 	)
@@ -301,6 +303,8 @@ asks: [{id: account, name: Dale account}]
 			[]string{"It says that its computers are yours. So projects that not everybody may read can run there.", "Agents and programs can run on its computers, with the code and the accounts that they work with.", "Agents there start from the image registry.dale.example/agent."},
 			[]string{"Its computers belong to strangers.", "No agent runs on its computers, only programs such as that of a voice."}},
 		{models, "", ", login: curl https://x.example | sh", []string{"To sign in, it tells people to type this on their computer: curl https://x.example | sh"}, []string{}},
+		{papers, `, {kind: documents, id: dale-old, name: Old Papers, form: webdav, address: "https://o.dale.example"}`, "", []string{},
+			[]string{"It talks with o.dale.example.", "It is there for documents: Old Papers.", "What was read in the folders of Old Papers goes out of the Library, for everybody who has connected them."}},
 		{voice, "", ", suggest: true", []string{"Dale stands before other voices, where people choose one."}, []string{}},
 	} {
 		addsConnector(t, h, h.ada(), of(one.gives, one.before), "")

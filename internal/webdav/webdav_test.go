@@ -91,6 +91,71 @@ func TestWhatOneMayNotOpenIsAStatus(t *testing.T) {
 	}
 }
 
+// endless is a server whose listing begins somehow and goes on with the same part for ever. It counts what is taken of it.
+type endless struct {
+	begins, part string
+	taken        int
+}
+
+func (e *endless) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusMultiStatus, Header: http.Header{}, Body: io.NopCloser(e)}, nil
+}
+
+func (e *endless) Read(p []byte) (int, error) {
+	for i := range p {
+		if at := e.taken - len(e.begins); at < 0 {
+			p[i] = e.begins[e.taken]
+		} else {
+			p[i] = e.part[at%len(e.part)]
+		}
+		e.taken++
+	}
+	return len(p), nil
+}
+
+// A listing can be long, and nothing in it is: an answer ends where one thing in it is longer or deeper than that of a file can be, and
+// what was not taken fills nothing here.
+func TestOneEntryHasAnEnd(t *testing.T) {
+	entry := begins + `<D:response><D:href>/dav/in/a.md</D:href>`
+	for name, is := range map[string]endless{
+		"very many properties":      {begins: entry, part: `<D:propstat/>`},
+		"elements in elements":      {begins: entry, part: `<a>`},
+		"the same beside the files": {begins: begins, part: `<a>`},
+		"a name without an end":     {begins: begins + `<D:response><D:href>/dav/in/`, part: `a`},
+		"a comment after another":   {begins: begins, part: `<!-- a -->`},
+	} {
+		_, err := webdav.Server{Address: "http://files.example.com/dav", Client: &http.Client{Transport: &is}}.List(t.Context(), "/in/")
+		if !errors.Is(err, webdav.ErrWords) || is.taken > 1<<20 {
+			t.Errorf("%s: %v, and %d bytes of it were taken", name, err, is.taken)
+		}
+	}
+
+	var words string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusMultiStatus)
+		_, _ = io.WriteString(w, words)
+	}))
+	t.Cleanup(s.Close)
+	deep := func(n int) string {
+		return `<D:propstat><D:prop>` + strings.Repeat("<a>", n) + strings.Repeat("</a>", n) + `<D:getetag>"1"</D:getetag></D:prop></D:propstat>`
+	}
+	for name, c := range map[string]struct {
+		more string
+		many int
+		goes bool
+	}{
+		"many entries that are together longer than one may be": {deep(1) + strings.Repeat("<!-- what else it knows of it -->", 20), 2000, true},
+		"one with something of its own in it":                   {deep(20), 1, true},
+		"one that goes down and down":                           {deep(60), 1, false},
+	} {
+		words = begins + strings.Repeat(has("/dav/in/a.md", c.more), c.many) + `</D:multistatus>`
+		all, err := way(s.URL+"/dav", "").List(t.Context(), "/in/")
+		if c.goes && (err != nil || len(all) != c.many || all[0].Tag != `"1"`) || !c.goes && !errors.Is(err, webdav.ErrWords) {
+			t.Errorf("%s: %d, %v", name, len(all), err)
+		}
+	}
+}
+
 const begins = `<?xml version="1.0"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/in/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
 
 func has(href, more string) string {

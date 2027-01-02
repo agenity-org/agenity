@@ -37,7 +37,7 @@ func (d documents) Names(ctx context.Context) (names []string, err error) {
 
 // DocumentServer is a service with documents that is switched on.
 type DocumentServer struct {
-	ID        string // of its connector, and of the service behind it where the connector has several
+	ID        string // of its connector, and of the service behind it where that has one of its own
 	Connector string
 	Name      string
 }

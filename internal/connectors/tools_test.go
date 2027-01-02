@@ -171,6 +171,45 @@ func TestAnAnswerThatIsNotHonest(t *testing.T) {
 	}
 }
 
+// A tool is called by a plain name. One with another name is left out, and who tries the connector reads how many those are and why.
+func TestToolsWithNamesThatAreNone(t *testing.T) {
+	at := toolstest.New(t)
+	s := lakeOf(t, at.URL)
+	named := func(names ...string) (all []map[string]any) {
+		for _, name := range names {
+			one := toolstest.FindBoat()
+			one["name"] = name
+			all = append(all, one)
+		}
+		return all
+	}
+	says := func() string {
+		it, _ := s.Get("lake")
+		all := s.Try(t.Context(), it, func(string, To) string { return toolstest.Key })
+		if len(all) != 1 || all[0].Came != Works {
+			t.Fatalf("%+v", all)
+		}
+		return all[0].Says
+	}
+	good := []string{"find_boat", "lake.v2/Find-Boat", strings.Repeat("x", 128)}
+	at.Has(named(good...)...)
+	if all, err := s.ToolsOf(t.Context(), "lake"); err != nil || len(all) != 3 || strings.Contains(says(), "left out") {
+		t.Errorf("%+v, %v: %s", all, err, says())
+	}
+	at.Has(named(append(good, strings.Repeat("x", 129), "", "two words", "one\nline", "boot_mieten!", "ein_böötchen", "find_boat\u200b")...)...)
+	all, err := s.ToolsOf(t.Context(), "lake")
+	if err != nil || !slices.EqualFunc(all, good, func(t Tool, name string) bool { return t.Name == name }) {
+		t.Errorf("%+v, %v", all, err)
+	}
+	if got := says(); !strings.HasPrefix(got, "It has 3 tools: ") || !strings.Contains(got, "7 tools were left out") || !strings.Contains(got, "letters, digits") || !strings.Contains(got, "128") {
+		t.Error(got)
+	}
+	at.Has(named("two words")...)
+	if got := says(); !strings.Contains(got, "1 tool was left out") || strings.Contains(got, "two words") || strings.Contains(got, "It has") {
+		t.Error(got)
+	}
+}
+
 // A server that never comes to an end is left, and who had asked for a change hears that nobody knows whether it was done.
 func TestAnEndlessAnswer(t *testing.T) {
 	at := toolstest.New(t)

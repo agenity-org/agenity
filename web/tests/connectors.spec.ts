@@ -271,9 +271,47 @@ for (const [id, name, of, called] of [['dale', 'Dale', 'voice', 'Voice'], ['fell
   });
 }
 
+// What the page writes for a service at an address is the file that its author would write.
+for (const [kind, name, id, key] of [
+  ['tools', 'Our "tools": a, b', 'our-tools-a-b', '{id: key, name: "Key", hint: "Leave it empty when the service asks for none.", secret: true, optional: true}'],
+  ['documents', 'Ärchiv', 'archiv', '{id: key, name: "Name and password", hint: "As name:password, or a token alone. Leave it empty when everybody may read there.", secret: true, optional: true}'],
+  ['events', '工具', 'service-ijpg3b', '{id: key, name: "Secret", hint: "Make one up. Each call is signed with it, so the service knows that it comes from here.", secret: true}'],
+] as const) test(`a person connects a service by its address alone: ${kind}`, async ({ page }) => {
+  api.of.connectors.folders[id] = brings(id, name, kind);
+  await open(page, '#/connectors/own');
+  const own = side(page, 'Your own connector'), sent = page.waitForRequest((r) => r.url().endsWith('/connectors/read'));
+  await own.getByLabel('What does it give?').selectOption(kind);
+  await own.getByLabel('Name', { exact: true }).fill(` ${name} `);
+  await expect(own.getByRole('button', { name: 'Go on' })).toBeDisabled();
+  await own.getByLabel('Its address').fill('https://dale.example.com/here');
+  await page.keyboard.press('Enter');
+  const file = Buffer.from((await sent).postDataJSON().files['connector.yaml'], 'base64').toString();
+  expect(file.split('\n').slice(0, 4)).toEqual(['version: agenity.org/v1', 'kind: connector', `id: ${id}`, `name: ${JSON.stringify(name)}`]);
+  expect(file).toContain(`  - {kind: ${kind}, address: "https://dale.example.com/here"}`);
+  expect(file).toContain(`      - ${key}`);
+  await expect(own.getByTestId('own-gives')).toBeVisible();
+});
+
+test('what works without an account says so, and takes one all the same', async ({ page }) => {
+  const asks = (optional: boolean) => [{ id: 'dale.account', name: 'Dale account', with: 'fields', fields: [{ id: 'key', name: 'Key', secret: true, optional }] }];
+  const dale = brings('dale', 'Dale', 'tools', { asks: asks(true) }), fell = brings('fell', 'Fell', 'tools', { asks: asks(false) });
+  api.of.connectors.all.push(dale, fell);
+  await open(page, '#/connectors/dale');
+  await expect(tile(page, 'tools', 'Dale')).toContainText('no account needed');
+  await expect(tile(page, 'tools', 'Fell')).toContainText('not connected');
+  await expect(side(page, 'Dale').getByTestId('connector-state')).toHaveText('connected');
+  await expect(side(page, 'Dale').getByRole('heading', { name: 'It works without an account' })).toBeVisible();
+  await expect(side(page, 'Dale').getByRole('button', { name: 'Connect an account' })).toBeVisible();
+  await side(page, 'Dale').getByRole('button', { name: 'Close' }).click();
+  await tile(page, 'tools', 'Fell').click();
+  await expect(side(page, 'Fell').getByTestId('connector-state')).toHaveText('not connected');
+  await expect(side(page, 'Fell').getByRole('heading', { name: '0 accounts' })).toBeVisible();
+});
+
 test('a folder that is none says so, and an address is read as well', async ({ page }) => {
   await open(page, '#/connectors/own');
   const own = side(page, 'Your own connector');
+  await own.getByRole('radio', { name: 'Repository' }).click();
   await own.getByLabel('Address of its repository').fill('https://git.example.com/nothing');
   await own.getByRole('button', { name: 'Read it' }).click();
   await expect(own.getByRole('alert')).toHaveText('There is no file connector.yaml in it.');
@@ -291,6 +329,7 @@ test('a person reads what a new version does before the yes, and needs no key ag
   api.of.connectors.folders['https://git.example.com/dale'] = { ...brings('dale', 'Dale', 'voice', { release: '2', does: ['Dale stands before other voices, where people choose one.'] }), more: ['It talks with tell.example.com.'], gone: ['Dale needs: a quiet room.'] };
   await open(page, '#/connectors/own');
   const own = side(page, 'Your own connector');
+  await own.getByRole('radio', { name: 'Repository' }).click();
   await own.getByLabel('Address of its repository').fill('https://git.example.com/dale');
   await page.keyboard.press('Enter');
   await expect(own).toContainText('You have version 1 of it. This one takes its place, and its accounts stay.');

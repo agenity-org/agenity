@@ -16,7 +16,7 @@ import (
 
 // Hearer is a service that hears what happens.
 type Hearer struct {
-	ID        string // of its connector, and of the service behind it where the connector has several
+	ID        string // of its connector, and of the service behind it where that has one of its own
 	Connector string
 	Name      string
 	Of        []string // the kinds of which it hears, empty for every one

@@ -1,5 +1,7 @@
 # Connect a service of your own
 
+**A service that speaks MCP or WebDAV, or that takes signed calls, needs no file:** under "Connectors" choose "Add a connector", "Your own", "Service", and type its name and its address. The rest of this page is for everything else, and for a connector that others shall use too.
+
 A connector is a folder with one file, `connector.yaml`. Agenity knows kinds of service and the open forms they speak. It does not know the name of any provider: those that come with it are folders like yours, see [`connectors/`](../connectors).
 
 ```
@@ -54,7 +56,7 @@ faults:                          # your own sentences, by status or by the code 
 - **Names:** the `id` is for good, and neither it nor the `name` can be that of a connector that is there already.
 - **The file** has at most 256 KB. A field that Agenity does not know is an error, so nobody says yes to something that they did not read.
 - **Variables and files of the installation** (`env`, `settings`) are only for the connectors that the installation itself brings.
-- **Tools** are used in the projects that a person chooses on the page of the connector ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Mark a tool that only reads with `readOnlyHint` in its `annotations`: it goes at once. Every other one asks a person first. When its name, its schema or its marks change, they are asked anew.
+- **Tools** are used in the projects that a person chooses on the page of the connector ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Mark a tool that only reads with `readOnlyHint` in its `annotations`: it goes at once. Every other one asks a person first. When its name, its schema or its marks change, they are asked anew. A name has only letters, digits and `_ - . /`, at most 128 of them: a tool with another one is left out, and "Try it" says so.
 - **Events** go to your service from the projects that the row "Used in" names, see below.
 - **Documents** come into the Library from the folders that a person chooses, each with an account of their own ([ADR 0086](adr/0086-what-is-connected-is-used.md)). Your server answers `PROPFIND` with `Depth: 1`, `GET` and `HEAD`, and gives each file a `getetag` that changes with its text, or at least its time and its size. With `429` or `503` and `Retry-After` you say when to come again. A folder that somebody may not open answers `403` or `404`, and `401` only when the account itself is wrong.
 - **A sign-in** is used as soon as the first person has signed in through it once and said yes ([ADR 0084](adr/0084-single-sign-on-is-a-connector.md)). A list of its people (`form`, `address`) is not read yet.
@@ -106,7 +108,7 @@ What holds for it:
 
 ## Add it
 
-Under "Connectors" choose "Add", "Your own": the address of a public repository with its folder, or the folder itself. Or say in words what it shall connect, and an agent writes it. You read what it gives, where it goes and what it asks for, try it, and say yes. A new version goes the same way, and one that reaches or asks for more says so first. The repository has to answer at the address itself: Agenity follows no redirect.
+Under "Connectors" choose "Add a connector", "Your own": "Repository" with the address of a public one that has the file, or the "Folder" itself. Or say in words what it shall connect, and an agent writes it. You read what it gives, where it goes and what it asks for, try it, and say yes. A new version goes the same way, and one that reaches or asks for more says so first. The repository has to answer at the address itself: Agenity follows no redirect.
 
 An account is used at the addresses that the person read when they connected it: the same scheme, host and port. When a new version sends it to one more, or brings another adapter, it waits until that person says yes to it. Each person says so for their own account. "Try it" uses the account of whoever presses it.
 

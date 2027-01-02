@@ -67,6 +67,11 @@ func (k *Keeper) Look(ctx context.Context, person, id string) error {
 	if err != nil {
 		return err
 	}
+	if c.anew("") {
+		if err := k.change(ctx, c.ID, func(c *Connection) error { c.anew(""); return nil }); err != nil {
+			return err
+		}
+	}
 	if f, is := k.of(c).files.(interface{ Anew() }); is { // it goes by the time, and not by what it is told
 		f.Anew()
 	}
@@ -188,6 +193,9 @@ func (k *Keeper) follows(ctx context.Context, l *live, id, drive string) (asked 
 				folders = append(folders, p.Folder)
 			}
 		}
+	}
+	if len(places) > 0 && !slices.ContainsFunc(places, func(p *Place) bool { return p.State != TooMany }) {
+		return false, nil // it stays so until the person chooses something else or wants it looked at, see anew
 	}
 	feed := Feed{}
 	if f := c.Feeds[drive]; f != nil {
@@ -627,7 +635,7 @@ func (k *Keeper) read(ctx context.Context, l *live, c *Connection, p *Place, i p
 			return nil
 		}
 		var err error
-		if d.Content, err = l.files.Open(ctx, i.Drive, i.ID, most); errors.Is(err, ErrLarge) {
+		if d.Content, err = l.files.Open(ctx, Ref{i.Drive, i.ID, i.Parent, i.Name}, most); errors.Is(err, ErrLarge) {
 			d.Why, err = "large", nil
 		}
 		if ctx.Err() != nil {

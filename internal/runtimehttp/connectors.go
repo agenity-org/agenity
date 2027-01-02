@@ -539,17 +539,24 @@ func (s *Server) connectorRemove(w http.ResponseWriter, r *http.Request) {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but what it has yet to hear is still written down.", err))
 		return
 	}
-	if ids := it.DocumentsIn(""); s.Sources != nil && len(ids) > 0 {
-		if err := s.Sources.Gone(context.WithoutCancel(r.Context()), ids...); err != nil {
-			refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but what was read there is still in the Library.", err))
-			return
-		}
+	if err := s.endFolders(r.Context(), it.ID); err != nil {
+		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but what was read there is still in the Library.", err))
+		return
 	}
 	if err := s.endAccounts(it.ID, nil); err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It is away, but an account of it could not be removed.", err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// endFolders ends what persons have connected to the Library at a connector, in any version of it, and takes out what was read there. The
+// services that stay, stay.
+func (s *Server) endFolders(ctx context.Context, id string, stay ...string) error {
+	if s.Sources == nil {
+		return nil
+	}
+	return s.Sources.Gone(context.WithoutCancel(ctx), id, stay...)
 }
 
 // endAccounts takes out the accounts that were connected for a connector, in any version of it, and ends the sign-ins that are
@@ -920,13 +927,17 @@ func (s *Server) connectorAdd(w http.ResponseWriter, r *http.Request) {
 	_, newer := connectors.Here.Get(it.ID)
 	err := error(nil)
 	if !newer { // what was left of one that had this name is not for this one
-		err = s.endAccounts(it.ID, nil)
+		err = cmp.Or(s.endAccounts(it.ID, nil), s.endFolders(r.Context(), it.ID))
 	}
 	if err == nil {
 		err = connectors.Here.Yes(it, one.from, s.me(r.Context()))
 	}
 	if err != nil {
 		refuses(w, http.StatusInternalServerError, trouble.Says("It could not be added.", err))
+		return
+	}
+	if err := s.endFolders(r.Context(), it.ID, it.DocumentsIn("")...); err != nil {
+		refuses(w, http.StatusInternalServerError, trouble.Says("It is added, but what was read where it does not go any more is still in the Library.", err))
 		return
 	}
 	if err := cmp.Or(s.endAccounts(it.ID, it.Asks), s.goOnThere(r.Context(), it.Asks, named)); err != nil {

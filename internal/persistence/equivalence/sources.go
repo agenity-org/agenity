@@ -68,6 +68,27 @@ func sources(t *testing.T, r persistence.SourceRepository) {
 	if in, err := r.Holders(ctx, "another", "i001"); err != nil || len(in) != 0 {
 		t.Errorf("the same ID in another library is another file: %v, %v", in, err)
 	}
+	two, err := r.Found(ctx, "b!d", "i001", "i000", "i004", "i006", "nothing")
+	must(err)
+	ids = nil
+	for _, i := range two {
+		ids = append(ids, i.ID+" "+i.Parent+" "+i.Name)
+	}
+	if !reflect.DeepEqual(ids, []string{"i001 top Vertrag ü.docx", "i001 top Vertrag ü.docx", "i006 top Vertrag ü.docx"}) {
+		t.Errorf("found are %q: one file lies in two places, one in one, one is a folder, one is gone", ids)
+	}
+	var every []string
+	for _, i := range many {
+		every = append(every, i.ID)
+	}
+	if of, err := r.Found(ctx, "b!d", every...); err != nil || len(of) != 249 { // one is a folder, two are gone, and two lie in both
+		t.Errorf("of all %d are found, %v", len(of), err)
+	}
+	for drive, ids := range map[string][]string{"another": {"i001"}, "b!d": nil} {
+		if of, err := r.Found(ctx, drive, ids...); err != nil || len(of) != 0 {
+			t.Errorf("of %q in %s there are %+v, %v", ids, drive, of, err)
+		}
+	}
 	must(r.Take(ctx, c, persistence.SourceChange{Place: "p2", All: true, Put: many[1:2]}))
 	if files, _, err := r.Count(ctx, "p2"); err != nil || files != 1 {
 		t.Errorf("a complete round left %d, %v", files, err)

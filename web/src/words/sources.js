@@ -53,7 +53,7 @@ export default {
     gone: (at) => `This folder is not at ${at} any more, or you may not open it any more. What was read stays until you say what holds.`,
     many: (goes, of) => `${goes} of ${of} documents are not there any more. That is much at once, so nothing was taken away yet.`,
     admin: 'An administrator has to allow this site first.',
-    too_large: 'There is more in it than Agenity reads. Choose folders inside of it.',
+    too_large: 'There is more in it than Agenity reads. Choose folders inside of it and take this one away, or press “Look now” when there is less in it.',
   },
   areGone: 'They are gone',
   isGone: 'It is gone',

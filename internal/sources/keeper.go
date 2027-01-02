@@ -97,6 +97,16 @@ func (c *Connection) place(id string) *Place {
 	return nil
 }
 
+// anew lets what was too large be gone through once more, in one library or with "" in all. is says that there was something.
+func (c *Connection) anew(drive string) (is bool) {
+	for _, p := range c.Places {
+		if p.State == TooMany && (drive == "" || p.Drive == drive) {
+			p.State, is = "", true
+		}
+	}
+	return is
+}
+
 // Keeper has the connections of all persons.
 type Keeper struct {
 	o    Options
@@ -463,14 +473,15 @@ func (k *Keeper) With(ctx context.Context, services ...string) (persons []string
 	return persons, nil
 }
 
-// Gone ends the connections of all persons to services that are not there any more, with what was read there.
-func (k *Keeper) Gone(ctx context.Context, services ...string) error {
+// Gone ends the connections of all persons to the services of a connector, with what was read there, but for those that it still has. They are
+// found among the connections and not among the services: nobody here knows any more what the connector had once.
+func (k *Keeper) Gone(ctx context.Context, connector string, still ...string) error {
 	all, err := k.all(ctx)
 	if err != nil {
 		return err
 	}
 	for _, c := range all {
-		if c.Kind != Given || !slices.Contains(services, c.Account.Key) {
+		if of, _, _ := strings.Cut(c.Account.Key, "/"); c.Kind != Given || of != connector || slices.Contains(still, c.Account.Key) {
 			continue
 		}
 		if _, err := k.endsNow(ctx, c); err != nil && !errors.Is(err, ErrNotTheirs) { // its person was faster
@@ -575,6 +586,7 @@ func (k *Keeper) Leave(ctx context.Context, person, id, place string) (gone int,
 	defer l.round.Unlock()
 	if gone, err = k.leaves(ctx, id, place); err == nil {
 		k.log(id, k.o.Store.Wipe(ctx))
+		k.Soon(id)
 	}
 	return gone, err
 }
@@ -601,6 +613,7 @@ func (k *Keeper) leaves(ctx context.Context, id, place string) (gone int, err er
 		if !slices.ContainsFunc(c.Places, func(o *Place) bool { return o.Drive == p.Drive }) {
 			delete(c.Feeds, p.Drive)
 		}
+		c.anew(p.Drive) // the rest can be little enough now
 		return nil
 	}, persistence.SourceChange{Place: place, All: true})
 }

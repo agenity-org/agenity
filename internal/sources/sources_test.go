@@ -652,15 +652,15 @@ type betweenSource struct {
 	b *between
 }
 
-func (s *betweenSource) Open(ctx context.Context, drive, item string, most int64) ([]byte, error) {
+func (s *betweenSource) Open(ctx context.Context, r sources.Ref, most int64) ([]byte, error) {
 	s.b.mu.Lock()
-	s.b.asked[item]++
-	err := cmp.Or(s.b.bad[item], s.b.all)
+	s.b.asked[r.ID]++
+	err := cmp.Or(s.b.bad[r.ID], s.b.all)
 	s.b.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return s.Source.Open(ctx, drive, item, most)
+	return s.Source.Open(ctx, r, most)
 }
 
 // again is a new start with something between.
@@ -1007,8 +1007,8 @@ func (folder) Changes(_ context.Context, drive string, _ []string, _ string) (*s
 	})
 }
 
-func (folder) Open(_ context.Context, drive, item string, _ int64) ([]byte, error) {
-	return os.ReadFile(drive + item)
+func (folder) Open(_ context.Context, r sources.Ref, _ int64) ([]byte, error) {
+	return os.ReadFile(r.Drive + r.ID)
 }
 
 func (folder) MayRead(_ context.Context, items []sources.Ref) ([]bool, error) {

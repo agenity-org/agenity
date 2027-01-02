@@ -182,6 +182,7 @@ internal/connectors	mostAnswer	32 MiB	how much a connector may answer, some minu
 internal/connectors	mostBytes	50 MiB	how big all files of a connector may be together
 internal/connectors	mostFile	256 KiB	how long the file of a connector can be
 internal/connectors	mostFiles	300	how many files a connector may have
+internal/connectors	mostName	128	signs of the name of a tool
 internal/connectors	mostPages	20	of the list of tools of one server
 internal/connectors	mostText	1 MiB	of one answer of a tool, before it is cut to what an agent reads
 internal/connectors	tryTime	90 s	how long the try of one service may take, with the start of a container
@@ -1018,6 +1019,7 @@ internal/sources	waitsFor	2 s	how long a source has for the answer whether someb
 internal/sources/folders	latest	24 h	however long it takes
 internal/sources/folders	mostFolders	20000	that one person has chosen at one service, with all in them
 internal/sources/folders	mostItems	200000	likewise
+internal/sources/folders	mostNames	64 MiB	bytes of all their paths, likewise
 internal/sources/folders	refusedFor	30 min	an account that was refused is not shown again so long: some servers lock it after a few times
 internal/sources/folders	share	20	one part of so many of the time is spent with going through the folders
 internal/sources/folders	soonest	4 min	so that the next round does it, and not the one after it
@@ -1066,8 +1068,10 @@ internal/trouble	sqliteIOErrFsync	sqliteIOErr | 4<<8	sqlite i o err fsync
 internal/trouble	sqliteIOErrWrite	sqliteIOErr | 3<<8	sqlite i o err write
 internal/vault	keySize	32	the length of the AES-256 key in vault.key (#141)
 internal/webdav	mostAnswer	64 MiB	bytes of one listing
+internal/webdav	mostDepth	32	elements in elements: a listing has six
 internal/webdav	mostEntries	100000	in one folder
-internal/webdav	mostPath	2000	bytes: the Library finds a file by it, and an index of a database takes no longer one
+internal/webdav	mostEntry	64 KiB	bytes of one file or folder in it, with what stands before it
+internal/webdav	mostPath	2000	bytes: the Library finds a folder by it, and an index of a database takes no longer one
 internal/webrtcrtc	fewEnoughAgain	256 KiB	until it is this
 internal/webrtcrtc	mostInMessage	16 KiB	what every implementation takes in one message
 internal/webrtcrtc	mostUnsent	1 MiB	Write waits when more is on its way

@@ -127,7 +127,7 @@ for (const size of SIZES) {
     await it.getByRole('button', { name: 'Begin', exact: true }).click();
     await expect.poll(() => api.launched.length).toBe(1);
     expect(api.launched).toMatchObject([{ clone_url: ONE, team: 'one', name: 'lead', goal: expect.stringContaining('Go on where we stopped') }]);
-    expect(page.url()).not.toContain('bring=');
+    await expect(page).not.toHaveURL(/bring=/);
     const ticked = api.arrival.things.filter((t: any) => t.take && t.way && !(t.why === 'there' && !t.ticket)).map((t: any) => t.id);
     expect(api.arrivalSays, 'it takes what stood ticked on the page, and nothing else').toEqual({ seen: ticked, keep: false });
   });

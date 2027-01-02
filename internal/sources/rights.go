@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agenity-org/agenity/internal/memory"
+	"github.com/agenity-org/agenity/internal/persistence"
 )
 
 var _ memory.Rights = (*Keeper)(nil)
@@ -50,6 +51,28 @@ func silence(c *Connection, state string) string {
 	return cmp.Or(says[state], says[Silent])
 }
 
+// locates fills in where files lie, for a source that knows them by nothing else. What is not in the table of this person has no place, and they
+// may not open it.
+func (k *Keeper) locates(ctx context.Context, c *Connection, refs []Ref) error {
+	if c.Kind != Given {
+		return nil
+	}
+	ids := make([]string, len(refs))
+	for i, r := range refs {
+		ids[i] = r.ID
+	}
+	all, err := k.o.Store.Found(ctx, c.ID, ids...)
+	if err != nil {
+		return err
+	}
+	for i, r := range refs {
+		if at := slices.IndexFunc(all, func(one persistence.SourceItem) bool { return one.ID == r.ID }); at >= 0 {
+			refs[i].In, refs[i].Name = all[at].Parent, all[at].Name
+		}
+	}
+	return nil
+}
+
 // May implements memory.Rights. Each person is asked for with their own sign-in, and one who has no connection to a document may not open it.
 func (k *Keeper) May(ctx context.Context, project string, persons, names []string) (may []bool, silent string) {
 	may = make([]bool, len(names))
@@ -80,6 +103,12 @@ func (k *Keeper) May(ctx context.Context, project string, persons, names []strin
 				continue
 			}
 			asking.Go(func() {
+				if k.locates(ctx, c, refs) != nil {
+					mu.Lock()
+					defer mu.Unlock()
+					silent = unknown
+					return
+				}
 				var is []bool
 				var err error
 				if c.State == SignedOut {

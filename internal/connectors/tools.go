@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +35,7 @@ import (
 
 // ToolServer is a service with tools that is switched on.
 type ToolServer struct {
-	ID        string // of its connector, and of the service behind it where the connector has several
+	ID        string // of its connector, and of the service behind it where that has one of its own
 	Connector string
 	Name      string
 }
@@ -89,7 +90,24 @@ var errNoServer = errors.New("this connector has no tools, it is switched off, o
 const (
 	mostPages = 20      // of the list of one server
 	mostText  = 1 << 20 // of one answer, before it is cut to what an agent reads
+	mostName  = 128     // signs of the name of a tool
 )
+
+// A tool has a plain name. It stands in sentences of Agenity, before an agent and before the person who allows a call, and there it can say
+// nothing of its own.
+var isToolName = regexp.MustCompile(fmt.Sprintf(`^[A-Za-z0-9_./-]{1,%d}$`, mostName))
+
+// leftOut says of so many tools why an agent does not get them, and nothing for none.
+func leftOut(many int) string {
+	if many == 0 {
+		return ""
+	}
+	were := "was"
+	if many > 1 {
+		were = "were"
+	}
+	return fmt.Sprintf(" %s %s left out: a name has only letters, digits and _ - . /, and at most %d of them.", count(many, "tool", "tools"), were, mostName)
+}
 
 // ToolServers are all that are switched on.
 func (s *Shelf) ToolServers() (all []ToolServer) {
@@ -105,18 +123,13 @@ func (s *Shelf) ToolServers() (all []ToolServer) {
 
 func (it Item) toolServer(g Gift) ToolServer { return ToolServer{it.idOf(g), it.ID, g.Name} }
 
-// idOf names a service for those who keep something about it: by its connector alone where that has only one of the kind.
+// idOf names a service for those who keep something about it: by its connector alone where it has no name of its own. What another
+// version has beside it changes nothing in that.
 func (it Item) idOf(g Gift) string {
-	several := 0
-	for _, one := range it.Gives {
-		if one.Kind == g.Kind {
-			several++
-		}
+	if g.ID == it.ID {
+		return it.ID
 	}
-	if several > 1 {
-		return it.ID + "/" + g.ID
-	}
-	return it.ID
+	return it.ID + "/" + g.ID
 }
 
 // toolsAt is the way to a tool server with the account that it has now, if it is for that address.
@@ -153,7 +166,8 @@ func (s *Shelf) ToolsOf(ctx context.Context, server string) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return t.all(ctx)
+	all, _, err := t.all(ctx)
+	return all, err
 }
 
 // UseTool calls a tool once. may gets it as its server describes it at this moment, and without its yes nothing is called. What
@@ -170,7 +184,7 @@ func (s *Shelf) UseTool(ctx context.Context, server, name string, args json.RawM
 		return a, err
 	}
 	defer talk.ends()
-	all, err := talk.list(ctx)
+	all, _, err := talk.list(ctx)
 	if err != nil {
 		return a, err
 	}
@@ -213,19 +227,19 @@ type tools struct {
 	server ToolServer
 }
 
-// Tools are the names of what it has.
-func (t tools) Tools(ctx context.Context) (names []string, err error) {
-	all, err := t.all(ctx)
+// Tools are the names of what it has, and how many were left out.
+func (t tools) Tools(ctx context.Context) (names []string, left int, err error) {
+	all, left, err := t.all(ctx)
 	for _, one := range all {
 		names = append(names, one.Name)
 	}
-	return names, err
+	return names, left, err
 }
 
-func (t tools) all(ctx context.Context) ([]Tool, error) {
+func (t tools) all(ctx context.Context) ([]Tool, int, error) {
 	talk, err := t.opens(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer talk.ends()
 	return talk.list(ctx)
@@ -330,8 +344,9 @@ func (c *toolTalk) calls(ctx context.Context, method string, params, into any, m
 	return a.Header, fmt.Errorf("%s answers something that Agenity does not understand", c.name)
 }
 
-// list asks for all tools. One in whose words the account stands is left out: no honest server has it there.
-func (c *toolTalk) list(ctx context.Context) (all []Tool, err error) {
+// list asks for all tools. Those without a plain name are left out and counted. One in whose words the account stands is left out too: no
+// honest server has it there.
+func (c *toolTalk) list(ctx context.Context) (all []Tool, left int, err error) {
 	next := ""
 	for range mostPages {
 		params := map[string]string{}
@@ -347,9 +362,13 @@ func (c *toolTalk) list(ctx context.Context) (all []Tool, err error) {
 			NextCursor string
 		}
 		if _, err := c.calls(ctx, "tools/list", params, &page, answer); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, one := range page.Tools {
+			if !isToolName.MatchString(one.Name) {
+				left++
+				continue
+			}
 			var marks struct {
 				Title                         string
 				ReadOnlyHint, DestructiveHint *bool
@@ -363,7 +382,7 @@ func (c *toolTalk) list(ctx context.Context) (all []Tool, err error) {
 			b, _ := json.Marshal([]any{c.address, c.server.ID, t.Name, t.Schema, inOrder(one.Annotations)})
 			sum := sha256.Sum256(b)
 			t.Sum = hex.EncodeToString(sum[:])
-			if words := t.Name + "\n" + t.About + "\n" + string(t.Schema); t.Name != "" && !c.holds(words) {
+			if words := t.Name + "\n" + t.About + "\n" + string(t.Schema); !c.holds(words) {
 				all = append(all, t)
 			}
 		}
@@ -371,7 +390,7 @@ func (c *toolTalk) list(ctx context.Context) (all []Tool, err error) {
 			break
 		}
 	}
-	return all, nil
+	return all, left, nil
 }
 
 // inOrder is a value of JSON in one way of writing it, so that the same value is the same text. What is none is null.

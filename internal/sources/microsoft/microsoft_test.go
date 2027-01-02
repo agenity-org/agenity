@@ -138,17 +138,17 @@ func TestAFileComesWithoutTheToken(t *testing.T) {
 	s.Drive("d", "OneDrive", "mira", "")
 	s.Put("d", "1", "", "plan.md", "# The plan")
 	of, _ := signedIn(t, s, m, a, "mira")
-	content, err := of.Open(t.Context(), "d", "1", 100)
+	content, err := of.Open(t.Context(), sources.Ref{Drive: "d", ID: "1"}, 100)
 	if err != nil || string(content) != "# The plan" {
 		t.Fatalf("%q, %v", content, err)
 	}
 	if s.Count("leak") != 0 {
 		t.Error("the address of the file got the token")
 	}
-	if _, err := of.Open(t.Context(), "d", "1", 5); !errors.Is(err, sources.ErrLarge) {
+	if _, err := of.Open(t.Context(), sources.Ref{Drive: "d", ID: "1"}, 5); !errors.Is(err, sources.ErrLarge) {
 		t.Errorf("a file that is longer than what is wanted: %v", err)
 	}
-	if _, err := of.Open(t.Context(), "d", "9", 5); StateOf(err) != sources.Vanished {
+	if _, err := of.Open(t.Context(), sources.Ref{Drive: "d", ID: "9"}, 5); StateOf(err) != sources.Vanished {
 		t.Errorf("a file that is not there: %v", err)
 	}
 }
@@ -173,7 +173,7 @@ func TestAFileThatDoesNotOpen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = m.As(func(context.Context, bool) (string, error) { return "a", nil }).Open(t.Context(), "d", "1", 1e6)
+		_, err = m.As(func(context.Context, bool) (string, error) { return "a", nil }).Open(t.Context(), sources.Ref{Drive: "d", ID: "1"}, 1e6)
 		if is := StateOf(err); is != c.want {
 			t.Errorf("%d from address %d is %q, want %q: %v", c.code, c.at, is, c.want, err)
 		}

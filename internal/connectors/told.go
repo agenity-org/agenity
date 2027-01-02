@@ -359,6 +359,11 @@ func (it Item) News(before Item) (news, gone []string) {
 			gone = append(gone, "The accounts for "+a.Name+" are removed.")
 		}
 	}
+	for _, g := range before.Gives {
+		if _, is := it.gift(g.Kind, g.ID); g.Kind == Documents && !is {
+			gone = append(gone, "What was read in the folders of "+g.Name+" goes out of the Library, for everybody who has connected them.")
+		}
+	}
 	if it.Adapter != "" && before.Adapter != "" && it.mark != before.mark {
 		news = append(news, "Its program has changed.")
 	}

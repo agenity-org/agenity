@@ -20,7 +20,7 @@
   import Entry from '../setup/Entry.svelte';
   import SetupGit from '../setup/SetupGit.svelte';
   import AskFirst from '../ws/AskFirst.svelte';
-  import { goesTo, isConnected, isOff, oneAt, talksWith } from '../../lib/connectors.js';
+  import { goesTo, isConnected, isOff, needsNone, oneAt, talksWith } from '../../lib/connectors.js';
   import { to } from '../../lib/here.svelte.js';
   import { ask as call, setupChanged } from '../../lib/setup.js';
   import { clockOf } from '../team/times.js';
@@ -37,7 +37,7 @@
   // What people sign in with is typed where it is tried, and is no account here.
   const signs = $derived(c.gives.find((g) => g.signs)), onlySigns = $derived(c.gives.every((g) => g.signs));
   const asks = $derived((c.asks ?? []).filter((a) => !a.signs_in)), own = $derived(c.origin === 'own'), there = $derived(isConnected(c)), called = (kind) => t.kinds[kind]?.[0] ?? kind;
-  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests) || !asks.length ? 'connected' : c.accounts.length ? 'rests' : c.ready ? 'ready' : 'not');
+  const state = $derived(c.trouble ? 'wrong' : isOff(c) ? 'off' : onlySigns ? (signs.in_use ? 'connected' : 'not') : c.accounts.some((a) => !a.rests) || !asks.length ? 'connected' : c.accounts.length ? 'rests' : needsNone(c) ? 'connected' : c.ready ? 'ready' : 'not');
   // A repository's service has its accounts in a form that knows more: an App, a sign-in there, which one is for new projects.
   const open = $derived(asks.filter((a) => !(forms.length && c.gives.every((g) => g.ask !== a.id || g.kind === 'code'))));
   const accounts = $derived(c.accounts.filter((a) => a.kept !== 'git')), GIT = { id: 'code', git: true };
@@ -119,7 +119,7 @@
 {#if forms.length || open.length}
   {#if c.accounts.length || !shows}
     <div class="top">
-      <h3 id="{id}-accounts">{t.accounts(c.accounts.length)}</h3>
+      <h3 id="{id}-accounts">{c.accounts.length || !needsNone(c) ? t.accounts(c.accounts.length) : t.worksWithout}</h3>
       {#if ways.length && !shows}<Button bind:element={adder} quiet sign="plus" onclick={() => { form = ways.length > 1 ? {} : { ask: ways[0] }; }}>{c.accounts.length ? t.another : t.connect}</Button>{/if}
     </div>
   {/if}

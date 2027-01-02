@@ -17,7 +17,7 @@
   import Tiles from '../../parts/Tiles.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { AT, SIGNS, accountsFor, isConnected, isOff } from '../../lib/connectors.js';
+  import { AT, SIGNS, accountsFor, isConnected, isOff, needsNone } from '../../lib/connectors.js';
   import { offers } from '../../lib/filter.svelte.js';
   import { EMBEDDED } from '../../lib/git.js';
   import { go, here, to } from '../../lib/here.svelte.js';
@@ -72,7 +72,7 @@
   const shown = $derived(kinds.filter((k) => !here.asks.service || k.id === here.asks.service));
   offers(() => [{ id: 'service', label: t.kind, every: t.everyKind, options: kinds.map((k) => ({ id: k.id, label: k.name, count: k.there.length + k.besides.length })) }]);
 
-  const under = (c, kind) => { const signs = c.gives.find((g) => g.kind === kind && g.signs); if (signs) return signs.in_use ? w.signin.inUse : t.state.not; const n = accountsFor(c, kind).length; return n ? t.accounts(n) : c.ready ? t.fromStart : c.asks?.length ? t.state.not : t.noAccount; };
+  const under = (c, kind) => { const signs = c.gives.find((g) => g.kind === kind && g.signs); if (signs) return signs.in_use ? w.signin.inUse : t.state.not; const n = accountsFor(c, kind).length; return n ? t.accounts(n) : c.ready ? t.fromStart : needsNone(c) ? t.noAccount : t.state.not; };
   const ofConnectors = $derived(all?.connectors.flatMap((c) => c.accounts.map((a) => a.id)) ?? []);
   const side = $derived(!all ? '' : tab === 'add' ? (id ? t.adding.of(t.kinds[id]?.[0] ?? id) : t.adding.title) : tab === 'own' ? t.own.title : tab === EMBEDDED ? builtIn?.name : one?.name);
 </script>

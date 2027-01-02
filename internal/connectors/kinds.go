@@ -49,9 +49,9 @@ type (
 		Waits(ctx context.Context, id string, each time.Duration) (colleague.Answer, error)
 		Stop(ctx context.Context, id string) error
 	}
-	// ToolService has tools for the agents.
+	// ToolService has tools for the agents. left is how many of them no agent gets.
 	ToolService interface {
-		Tools(ctx context.Context) ([]string, error)
+		Tools(ctx context.Context) (names []string, left int, err error)
 	}
 	// SignInService is where people sign in, and who they are.
 	SignInService interface {

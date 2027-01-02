@@ -44,7 +44,8 @@ was done. A call that may have arrived and has no answer is told in the same way
 **7. What comes back are words of others.** They stand below a line that says so, each line of them with a sign in front, and they are cut at a limit. That holds for an answer, for
 an error, and for the name of a file. One place, where the answer of a service is read, covers the account in all of it, in each form in which a program writes one: behind it
 nothing has to be covered any more. Pictures and files go to the Library of the project and the agent reads where they are. A call ends after a limit of time. All three numbers
-stand under Rules, Limits.
+stand under Rules, Limits. The name of a tool stands in sentences of Agenity itself, so it can only be a name: letters, digits and `_ - . /`, at most 128 of them.
+A tool with another one is left out, and the sheet of the connector says how many those are and why.
 
 **8. The records say who used which tool, when, and whether it worked,** and not with which arguments: the question in the Inbox has those, for the people who may read it.
 
@@ -96,8 +97,10 @@ things ends there.
 it a person would find what only the other one may open. A service that asks for no account is open to everybody who may use the connector. The connection has no key in it,
 and the account is taken anew for each round.
 
-**3. The path is the ID.** A server tells no other one that holds. So the same path can be another document for two accounts, and what one person has connected is never one
-document with what another one has: each connection is a library of its own. Two people who connect the same folder have it read twice.
+**3. The path says which file it is, and the ID does not say the path.** A server tells no other name that holds. So the same path can be another document for two accounts, and
+what one person has connected is never one document with what another one has: each connection is a library of its own. Two people who connect the same folder have it read
+twice. The ID of a document stands wherever somebody names it, also where others read along. So it is 16 signs, a checksum over the connection and the path, and stays as long as both
+do. Where the file lies stands in the table of the connection, and whoever asks the service takes it from there.
 
 **4. What changed is found by going through the folders,** because there is no feed. Five questions go out at once, a folder inside another chosen one is gone through once, and
 names that begin with a dot are left out. The mark of a file is its ETag, or its time and its size where there is none; only a file with a new mark is fetched. Going through takes at
@@ -116,8 +119,13 @@ asked about it. It is read anew there, and what somebody had linked to the old p
 is closed. Otherwise the connection says that it does not open with this account, and the account is shown to that server again after half an hour, or at once when the person gives
 another one.
 
-**9. It ends with the connector.** Whoever switches the service off reads before that the folders in the Library are found by nobody until it is on again. Whoever takes the
-connector away reads that what was read goes out of the Library, for everybody who has connected it, without who they are.
+**9. It ends with its service.** Whoever switches the service off reads before that the folders in the Library are found by nobody until it is on again. Whoever takes the
+connector away reads that what was read goes out of the Library, for everybody who has connected it, without who they are. The same holds for a new version that does not have
+these folders any more: it says so before the yes, and with the yes the connections to them end, and only those. A service keeps its name when others come or go beside it.
+
+**10. Too much ends early, and stays so.** What is found is counted before it is kept, by all five questions together, so they stop at the limit wherever it is passed. Of an
+answer there is never more here than one entry, and an entry has a limit of length (64 KiB) and of depth (32 elements). A choice with too much in it is not gone through again by
+itself, also not after a start: the page says that there is more in it than Agenity reads, until its person chooses something else there, takes a folder away or presses "Look now".
 
 ### What it does not do
 
@@ -125,8 +133,9 @@ connector away reads that what was read goes out of the Library, for everybody w
 - A change is seen after minutes, in a big folder after hours, and "Look now" does not wait.
 - There is no link that opens the document at the service: an address for a browser is not part of WebDAV.
 - It does not say before the choice how much lies in a folder. Nobody could without going through it.
-- A path of more than 2,000 bytes is left out. What one person has chosen at one service can hold 200,000 files in 20,000 folders: with more, nothing of it is read and the
-  page says so.
+- A path of more than 2,000 bytes is left out. What one person has chosen at one service can hold 200,000 files in 20,000 folders, with 64 MiB of paths: with more, nothing
+  of it is read and the page says so.
+- Whoever knows the connection and guesses a path can see whether an ID belongs to it. They still cannot open it.
 - A server that keeps the ETag, the time and the size of a file whose text has changed is believed.
 - Two people with the same rights hear of the same document each from their own copy, and an agent that works for both finds neither: what it may say has to be open to all
   of them as one document.

@@ -40,7 +40,7 @@ type Source interface {
 	// library: a source that tells nothing of its changes goes through them, and the others tell of the whole library.
 	Changes(ctx context.Context, drive string, folders []string, mark string) (*Changes, error)
 	// Open reads a file. It ends with ErrLarge when it is longer than most.
-	Open(ctx context.Context, drive, item string, most int64) ([]byte, error)
+	Open(ctx context.Context, r Ref, most int64) ([]byte, error)
 	// MayRead says for each of at most AtOnce items whether the person may open it at this moment. An error means that
 	// nobody knows, which is no for all.
 	MayRead(ctx context.Context, items []Ref) ([]bool, error)
@@ -139,8 +139,9 @@ type Folder struct {
 // Unknown is what a folder holds when its source does not say.
 const Unknown = -1
 
-// Ref names an item at a source.
-type Ref struct{ Drive, ID string }
+// Ref names an item at a source. In and Name say of a file in which folder it lies and what it is called there, for a source that knows it by
+// nothing else. They are empty for one that is not known here.
+type Ref struct{ Drive, ID, In, Name string }
 
 // Item is a file or a folder as a page of changes has it.
 type Item struct {

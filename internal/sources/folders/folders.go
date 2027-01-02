@@ -2,13 +2,15 @@
 // the others, and this package stands between the two: what such a server cannot tell is settled here.
 //
 // A file there has no other name than its path, and the server tells nobody what has changed. So the folders that somebody chose are
-// gone through, the less often the longer that takes.
+// gone through, the less often the longer that takes. The path stays with those who may read the file: in the Library it has an ID of its
+// own, see source.named.
 package folders
 
 import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -32,6 +34,7 @@ const (
 	waits       = 5 * time.Minute  // when a service asks to wait and does not say how long
 	mostFolders = 20_000           // that one person has chosen at one service, with all in them
 	mostItems   = 200_000          // likewise
+	mostNames   = 64 << 20         // bytes of all their paths, likewise
 )
 
 // Services are those that are connected.
@@ -116,9 +119,9 @@ func (f *source) way() (at webdav.Server, err error) {
 
 // trouble says in the words of the Library what came of a question about a path.
 func (f *source) trouble(ctx context.Context, at webdav.Server, p string, err error) error {
-	no := webdav.Status{}
+	no, ours := webdav.Status{}, (*sources.Trouble)(nil)
 	switch {
-	case err == nil || ctx.Err() != nil:
+	case err == nil || ctx.Err() != nil || errors.As(err, &ours):
 		return err
 	case errors.Is(err, webdav.ErrLarge):
 		return sources.ErrLarge
@@ -131,7 +134,7 @@ func (f *source) trouble(ctx context.Context, at webdav.Server, p string, err er
 	case http.StatusUnauthorized:
 		// Some say so of a folder that is not for this person. Then the one above it still opens.
 		if p != sources.Top {
-			if _, above := at.List(ctx, webdav.Entry{Path: p}.In()); above == nil {
+			if above := at.Each(ctx, webdav.Entry{Path: p}.In(), func(webdav.Entry) error { return nil }); above == nil {
 				return &sources.Trouble{State: sources.Vanished}
 			} else if is := (webdav.Status{}); !errors.As(above, &is) || is.Code != no.Code {
 				return f.trouble(ctx, at, sources.Top, above)
@@ -199,53 +202,88 @@ func (f *source) Changes(ctx context.Context, drive string, folders []string, ma
 // hidden is what the people there do not see either: a waste basket, old versions, the files of a program.
 func hidden(e webdav.Entry) bool { return strings.HasPrefix(e.Name(), ".") }
 
+// room counts what one walk has taken, for all who go through its folders at once. Each thing is counted before it is kept, so nothing
+// beyond a limit is.
+type room struct {
+	mu                    sync.Mutex
+	folders, items, bytes int
+}
+
+func (r *room) takes(e webdav.Entry) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.bytes += len(e.Path)
+	if r.items++; e.Folder {
+		r.folders++
+	}
+	switch {
+	case r.folders > mostFolders:
+		return &sources.Trouble{State: sources.TooMany, Says: "so many folders"}
+	case r.items > mostItems:
+		return &sources.Trouble{State: sources.TooMany, Says: "so many files"}
+	case r.bytes > mostNames:
+		return &sources.Trouble{State: sources.TooMany, Says: "names of such a length"}
+	}
+	return nil
+}
+
 // walk is all that lies in the folders, and each of them that is there itself.
 func (f *source) walk(ctx context.Context, at webdav.Server, folders []string) (items []sources.Item, err error) {
-	var level []webdav.Entry
+	all := &room{}
+	var level []string
 	for _, p := range folders { // one that lies in another one comes with it
 		if !slices.ContainsFunc(folders, func(o string) bool { return o != p && strings.HasPrefix(p, o) }) {
-			level = append(level, webdav.Entry{Path: p, Folder: true})
+			level = append(level, p)
+			if err := all.takes(webdav.Entry{Path: p, Folder: true}); err != nil {
+				return nil, err
+			}
 		}
 	}
-	for n := 0; len(level) > 0; {
-		if n += len(level); n > mostFolders {
-			return nil, &sources.Trouble{State: sources.TooMany, Says: "so many folders"}
-		}
-		in, err := f.lists(ctx, at, level)
+	for len(level) > 0 {
+		in, err := f.lists(ctx, at, level, all)
 		if err != nil {
 			return nil, err
 		}
-		var deeper []webdav.Entry
-		for i, folder := range level {
-			if in[i] == nil { // it is not there, or not for this person
-				continue
+		var deeper []string
+		for i, p := range level {
+			if in[i].there {
+				items = append(append(items, folder(p)), in[i].files...)
+				deeper = append(deeper, in[i].folders...)
 			}
-			items = append(items, item(folder))
-			for _, e := range *in[i] {
-				switch {
-				case hidden(e):
-				case e.Folder:
-					deeper = append(deeper, e)
-				default:
-					items = append(items, item(e))
-				}
-			}
-		}
-		if len(items)+len(deeper) > mostItems {
-			return nil, &sources.Trouble{State: sources.TooMany, Says: "so many files"}
 		}
 		level = deeper
 	}
 	return items, nil
 }
 
-// lists asks for what lies in each of these folders, nil for one that this person cannot open.
-func (f *source) lists(ctx context.Context, at webdav.Server, folders []webdav.Entry) ([]*[]webdav.Entry, error) {
-	in := make([]*[]webdav.Entry, len(folders))
+// listed is what lies in a folder. One that is not there, or not for this person, is not there.
+type listed struct {
+	there   bool
+	files   []sources.Item
+	folders []string
+}
+
+// lists asks for what lies in each of these folders. As soon as all together is too much, nobody asks for more.
+func (f *source) lists(ctx context.Context, at webdav.Server, folders []string, all *room) ([]listed, error) {
+	in := make([]listed, len(folders))
 	return in, each(ctx, len(folders), func(ctx context.Context, i int) error {
-		all, err := at.List(ctx, folders[i].Path)
-		if err = f.trouble(ctx, at, folders[i].Path, err); err == nil {
-			in[i] = &all
+		is := listed{there: true}
+		err := at.Each(ctx, folders[i], func(e webdav.Entry) error {
+			if hidden(e) {
+				return nil
+			}
+			if err := all.takes(e); err != nil {
+				return err
+			}
+			if e.Folder {
+				is.folders = append(is.folders, e.Path)
+			} else {
+				is.files = append(is.files, f.file(folders[i], e))
+			}
+			return nil
+		})
+		if err = f.trouble(ctx, at, folders[i], err); err == nil {
+			in[i] = is
 		} else if sources.StateOf(err) == sources.Vanished {
 			return nil
 		}
@@ -278,28 +316,42 @@ func each(ctx context.Context, many int, do func(ctx context.Context, i int) err
 	return context.Cause(ctx)
 }
 
-func item(e webdav.Entry) sources.Item {
-	i := sources.Item{ID: e.Path, Parent: e.In(), Name: e.Name(), Folder: e.Folder}
-	if e.Path == sources.Top { // it has the name of the service, and the person knows that
-		i.Parent, i.Name = "", ""
-	}
-	if !e.Folder { // what a server says of the content, else what it has to say of every file
-		i.Size, i.Changed, i.Sum = e.Size, e.Changed, sum(cmp.Or(e.Tag, e.Changed.UTC().Format(time.RFC3339)+" "+strconv.FormatInt(e.Size, 10)))
-	}
-	return i
+// named is the ID of a file. It stands wherever somebody names the document, also where others read along, so it does not say where the
+// file lies or what it is called. The same path has the same one, as long as the connection lasts.
+func (f *source) named(p string) string {
+	s := sha256.Sum256([]byte(f.drive + "\x00" + p))
+	return strings.ToLower(base32.StdEncoding.EncodeToString(s[:10]))
 }
 
+// folder is one as the Library has it. Nobody but its person sees more of it than its title, so its path is its ID.
+func folder(p string) sources.Item {
+	if p == sources.Top { // it has the name of the service, and the person knows that
+		return sources.Item{ID: p, Folder: true}
+	}
+	e := webdav.Entry{Path: p}
+	return sources.Item{ID: p, Parent: e.In(), Name: e.Name(), Folder: true}
+}
+
+// file is one that lies in a folder: both together are its path, see pathOf.
+func (f *source) file(in string, e webdav.Entry) sources.Item {
+	return sources.Item{ID: f.named(e.Path), Parent: in, Name: e.Name(), Size: e.Size, Changed: e.Changed,
+		Sum: sum(cmp.Or(e.Tag, e.Changed.UTC().Format(time.RFC3339)+" "+strconv.FormatInt(e.Size, 10)))} // what a server says of the content, else what it has to say of every file
+}
+
+// pathOf is where a file lies. One of which nobody knows where it lies has none, and no path leads to it.
+func pathOf(r sources.Ref) string { return r.In + r.Name }
+
 // Open implements sources.Source.
-func (f *source) Open(ctx context.Context, drive, item string, most int64) ([]byte, error) {
-	if drive != f.drive {
+func (f *source) Open(ctx context.Context, r sources.Ref, most int64) ([]byte, error) {
+	if r.Drive != f.drive {
 		return nil, &sources.Trouble{State: sources.Vanished}
 	}
 	at, err := f.way()
 	if err != nil {
 		return nil, err
 	}
-	content, err := at.Read(ctx, item, most)
-	return content, f.trouble(ctx, at, item, err)
+	content, err := at.Read(ctx, pathOf(r), most)
+	return content, f.trouble(ctx, at, pathOf(r), err)
 }
 
 // MayRead implements sources.Source. The service itself is asked, with the account of the person, and nothing is taken for known.
@@ -313,7 +365,7 @@ func (f *source) MayRead(ctx context.Context, items []sources.Ref) ([]bool, erro
 		if items[i].Drive != f.drive {
 			return nil
 		}
-		err := f.trouble(ctx, at, items[i].ID, at.Opens(ctx, items[i].ID))
+		err := f.trouble(ctx, at, pathOf(items[i]), at.Opens(ctx, pathOf(items[i])))
 		if may[i] = err == nil; sources.StateOf(err) == sources.Vanished {
 			return nil
 		}

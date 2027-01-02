@@ -1,5 +1,6 @@
 // What the page Connectors makes of the answer of the daemon (GET /api/v1/connectors, docs/adr/0077). It knows kinds of service and no name of any.
 import { fetched } from './artifacts.svelte.js';
+import { w } from '../words/index.js';
 
 export const AT = '/connectors';
 export const oneAt = (id, what = '') => `${AT}/${encodeURIComponent(id)}${what && `/${what}`}`;
@@ -14,6 +15,8 @@ export const isConnected = (c, kind = '') => {
   const stands = (g) => (g.signs ? c.origin === 'own' : c.ready || c.origin !== 'built-in' || !c.asks?.length);
   return c.gives.some((g) => (!kind || g.kind === kind) && (stands(g) || serves(c, g)));
 };
+/** It works without an account: it asks for none, or somebody brought it here and everything that it asks for may stay empty. */
+export const needsNone = (c) => !c.asks?.length || (c.origin === 'own' && c.asks.every((a) => a.with === 'fields' && !a.signs_in && (a.fields ?? []).every((f) => f.optional)));
 /** The accounts of a connector with which that kind of service works. */
 export function accountsFor(c, kind) {
   const asks = c.gives.filter((g) => g.kind === kind).map((g) => g.ask);
@@ -35,6 +38,29 @@ export function signOf(c) {
   const key = [c.id, c.release, c.at].join(' ');
   if (!signs.has(key)) signs.set(key, fetched(`/api/v1${oneAt(c.id, 'picture')}`).then((b) => URL.createObjectURL(b)).catch(() => { signs.delete(key); return ''; }));
   return signs.get(key);
+}
+
+// What a service at an address can give without a file of its author: its form is the usual one of its kind (docs/PLUGINS.md).
+export const BY_ADDRESS = ['tools', 'documents', 'events'];
+/** The folder of a connector for a service at an address, as the daemon takes it. A name that is there already is a new version of that one. */
+export function folderFor(kind, name, address) {
+  const plain = name.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, 40).replace(/-$/, '');
+  const id = plain || `service-${[...name].map((one) => one.codePointAt(0).toString(36)).join('').slice(0, 30)}`; // a name in other letters
+  const q = JSON.stringify, t = w.connectors.own.service;
+  const text = `version: agenity.org/v1
+kind: connector
+id: ${id}
+name: ${q(name)}
+about: ${q(t.about[kind](hostOf(address)))}
+gives:
+  - {kind: ${kind}, address: ${q(address)}}
+asks:
+  - id: account
+    name: ${q(t.account(name))}
+    fields:
+      - {id: key, name: ${q(t.key[kind][0])}, hint: ${q(t.key[kind][1])}, secret: true${kind === 'events' ? '' : ', optional: true'}}
+`;
+  return { 'connector.yaml': btoa(String.fromCharCode(...new TextEncoder().encode(text))) };
 }
 
 const inBase64 = (file) => new Promise((gives, no) => {

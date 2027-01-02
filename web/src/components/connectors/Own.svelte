@@ -1,5 +1,6 @@
 <!--
-  Own: a connector that a person brings: by the address of its repository, as a folder, or in words, and then an agent writes it. What it gives, what it
+  Own: a connector that a person brings: a service at an address that speaks the usual form of its kind, a repository or a folder with its file, or in
+  words, and then an agent writes it. What it gives, what it
   may reach and what it asks for is shown first, then each of its services is called once, and then the person says yes.
 
     proposal   the ID of one that an agent has handed in
@@ -14,7 +15,7 @@
   import Field from '../../parts/Field.svelte';
   import Icon from '../Icon.svelte';
   import Switch from '../../parts/Switch.svelte';
-  import { filesOf, hostOf, oneAt, talksWith } from '../../lib/connectors.js';
+  import { BY_ADDRESS, filesOf, folderFor, hostOf, oneAt, talksWith } from '../../lib/connectors.js';
   import { go, to } from '../../lib/here.svelte.js';
   import { ITSELF } from '../../lib/itself.svelte.js';
   import { ask as call, setupChanged } from '../../lib/setup.js';
@@ -23,7 +24,7 @@
   import Sign from './Sign.svelte';
   let { proposal = '', asking = '{what}', onread = () => {}, onadded, onrefused = () => {} } = $props();
   const t = w.connectors, o = t.own, toItself = draft(`to ${ITSELF}`);
-  let way = $state('address'), address = $state(''), files = $state.raw(null), words = $state(''), busy = $state(''), no = $state('');
+  let way = $state('service'), gives = $state(BY_ADDRESS[0]), name = $state(''), at = $state(''), address = $state(''), files = $state.raw(null), words = $state(''), busy = $state(''), no = $state('');
   let it = $state.raw(null), typed = $state({}), missing = $state(''), found = $state.raw(null), head = $state(null);
   const c = $derived(it?.connector), asks = $derived(c?.asks ?? []), called = (kind) => t.kinds[kind]?.[0] ?? kind;
   const picture = $derived(it?.picture ? `data:${it.picture.type};base64,${it.picture.data}` : ''), fails = $derived(!!found?.some((one) => one.came === 'fails'));
@@ -37,7 +38,7 @@
   const reads = (e) => {
     e.preventDefault();
     if (way === 'words') { toItself.value = asking.replace('{what}', () => words.trim()); go(to('agents', 'chat', ITSELF)); return; }
-    does('read', async () => shows(way === 'folder' ? { files: await filesOf(files) } : { address }));
+    does('read', async () => shows(way === 'service' ? { files: folderFor(gives, name.trim(), at.trim()) } : way === 'folder' ? { files: await filesOf(files) } : { address }));
   };
   async function shows(what) {
     const got = await call('/connectors/read', 'POST', what);
@@ -55,16 +56,20 @@
   const tries = () => { const all = asked(); if (!missing) does('try', async () => { found = null; const got = await call('/connectors/trial', 'POST', all); found = got.found; it = { ...it, connector: got.connector }; }); };
   const adds = () => { const all = asked(); if (!missing) does('add', async () => { const { id } = await call('/connectors', 'POST', all); const name = c.name; await onread(); setupChanged(); onadded(id, o.added(name)); }); };
   const refuses = () => does('refuse', async () => { await call(`/connectors/${proposal}`, 'DELETE'); await onread(); onrefused(o.refused(c.name)); });
-  const full = $derived(way === 'address' ? !!address.trim() : way === 'folder' ? !!files?.length : !!words.trim());
+  const full = $derived(way === 'service' ? !!name.trim() && !!at.trim() : way === 'address' ? !!address.trim() : way === 'folder' ? !!files?.length : !!words.trim());
 </script>
 
 {#if !it}
   <form onsubmit={reads}>
     <Switch label={o.way} options={Object.entries(o.ways).map(([id, label]) => ({ id, label }))} bind:value={way} onchange={() => { no = ''; }} />
-    {#if way === 'address'}<Field label={o.address} why={o.addressWhy} code><input type="url" bind:value={address} placeholder={o.addressHint} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
+    {#if way === 'service'}
+      <Field label={o.service.gives}><select bind:value={gives}>{#each BY_ADDRESS as kind (kind)}<option value={kind}>{o.service.kinds[kind]}</option>{/each}</select></Field>
+      <Field label={o.service.name}><input type="text" bind:value={name} maxlength="40" placeholder={o.service.nameHint} autocomplete="off" /></Field>
+      <Field label={o.service.address} code><input type="url" bind:value={at} placeholder={o.service.hints[gives]} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
+    {:else if way === 'address'}<Field label={o.address} why={o.addressWhy} code><input type="url" bind:value={address} placeholder={o.addressHint} autocomplete="off" autocapitalize="off" spellcheck="false" /></Field>
     {:else if way === 'folder'}<Field label={o.folder} why={files?.length ? o.chosen(files.length) : o.folderWhy}><input type="file" webkitdirectory multiple onchange={(e) => { files = e.currentTarget.files; }} /></Field>
     {:else}<Field label={o.words} why={o.wordsWhy}><textarea rows="4" bind:value={words} placeholder={o.wordsHint}></textarea></Field>{/if}
-    <div class="does"><Button full type="submit" disabled={!full} busy={busy === 'read'}>{way === 'words' ? o.tell : busy === 'read' ? o.reading : o.read}</Button></div>
+    <div class="does"><Button full type="submit" disabled={!full} busy={busy === 'read'}>{way === 'words' ? o.tell : busy === 'read' ? o.reading : way === 'service' ? o.service.go : o.read}</Button></div>
   </form>
 {:else}
   <div class="head"><Sign {c} src={picture} size={44} /><p><b bind:this={head} tabindex="-1">{c.name}{c.release ? ` ${c.release}` : ''}</b><small>{c.about}</small></p></div>
