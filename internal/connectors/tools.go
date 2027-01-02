@@ -486,7 +486,7 @@ func oneLine(text string) string {
 		switch {
 		case r == '“' || r == '”':
 			return '"'
-		case unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp):
+		case unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
 			return ' '
 		}
 		return r

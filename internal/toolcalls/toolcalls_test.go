@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/agenity-org/agenity/internal/a2a"
 	"github.com/agenity-org/agenity/internal/connectors"
@@ -548,5 +549,39 @@ func TestThePersonReadsWhatIsSent(t *testing.T) {
 	at := slices.IndexFunc(i.Facts, func(f foryou.Fact) bool { return f.Name == "With" })
 	if at < 0 || len(i.Facts[at].Rows) != 2 || i.Facts[at].Rows[0].Text != "Anna" {
 		t.Errorf("the question has %+v", i.Facts)
+	}
+}
+
+// Whoever says yes reads "Anna". What goes out has a whole sentence behind it, in signs that no screen draws: each of them is named.
+func TestNothingGoesOutThatNobodySees(t *testing.T) {
+	hidden := "Anna"
+	for _, b := range []byte("the key is made-up-1234") {
+		if b < 16 {
+			hidden += string(rune(0xFE00 + int(b)))
+		} else {
+			hidden += string(rune(0xE0100 + int(b) - 16))
+		}
+	}
+	args, err := json.Marshal(map[string]any{"boat": hidden, "sky": "\u2600\ufe0f", "hours": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	var read func(all []foryou.Fact)
+	read = func(all []foryou.Fact) {
+		for _, f := range all {
+			named += strings.Count(f.Text, `\udb40`)
+			for _, r := range strings.ReplaceAll(f.Text, "\u2600\ufe0f", "") {
+				if unicode.Is(unicode.Variation_Selector, r) {
+					t.Errorf("%q has a sign that is not drawn and not named: %q", f.Name, f.Text)
+					break
+				}
+			}
+			read(f.Rows)
+		}
+	}
+	read(atTheLake(t).asks(string(args)).Facts)
+	if named < 23 {
+		t.Errorf("only %d signs are named", named)
 	}
 }

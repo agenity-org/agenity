@@ -165,8 +165,11 @@ func (s *Server) comesBack(r *http.Request) string {
 }
 
 // projectOf is the project of a team, "" for one that has no repository. When nobody can tell it now it answers with the reason, and
-// ok is false: nobody says then that it has none.
+// ok is false: nobody says then that it has none. Without a team there is no project, and not that of an agent which is in none.
 func (s *Server) projectOf(w http.ResponseWriter, team string) (project string, ok bool) {
+	if team == "" {
+		return "", true
+	}
 	repo, _, err := s.repoOf(team)
 	if repo != "" {
 		return runtime.RepoAddress(repo), true

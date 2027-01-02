@@ -608,11 +608,15 @@ func plain(text string) string {
 	return text
 }
 
-// visible writes each sign that nobody sees, or that turns others around, as its number.
+// visible writes each sign that nobody sees, or that turns others around, as its number. What only chooses how the sign before it is drawn
+// is one too: a whole sentence can be hidden in such signs. One of them behind a picture stays, as every keyboard writes it.
 func visible(text string) string {
 	var b strings.Builder
+	last := ' '
 	for _, r := range text {
-		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point)) {
+		drawn := r == '\ufe0f' && unicode.Is(unicode.So, last)
+		last = r
+		if r != '\n' && r != '\t' && !drawn && (unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)) {
 			if one, two := utf16.EncodeRune(r); one != unicode.ReplacementChar {
 				fmt.Fprintf(&b, `\u%04x\u%04x`, one, two)
 			} else {
