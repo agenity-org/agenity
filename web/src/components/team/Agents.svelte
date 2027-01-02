@@ -130,7 +130,7 @@
         <section aria-labelledby="team-boxes" data-testid="team-boxes">
           <h2 id="team-boxes">{w.checks.boxes}</h2>
           <p>{[w.checks.full(fullBoxes()), fullBoxes().why, fullBoxes().help].filter(Boolean).join(' ')}</p>
-          <Button href={to('places', 'all', 'checks')}>{w.checks.toBoxes}</Button>
+          <Button href={to('connectors', 'job', 'checks')}>{w.checks.toBoxes}</Button>
         </section>
       {/if}
       {#if places.length}

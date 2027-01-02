@@ -1,0 +1,137 @@
+<!--
+  Job: one job of the list (docs/adr/0095), beside the page. First what there is to choose, with the one in use marked; then the connected services that do it, each
+  with its accounts and each the way to its own sheet; then the way to connect another one.
+
+    job      its line, as lib/jobs.svelte.js says it
+    all      the answer of the daemon
+    jobs     what lib/jobs.svelte.js knows
+    may      the person may connect something here
+    change   the person may change this Agenity
+    onread() reads the connectors again
+-->
+<script>
+  import Button from '../../parts/Button.svelte';
+  import Face from '../../parts/Face.svelte';
+  import Fold from '../../parts/Fold.svelte';
+  import Icon from '../Icon.svelte';
+  import Row from '../../parts/Row.svelte';
+  import Rows from '../../parts/Rows.svelte';
+  import Tile from '../../parts/Tile.svelte';
+  import Tiles from '../../parts/Tiles.svelte';
+  import { accountsFor, isConnected, isOff, needsNone, oneAt } from '../../lib/connectors.js';
+  import { EMBEDDED } from '../../lib/git.js';
+  import { to } from '../../lib/here.svelte.js';
+  import { usedIn } from '../../lib/jobs.svelte.js';
+  import { projectName } from '../../lib/project.svelte.js';
+  import { ask, setupChanged } from '../../lib/setup.js';
+  import { w } from '../../words/index.js';
+  import Keys from '../settings/Keys.svelte';
+  import Set from '../settings/Set.svelte';
+  import SetupPlaces from '../setup/SetupPlaces.svelte';
+  import SetupVoice from '../setup/SetupVoice.svelte';
+  import WsChecks from '../ws/WsChecks.svelte';
+  import WsClusters from '../ws/WsClusters.svelte';
+  import Full from './Full.svelte';
+  import Sign from './Sign.svelte';
+
+  let { job, all, jobs, may = false, change = false, onread = () => {} } = $props();
+  const t = w.connectors, j = t.job, MOST = 3; // accounts on a tile
+  const id = $derived(job.id), its = $derived(all.connectors.filter((c) => isConnected(c, id))), isKind = $derived(all.kinds.includes(id));
+  let wrong = $state(''), busy = $state(''), picked = $state(''), keys = $state(false), where = $state(), clusters = $state();
+
+  /** What there is without a connector: a part of Agenity, or something that the installation brings. What is chosen above stands there. */
+  const besides = $derived.by(() => {
+    const included = all.included.filter((i) => i.kind === id), server = jobs.setup?.git.accounts.find((a) => a.id === EMBEDDED), programs = jobs.setup?.tools ?? [];
+    if (id === 'code') return server ? [{ title: server.name, more: t.noAccount, href: to('connectors', EMBEDDED), state: server.trouble ? t.state.wrong : '' }] : [];
+    if (id === 'documents') return [{ title: t.included.documents, more: t.filesWhy, href: to('library', 'sources') }];
+    if (id === 'tools') return programs.length ? [{ title: t.included.tools, more: programs.join(', ') }] : [];
+    if (id === 'models') return included.map((i) => ({ title: i.name, more: i.about, href: to('me', 'subscriptions') }));
+    return id === 'sign-in' ? included.map((i) => ({ title: i.name, more: i.about })) : [];
+  });
+  const under = (c) => { const signs = c.gives.find((g) => g.kind === id && g.signs); if (signs) return signs.in_use ? w.signin.inUse : t.state.not; const n = accountsFor(c, id).length; return n ? t.accounts(n) : c.ready ? t.fromStart : needsNone(c) ? t.noAccount : t.state.not; };
+  const ofConnectors = $derived(all.connectors.flatMap((c) => c.accounts.map((a) => a.id)));
+
+  // One click, and it holds. What does not work says why, and the mark goes back.
+  async function does(what, it) {
+    busy = what; wrong = '';
+    try { await it(); } catch (e) { wrong = e.message; }
+    busy = '';
+  }
+  const servers = $derived(jobs.setup?.git.accounts ?? []);
+  async function first(one) {
+    picked = one.id;
+    await does(one.id, async () => { jobs.take('setup', { ...jobs.setup, ...(await ask('/setup', 'PUT', { git_account: one.id })) }); setupChanged(); });
+    picked = '';
+  }
+  const inProject = (box, c) => does(c.id, async () => { const on = box.checked; try { await ask(oneAt(c.id), 'PUT', { project: jobs.project, on }); } catch (e) { box.checked = !on; throw e; } await onread(); });
+  const goes = (node) => { node?.scrollIntoView({ block: 'start' }); node?.focus({ preventScroll: true }); };
+</script>
+
+<p class="soft about">{t.jobs[id][1]}</p>
+{#if job.bad}<p class="bad">{job.bad}</p>{/if}
+{#if wrong}<p class="bad" role="alert">{wrong}</p>{/if}
+
+<Set>
+  {#if id === 'models'}<div class="leads"><Button quiet href={to('me', 'subscriptions')}>{j.subscriptions}</Button><Button quiet href={to('rules', 'roles')}>{j.roles}</Button></div>
+  {:else if id === 'code'}
+    {#if jobs.project && jobs.server}<p>{j.keeps(projectName(jobs.project), jobs.server)}</p>{/if}
+    {#if servers.length > 1}
+      <fieldset><legend>{j.forNew}</legend>
+        {#each servers as a (a.id)}<label class="tick"><input type="radio" name="git-for-new" checked={(picked || jobs.setup.git.default) === a.id} disabled={!may} onchange={() => first(a)} /> {a.name}</label>{/each}
+      </fieldset>
+    {/if}
+  {:else if id === 'place'}<SetupPlaces onchange={() => { setupChanged(); onread(); }} />
+  {:else if id === 'checks'}
+    <section bind:this={where} tabindex="-1" aria-label={j.builds}><WsChecks bind:is={() => jobs.rounds, (now) => { jobs.rounds = now; }} onclusters={() => goes(clusters)} /></section>
+    <section bind:this={clusters} tabindex="-1" aria-labelledby="job-clusters"><h3 id="job-clusters">{j.clusters}</h3><WsClusters onchange={() => jobs.read('rounds')} onchoose={() => goes(where)} /></section>
+  {:else if id === 'tests'}<p>{job.set ? j.withChecks : j.noTests}</p><div class="leads"><Button href={to('connectors', 'job', 'checks')}>{j.checks}</Button></div>
+  {:else if id === 'release'}
+    {#if jobs.project}<div class="leads"><Button href={to('board', 'pipeline')}>{j.pipeline}</Button></div>
+    {:else}<p>{jobs.projects.length ? j.release : j.noRelease}</p><Rows label={j.pipeline}>{#each jobs.projects as name (name)}<Row title={projectName(name)} href={to('board', 'pipeline', '', { project: name })} />{/each}</Rows>{/if}
+  {:else if id === 'voice'}<SetupVoice onchange={() => { jobs.read('voice'); setupChanged(); }} /><div class="leads"><Button quiet href={to('me', 'voice')}>{j.voice}</Button></div>
+  {:else if id === 'sign-in'}<div class="leads"><Button quiet href={to('users')}>{j.who}</Button></div>
+  {:else if ['tools', 'events'].includes(id) && jobs.project && its.length}
+    <fieldset><legend>{j.inProject(projectName(jobs.project))}</legend>
+      {#each its as c (c.id)}<label class="tick"><input type="checkbox" checked={usedIn(c, jobs.project)} disabled={!change || c.used?.every} onchange={(e) => inProject(e.currentTarget, c)} /> <span>{c.name}{#if c.used?.every}<small>{j.everywhere}</small>{/if}</span></label>{/each}
+    </fieldset>
+  {/if}
+</Set>
+
+{#if its.length || besides.length}
+  <h3>{j.connected}</h3>
+  <Tiles>
+    {#each its as c (c.id)}
+      {@const accounts = accountsFor(c, id)}
+      <Tile title={c.name} more={under(c)} href={to('connectors', c.id)} state={c.trouble ? t.state.wrong : isOff(c, id) ? t.off : ''} tone={c.trouble ? 'bad' : 'warn'}>
+        {#snippet mark()}<Sign {c} />{/snippet}
+        {#if accounts.length}
+          <span class="accounts">
+            {#each accounts.slice(0, MOST) as a (a.id)}<span class="account"><span class="name">{a.name || c.name}</span>{#if a.ended || a.rests}<span class="ended">{a.ended ? t.ended : t.rests}</span>{:else if a.used !== undefined}<Full name={a.name} used={a.used} />{:else if a.works}<span class="soft">{t.atWork(a.works)}</span>{/if}{#if a.owner}<span title={a.owner}><Face name={a.owner} person size={22} /></span>{/if}</span>{/each}
+            {#if accounts.length > MOST}<span class="soft">{t.more(accounts.length - MOST)}</span>{/if}
+          </span>
+        {/if}
+      </Tile>
+    {/each}
+    {#each besides as b (b.title)}<Tile title={b.title} more={b.more} href={b.href} state={b.state} tone="bad">{#snippet mark()}<Icon name={job.sign} size={22} />{/snippet}</Tile>{/each}
+  </Tiles>
+{/if}
+{#if isKind && may}<div class="another"><Button sign="plus" href={to('connectors', 'add', id)}>{its.length ? j.another : j.first}</Button></div>{/if}
+{#if id === 'tools'}<div class="keys"><Fold title={t.keys} says={t.keysWhy} level={3} open={keys} onopen={(is) => { keys = is; }}><Keys besides={ofConnectors} /></Fold></div>{/if}
+
+<style>
+  .about { margin-block: 0 var(--s3); }
+  .soft { color: var(--soft); font-size: var(--small); }
+  .bad { margin-bottom: var(--s3); color: var(--red); font-weight: var(--w-strong); overflow-wrap: anywhere; }
+  h3 { margin-block: var(--s4) var(--s2); font-size: 1rem; }
+  section:focus { outline: 0; }
+  fieldset { margin: 0 0 var(--s4); padding: 0; border: 0; }
+  legend { padding: 0; font-weight: var(--w-strong); }
+  .tick { border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
+  .tick small { display: block; color: var(--soft); font-size: var(--small); font-weight: var(--w-text); }
+  .leads { display: flex; flex-wrap: wrap; gap: 0 var(--s4); margin-block: var(--s2); }
+  .another, .keys { margin-top: var(--s4); }
+  .accounts { display: grid; border-top: 1px solid var(--line); }
+  .account { display: flex; align-items: center; gap: var(--s2); min-height: 34px; padding-top: var(--s2); font-size: var(--small); }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ended { color: var(--red); font-weight: var(--w-strong); }
+</style>

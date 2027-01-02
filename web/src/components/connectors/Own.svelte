@@ -26,7 +26,7 @@
   const t = w.connectors, o = t.own, toItself = draft(`to ${ITSELF}`);
   let way = $state('service'), gives = $state(BY_ADDRESS[0]), name = $state(''), at = $state(''), address = $state(''), files = $state.raw(null), words = $state(''), busy = $state(''), no = $state('');
   let it = $state.raw(null), typed = $state({}), missing = $state(''), found = $state.raw(null), head = $state(null);
-  const c = $derived(it?.connector), asks = $derived(c?.asks ?? []), called = (kind) => t.kinds[kind]?.[0] ?? kind;
+  const c = $derived(it?.connector), asks = $derived(c?.asks ?? []), called = (kind) => t.kindOf(kind);
   const picture = $derived(it?.picture ? `data:${it.picture.type};base64,${it.picture.data}` : ''), fails = $derived(!!found?.some((one) => one.came === 'fails'));
 
   async function does(what, run) {
@@ -81,7 +81,7 @@
   <ul data-testid="own-gives">
     {#each c.gives as g (g.kind + g.id)}
       {@const is = found?.find((one) => one.kind === g.kind && one.id === g.id)}
-      <li class={is?.came}><Icon name={is ? (is.came === 'works' ? 'check' : 'info') : 'next'} size={18} /><span><b>{called(g.kind)}{#if is}{' '}{t.came[is.came]}{/if}</b><small>{is?.says || [g.name === c.name ? t.kinds[g.kind]?.[1] : g.name, asks.length > 1 && g.ask && o.works(asks.find((a) => a.id === g.ask)?.name)].filter(Boolean).join(', ')}</small>{#if is?.link}<Button quiet sign="out" href={is.link} target="_blank" rel="noopener">{t.solve}</Button>{/if}</span></li>
+      <li class={is?.came}><Icon name={is ? (is.came === 'works' ? 'check' : 'info') : 'next'} size={18} /><span><b>{called(g.kind)}{#if is}{' '}{t.came[is.came]}{/if}</b><small>{is?.says || [g.name === c.name ? t.jobs[g.kind]?.[1] : g.name, asks.length > 1 && g.ask && o.works(asks.find((a) => a.id === g.ask)?.name)].filter(Boolean).join(', ')}</small>{#if is?.link}<Button quiet sign="out" href={is.link} target="_blank" rel="noopener">{t.solve}</Button>{/if}</span></li>
     {/each}
   </ul>
   <h3>{o.talks}</h3>

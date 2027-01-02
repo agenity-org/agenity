@@ -30,7 +30,7 @@ const lit = (page: Page) => bar(page).locator('[aria-current="page"]');
 const head = (page: Page) => content(page).getByRole('heading', { level: 1 });
 /** What stands over a page. Home says what it answers, and of one project its name. */
 const titled = (name: string, project = '') => (name === 'Home' ? project || 'How the work stands' : name);
-const PAGES = ['Home', 'Inbox', 'Agents', 'Board', 'Library'], ORGANIZATION = ['Users', 'Connectors', 'Places', 'Rules', 'Records'];
+const PAGES = ['Home', 'Inbox', 'Agents', 'Board', 'Library'], ORGANIZATION = ['Users', 'Connectors', 'Rules', 'Records'];
 
 test('the menu has five pages and the five of the organization, and each opens with one tap and says what it is for', async ({ page }) => {
   await open(page);
@@ -66,7 +66,7 @@ test('Home has its tabs, and no page has a menu inside of it', async ({ page }) 
     await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
     expect(new URL(page.url()).hash).toBe(address);
   }
-  for (const to of ['#/', '#/users', '#/connectors', '#/places', '#/rules', '#/records', '#/me', '#/me/appearance', '#/board?', '#/agents', '#/agents/terminal', '#/library']) {
+  for (const to of ['#/', '#/users', '#/connectors', '#/me/about', '#/rules', '#/records', '#/me', '#/me/appearance', '#/board?', '#/agents', '#/agents/terminal', '#/library']) {
     await page.goto(`${api.url}/app/${to}`);
     await expect(head(page)).toBeVisible();
     expect(await content(page).getByRole('navigation').count(), `rows of tabs at ${to}`).toBeLessThanOrEqual(['#/library', '#/agents'].includes(to) ? 2 : 1); // there one also says whose it is, and who the agents are
@@ -78,7 +78,7 @@ test('what stood under More has a place of its own, and the addresses of before 
   const now: [string, string, string][] = [
     ['#/settings/accounts', 'My subscriptions', '#/me/subscriptions'], ['#/settings/appearance', 'Appearance', '#/me/appearance'], ['#/settings/voice', 'Voice', '#/me/voice'], ['#/settings/phones', 'My devices', '#/me/devices'],
     ['#/settings/people', 'Users', '#/users'], ['#/people', 'Users', '#/users'], ['#/settings/roles', 'Rules', '#/rules/roles'], ['#/people/roles', 'Rules', '#/rules/roles'], ['#/settings/runtime', 'Rules', '#/rules/limits'], ['#/places/agents', 'Rules', '#/rules/limits'], ['#/settings/skills', 'Rules', '#/rules/skills'], ['#/places/skills', 'Rules', '#/rules/skills'],
-    ['#/settings/about', 'Places', '#/places/about'], ['#/settings/checks', 'Places', '#/places/all/checks'], ['#/settings/costs', 'How the work stands', '#/home/cost'], ['#/state', 'How the work stands', '#/'], ['#/mine', 'Library', '#/library/memory'],
+    ['#/settings/about', 'About Agenity', '#/me/about'], ['#/places/about', 'About Agenity', '#/me/about'], ['#/settings/checks', 'Connectors', '#/connectors/job/checks'], ['#/places', 'Connectors', '#/connectors'], ['#/places/all/git', 'Connectors', '#/connectors/job/code'], ['#/settings/costs', 'How the work stands', '#/home/cost'], ['#/state', 'How the work stands', '#/'], ['#/mine', 'Library', '#/library/memory'],
   ];
   for (const [old, title, address] of now) {
     await page.goto(`${api.url}/app/${old}`);
@@ -120,7 +120,7 @@ test('the projects with a star stand first in the filter, and a star is seen at 
 test('a project stays chosen from page to page, and All leads to all of them', async ({ page }) => {
   await open(page);
   await ofProject(page, 'shop');
-  for (const name of ['Board', 'Agents', 'Library', 'Users', 'Connectors', 'Places', 'Records', 'Home']) {
+  for (const name of ['Board', 'Agents', 'Library', 'Users', 'Connectors', 'Records', 'Home']) {
     await go(page, name);
     expect(new URL(page.url()).searchParams.get('project'), name).toBe('shop');
     await expect(chosen(page), name).toHaveText('shop');
@@ -158,12 +158,12 @@ test('what waits stands at the Inbox, at its project and at the bell, and the be
 test('behind the picture are the person\'s own pages, and a subscription never looks like a sign-in', async ({ page }) => {
   await open(page);
   await page.getByTestId('me').click();
-  await expect(page.getByTestId('own-pages').getByRole('link')).toHaveText(['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices']);
+  await expect(page.getByTestId('own-pages').getByRole('link')).toHaveText(['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity']);
   await expect(page.getByTestId('own-pages').getByRole('button', { name: 'Sign out' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('own-pages')).toHaveCount(0);
   await expect(page.getByTestId('me')).toBeFocused();
-  for (const name of ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices']) {
+  for (const name of ['Profile', 'My subscriptions', 'When to tell me', 'Appearance', 'Voice', 'My devices', 'About Agenity']) {
     await own(page, name);
     await expect(head(page)).toHaveText(name);
     await expect(page.getByTestId('own-pages')).toHaveCount(0);
@@ -196,7 +196,7 @@ test('the field at the bottom says with whom one speaks, and what one sends goes
 
 for (const [width, height] of [[390, 780], [1440, 900]]) test(`the field stands where the work is, and not where one sets something up, ${width} wide`, async ({ page }) => {
   await open(page, '#/', { width, height });
-  for (const [to, stands] of [['#/', true], ['#/rules', false], ['#/board', true], ['#/connectors', false], ['#/library', true], ['#/users', false], ['#/agents/list', true], ['#/places', false], ['#/records', false], ['#/me', false]] as const) {
+  for (const [to, stands] of [['#/', true], ['#/rules', false], ['#/board', true], ['#/connectors', false], ['#/library', true], ['#/users', false], ['#/agents/list', true], ['#/records', false], ['#/me', false]] as const) {
     await page.goto(`${api.url}/app/${to}`);
     await expect(content(page)).toHaveAttribute('data-place', to.split('/')[1] || 'home');
     await expect(field(page), to).toHaveCount(stands ? 1 : 0);
@@ -264,7 +264,7 @@ test('on a phone five pages and More are below, and everything else is one tap b
   await expect(content(page).getByText('Good morning')).toBeVisible();
 });
 
-const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/agents', '#/agents/terminal', '#/agents/list', '#/library', '#/users', '#/users/groups', '#/users/roles', '#/rules/roles', '#/connectors', '#/places', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
+const PLACES = ['', '#/home/quality', '#/home/cost', '#/inbox', '#/board', '#/agents', '#/agents/terminal', '#/agents/list', '#/library', '#/users', '#/users/groups', '#/users/roles', '#/rules/roles', '#/connectors', '#/me/about', '#/records', '#/records/storage', '#/me', '#/me/subscriptions', '#/me/tell', '#/me/appearance', '#/me/voice', '#/projects'];
 for (const [width, height] of [[390, 780], [720, 1000], [1440, 900]]) for (const theme of ['light', 'dark']) test(`each page can be read and tapped, ${width} wide, ${theme}`, async ({ page }) => {
   test.slow();
   api.tells('shop-lead', 'question', 'Which bank account gets the payments?', { choices: ['The one of the shop', 'A new one'] });
@@ -297,7 +297,7 @@ test('with nothing in it each page says what it is for', async ({ page }) => {
   api.sessions = [];
   await open(page);
   await expect(bar(page).getByRole('link', { name: 'Home' })).toBeVisible();
-  for (const to of ['#/users', '#/connectors', '#/places', '#/records', '#/me']) { await page.goto(`${api.url}/app/${to}`); await expect(head(page)).toBeVisible(); }
+  for (const to of ['#/users', '#/connectors', '#/me/about', '#/records', '#/me']) { await page.goto(`${api.url}/app/${to}`); await expect(head(page)).toBeVisible(); }
 });
 
 for (const [width, height] of [[390, 780], [1440, 900]]) test(`a daemon that takes six seconds: the frame stands at once, says that it is on its way, and nothing moves away when it comes, ${width} wide`, async ({ page }) => {
@@ -306,7 +306,7 @@ for (const [width, height] of [[390, 780], [1440, 900]]) test(`a daemon that tak
   const held: (() => void)[] = [];
   let holds = true;
   await page.route('**/api/v1/**', async (route) => { if (holds) await new Promise<void>((go) => held.push(go)); await route.continue().catch(() => {}); });
-  for (const [name, to] of [['Home', ''], ['Agents', '#/agents/terminal'], ['Connectors', '#/connectors'], ['Places', '#/places'], ['Records', '#/records']]) {
+  for (const [name, to] of [['Home', ''], ['Agents', '#/agents/terminal'], ['Connectors', '#/connectors'], ['Records', '#/records']]) {
     holds = true;
     await page.goto(`${api.url}/app/${to}`);
     const began = Date.now();

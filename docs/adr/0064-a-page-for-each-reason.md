@@ -52,13 +52,13 @@ and its first tab have one address. Every address of before leads to where the s
 | Board `#/board` | Board: at the same address the whole backlog in its order, the columns at `#/board/sprint` ([0067](0067-an-epic-is-a-milestone-of-the-git-server.md)) |
 | Library `#/library`, a question or a middle in it | Library `#/library`, the map `#/map/...` |
 | What Agenity knows about you `#/mine` | Library, Memory `#/library/memory` |
-| More, Accounts | the person's subscriptions `#/me/subscriptions`; Git accounts, models and voice `#/connectors`; where agents run `#/places` |
+| More, Accounts | the person's subscriptions `#/me/subscriptions`; Git accounts, models and voice `#/connectors`; where agents run `#/connectors/job/place` ([0095](0095-one-line-for-each-job.md)) |
 | More, Appearance, Voice, Phones | `#/me/appearance`, `#/me/voice`, `#/me/devices` |
 | More, People, Roles | `#/people`, `#/rules/roles` ([0079](0079-a-person-changes-the-roles.md)) |
-| More, About | a tab of Places: `#/places/about` |
+| More, About | the person's own pages: `#/me/about` ([0095](0095-one-line-for-each-job.md)) |
 | More, All agents, Project rules | `#/rules/limits`, `#/rules/texts` ([0080](0080-nothing-that-steers-is-hard-coded.md)) |
 | More, Skills | `#/rules/skills` ([0079](0079-a-person-changes-the-roles.md)) |
-| More, Checks, Clusters | a part of the first tab of Places: `#/places/all/checks`, `#/places/all/clusters` |
+| More, Checks, Clusters | a job of Connectors: `#/connectors/job/checks` ([0095](0095-one-line-for-each-job.md)) |
 | State, People (record 0062) | People `#/people`, with the project chosen at the top; the faces at Home lead there |
 | More, Costs and limits | Home, Speed and cost `#/home/cost` |
 | More, Projects, Team room | the list at the top `#/projects`; Chat and Team `#/room` |

@@ -1,13 +1,14 @@
 <!--
   Me: the person's own pages, behind their picture at the top right. Each is a page of its own: none leads through another one.
 
-    tab   profile, subscriptions, tell, appearance, voice or devices
+    tab   profile, subscriptions, tell, appearance, voice, devices or about
 -->
 <script>
   import Page from '../../parts/Page.svelte';
   import { w } from '../../words/index.js';
   import WsPhones from '../ws/WsPhones.svelte';
   import Set from '../settings/Set.svelte';
+  import About from './About.svelte';
   import Appearance from './Appearance.svelte';
   import Profile from './Profile.svelte';
   import Subscriptions from './Subscriptions.svelte';
@@ -23,6 +24,7 @@
   {:else if tab === 'appearance'}<Appearance />
   {:else if tab === 'voice'}<Voice />
   {:else if tab === 'devices'}<Set><WsPhones /></Set>
+  {:else if tab === 'about'}<About />
   {:else}<Profile />{/if}
 </Page>
 

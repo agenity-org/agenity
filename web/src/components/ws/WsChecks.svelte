@@ -13,11 +13,10 @@
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
-  // open: a link leads to what a box may use. is: what the daemon says, for who shows it too
-  let { open = false, is = $bindable(null) } = $props();
+  // is: what the daemon says, for who shows it too. onclusters: the way to the person's own clusters, which stand on the same page
+  let { is = $bindable(null), onclusters } = $props();
   const t = w.checks, TIME = to('rules', 'limits', 'check-time', { project: '' }); // how long one may take is a limit for all projects
   let size = $state(false), reach = $state(false);
-  $effect(() => { if (open) size = true; });
   let error = $state('');
   let says = $state({}); // { of, text, bad }: at what the person has just changed
   let host = $state('');
@@ -95,7 +94,7 @@
 {:else if is.off}<p>{is.off}</p>
 {:else}
   <section aria-labelledby="checks-where">
-    <div class="head"><h3 id="checks-where">{t.where}</h3><Button href={to('places', 'all', 'clusters')}>{places.length > 1 ? t.another : t.first}</Button></div>
+    <div class="head"><h3 id="checks-where">{t.where}</h3><Button onclick={onclusters}>{places.length > 1 ? t.another : t.first}</Button></div>
     <p data-testid="checks-where">{is.where.words}{#if is.where.help}{' '}{is.where.help}{/if}</p>
     {#if count('runs') + count('waits')}<p class="says">{t.now(count('runs'), count('waits'))}</p>{/if}
     {#if is.open?.length}<p class="says">{box ? t.notLimited(is.open, far) : t.open(is.open)}</p>{/if}

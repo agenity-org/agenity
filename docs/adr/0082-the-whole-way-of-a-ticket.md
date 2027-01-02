@@ -35,13 +35,13 @@ its newest 20 tags with the time that they have. When Agenity ended in between, 
 **4. What goes on is no event.** A round, a try and a run that wait or run stand in their own queues already. `internal/runtimehttp/way.go` lays them over the steps of each
 card, and `Rounds.OnNews` tells the page when one begins, goes on or ends. So each step turns by itself, and the log holds only what has happened.
 
-**5. One row above the Pipeline** says where code, checks, test place and release are now. Each leads to its line in Places.
+**5. One row above the Pipeline** says where code, checks, test place and release are now. Each leads to its job in Connectors.
 
 **6. The cards of the agents lie face down** until the person has chosen a card or has turned them over. Then all numbers and reasons stand there, with the person's beside them, and one tap takes the number of
 the agents, takes the own one, or puts the cards face down again. Agents who agree go on sizing a ticket without a person ([0015](0015-who-does-what-and-how-far-it-is.md)), so nobody waits for the game: a
 second list has the tickets that only agents have sized. Where no agent has said anything a tap on a number counts at once.
 
-**7. Places is one table.** Each part of the work has a line: where it is now, and what else can be chosen. A choice leads to the one place where it is set and sets nothing itself. All names come from what is connected, and the
+**7. Places is one table** (since [0095](0095-one-line-for-each-job.md) it is one with Connectors). Each part of the work has a line: where it is now, and what else can be chosen. A choice leads to the one place where it is set and sets nothing itself. All names come from what is connected, and the
 program knows none. What is set on this page opens in its line.
 
 ## What this does not do
@@ -57,5 +57,5 @@ program knows none. What is set on this page opens in its line.
 | The steps and what a card is at | `internal/ledger/onway.go`, `web/src/lib/backlog.js` (`standsAt`) |
 | A release and its tickets | `internal/ledger/release.go`, `internal/board/release.go`, `cmd/releases.go`, `internal/delivery/releases.go` (tags, and the numbers in commits) |
 | What goes on now | `internal/runtimehttp/way.go`, `Rounds.OnNews` |
-| The page | `web/src/components/board/` (`Pipeline`, `Way`, `StepSign`, `WhereRuns`, `Play`, `Said`), `web/src/components/places/Where.svelte` |
+| The page | `web/src/components/board/` (`Pipeline`, `Way`, `StepSign`, `WhereRuns`, `Play`, `Said`), `web/src/components/connectors/` ([0095](0095-one-line-for-each-job.md)) |
 | The proof | `web/tests/way-program.spec.ts`: one ticket goes the whole way with the real program, its page loaded once. `web/tests/pipeline.spec.ts`, `places.spec.ts` |

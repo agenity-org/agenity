@@ -4,25 +4,28 @@
   the checks a person chooses at the checks (WsChecks).
 
     onchange   one came, went or has another line now
+    onchoose   the way to the checks, where one of them is chosen
 -->
 <script>
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Button from '../../parts/Button.svelte';
   import Fold from '../../parts/Fold.svelte';
   import Trouble from '../../parts/Trouble.svelte';
   import Waiting from '../../parts/Waiting.svelte';
-  import { to } from '../../lib/here.svelte.js';
+  import { keep, known } from '../../lib/kept.svelte.js';
   import { ask } from '../../lib/setup.js';
   import { w } from '../../words/index.js';
 
-  let { onchange = () => {} } = $props();
+  let { onchange = () => {}, onchoose } = $props();
+  const MADE = 'cluster command'; // it is said only once, so it stays while somebody looks at something else here
   const t = w.clusters, lines = (all) => JSON.stringify(all.clusters.map((c) => [c.id, c.name, c.state]));
   let is = $state(null); // what the daemon says
   let error = $state('');
   let name = $state('');
   let wrong = $state(''); // why it did not take what the person has just asked for
   let making = $state(false);
-  let one = $state(null); // the cluster whose command is on the screen
+  let one = $state(known(MADE)?.value ?? null); // the cluster whose command is on the screen
+  $effect(() => { const now = $state.snapshot(one); untrack(() => keep(MADE, now)); });
   let said = $state(''); // about the command, or that it has worked
   let came = $state(false); // one has just called for the first time
   let checks = $state(''); // the ID of the one that is chosen for the checks
@@ -76,7 +79,7 @@
   }
 </script>
 
-{#snippet choose()}<Button href={to('places', 'all', 'checks')}>{t.choose}</Button>{/snippet}
+{#snippet choose()}<Button onclick={onchoose}>{t.choose}</Button>{/snippet}
 
 <p class="lede">{t.lede}</p>
 {#if error}<Trouble title={t.notShown} why={error} onagain={load} />

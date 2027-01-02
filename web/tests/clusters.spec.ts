@@ -63,7 +63,7 @@ test('one command connects a cluster, and the page says so by itself', async ({ 
   await expect(it.getByTestId('clusters')).toContainText(/It has not called yet\. Its command counts until (\w+ \d+ \w+, )?\d\d:\d\d\./); // with the day when that is tomorrow
   Object.assign(api.clusters.clusters[0], { state: 'here', since: ago(0), awaited: false });
   await expect(it.getByRole('status')).toHaveText('Cellar is connected.');
-  await expect(it.getByRole('link', { name: 'Choose where the checks run' })).toHaveCount(1);
+  await expect(it.getByRole('button', { name: 'Choose where the checks run' })).toHaveCount(1);
   await expect(command).toHaveCount(0); // it counts once, so it goes
   await expect(it.getByTestId('clusters')).toContainText('Connected since');
 });
@@ -161,7 +161,7 @@ test('the one that runs the checks says so, and what comes of it when it goes', 
   await it.getByRole('button', { name: 'Keep it' }).click();
   await it.getByRole('button', { name: 'Take Our building out' }).click();
   await expect(it).toContainText('The checks wait from then on, until you choose another place for them.');
-  await it.getByRole('link', { name: 'Choose where the checks run' }).click();
+  await it.getByRole('button', { name: 'Choose where the checks run' }).click();
   await expect(page.getByRole('region', { name: 'Builds and checks', exact: true }).getByRole('radio', { name: /Our building/ })).toBeChecked();
 });
 

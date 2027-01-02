@@ -16,6 +16,7 @@ import (
 
 	"github.com/agenity-org/agenity/internal/automations"
 	"github.com/agenity-org/agenity/internal/connectors"
+	"github.com/agenity-org/agenity/internal/memory"
 	"github.com/agenity-org/agenity/internal/people"
 	"github.com/agenity-org/agenity/internal/register"
 	"github.com/agenity-org/agenity/internal/rights"
@@ -165,8 +166,12 @@ func (s *Server) connectorsAll(w http.ResponseWriter, r *http.Request) {
 	if s.Company != nil {
 		besides = append(besides, included{connectors.SignIn, "gate", hostOf(s.Company.Issuer()), "Your installation has set it. It cannot be changed here."})
 	}
+	stores := []memory.HomeState{}
+	if s.Memory != nil {
+		stores = s.Memory.Homes()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"connectors": all, "included": besides, "kinds": kinds, "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
+		"connectors": all, "included": besides, "kinds": kinds, "jobs": connectorJobs(stores), "problems": either(s.mayConnect(r.Context()), connectors.Here.Problems(), nil),
 		"proposed":   either(s.mayConnect(r.Context()), connectors.Here.Proposals(), nil),
 		"may_change": s.mayConnect(r.Context()), "may_account": s.Vault != nil,
 		"asks": s.rt.TextFor("", texts.Connector, nil), // what the person wants goes in at {what}
